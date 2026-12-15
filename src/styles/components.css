@@ -3617,4 +3617,10 @@ body,
   line-height: 1.45;
 }
 
-
+/* Rendering performance for large material catalogs across desktop and mobile */
+.grid-cards > .card,
+.video-grid-cards > .video-card,
+.word-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 210px;
+}

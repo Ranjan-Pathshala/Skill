@@ -973,6 +973,9 @@ export function printOrDownloadOfficialCertificate() {
 
 export function renderDashboardUI() {
       seedRichDemoDataIfNeeded();
+      if (portalState.currentUser && typeof prefetchCoreMaterialTabsIdle === 'function') {
+        prefetchCoreMaterialTabsIdle();
+      }
 
       const materials = (portalState.globalData && portalState.globalData.materials && portalState.globalData.materials.length > 0) ? portalState.globalData.materials : portalState.materialsData;
       let pdfCount = 0;
@@ -3832,6 +3835,98 @@ function buildMaterialsTypeSignature(normType, matsList, subtabsList) {
       return `${mArr.length}::${mArr.join('||')}##${sArr.length}::${sArr.join('||')}`;
     }
 
+const MAT_SWR_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const MAT_SWR_KEY_PREFIX = 'rp_portal_mat_swr_v1_';
+
+function _getMatSwrUserScopeSig() {
+      const u = portalState.currentUser || {};
+      const uid = String(u.userId || u.UserID || 'guest').toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 24);
+      const role = String(u.role || u.Role || 'guest').toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 12);
+      const batch = String(u.batch || u.Batch || 'none').toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 18);
+      return `${uid}_${role}_${batch}`;
+    }
+
+function _readMatSwrCache(normType) {
+      if (!normType) return null;
+      try {
+        const raw = localStorage.getItem(`${MAT_SWR_KEY_PREFIX}${_getMatSwrUserScopeSig()}_${normType}`);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.materials)) return null;
+        if (Date.now() - Number(parsed.savedAt || 0) > MAT_SWR_CACHE_TTL_MS) return null;
+        return parsed;
+      } catch (_e) {
+        return null;
+      }
+    }
+
+function _writeMatSwrCache(normType, materialsList, subtabsList) {
+      if (!normType || !Array.isArray(materialsList)) return;
+      try {
+        const typeMats = materialsList.filter(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, normType) : String(m.Type || m.type || '').toLowerCase().trim() === normType));
+        const typeSubs = (Array.isArray(subtabsList) ? subtabsList : []).filter(s => s && (!s.Type || String(s.Type).toLowerCase().trim() === normType));
+        const payload = JSON.stringify({
+          savedAt: Date.now(),
+          materials: typeMats,
+          subtabs: typeSubs
+        });
+        if (payload.length <= 450000) {
+          localStorage.setItem(`${MAT_SWR_KEY_PREFIX}${_getMatSwrUserScopeSig()}_${normType}`, payload);
+        }
+      } catch (_quotaErr) {}
+    }
+
+let _idleMaterialPrefetchStartedForSig = '';
+export function prefetchCoreMaterialTabsIdle() {
+      const scopeSig = _getMatSwrUserScopeSig();
+      if (!portalState.currentUser || _idleMaterialPrefetchStartedForSig === scopeSig) return;
+      _idleMaterialPrefetchStartedForSig = scopeSig;
+      const coreTypes = ['pdf', 'audio', 'pitman', 'typingtest', 'cbttest'];
+      const schedule = (fn, delayMs) => {
+        if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+          setTimeout(() => window.requestIdleCallback(fn, { timeout: 3000 }), delayMs);
+        } else {
+          setTimeout(fn, delayMs);
+        }
+      };
+      coreTypes.forEach((t, idx) => {
+        schedule(() => {
+          if (!portalState.currentUser || _getMatSwrUserScopeSig() !== scopeSig) return;
+          const alreadyMem = (Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
+            .some(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, t) : String(m.Type || m.type || '').toLowerCase().trim() === t));
+          if (alreadyMem) {
+            _writeMatSwrCache(t, portalState.materialsData, portalState.subtabsData);
+            return;
+          }
+          const swr = _readMatSwrCache(t);
+          if (swr && swr.materials.length > 0) {
+            mergeMaterialsByType(t, swr.materials, swr.subtabs, { skipCache: true });
+            return;
+          }
+          if (_inFlightMaterialChecks[t]) return;
+          _inFlightMaterialChecks[t] = apiCall('getMaterials', { type: t }, true)
+            .then((res) => {
+              if (res && res.success && Array.isArray(res.materials)) {
+                const normMats = res.materials.map(r => (typeof normalizeMaterialRecord === 'function' ? normalizeMaterialRecord(r) : r));
+                mergeMaterialsByType(t, normMats, res.subtabs);
+                _writeMatSwrCache(t, normMats, res.subtabs);
+                _loadedMaterialTabsState[t] = {
+                  checkedAt: Date.now(),
+                  sig: buildMaterialsTypeSignature(t, portalState.materialsData, portalState.subtabsData)
+                };
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              delete _inFlightMaterialChecks[t];
+            });
+        }, 1200 + idx * 900);
+      });
+    }
+if (typeof window !== 'undefined') {
+      window.prefetchCoreMaterialTabsIdle = prefetchCoreMaterialTabsIdle;
+    }
+
 export async function loadMaterials(type, silent = true) {
       const normType = String(type || '').toLowerCase().trim();
       const renderByType = () => {
@@ -3856,22 +3951,35 @@ export async function loadMaterials(type, silent = true) {
 
       const targetId = getStreamMountTargetForMaterialType(normType);
       const targetEl = targetId ? document.getElementById(targetId) : null;
-      const existingForType = (Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
+      let existingForType = (Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
         .filter(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, normType) : String(m.Type || m.type || '').toLowerCase().trim() === normType));
+
+      // Instant SWR hydration from persistent localStorage cache (<20ms first paint across reloads & GitHub Pages)
+      let hydratedFromSwr = false;
+      if (existingForType.length === 0) {
+        const cachedSwr = _readMatSwrCache(normType);
+        if (cachedSwr && Array.isArray(cachedSwr.materials) && cachedSwr.materials.length > 0) {
+          const normCached = cachedSwr.materials.map(r => (typeof normalizeMaterialRecord === 'function' ? normalizeMaterialRecord(r) : r));
+          mergeMaterialsByType(normType, normCached, cachedSwr.subtabs, { skipCache: true });
+          existingForType = normCached;
+          hydratedFromSwr = true;
+        }
+      }
+
       const tabState = _loadedMaterialTabsState[normType];
       const alreadyHasLoadedData = Boolean(tabState) || existingForType.length > 0;
       const domHasRenderedContent = Boolean(targetEl && targetEl.querySelector('.card, .word-card, .video-card, [data-end-of-list="true"]'));
 
       // Render immediately ONLY if not yet rendered into DOM (keeps already-loaded tabs completely stable with zero reload flicker)
-      if (!domHasRenderedContent || !tabState) {
+      if (!domHasRenderedContent || !tabState || hydratedFromSwr) {
         renderByType();
       }
 
       const hasUnhydratedItems = existingForType.some((m) => typeof isMaterialPayloadHydrated === 'function' && !isMaterialPayloadHydrated(m, normType));
-      // If this tab's data is already loaded, keep it as-is and silently check for newly updated records
+      // If this tab's data is already loaded (or hydrated from SWR), keep it instant and silently refresh in background
       if (alreadyHasLoadedData) {
         const now = Date.now();
-        if (silent && tabState && !hasUnhydratedItems && (now - tabState.checkedAt) < 60000) {
+        if (silent && !hydratedFromSwr && tabState && !hasUnhydratedItems && (now - tabState.checkedAt) < 60000) {
           return;
         }
         if (_inFlightMaterialChecks[normType]) {
@@ -3888,6 +3996,7 @@ export async function loadMaterials(type, silent = true) {
               const incomingSubtabs = Array.isArray(res.subtabs) ? res.subtabs : portalState.subtabsData;
               const nextSig = buildMaterialsTypeSignature(normType, incomingMats, incomingSubtabs);
               _loadedMaterialTabsState[normType] = { checkedAt: Date.now(), sig: nextSig };
+              _writeMatSwrCache(normType, incomingMats, incomingSubtabs);
               if (nextSig !== prevSig) {
                 mergeMaterialsByType(normType, incomingMats, res.subtabs);
                 renderByType();
@@ -3900,17 +4009,18 @@ export async function loadMaterials(type, silent = true) {
         return _inFlightMaterialChecks[normType];
       }
 
-      // Coalesce with in-flight getDashboardData so tab switch does not trigger redundant sequential stream roundtrips
+      // Coalesce briefly (max 1.2s) with in-flight getDashboardData so tab switch avoids redundant duplicate network calls
       if (!alreadyHasLoadedData && _inFlightDashboardSyncPromise) {
         const startEpoch = window._rpTabActionEpoch || 0;
         await Promise.race([
           _inFlightDashboardSyncPromise.catch(() => null),
-          new Promise((resolve) => setTimeout(resolve, 3400))
+          new Promise((resolve) => setTimeout(resolve, 1200))
         ]);
         if ((window._rpTabActionEpoch || 0) !== startEpoch) return;
         const syncedForType = (Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
           .filter(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, normType) : String(m.Type || m.type || '').toLowerCase().trim() === normType));
         if (syncedForType.length > 0) {
+          _writeMatSwrCache(normType, syncedForType, portalState.subtabsData);
           _loadedMaterialTabsState[normType] = {
             checkedAt: Date.now(),
             sig: buildMaterialsTypeSignature(normType, portalState.materialsData, portalState.subtabsData)
@@ -3920,75 +4030,33 @@ export async function loadMaterials(type, silent = true) {
         }
       }
 
-      // First-time load for an empty tab: stream progressively so items appear fast
-      if (typeof window.streamCollectionOneByOne === 'function') {
-        const footerAnchorId = targetId;
-        const streamedForType = [];
-        const seenIds = new Set();
-        let streamedSubtabs = null;
-        await window.streamCollectionOneByOne({
-          streamKey: 'materials_' + normType,
-          collection: 'materials',
-          extraParams: { type: normType },
-          anchorId: footerAnchorId,
-          labelSingular: normType === 'word' ? 'outline' : 'material',
-          fallbackAction: 'getMaterials',
-          fallbackParams: { type: normType },
-          extractFallbackItems: (res) => {
-            if (res && Array.isArray(res.subtabs)) streamedSubtabs = res.subtabs;
-            return (res && Array.isArray(res.materials)) ? res.materials : [];
-          },
-          onMeta: (res) => {
-            if (res && Array.isArray(res.subtabs) && res.subtabs.length > 0) {
-              streamedSubtabs = res.subtabs;
-              mergeMaterialsByType(normType, streamedForType, streamedSubtabs, { skipCache: true });
-              renderByType();
-            }
-          },
-          onBatch: (records) => {
-            if (!Array.isArray(records) || records.length === 0) return;
-            let added = false;
-            for (let i = 0; i < records.length; i++) {
-              const rec = records[i];
-              if (!rec) continue;
-              const normRec = typeof normalizeMaterialRecord === 'function' ? normalizeMaterialRecord(rec) : rec;
-              const recId = String(normRec.ID || normRec.MaterialID || '');
-              if (recId) {
-                if (seenIds.has(recId)) continue;
-                seenIds.add(recId);
-              }
-              streamedForType.push(normRec);
-              added = true;
-            }
-            if (added) {
-              mergeMaterialsByType(normType, streamedForType, streamedSubtabs, { skipCache: true });
-              renderByType();
-            }
-          },
-          onDone: () => {
-            mergeMaterialsByType(normType, streamedForType, streamedSubtabs);
+      // Fast single-shot cached getMaterials call (eliminates slow multi-roundtrip GAS streaming on first load!)
+      if (_inFlightMaterialChecks[normType]) {
+        return _inFlightMaterialChecks[normType];
+      }
+      _inFlightMaterialChecks[normType] = (async () => {
+        try {
+          const res = await apiCall('getMaterials', { type: normType }, true);
+          if (res && res.success) {
+            const incomingMats = Array.isArray(res.materials)
+              ? res.materials.map(r => (typeof normalizeMaterialRecord === 'function' ? normalizeMaterialRecord(r) : r))
+              : [];
+            mergeMaterialsByType(normType, incomingMats, res.subtabs);
+            _writeMatSwrCache(normType, incomingMats, res.subtabs);
             _loadedMaterialTabsState[normType] = {
               checkedAt: Date.now(),
               sig: buildMaterialsTypeSignature(normType, portalState.materialsData, portalState.subtabsData)
             };
             renderByType();
-            if (normType === 'cbttest' && streamedForType.length === 0 && typeof syncPortalDataInBackground === 'function') {
+            if (normType === 'cbttest' && incomingMats.length === 0 && typeof syncPortalDataInBackground === 'function') {
               syncPortalDataInBackground(false);
             }
           }
-        });
-        return;
-      }
-
-      const res = await apiCall('getMaterials', { type: normType }, silent);
-      if (res && res.success) {
-        mergeMaterialsByType(normType, res.materials, res.subtabs);
-        _loadedMaterialTabsState[normType] = {
-          checkedAt: Date.now(),
-          sig: buildMaterialsTypeSignature(normType, portalState.materialsData, portalState.subtabsData)
-        };
-        renderByType();
-      }
+        } finally {
+          delete _inFlightMaterialChecks[normType];
+        }
+      })();
+      return _inFlightMaterialChecks[normType];
     }
 
 export function renderSubtabs(type) {
@@ -4538,8 +4606,7 @@ export function switchAdminInnerSubtab(sectionKey, subKey, _bypassUnsavedGuard =
           ],
           enterprise: [
             { id: 'admin-enterprise-branches-panel', keepWhen: ['branches'] },
-            { id: 'admin-enterprise-onboarding-panel', keepWhen: ['onboarding'] },
-            { id: 'admin-enterprise-webhook-panel', keepWhen: ['community'] }
+            { id: 'admin-enterprise-onboarding-panel', keepWhen: ['onboarding'] }
           ]
         };
         const toCheck = (panelChecks[sectionKey] || []).find((entry) => {
@@ -4614,13 +4681,15 @@ export function switchAdminInnerSubtab(sectionKey, subKey, _bypassUnsavedGuard =
           window.loadAdminSystemAutomationStatus(true);
         }
       } else if (sectionKey === 'enterprise') {
+        if (mode === 'community' && typeof window.switchAdminTab === 'function') {
+          window.switchAdminTab('scheduled-alerts');
+          return;
+        }
         const pOnboard = document.getElementById('admin-enterprise-onboarding-panel');
-        const pWebhook = document.getElementById('admin-enterprise-webhook-panel');
         const pBranches = document.getElementById('admin-enterprise-branches-panel');
         const isAll = mode === 'all';
         if (pBranches) pBranches.style.display = (isAll || mode === 'branches') ? '' : 'none';
         if (pOnboard) pOnboard.style.display = (isAll || mode === 'onboarding') ? '' : 'none';
-        if (pWebhook) pWebhook.style.display = (isAll || mode === 'community') ? '' : 'none';
         if (typeof window.renderAdminEnterpriseOpsSubtab === 'function' && portalState.currentUser && portalState.activeTab === 'admin') {
           try { window.renderAdminEnterpriseOpsSubtab(); } catch (_e) {}
         }

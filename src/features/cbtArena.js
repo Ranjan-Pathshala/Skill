@@ -2063,7 +2063,10 @@ export async function submitCbtExam(forceAutoSubmit = false) {
           section: q.section || 'General',
           subTopic: subTopicTag,
           q: q.qEn || q.qHi || q.q || '',
+          qEn: q.qEn || q.q || '',
+          qHi: (q.qHi && q.qHi !== q.qEn) ? q.qHi : '',
           options: q.optionsEn || q.optionsHi || q.options || [],
+          optionsHi: Array.isArray(q.optionsHi) ? q.optionsHi : [],
           correctAnswer: q.correctIndex,
           userChoice: userAns !== undefined ? userAns : -1,
           timeSpentSec: qTimeSec,
@@ -2071,7 +2074,8 @@ export async function submitCbtExam(forceAutoSubmit = false) {
           topperSec,
           isTimeTrap,
           confidenceTag: confTag,
-          explanation: q.explanation || ''
+          explanation: q.explanation || q.shortcutTrick || '',
+          shortcutTrick: q.shortcutTrick || ''
         });
         let statusBadge = '';
         if (userAns === undefined) {

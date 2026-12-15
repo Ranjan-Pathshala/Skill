@@ -2458,8 +2458,8 @@ window.renderSavedTelegramConfigSummary = function() {
 
 window.editAdminTelegramChannelConfig = function() {
     window._isEditingTelegramConfig = true;
-    if (typeof window.switchAdminInnerSubtab === 'function') {
-      window.switchAdminInnerSubtab('enterprise', 'community');
+    if (typeof window.switchAdminTab === 'function') {
+      window.switchAdminTab('scheduled-alerts');
     }
     let cfg = window._rpTelegramChannelConfig || null;
     if (!cfg) {
@@ -2614,8 +2614,8 @@ window.editAdminBatchTelegramChannel = function(channelId) {
     const list = Array.isArray(cfg.batchChannels) ? cfg.batchChannels : [];
     const target = list.find(c => String(c.id) === String(channelId));
     if (!target) return;
-    if (typeof window.switchAdminInnerSubtab === 'function') {
-      window.switchAdminInnerSubtab('enterprise', 'community');
+    if (typeof window.switchAdminTab === 'function') {
+      window.switchAdminTab('scheduled-alerts');
     }
     window.populateTelegramBatchDropdowns();
     const editIdEl = document.getElementById('suite-telegram-batch-edit-id');
@@ -3126,8 +3126,8 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
   };
 
   window.editAdminBatchWhatsAppGroup = function(groupId) {
-    if (typeof window.switchAdminInnerSubtab === 'function') {
-      window.switchAdminInnerSubtab('enterprise', 'community');
+    if (typeof window.switchAdminTab === 'function') {
+      window.switchAdminTab('scheduled-alerts');
     }
     const cfg = window.getWhatsAppGroupConfig();
     const target = (cfg.batchGroups || []).find(g => String(g.id) === String(groupId));

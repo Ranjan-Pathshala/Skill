@@ -4521,6 +4521,9 @@ function invalidateSheetCache(sheetName) {
       if (sheetName === 'BOOKS' || sheetName === 'BOOK_COUPONS') {
         cacheRemoveChunked(cache, 'RP_BOOKS_CATALOG_V1_' + ssTag);
       }
+      if (sheetName === 'MATERIALS' || sheetName === 'SUBTABS' || sheetName === 'CBT_QUESTIONS' || sheetName === 'INSTITUTE_BATCHES' || sheetName === 'SETTINGS') {
+        try { cache.put('RP_MAT_CACHE_VER_' + ssTag, String(Date.now()), 21600); } catch (_mvErr) {}
+      }
     }
   } catch (e) {}
 }
@@ -6696,6 +6699,10 @@ function projectLightweightHistoryRow(h) {
         if (parsedMeta.totalWeightedMistakes !== undefined) out.totalWeightedMistakes = parsedMeta.totalWeightedMistakes;
         if (parsedMeta.liveResultDisplayMode) out.liveResultDisplayMode = parsedMeta.liveResultDisplayMode;
         if (parsedMeta.liveResultPublishTimeMs) out.liveResultPublishTimeMs = parsedMeta.liveResultPublishTimeMs;
+        if (parsedMeta.pitmanImageUrl) {
+          out.pitmanImageUrl = parsedMeta.pitmanImageUrl;
+          out.PitmanImageUrl = parsedMeta.pitmanImageUrl;
+        }
       }
     } catch (_emErr) {}
   }
@@ -7204,10 +7211,45 @@ function resolveIncomingMaterialSchedule_(payload, nowMs) {
 function handleGetMaterials(payload) {
   payload = payload || {};
   var type = String(payload.type || '').toLowerCase().trim();
-  preloadCachedSheetsBatch_(['MATERIALS', 'SUBTABS', 'USERS', 'SETTINGS', 'CBT_QUESTIONS', 'INSTITUTE_BATCHES']);
+  var needsCbtQuestions = isTypeMatch('cbttest', type) || !type || type === 'all' || payload.includeQuestions === true;
+  if (needsCbtQuestions) {
+    preloadCachedSheetsBatch_(['MATERIALS', 'SUBTABS', 'USERS', 'SETTINGS', 'CBT_QUESTIONS', 'INSTITUTE_BATCHES']);
+  } else {
+    preloadCachedSheetsBatch_(['MATERIALS', 'SUBTABS', 'USERS', 'SETTINGS', 'INSTITUTE_BATCHES']);
+  }
   var callerCtx = resolveCallerContextForMaterials_(payload);
   var isStaff = (callerCtx.role === 'admin' || callerCtx.role === 'superadmin');
   var includeScheduled = Boolean(payload.includeScheduled && isStaff);
+  var searchQ = String(payload.search || '').toLowerCase().trim();
+  var hasPagination = payload.page !== undefined && payload.page !== null && payload.page !== '';
+  var page = hasPagination ? Math.max(1, parseInt(payload.page || 1, 10) || 1) : 0;
+  var pageSize = hasPagination ? Math.min(500, Math.max(10, parseInt(payload.pageSize || payload.limit || 100, 10) || 100)) : 0;
+
+  // Fast 90s versioned CacheService snapshot for standard non-search material loads (auto-invalidated on writes)
+  var matCache = null;
+  var matCacheKey = '';
+  if (!searchQ) {
+    try {
+      matCache = DbConnectionManager.getCache();
+      if (matCache) {
+        var ssTagMat = DbConnectionManager.getSpreadsheetCacheTag();
+        var matVer = matCache.get('RP_MAT_CACHE_VER_' + ssTagMat) || '0';
+        var batchSig = String(callerCtx.batch || 'guest').toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 24);
+        var roleSig = isStaff ? callerCtx.role : (callerCtx.isPaid ? 'paid' : 'free');
+        var paidTypesSig = Array.isArray(callerCtx.unlockedTypes) ? callerCtx.unlockedTypes.slice().sort().join(',').slice(0, 32) : '';
+        var uidSig = (!isStaff && callerCtx.userId && callerCtx.hasCustomGrants) ? String(callerCtx.userId).slice(0, 16) : '';
+        matCacheKey = 'RP_MAT_RESP_V2_' + ssTagMat + '_' + matVer + '_' + (type || 'all') + '_' + roleSig + '_' + batchSig + '_' + (includeScheduled ? '1' : '0') + '_' + (payload.includeQuestions ? '1' : '0') + '_' + page + '_' + pageSize + '_' + paidTypesSig + '_' + uidSig;
+        var cachedRaw = cacheGetChunked(matCache, matCacheKey);
+        if (cachedRaw) {
+          var parsedCached = JSON.parse(cachedRaw);
+          if (parsedCached && parsedCached.success && Array.isArray(parsedCached.materials)) {
+            return parsedCached;
+          }
+        }
+      }
+    } catch (_mcReadErr) {}
+  }
+
   var allMats = getSheetData('MATERIALS');
   if (!includeScheduled) {
     allMats = allMats.filter(isMaterialWithinScheduleWindow);
@@ -7230,7 +7272,6 @@ function handleGetMaterials(payload) {
     return isTypeMatch(s.Type, type);
   });
 
-  var searchQ = String(payload.search || '').toLowerCase().trim();
   if (searchQ) {
     materials = materials.filter(function(m) {
       return (String(m.Title || '') + ' ' + String(m.Subtab || '') + ' ' + String(m.Category || '')).toLowerCase().indexOf(searchQ) !== -1;
@@ -7238,13 +7279,11 @@ function handleGetMaterials(payload) {
   }
 
   var totalCount = materials.length;
-  var hasPagination = payload.page !== undefined && payload.page !== null && payload.page !== '';
+  var responseObj;
   if (hasPagination) {
-    var page = Math.max(1, parseInt(payload.page || 1, 10) || 1);
-    var pageSize = Math.min(500, Math.max(10, parseInt(payload.pageSize || payload.limit || 100, 10) || 100));
     var start = (page - 1) * pageSize;
     var paged = materials.slice(start, start + pageSize);
-    return {
+    responseObj = {
       success: true,
       materials: paged,
       subtabs: subtabs,
@@ -7254,8 +7293,19 @@ function handleGetMaterials(payload) {
       totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
       hasMore: (start + pageSize) < totalCount
     };
+  } else {
+    responseObj = { success: true, materials: materials, subtabs: subtabs, totalCount: totalCount };
   }
-  return { success: true, materials: materials, subtabs: subtabs, totalCount: totalCount };
+
+  if (matCache && matCacheKey) {
+    try {
+      var serialized = JSON.stringify(responseObj);
+      if (serialized.length < 450000) {
+        cachePutChunked(matCache, matCacheKey, serialized, 90);
+      }
+    } catch (_mcWriteErr) {}
+  }
+  return responseObj;
 }
 
 function normalizeServerUploadMaterialTypeKey(rawType) {
@@ -9749,7 +9799,11 @@ function handleSaveTestHistory(payload) {
       String(payload.isLiveTest || payload.IsLiveTest || '').toLowerCase() === 'true'
     ),
     liveResultDisplayMode: payload.liveResultDisplayMode || 'immediate',
-    liveResultPublishTimeMs: Number(payload.liveResultPublishTimeMs) || 0
+    liveResultPublishTimeMs: Number(payload.liveResultPublishTimeMs) || 0,
+    pitmanImageUrl: (function() {
+      var rawP = String(payload.pitmanImageUrl || payload.PitmanImageUrl || '').trim();
+      return (rawP && rawP !== '-' && rawP.length <= 2000) ? rawP : '';
+    })()
   };
 
   var examBatchLabel = sanitizeInput(String(payload.batch || payload.userBatch || 'RP-Trail').trim() || 'RP-Trail');
@@ -11531,7 +11585,7 @@ function sendFreeWhatsAppOtpMessage(mobileNumber, recipientName, otpCode, purpos
       authToken = String(PropertiesService.getScriptProperties().getProperty('WHATSAPP_GATEWAY_AUTH_TOKEN') || '').trim();
     } catch (tokErr) {}
 
-    if (freeWebhook && freeWebhook.indexOf('http') === 0) {
+    if (freeWebhook && isSafeExternalFetchUrl(freeWebhook)) {
       var resp;
       if (freeWebhook.indexOf('{phone}') !== -1 || freeWebhook.indexOf('{text}') !== -1 || freeWebhook.indexOf('{otp}') !== -1) {
         // Supports GET-based free WhatsApp gateways (e.g. CallMeBot / TextMeBot / custom query URL)
@@ -21291,6 +21345,37 @@ function handleGetTestHistoryDetail(payload) {
     (examLow.indexOf('audio') !== -1 && examLow.indexOf('pitman') === -1 && examLow.indexOf('typing') === -1) ||
     (examLow.indexOf('dictation') !== -1 && examLow.indexOf('pitman') === -1 && examLow.indexOf('typing') === -1)
   );
+  var isPitmanRec = !isCbtRec && (
+    tabLow === 'pitman' ||
+    examLow.indexOf('pitman') !== -1 ||
+    String(recordClone.ExamCategory || '').toLowerCase().indexOf('pitman') !== -1
+  );
+  if (isPitmanRec && (!recordClone.pitmanImageUrl || recordClone.pitmanImageUrl === '-')) {
+    try {
+      var pitMats = getSheetData('MATERIALS') || [];
+      var targetMatId = String(recordClone.materialId || recordClone.MaterialID || '').trim();
+      var targetPitTitle = String(recordClone.PassageTitle || recordClone.ExamName || '')
+        .replace(/^pitman\s*(?:test|shorthand)?\s*[:·\-–—]?\s*/i, '')
+        .replace(/\s*\[[^\]]*\]\s*$/g, '')
+        .trim()
+        .toLowerCase();
+      for (var pmIdx = 0; pmIdx < pitMats.length; pmIdx++) {
+        var pm = pitMats[pmIdx];
+        if (!pm || String(pm.Type || '').toLowerCase().trim() !== 'pitman') continue;
+        var pmIdMatch = targetMatId && String(pm.ID || '').trim() === targetMatId;
+        var pmTitle = String(pm.Title || '').trim().toLowerCase();
+        var pmTitleMatch = Boolean(targetPitTitle && pmTitle && (pmTitle === targetPitTitle || pmTitle.indexOf(targetPitTitle) !== -1 || targetPitTitle.indexOf(pmTitle) !== -1));
+        if (pmIdMatch || pmTitleMatch) {
+          var foundImg = String(pm.ThumbnailUrl || pm.LogoUrl || pm.ContentOrUrl || '').trim();
+          if (foundImg && foundImg !== '-') {
+            recordClone.pitmanImageUrl = foundImg;
+            recordClone.PitmanImageUrl = foundImg;
+            break;
+          }
+        }
+      }
+    } catch (_pitHydErr) {}
+  }
   if (isCbtRec && recordClone.HistoryID) {
     var reviewRows = readCbtReviewLogForHistoryId_(recordClone.HistoryID);
     if (reviewRows && reviewRows.length > 0) {
@@ -22698,7 +22783,7 @@ function sendTelegramDocumentPdf_(botToken, chatId, pdfBlob, captionText) {
 
 function sanitizeScorecardPdfHtml_(rawHtml) {
   var html = String(rawHtml || '').trim();
-  if (!html || html.length > 180000 || html.indexOf('</html>') === -1) return '';
+  if (!html || html.length > 500000 || html.indexOf('</html>') === -1) return '';
   return html
     .replace(/<(script|iframe|object|embed|applet|form|base|link|meta)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<(script|iframe|object|embed|applet|form|base|link|meta)\b[^>]*\/?>/gi, '')
@@ -22707,7 +22792,51 @@ function sanitizeScorecardPdfHtml_(rawHtml) {
     .replace(/data\s*:\s*text\/html/gi, 'blocked:');
 }
 
-function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName) {
+function normalizeScorecardPitmanImageUrl_(rawUrl) {
+  var s = String(rawUrl || '').trim();
+  if (!s || s === '-') return '';
+  var mFile = s.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+  var mLh3 = s.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]{10,})/);
+  var mId = s.match(/[?&](?:id|driveId)=([a-zA-Z0-9_-]{10,})/);
+  var driveId = (mFile && mFile[1]) || (mLh3 && mLh3[1]) || (mId && mId[1]) || '';
+  if (driveId) return 'https://lh3.googleusercontent.com/d/' + driveId + '=s1600';
+  return /^https?:\/\//i.test(s) ? s : '';
+}
+
+function fetchPitmanImageBlobForEmail_(rawUrl) {
+  var s = String(rawUrl || '').trim();
+  if (!s || s === '-') return null;
+  var mFile = s.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+  var mLh3 = s.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]{10,})/);
+  var mId = s.match(/[?&](?:id|driveId)=([a-zA-Z0-9_-]{10,})/);
+  var driveId = (mFile && mFile[1]) || (mLh3 && mLh3[1]) || (mId && mId[1]) || '';
+  if (driveId && /^[a-zA-Z0-9_-]{10,120}$/.test(driveId)) {
+    try {
+      var dFile = DriveApp.getFileById(driveId);
+      var dBlob = dFile.getBlob();
+      var dMime = String(dBlob.getContentType() || '').toLowerCase();
+      if (dMime.indexOf('image/') === 0 && dBlob.getBytes().length <= 3 * 1024 * 1024) {
+        return dBlob.setName('pitman_plate.png');
+      }
+    } catch (_drvImgErr) {}
+  }
+  var normUrl = normalizeScorecardPitmanImageUrl_(s);
+  if (normUrl && isSafeExternalFetchUrl(normUrl)) {
+    try {
+      var resp = UrlFetchApp.fetch(normUrl, { muteHttpExceptions: true, followRedirects: true });
+      if (resp && resp.getResponseCode() >= 200 && resp.getResponseCode() < 300) {
+        var fBlob = resp.getBlob();
+        var fMime = String(fBlob.getContentType() || '').toLowerCase();
+        if (fMime.indexOf('image/') === 0 && fBlob.getBytes().length <= 3 * 1024 * 1024) {
+          return fBlob.setName('pitman_plate.png');
+        }
+      }
+    } catch (_fetchImgErr) {}
+  }
+  return null;
+}
+
+function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName, pitmanInlineBlob) {
   var safeName = String(fileName || 'RP_Skill_Official_Scorecard.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
   if (!/\.pdf$/i.test(safeName)) safeName += '.pdf';
 
@@ -22738,9 +22867,16 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName) {
     var d = data || {};
     var isPass = String(d.status || '').toUpperCase() === 'PASSED' || String(d.status || '').toUpperCase() === 'COMPLETED';
     var badgeCol = isPass ? '#059669' : '#dc2626';
-    var refSnip = escapeTelegramHtml(String(d.referenceText || '').slice(0, 4000));
-    var userSnip = escapeTelegramHtml(String(d.userTranscription || '').slice(0, 4000));
-    var safePitImg = /^https?:\/\//i.test(String(d.pitmanImageUrl || '').trim()) ? String(d.pitmanImageUrl).trim() : '';
+    var refSnip = escapeTelegramHtml(String(d.referenceText || '').slice(0, 20000));
+    var userSnip = escapeTelegramHtml(String(d.userTranscription || '').slice(0, 20000));
+    var safePitImg = normalizeScorecardPitmanImageUrl_(d.pitmanImageUrl || '');
+    var pitmanPdfImgSrc = safePitImg;
+    if (pitmanInlineBlob) {
+      try {
+        var pitMime = String(pitmanInlineBlob.getContentType() || 'image/png');
+        pitmanPdfImgSrc = 'data:' + pitMime + ';base64,' + Utilities.base64Encode(pitmanInlineBlob.getBytes());
+      } catch (_pitB64Err) {}
+    }
     var metricsTableHtml = d.isCbtExam
       ? ('<table><thead><tr><th>Status</th><th>Marks Obtained</th><th>Correct / Total</th><th>Wrong / Skipped</th><th>Duration</th></tr></thead><tbody><tr>'
         + '<td style="font-weight:900;color:' + badgeCol + ';">' + escapeTelegramHtml(d.status || '-') + '</td>'
@@ -22757,6 +22893,57 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName) {
         + '<td style="font-weight:800;color:#dc2626;">' + escapeTelegramHtml(String(d.mistakesDisplay || d.totalMistakes || 0)) + '</td>'
         + '<td>' + escapeTelegramHtml(String(d.timeDuration || '-') + ' / ' + String(d.timeTaken || '-')) + '</td>'
         + '</tr></tbody></table>');
+
+    // Complete CBT Question-by-Question Analysis (Questions + All Options + Your Choice + Correct Answer + Full Explanation)
+    var cbtReviewHtml = '';
+    if (d.isCbtExam && Array.isArray(d.cbtQuestionsReview) && d.cbtQuestionsReview.length > 0) {
+      var optLetters = ['A', 'B', 'C', 'D', 'E'];
+      var qCards = [];
+      for (var qi = 0; qi < d.cbtQuestionsReview.length; qi++) {
+        var qr = d.cbtQuestionsReview[qi] || {};
+        var qNum = qr.qNo || (qi + 1);
+        var stLow = String(qr.status || '').toLowerCase();
+        var stCol = stLow === 'correct' ? '#059669' : (stLow === 'wrong' ? '#dc2626' : '#64748b');
+        var stLbl = stLow === 'correct' ? 'CORRECT' : (stLow === 'wrong' ? 'WRONG' : 'SKIPPED');
+        var qTitle = String(qr.q || qr.qEn || '').trim();
+        var qHiText = String(qr.qHi || '').trim();
+        var optsArr = Array.isArray(qr.options) ? qr.options : [];
+        var optsHiArr = Array.isArray(qr.optionsHi) ? qr.optionsHi : [];
+        var cIdx = Number(qr.correctIdx);
+        var uIdx = (qr.userAns !== null && qr.userAns !== undefined && qr.userAns !== '') ? Number(qr.userAns) : -1;
+        var optsHtml = '';
+        for (var oi = 0; oi < optsArr.length; oi++) {
+          var oText = String(optsArr[oi] || '');
+          if (optsHiArr[oi] && String(optsHiArr[oi]).trim() && String(optsHiArr[oi]).trim() !== oText.trim()) {
+            oText += ' / ' + String(optsHiArr[oi]).trim();
+          }
+          var isCorrOpt = oi === cIdx;
+          var isUserOpt = oi === uIdx;
+          var oBg = isCorrOpt ? '#ecfdf5' : (isUserOpt && !isCorrOpt ? '#fef2f2' : '#ffffff');
+          var oBdr = isCorrOpt ? '#10b981' : (isUserOpt && !isCorrOpt ? '#ef4444' : '#e2e8f0');
+          var oTag = isCorrOpt && isUserOpt ? ' (Your Answer - Correct)' : (isCorrOpt ? ' (Correct Answer)' : (isUserOpt ? ' (Your Choice)' : ''));
+          optsHtml += '<div style="padding:4px 8px;margin:3px 0;border:1px solid ' + oBdr + ';background:' + oBg + ';border-radius:4px;font-size:10.5px;">'
+            + '<strong>' + (optLetters[oi] || String(oi + 1)) + '.</strong> ' + escapeTelegramHtml(oText)
+            + (oTag ? '<span style="font-weight:800;color:' + (isCorrOpt ? '#059669' : '#dc2626') + ';">' + escapeTelegramHtml(oTag) + '</span>' : '')
+            + '</div>';
+        }
+        var uDisp = (uIdx >= 0 && uIdx < optLetters.length) ? ('Option ' + optLetters[uIdx]) : 'Not Attempted';
+        var cDisp = (cIdx >= 0 && cIdx < optLetters.length) ? ('Option ' + optLetters[cIdx]) : '-';
+        var expText = String(qr.explanation || qr.shortcutTrick || '').trim();
+        qCards.push(
+          '<div style="border:1px solid #cbd5e1;border-left:4px solid ' + stCol + ';border-radius:6px;padding:8px 10px;margin:8px 0;background:#ffffff;page-break-inside:avoid;">'
+          + '<div style="font-size:11.5px;font-weight:800;color:#0f172a;margin-bottom:4px;">Q' + qNum + '. ' + escapeTelegramHtml(qTitle)
+          + ' <span style="float:right;color:' + stCol + ';font-size:10px;">' + stLbl + '</span></div>'
+          + (qHiText && qHiText !== qTitle ? ('<div style="font-size:11px;color:#334155;margin-bottom:4px;">' + escapeTelegramHtml(qHiText) + '</div>') : '')
+          + optsHtml
+          + '<div style="font-size:10.5px;margin-top:5px;color:#334155;"><strong>Your Choice:</strong> <span style="color:' + stCol + ';font-weight:700;">' + escapeTelegramHtml(uDisp) + '</span> &nbsp;|&nbsp; <strong>Correct Answer:</strong> <span style="color:#059669;font-weight:700;">' + escapeTelegramHtml(cDisp) + '</span></div>'
+          + (expText ? ('<div style="margin-top:5px;padding:6px 8px;background:#eff6ff;border-left:3px solid #2563eb;border-radius:4px;font-size:10.5px;color:#1e3a8a;"><strong>Explanation:</strong> ' + escapeTelegramHtml(expText) + '</div>') : '')
+          + '</div>'
+        );
+      }
+      cbtReviewHtml = '<h3 style="color:#1e3a8a;font-size:13px;margin:14px 0 6px;">Complete Question-by-Question Answer Key &amp; Explanations (' + d.cbtQuestionsReview.length + ' Questions)</h3>' + qCards.join('');
+    }
+
     htmlDoc = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4 portrait;margin:12mm;}body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:0;padding:8px;line-height:1.5;}h1{margin:0;font-size:17px;}table{width:100%;border-collapse:collapse;margin:12px 0;font-size:11px;table-layout:fixed;}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;word-break:break-word;}th{background:#eff6ff;color:#1e3a8a;}</style></head><body>'
       + '<div style="background:#1e3a8a;color:#fff;padding:16px 18px;border-radius:10px;margin-bottom:14px;">'
       + '<h1>RP SKILL | RANJAN PATHSHALA — OFFICIAL SCORECARD</h1>'
@@ -22764,7 +22951,8 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName) {
       + 'Exercise: <strong>' + escapeTelegramHtml(d.passageTitle || d.examName || '-') + '</strong> &nbsp;|&nbsp; Rule: <strong>' + escapeTelegramHtml(d.examName || '-') + '</strong> &nbsp;|&nbsp; Date: <strong>' + escapeTelegramHtml(d.dateVal || '-') + '</strong></div>'
       + '</div>'
       + metricsTableHtml
-      + (safePitImg ? ('<h3 style="color:#1e3a8a;font-size:13px;margin:12px 0 6px;">Pitman Shorthand Plate (Exam Image)</h3><div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;text-align:center;background:#fff;"><img src="' + escapeTelegramHtml(safePitImg) + '" style="max-width:100%;max-height:340px;object-fit:contain;" alt="Pitman Shorthand Plate"></div>') : '')
+      + (pitmanPdfImgSrc ? ('<h3 style="color:#1e3a8a;font-size:13px;margin:12px 0 6px;">Pitman Shorthand Plate (Exam Image)</h3><div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;text-align:center;background:#fff;"><img src="' + escapeTelegramHtml(pitmanPdfImgSrc) + '" style="max-width:100%;max-height:340px;object-fit:contain;" alt="Pitman Shorthand Plate"></div>') : '')
+      + cbtReviewHtml
       + (userSnip ? ('<h3 style="color:#0f766e;font-size:13px;margin:14px 0 6px;">Candidate Typed Transcription (User Passage)</h3><div style="border:1px solid #cbd5e1;border-top:3px solid #0d9488;border-radius:8px;padding:10px;font-size:11px;background:#ffffff;white-space:pre-wrap;">' + userSnip + '</div>') : '')
       + (refSnip ? ('<h3 style="color:#1e3a8a;font-size:13px;margin:14px 0 6px;">Master Reference Passage</h3><div style="border:1px solid #cbd5e1;border-top:3px solid #2563eb;border-radius:8px;padding:10px;font-size:11px;background:#f8fafc;white-space:pre-wrap;">' + refSnip + '</div>') : '')
       + '<p style="margin-top:14px;font-size:10px;color:#64748b;">Verified Official Document — RP Skill | Ranjan Pathshala</p></body></html>';
@@ -22815,7 +23003,7 @@ function handleSendScorecardPdf(payload) {
       }
     }
   }
-  if (!targetEmail) {
+  if (!targetEmail && (resolvedUserRole === 'admin' || resolvedUserRole === 'superadmin')) {
     targetEmail = String(payload.email || '').trim();
   }
 
@@ -22824,7 +23012,9 @@ function handleSendScorecardPdf(payload) {
   var halfMistakesNum = (scData.halfMistakes !== undefined && scData.halfMistakes !== null && scData.halfMistakes !== '') ? scData.halfMistakes : 0;
   var mistakesLabel = String(scData.mistakesDisplay || (totalMistakesNum + ' (F:' + fullMistakesNum + ' / H:' + halfMistakesNum + ')'));
   var isCbtScorecard = Boolean(scData.isCbtExam || scData.isCbt);
-  var safePitmanEmailImg = /^https?:\/\//i.test(String(scData.pitmanImageUrl || '').trim()) ? String(scData.pitmanImageUrl).trim() : '';
+  var rawPitmanEmailImg = String(scData.pitmanImageUrl || payload.pitmanImageUrl || '').trim();
+  var safePitmanEmailImg = normalizeScorecardPitmanImageUrl_(rawPitmanEmailImg);
+  var pitmanInlineBlob = safePitmanEmailImg ? fetchPitmanImageBlobForEmail_(rawPitmanEmailImg || safePitmanEmailImg) : null;
 
   var mergedData = {
     userName: userName,
@@ -22852,9 +23042,12 @@ function handleSendScorecardPdf(payload) {
     cbtWrong: scData.cbtWrong || 0,
     cbtSkipped: scData.cbtSkipped || 0,
     cbtTotalQ: scData.cbtTotalQ || 0,
+    cbtQuestionsReview: Array.isArray(scData.cbtQuestionsReview) ? scData.cbtQuestionsReview : [],
+    userTranscription: String(scData.userTranscription || ''),
+    referenceText: String(scData.referenceText || ''),
     pitmanImageUrl: safePitmanEmailImg
   };
-  var pdfBlob = buildScorecardPdfBlob_(mergedData, payload.pdfBase64, payload.scorecardHtml, payload.pdfFileName);
+  var pdfBlob = buildScorecardPdfBlob_(mergedData, payload.pdfBase64, payload.scorecardHtml, payload.pdfFileName, pitmanInlineBlob);
   if (!pdfBlob) {
     return { success: false, message: 'Failed to generate Scorecard PDF document.' };
   }
@@ -22905,8 +23098,9 @@ function handleSendScorecardPdf(payload) {
       ? ('<div style="font-size:12px;color:#334155;background:#f1f5f9;padding:10px 12px;border-radius:8px;line-height:1.55;"><strong>Exam:</strong> ' + escapeTelegramHtml(mergedData.examName) + ' &nbsp;|&nbsp; <strong>Duration:</strong> ' + escapeTelegramHtml(mergedData.timeDuration) + '</div>')
       : ('<div style="font-size:12px;color:#334155;background:#f1f5f9;padding:10px 12px;border-radius:8px;line-height:1.55;"><strong>Evaluation Rule:</strong> ' + escapeTelegramHtml(mergedData.examName) + '<br><strong>Time Used / Allotted:</strong> ' + escapeTelegramHtml(mergedData.timeTaken) + ' / ' + escapeTelegramHtml(mergedData.timeDuration) + '</div>');
 
-    var pitmanEmailPlateHtml = safePitmanEmailImg
-      ? ('<div style="margin:14px 0 0;border:1px solid #cbd5e1;border-radius:10px;padding:10px;background:#f8fafc;text-align:center;"><div style="font-size:11px;font-weight:800;color:#1e3a8a;text-transform:uppercase;margin-bottom:6px;">Pitman Shorthand Plate (Exam Image)</div><img src="' + escapeTelegramHtml(safePitmanEmailImg) + '" alt="Pitman Shorthand Plate" style="max-width:100%;height:auto;max-height:320px;border-radius:6px;display:block;margin:0 auto;"></div>')
+    var pitmanEmailImgSrc = pitmanInlineBlob ? 'cid:pitmanPlate' : safePitmanEmailImg;
+    var pitmanEmailPlateHtml = pitmanEmailImgSrc
+      ? ('<div style="margin:14px 0 0;border:1px solid #cbd5e1;border-radius:10px;padding:10px;background:#f8fafc;text-align:center;"><div style="font-size:11px;font-weight:800;color:#1e3a8a;text-transform:uppercase;margin-bottom:6px;">Pitman Shorthand Plate (Exam Image)</div><img src="' + escapeTelegramHtml(pitmanEmailImgSrc) + '" alt="Pitman Shorthand Plate" style="max-width:100%;height:auto;max-height:320px;border-radius:6px;display:block;margin:0 auto;"></div>')
       : '';
 
     var emailHtml = '<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">'
@@ -22938,6 +23132,9 @@ function handleSendScorecardPdf(payload) {
       htmlBody: emailHtml,
       attachments: [pdfBlob]
     };
+    if (pitmanInlineBlob) {
+      mailPayload.inlineImages = { pitmanPlate: pitmanInlineBlob };
+    }
     if (staffCopies.length > 0 && payload.includeStaffCopy !== false) {
       mailPayload.bcc = staffCopies.slice(0, 25).join(',');
     }

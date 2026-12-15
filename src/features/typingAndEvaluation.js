@@ -6662,6 +6662,24 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
         }
       }
     }
+    const _resolvePublicPitmanHttpsUrl = (rawImg) => {
+      const s = String(rawImg || '').trim();
+      if (!s || s === '-' || s === DEFAULT_LOGO_URL) return '';
+      if (s.startsWith('data:image/')) return s;
+      const driveId = typeof extractGoogleDriveFileId === 'function' ? extractGoogleDriveFileId(s) : '';
+      if (driveId) return `https://lh3.googleusercontent.com/d/${driveId}=s1600`;
+      if (s.startsWith('/api/media-proxy')) {
+        try {
+          const parsed = new URL(s, window.location.origin);
+          const qDrive = parsed.searchParams.get('driveId') || '';
+          if (qDrive) return `https://lh3.googleusercontent.com/d/${encodeURIComponent(qDrive)}=s1600`;
+          const qUrl = parsed.searchParams.get('url') || '';
+          if (/^https?:\/\//i.test(qUrl)) return qUrl;
+        } catch (_uErr) {}
+      }
+      return /^https?:\/\//i.test(s) ? s : '';
+    };
+    const resolvedPitmanPublicUrl = _resolvePublicPitmanHttpsUrl(resolvedPitmanImageUrl);
     const resolvedPitmanDisplaySrc = resolvedPitmanImageUrl ? getUniversalUrl(resolvedPitmanImageUrl, 'image') : '';
 
     window._lastCompleteUserTypedPassageText = userText || '';
@@ -6737,7 +6755,9 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       refText,
       userText,
       isPitmanExam: isPitmanComparison,
-      pitmanImageUrl: resolvedPitmanDisplaySrc || resolvedPitmanImageUrl || '',
+      pitmanImageUrl: resolvedPitmanDisplaySrc || resolvedPitmanPublicUrl || resolvedPitmanImageUrl || '',
+      pitmanPublicImageUrl: resolvedPitmanPublicUrl || '',
+      pitmanRawImageUrl: resolvedPitmanImageUrl || '',
       annotatedRefHtmlStr: annotatedRefHtml.join(' '),
       annotatedUserHtmlStr: annotatedUserHtml.join(' '),
       sectionWiseMistakeDetails: sectionWiseMistakeDetails,
@@ -6954,7 +6974,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             <span style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Included in Downloaded &amp; Emailed PDF</span>
           </div>
           <div style="position: relative; background: #ffffff; border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; overflow: hidden;">
-            <img id="pitman-result-plate-img" src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(resolvedPitmanDisplaySrc, 'image') : resolvedPitmanDisplaySrc)}" referrerpolicy="no-referrer" alt="Pitman Shorthand Plate" style="max-width: 100%; max-height: 460px; width: auto; height: auto; object-fit: contain; border-radius: 6px; display: inline-block;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+            <img id="pitman-result-plate-img" src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(resolvedPitmanDisplaySrc, 'image') : resolvedPitmanDisplaySrc)}" data-raw-pitman-url="${escapeHtml(resolvedPitmanPublicUrl || resolvedPitmanImageUrl || '')}" referrerpolicy="no-referrer" alt="Pitman Shorthand Plate" style="max-width: 100%; max-height: 460px; width: auto; height: auto; object-fit: contain; border-radius: 6px; display: inline-block;" onerror="window.rpHandlePitmanPlateImgError ? window.rpHandlePitmanPlateImgError(this) : (window.rpHandleImageError && window.rpHandleImageError(this))">
           </div>
         </div>
         ` : ''}
@@ -7088,7 +7108,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       const srvAudio = cleanTextField(detail && (detail.AudioUrl ?? detail.audioUrl));
       const srvTab = cleanTextField(detail && (detail.TabType ?? detail.tabType));
       const srvLiveCat = cleanTextField(detail && (detail.LiveTestCategory ?? detail.liveTestCategory));
-      if (detailRes && detailRes.success && (srvRef || srvUser || srvPad)) {
+      const srvPitmanImg = cleanTextField(detail && (detail.pitmanImageUrl ?? detail.PitmanImageUrl));
+      if (detailRes && detailRes.success && (srvRef || srvUser || srvPad || srvPitmanImg)) {
         if (srvRef) {
           historyItem.ReferenceText = srvRef;
           historyItem.referenceText = srvRef;
@@ -7100,6 +7121,10 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
         if (srvPad) {
           historyItem.ShorthandPadUrl = srvPad;
           historyItem.shorthandPadUrl = srvPad;
+        }
+        if (srvPitmanImg) {
+          historyItem.pitmanImageUrl = srvPitmanImg;
+          historyItem.PitmanImageUrl = srvPitmanImg;
         }
         if (srvAudio) {
           historyItem.AudioUrl = srvAudio;
@@ -7528,8 +7553,64 @@ async function _loadImageDataUrlForPdf(rawUrl) {
     });
     if (loaded && loaded.dataUrl) return loaded;
   }
+  // GitHub Pages / CORS-tainted fallback: fetch image bytes securely via Google Apps Script cloud relay
+  if (typeof apiCall === 'function') {
+    try {
+      const driveId = typeof extractGoogleDriveFileId === 'function' ? extractGoogleDriveFileId(cleanUrl) : '';
+      let relayUrl = cleanUrl;
+      if (cleanUrl.startsWith('/api/media-proxy')) {
+        try {
+          const parsed = new URL(cleanUrl, window.location.origin);
+          relayUrl = parsed.searchParams.get('url') || (parsed.searchParams.get('driveId') ? `https://drive.google.com/file/d/${parsed.searchParams.get('driveId')}/view` : cleanUrl);
+        } catch (_pErr) {}
+      }
+      if (driveId || /^https?:\/\//i.test(relayUrl)) {
+        const gasImg = await apiCall('getDriveFileBase64', { fileId: driveId || '', fileUrl: relayUrl, url: relayUrl }, true);
+        if (gasImg && gasImg.success && (gasImg.dataUrl || gasImg.base64)) {
+          const mime = String(gasImg.mimeType || 'image/jpeg').startsWith('image/') ? gasImg.mimeType : 'image/jpeg';
+          const dataUri = gasImg.dataUrl && String(gasImg.dataUrl).startsWith('data:image/')
+            ? gasImg.dataUrl
+            : `data:${mime};base64,${gasImg.base64}`;
+          return await _loadImageDataUrlForPdf(dataUri);
+        }
+      }
+    } catch (_gasImgErr) {}
+  }
   return null;
 }
+
+window.rpHandlePitmanPlateImgError = function (imgEl) {
+  if (!imgEl) return;
+  const stage = Number(imgEl.dataset.pitFallbackStage || 0);
+  const rawUrl = String(imgEl.dataset.rawPitmanUrl || imgEl.getAttribute('src') || '').trim();
+  const driveId = typeof extractGoogleDriveFileId === 'function' ? extractGoogleDriveFileId(rawUrl) : '';
+  if (stage === 0 && driveId) {
+    imgEl.dataset.pitFallbackStage = '1';
+    imgEl.src = `https://drive.google.com/thumbnail?id=${driveId}&sz=w1600`;
+    return;
+  }
+  if (stage <= 1 && typeof apiCall === 'function' && (driveId || /^https?:\/\//i.test(rawUrl))) {
+    imgEl.dataset.pitFallbackStage = '2';
+    apiCall('getDriveFileBase64', { fileId: driveId || '', fileUrl: rawUrl, url: rawUrl }, true)
+      .then((res) => {
+        if (res && res.success && (res.dataUrl || res.base64)) {
+          const mime = String(res.mimeType || 'image/jpeg').startsWith('image/') ? res.mimeType : 'image/jpeg';
+          imgEl.src = res.dataUrl && String(res.dataUrl).startsWith('data:image/')
+            ? res.dataUrl
+            : `data:${mime};base64,${res.base64}`;
+        } else if (typeof window.rpHandleImageError === 'function') {
+          window.rpHandleImageError(imgEl);
+        }
+      })
+      .catch(() => {
+        if (typeof window.rpHandleImageError === 'function') window.rpHandleImageError(imgEl);
+      });
+    return;
+  }
+  if (typeof window.rpHandleImageError === 'function') {
+    window.rpHandleImageError(imgEl);
+  }
+};
 
 export function buildOfficialEvaluatedScorecardHtml(d) {
   if (!d) return '';
@@ -8042,13 +8123,16 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
           window._rpCachedScorecardPdf = { key: cacheKey, pdf: built.pdf, base64: pdfBase64 };
         }
       } else {
-        // Fast client-side PDF for Hindi/non-Latin scorecards (avoids slow 15-25s GAS Drive HTML conversion)
         const htmlDoc = String(buildOfficialEvaluatedScorecardHtml(d) || '');
-        const clientB64 = await exportHtmlDocumentToPdf(htmlDoc, safeFileName, '', '', { returnBase64Only: true, silent: true });
-        if (typeof clientB64 === 'string' && clientB64.length > 100 && clientB64.length <= 4500000) {
+        let clientB64 = await exportHtmlDocumentToPdf(htmlDoc, safeFileName, '', '', { returnBase64Only: true, silent: true });
+        if (typeof clientB64 === 'string' && clientB64.length > 4500000) {
+          // Re-render large Hindi/bilingual scorecards at lighter scale so Gmail PDF attachment stays complete under size cap
+          clientB64 = await exportHtmlDocumentToPdf(htmlDoc, safeFileName, '', '', { returnBase64Only: true, silent: true, scale: 0.85, jpegQuality: 0.64 });
+        }
+        if (typeof clientB64 === 'string' && clientB64.length > 100 && clientB64.length <= 4800000) {
           pdfBase64 = clientB64;
           window._rpCachedScorecardPdf = { key: cacheKey, pdf: null, base64: pdfBase64 };
-        } else if (htmlDoc.length <= 160000) {
+        } else if (htmlDoc.length <= 450000) {
           fallbackHtml = htmlDoc;
         }
       }
@@ -8060,13 +8144,43 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
   if (!pdfBase64 && !fallbackHtml) {
     try {
       const fullHtml = String(buildOfficialEvaluatedScorecardHtml(d) || '');
-      if (fullHtml.length <= 160000) {
+      if (fullHtml.length <= 450000) {
         fallbackHtml = fullHtml;
       }
     } catch (_htmlErr) {
       fallbackHtml = '';
     }
   }
+
+  const resolvePublicEmailPitmanUrl = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s || s === '-' || s === DEFAULT_LOGO_URL) return '';
+    const dId = typeof extractGoogleDriveFileId === 'function' ? extractGoogleDriveFileId(s) : '';
+    if (dId) return `https://lh3.googleusercontent.com/d/${dId}=s1600`;
+    if (s.startsWith('/api/media-proxy')) {
+      try {
+        const u = new URL(s, window.location.origin);
+        const qd = u.searchParams.get('driveId') || '';
+        if (qd) return `https://lh3.googleusercontent.com/d/${encodeURIComponent(qd)}=s1600`;
+        const qu = u.searchParams.get('url') || '';
+        if (/^https?:\/\//i.test(qu)) return qu;
+      } catch (_e) {}
+    }
+    return /^https?:\/\//i.test(s) ? s : '';
+  };
+  const emailPitmanUrl = resolvePublicEmailPitmanUrl(d.pitmanPublicImageUrl || d.pitmanRawImageUrl || d.pitmanImageUrl || '');
+  const compactCbtReviewForEmail = (d.isCbt || d.isCbtExam)
+    ? _normalizeCbtReviewRowsForPdf(d).map((r) => ({
+        qNo: r.qNo,
+        section: r.section,
+        q: r.qText,
+        options: r.options.map((o) => ({ label: o.label, text: o.text, isCorrect: o.isCorrect, isSelected: o.isSelected })),
+        userChoiceText: r.userChoiceText,
+        correctChoiceText: r.correctChoiceText,
+        status: r.status,
+        explanation: r.explanation
+      }))
+    : undefined;
 
   try {
     const res = await apiCall('sendScorecardPdf', {
@@ -8078,6 +8192,7 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
       userName: user.name || 'Student',
       email: userEmail,
       batch: user.batch || '',
+      pitmanImageUrl: emailPitmanUrl || '',
       scorecardData: {
         examName: d.examNameVal || '',
         passageTitle: d.passageTitle || d.examNameVal || '',
@@ -8102,6 +8217,9 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
         cbtWrong: d.cbtWrong || 0,
         cbtSkipped: d.cbtSkipped || 0,
         cbtTotalQ: d.cbtTotalQ || 0,
+        cbtQuestionsReview: compactCbtReviewForEmail,
+        userTranscription: (!d.isCbt && !d.isCbtExam) ? String(d.userText || '').slice(0, 20000) : '',
+        referenceText: (!d.isCbt && !d.isCbtExam) ? String(d.refText || '').slice(0, 20000) : '',
         pitmanImageUrl: d.pitmanImageUrl || ''
       }
     }, true);
@@ -8364,6 +8482,7 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
 
         ensureSpace(Math.min(blockH + 3, pageH - 30));
         const cardTopY = y;
+        const cardStartPage = pdf.getNumberOfPages();
         const stCol = r.isCorrect ? [5, 150, 105] : (r.isUnanswered ? [100, 116, 139] : [220, 38, 38]);
 
         // If a single question with long explanation fits on one page, draw framed box; otherwise flow cleanly
@@ -8389,7 +8508,13 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
         pdf.setFontSize(8.4);
         pdf.setTextColor(15, 23, 42);
         qLines.forEach((ln) => {
-          ensureSpace(5);
+          if (cy + 5 > pageH - 14) {
+            pdf.addPage();
+            cy = 16;
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(8.4);
+            pdf.setTextColor(15, 23, 42);
+          }
           pdf.text(ln, margin + 4, cy);
           cy += 4.1;
         });
@@ -8452,13 +8577,22 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
           pdf.setFontSize(7.6);
           pdf.setTextColor(30, 58, 138);
           expLines.forEach((el) => {
+            if (cy + 4.5 > pageH - 14) {
+              pdf.addPage();
+              cy = 16;
+              pdf.setFont('helvetica', 'normal');
+              pdf.setFontSize(7.6);
+              pdf.setTextColor(30, 58, 138);
+            }
             pdf.text(el, margin + 6, cy + 0.6);
             cy += 3.7;
           });
           cy += 2.5;
         }
 
-        y = Math.max(cardTopY + blockH + 2.5, cy + 2);
+        y = pdf.getNumberOfPages() === cardStartPage
+          ? Math.max(cardTopY + blockH + 2.5, cy + 2.5)
+          : (cy + 3);
       });
     }
   } else {
@@ -8755,20 +8889,27 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     drawSectionBar(`${nextSecIdx}. Passage Comparison - Your Transcription (Top) & Master Passage (Below)`);
 
     const drawAnnotatedPassage = (title, accentRgb, htmlStr, isMono = false) => {
-      ensureSpace(16);
+      // Keep heading + separator + at least two passage lines together so headings are never clipped or orphaned
+      ensureSpace(24);
       pdf.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
-      pdf.rect(margin, y, contentW, 1.2, 'F');
+      pdf.rect(margin, y, contentW, 1.3, 'F');
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(8.8);
+      pdf.setFontSize(9.0);
       pdf.setTextColor(accentRgb[0], accentRgb[1], accentRgb[2]);
-      pdf.text(_rpCleanPdfText(title), margin + 1, y + 5.5);
-      y += 8.2;
+      const titleLines = pdf.splitTextToSize(_rpCleanPdfText(title), contentW - 2);
+      pdf.text(titleLines, margin + 1, y + 5.6);
+      const headerBottomY = y + 5.6 + Math.max(0, titleLines.length - 1) * 4.2 + 2.2;
+      pdf.setDrawColor(226, 232, 240);
+      pdf.setLineWidth(0.25);
+      pdf.line(margin, headerBottomY, pageW - margin, headerBottomY);
+      // Generous 4.6mm gap below separator ensures first token's highlight pill (y - 3.3) NEVER overlaps heading text
+      y = headerBottomY + 4.8;
 
       const tokens = _rpExtractAnnotatedTokens(htmlStr);
       const fontName = isMono ? 'courier' : 'helvetica';
       const fontSize = isMono ? 8.3 : 8.6;
-      const lineH = 5.1;
-      const spaceW = 1.6;
+      const lineH = 5.3;
+      const spaceW = 1.65;
       const maxX = pageW - margin;
       let curX = margin;
 
@@ -8777,18 +8918,29 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
         pdf.setFontSize(fontSize);
         pdf.setTextColor(100, 116, 139);
         pdf.text('(No text recorded)', margin, y);
-        y += 7;
+        y += 8;
         return;
       }
 
+      pdf.setFont(fontName, 'normal');
       pdf.setFontSize(fontSize);
-      let lastBold = null;
+      let lastBold = false;
       let lastFgKey = '';
+      const ensureLineSpace = () => {
+        if (y + lineH > pageH - 14) {
+          pdf.addPage();
+          y = 16;
+          pdf.setFont(fontName, lastBold ? 'bold' : 'normal');
+          pdf.setFontSize(fontSize);
+          lastFgKey = '';
+        }
+      };
+
       for (const tok of tokens) {
         if (tok.newline) {
           curX = margin;
           y += lineH;
-          ensureSpace(lineH + 2);
+          ensureLineSpace();
           continue;
         }
         const wantBold = Boolean(tok.bold);
@@ -8809,11 +8961,11 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
           if (curX + itemW > maxX && curX > margin) {
             curX = margin;
             y += lineH;
-            ensureSpace(lineH + 2);
+            ensureLineSpace();
           }
           if (tok.bg) {
             pdf.setFillColor(tok.bg[0], tok.bg[1], tok.bg[2]);
-            pdf.roundedRect(curX, y - 3.3, itemW, 4.3, 0.7, 0.7, 'F');
+            pdf.roundedRect(curX, y - 3.3, itemW, 4.4, 0.7, 0.7, 'F');
           }
           const fgKey = `${tok.fg[0]},${tok.fg[1]},${tok.fg[2]}`;
           if (fgKey !== lastFgKey) {
@@ -8829,7 +8981,7 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
           curX += itemW + spaceW;
         }
       }
-      y += 7.5;
+      y += 8.5;
     };
 
     drawAnnotatedPassage(`Your Transcription - User Passage (${safeNum(d.totalWordsUser, 0)} Words)`, [15, 118, 110], d.annotatedUserHtmlStr || '', true);
@@ -8905,7 +9057,12 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
     const renderRoot = iDoc.body;
     const totalH = Math.max(800, renderRoot.scrollHeight + 24);
     iframeEl.style.height = `${totalH}px`;
-    const adaptiveScale = returnBase64Only ? (totalH > 4500 ? 1.0 : 1.15) : (totalH > 6000 ? 1.15 : 1.3);
+    const adaptiveScale = Number(opts && opts.scale) > 0
+      ? Number(opts.scale)
+      : (returnBase64Only ? (totalH > 4500 ? 1.0 : 1.15) : (totalH > 6000 ? 1.15 : 1.3));
+    const jpegQuality = Number(opts && opts.jpegQuality) > 0
+      ? Number(opts.jpegQuality)
+      : (returnBase64Only ? 0.78 : 0.84);
 
     canvas = await html2canvas(renderRoot, {
       scale: adaptiveScale,
@@ -8925,6 +9082,36 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
 
     const pxPerMm = canvas.width / usableW;
     const sliceHeightPx = Math.max(1, Math.floor(usableH * pxPerMm));
+    const srcCtx = canvas.getContext('2d', { willReadFrequently: true });
+    // Smart whitespace-row page break finder: never cuts through the middle of a heading or text line
+    const findSafeCanvasCutHeight = (startY, idealH) => {
+      if (!srcCtx || startY + idealH >= canvas.height) return Math.min(idealH, canvas.height - startY);
+      const searchBand = Math.min(120, Math.floor(idealH * 0.18));
+      const scanTop = Math.max(startY + Math.floor(idealH * 0.5), startY + idealH - searchBand);
+      const scanH = Math.max(1, (startY + idealH) - scanTop);
+      try {
+        const imgData = srcCtx.getImageData(0, scanTop, canvas.width, scanH).data;
+        const rowStride = canvas.width * 4;
+        const sampleStep = Math.max(1, Math.floor(canvas.width / 120));
+        for (let r = scanH - 1; r >= 0; r--) {
+          const rowOff = r * rowStride;
+          let isCleanRow = true;
+          for (let x = 0; x < canvas.width; x += sampleStep) {
+            const p = rowOff + x * 4;
+            if (imgData[p] < 245 || imgData[p + 1] < 245 || imgData[p + 2] < 245) {
+              isCleanRow = false;
+              break;
+            }
+          }
+          if (isCleanRow) {
+            const candidateH = (scanTop + r) - startY;
+            if (candidateH >= Math.floor(idealH * 0.5)) return candidateH;
+          }
+        }
+      } catch (_scanErr) {}
+      return idealH;
+    };
+
     sliceCanvas = document.createElement('canvas');
     sliceCanvas.width = canvas.width;
     const ctx = sliceCanvas.getContext('2d', { alpha: false });
@@ -8932,7 +9119,10 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
     let pageIdx = 0;
 
     while (offsetY < canvas.height) {
-      const currentSliceH = Math.min(sliceHeightPx, canvas.height - offsetY);
+      const remainingH = canvas.height - offsetY;
+      const currentSliceH = remainingH <= sliceHeightPx
+        ? remainingH
+        : findSafeCanvasCutHeight(offsetY, sliceHeightPx);
       if (sliceCanvas.height !== currentSliceH) {
         sliceCanvas.height = currentSliceH;
       }
@@ -8941,7 +9131,7 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
         ctx.fillRect(0, 0, sliceCanvas.width, currentSliceH);
         ctx.drawImage(canvas, 0, offsetY, canvas.width, currentSliceH, 0, 0, canvas.width, currentSliceH);
       }
-      const imgData = sliceCanvas.toDataURL('image/jpeg', returnBase64Only ? 0.78 : 0.84);
+      const imgData = sliceCanvas.toDataURL('image/jpeg', jpegQuality);
       const renderedH = currentSliceH / pxPerMm;
       if (pageIdx > 0) pdf.addPage();
       pdf.addImage(imgData, 'JPEG', marginMm, marginMm, usableW, renderedH, undefined, 'FAST');

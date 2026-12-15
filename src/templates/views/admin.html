@@ -77,7 +77,7 @@
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="scheduled-alerts" onclick="switchAdminTab('scheduled-alerts', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bell"></i></span>
-          <span class="rp-atab-label">Scheduled Alerts</span>
+          <span class="rp-atab-label">Alerts, Email &amp; Telegram</span>
         </button>
         <!-- 4. Portal Configuration & Governance -->
         <button type="button" class="subtab-btn" data-admin-subtab="banner" onclick="switchAdminTab('banner', this)">
@@ -112,19 +112,16 @@
             <i class="fa-solid fa-bell"></i> Centralized Alert &amp; Auto-Dispatch Command
           </div>
           <h4 style="margin: 0; font-size: 16.5px; font-weight: 800; color: var(--secondary);">
-            Scheduled Alerts, Auto-Reports &amp; Channel Broadcasts
+            Unified Alerts, Email, Telegram &amp; WhatsApp Command Center
           </h4>
           <p style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">
-            Manage every automated Email &amp; Telegram alert, Daily &amp; Weekly report schedule, Live Test reminder, and instant broadcast from one place. (Channel links &amp; Bot Tokens remain in <strong>Enterprise &amp; Branch Ops</strong>.)
+            Manage every Email, Telegram &amp; WhatsApp channel/bot credential, automated report schedule, Live Test reminder, account reminder, and instant broadcast from this single tab.
           </p>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <span id="suite-telegram-auto-badge" style="font-size: 10.5px; font-weight: 900; padding: 4px 10px; border-radius: 999px; background: rgba(16,185,129,0.15); color: #059669; border: 1px solid rgba(16,185,129,0.35);">
             ⚡ AUTO-DISPATCH ACTIVE
           </span>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="switchAdminTab('enterprise-ops')">
-            <i class="fa-solid fa-link"></i> Channel &amp; Bot Setup
-          </button>
         </div>
       </div>
 
@@ -402,6 +399,137 @@
             <button type="button" class="btn btn-secondary btn-sm" onclick="switchAdminTab('livetests')">
               <i class="fa-solid fa-tower-broadcast"></i> Open Live Tests
             </button>
+          </div>
+        </div>
+
+        <!-- 7. Official Telegram, WhatsApp & OTP Gateway Channel Setup (Unified inside Alerts, Email & Telegram) -->
+        <div id="admin-enterprise-webhook-panel" style="grid-column: 1 / -1; background: var(--background); border: 1px solid var(--border); border-top: 3px solid #0f766e; border-radius: 12px; padding: 15px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+            <div>
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #0f766e;">7. Channel Credentials, Bot Tokens &amp; Gateways</div>
+              <h5 style="margin: 2px 0 0 0; font-size: 14.5px; font-weight: 900; color: var(--secondary);">
+                <i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Official Telegram Channels, WhatsApp Groups &amp; OTP Webhook Setup
+              </h5>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 14px; align-items: stretch;">
+            <!-- Common Channel + Bot Token Config -->
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 11px;">
+              <div style="font-size: 11.5px; font-weight: 800; color: #0284c7; margin-bottom: 6px;">
+                <i class="fa-solid fa-globe"></i> Common Telegram Channel (All Students &amp; General Alerts)
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 6px; margin-bottom: 6px;">
+                <input type="url" id="suite-telegram-channel-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Common Channel Link (https://t.me/yourchannel)">
+                <input type="text" id="suite-telegram-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Channel/Group ID (@channel or -100...)">
+              </div>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                <input type="password" id="suite-telegram-bot-token" class="form-control" style="flex: 1; min-width: min(100%, 180px); font-size: 11.5px;" placeholder="🤖 Telegram Bot Token (123456:ABC-DEF...)">
+                <button type="button" id="suite-telegram-save-btn" class="btn btn-primary btn-sm" style="background: #0f766e; border-color: #0f766e; white-space: nowrap;" onclick="saveAdminTelegramChannelConfig()">
+                  <i class="fa-solid fa-floppy-disk"></i> Save Common &amp; Bot
+                </button>
+                <button type="button" id="suite-telegram-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="if(typeof window.cancelEditAdminTelegramChannelConfig==='function') window.cancelEditAdminTelegramChannelConfig()">
+                  Cancel
+                </button>
+              </div>
+              <div id="suite-telegram-saved-config-box" style="margin-top: 8px;"></div>
+            </div>
+
+            <!-- Per-Batch Telegram Channels Config -->
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 11px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+                <span style="font-size: 11.5px; font-weight: 800; color: #4f46e5;">
+                  <i class="fa-solid fa-layer-group"></i> Batch-Specific Telegram Channels (Separate Channel Per Batch)
+                </span>
+                <span style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Auto-routes batch uploads &amp; notices</span>
+              </div>
+              <input type="hidden" id="suite-telegram-batch-edit-id" value="">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 6px; margin-bottom: 6px;">
+                <select id="suite-telegram-batch-select" class="form-control" style="font-size: 11.5px; font-weight: 700;">
+                  <option value="">-- Select Batch --</option>
+                </select>
+                <input type="url" id="suite-telegram-batch-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Batch Channel Link (https://t.me/...)">
+                <input type="text" id="suite-telegram-batch-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Chat ID (@batch or -100...)">
+              </div>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                <button type="button" id="suite-telegram-batch-save-btn" class="btn btn-primary btn-sm" style="background: #4f46e5; border-color: #4f46e5; white-space: nowrap;" onclick="saveAdminBatchTelegramChannel()">
+                  <i class="fa-solid fa-plus"></i> Save Batch Channel
+                </button>
+                <button type="button" id="suite-telegram-batch-cancel-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="cancelEditAdminBatchTelegramChannel()">
+                  Cancel
+                </button>
+              </div>
+              <div id="suite-telegram-batch-channels-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
+            </div>
+
+            <!-- Official WhatsApp Group Auto-Invite Links (Common + Per-Batch) -->
+            <div style="background: var(--surface); border: 1px solid rgba(16,185,129,0.3); border-radius: 10px; padding: 11px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+                <span style="font-size: 11.5px; font-weight: 800; color: #059669;">
+                  <i class="fa-brands fa-whatsapp"></i> Official WhatsApp Group Invite Links (Common + Per-Batch)
+                </span>
+                <span style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Auto-sent to new users &amp; batch joiners</span>
+              </div>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px;">
+                <input type="url" id="suite-whatsapp-common-link" class="form-control" style="flex: 1; min-width: min(100%, 190px); font-size: 11.5px; margin: 0;" placeholder="💬 Common WhatsApp Group Link (https://chat.whatsapp.com/...)">
+                <button type="button" id="suite-whatsapp-common-save-btn" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; white-space: nowrap;" onclick="if(typeof window.saveAdminWhatsAppGroupConfig==='function') window.saveAdminWhatsAppGroupConfig()">
+                  <i class="fa-solid fa-floppy-disk"></i> Save Common WA
+                </button>
+              </div>
+              <div id="suite-whatsapp-saved-config-box" style="margin-bottom: 8px;"></div>
+
+              <div style="border-top: 1px dashed var(--border); padding-top: 8px; margin-top: 4px;">
+                <div style="font-size: 11px; font-weight: 800; color: #047857; margin-bottom: 5px;">
+                  <i class="fa-solid fa-users-between-lines"></i> Per-Batch WhatsApp Group Links
+                </div>
+                <input type="hidden" id="suite-whatsapp-batch-edit-id" value="">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; margin-bottom: 6px;">
+                  <select id="suite-whatsapp-batch-select" class="form-control" style="font-size: 11.5px; font-weight: 700; margin: 0;">
+                    <option value="">-- Select Batch --</option>
+                  </select>
+                  <input type="url" id="suite-whatsapp-batch-link" class="form-control" style="font-size: 11.5px; margin: 0;" placeholder="🔗 Batch WhatsApp Group Link (https://chat.whatsapp.com/...)">
+                </div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                  <button type="button" id="suite-whatsapp-batch-save-btn" class="btn btn-primary btn-sm" style="background: #10b981; border-color: #10b981; white-space: nowrap;" onclick="if(typeof window.saveAdminBatchWhatsAppGroup==='function') window.saveAdminBatchWhatsAppGroup()">
+                    <i class="fa-solid fa-plus"></i> Save Batch WhatsApp
+                  </button>
+                  <button type="button" id="suite-whatsapp-batch-cancel-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="if(typeof window.cancelEditAdminBatchWhatsAppGroup==='function') window.cancelEditAdminBatchWhatsAppGroup()">
+                    Cancel
+                  </button>
+                </div>
+                <div id="suite-whatsapp-batch-groups-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
+              </div>
+              <div id="suite-whatsapp-group-status" style="font-size: 11px; color: #059669; font-weight: 700; margin-top: 6px;"></div>
+            </div>
+
+            <!-- WhatsApp OTP Gateway Webhook -->
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 11px;">
+              <div style="font-size: 12.5px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">
+                <i class="fa-brands fa-whatsapp" style="color: #059669;"></i> WhatsApp OTP Gateway Webhook (Sign-Up &amp; Mobile Verification)
+              </div>
+              <p style="font-size: 11.5px; color: var(--text-muted); margin: 0 0 8px 0; line-height: 1.45;">
+                WhatsApp delivery requires an external HTTP webhook gateway. Paste any WhatsApp webhook endpoint receiving <code>{"phone","message","otp"}</code>.
+              </p>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
+                <input type="url" id="admin-whatsapp-webhook-url" class="form-control" style="flex: 1; min-width: min(100%, 200px); font-size: 12px;" placeholder="https://your-whatsapp-gateway.example/send-otp">
+                <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="saveAdminWhatsAppGatewayConfig()">
+                  <i class="fa-solid fa-floppy-disk"></i> Save Gateway
+                </button>
+              </div>
+              <div style="margin: 10px 0 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(37,99,235,0.28); background: rgba(37,99,235,0.06);">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                  <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
+                    <input type="checkbox" id="admin-mandatory-mobile-verify-chk" onchange="toggleMandatoryMobileVerificationSetting(this.checked)" style="width: 16px; height: 16px; accent-color: #2563eb;">
+                    <span><i class="fa-solid fa-mobile-screen-button" style="color: #2563eb;"></i> Mandatory Mobile Verification (OTP) for Users</span>
+                  </label>
+                  <span id="admin-mandatory-mobile-verify-badge" style="font-size: 10.5px; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: rgba(100,116,139,0.14); color: #475569;">OFF (Optional)</span>
+                </div>
+                <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px; line-height: 1.4;">
+                  Keep <strong>OFF</strong> while WhatsApp/SMS OTP is not configured so users can sign up, login, and update profiles smoothly without mobile OTP blocks. Turn <strong>ON</strong> anytime once your OTP gateway is ready.
+                </div>
+              </div>
+              <div id="admin-whatsapp-gateway-status" style="font-size: 11px; color: var(--text-muted); margin-top: 5px; font-weight: 600;"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -1092,9 +1220,6 @@
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           <button type="button" class="btn btn-outline btn-sm" style="border-color:#4f46e5; color:#4f46e5; font-weight:700;" onclick="toggleBulkStudentPromotionWizard()" title="One-click batch-to-batch student promotion">
             <i class="fa-solid fa-wand-magic-sparkles"></i> Bulk Promote Batch
-          </button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof sendBulkVerificationRemindersNow==='function') sendBulkVerificationRemindersNow()" title="Email verification reminders to unverified / bulk-added students">
-            <i class="fa-solid fa-envelope-circle-check"></i> Remind Unverified Students
           </button>
           <button type="button" class="btn btn-primary btn-sm" onclick="loadAdminData(true, { forceFresh: true }).then(() => { renderAdminUsers(); showToast('Synced latest Users & Permissions from server.'); })">
             <i class="fa-solid fa-rotate"></i> Sync Users
@@ -2504,8 +2629,8 @@
             <span style="font-size: 12px; font-weight: 700; color: #0284c7;"><i class="fa-solid fa-cloud-arrow-up"></i> Card 4</span>
             <span class="rp-banner-card-check" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">Click to Open</span>
           </div>
-          <strong style="font-size: 14px; color: var(--secondary);">Cloud Backup, Sheet Archival &amp; Reminders</strong>
-          <span style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">Run or auto-schedule Drive backups, 90-day sheet archival, and live exam reminders.</span>
+          <strong style="font-size: 14px; color: var(--secondary);">Cloud Backup &amp; Sheet Archival</strong>
+          <span style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">Run or auto-schedule Drive backups and 90-day Google Sheet archival.</span>
         </button>
       </div>
 
@@ -2823,7 +2948,7 @@
       <div id="admin-maintenance-status-container" style="overflow-x: auto;"></div>
     </div>
 
-    <!-- MODULE 4: System Health, Cloud Backup, Archival & Live Reminder Center (Dedicated Card 4) -->
+    <!-- MODULE 4: System Health, Cloud Backup & Sheet Archival (Dedicated Card 4) -->
     <div class="card" id="admin-banner-automation-card" style="display: none; max-width: 980px; margin: 0 auto 16px auto; border-top: 4px solid #0284c7;">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
         <div>
@@ -2831,10 +2956,10 @@
             <i class="fa-solid fa-shield-halved"></i> DATABASE HEALTH, BACKUP &amp; AUTO-SCHEDULER
           </div>
           <h4 style="margin: 0; color: var(--secondary); font-size: 16px; font-weight: 800;">
-            <i class="fa-solid fa-cloud-arrow-up" style="color: #0284c7;"></i> Cloud Backup, Sheet Archival &amp; Live Reminder Center
+            <i class="fa-solid fa-cloud-arrow-up" style="color: #0284c7;"></i> Cloud Backup &amp; Sheet Archival
           </h4>
           <p style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">
-            Run immediately or configure automatic Google Sheets schedules so backups, 90-day archival, and live exam reminders run hands-free.
+            Run immediately or configure automatic Google Sheets schedules for Drive backups and 90-day archival. (All Email, Telegram &amp; Live Exam reminders are managed in <strong>Alerts, Email &amp; Telegram</strong>.)
           </p>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" style="font-weight: 800;" onclick="loadAdminSystemAutomationStatus(false)">
@@ -3126,8 +3251,7 @@
           <span class="subtab-title-label">🏢 Enterprise &amp; Branch Ops:</span>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn active" data-sub="branches" onclick="switchAdminInnerSubtab('enterprise', 'branches')">🏛️ 1. Multi-Branch Centers</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="onboarding" onclick="switchAdminInnerSubtab('enterprise', 'onboarding')">🎓 2. Bulk CSV Onboarding</button>
-          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="community" onclick="switchAdminInnerSubtab('enterprise', 'community')">✈️ 3. Telegram &amp; WhatsApp Invites</button>
-          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="all" onclick="switchAdminInnerSubtab('enterprise', 'all')">🌐 Show All</button>
+          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="all" onclick="switchAdminInnerSubtab('enterprise', 'all')">🌐 Show Both</button>
         </div>
         <div class="card" style="border-top: 4px solid #0d9488; padding: 18px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
@@ -3136,7 +3260,7 @@
                 <i class="fa-solid fa-building-shield" style="color: #0d9488;"></i> Enterprise Operations &amp; Multi-Branch Command Center
               </h4>
               <p style="margin: 4px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
-                Manage Multi-Branch Centers, Bulk CSV Student Onboarding, and Official Telegram &amp; WhatsApp Auto-Invites. (Fee Ledger lives in <strong>Fees &amp; Plans</strong>; Cloud Backup &amp; Archival lives in <strong>Banner &amp; Maintenance → Card 4</strong>.)
+                Manage Multi-Branch Centers and Bulk CSV Student Onboarding. (All Email, Telegram, WhatsApp &amp; Alert settings live in <strong>Alerts, Email &amp; Telegram</strong>; Fee Ledger lives in <strong>Fees &amp; Plans</strong>; Cloud Backup lives in <strong>Banner &amp; Maintenance → Card 4</strong>.)
               </p>
             </div>
           </div>
@@ -3204,138 +3328,9 @@
               </div>
             </div>
 
-            <!-- 2. Official Telegram & WhatsApp Channel Links Setup -->
-            <div id="admin-enterprise-webhook-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
-                <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
-                  <i class="fa-brands fa-telegram" style="color: #0284c7;"></i> 2. Official Telegram &amp; WhatsApp Channel Links Setup
-                </div>
-                <button type="button" class="btn btn-secondary btn-sm" style="min-height: 26px; font-size: 11px; font-weight: 800;" onclick="switchAdminTab('scheduled-alerts')">
-                  <i class="fa-solid fa-bell"></i> Manage Auto-Alerts &amp; Broadcasts
-                </button>
-              </div>
+            <!-- Telegram, WhatsApp & OTP Gateway configuration moved to Admin -> Alerts, Email & Telegram (zero duplicates) -->
 
-              <!-- Common Channel + Bot Token Config -->
-              <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 10px;">
-                <div style="font-size: 11.5px; font-weight: 800; color: #0284c7; margin-bottom: 6px;">
-                  <i class="fa-solid fa-globe"></i> Common Telegram Channel (All Students &amp; General Alerts)
-                </div>
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px; margin-bottom: 6px;">
-                  <input type="url" id="suite-telegram-channel-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Common Channel Link (https://t.me/yourchannel)">
-                  <input type="text" id="suite-telegram-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Channel/Group ID (@channel or -100...)">
-                </div>
-                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-                  <input type="password" id="suite-telegram-bot-token" class="form-control" style="flex: 1; min-width: min(100%, 180px); font-size: 11.5px;" placeholder="🤖 Telegram Bot Token (123456:ABC-DEF...)">
-                  <button type="button" id="suite-telegram-save-btn" class="btn btn-primary btn-sm" style="background: #0f766e; border-color: #0f766e; white-space: nowrap;" onclick="saveAdminTelegramChannelConfig()">
-                    <i class="fa-solid fa-floppy-disk"></i> Save Common &amp; Bot
-                  </button>
-                  <button type="button" id="suite-telegram-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="if(typeof window.cancelEditAdminTelegramChannelConfig==='function') window.cancelEditAdminTelegramChannelConfig()">
-                    Cancel
-                  </button>
-                </div>
-                <div id="suite-telegram-saved-config-box" style="margin-top: 8px;"></div>
-              </div>
-
-              <!-- Per-Batch Telegram Channels Config -->
-              <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 10px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
-                  <span style="font-size: 11.5px; font-weight: 800; color: #4f46e5;">
-                    <i class="fa-solid fa-layer-group"></i> Batch-Specific Telegram Channels (Separate Channel Per Batch)
-                  </span>
-                  <span style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Batch uploads &amp; notices auto-route to each batch's own channel</span>
-                </div>
-                <input type="hidden" id="suite-telegram-batch-edit-id" value="">
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 6px; margin-bottom: 6px;">
-                  <select id="suite-telegram-batch-select" class="form-control" style="font-size: 11.5px; font-weight: 700;">
-                    <option value="">-- Select Batch --</option>
-                  </select>
-                  <input type="url" id="suite-telegram-batch-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Batch Channel Link (https://t.me/...)">
-                  <input type="text" id="suite-telegram-batch-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Chat ID (@batch or -100...)">
-                </div>
-                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-                  <button type="button" id="suite-telegram-batch-save-btn" class="btn btn-primary btn-sm" style="background: #4f46e5; border-color: #4f46e5; white-space: nowrap;" onclick="saveAdminBatchTelegramChannel()">
-                    <i class="fa-solid fa-plus"></i> Save Batch Channel
-                  </button>
-                  <button type="button" id="suite-telegram-batch-cancel-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="cancelEditAdminBatchTelegramChannel()">
-                    Cancel
-                  </button>
-                </div>
-                <div id="suite-telegram-batch-channels-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
-              </div>
-
-              <!-- Telegram/Email Auto-Alert toggles & Auto-Invites are centralized in Admin -> Scheduled Alerts -->
-
-              <!-- Official WhatsApp Group Auto-Invite Links (Common + Per-Batch) -->
-              <div style="background: var(--surface); border: 1px solid rgba(16,185,129,0.3); border-radius: 10px; padding: 10px; margin-bottom: 10px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
-                  <span style="font-size: 11.5px; font-weight: 800; color: #059669;">
-                    <i class="fa-brands fa-whatsapp"></i> Official WhatsApp Group Invite Links (Common + Per-Batch Auto-Invite)
-                  </span>
-                  <span style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Auto-sent to new users &amp; batch joiners</span>
-                </div>
-                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px;">
-                  <input type="url" id="suite-whatsapp-common-link" class="form-control" style="flex: 1; min-width: min(100%, 190px); font-size: 11.5px; margin: 0;" placeholder="💬 Common WhatsApp Group Link (https://chat.whatsapp.com/...)">
-                  <button type="button" id="suite-whatsapp-common-save-btn" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; white-space: nowrap;" onclick="if(typeof window.saveAdminWhatsAppGroupConfig==='function') window.saveAdminWhatsAppGroupConfig()">
-                    <i class="fa-solid fa-floppy-disk"></i> Save Common WA
-                  </button>
-                </div>
-                <div id="suite-whatsapp-saved-config-box" style="margin-bottom: 8px;"></div>
-
-                <div style="border-top: 1px dashed var(--border); padding-top: 8px; margin-top: 4px;">
-                  <div style="font-size: 11px; font-weight: 800; color: #047857; margin-bottom: 5px;">
-                    <i class="fa-solid fa-users-between-lines"></i> Per-Batch WhatsApp Group Links
-                  </div>
-                  <input type="hidden" id="suite-whatsapp-batch-edit-id" value="">
-                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 6px; margin-bottom: 6px;">
-                    <select id="suite-whatsapp-batch-select" class="form-control" style="font-size: 11.5px; font-weight: 700; margin: 0;">
-                      <option value="">-- Select Batch --</option>
-                    </select>
-                    <input type="url" id="suite-whatsapp-batch-link" class="form-control" style="font-size: 11.5px; margin: 0;" placeholder="🔗 Batch WhatsApp Group Link (https://chat.whatsapp.com/...)">
-                  </div>
-                  <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-                    <button type="button" id="suite-whatsapp-batch-save-btn" class="btn btn-primary btn-sm" style="background: #10b981; border-color: #10b981; white-space: nowrap;" onclick="if(typeof window.saveAdminBatchWhatsAppGroup==='function') window.saveAdminBatchWhatsAppGroup()">
-                      <i class="fa-solid fa-plus"></i> Save Batch WhatsApp
-                    </button>
-                    <button type="button" id="suite-whatsapp-batch-cancel-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="if(typeof window.cancelEditAdminBatchWhatsAppGroup==='function') window.cancelEditAdminBatchWhatsAppGroup()">
-                      Cancel
-                    </button>
-                  </div>
-                  <div id="suite-whatsapp-batch-groups-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
-                </div>
-                <div id="suite-whatsapp-group-status" style="font-size: 11px; color: #059669; font-weight: 700; margin-top: 6px;"></div>
-              </div>
-
-              <!-- Instant Channel Broadcast is centralized in Admin -> Scheduled Alerts -->
-              <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);">
-                <div style="font-size: 13px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">
-                  <i class="fa-brands fa-whatsapp" style="color: #059669;"></i> WhatsApp OTP Gateway Webhook (Sign-Up &amp; Mobile Verification)
-                </div>
-                <p style="font-size: 11.5px; color: var(--text-muted); margin: 0 0 8px 0; line-height: 1.45;">
-                  WhatsApp delivery requires an external HTTP webhook gateway. Paste any WhatsApp webhook endpoint receiving <code>{"phone","message","otp"}</code>.
-                </p>
-                <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
-                  <input type="url" id="admin-whatsapp-webhook-url" class="form-control" style="flex: 1; min-width: min(100%, 200px); font-size: 12px;" placeholder="https://your-whatsapp-gateway.example/send-otp">
-                  <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="saveAdminWhatsAppGatewayConfig()">
-                    <i class="fa-solid fa-floppy-disk"></i> Save Gateway
-                  </button>
-                </div>
-                <div style="margin: 10px 0 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(37,99,235,0.28); background: rgba(37,99,235,0.06);">
-                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-                    <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
-                      <input type="checkbox" id="admin-mandatory-mobile-verify-chk" onchange="toggleMandatoryMobileVerificationSetting(this.checked)" style="width: 16px; height: 16px; accent-color: #2563eb;">
-                      <span><i class="fa-solid fa-mobile-screen-button" style="color: #2563eb;"></i> Mandatory Mobile Verification (OTP) for Users</span>
-                    </label>
-                    <span id="admin-mandatory-mobile-verify-badge" style="font-size: 10.5px; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: rgba(100,116,139,0.14); color: #475569;">OFF (Optional)</span>
-                  </div>
-                  <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px; line-height: 1.4;">
-                    Keep <strong>OFF</strong> while WhatsApp/SMS OTP is not configured so users can sign up, login, and update profiles smoothly without mobile OTP blocks. Turn <strong>ON</strong> anytime once your OTP gateway is ready.
-                  </div>
-                </div>
-                <div id="admin-whatsapp-gateway-status" style="font-size: 11px; color: var(--text-muted); margin-top: 5px; font-weight: 600;"></div>
-              </div>
-            </div>
-
-            <!-- 3. Enhanced Multi-Branch Franchise Center Hub -->
+            <!-- 2. Enhanced Multi-Branch Franchise Center Hub -->
             <div id="admin-enterprise-branches-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
                 <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">

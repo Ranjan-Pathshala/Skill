@@ -6020,6 +6020,72 @@ function _createPdfRangeTransport(totalBytes, initialData, proxyUrl) {
       return new RpPdfRangeTransport(totalBytes, initialData);
     }
 
+function _decodeBase64ToUint8Array(b64) {
+      const binStr = atob(String(b64 || ''));
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+      return bytes;
+    }
+
+function _createGasRangePdfTransport(totalBytes, initialData, relayPayload) {
+      if (typeof pdfjsLib === 'undefined' || typeof pdfjsLib.PDFDataRangeTransport !== 'function') return null;
+      class RpGasPdfRangeTransport extends pdfjsLib.PDFDataRangeTransport {
+        constructor(length, initBytes) {
+          super(length, initBytes);
+          this._relayPayload = relayPayload ? { ...relayPayload } : {};
+          this._destroyed = false;
+        }
+        requestDataRange(begin, end) {
+          if (this._destroyed) return;
+          const safeEnd = Math.max(begin, Math.min(this.length - 1, end - 1));
+          const fetchGasChunk = (attempt) => {
+            if (this._destroyed) return;
+            apiCall('getDriveFileBase64', {
+              ...this._relayPayload,
+              rangeStart: begin,
+              rangeEnd: safeEnd
+            }, true)
+              .then((res) => {
+                if (this._destroyed) return;
+                if (!res || !res.success || !res.base64) {
+                  throw new Error((res && res.message) || 'GAS range chunk failed');
+                }
+                const u8 = _decodeBase64ToUint8Array(res.base64);
+                const expectedLen = safeEnd - begin + 1;
+                if (res.statusCode === 200 && u8.byteLength > expectedLen && u8.byteLength >= safeEnd + 1) {
+                  this.onDataRange(begin, u8.slice(begin, safeEnd + 1));
+                } else {
+                  this.onDataRange(begin, u8);
+                }
+              })
+              .catch((err) => {
+                if (this._destroyed) return;
+                if (attempt < 2) {
+                  setTimeout(() => fetchGasChunk(attempt + 1), 450 * (attempt + 1));
+                } else {
+                  console.warn('GAS PDF range chunk failed — aborting transport:', begin, safeEnd, err);
+                  this._destroyed = true;
+                  if (typeof this.onDataProgressiveDone === 'function') {
+                    try { this.onDataProgressiveDone(); } catch (_dErr) {}
+                  }
+                  if (typeof this.abort === 'function') {
+                    try { super.abort(); } catch (_aErr) {}
+                  }
+                }
+              });
+          };
+          fetchGasChunk(0);
+        }
+        abortInflightOnly() {
+          this._destroyed = true;
+        }
+        abort() {
+          this._destroyed = true;
+        }
+      }
+      return new RpGasPdfRangeTransport(totalBytes, initialData);
+    }
+
 function _normalizeExternalDocUrlForReader(rawUrl) {
       let clean = String(rawUrl || '').trim();
       if (!clean) return '';
@@ -7016,11 +7082,10 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 } catch (_corsErr) {}
               }
 
-              // 3. Google Apps Script Cloud Relay fallback for Drive PDFs/images and static-host non-CORS PDFs (< 15-25 MB)
+              // 3. Google Apps Script Cloud Relay for Drive PDFs/images and static-host PDFs (full base64 < 18 MB, or HTTP Range streaming up to 400 MB!)
               const canTryCloudRelay = isGoogleDrive || window.__RP_MEDIA_PROXY_AVAILABLE__ === false;
-              if (!customPdfDoc && !pdfSource && _rpPdfOpenSessionId === mySessionId && (window._rpTabActionEpoch || 0) === startTabEpoch && canTryCloudRelay && (!knownByteLength || knownByteLength < 25 * 1024 * 1024)) {
+              if (!customPdfDoc && !pdfSource && _rpPdfOpenSessionId === mySessionId && (window._rpTabActionEpoch || 0) === startTabEpoch && canTryCloudRelay) {
                 try {
-                  if (statusMsgEl) startPdfProgressTrickle(76, 'Fetching Study Document', 'Loading via secure cloud relay...', 'violet', 400);
                   const relayPayload = {
                     fileId: extractGoogleDriveFileId(rawUrl) || '',
                     fileUrl: rawUrl,
@@ -7029,30 +7094,84 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     bookId: previewBookId || String(normalizedOpts?.bookId || (normalizedOpts?.strictBookDownloadPolicy ? optMatId : '') || ''),
                     isBookSample: Boolean(maxPreviewPages > 0 || normalizedOpts?.isBookSample)
                   };
-                  const proxyRes = await apiCall('getDriveFileBase64', relayPayload, true);
-                  stopPdfProgressTrickle();
-                  if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
-                  if (proxyRes && proxyRes.success && proxyRes.base64) {
-                    const binStr = atob(proxyRes.base64);
-                    const bytes = new Uint8Array(binStr.length);
-                    for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-                    const imgMime = _detectImageMagicBytes(bytes);
-                    if (imgMime) {
-                      const imgBlob = new Blob([bytes], { type: imgMime });
-                      showInlineImageInReader(_replaceActivePdfBlobUrl(imgBlob));
-                      return;
+
+                  const tryMountGasRangePdf = async (hintBytes) => {
+                    if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return false;
+                    if (statusMsgEl) startPdfProgressTrickle(80, 'Streaming Large PDF', 'Opening high-speed chunked PDF reader...', 'violet', 350);
+                    const initEnd = 262143;
+                    const c0Res = await apiCall('getDriveFileBase64', {
+                      ...relayPayload,
+                      rangeStart: 0,
+                      rangeEnd: initEnd
+                    }, true);
+                    stopPdfProgressTrickle();
+                    if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return false;
+                    if (c0Res && c0Res.success && c0Res.base64) {
+                      const firstBytes = _decodeBase64ToUint8Array(c0Res.base64);
+                      if (isPdfMagicHeader(firstBytes)) {
+                        const totalLen = Number(c0Res.totalSize || hintBytes || knownByteLength || 0);
+                        if (totalLen > firstBytes.byteLength && c0Res.statusCode === 206) {
+                          const gasRange = _createGasRangePdfTransport(totalLen, firstBytes.slice(0), relayPayload);
+                          if (gasRange) {
+                            lastServerPdfErrorMsg = '';
+                            knownByteLength = totalLen;
+                            _rpActivePdfRangeTransport = gasRange;
+                            window.__rpActivePdfRangeMeta = {
+                              mode: 'gas',
+                              totalLength: totalLen,
+                              firstChunkCopy: firstBytes.slice(0),
+                              relayPayload: { ...relayPayload }
+                            };
+                            pdfSource = {
+                              range: gasRange,
+                              length: totalLen,
+                              rangeChunkSize: totalLen > 20 * 1024 * 1024 ? 1048576 : 524288,
+                              disableAutoFetch: true,
+                              disableStream: true
+                            };
+                            return true;
+                          }
+                        } else if (firstBytes.byteLength > 64) {
+                          lastServerPdfErrorMsg = '';
+                          fetchedPdfBytesForBlobFallback = firstBytes;
+                          if (firstBytes.byteLength <= 20 * 1024 * 1024) _storePdfBytesInCache(pdfCacheKey, firstBytes);
+                          pdfSource = { data: firstBytes.slice(0) };
+                          return true;
+                        }
+                      }
                     }
-                    if (isPdfMagicHeader(bytes)) {
-                      lastServerPdfErrorMsg = '';
-                      fetchedPdfBytesForBlobFallback = bytes;
-                      _storePdfBytesInCache(pdfCacheKey, bytes);
-                      pdfSource = { data: bytes.slice(0) };
+                    return false;
+                  };
+
+                  if (knownByteLength >= 15 * 1024 * 1024) {
+                    await tryMountGasRangePdf(knownByteLength);
+                  } else {
+                    if (statusMsgEl) startPdfProgressTrickle(76, 'Fetching Study Document', 'Loading via secure cloud relay...', 'violet', 400);
+                    const proxyRes = await apiCall('getDriveFileBase64', relayPayload, true);
+                    stopPdfProgressTrickle();
+                    if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+                    if (proxyRes && proxyRes.success && proxyRes.base64) {
+                      const bytes = _decodeBase64ToUint8Array(proxyRes.base64);
+                      const imgMime = _detectImageMagicBytes(bytes);
+                      if (imgMime) {
+                        const imgBlob = new Blob([bytes], { type: imgMime });
+                        showInlineImageInReader(_replaceActivePdfBlobUrl(imgBlob));
+                        return;
+                      }
+                      if (isPdfMagicHeader(bytes)) {
+                        lastServerPdfErrorMsg = '';
+                        fetchedPdfBytesForBlobFallback = bytes;
+                        _storePdfBytesInCache(pdfCacheKey, bytes);
+                        pdfSource = { data: bytes.slice(0) };
+                      }
+                    } else if (proxyRes && proxyRes.tooLargeForRelay) {
+                      // Large PDF (>18 MB, up to 400 MB): mount GAS HTTP Range transport into native PDF.js canvas so two-finger pinch zoom & Next/Prev work natively!
+                      const largeSize = Math.max(knownByteLength, Number(proxyRes.sizeBytes || 26 * 1024 * 1024));
+                      knownByteLength = largeSize;
+                      await tryMountGasRangePdf(largeSize);
+                    } else if (proxyRes && proxyRes.message && !lastServerPdfErrorMsg) {
+                      lastServerPdfErrorMsg = String(proxyRes.message);
                     }
-                  } else if (proxyRes && proxyRes.tooLargeForRelay) {
-                    // File exceeds Apps Script 15MB relay cap (up to 400 MB) — transition directly to zero-footprint streaming viewer without error banner
-                    knownByteLength = Math.max(knownByteLength, Number(proxyRes.sizeBytes || 26 * 1024 * 1024));
-                  } else if (proxyRes && proxyRes.message && !lastServerPdfErrorMsg) {
-                    lastServerPdfErrorMsg = String(proxyRes.message);
                   }
                 } catch (_gasErr) {}
               }
@@ -7117,7 +7236,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               if (pdfSource.range && window.__rpActivePdfRangeMeta) {
                 const rm = window.__rpActivePdfRangeMeta;
                 try { if (_rpActivePdfRangeTransport && typeof _rpActivePdfRangeTransport.abort === 'function') _rpActivePdfRangeTransport.abort(); } catch (_a) {}
-                const freshRange = _createPdfRangeTransport(rm.totalLength, rm.firstChunkCopy.slice(0), rm.fetchUrl);
+                const freshRange = rm.mode === 'gas'
+                  ? _createGasRangePdfTransport(rm.totalLength, rm.firstChunkCopy.slice(0), rm.relayPayload)
+                  : _createPdfRangeTransport(rm.totalLength, rm.firstChunkCopy.slice(0), rm.fetchUrl);
                 if (freshRange) {
                   _rpActivePdfRangeTransport = freshRange;
                   pdfSource = {
@@ -7205,11 +7326,23 @@ function _navigateFallbackPdfIframe(pageNum) {
       const iframe = document.getElementById('custom-pdf-embed-iframe');
       if (!iframe) return;
       if (customPdfFallbackIsDrivePreview) {
-        // Google Drive preview owns internal scrolling; scroll outer reader container when zoomed, or step via hash hint
         const scrollContainer = document.getElementById('custom-pdf-scroll-container');
         if (scrollContainer && scrollContainer.scrollHeight > scrollContainer.clientHeight + 20) {
           const stepH = Math.max(260, Math.round(scrollContainer.clientHeight * 0.85));
           scrollContainer.scrollTo({ top: Math.max(0, (targetPage - 1) * stepH), behavior: 'smooth' });
+        }
+        const driveBase = String(customPdfRawEmbedUrl || iframe.getAttribute('src') || '').split('#')[0].trim();
+        if (driveBase) {
+          const nextDriveUrl = `${driveBase}#page=${targetPage}`;
+          try {
+            const clone = iframe.cloneNode(false);
+            clone.setAttribute('src', nextDriveUrl);
+            if (iframe.parentNode) {
+              iframe.parentNode.replaceChild(clone, iframe);
+              return;
+            }
+          } catch (_drvRepErr) {}
+          iframe.src = nextDriveUrl;
         }
         return;
       }
@@ -7612,7 +7745,7 @@ export function changeCustomPdfPage(delta) {
     }
 
 export function adjustPdfZoom(amount) {
-      pdfZoomLevel = Math.max(0.5, Math.min(3.0, +(pdfZoomLevel + amount).toFixed(2)));
+      pdfZoomLevel = Math.max(0.5, Math.min(3.5, +(pdfZoomLevel + amount).toFixed(2)));
       if (customPdfDoc) {
         renderCustomPdfPage(customPdfPageNum);
       } else {

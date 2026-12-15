@@ -818,11 +818,17 @@ export function triggerAdminRenderer(subTab) {
     renderAdminEvaluationRulesTable();
   }
   if (subTab === 'scheduled-alerts') {
+    if (typeof window.populateTelegramBatchDropdowns === 'function') {
+      try { window.populateTelegramBatchDropdowns(); } catch (_e) {}
+    }
     if (typeof window.loadAdminTelegramChannelConfig === 'function') {
       try { window.loadAdminTelegramChannelConfig(); } catch (_e) {}
     }
     if (typeof window.renderSavedWhatsAppGroupConfigSummary === 'function') {
       try { window.renderSavedWhatsAppGroupConfigSummary(); } catch (_e) {}
+    }
+    if (typeof window.loadAdminWhatsAppGatewayConfig === 'function') {
+      try { window.loadAdminWhatsAppGatewayConfig(); } catch (_e) {}
     }
     if (typeof window.syncWeeklyAutoBadgesUI === 'function') {
       try { window.syncWeeklyAutoBadgesUI(); } catch (_e) {}
