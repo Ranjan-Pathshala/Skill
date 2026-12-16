@@ -927,6 +927,7 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
 
 export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skipInstructions = false, _bypassDraftPrompt = false) {
       if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('starting a CBT Mock Exam')) return;
+      window._rpUserExitedCbtFullscreen = false;
       if (_skipInstructions && typeof window.requestExamNativeFullscreen === 'function') {
         window.requestExamNativeFullscreen(true);
       }
@@ -1259,15 +1260,29 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       const navBackdrop = document.getElementById('nav-menu-backdrop');
       if (navDrawer) navDrawer.classList.remove('mobile-open');
       if (navBackdrop) navBackdrop.classList.remove('active');
+      document.body.classList.add('cbt-exam-fullscreen-lock');
       if (examSec) {
         examSec.style.display = 'flex';
         examSec.style.flexDirection = 'column';
         examSec.classList.add('cbt-fullscreen-active');
+        if (!examSec.dataset.rpFsFallbackBound) {
+          examSec.dataset.rpFsFallbackBound = '1';
+          examSec.addEventListener('pointerdown', () => {
+            if (!window.isCbtExamActive || window._rpUserExitedCbtFullscreen) return;
+            const fsNow = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
+            if (!fsNow && typeof window.requestExamNativeFullscreen === 'function') {
+              window.requestExamNativeFullscreen(true);
+            }
+          }, { passive: true });
+        }
+      }
+      if (typeof window.__syncRpHeaderBottom === 'function') {
+        window.__syncRpHeaderBottom();
       }
       if (typeof window.__syncRpTaskbarSafePadding === 'function') {
         window.__syncRpTaskbarSafePadding();
-        setTimeout(() => window.__syncRpTaskbarSafePadding?.(), 110);
-        setTimeout(() => window.__syncRpTaskbarSafePadding?.(), 320);
+        setTimeout(() => { window.__syncRpHeaderBottom?.(); window.__syncRpTaskbarSafePadding?.(); }, 110);
+        setTimeout(() => { window.__syncRpHeaderBottom?.(); window.__syncRpTaskbarSafePadding?.(); }, 320);
       }
       renderGlobalWatermark();
       // toggleCbtFullScreen & applyCbtCrashRecoveryDraft are unified at module top-level above
@@ -1466,7 +1481,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       logPortalAction('START_CBT_EXAM', `Started CBT Exam: ${found.title} (${found.id})`);
 
       // 👉 Requirement #9: Support both Full Exam Timer and Sectional Timer (including Combined 2-in-1 Sections)
-      const sections = [...new Set(found.questions.map(q => q.section || 'General'))];
+      const sections = getCbtOrderedSections(found);
       activeCbtSectionName = sections[0] || 'General';
       cbtSectionTimersMap = {};
 
@@ -3688,8 +3703,11 @@ window.launchCustomCbtMistakeMiniQuiz = function(limitCount, sourceType) {
         } else if (typeof window.switchView === 'function') {
             window.switchView('cbttest');
         }
+        if (typeof window.requestExamNativeFullscreen === 'function') {
+            window.requestExamNativeFullscreen(true);
+        }
         if (typeof window.startCbtMockTest === 'function') {
-            window.startCbtMockTest(customTestId);
+            window.startCbtMockTest(customTestId, null, true);
             if (typeof showToast === 'function') showToast(`🎯 Started ${customTestObj.title} (Practice Mode — No Negative Marking)!`, 'success');
         }
     };

@@ -1018,6 +1018,30 @@ export function renderDashboardUI() {
       if (document.getElementById('stat-videocourses')) document.getElementById('stat-videocourses').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalVideoCourses !== undefined) ? portalState.globalData.stats.totalVideoCourses : videoCourseCount;
       if (document.getElementById('stat-cbt-uploaded')) document.getElementById('stat-cbt-uploaded').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalCbtTests !== undefined && portalState.globalData.stats.totalCbtTests > 0) ? portalState.globalData.stats.totalCbtTests : cbtCount;
       if (document.getElementById('stat-total-tests-given')) document.getElementById('stat-total-tests-given').innerText = totalTestsGivenCount;
+      if (typeof window.getScheduledLiveTestsList === 'function') {
+        const ltRaw = window.getScheduledLiveTestsList() || [];
+        const ltNow = Date.now();
+        const ltEligible = ltRaw.filter(lt => {
+          const stLow = String(lt?.status || '').trim().toLowerCase();
+          if (stLow === 'hidden' || stLow === 'archived' || stLow === 'deleted') return false;
+          const eMs = new Date(lt?.endTime).getTime();
+          const disMins = (lt?.disappearAfterMinutes !== undefined && lt?.disappearAfterMinutes !== null && Number.isFinite(Number(lt.disappearAfterMinutes)) && Number(lt.disappearAfterMinutes) >= 0) ? Number(lt.disappearAfterMinutes) : 60;
+          const disMs = eMs + (disMins * 60000);
+          return isNaN(disMs) || ltNow < disMs;
+        });
+        const ltUpcoming = ltEligible.filter(lt => ltNow < new Date(lt?.startTime).getTime()).length;
+        const ltLiveNow = ltEligible.filter(lt => {
+          const s = new Date(lt?.startTime).getTime();
+          const e = new Date(lt?.endTime).getTime();
+          return ltNow >= s && ltNow < e;
+        }).length;
+        const totLtEl = document.getElementById('stat-total-live-tests');
+        const upLtEl = document.getElementById('stat-upcoming-live-tests');
+        const nowLtEl = document.getElementById('stat-live-now-tests');
+        if (totLtEl) totLtEl.innerText = String(ltEligible.length);
+        if (upLtEl) upLtEl.innerText = String(ltUpcoming);
+        if (nowLtEl) nowLtEl.innerText = String(ltLiveNow);
+      }
 
       const resolvedFooter = resolveAuthoritativeFooterStats({
         serverStats: portalState.globalData?.stats || null,
@@ -2985,9 +3009,6 @@ export function formatTextWithUrlButtons(text, contextTitle = 'Attached Study Ma
                 <a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none;">
                   <i class="fa-solid fa-up-right-from-square"></i> Open Official Link
                 </a>
-                <button type="button" class="btn btn-secondary btn-sm" style="display:inline-flex; align-items:center; gap:5px;" onclick="openUniversalMediaViewer('${safeJsUrl}', '${safeJsTitle}', 'auto')">
-                  <i class="fa-solid fa-circle-info"></i> Details
-                </button>
               </span>`;
             } else if (kind === 'audio') {
               out += `<br><button type="button" class="btn btn-primary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; margin: 6px 0;" onclick="openUniversalMediaViewer('${safeJsUrl}', '${safeJsTitle}', true)">

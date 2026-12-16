@@ -3160,6 +3160,19 @@ export function renderLiveTestsEverywhere() {
 
       const sortedFullList = [...liveNowItems, ...upcomingItems, ...recentEndedItems];
 
+      const dashTotalLtEl = document.getElementById('stat-total-live-tests');
+      if (dashTotalLtEl && dashTotalLtEl.textContent !== String(list.length)) {
+        dashTotalLtEl.textContent = String(list.length);
+      }
+      const dashUpcomingLtEl = document.getElementById('stat-upcoming-live-tests');
+      if (dashUpcomingLtEl && dashUpcomingLtEl.textContent !== String(upcomingItems.length)) {
+        dashUpcomingLtEl.textContent = String(upcomingItems.length);
+      }
+      const dashLiveNowLtEl = document.getElementById('stat-live-now-tests');
+      if (dashLiveNowLtEl && dashLiveNowLtEl.textContent !== String(liveNowItems.length)) {
+        dashLiveNowLtEl.textContent = String(liveNowItems.length);
+      }
+
       // Dashboard keeps Live Test cards hidden so the home screen stays uncluttered; full Live Contests live in the dedicated Live Tests tab.
       const dashStripEl = document.getElementById('dashboard-live-tests-strip');
       if (dashStripEl) {
@@ -3235,7 +3248,11 @@ export function renderLiveTestsEverywhere() {
               renderLiveTestsEverywhere();
             }
           } else if (_ltTickCounter % 5 === 0) {
-            try { checkAndRenderLiveTestAutoReminders(); } catch (e) {}
+            if (portalState.activeTab === 'dashboard') {
+              try { renderLiveTestsEverywhere(); } catch (e) {}
+            } else {
+              try { checkAndRenderLiveTestAutoReminders(); } catch (e) {}
+            }
           }
         }, 1000);
       } else if (!hasTickingTest && window._rpLiveTestSecondTicker) {
@@ -3318,23 +3335,21 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
   const uid = String(portalState.currentUser.userId || portalState.currentUser.email || '').trim();
   const sessionToken = String(portalState.currentUser.sessionToken || '').trim();
 
-  let eligible = Array.isArray(preFilteredList) ? preFilteredList : null;
-  if (!eligible) {
-    const rawList = getScheduledLiveTestsList();
-    const myBatch = typeof getUserAssignedBatch === 'function'
-      ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
-      : 'RP-Trail';
-    const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
-    eligible = rawList.filter(lt => {
-      if (!lt || !lt.startTime || !lt.endTime) return false;
-      const eMs = new Date(lt.endTime).getTime();
-      if (isNaN(eMs) || nowMs >= eMs) return false;
-      if (isAdmin) return true;
-      const tb = String(lt.targetBatch || 'ALL').trim();
-      if (!tb || tb.toUpperCase() === 'ALL') return true;
-      return myBatchSet.has(tb.toLowerCase());
-    });
-  }
+  const sourcePool = Array.isArray(preFilteredList) ? preFilteredList : getScheduledLiveTestsList();
+  const myBatch = typeof getUserAssignedBatch === 'function'
+    ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
+    : 'RP-Trail';
+  const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
+  const eligible = sourcePool.filter(lt => {
+    if (!lt || !lt.startTime || !lt.endTime) return false;
+    const eMs = new Date(lt.endTime).getTime();
+    if (isNaN(eMs) || nowMs >= eMs) return false;
+    if (isAdmin) return true;
+    const tb = String(lt.targetBatch || 'ALL').trim();
+    if (!tb || tb.toUpperCase() === 'ALL') return true;
+    const targets = tb.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
+    return targets.some(t => t === 'all' || myBatchSet.has(t));
+  });
 
   const dismissedSet = _readJsonSetSafe(window.sessionStorage, _RP_DISMISSED_REMINDER_SESSION_KEY);
   const triggeredSet = _readJsonSetSafe(window.localStorage, _RP_TRIGGERED_REMINDER_LOCAL_KEY);

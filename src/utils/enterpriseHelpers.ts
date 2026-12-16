@@ -156,6 +156,12 @@ export function formatSingleSubmissionDateTime(
   return datePart || subStr || '-';
 }
 
+export interface RepeatedMistakeWordEntry {
+  word: string;
+  count: number;
+  categories: string[];
+}
+
 export interface TopMistakeSummaryInput {
   matchingWords?: number | string;
   totalWordsMaterial?: number | string;
@@ -166,12 +172,16 @@ export interface TopMistakeSummaryInput {
   singularPluralCount?: number | string;
   capitalErrorCount?: number | string;
   totalPunctErrorCount?: number | string;
+  multiMistakeWords?: Array<{ word?: string; count?: number }> | Record<string, number> | null;
+  repeatedMistakeWordsList?: Array<{ word?: string; count?: number; categories?: string[] }> | null;
   sectionWiseMistakeDetails?: {
-    wrongWords?: Array<{ refWord?: string; userWord?: string }>;
-    omittedWords?: Array<{ refWord?: string; userWord?: string }>;
-    extraWords?: Array<{ refWord?: string; userWord?: string }>;
-    verbErrors?: Array<{ refWord?: string; userWord?: string }>;
-    singularPlural?: Array<{ refWord?: string; userWord?: string }>;
+    wrongWords?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
+    omittedWords?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
+    extraWords?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
+    verbErrors?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
+    singularPlural?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
+    capitalErrors?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
+    punctErrors?: Array<{ refWord?: string; userWord?: string; subType?: string; isSecondaryOnly?: boolean }>;
   } | null;
 }
 
@@ -196,30 +206,98 @@ export function computeTopMistakeAndAccuracySummary(input: TopMistakeSummaryInpu
     { label: 'Punctuation', count: num(input.totalPunctErrorCount) },
   ];
   const totalMistakeWordsCount = categories.reduce((acc, c) => acc + c.count, 0);
-  const sortedCats = [...categories].sort((a, b) => b.count - a.count);
-  const topCat = sortedCats[0];
-  const highestMistakeCategoryLabel = topCat && topCat.count > 0
-    ? `${topCat.label} (${topCat.count})`
-    : 'None (0 Mistakes)';
 
+  // "Highest mistake words" strictly counts words that have 2+ mistakes on the SAME word.
   const wordFreq = new Map<string, number>();
+  const wordCategories = new Map<string, Set<string>>();
+  const cleanWordKey = (raw: unknown) => String(raw || '')
+    .replace(/^[^a-zA-Z0-9\u0900-\u097F]+|[^a-zA-Z0-9\u0900-\u097F]+$/g, '')
+    .trim()
+    .toLowerCase();
+  const addWordCategory = (key: string, cat: string) => {
+    if (!key || !cat) return;
+    let set = wordCategories.get(key);
+    if (!set) {
+      set = new Set<string>();
+      wordCategories.set(key, set);
+    }
+    set.add(cat);
+  };
+
   const details = input.sectionWiseMistakeDetails;
   if (details && typeof details === 'object') {
-    const lists = [details.wrongWords, details.omittedWords, details.verbErrors, details.singularPlural];
-    for (const lst of lists) {
-      if (!Array.isArray(lst)) continue;
-      for (const item of lst) {
-        const rawW = String(item?.refWord || item?.userWord || '').replace(/[^a-zA-Z0-9\u0900-\u097F'-]/g, '').trim();
-        if (!rawW || rawW.startsWith('(')) continue;
-        const key = rawW.toLowerCase();
+    const typedLists: Array<{
+      items?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
+      category: string;
+    }> = [
+      { items: details.wrongWords, category: 'Spelling / Wrong' },
+      { items: details.omittedWords, category: 'Word Left' },
+      { items: details.extraWords, category: 'Extra Word' },
+      { items: details.verbErrors, category: 'Verb Form' },
+      { items: details.singularPlural, category: 'Singular / Plural' },
+      { items: details.capitalErrors, category: 'Capitalization' },
+      { items: details.punctErrors, category: 'Punctuation' },
+    ];
+    for (const { items, category } of typedLists) {
+      if (!Array.isArray(items)) continue;
+      for (const item of items) {
+        if (item?.isSecondaryOnly) continue;
+        const refCandidate = String(item?.refWord || '').trim();
+        const userCandidate = String(item?.userWord || '').trim();
+        const chosen = (refCandidate && !refCandidate.startsWith('(')) ? refCandidate : userCandidate;
+        if (!chosen || chosen.startsWith('(')) continue;
+        const key = cleanWordKey(chosen);
+        if (!key) continue;
         wordFreq.set(key, (wordFreq.get(key) || 0) + 1);
+        addWordCategory(key, category);
+      }
+    }
+  } else if (Array.isArray(input.repeatedMistakeWordsList) && input.repeatedMistakeWordsList.length > 0) {
+    for (const entry of input.repeatedMistakeWordsList) {
+      const key = cleanWordKey(entry?.word);
+      const cnt = num(entry?.count);
+      if (key && cnt >= 2) {
+        wordFreq.set(key, Math.max(wordFreq.get(key) || 0, cnt));
+        if (Array.isArray(entry?.categories)) {
+          entry.categories.forEach((cat) => addWordCategory(key, String(cat || '').trim()));
+        }
+      }
+    }
+  } else if (input.multiMistakeWords) {
+    if (Array.isArray(input.multiMistakeWords)) {
+      for (const entry of input.multiMistakeWords) {
+        const key = cleanWordKey(entry?.word);
+        const cnt = num(entry?.count);
+        if (key && cnt >= 2) wordFreq.set(key, Math.max(wordFreq.get(key) || 0, cnt));
+      }
+    } else if (typeof input.multiMistakeWords === 'object') {
+      for (const [rawKey, rawCnt] of Object.entries(input.multiMistakeWords)) {
+        const key = cleanWordKey(rawKey);
+        const cnt = num(rawCnt);
+        if (key && cnt >= 2) wordFreq.set(key, Math.max(wordFreq.get(key) || 0, cnt));
       }
     }
   }
-  const topWordsList = Array.from(wordFreq.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([w, cnt]) => (cnt > 1 ? `${w} (${cnt}x)` : w));
+
+  const repeatedEntries = Array.from(wordFreq.entries())
+    .filter(([, cnt]) => cnt >= 2)
+    .sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]));
+
+  const repeatedMistakeWordsList: RepeatedMistakeWordEntry[] = repeatedEntries.map(([word, count]) => ({
+    word,
+    count,
+    categories: Array.from(wordCategories.get(word) || []),
+  }));
+
+  const highestMistakeWordsCount = repeatedEntries.length;
+  const topWordsList = repeatedEntries.slice(0, 3).map(([w, cnt]) => `${w} (${cnt}x)`);
+  const remainingRepeated = Math.max(0, highestMistakeWordsCount - topWordsList.length);
+  const highestMistakeCategoryLabel = highestMistakeWordsCount > 0
+    ? `${topWordsList.join(', ')}${remainingRepeated > 0 ? ` +${remainingRepeated} more` : ''}`
+    : '0 Words (No 2+ same-word mistakes)';
+  const topRepeatedMistakeWords = repeatedEntries.length > 0
+    ? repeatedEntries.slice(0, 5).map(([w, cnt]) => `${w} (${cnt}x)`).join(', ')
+    : 'None';
 
   return {
     accurateWordsCount,
@@ -227,9 +305,10 @@ export function computeTopMistakeAndAccuracySummary(input: TopMistakeSummaryInpu
     accurateWordsPct,
     accurateWordsLabel: `${accurateWordsCount} / ${totalMasterWords}`,
     totalMistakeWordsCount,
-    highestMistakeWordsCount: topCat ? topCat.count : 0,
+    highestMistakeWordsCount,
     highestMistakeCategoryLabel,
-    topRepeatedMistakeWords: topWordsList.length > 0 ? topWordsList.join(', ') : highestMistakeCategoryLabel,
+    topRepeatedMistakeWords,
+    repeatedMistakeWordsList,
   };
 }
 

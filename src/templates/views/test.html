@@ -14,7 +14,7 @@
 
       <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex: 1 1 320px; justify-content: flex-end; min-width: 0;">
         <div style="flex: 1 1 175px; min-width: 140px; max-width: 260px;">
-          <input type="text" id="history-search-input" class="form-control" placeholder="Search exam or passage..." oninput="currentHistoryPage = 1; document.getElementById('history-type-filter').value='ALL'; renderTestHistoryTable();" style="width: 100%; min-height: 36px; padding: 6px 12px; font-size: 12.5px; margin: 0;">
+          <input type="text" id="history-search-input" class="form-control" placeholder="Search exam or passage..." oninput="debouncePortalAction('historySearch', () => { currentHistoryPage = 1; document.getElementById('history-type-filter').value='ALL'; renderTestHistoryTable(); }, 140);" style="width: 100%; min-height: 36px; padding: 6px 12px; font-size: 12.5px; margin: 0;">
         </div>
 
         <select id="history-type-filter" class="form-control" onchange="currentHistoryPage = 1; renderTestHistoryTable()" style="flex: 1 1 150px; min-width: 135px; max-width: 205px; min-height: 36px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; margin: 0;">

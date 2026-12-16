@@ -2057,11 +2057,13 @@ window.requestExamNativeFullscreen = function(enable = true) {
 window.togglePortalFullscreen = function() {
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
     const isF11Win = isPortalAlreadyInF11OrDisplayFullscreen();
-    if (!fsEl && isF11Win) {
+    if (fsEl || isF11Win) {
+      window._rpUserExitedCbtFullscreen = true;
       window.exitExamNativeFullscreen?.();
       return;
     }
-    window.requestExamNativeFullscreen(!fsEl);
+    window._rpUserExitedCbtFullscreen = false;
+    window.requestExamNativeFullscreen(true);
   };
 
 window.exitExamNativeFullscreen = function() {

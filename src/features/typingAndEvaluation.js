@@ -3805,8 +3805,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             y: 822,
             size: wmSize,
             font: fontBold,
-            color: pdfLibRef.rgb(0.85, 0.1, 0.1),
-            opacity: 0.9
+            color: pdfLibRef.rgb(0.75, 0.12, 0.12),
+            opacity: 0.32
           });
           page.drawText(safeAscii(`${title || 'Study Material'} (Page ${p + 1} of ${totalPages})`), { x: 45, y: 795, size: 13, font: fontBold, color: pdfLibRef.rgb(0.1, 0.15, 0.35) });
           const slice = lines.slice(p * linesPerPage, (p + 1) * linesPerPage);
@@ -5069,6 +5069,18 @@ export async function submitStenoTest(event) {
     missed: detectedMistakeWordsInTest.slice(),
     correct: matchedCorrectWordsInTest.slice()
   };
+  if (weakSourceType === 'audio') {
+    const rawAudioSrcForPayload = String(
+      (portalState.pendingAudioDictationItem && (portalState.pendingAudioDictationItem.ContentOrUrl || portalState.pendingAudioDictationItem.AudioUrl || portalState.pendingAudioDictationItem.audioUrl)) ||
+      (activeLiveTestObj && (activeLiveTestObj.audioUrl || activeLiveTestObj.AudioUrl || activeLiveTestObj.contentUrl)) ||
+      window.currentAdminAudioCloudUrl ||
+      ''
+    ).trim();
+    if (rawAudioSrcForPayload && rawAudioSrcForPayload !== '-') {
+      payload.audioUrl = rawAudioSrcForPayload;
+      payload.AudioUrl = rawAudioSrcForPayload;
+    }
+  }
   // Prevent a finished audio dictation from leaking into subsequent typing/pitman submissions
   portalState.pendingAudioDictationItem = null;
 
@@ -5447,6 +5459,10 @@ export function renderTestHistoryTable() {
     historyList = historyList.filter(h => (h.ExamName || h.examName || '').toLowerCase().includes('cbt'));
   }
 
+  const _historyResolutionMats = [
+    ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
+    ...(portalState.globalData && Array.isArray(portalState.globalData.materials) ? portalState.globalData.materials : [])
+  ];
   const resolveHistoryExerciseName = (h, examNameVal) => {
     const rawP = String(h.PassageTitle || h.passageTitle || h.Title || '').trim();
     const examStr = String(examNameVal || '').trim();
@@ -5454,10 +5470,7 @@ export function renderTestHistoryTable() {
       rawP === 'Typing Passage' || rawP === 'Master Practice Passage' || rawP.toLowerCase() === examStr.toLowerCase();
     if (!isPlaceholder) return rawP;
 
-    const allMats = [
-      ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
-      ...(portalState.globalData && Array.isArray(portalState.globalData.materials) ? portalState.globalData.materials : [])
-    ];
+    const allMats = _historyResolutionMats;
     const cleanedFromExam = examStr
       .replace(/\[.*?\]/g, '')
       .replace(/^(Audio Dictation|Pitman Test|Pitman|Typing Test|Learning Exercise|CBT Exam|Steno):\s*/i, '')
@@ -5770,11 +5783,33 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     return;
   }
 
-  if (!_isAsyncHydrated && typeof window.showInstantPortalActionLoader === 'function') {
+  if (!isAsyncHydratedFlag && !(optsObj && optsObj._afterPaintYield)) {
+    if (typeof window.showInstantPortalActionLoader === 'function') {
+      window.showInstantPortalActionLoader(
+        'Loading Material & Typed Result…',
+        String(historyItem.ExamName || historyItem.examName || 'Aligning passage & evaluating scorecard…'),
+        25000
+      );
+    }
+    const _yieldStartEpoch = startTabEpoch;
+    const _scheduleFrameYield = typeof requestAnimationFrame === 'function'
+      ? (cb) => requestAnimationFrame(() => setTimeout(cb, 0))
+      : (cb) => setTimeout(cb, 16);
+    _scheduleFrameYield(() => {
+      if (_yieldStartEpoch !== (window._rpTabActionEpoch || 0)) {
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+        return;
+      }
+      openTestComparison(historyItem, isAsyncHydratedFlag, { ...(optsObj || {}), _afterPaintYield: true });
+    });
+    return;
+  }
+
+  if (!isAsyncHydratedFlag && typeof window.showInstantPortalActionLoader === 'function') {
     window.showInstantPortalActionLoader(
-      'Opening Detailed Result Sheet…',
+      'Loading Material & Typed Result…',
       String(historyItem.ExamName || historyItem.examName || 'Evaluated Scorecard'),
-      1400
+      25000
     );
   }
 
@@ -5870,9 +5905,25 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
         });
     }
 
+    const getCbtUserChoice = (q) => {
+      if (!q || typeof q !== 'object') return -1;
+      const raw = (q.userChoice !== undefined && q.userChoice !== null && q.userChoice !== '') ? q.userChoice : q.userAns;
+      if (raw === undefined || raw === null || raw === '') return -1;
+      const numVal = Number(raw);
+      return Number.isFinite(numVal) && numVal >= 0 ? numVal : -1;
+    };
+    const getCbtCorrectAns = (q) => {
+      if (!q || typeof q !== 'object') return -1;
+      const raw = (q.correctAnswer !== undefined && q.correctAnswer !== null && q.correctAnswer !== '')
+        ? q.correctAnswer
+        : ((q.correctIndex !== undefined && q.correctIndex !== null && q.correctIndex !== '') ? q.correctIndex : q.correctIdx);
+      if (raw === undefined || raw === null || raw === '') return -1;
+      const numVal = Number(raw);
+      return Number.isFinite(numVal) && numVal >= 0 ? numVal : -1;
+    };
     const totalReviewed = reviewItems.length;
-    const revCorrectCnt = reviewItems.filter(q => q.userChoice !== undefined && q.userChoice !== null && q.userChoice !== -1 && q.userChoice === q.correctAnswer).length;
-    const revWrongCnt = reviewItems.filter(q => q.userChoice !== undefined && q.userChoice !== null && q.userChoice !== -1 && q.userChoice !== q.correctAnswer).length;
+    const revCorrectCnt = reviewItems.filter(q => { const uc = getCbtUserChoice(q); const ca = getCbtCorrectAns(q); return uc !== -1 && ca !== -1 && uc === ca; }).length;
+    const revWrongCnt = reviewItems.filter(q => { const uc = getCbtUserChoice(q); const ca = getCbtCorrectAns(q); return uc !== -1 && uc !== ca; }).length;
     const revSkippedCnt = totalReviewed - revCorrectCnt - revWrongCnt;
 
     window.filterHistoryCbtReviewCards = function(mode, btnEl) {
@@ -5918,12 +5969,12 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       const cbtCandidateName = window._lastEvaluatedSheetExportData.candidateName;
       const cbtCandidateBatch = window._lastEvaluatedSheetExportData.candidateBatch;
       const savedAnalytics = (historyItem.cbtAnalytics && typeof historyItem.cbtAnalytics === 'object') ? historyItem.cbtAnalytics : null;
-      const calcSureCorrect = savedAnalytics ? savedAnalytics.sureCorrect : reviewItems.filter(q => q.confidenceTag === 'sure' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice === q.correctAnswer).length;
-      const calcSureWrong = savedAnalytics ? savedAnalytics.sureWrong : reviewItems.filter(q => q.confidenceTag === 'sure' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice !== q.correctAnswer).length;
-      const calcGuessCorrect = savedAnalytics ? savedAnalytics.guessCorrect : reviewItems.filter(q => q.confidenceTag === 'guess' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice === q.correctAnswer).length;
-      const calcGuessWrong = savedAnalytics ? savedAnalytics.guessWrong : reviewItems.filter(q => q.confidenceTag === 'guess' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice === q.correctAnswer).length;
-      const corrTimes = reviewItems.filter(q => q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice === q.correctAnswer && Number.isFinite(Number(q.timeSpentSec))).map(q => Number(q.timeSpentSec));
-      const wrongTimes = reviewItems.filter(q => q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice !== q.correctAnswer && Number.isFinite(Number(q.timeSpentSec))).map(q => Number(q.timeSpentSec));
+      const calcSureCorrect = savedAnalytics ? savedAnalytics.sureCorrect : reviewItems.filter(q => q.confidenceTag === 'sure' && getCbtUserChoice(q) !== -1 && getCbtUserChoice(q) === getCbtCorrectAns(q)).length;
+      const calcSureWrong = savedAnalytics ? savedAnalytics.sureWrong : reviewItems.filter(q => q.confidenceTag === 'sure' && getCbtUserChoice(q) !== -1 && getCbtUserChoice(q) !== getCbtCorrectAns(q)).length;
+      const calcGuessCorrect = savedAnalytics ? savedAnalytics.guessCorrect : reviewItems.filter(q => q.confidenceTag === 'guess' && getCbtUserChoice(q) !== -1 && getCbtUserChoice(q) === getCbtCorrectAns(q)).length;
+      const calcGuessWrong = savedAnalytics ? savedAnalytics.guessWrong : reviewItems.filter(q => q.confidenceTag === 'guess' && getCbtUserChoice(q) !== -1 && getCbtUserChoice(q) !== getCbtCorrectAns(q)).length;
+      const corrTimes = reviewItems.filter(q => getCbtUserChoice(q) !== -1 && getCbtUserChoice(q) === getCbtCorrectAns(q) && Number.isFinite(Number(q.timeSpentSec))).map(q => Number(q.timeSpentSec));
+      const wrongTimes = reviewItems.filter(q => getCbtUserChoice(q) !== -1 && getCbtUserChoice(q) !== getCbtCorrectAns(q) && Number.isFinite(Number(q.timeSpentSec))).map(q => Number(q.timeSpentSec));
       const calcAvgTimeCorrect = savedAnalytics ? savedAnalytics.avgTimeCorrect : (corrTimes.length ? Math.round(corrTimes.reduce((a, b) => a + b, 0) / corrTimes.length) : 0);
       const calcAvgTimeWrong = savedAnalytics ? savedAnalytics.avgTimeWrong : (wrongTimes.length ? Math.round(wrongTimes.reduce((a, b) => a + b, 0) / wrongTimes.length) : 0);
       const showIntelBanner = Boolean(savedAnalytics || corrTimes.length > 0 || wrongTimes.length > 0 || calcSureCorrect || calcSureWrong || calcGuessCorrect || calcGuessWrong);
@@ -6027,8 +6078,10 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             ${reviewItems.length > 0 ? `
               <div id="rp-history-cbt-review-list" style="display: flex; flex-direction: column; gap: 12px;">
                 ${reviewItems.map((qItem, qIdx) => {
-                  const isUnanswered = qItem.userChoice === undefined || qItem.userChoice === null || qItem.userChoice === -1;
-                  const isCorrect = !isUnanswered && qItem.userChoice === qItem.correctAnswer;
+                  const uChoice = getCbtUserChoice(qItem);
+                  const cAns = getCbtCorrectAns(qItem);
+                  const isUnanswered = uChoice === -1;
+                  const isCorrect = !isUnanswered && cAns !== -1 && uChoice === cAns;
                   const statusKey = isUnanswered ? 'skipped' : (isCorrect ? 'correct' : 'wrong');
                   const borderColor = isUnanswered ? '#94a3b8' : (isCorrect ? '#10b981' : '#ef4444');
                   const confBadge = qItem.confidenceTag === 'guess'
@@ -6036,17 +6089,18 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
                     : (qItem.confidenceTag === 'sure' ? ' • ✅ Sure Shot' : '');
                   const timeBadge = qItem.timeSpentSec !== undefined ? ` • ⏱️ ${qItem.timeSpentSec}s` : '';
                   const statusLabel = (isUnanswered ? '⚪ Unanswered (0)' : (isCorrect ? '✔ Correct (+Marks)' : '✖ Wrong (-Negative)')) + confBadge + timeBadge;
+                  const qPromptText = qItem.q || qItem.qText || qItem.qEn || qItem.question || '';
                   return `
                     <div class="rp-history-cbt-q-card" data-q-status="${statusKey}" style="border: 1px solid var(--border); border-left: 4px solid ${borderColor}; border-radius: 8px; padding: 12px 14px; background: var(--background);">
                       <div style="display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 800; flex-wrap: wrap;">
                         <span style="color: var(--primary);">Q${qIdx + 1}. [${escapeHtml(qItem.section || 'General')}]</span>
                         <span style="color: ${borderColor};">${statusLabel}</span>
                       </div>
-                      <div style="font-size: 13.5px; font-weight: 700; color: var(--secondary); margin-bottom: 8px; white-space: pre-wrap;">${escapeHtml(qItem.q || '')}</div>
+                      <div style="font-size: 13.5px; font-weight: 700; color: var(--secondary); margin-bottom: 8px; white-space: pre-wrap;">${escapeHtml(qPromptText)}</div>
                       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; font-size: 12px; margin-bottom: 8px;">
                         ${(qItem.options || []).map((optText, oIdx) => {
-                          const isRightOpt = oIdx === qItem.correctAnswer;
-                          const isUserOpt = !isUnanswered && oIdx === qItem.userChoice;
+                          const isRightOpt = oIdx === cAns;
+                          const isUserOpt = !isUnanswered && oIdx === uChoice;
                           let optBg = 'var(--surface)';
                           let optBorder = 'var(--border)';
                           if (isRightOpt) { optBg = 'rgba(16, 185, 129, 0.16)'; optBorder = '#10b981'; }
@@ -6877,6 +6931,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       highestMistakeWordsCount: topStats.highestMistakeWordsCount,
       highestMistakeCategoryLabel: topStats.highestMistakeCategoryLabel,
       topRepeatedMistakeWords: topStats.topRepeatedMistakeWords,
+      repeatedMistakeWordsList: topStats.repeatedMistakeWordsList,
       ruleName: displayExamTitle,
       status,
       grossAdmin,
@@ -6945,7 +7000,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     const resolvedAudioUrl = isStrictAudioComparison
       ? ((matchedMaterialForReview && String(matchedMaterialForReview.Type || '').toLowerCase() === 'audio' && /^https?:\/\//i.test(String(matchedMaterialForReview.ContentOrUrl || '')))
           ? String(matchedMaterialForReview.ContentOrUrl)
-          : (window.currentAdminAudioCloudUrl || ''))
+          : (historyItem.AudioUrl || historyItem.audioUrl || window.currentAdminAudioCloudUrl || ''))
       : '';
     const safeReviewAudioSrc = resolvedAudioUrl
       ? (isGoogleDriveOrDocsUrl(resolvedAudioUrl)
@@ -7034,7 +7089,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             <div class="rp-sc-kpi-sub mono-num">${escapeHtml(topStats.accurateWordsPct)} exact words matched</div>
           </div>
           <div class="rp-sc-kpi-tile" style="--sc-accent: #d97706;">
-            <div class="rp-sc-kpi-label">Highest Mistake Words</div>
+            <div class="rp-sc-kpi-label">Highest Mistake Words (2+ Same Word)</div>
             <div class="rp-sc-kpi-value" style="color: #b45309;">${topStats.highestMistakeWordsCount}</div>
             <div class="rp-sc-kpi-sub mono-num">${escapeHtml(topStats.highestMistakeCategoryLabel)}</div>
           </div>
@@ -7145,6 +7200,40 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               </div>
             </div>
           </div>
+        </div>
+
+        <!-- DEDICATED SECTION: HIGHEST MISTAKE WORDS (2+ MISTAKES ON SAME WORD) -->
+        <div id="highest-mistake-words-section-card" class="rp-sc-panel-card" style="border-left: 4px solid #d97706; padding: 14px 16px;">
+          <div class="rp-sc-panel-head" style="margin-bottom: 10px;">
+            <h4 style="margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <i class="fa-solid fa-repeat" style="color: #d97706;"></i>
+              <span>Highest Mistake Words (2+ Mistakes on Same Word)</span>
+            </h4>
+            <span class="mono-num" style="font-size: 11px; font-weight: 800; color: #b45309; background: rgba(245, 158, 11, 0.14); padding: 3px 10px; border-radius: 7px;">
+              ${topStats.highestMistakeWordsCount} ${topStats.highestMistakeWordsCount === 1 ? 'Word' : 'Words'}
+            </span>
+          </div>
+          ${Array.isArray(topStats.repeatedMistakeWordsList) && topStats.repeatedMistakeWordsList.length > 0 ? `
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 9px;">
+              ${topStats.repeatedMistakeWordsList.map((entry) => `
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 11px; border-radius: 9px; background: var(--background); border: 1px solid rgba(217, 119, 6, 0.34);">
+                  <div style="min-width: 0;">
+                    <div class="mono-num" style="font-size: 13.5px; font-weight: 800; color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(entry.word)}</div>
+                    ${Array.isArray(entry.categories) && entry.categories.length > 0
+                      ? `<div style="font-size: 10.5px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">${escapeHtml(entry.categories.join(' · '))}</div>`
+                      : ''}
+                  </div>
+                  <span class="mono-num" style="flex-shrink: 0; font-size: 11.5px; font-weight: 900; color: #b45309; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(217, 119, 6, 0.32); padding: 2px 8px; border-radius: 6px;">
+                    ${entry.count}x
+                  </span>
+                </div>
+              `).join('')}
+            </div>
+          ` : `
+            <div style="padding: 10px 12px; border-radius: 9px; background: var(--background); border: 1px dashed var(--border); font-size: 12.5px; font-weight: 700; color: var(--text-muted);">
+              0 Words — No word had 2+ mistakes in this attempt.
+            </div>
+          `}
         </div>
 
         ${(!isStrictAudioComparison && isPitmanComparison && resolvedPitmanDisplaySrc) ? `
@@ -7354,7 +7443,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
 
   try { portalHooks.emit('afterComparisonOpen', ...arguments); } catch (_hk) {}
   if (typeof window.hideInstantPortalActionLoader === 'function') {
-    requestAnimationFrame(() => setTimeout(() => window.hideInstantPortalActionLoader(), 120));
+    requestAnimationFrame(() => setTimeout(() => window.hideInstantPortalActionLoader(), 60));
   }
 }
 
@@ -7974,7 +8063,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     <table class="hero-kpi-tbl">
       <tr>
         <td style="background: rgba(16,185,129,0.34);"><span class="hero-kpi-label" style="color: #d1fae5;">Accurate Words</span><span class="hero-kpi-val">${escapeHtml(d.accurateWordsLabel || htmlTopStats.accurateWordsLabel)}</span><span style="display:block;font-size:9px;color:#d1fae5;font-weight:700;margin-top:2px;">${escapeHtml(d.accurateWordsPct || htmlTopStats.accurateWordsPct)} Exact Match</span></td>
-        <td style="background: rgba(245,158,11,0.34);"><span class="hero-kpi-label" style="color: #fef3c7;">Highest Mistake Words</span><span class="hero-kpi-val">${escapeHtml(d.highestMistakeWordsCount ?? htmlTopStats.highestMistakeWordsCount)}</span><span style="display:block;font-size:9px;color:#fef3c7;font-weight:700;margin-top:2px;">${escapeHtml(d.highestMistakeCategoryLabel || htmlTopStats.highestMistakeCategoryLabel)}</span></td>
+        <td style="background: rgba(245,158,11,0.34);"><span class="hero-kpi-label" style="color: #fef3c7;">Highest Mistake Words (2+)</span><span class="hero-kpi-val">${escapeHtml(htmlTopStats.highestMistakeWordsCount)}</span><span style="display:block;font-size:9px;color:#fef3c7;font-weight:700;margin-top:2px;">${escapeHtml(htmlTopStats.highestMistakeCategoryLabel)}</span></td>
         <td style="background: rgba(255,255,255,0.18);"><span class="hero-kpi-label" style="color: #f1f5f9;">Accuracy</span><span class="hero-kpi-val">${escapeHtml(d.accuracy)}%</span><span style="display:block;font-size:9px;color:#e2e8f0;font-weight:700;margin-top:2px;">Cutoff: ${escapeHtml(d.passingCutoffPct || 95)}%</span></td>
       </tr>
       <tr>
@@ -8025,8 +8114,34 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     </tr>
   </table>
 
+  <div class="sec-title">3. Highest Mistake Words (2+ Mistakes on Same Word)</div>
+  ${Array.isArray(htmlTopStats.repeatedMistakeWordsList) && htmlTopStats.repeatedMistakeWordsList.length > 0 ? `
+  <table class="grid-tbl" style="margin-bottom: 10px;">
+    <thead>
+      <tr>
+        <th style="text-align:left; background:#fffbeb; color:#92400e; border:1px solid #fde68a; padding:6px 8px; font-size:10px; width:34%;">Word</th>
+        <th style="text-align:center; background:#fffbeb; color:#92400e; border:1px solid #fde68a; padding:6px 8px; font-size:10px; width:18%;">Mistake Count</th>
+        <th style="text-align:left; background:#fffbeb; color:#92400e; border:1px solid #fde68a; padding:6px 8px; font-size:10px; width:48%;">Detected Mistake Types</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${htmlTopStats.repeatedMistakeWordsList.map((entry) => `
+        <tr>
+          <td style="font-weight:800; color:#0f172a; background:#ffffff;">${escapeHtml(entry.word)}</td>
+          <td style="text-align:center; font-weight:900; color:#b45309; background:#fffbeb;">${entry.count}x</td>
+          <td style="color:#475569; background:#ffffff;">${escapeHtml((Array.isArray(entry.categories) && entry.categories.length > 0) ? entry.categories.join(', ') : 'Repeated 2+ times')}</td>
+        </tr>
+      `).join('')}
+    </tbody>
+  </table>
+  ` : `
+  <div style="border:1px solid #fde68a; background:#fffbeb; color:#92400e; border-radius:8px; padding:8px 11px; font-size:10.5px; font-weight:700; margin-bottom:10px;">
+    0 Words — No word had 2+ mistakes in this attempt.
+  </div>
+  `}
+
   ${safePitmanHtmlImg ? `
-  <div class="sec-title">3. Pitman Shorthand Plate (Exam Image)</div>
+  <div class="sec-title">4. Pitman Shorthand Plate (Exam Image)</div>
   <div class="pitman-plate-box">
     <img src="${escapeHtml(safePitmanHtmlImg)}" crossorigin="anonymous" referrerpolicy="no-referrer" alt="Pitman Shorthand Plate">
   </div>
@@ -8044,7 +8159,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     <span class="legend-pill" style="background:rgba(6,182,212,0.2);color:#0891b2;border:1px solid #06b6d4;">.,! Punctuation</span>
   </div>
 
-  <div class="sec-title">${safePitmanHtmlImg ? '4' : '3'}. Passage Comparison — Your Transcription (Top) &amp; Master Passage (Below)</div>
+  <div class="sec-title">${safePitmanHtmlImg ? '5' : '4'}. Passage Comparison — Your Transcription (Top) &amp; Master Passage (Below)</div>
   <div class="diff-stack-card" style="border-top: 4px solid #0d9488;">
     <div class="passage-head" style="color:#0f766e;">Your Transcription — User Passage (${escapeHtml(d.totalWordsUser)} Words)</div>
     <div class="passage-body-user">${safeUserHtml}</div>
@@ -8139,7 +8254,7 @@ export async function generateDetailedScorecardPdfBase64(d) {
         });
       }
     } else {
-      drawWrapped(`ACCURATE WORDS: ${d.accurateWordsLabel || pdfLibTopStats.accurateWordsLabel} (${d.accurateWordsPct || pdfLibTopStats.accurateWordsPct})   |   HIGHEST MISTAKE WORDS: ${d.highestMistakeCategoryLabel || pdfLibTopStats.highestMistakeCategoryLabel}`, 10, true, PDFLib.rgb(0.08, 0.32, 0.55));
+      drawWrapped(`ACCURATE WORDS: ${d.accurateWordsLabel || pdfLibTopStats.accurateWordsLabel} (${d.accurateWordsPct || pdfLibTopStats.accurateWordsPct})   |   HIGHEST MISTAKE WORDS (2+ SAME WORD): ${pdfLibTopStats.highestMistakeWordsCount} (${pdfLibTopStats.highestMistakeCategoryLabel})`, 10, true, PDFLib.rgb(0.08, 0.32, 0.55));
       drawWrapped(`RESULT: ${d.status || '-'}   |   ACCURACY: ${d.accuracy}%   |   PASSING CUTOFF: ${d.passingCutoffPct}%`, 10.5, true, d.status === 'PASSED' ? PDFLib.rgb(0.02, 0.48, 0.32) : PDFLib.rgb(0.75, 0.12, 0.16));
       drawWrapped(`RULE TIME (${extractPureDurationLabel(d.timeDuration)}): Net Speed ${d.netAdmin} WPM | Gross Speed ${d.grossAdmin} WPM   ||   USER TIME (${pdfLibTimeTaken}): Net Speed ${d.netUserTime} WPM | Gross Speed ${d.grossUserTime} WPM`, 9.2, true);
       y -= 6;
@@ -8147,6 +8262,16 @@ export async function generateDetailedScorecardPdfBase64(d) {
       drawWrapped(`Master Words: ${d.totalWordsMaterial} | Typed Words: ${d.totalWordsUser} | Exact Matched: ${d.matchingWords} | Backspaces: ${d.totalBackspaces}`, 9, false);
       drawWrapped(`Spelling/Wrong: ${d.wrongWordsCount} (-${d.wrongDeduction}) | Omitted: ${d.wordsLeftCount} (-${d.wordLeftDeduction}) | Extra: ${d.extraWordsCount} (-${d.extraDeduction})`, 9, false);
       drawWrapped(`Verb Form: ${d.verbFormCount} (-${d.verbFormDeduction}) | Singular/Plural: ${d.singularPluralCount} (-${d.singularPluralDeduction}) | Case: ${d.capitalErrorCount} | Para: ${d.paraNotChangedCount} | Punct: ${d.totalPunctErrorCount}`, 9, false);
+      y -= 6;
+      drawWrapped('HIGHEST MISTAKE WORDS (2+ MISTAKES ON SAME WORD)', 10.5, true, PDFLib.rgb(0.7, 0.33, 0.04));
+      if (Array.isArray(pdfLibTopStats.repeatedMistakeWordsList) && pdfLibTopStats.repeatedMistakeWordsList.length > 0) {
+        pdfLibTopStats.repeatedMistakeWordsList.forEach((entry) => {
+          const catStr = (Array.isArray(entry.categories) && entry.categories.length > 0) ? ` [${entry.categories.join(', ')}]` : '';
+          drawWrapped(`- ${entry.word}: ${entry.count}x mistakes${catStr}`, 8.8, true, PDFLib.rgb(0.47, 0.21, 0.06), 8);
+        });
+      } else {
+        drawWrapped('0 Words (No word had 2+ mistakes in this attempt)', 8.8, false, PDFLib.rgb(0.35, 0.4, 0.48), 8);
+      }
       if (!d.isAudioExam && d.pitmanImageUrl) {
         try {
           const pitImg = await _loadImageDataUrlForPdf(d.pitmanImageUrl);
@@ -8456,9 +8581,10 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
         accurateWordsCount: d.accurateWordsCount ?? emailTopStats.accurateWordsCount,
         totalMasterWords: d.totalMasterWords ?? emailTopStats.totalMasterWords,
         accurateWordsLabel: d.accurateWordsLabel || emailTopStats.accurateWordsLabel,
-        highestMistakeWordsCount: d.highestMistakeWordsCount ?? emailTopStats.highestMistakeWordsCount,
-        highestMistakeCategoryLabel: d.highestMistakeCategoryLabel || emailTopStats.highestMistakeCategoryLabel,
-        topRepeatedMistakeWords: d.topRepeatedMistakeWords || emailTopStats.topRepeatedMistakeWords,
+        highestMistakeWordsCount: emailTopStats.highestMistakeWordsCount,
+        highestMistakeCategoryLabel: emailTopStats.highestMistakeCategoryLabel,
+        topRepeatedMistakeWords: emailTopStats.topRepeatedMistakeWords,
+        repeatedMistakeWordsList: emailTopStats.repeatedMistakeWordsList,
         netSpeed: d.netAdmin || 0,
         grossSpeed: d.grossAdmin || 0,
         netUserSpeed: d.netUserTime || 0,
@@ -8981,7 +9107,7 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     // 3x3 High-Contrast Executive KPI Cards (Accurate Words & Highest Mistake Words on top, zero clipping)
     const kpis = [
       { k: 'ACCURATE WORDS', v: d.accurateWordsLabel || vecTopStats.accurateWordsLabel, s: `${d.accurateWordsPct || vecTopStats.accurateWordsPct} Exact Match`, c: [5, 150, 105] },
-      { k: 'HIGHEST MISTAKE WORDS', v: `${safeNum(d.highestMistakeWordsCount ?? vecTopStats.highestMistakeWordsCount, 0)}`, s: d.highestMistakeCategoryLabel || vecTopStats.highestMistakeCategoryLabel, c: [180, 83, 9] },
+      { k: 'HIGHEST MISTAKE (2+ WORD)', v: `${safeNum(vecTopStats.highestMistakeWordsCount, 0)} Words`, s: vecTopStats.highestMistakeCategoryLabel, c: [180, 83, 9] },
       { k: 'ACCURACY', v: `${safeNum(d.accuracy, 0)}%`, s: `Passing Cutoff: ${safeNum(d.passingCutoffPct, 95)}%`, c: [79, 70, 229] },
       { k: 'NET SPEED (RULE)', v: `${safeNum(d.netAdmin, 0)} WPM`, s: `Gross ${safeNum(d.grossAdmin, 0)} WPM | ${vecTimeDurationClean}`, c: [5, 150, 105] },
       { k: 'NET SPEED (USER)', v: `${safeNum(d.netUserTime, 0)} WPM`, s: `Gross ${safeNum(d.grossUserTime, 0)} WPM | ${vecTimeTakenClean}`, c: [2, 132, 199] },
@@ -9087,8 +9213,54 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       y += 15.2;
     }
 
-    // Optional Pitman Shorthand Plate Image Section (STRICTLY Pitman exams only, never Audio)
+    // 3. Dedicated Section: Highest Mistake Words (2+ Mistakes on Same Word)
     let nextSecIdx = 3;
+    drawSectionBar(`${nextSecIdx}. Highest Mistake Words (2+ Mistakes on Same Word)`);
+    nextSecIdx++;
+    const vecRepList = Array.isArray(vecTopStats.repeatedMistakeWordsList) ? vecTopStats.repeatedMistakeWordsList : [];
+    if (vecRepList.length === 0) {
+      ensureSpace(12);
+      pdf.setFillColor(255, 251, 235);
+      pdf.setDrawColor(253, 230, 138);
+      pdf.roundedRect(margin, y, contentW, 9.5, 1.5, 1.5, 'FD');
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8.2);
+      pdf.setTextColor(146, 64, 14);
+      pdf.text('0 Words - No word had 2+ mistakes in this attempt.', margin + 3, y + 6.0);
+      y += 12.2;
+    } else {
+      const repColW = (contentW - 3) / 2;
+      for (let rIdx = 0; rIdx < vecRepList.length; rIdx += 2) {
+        ensureSpace(13);
+        for (let cIdx = 0; cIdx < 2; cIdx++) {
+          const item = vecRepList[rIdx + cIdx];
+          if (!item) continue;
+          const rx = margin + cIdx * (repColW + 3);
+          pdf.setFillColor(255, 251, 235);
+          pdf.setDrawColor(253, 230, 138);
+          pdf.roundedRect(rx, y, repColW, 10.5, 1.4, 1.4, 'FD');
+          pdf.setFillColor(217, 119, 6);
+          pdf.rect(rx, y, 1.3, 10.5, 'F');
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(8.4);
+          pdf.setTextColor(15, 23, 42);
+          const wordLabel = _rpCleanPdfText(item.word || '').slice(0, 28);
+          pdf.text(wordLabel, rx + 3.2, y + 4.4);
+          pdf.setTextColor(180, 83, 9);
+          pdf.text(`${safeNum(item.count, 2)}x`, rx + repColW - 3, y + 4.4, { align: 'right' });
+          pdf.setFont('helvetica', 'normal');
+          pdf.setFontSize(6.9);
+          pdf.setTextColor(71, 85, 105);
+          const catText = _rpCleanPdfText(Array.isArray(item.categories) && item.categories.length > 0 ? item.categories.join(', ') : 'Repeated 2+ times');
+          const catLine = pdf.splitTextToSize(catText, repColW - 7)[0] || '';
+          pdf.text(catLine, rx + 3.2, y + 8.6);
+        }
+        y += 12.2;
+      }
+      y += 1.2;
+    }
+
+    // Optional Pitman Shorthand Plate Image Section (STRICTLY Pitman exams only, never Audio)
     if (!d.isAudioExam && d.pitmanImageUrl) {
       const pitImg = await _loadImageDataUrlForPdf(d.pitmanImageUrl);
       if (pitImg && pitImg.dataUrl) {

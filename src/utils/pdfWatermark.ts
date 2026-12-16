@@ -373,34 +373,28 @@ export function drawCanvasTopWatermark(
   const topMargin = Math.max(4, Math.round(height * 0.006));
   const maxTextW = Math.max(60, width - sideMargin * 2 - 20);
 
-  let fontPx = Math.max(11, Math.min(20, Math.round(width * 0.0165)));
+  let fontPx = Math.max(10, Math.min(16, Math.round(width * 0.0135)));
   ctx.save();
   ctx.font = `700 ${fontPx}px Helvetica, Arial, sans-serif`;
   let measured = ctx.measureText(safeWm).width;
   if (measured > maxTextW) {
-    fontPx = Math.max(9, Math.floor(fontPx * (maxTextW / Math.max(1, measured))));
+    fontPx = Math.max(8, Math.floor(fontPx * (maxTextW / Math.max(1, measured))));
     ctx.font = `700 ${fontPx}px Helvetica, Arial, sans-serif`;
-    measured = ctx.measureText(safeWm).width;
   }
 
-  const barH = Math.max(22, fontPx + 12);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-  ctx.fillRect(sideMargin, topMargin, width - sideMargin * 2, barH);
-  ctx.strokeStyle = 'rgba(217, 38, 38, 0.25)';
-  ctx.lineWidth = Math.max(1, Math.round(width / 1000));
-  ctx.strokeRect(sideMargin, topMargin, width - sideMargin * 2, barH);
-
-  ctx.fillStyle = 'rgba(210, 24, 24, 0.94)';
+  // Translucent overlay only (no opaque background box) so written text underneath remains 100% readable
+  ctx.fillStyle = 'rgba(185, 28, 28, 0.32)';
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(safeWm, width / 2, topMargin + barH / 2 + 0.5);
+  ctx.textBaseline = 'top';
+  ctx.fillText(safeWm, width / 2, topMargin);
 
   if (includeDiagonal) {
     ctx.translate(width / 2, height / 2);
     ctx.rotate((-32 * Math.PI) / 180);
-    const diagPx = Math.max(18, Math.min(34, Math.round(width * 0.026)));
+    const diagPx = Math.max(18, Math.min(32, Math.round(width * 0.024)));
     ctx.font = `700 ${diagPx}px Helvetica, Arial, sans-serif`;
-    ctx.fillStyle = 'rgba(115, 128, 153, 0.16)';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(100, 116, 139, 0.14)';
     ctx.fillText(safeWm.slice(0, 72), 0, 0);
   }
   ctx.restore();
@@ -470,28 +464,14 @@ export async function stampTopWatermarkOnPdfBytes(
 
           const placement = computeTopWatermarkPlacement(box, rotAngle, baseTextWidth, baseFontSize);
 
-          // Crisp semi-opaque light header strip so watermark stays legible over dark/scanned PDF tops
-          if (typeof page.drawRectangle === 'function') {
-            (page.drawRectangle as (opts: Record<string, unknown>) => void)({
-              x: placement.barX,
-              y: placement.barY,
-              width: placement.barWidth,
-              height: placement.barHeight,
-              color: rgb(1, 1, 1),
-              opacity: 0.88,
-              borderColor: rgb(0.85, 0.15, 0.15),
-              borderWidth: 0.5,
-              borderOpacity: 0.3,
-            });
-          }
-
+          // Transparent text-only top watermark (never draws opaque background rectangle over written PDF text)
           (page.drawText as (text: string, opts: Record<string, unknown>) => void)(safeAsciiWm, {
             x: placement.textX,
             y: placement.textY,
-            size: placement.fontSize,
+            size: Math.min(9.5, placement.fontSize),
             font: helveticaFont,
-            color: rgb(0.84, 0.1, 0.1),
-            opacity: 0.94,
+            color: rgb(0.75, 0.12, 0.12),
+            opacity: 0.32,
             rotate: placement.textRotateDeg ? degrees(placement.textRotateDeg) : undefined,
           });
 
@@ -500,10 +480,10 @@ export async function stampTopWatermarkOnPdfBytes(
             (page.drawText as (text: string, opts: Record<string, unknown>) => void)(diagText, {
               x: box.x + Math.max(24, box.width * 0.14),
               y: box.y + box.height * 0.48,
-              size: 15,
+              size: 14,
               font: helveticaFont,
               color: rgb(0.45, 0.5, 0.6),
-              opacity: 0.15,
+              opacity: 0.13,
               rotate: degrees(32),
             });
           }

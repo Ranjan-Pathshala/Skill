@@ -3441,7 +3441,7 @@ function readCbtReviewLogForHistoryId_(historyId) {
       q: cleanCell(r.QuestionText),
       options: [cleanCell(r.OptionA), cleanCell(r.OptionB), cleanCell(r.OptionC), cleanCell(r.OptionD)],
       correctAnswer: Number(r.CorrectIndex) || 0,
-      userChoice: r.UserChoice !== undefined && r.UserChoice !== '' && r.UserChoice !== '-' ? Number(r.UserChoice) : -1,
+      userChoice: (r.UserChoice !== undefined && r.UserChoice !== null && r.UserChoice !== '' && r.UserChoice !== '-' && !isNaN(Number(r.UserChoice))) ? Number(r.UserChoice) : -1,
       timeSpentSec: Number(r.TimeSpentSec) || 0,
       confidenceTag: cleanCell(r.ConfidenceTag) || 'none',
       explanation: cleanCell(r.Explanation)
@@ -23293,8 +23293,52 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName, pitmanI
       pitmanPdfImgSrc = '';
     }
     var accWordsStr = String(d.accurateWordsLabel || ((d.accurateWordsCount !== undefined ? d.accurateWordsCount : '-') + ' / ' + (d.totalMasterWords !== undefined ? d.totalMasterWords : '-')));
-    var hiMistStr = String(d.highestMistakeCategoryLabel || d.topRepeatedMistakeWords || 'None');
+    var hiMistCountPdf = (d.highestMistakeWordsCount !== undefined && d.highestMistakeWordsCount !== null && d.highestMistakeWordsCount !== '') ? Number(d.highestMistakeWordsCount) : '';
+    var rawHiMistPdf = String(d.topRepeatedMistakeWords || d.highestMistakeCategoryLabel || '').trim();
+    var isLegacyCatFallbackPdf = /^(?:spelling\s*\/|words omitted|extra words|verb form|singular\s*\/|capitalization|punctuation|none\s*\()/i.test(rawHiMistPdf);
+    var repListPdf = [];
+    if (Array.isArray(d.repeatedMistakeWordsList) && d.repeatedMistakeWordsList.length > 0) {
+      for (var rpi = 0; rpi < d.repeatedMistakeWordsList.length; rpi++) {
+        var rpe = d.repeatedMistakeWordsList[rpi] || {};
+        var rpw = String(rpe.word || '').trim();
+        var rpc = Number(rpe.count || 0) || 0;
+        if (rpw && rpc >= 2) {
+          repListPdf.push({
+            word: rpw,
+            count: rpc,
+            categories: Array.isArray(rpe.categories) ? rpe.categories : []
+          });
+        }
+      }
+    }
+    var hiMistStr = (!isLegacyCatFallbackPdf && rawHiMistPdf && rawHiMistPdf !== 'None')
+      ? ((hiMistCountPdf !== '' && !isNaN(hiMistCountPdf) && hiMistCountPdf > 0) ? (hiMistCountPdf + ' Words: ' + rawHiMistPdf) : rawHiMistPdf)
+      : '0 Words (No 2+ same-word mistakes)';
     var cleanTimeTakenPdf = String(d.timeTaken || '-').replace(/\s*\(Submitted\s+at[^)]*\)/gi, '').trim() || '-';
+
+    var highestMistakeSectionPdfHtml = '';
+    if (!d.isCbtExam) {
+      if (repListPdf.length > 0) {
+        var repRowsPdf = [];
+        for (var rpj = 0; rpj < repListPdf.length; rpj++) {
+          var rpItem = repListPdf[rpj];
+          var rpCats = (rpItem.categories && rpItem.categories.length > 0) ? rpItem.categories.join(', ') : 'Repeated 2+ times';
+          repRowsPdf.push(
+            '<tr><td style="font-weight:800;color:#0f172a;">' + escapeTelegramHtml(rpItem.word) + '</td>'
+            + '<td style="text-align:center;font-weight:900;color:#b45309;background:#fffbeb;">' + rpItem.count + 'x</td>'
+            + '<td style="color:#475569;">' + escapeTelegramHtml(rpCats) + '</td></tr>'
+          );
+        }
+        highestMistakeSectionPdfHtml = '<h3 style="color:#b45309;font-size:13px;margin:14px 0 6px;">Highest Mistake Words (2+ Mistakes on Same Word)</h3>'
+          + '<table style="margin-top:4px;"><thead><tr><th style="background:#fffbeb;color:#92400e;width:34%;">Word</th><th style="background:#fffbeb;color:#92400e;width:18%;text-align:center;">Mistakes</th><th style="background:#fffbeb;color:#92400e;width:48%;">Detected Mistake Types</th></tr></thead><tbody>'
+          + repRowsPdf.join('')
+          + '</tbody></table>';
+      } else {
+        highestMistakeSectionPdfHtml = '<h3 style="color:#b45309;font-size:13px;margin:14px 0 6px;">Highest Mistake Words (2+ Mistakes on Same Word)</h3>'
+          + '<div style="border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;padding:8px 10px;font-size:11px;font-weight:700;">'
+          + escapeTelegramHtml(hiMistStr) + '</div>';
+      }
+    }
 
     var metricsTableHtml = d.isCbtExam
       ? ('<table><thead><tr><th>Status</th><th>Marks Obtained</th><th>Correct / Total</th><th>Wrong / Skipped</th><th>Duration</th></tr></thead><tbody><tr>'
@@ -23304,7 +23348,7 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName, pitmanI
         + '<td style="font-weight:800;color:#dc2626;">' + escapeTelegramHtml(String(d.cbtWrong || 0)) + ' / ' + escapeTelegramHtml(String(d.cbtSkipped || 0)) + '</td>'
         + '<td>' + escapeTelegramHtml(String(d.timeDuration || '-')) + '</td>'
         + '</tr></tbody></table>')
-      : ('<table><thead><tr><th>Status</th><th>Accuracy</th><th>Accurate Words</th><th>Highest Mistake Words</th><th>Net Speed (Rule / User)</th><th>Total Mistakes</th><th>Duration / Used</th></tr></thead><tbody><tr>'
+      : ('<table><thead><tr><th>Status</th><th>Accuracy</th><th>Accurate Words</th><th>Highest Mistake Words (2+ Same Word)</th><th>Net Speed (Rule / User)</th><th>Total Mistakes</th><th>Duration / Used</th></tr></thead><tbody><tr>'
         + '<td style="font-weight:900;color:' + badgeCol + ';">' + escapeTelegramHtml(d.status || '-') + '</td>'
         + '<td style="font-weight:800;color:#2563eb;">' + escapeTelegramHtml(String(d.accuracy || 0)) + '%</td>'
         + '<td style="font-weight:800;color:#059669;">' + escapeTelegramHtml(accWordsStr) + '</td>'
@@ -23387,6 +23431,7 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName, pitmanI
       + 'Exercise: <strong>' + escapeTelegramHtml(d.passageTitle || d.examName || '-') + '</strong> &nbsp;|&nbsp; Rule: <strong>' + escapeTelegramHtml(d.examName || '-') + '</strong> &nbsp;|&nbsp; Submitted: <strong>' + escapeTelegramHtml(d.dateVal || '-') + '</strong></div>'
       + '</div>'
       + metricsTableHtml
+      + highestMistakeSectionPdfHtml
       + (pitmanPdfImgSrc ? ('<h3 style="color:#1e3a8a;font-size:13px;margin:12px 0 6px;">Pitman Shorthand Plate (Exam Image)</h3><div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;text-align:center;background:#fff;"><img src="' + escapeTelegramHtml(pitmanPdfImgSrc) + '" style="max-width:100%;max-height:340px;object-fit:contain;" alt="Pitman Shorthand Plate"></div>') : '')
       + cbtReviewHtml
       + (userSnip ? ('<h3 style="color:#0f766e;font-size:13px;margin:14px 0 6px;">Candidate Typed Transcription (User Passage)</h3><div style="border:1px solid #cbd5e1;border-top:3px solid #0d9488;border-radius:8px;padding:10px;font-size:11px;background:#ffffff;white-space:pre-wrap;">' + userSnip + '</div>') : '')
@@ -23461,7 +23506,28 @@ function handleSendScorecardPdf(payload) {
   }
   var cleanTimeTakenEmail = String(scData.timeTaken || '-').replace(/\s*\(Submitted\s+at[^)]*\)/gi, '').trim() || '-';
   var accWordsLabelEmail = String(scData.accurateWordsLabel || ((scData.accurateWordsCount !== undefined ? scData.accurateWordsCount : '-') + ' / ' + (scData.totalMasterWords !== undefined ? scData.totalMasterWords : '-')));
-  var highestMistakeLabelEmail = String(scData.highestMistakeCategoryLabel || scData.topRepeatedMistakeWords || 'None');
+  var repListEmail = [];
+  if (Array.isArray(scData.repeatedMistakeWordsList) && scData.repeatedMistakeWordsList.length > 0) {
+    for (var rei = 0; rei < scData.repeatedMistakeWordsList.length; rei++) {
+      var reEntry = scData.repeatedMistakeWordsList[rei] || {};
+      var reWord = String(reEntry.word || '').trim();
+      var reCount = Number(reEntry.count || 0) || 0;
+      if (reWord && reCount >= 2) {
+        repListEmail.push({
+          word: reWord,
+          count: reCount,
+          categories: Array.isArray(reEntry.categories) ? reEntry.categories : []
+        });
+      }
+    }
+  }
+  var hiMistCountEmail = Number(scData.highestMistakeWordsCount || repListEmail.length || 0) || 0;
+  var rawTopRepEmail = String(scData.topRepeatedMistakeWords || scData.highestMistakeCategoryLabel || '').trim();
+  var isNormalCatFallbackEmail = /^(?:spelling\s*\/|words omitted|extra words|verb form|singular\s*\/|capitalization|punctuation|none\s*\()/i.test(rawTopRepEmail);
+  var cleanTopRepEmail = (!isNormalCatFallbackEmail && rawTopRepEmail && rawTopRepEmail !== 'None') ? rawTopRepEmail : '';
+  var highestMistakeLabelEmail = (hiMistCountEmail > 0 && cleanTopRepEmail)
+    ? (hiMistCountEmail + ' Words (' + cleanTopRepEmail + ')')
+    : (hiMistCountEmail > 0 ? (hiMistCountEmail + ' Words (2+ Same Word)') : '0 Words (No 2+ same-word mistakes)');
 
   var mergedData = {
     userName: userName,
@@ -23483,8 +23549,10 @@ function handleSendScorecardPdf(payload) {
     accurateWordsCount: scData.accurateWordsCount,
     totalMasterWords: scData.totalMasterWords,
     accurateWordsLabel: accWordsLabelEmail,
+    highestMistakeWordsCount: hiMistCountEmail,
     highestMistakeCategoryLabel: highestMistakeLabelEmail,
-    topRepeatedMistakeWords: scData.topRepeatedMistakeWords || '',
+    topRepeatedMistakeWords: cleanTopRepEmail || 'None',
+    repeatedMistakeWordsList: repListEmail,
     examCategory: scData.examCategory || scData.testType || scData.sourceType || '',
     timeDuration: scData.timeDuration || '-',
     timeTaken: cleanTimeTakenEmail,
@@ -23540,7 +23608,7 @@ function handleSendScorecardPdf(payload) {
       kpiGridHtml = '<table role="presentation" cellpadding="0" cellspacing="8" style="width:100%;border-collapse:separate;table-layout:fixed;margin:0 0 12px 0;">'
         + '<tr>'
         + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #059669;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Accurate Words</div><div style="font-size:15px;font-weight:900;color:#059669;margin-top:3px;">' + escapeTelegramHtml(accWordsLabelEmail) + '</div></td>'
-        + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #d97706;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Highest Mistake Words</div><div style="font-size:13.5px;font-weight:900;color:#b45309;margin-top:3px;">' + escapeTelegramHtml(highestMistakeLabelEmail) + '</div></td>'
+        + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #d97706;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Highest Mistake Words (2+ Same Word)</div><div style="font-size:13px;font-weight:900;color:#b45309;margin-top:3px;">' + escapeTelegramHtml(highestMistakeLabelEmail) + '</div></td>'
         + '</tr><tr>'
         + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid ' + badgeBgEmail + ';border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Status</div><div style="font-size:15px;font-weight:900;color:' + badgeBgEmail + ';margin-top:3px;">' + escapeTelegramHtml(mergedData.status) + '</div></td>'
         + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #4f46e5;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Accuracy</div><div style="font-size:15px;font-weight:900;color:#4f46e5;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.accuracy)) + '%</div></td>'
@@ -23548,6 +23616,38 @@ function handleSendScorecardPdf(payload) {
         + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #059669;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Net Speed (Rule / User)</div><div style="font-size:14px;font-weight:900;color:#059669;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.netSpeed)) + ' / ' + escapeTelegramHtml(String(mergedData.netUserSpeed)) + ' WPM</div><div style="font-size:10px;color:#64748b;margin-top:2px;">Gross: ' + escapeTelegramHtml(String(mergedData.grossSpeed)) + ' WPM</div></td>'
         + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #dc2626;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Total Mistakes</div><div style="font-size:15px;font-weight:900;color:#dc2626;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.totalMistakes)) + '</div><div style="font-size:10px;color:#64748b;margin-top:2px;">Full: ' + escapeTelegramHtml(String(mergedData.fullMistakes)) + ' &bull; Half: ' + escapeTelegramHtml(String(mergedData.halfMistakes)) + '</div></td>'
         + '</tr></table>';
+    }
+
+    var highestMistakeEmailSectionHtml = '';
+    var highestMistakeEmailPlainLines = '';
+    if (!isCbtScorecard) {
+      if (repListEmail.length > 0) {
+        var emailRepRows = [];
+        var plainRepItems = [];
+        for (var erIdx = 0; erIdx < repListEmail.length; erIdx++) {
+          var erItem = repListEmail[erIdx];
+          var erCats = (erItem.categories && erItem.categories.length > 0) ? erItem.categories.join(', ') : 'Repeated 2+ times';
+          emailRepRows.push(
+            '<tr>'
+            + '<td style="padding:6px 8px;border-bottom:1px solid #fde68a;font-size:12px;font-weight:800;color:#0f172a;">' + escapeTelegramHtml(erItem.word) + '</td>'
+            + '<td style="padding:6px 8px;border-bottom:1px solid #fde68a;font-size:12px;font-weight:900;color:#b45309;text-align:center;">' + erItem.count + 'x</td>'
+            + '<td style="padding:6px 8px;border-bottom:1px solid #fde68a;font-size:11.5px;color:#475569;">' + escapeTelegramHtml(erCats) + '</td>'
+            + '</tr>'
+          );
+          plainRepItems.push('  - ' + erItem.word + ': ' + erItem.count + 'x (' + erCats + ')');
+        }
+        highestMistakeEmailSectionHtml = '<div style="margin:12px 0;border:1px solid #fde68a;border-left:4px solid #d97706;border-radius:10px;background:#fffbeb;padding:12px 14px;">'
+          + '<div style="font-size:12px;font-weight:900;color:#92400e;text-transform:uppercase;margin-bottom:8px;">Highest Mistake Words Section (2+ Mistakes on Same Word — ' + repListEmail.length + ' Words)</div>'
+          + '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;background:#ffffff;border-radius:6px;overflow:hidden;">'
+          + '<thead><tr style="background:#fef3c7;"><th style="padding:6px 8px;text-align:left;font-size:10.5px;color:#92400e;">Word</th><th style="padding:6px 8px;text-align:center;font-size:10.5px;color:#92400e;">Mistakes</th><th style="padding:6px 8px;text-align:left;font-size:10.5px;color:#92400e;">Mistake Types</th></tr></thead>'
+          + '<tbody>' + emailRepRows.join('') + '</tbody></table></div>';
+        highestMistakeEmailPlainLines = '\nHighest Mistake Words Section (2+ Same Word):\n' + plainRepItems.join('\n') + '\n';
+      } else {
+        highestMistakeEmailSectionHtml = '<div style="margin:12px 0;border:1px solid #fde68a;border-left:4px solid #d97706;border-radius:10px;background:#fffbeb;padding:10px 14px;">'
+          + '<div style="font-size:11.5px;font-weight:900;color:#92400e;text-transform:uppercase;margin-bottom:3px;">Highest Mistake Words Section (2+ Mistakes on Same Word)</div>'
+          + '<div style="font-size:12px;font-weight:700;color:#78350f;">' + escapeTelegramHtml(highestMistakeLabelEmail) + '</div></div>';
+        highestMistakeEmailPlainLines = '\nHighest Mistake Words Section (2+ Same Word): ' + highestMistakeLabelEmail + '\n';
+      }
     }
 
     var metaFooterHtml = isCbtScorecard
@@ -23569,6 +23669,7 @@ function handleSendScorecardPdf(payload) {
       + '<div style="padding:16px 18px;">'
       + '<p style="margin:0 0 12px;font-size:13px;color:#334155;line-height:1.55;">Attached is the verified official scorecard PDF for <strong>' + escapeTelegramHtml(mergedData.userName) + '</strong> (' + escapeTelegramHtml(mergedData.userId || '-') + ', Batch: <strong>' + escapeTelegramHtml(mergedData.batch) + '</strong>).</p>'
       + kpiGridHtml
+      + highestMistakeEmailSectionHtml
       + metaFooterHtml
       + pitmanEmailPlateHtml
       + '<p style="margin:12px 0 0;font-size:11.5px;color:#64748b;line-height:1.5;">' + (isCbtScorecard ? 'Open the attached PDF for every question, all options, your chosen answers, correct answers, and detailed explanations.' : 'Open the attached PDF for the full color-coded passage comparison and mistake breakdown.') + '</p>'
@@ -23579,7 +23680,7 @@ function handleSendScorecardPdf(payload) {
       : ('RP Skill Official Scorecard PDF — ' + mergedData.passageTitle + ' (' + mergedData.accuracy + '% Accuracy)');
     var emailPlain = isCbtScorecard
       ? (scGreet.plainLine + '\n\nAttached is your Official CBT Scorecard PDF (with all questions, options, answers, and explanations).\n\nCandidate: ' + mergedData.userName + ' (' + mergedData.userId + ')\nBatch: ' + mergedData.batch + '\nExam: ' + mergedData.examName + '\nSubmitted: ' + mergedData.dateVal + '\nMarks Obtained: ' + mergedData.marksObtained + ' / ' + mergedData.totalMarks + '\nCorrect: ' + mergedData.cbtCorrect + ' / ' + mergedData.cbtTotalQ + '\nWrong: ' + mergedData.cbtWrong + ' | Skipped: ' + mergedData.cbtSkipped + '\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala')
-      : (scGreet.plainLine + '\n\nAttached is the official color-coded Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nCandidate: ' + mergedData.userName + ' (' + mergedData.userId + ')\nBatch: ' + mergedData.batch + '\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nSubmitted: ' + mergedData.dateVal + '\nAccurate Words: ' + accWordsLabelEmail + '\nHighest Mistake Words: ' + highestMistakeLabelEmail + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed (Rule / User): ' + mergedData.netSpeed + ' / ' + mergedData.netUserSpeed + ' WPM\nGross Speed: ' + mergedData.grossSpeed + ' WPM\nTotal Mistakes: ' + mergedData.mistakesDisplay + '\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala');
+      : (scGreet.plainLine + '\n\nAttached is the official color-coded Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nCandidate: ' + mergedData.userName + ' (' + mergedData.userId + ')\nBatch: ' + mergedData.batch + '\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nSubmitted: ' + mergedData.dateVal + '\nAccurate Words: ' + accWordsLabelEmail + '\nHighest Mistake Words (2+ Same Word): ' + highestMistakeLabelEmail + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed (Rule / User): ' + mergedData.netSpeed + ' / ' + mergedData.netUserSpeed + ' WPM\nGross Speed: ' + mergedData.grossSpeed + ' WPM\nStatus: ' + mergedData.status + highestMistakeEmailPlainLines + '\n(Open the attached PDF for detailed mistake breakdown and word comparison.)\n\nBest Regards,\nRP Skill | Ranjan Pathshala');
 
     var mailPayload = {
       to: targetEmail,

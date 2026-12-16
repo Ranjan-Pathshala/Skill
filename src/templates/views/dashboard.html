@@ -189,9 +189,39 @@
         </div>
       </div>
 
-      <!-- SECTION 02: COMPACT TOP REPEATED MISTAKES (MY MISTAKES + OVERALL USERS) -->
+      <!-- SECTION 02: DEDICATED LIVE TESTS & UPCOMING SCHEDULE OVERVIEW -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">02</span> Top Repeated Mistakes</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">02</span> Live Tests &amp; Contests Overview</span>
+        <button type="button" class="btn btn-primary btn-sm" style="padding: 4px 12px; font-size: 11.5px; min-height: 28px; font-weight: 700;" onclick="navigateTo('livetests', true, true)">
+          <i class="fa-solid fa-tower-broadcast"></i> Open Live Tests
+        </button>
+      </div>
+
+      <div id="dashboard-live-tests-overview-section" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px; margin-bottom: 18px;">
+        <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('livetests', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('livetests', true, true);}" style="border-left: 4px solid #dc2626;">
+          <div>
+            <span class="rp-stat-label">Total Live Tests</span>
+            <h2 id="stat-total-live-tests" class="rp-stat-val mono-num">0</h2>
+            <span style="font-size: 11px; font-weight: 700; color: #dc2626; display: inline-block; margin-top: 2px;">
+              <span id="stat-live-now-tests" class="mono-num">0</span> Running Now
+            </span>
+          </div>
+          <div class="stat-icon" style="background: rgba(220,38,38,0.12); color: #dc2626;"><i class="fa-solid fa-tower-broadcast"></i></div>
+        </div>
+
+        <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('livetests', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('livetests', true, true);}" style="border-left: 4px solid #d97706;">
+          <div>
+            <span class="rp-stat-label">Upcoming Live Tests</span>
+            <h2 id="stat-upcoming-live-tests" class="rp-stat-val mono-num">0</h2>
+            <span style="font-size: 11px; font-weight: 700; color: var(--text-muted); display: inline-block; margin-top: 2px;">Scheduled to Start Soon</span>
+          </div>
+          <div class="stat-icon" style="background: rgba(217,119,6,0.12); color: #d97706;"><i class="fa-solid fa-hourglass-start"></i></div>
+        </div>
+      </div>
+
+      <!-- SECTION 03: COMPACT TOP REPEATED MISTAKES (MY MISTAKES + OVERALL USERS) -->
+      <div class="rp-dash-section-head">
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">03</span> Top Repeated Mistakes</span>
         <span id="weekly-error-trend-sync-badge" class="rp-trend-window-tag"><i class="fa-regular fa-clock"></i> Last 7 Days</span>
       </div>
 
@@ -224,9 +254,9 @@
         <div id="dashboard-weekly-error-trend-body"></div>
       </div>
 
-      <!-- SECTION 03: DAILY HOMEWORK & OFFICIAL NOTICE BOARD -->
+      <!-- SECTION 04: DAILY HOMEWORK & OFFICIAL NOTICE BOARD -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">03</span> Daily Homework &amp; Official Notice Board</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">04</span> Daily Homework &amp; Official Notice Board</span>
       </div>
 
       <div id="dashboard-homework-announcements-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; margin-bottom: 18px; align-items: stretch;">
@@ -267,9 +297,9 @@
         </div>
       </div>
 
-      <!-- SECTION 04: OFFICIAL TOPPERS STANDINGS -->
+      <!-- SECTION 05: OFFICIAL TOPPERS STANDINGS -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">04</span> Official Toppers Standings</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">05</span> Official Toppers Standings</span>
       </div>
 
       <div class="card" id="dashboard-toppers-leaderboard-card" style="margin-bottom: 18px;">
@@ -414,9 +444,9 @@
         </div>
       </div>
 
-      <!-- SECTION 05: VIDEO TUTORIALS & REFERENCE LIBRARY -->
+      <!-- SECTION 06: VIDEO TUTORIALS & REFERENCE LIBRARY -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">05</span> Videos</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">06</span> Videos</span>
       </div>
 
       <div class="card" id="dashboard-video-tutorials-card" style="margin-bottom: 0;">

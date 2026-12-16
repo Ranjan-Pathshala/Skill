@@ -749,10 +749,6 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
     b.style.display = 'none';
   });
 
-  if (normalizedSub === 'enterprise-ops') {
-    if (typeof window.renderAdminEnterpriseOpsSubtab === 'function') window.renderAdminEnterpriseOpsSubtab();
-  }
-
   const targetSub = document.getElementById(targetId);
   if (targetSub) {
     targetSub.style.display = 'block';
@@ -778,11 +774,13 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
     setTimeout(window.updateAdminSubtabsScrollButtons, 220);
   }
 
-  // Zero-delay instant admin subtab switch (never block UI or refetch endlessly on an empty portal)
+  // Zero-delay instant admin subtab switch (avoid duplicate async render when loadAdminData schedules its own frame render)
   triggerAdminRenderer(normalizedSub);
   if (!_hasLoadedAdminDataOnce && !window._isLoadingAdminData) {
-    loadAdminData(true).then(() => {
-      triggerAdminRenderer(normalizedSub);
+    loadAdminData(true).then((r) => {
+      if (r && r.cached && portalState.activeTab === 'admin') {
+        triggerAdminRenderer(normalizedSub);
+      }
     });
   }
 
@@ -1030,25 +1028,38 @@ export function renderAdminPerformanceDashboard() {
     userBatchLookup[uid] = bList;
   });
 
-  // Populate Batch Filter Dropdown preserving selection
+  // Populate Batch Filter Dropdown preserving selection (skip DOM rebuild when batch list unchanged)
+  const sortedBatches = Array.from(batchNamesSet).sort();
   if (batchFilterSel) {
     const prevVal = batchFilterSel.value || 'ALL';
-    const sortedBatches = Array.from(batchNamesSet).sort();
-    batchFilterSel.innerHTML = `<option value="ALL">All Batches (${sortedBatches.length})</option>` +
-      sortedBatches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
-    if (Array.from(batchFilterSel.options).some(o => o.value === prevVal)) {
-      batchFilterSel.value = prevVal;
+    const nextSig = sortedBatches.join('||');
+    if (batchFilterSel.dataset.rpBatchFilterSig !== nextSig) {
+      batchFilterSel.dataset.rpBatchFilterSig = nextSig;
+      batchFilterSel.innerHTML = `<option value="ALL">All Batches (${sortedBatches.length})</option>` +
+        sortedBatches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+      if (Array.from(batchFilterSel.options).some(o => o.value === prevVal)) {
+        batchFilterSel.value = prevVal;
+      }
     }
   }
 
   const selectedBatch = batchFilterSel ? (batchFilterSel.value || 'ALL') : 'ALL';
   const batchUserIds = new Set();
+  const membersByBatch = new Map();
+  let freeOnlyCount = 0;
   allUsers.forEach(u => {
     const uid = String(u.UserID || u.userId || '').trim();
     const bList = userBatchLookup[uid] || ['RP-Trail'];
     if (selectedBatch === 'ALL' || bList.includes(selectedBatch)) {
       batchUserIds.add(uid);
     }
+    if (u.AutoSwitchedToFreeTier || (bList.length === 1 && bList[0].toLowerCase() === 'rp-trail')) {
+      freeOnlyCount++;
+    }
+    bList.forEach(b => {
+      if (!membersByBatch.has(b)) membersByBatch.set(b, []);
+      membersByBatch.get(b).push(u);
+    });
   });
 
   const allHist = selectedBatch === 'ALL'
@@ -1059,35 +1070,66 @@ export function renderAdminPerformanceDashboard() {
     : rawLogs.filter(l => batchUserIds.has(String(l.UserID || l.userId || '').trim()));
 
   if (batchesSummaryEl) {
-    const freeOnlyCount = allUsers.filter(u => {
-      const uid = String(u.UserID || u.userId || '').trim();
-      const bList = userBatchLookup[uid] || getUserAssignedBatchesList(uid, u.Batch || u.batch);
-      return u.AutoSwitchedToFreeTier || (bList.length === 1 && bList[0].toLowerCase() === 'rp-trail');
-    }).length;
     batchesSummaryEl.textContent = `${batchNamesSet.size} Batches · ${allUsers.length} RP-Trail (${freeOnlyCount} Free-Only)`;
   }
 
-  // Render Batch-Wise Performance Comparison Table
+  // Render Batch-Wise Performance Comparison Table in single O(users + history + batches) pass
   if (comparisonTbody) {
     const todayIso = getLocalDateString();
-    const sortedBatches = Array.from(batchNamesSet).sort();
+    const histStatsByUserId = new Map();
+    for (let hi = 0; hi < rawHist.length; hi++) {
+      const h = rawHist[hi];
+      if (!h) continue;
+      const huid = String(h.UserID || h.userId || '').trim();
+      if (!huid) continue;
+      let st = histStatsByUserId.get(huid);
+      if (!st) {
+        st = { count: 0, speedSum: 0, speedCnt: 0, accSum: 0, accCnt: 0, activeToday: false };
+        histStatsByUserId.set(huid, st);
+      }
+      st.count++;
+      const spd = parseFloat(h.NetSpeed ?? h.netSpeed ?? h.GrossSpeed ?? 0);
+      if (!isNaN(spd) && spd > 0) { st.speedSum += spd; st.speedCnt++; }
+      const acc = parseFloat(String(h.Accuracy ?? h.accuracy ?? '0').replace('%', ''));
+      if (!isNaN(acc) && acc > 0) { st.accSum += acc; st.accCnt++; }
+      if (!st.activeToday && formatLocalDate(h.Date || h.date || '') === todayIso) st.activeToday = true;
+    }
+
     const rowsHtml = sortedBatches.map(bName => {
-      const members = allUsers.filter(u => (userBatchLookup[String(u.UserID || '')] || []).includes(bName));
-      const memberIds = new Set(members.map(u => String(u.UserID || '')));
-      const bHist = rawHist.filter(h => memberIds.has(String(h.UserID || h.userId || '')));
-      const speeds = bHist.map(h => parseFloat(h.NetSpeed ?? h.netSpeed ?? h.GrossSpeed ?? 0)).filter(n => !isNaN(n) && n > 0);
-      const accs = bHist.map(h => parseFloat(String(h.Accuracy ?? h.accuracy ?? '0').replace('%', ''))).filter(n => !isNaN(n) && n > 0);
-      const avgWpm = speeds.length ? Math.round(speeds.reduce((a, b) => a + b, 0) / speeds.length) : 0;
-      const avgAcc = accs.length ? (accs.reduce((a, b) => a + b, 0) / accs.length).toFixed(1) : '0.0';
-      const activeTodayIds = new Set(bHist.filter(h => formatLocalDate(h.Date || h.date || '') === todayIso).map(h => String(h.UserID || h.userId || '')));
-      const expiredCount = members.filter(u => u.AutoSwitchedToFreeTier || (u.EnrollmentValidUntil && u.EnrollmentValidUntil < todayIso)).length;
+      const members = membersByBatch.get(bName) || [];
+      let totalTests = 0;
+      let speedSum = 0;
+      let speedCnt = 0;
+      let accSum = 0;
+      let accCnt = 0;
+      let activeTodayCount = 0;
+      let expiredCount = 0;
+      const seenUids = new Set();
+      for (let mi = 0; mi < members.length; mi++) {
+        const u = members[mi];
+        if (u.AutoSwitchedToFreeTier || (u.EnrollmentValidUntil && u.EnrollmentValidUntil < todayIso)) expiredCount++;
+        const uid = String(u.UserID || u.userId || '').trim();
+        if (!uid || seenUids.has(uid)) continue;
+        seenUids.add(uid);
+        const st = histStatsByUserId.get(uid);
+        if (st) {
+          totalTests += st.count;
+          speedSum += st.speedSum;
+          speedCnt += st.speedCnt;
+          accSum += st.accSum;
+          accCnt += st.accCnt;
+          if (st.activeToday) activeTodayCount++;
+        }
+      }
+      const avgWpm = speedCnt ? Math.round(speedSum / speedCnt) : 0;
+      const avgAcc = accCnt ? (accSum / accCnt).toFixed(1) : '0.0';
       const isSelected = selectedBatch === bName;
       return `
         <tr style="${isSelected ? 'background:rgba(37,99,235,0.06);' : ''}">
           <td><strong>${escapeHtml(bName)}</strong></td>
           <td class="mono-num">${members.length}</td>
-          <td class="mono-num" style="color:#059669; font-weight:700;">${activeTodayIds.size}</td>
-          <td class="mono-num">${bHist.length}</td>
+          <td class="mono-num" style="color:#059669; font-weight:700;">${activeTodayCount}</td>
+          <td class="mono-num">${totalTests}</td>
           <td class="mono-num" style="font-weight:700; color:var(--primary);">${avgWpm} WPM</td>
           <td class="mono-num" style="font-weight:700; color:#059669;">${avgAcc}%</td>
           <td class="mono-num" style="color:${expiredCount > 0 ? '#d97706' : 'var(--text-muted)'}; font-weight:${expiredCount > 0 ? '700' : '500'};">${expiredCount}</td>
@@ -1102,32 +1144,53 @@ export function renderAdminPerformanceDashboard() {
     comparisonTbody.innerHTML = rowsHtml || `<tr><td colspan="8" style="text-align:center; padding:16px; color:var(--text-muted);">No batch records found yet.</td></tr>`;
   }
 
-  // Build 7-day trend buckets
+  // Build 7-day trend buckets with O(1) ISO lookup
   const days = [];
+  const dayBucketMap = new Map();
   for (let i = 6; i >= 0; i--) {
     const d = new Date(Date.now() - i * 86400000);
     const iso = getLocalDateString(d);
     const label = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    days.push({ iso, label, activeUsers: new Set(), speeds: [], testsCount: 0 });
+    const bucket = { iso, label, activeUsers: new Set(), speeds: [], testsCount: 0 };
+    days.push(bucket);
+    dayBucketMap.set(iso, bucket);
   }
+
+  const matAccessCounts = {
+    'Audio Dictations': 0,
+    'Typing Passages': 0,
+    'Pitman Exercises': 0,
+    'Video Courses': 0,
+    'PDF Materials': 0,
+    'SSC CBT Exams': 0
+  };
 
   allHist.forEach(h => {
     const hDate = formatLocalDate(h.Date || h.date || h.typingDate || '');
-    const bucket = days.find(d => d.iso === hDate);
+    const bucket = dayBucketMap.get(hDate);
     if (bucket) {
       bucket.activeUsers.add(h.UserID || h.userId || h.UserName || 'User');
       const spd = parseFloat(h.NetSpeed ?? h.netSpeed ?? h.GrossSpeed ?? 0);
       if (spd > 0) bucket.speeds.push(spd);
       bucket.testsCount++;
     }
+    const eLow = String(h.ExamName || '').toLowerCase();
+    if (eLow.includes('typing')) matAccessCounts['Typing Passages']++;
+    if (eLow.includes('pitman')) matAccessCounts['Pitman Exercises']++;
+    if (eLow.includes('cbt')) matAccessCounts['SSC CBT Exams']++;
   });
 
   allLogs.forEach(l => {
     const lDate = formatLocalDate(l.Timestamp || '');
-    const bucket = days.find(d => d.iso === lDate);
+    const bucket = dayBucketMap.get(lDate);
     if (bucket && (l.UserID || l.UserName)) {
       bucket.activeUsers.add(l.UserID || l.UserName);
     }
+    const act = String(l.ActivityType || '');
+    const detLow = String(l.Details || '').toLowerCase();
+    if (detLow.includes('audio') || act.includes('AUDIO')) matAccessCounts['Audio Dictations']++;
+    if (act.includes('VIDEO')) matAccessCounts['Video Courses']++;
+    if (act.includes('VIEW_MATERIAL') || act.includes('DOWNLOAD')) matAccessCounts['PDF Materials']++;
   });
 
   const series = days.map((d) => {
@@ -1144,14 +1207,6 @@ export function renderAdminPerformanceDashboard() {
     ? Math.round(activeSpeedDays.reduce((acc, s) => acc + s.avgSpd, 0) / activeSpeedDays.length)
     : 0;
 
-  const matAccessCounts = {
-    'Audio Dictations': allLogs.filter(l => String(l.Details || '').toLowerCase().includes('audio') || String(l.ActivityType || '').includes('AUDIO')).length,
-    'Typing Passages': allHist.filter(h => String(h.ExamName || '').toLowerCase().includes('typing')).length,
-    'Pitman Exercises': allHist.filter(h => String(h.ExamName || '').toLowerCase().includes('pitman')).length,
-    'Video Courses': allLogs.filter(l => String(l.ActivityType || '').includes('VIDEO')).length,
-    'PDF Materials': allLogs.filter(l => String(l.ActivityType || '').includes('VIEW_MATERIAL') || String(l.ActivityType || '').includes('DOWNLOAD')).length,
-    'SSC CBT Exams': allHist.filter(h => String(h.ExamName || '').toLowerCase().includes('cbt')).length
-  };
   const totalMatAccessed = Object.values(matAccessCounts).reduce((a, b) => a + b, 0);
 
   if (dauEl) dauEl.innerText = `${todayDau} Today`;
@@ -4346,7 +4401,7 @@ export function renderAdminBatchDiscussionBoard(showSyncToast = false) {
       }
     }
 
-export function populateAllBatchSelectDropdowns() {
+export function populateAllBatchSelectDropdowns(force = false) {
       const batches = getInstituteBatchesList();
       const monitorsMap = getBatchMonitorsMap();
       const totalBadge = document.getElementById('admin-total-batches-count-badge');
@@ -4480,149 +4535,165 @@ export function populateAllBatchSelectDropdowns() {
         }
       }
 
-      // Populate Monitor Appointment Dropdowns
+      // Memoize static select dropdown options so batch chip search or repeated subtab switches never rebuild large DOM <select> lists unnecessarily
+      const _ddSig = [
+        batches.join('|'),
+        appointedMonitorAssignments.map(a => `${a.batchName}:${a.entry.userId}`).join(','),
+        String(portalState.currentUser?.role || '').toLowerCase(),
+        String(portalState.currentUser?.userId || ''),
+        Array.isArray(portalState.adminData?.users) ? portalState.adminData.users.length : 0,
+        JSON.stringify(getAllowedAdminUploadBatchesForCurrentUser())
+      ].join('::');
+
       const monitorBatchSel = document.getElementById('admin-appoint-monitor-batch-select');
-      if (monitorBatchSel) {
-        const prevB = monitorBatchSel.value || '';
-        monitorBatchSel.innerHTML = `<option value="">👥 Select Batch for Monitor...</option>` +
-          batches.map(b => {
-            const mList = getBatchMonitorsList(b, monitorsMap);
-            const countTag = mList.length >= MAX_MONITORS_PER_BATCH
-              ? ` (${mList.length}/${MAX_MONITORS_PER_BATCH} Full)`
-              : (mList.length > 0 ? ` (${mList.length}/${MAX_MONITORS_PER_BATCH}: ${mList.map(m => m.userName || m.userId).join(', ')})` : ` (0/${MAX_MONITORS_PER_BATCH})`);
-            return `<option value="${escapeHtml(b)}">${escapeHtml(b)}${escapeHtml(countTag)}</option>`;
-          }).join('');
-        if ([...monitorBatchSel.options].some(o => o.value === prevB)) monitorBatchSel.value = prevB;
-      }
+      const _shouldRebuildDropdowns = Boolean(force === true) || (monitorBatchSel ? monitorBatchSel.dataset.rpDdSig !== _ddSig : true);
 
-      // Populate Admin Real-Time Batch Discussion Dropdown (Requirement #14: Restrict Monitor to their monitored batch only)
-      const adminDiscBatchSel = document.getElementById('admin-batch-discussion-batch-select');
-      if (adminDiscBatchSel) {
-        const curUid = portalState.currentUser ? String(portalState.currentUser.userId || '').trim() : '';
-        const curRole = portalState.currentUser ? String(portalState.currentUser.role || '').toLowerCase() : '';
-        const isFullAdminOrSuper = curRole === 'superadmin' || curRole === 'admin';
-        const userMonitoredBatches = getUserMonitorBatchesList(curUid);
-        const allowedDiscBatches = isFullAdminOrSuper ? batches : (userMonitoredBatches.length > 0 ? userMonitoredBatches : batches);
-        const prevD = adminDiscBatchSel.value || (allowedDiscBatches[0] || 'RP-Trail');
-        adminDiscBatchSel.innerHTML =
-          allowedDiscBatches.map(b => {
-            const mList = getBatchMonitorsList(b, monitorsMap);
-            const mNames = mList.length > 0 ? ` (Monitor${mList.length > 1 ? 's' : ''}: ${mList.map(m => m.userName || m.userId).join(', ')})` : '';
-            return `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}${escapeHtml(mNames)}</option>`;
-          }).join('') +
-          (isFullAdminOrSuper ? `<option value="ALL_BATCHES">🌐 All Batches (Broadcast to Every Batch)</option>` : '');
-        if ([...adminDiscBatchSel.options].some(o => o.value === prevD)) {
-          adminDiscBatchSel.value = prevD;
+      if (_shouldRebuildDropdowns) {
+        if (monitorBatchSel) {
+          monitorBatchSel.dataset.rpDdSig = _ddSig;
+          const prevB = monitorBatchSel.value || '';
+          monitorBatchSel.innerHTML = `<option value="">👥 Select Batch for Monitor...</option>` +
+            batches.map(b => {
+              const mList = getBatchMonitorsList(b, monitorsMap);
+              const countTag = mList.length >= MAX_MONITORS_PER_BATCH
+                ? ` (${mList.length}/${MAX_MONITORS_PER_BATCH} Full)`
+                : (mList.length > 0 ? ` (${mList.length}/${MAX_MONITORS_PER_BATCH}: ${mList.map(m => m.userName || m.userId).join(', ')})` : ` (0/${MAX_MONITORS_PER_BATCH})`);
+              return `<option value="${escapeHtml(b)}">${escapeHtml(b)}${escapeHtml(countTag)}</option>`;
+            }).join('');
+          if ([...monitorBatchSel.options].some(o => o.value === prevB)) monitorBatchSel.value = prevB;
         }
-      }
 
-      const monitorUserSel = document.getElementById('admin-appoint-monitor-user-select');
-      if (monitorUserSel) {
-        const prevU = monitorUserSel.value || '';
-        const allUsersRaw = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(normalizeUserRecord) : [];
-        monitorUserSel.innerHTML = `<option value="">🎖️ Select Student / Member to Appoint as Monitor...</option>` +
-          allUsersRaw.map(u => {
-            const uid = String(u.UserID || '');
-            const safeUid = escapeHtml(uid);
-            const safeUname = escapeHtml(String(u.Name || uid));
-            const safeUBatch = escapeHtml(String(getUserAssignedBatch(uid, u.Batch || u.batch) || ''));
-            return `<option value="${safeUid}" data-uname="${safeUname}">${safeUname} (${safeUid} • ${safeUBatch})</option>`;
-          }).join('');
-        if ([...monitorUserSel.options].some(o => o.value === prevU)) monitorUserSel.value = prevU;
-      }
-
-      const userFilterSel = document.getElementById('admin-filter-user-batch');
-      if (userFilterSel) {
-        const prevVal = userFilterSel.value || 'ALL';
-        const uniqueMonitorIds = new Set(appointedMonitorAssignments.map(a => String(a.entry.userId || '').trim().toLowerCase()));
-        userFilterSel.innerHTML = `<option value="ALL">👥 Filter Batch: All Batches (${batches.length})</option>` +
-          `<option value="MONITORS_ONLY">🎖️ Appointed Batch Monitors (${uniqueMonitorIds.size})</option>` +
-          batches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
-        if ([...userFilterSel.options].some(o => o.value === prevVal)) userFilterSel.value = prevVal;
-      }
-
-      const uploadBatchHidden = document.getElementById('adm-upload-batch');
-      const uploadBatchesGrid = document.getElementById('adm-upload-batches-checkbox-grid');
-      const prevUploadBatchVal = uploadBatchHidden ? (uploadBatchHidden.value || 'ALL') : 'ALL';
-      const allowedUploadBatches = getAllowedAdminUploadBatchesForCurrentUser();
-      const canUseAllBatches = allowedUploadBatches === 'ALL';
-      const permittedBatches = canUseAllBatches
-        ? batches
-        : batches.filter(b => Array.isArray(allowedUploadBatches) && allowedUploadBatches.some(ab => ab.toLowerCase() === String(b).toLowerCase()));
-
-      if (uploadBatchesGrid) {
-        const prevSelectedList = normalizeBatchList(prevUploadBatchVal);
-        const prevIsAll = canUseAllBatches && (
-          prevSelectedList.length === 0 ||
-          prevSelectedList.some(b => ['all', 'all_batches'].includes(b.toLowerCase()))
-        );
-        const prevLowerSet = new Set(prevSelectedList.map(b => b.toLowerCase()));
-        const selectableBatches = canUseAllBatches
-          ? ['RP-Trail', ...permittedBatches.filter(b => String(b).toLowerCase() !== 'rp-trail')]
-          : permittedBatches;
-
-        let chipsHtml = '';
-        if (canUseAllBatches) {
-          chipsHtml += `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:5px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="ALL" ${prevIsAll ? 'checked' : ''} onchange="syncAdminUploadBatchCheckboxes(this)"> 🌐 All Batches (Everyone)</label>`;
-        }
-        if (selectableBatches.length === 0 && !canUseAllBatches) {
-          chipsHtml += `<span style="font-size:12px; color:#dc2626; font-weight:700;"><i class="fa-solid fa-ban"></i> No upload batches permitted by Superadmin.</span>`;
-        } else {
-          chipsHtml += selectableBatches.map((b, idx) => {
-            const safeB = escapeHtml(b);
-            const isFree = String(b).toLowerCase() === 'rp-trail';
-            const checked = !prevIsAll && (prevLowerSet.has(String(b).toLowerCase()) || (!canUseAllBatches && prevLowerSet.size === 0 && idx === 0));
-            return `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:5px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="${safeB}" ${checked ? 'checked' : ''} onchange="syncAdminUploadBatchCheckboxes(this)"> ${isFree ? '🆓 RP-Trail (Free Tier)' : '👥 ' + safeB}</label>`;
-          }).join('');
-          if (canUseAllBatches && permittedBatches.length === 0) {
-            chipsHtml += `<span style="font-size:11px; color:var(--text-muted); padding:4px 6px;">Create custom batches in <strong>Users &amp; Batches &rarr; Create &amp; Manage Batches</strong> to target specific paid batches.</span>`;
+        // Populate Admin Real-Time Batch Discussion Dropdown (Requirement #14: Restrict Monitor to their monitored batch only)
+        const adminDiscBatchSel = document.getElementById('admin-batch-discussion-batch-select');
+        if (adminDiscBatchSel) {
+          const curUid = portalState.currentUser ? String(portalState.currentUser.userId || '').trim() : '';
+          const curRole = portalState.currentUser ? String(portalState.currentUser.role || '').toLowerCase() : '';
+          const isFullAdminOrSuper = curRole === 'superadmin' || curRole === 'admin';
+          const userMonitoredBatches = getUserMonitorBatchesList(curUid);
+          const allowedDiscBatches = isFullAdminOrSuper ? batches : (userMonitoredBatches.length > 0 ? userMonitoredBatches : batches);
+          const prevD = adminDiscBatchSel.value || (allowedDiscBatches[0] || 'RP-Trail');
+          adminDiscBatchSel.innerHTML =
+            allowedDiscBatches.map(b => {
+              const mList = getBatchMonitorsList(b, monitorsMap);
+              const mNames = mList.length > 0 ? ` (Monitor${mList.length > 1 ? 's' : ''}: ${mList.map(m => m.userName || m.userId).join(', ')})` : '';
+              return `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}${escapeHtml(mNames)}</option>`;
+            }).join('') +
+            (isFullAdminOrSuper ? `<option value="ALL_BATCHES">🌐 All Batches (Broadcast to Every Batch)</option>` : '');
+          if ([...adminDiscBatchSel.options].some(o => o.value === prevD)) {
+            adminDiscBatchSel.value = prevD;
           }
         }
-        uploadBatchesGrid.innerHTML = chipsHtml;
-        syncAdminUploadBatchCheckboxes(null);
-      } else if (uploadBatchHidden && uploadBatchHidden.tagName === 'SELECT') {
-        uploadBatchHidden.innerHTML = (canUseAllBatches ? `<option value="ALL">🌐 All Batches (Available to All Students)</option><option value="RP-Trail">🆓 RP-Trail (Free Tier)</option>` : '') +
-          permittedBatches.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
-        if ([...uploadBatchHidden.options].some(o => o.value === prevUploadBatchVal)) uploadBatchHidden.value = prevUploadBatchVal;
-      }
 
-      const liveBatchSel = document.getElementById('live-test-target-batch');
-      if (liveBatchSel) {
-        const prevVal = liveBatchSel.value || 'ALL';
-        liveBatchSel.innerHTML = `<option value="ALL">🌐 All Batches (All-India Open Window)</option>` +
-          batches.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
-        if ([...liveBatchSel.options].some(o => o.value === prevVal)) liveBatchSel.value = prevVal;
-      }
+        const monitorUserSel = document.getElementById('admin-appoint-monitor-user-select');
+        if (monitorUserSel) {
+          const prevU = monitorUserSel.value || '';
+          const allUsersRaw = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(normalizeUserRecord) : [];
+          monitorUserSel.innerHTML = `<option value="">🎖️ Select Student / Member to Appoint as Monitor...</option>` +
+            allUsersRaw.map(u => {
+              const uid = String(u.UserID || '');
+              const safeUid = escapeHtml(uid);
+              const safeUname = escapeHtml(String(u.Name || uid));
+              const safeUBatch = escapeHtml(String(getUserAssignedBatch(uid, u.Batch || u.batch) || ''));
+              return `<option value="${safeUid}" data-uname="${safeUname}">${safeUname} (${safeUid} • ${safeUBatch})</option>`;
+            }).join('');
+          if ([...monitorUserSel.options].some(o => o.value === prevU)) monitorUserSel.value = prevU;
+        }
 
-      const matBatchFilterSel = document.getElementById('admin-filter-material-batch');
-      if (matBatchFilterSel) {
-        const prevMatB = matBatchFilterSel.value || 'ALL';
-        matBatchFilterSel.innerHTML = `<option value="ALL">All Batches</option><option value="GLOBAL_ALL">Global (All Batches)</option>` +
-          batches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
-        if ([...matBatchFilterSel.options].some(o => o.value === prevMatB)) matBatchFilterSel.value = prevMatB;
-      }
+        const userFilterSel = document.getElementById('admin-filter-user-batch');
+        if (userFilterSel) {
+          const prevVal = userFilterSel.value || 'ALL';
+          const uniqueMonitorIds = new Set(appointedMonitorAssignments.map(a => String(a.entry.userId || '').trim().toLowerCase()));
+          userFilterSel.innerHTML = `<option value="ALL">👥 Filter Batch: All Batches (${batches.length})</option>` +
+            `<option value="MONITORS_ONLY">🎖️ Appointed Batch Monitors (${uniqueMonitorIds.size})</option>` +
+            batches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+          if ([...userFilterSel.options].some(o => o.value === prevVal)) userFilterSel.value = prevVal;
+        }
 
-      const suiteCsvBatchSel = document.getElementById('suite-csv-default-batch');
-      if (suiteCsvBatchSel) {
-        const prevCsvB = suiteCsvBatchSel.value || 'RP-Trail';
-        const orderedBatches = ['RP-Trail', ...batches.filter(b => String(b).toLowerCase() !== 'rp-trail')];
-        if (suiteCsvBatchSel.tagName === 'SELECT') {
-          suiteCsvBatchSel.innerHTML = orderedBatches.map(b => {
-            const isFree = String(b).toLowerCase() === 'rp-trail';
-            return `<option value="${escapeHtml(b)}">${isFree ? 'RP-Trail (Free Tier)' : escapeHtml(b)}</option>`;
-          }).join('');
-          if ([...suiteCsvBatchSel.options].some(o => o.value === prevCsvB)) {
-            suiteCsvBatchSel.value = prevCsvB;
+        const uploadBatchHidden = document.getElementById('adm-upload-batch');
+        const uploadBatchesGrid = document.getElementById('adm-upload-batches-checkbox-grid');
+        const prevUploadBatchVal = uploadBatchHidden ? (uploadBatchHidden.value || 'ALL') : 'ALL';
+        const allowedUploadBatches = getAllowedAdminUploadBatchesForCurrentUser();
+        const canUseAllBatches = allowedUploadBatches === 'ALL';
+        const permittedBatches = canUseAllBatches
+          ? batches
+          : batches.filter(b => Array.isArray(allowedUploadBatches) && allowedUploadBatches.some(ab => ab.toLowerCase() === String(b).toLowerCase()));
+
+        if (uploadBatchesGrid) {
+          const prevSelectedList = normalizeBatchList(prevUploadBatchVal);
+          const prevIsAll = canUseAllBatches && (
+            prevSelectedList.length === 0 ||
+            prevSelectedList.some(b => ['all', 'all_batches'].includes(b.toLowerCase()))
+          );
+          const prevLowerSet = new Set(prevSelectedList.map(b => b.toLowerCase()));
+          const selectableBatches = canUseAllBatches
+            ? ['RP-Trail', ...permittedBatches.filter(b => String(b).toLowerCase() !== 'rp-trail')]
+            : permittedBatches;
+
+          let chipsHtml = '';
+          if (canUseAllBatches) {
+            chipsHtml += `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:5px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="ALL" ${prevIsAll ? 'checked' : ''} onchange="syncAdminUploadBatchCheckboxes(this)"> 🌐 All Batches (Everyone)</label>`;
+          }
+          if (selectableBatches.length === 0 && !canUseAllBatches) {
+            chipsHtml += `<span style="font-size:12px; color:#dc2626; font-weight:700;"><i class="fa-solid fa-ban"></i> No upload batches permitted by Superadmin.</span>`;
           } else {
-            suiteCsvBatchSel.value = 'RP-Trail';
+            chipsHtml += selectableBatches.map((b, idx) => {
+              const safeB = escapeHtml(b);
+              const isFree = String(b).toLowerCase() === 'rp-trail';
+              const checked = !prevIsAll && (prevLowerSet.has(String(b).toLowerCase()) || (!canUseAllBatches && prevLowerSet.size === 0 && idx === 0));
+              return `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:5px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="${safeB}" ${checked ? 'checked' : ''} onchange="syncAdminUploadBatchCheckboxes(this)"> ${isFree ? '🆓 RP-Trail (Free Tier)' : '👥 ' + safeB}</label>`;
+            }).join('');
+            if (canUseAllBatches && permittedBatches.length === 0) {
+              chipsHtml += `<span style="font-size:11px; color:var(--text-muted); padding:4px 6px;">Create custom batches in <strong>Users &amp; Batches &rarr; Create &amp; Manage Batches</strong> to target specific paid batches.</span>`;
+            }
+          }
+          uploadBatchesGrid.innerHTML = chipsHtml;
+          syncAdminUploadBatchCheckboxes(null);
+        } else if (uploadBatchHidden && uploadBatchHidden.tagName === 'SELECT') {
+          uploadBatchHidden.innerHTML = (canUseAllBatches ? `<option value="ALL">🌐 All Batches (Available to All Students)</option><option value="RP-Trail">🆓 RP-Trail (Free Tier)</option>` : '') +
+            permittedBatches.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
+          if ([...uploadBatchHidden.options].some(o => o.value === prevUploadBatchVal)) uploadBatchHidden.value = prevUploadBatchVal;
+        }
+
+        const liveBatchSel = document.getElementById('live-test-target-batch');
+        if (liveBatchSel) {
+          const prevVal = liveBatchSel.value || 'ALL';
+          liveBatchSel.innerHTML = `<option value="ALL">🌐 All Batches (All-India Open Window)</option>` +
+            batches.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
+          if ([...liveBatchSel.options].some(o => o.value === prevVal)) liveBatchSel.value = prevVal;
+        }
+
+        const matBatchFilterSel = document.getElementById('admin-filter-material-batch');
+        if (matBatchFilterSel) {
+          const prevMatB = matBatchFilterSel.value || 'ALL';
+          matBatchFilterSel.innerHTML = `<option value="ALL">All Batches</option><option value="GLOBAL_ALL">Global (All Batches)</option>` +
+            batches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+          if ([...matBatchFilterSel.options].some(o => o.value === prevMatB)) matBatchFilterSel.value = prevMatB;
+        }
+
+        const suiteCsvBatchSel = document.getElementById('suite-csv-default-batch');
+        if (suiteCsvBatchSel) {
+          const prevCsvB = suiteCsvBatchSel.value || 'RP-Trail';
+          const orderedBatches = ['RP-Trail', ...batches.filter(b => String(b).toLowerCase() !== 'rp-trail')];
+          if (suiteCsvBatchSel.tagName === 'SELECT') {
+            suiteCsvBatchSel.innerHTML = orderedBatches.map(b => {
+              const isFree = String(b).toLowerCase() === 'rp-trail';
+              return `<option value="${escapeHtml(b)}">${isFree ? 'RP-Trail (Free Tier)' : escapeHtml(b)}</option>`;
+            }).join('');
+            if ([...suiteCsvBatchSel.options].some(o => o.value === prevCsvB)) {
+              suiteCsvBatchSel.value = prevCsvB;
+            } else {
+              suiteCsvBatchSel.value = 'RP-Trail';
+            }
           }
         }
       }
 
-      if (typeof renderAdminBatchDiscussionBoard === 'function') {
+      const bdiscBodyEl = document.getElementById('admin-sub-batch-discussion');
+      if (bdiscBodyEl && bdiscBodyEl.style.display !== 'none' && typeof renderAdminBatchDiscussionBoard === 'function') {
         renderAdminBatchDiscussionBoard();
       }
-      if (typeof window.populateTelegramBatchDropdowns === 'function') {
+      const schedAlertsBodyEl = document.getElementById('admin-sub-scheduled-alerts');
+      if (schedAlertsBodyEl && schedAlertsBodyEl.style.display !== 'none' && typeof window.populateTelegramBatchDropdowns === 'function') {
         window.populateTelegramBatchDropdowns();
       }
     
@@ -5293,23 +5364,45 @@ export function renderAdminUsers() {
       const monitorsMap = typeof getBatchMonitorsMap === 'function' ? getBatchMonitorsMap() : {};
       const appointedMonitorsCount = Object.keys(monitorsMap).reduce((sum, b) => sum + getBatchMonitorsList(b, monitorsMap).length, 0);
 
+      const userBatchesCache = new Map();
+      const getCachedUserBatches = (u) => {
+        const uid = String(u?.UserID || u?.userId || '');
+        if (uid && userBatchesCache.has(uid)) return userBatchesCache.get(uid);
+        const resB = typeof getUserAssignedBatchesList === 'function'
+          ? getUserAssignedBatchesList(uid, u?.Batch || u?.batch)
+          : [String(u?.Batch || u?.batch || 'RP-Trail')];
+        if (uid) userBatchesCache.set(uid, resB);
+        return resB;
+      };
+
+      let superU = 0;
+      let adminU = 0;
+      let activeU = 0;
+      let blockedU = 0;
+      let unverifiedU = 0;
+      let rpTrailAllU = 0;
+      let freeOnlyU = 0;
+      for (let ui = 0; ui < allUsersRaw.length; ui++) {
+        const u = allUsersRaw[ui];
+        const rLow = String(u.Role || '').toLowerCase();
+        const sLow = String(u.Status || 'active').toLowerCase();
+        if (rLow === 'superadmin') superU++;
+        else if (rLow === 'admin') adminU++;
+        if (sLow === 'active') activeU++;
+        else if (sLow === 'blocked') blockedU++;
+        if (!safeEmailVer(u) || !safeMobVer(u)) unverifiedU++;
+        const bList = getCachedUserBatches(u);
+        if (bList.some(b => String(b || '').toLowerCase() === 'rp-trail')) rpTrailAllU++;
+        if (Boolean(u.AutoSwitchedToFreeTier) || (bList.length === 1 && String(bList[0] || '').toLowerCase() === 'rp-trail')) freeOnlyU++;
+      }
+
       if (kpiStrip) {
         const totalU = allUsersRaw.length;
-        const superU = allUsersRaw.filter(u => String(u.Role || '').toLowerCase() === 'superadmin').length;
-        const adminU = allUsersRaw.filter(u => String(u.Role || '').toLowerCase() === 'admin').length;
-        const activeU = allUsersRaw.filter(u => String(u.Status || 'active').toLowerCase() === 'active').length;
-        const blockedU = allUsersRaw.filter(u => String(u.Status || '').toLowerCase() === 'blocked').length;
-        const unverifiedU = allUsersRaw.filter(u => !safeEmailVer(u) || !safeMobVer(u)).length;
-        const rpTrailAllU = allUsersRaw.filter(u => {
-          const bList = getUserAssignedBatchesList(u.UserID, u.Batch || u.batch);
-          return bList.some(b => b.toLowerCase() === 'rp-trail');
-        }).length;
-        const freeOnlyU = allUsersRaw.filter(u => {
-          const bList = getUserAssignedBatchesList(u.UserID, u.Batch || u.batch);
-          return Boolean(u.AutoSwitchedToFreeTier) || (bList.length === 1 && bList[0].toLowerCase() === 'rp-trail');
-        }).length;
         const paidBatchU = Math.max(0, totalU - freeOnlyU);
-        kpiStrip.innerHTML = `
+        const kpiSig = `${totalU}:${superU}:${adminU}:${appointedMonitorsCount}:${activeU}:${unverifiedU}:${rpTrailAllU}:${freeOnlyU}:${blockedU}`;
+        if (kpiStrip.dataset.rpKpiSig !== kpiSig) {
+          kpiStrip.dataset.rpKpiSig = kpiSig;
+          kpiStrip.innerHTML = `
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByKpi('ALL', 'ALL')" style="cursor:pointer;">
             <span class="rp-saas-kpi-label">Total Registered</span>
             <span class="rp-saas-kpi-value mono-num">${totalU}</span>
@@ -5339,9 +5432,9 @@ export function renderAdminUsers() {
             <span class="rp-saas-kpi-value mono-num" style="color:var(--danger);">${blockedU}</span>
           </div>
         `;
+        }
       }
 
-      let users = [...allUsersRaw];
       const searchInput = document.getElementById('admin-search-users');
       const roleFilterSelect = document.getElementById('admin-filter-user-role');
       const statusFilterSelect = document.getElementById('admin-filter-user-status');
@@ -5358,38 +5451,38 @@ export function renderAdminUsers() {
       const activeRole = roleFilterSelect ? roleFilterSelect.value : 'ALL';
       const activeStatus = statusFilterSelect ? statusFilterSelect.value : 'ALL';
       const activeBatch = batchFilterSelect ? batchFilterSelect.value : 'ALL';
+      const activeRoleLow = activeRole !== 'ALL' ? activeRole.toLowerCase() : '';
+      const activeStatusLow = activeStatus !== 'ALL' && activeStatus !== 'unverified' ? activeStatus.toLowerCase() : '';
 
-      if (search) {
-        users = users.filter(u => {
+      const users = allUsersRaw.filter(u => {
+        if (search) {
           const name = String(u.Name ?? '').toLowerCase();
           const email = String(u.Email ?? '').toLowerCase();
           const mobile = String(u.Mobile ?? '').toLowerCase();
           const userId = String(u.UserID ?? '').toLowerCase();
-          const batchStr = (typeof getUserAssignedBatch === 'function' ? getUserAssignedBatch(u.UserID, u.Batch || u.batch) : String(u.Batch || '')).toLowerCase();
-          return name.includes(search) || email.includes(search) || mobile.includes(search) || userId.includes(search) || batchStr.includes(search);
-        });
-      }
-
-      if (activeRole !== 'ALL') {
-        users = users.filter(u => String(u.Role ?? '').toLowerCase() === activeRole.toLowerCase());
-      }
-
-      if (activeStatus === 'unverified') {
-        users = users.filter(u => !safeEmailVer(u) || !safeMobVer(u));
-      } else if (activeStatus !== 'ALL') {
-        users = users.filter(u => String(u.Status ?? 'active').toLowerCase() === activeStatus.toLowerCase());
-      }
-
-      if (activeBatch === 'MONITORS_ONLY') {
-        users = users.filter(u => typeof getUserMonitorBatchesList === 'function' && getUserMonitorBatchesList(u.UserID).length > 0);
-      } else if (activeBatch === 'RP-Trail' || activeBatch === 'Free Tier') {
-        users = users.filter(u => {
-          const bList = getUserAssignedBatchesList(u.UserID, u.Batch || u.batch);
-          return bList.some(b => b.toLowerCase() === 'rp-trail');
-        });
-      } else if (activeBatch !== 'ALL') {
-        users = users.filter(u => typeof userHasBatchAssigned === 'function' ? userHasBatchAssigned(u.UserID, activeBatch, u.Batch || u.batch) : String(u.Batch || '').includes(activeBatch));
-      }
+          const batchStr = getCachedUserBatches(u).join(', ').toLowerCase();
+          if (!(name.includes(search) || email.includes(search) || mobile.includes(search) || userId.includes(search) || batchStr.includes(search))) {
+            return false;
+          }
+        }
+        if (activeRoleLow && String(u.Role ?? '').toLowerCase() !== activeRoleLow) return false;
+        if (activeStatus === 'unverified') {
+          if (safeEmailVer(u) && safeMobVer(u)) return false;
+        } else if (activeStatusLow && String(u.Status ?? 'active').toLowerCase() !== activeStatusLow) {
+          return false;
+        }
+        if (activeBatch === 'MONITORS_ONLY') {
+          if (!(typeof getUserMonitorBatchesList === 'function' && getUserMonitorBatchesList(u.UserID).length > 0)) return false;
+        } else if (activeBatch === 'RP-Trail' || activeBatch === 'Free Tier') {
+          if (!getCachedUserBatches(u).some(b => String(b || '').toLowerCase() === 'rp-trail')) return false;
+        } else if (activeBatch !== 'ALL') {
+          const hasBatch = typeof userHasBatchAssigned === 'function'
+            ? userHasBatchAssigned(u.UserID, activeBatch, u.Batch || u.batch)
+            : getCachedUserBatches(u).some(b => String(b || '').toLowerCase() === activeBatch.toLowerCase());
+          if (!hasBatch) return false;
+        }
+        return true;
+      });
 
       const pageSizeSel = document.getElementById('admin-users-page-size');
       const rawPageSize = pageSizeSel ? String(pageSizeSel.value || '').trim().toUpperCase() : '';
@@ -5436,9 +5529,7 @@ export function renderAdminUsers() {
           const uStatus = String(u.Status || 'active').toLowerCase();
           const uPerms = String(u.AdminPermissions || u.adminPermissions || (uRole === 'superadmin' || uRole === 'admin' ? 'ALL' : '')).replace(/'/g, '');
           const uStudentPerms = String(u.StudentTabPermissions || u.studentTabPermissions || 'ALL').replace(/'/g, '');
-          const userBatchesList = typeof getUserAssignedBatchesList === 'function'
-            ? getUserAssignedBatchesList(uId, u.Batch || u.batch)
-            : [String(u.Batch || u.batch || 'RP-Trail')];
+          const userBatchesList = getCachedUserBatches(u);
           const monitorBatchesForUser = typeof getUserMonitorBatchesList === 'function' ? getUserMonitorBatchesList(uId) : [];
           const canEditTarget = isAdminOrSuper && (isSuperAdmin || (uRole !== 'admin' && uRole !== 'superadmin'));
           const isAutoFreeTier = Boolean(u.AutoSwitchedToFreeTier || userBatchesList.every(b => String(b || '').toLowerCase() === 'rp-trail'));
@@ -7072,6 +7163,7 @@ export function renderAdminLogs() {
         return `${dPart}, ${tPart}`;
       };
 
+      const logsFrag = document.createDocumentFragment();
       paginatedLogs.forEach(l => {
         const tr = document.createElement('tr');
         const tsDisplay = fmtSafeLogTs(l.Timestamp);
@@ -7083,8 +7175,9 @@ export function renderAdminLogs() {
           <td>${escapeHtml(l.Details || '')}</td>
           <td class="mono-num" style="white-space:nowrap;">${escapeHtml(tsDisplay)}</td>
         `;
-        tbody.appendChild(tr);
+        logsFrag.appendChild(tr);
       });
+      tbody.appendChild(logsFrag);
     }
 
 export function paginateLogs(direction) {
@@ -7406,6 +7499,7 @@ export function renderAdminFeedback() {
     return;
   }
 
+  const fbFrag = document.createDocumentFragment();
   paginatedFeedback.forEach(f => {
     const feedbackId = String(f.ID || f.id || '');
     const userName = String(f.UserName || f.userName || f.user || 'Student');
@@ -7446,8 +7540,9 @@ export function renderAdminFeedback() {
         </button>
       </td>
     `;
-    tbody.appendChild(tr);
+    fbFrag.appendChild(tr);
   });
+  tbody.appendChild(fbFrag);
 }
 
 export function paginateAdminFeedback(direction) {
@@ -9619,6 +9714,17 @@ export async function confirmBulkDeleteSelectedMaterials() {
       }
     }
 
+function getParsedMaterialExtraMeta(m) {
+      if (!m || !m.ExtraMetaJson || m.ExtraMetaJson === '-') return {};
+      const raw = String(m.ExtraMetaJson);
+      if (m._parsedExtraMeta && m._parsedExtraMetaSrc === raw) return m._parsedExtraMeta;
+      let parsed = {};
+      try { parsed = JSON.parse(raw) || {}; } catch (_e) { parsed = {}; }
+      m._parsedExtraMeta = parsed;
+      m._parsedExtraMetaSrc = raw;
+      return parsed;
+    }
+
 export function hydrateAdminAutoDeletePolicyUI() {
       const p = (portalState.adminData && portalState.adminData.contentAutoDeletePolicy) || {};
       const en = document.getElementById('admin-autodelete-enable-chk');
@@ -9638,8 +9744,7 @@ export function hydrateAdminAutoDeletePolicyUI() {
       let dueCount = 0;
       const nowMs = Date.now();
       allMats.forEach(m => {
-        let meta = {};
-        try { if (m.ExtraMetaJson && m.ExtraMetaJson !== '-') meta = JSON.parse(String(m.ExtraMetaJson)); } catch (e) {}
+        const meta = getParsedMaterialExtraMeta(m);
         const autoDelAt = (m.AutoDeleteAt && m.AutoDeleteAt !== '-') ? m.AutoDeleteAt : (meta.AutoDeleteAt || '');
         const autoDelDays = parseInt((m.AutoDeleteDays && m.AutoDeleteDays !== '-') ? m.AutoDeleteDays : (meta.AutoDeleteDays || ''), 10) || 0;
         const createdRaw = m.UploadedDate || m.CreatedDate || m.PostedDate || m.CreatedAt || '';
@@ -10440,8 +10545,7 @@ export function renderAdminMaterialsTable() {
       paginatedList.forEach(m => {
         const mId = String(m.ID || '');
         const isChecked = selectedAdminMaterialIds.has(mId);
-        let meta = {};
-        try { if (m.ExtraMetaJson && m.ExtraMetaJson !== '-') meta = JSON.parse(String(m.ExtraMetaJson)); } catch (e) {}
+        const meta = getParsedMaterialExtraMeta(m);
         const autoDeleteAtVal = (m.AutoDeleteAt && m.AutoDeleteAt !== '-') ? m.AutoDeleteAt : meta.AutoDeleteAt;
         const expireAtVal = (m.ExpireAt && m.ExpireAt !== '-') ? m.ExpireAt : meta.ExpireAt;
         const publishAtVal = (m.PublishAt && m.PublishAt !== '-') ? m.PublishAt : meta.PublishAt;

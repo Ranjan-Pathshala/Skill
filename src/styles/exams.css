@@ -44,24 +44,30 @@ body.cbt-exam-fullscreen-lock main,
         margin: 0 !important;
         max-width: 100% !important;
         width: 100% !important;
-        height: 100% !important;
-        max-height: 100% !important;
-        overflow: hidden !important;
+        height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+        transform: none !important;
+        animation: none !important;
       }
 
-body.cbt-exam-fullscreen-lock #cbt-active-interface {
+body.cbt-exam-fullscreen-lock #cbt-active-interface,
+      #cbt-active-interface.cbt-fullscreen-active {
         position: fixed !important;
+        inset: 0 !important;
         top: var(--rp-vv-top, 0px) !important;
         left: 0 !important;
         right: 0 !important;
         bottom: auto !important;
-        width: 100% !important;
+        width: 100vw !important;
+        width: 100dvw !important;
         height: var(--rp-vvh, 100dvh) !important;
-        max-width: 100% !important;
+        max-width: 100vw !important;
+        max-width: 100dvw !important;
         max-height: var(--rp-vvh, 100dvh) !important;
         z-index: 99998 !important;
         margin: 0 !important;
-        padding: 0 0 env(safe-area-inset-bottom, 0px) 0 !important;
+        padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px) !important;
         border-radius: 0 !important;
         border: none !important;
         background: var(--surface) !important;
@@ -69,6 +75,11 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface {
         display: flex !important;
         flex-direction: column !important;
         box-sizing: border-box !important;
+      }
+
+#cbt-active-interface,
+#cbt-active-interface * {
+        box-sizing: border-box;
       }
 
 body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-main-split {
@@ -3121,5 +3132,101 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
     position: relative !important;
     visibility: visible !important;
     opacity: 1 !important;
+  }
+}
+
+/* Final Unclipped Viewport Safeguard for Both Desktop & Mobile (SSC & TCS iON CBT Modes) */
+body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-top-header,
+#cbt-active-interface.cbt-fullscreen-active .rp-cbt-top-header {
+  width: 100% !important;
+  max-width: 100% !important;
+  flex-wrap: wrap !important;
+  overflow: visible !important;
+  row-gap: 4px !important;
+}
+
+body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-header-left,
+body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-header-actions {
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-header-actions {
+  flex-wrap: wrap !important;
+  justify-content: flex-end !important;
+}
+
+body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-main-split,
+body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-question-stage,
+body.cbt-exam-fullscreen-lock #cbt-active-interface #cbt-q-content-layout,
+body.cbt-exam-fullscreen-lock #cbt-active-interface #cbt-passage-pane,
+body.cbt-exam-fullscreen-lock #cbt-active-interface #cbt-options-pane,
+body.cbt-exam-fullscreen-lock #cbt-active-interface #cbt-bottom-action-bar {
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+body.cbt-exam-fullscreen-lock #cbt-active-interface #cbt-q-content-layout {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  padding: 6px 8px !important;
+}
+
+body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-q-stage-header {
+  flex-wrap: wrap !important;
+  overflow: visible !important;
+  gap: 5px 8px !important;
+}
+
+body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-q-stage-header > div {
+  flex-wrap: wrap !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+@media (max-width: 768px) {
+  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-ssc .rp-cbt-top-header,
+  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-tcs .rp-cbt-top-header {
+    flex-wrap: wrap !important;
+    overflow: visible !important;
+    padding: 5px 8px !important;
+    gap: 5px !important;
+  }
+  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-ssc .rp-cbt-header-left,
+  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-tcs .rp-cbt-header-left {
+    flex: 1 1 130px !important;
+    min-width: 0 !important;
+  }
+  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-ssc .rp-cbt-header-actions,
+  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-tcs .rp-cbt-header-actions {
+    flex: 0 1 auto !important;
+    flex-wrap: wrap !important;
+    justify-content: flex-end !important;
+    max-width: 100% !important;
+  }
+  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-ssc .cbt-question-stage,
+  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-tcs .cbt-question-stage {
+    padding: 5px 8px !important;
+  }
+  body.cbt-exam-fullscreen-lock #cbt-active-interface #cbt-bottom-action-bar .rp-cbt-bar-secondary,
+  body.cbt-exam-fullscreen-lock #cbt-active-interface #cbt-bottom-action-bar .rp-cbt-bar-primary {
+    flex-wrap: wrap !important;
+  }
+  body.cbt-exam-fullscreen-lock #cbt-active-interface #cbt-bottom-action-bar .btn {
+    white-space: normal !important;
+    text-align: center !important;
+    min-width: 0 !important;
+    word-break: break-word !important;
+  }
+  body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-q-layout.rp-cbt-split-active {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+  }
+  body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-q-layout.rp-cbt-split-active #cbt-passage-pane,
+  body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-q-layout.rp-cbt-split-active #cbt-options-pane {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
   }
 }

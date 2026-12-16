@@ -31,6 +31,23 @@ import {
 } from '../utils/loadingStability.ts';
 if (typeof window !== 'undefined') window.formatAlertTitleCase = formatAlertTitleCase;
 
+const _rpDebouncedActionTimers = new Map();
+export function debouncePortalAction(key, fn, delayMs = 140) {
+  if (typeof fn !== 'function') return;
+  const cleanKey = String(key || 'default');
+  const prev = _rpDebouncedActionTimers.get(cleanKey);
+  if (prev) clearTimeout(prev);
+  const timerId = setTimeout(() => {
+    _rpDebouncedActionTimers.delete(cleanKey);
+    try { fn(); } catch (_err) {}
+  }, Math.max(0, Number(delayMs) || 0));
+  _rpDebouncedActionTimers.set(cleanKey, timerId);
+}
+if (typeof window !== 'undefined') {
+  window.debouncePortalAction = debouncePortalAction;
+  window.debounceAdminAction = debouncePortalAction;
+}
+
 export const READ_ONLY_ACTIONS = {
   'getDashboardData': true,
   'getPublicStats': true,

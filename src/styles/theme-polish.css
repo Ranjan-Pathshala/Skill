@@ -8887,6 +8887,27 @@ body.dark-mode .btn-secondary {
   animation: rpViewEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+body.cbt-exam-fullscreen-lock main#app-viewport,
+body.cbt-exam-fullscreen-lock #view-cbttest,
+body.cbt-exam-fullscreen-lock .app-view,
+body.immersive-fullscreen-lock main#app-viewport,
+body.immersive-fullscreen-lock .app-view,
+body.rp-learning-practice-active main#app-viewport,
+body.rp-learning-practice-active .app-view {
+  animation: none !important;
+  transform: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  perspective: none !important;
+  contain: none !important;
+  will-change: auto !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow: visible !important;
+}
+
 .rp-submit-progress-card {
   animation: rpModalPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }

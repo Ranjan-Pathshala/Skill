@@ -648,7 +648,7 @@
               <button type="button" class="btn btn-sm btn-secondary" data-bdisc-cat="target" onclick="filterAdminBatchDiscussionCategory('target', this)" style="padding: 4px 10px; font-size: 11px;">Targets</button>
               <button type="button" class="btn btn-sm btn-secondary" data-bdisc-cat="homework" onclick="filterAdminBatchDiscussionCategory('homework', this)" style="padding: 4px 10px; font-size: 11px;">Homework</button>
             </div>
-            <input type="text" id="admin-batch-discussion-search" class="form-control" placeholder="Search posts or student name..." onclick="autoResetAdminFiltersOnSearch('admin-batch-discussion-search')" onfocus="autoResetAdminFiltersOnSearch('admin-batch-discussion-search')" oninput="autoResetAdminFiltersOnSearch('admin-batch-discussion-search'); renderAdminBatchDiscussionBoard()" style="width: 210px; padding: 5px 10px; font-size: 11.5px; min-height: 30px;">
+            <input type="text" id="admin-batch-discussion-search" class="form-control" placeholder="Search posts or student name..." onclick="autoResetAdminFiltersOnSearch('admin-batch-discussion-search')" onfocus="autoResetAdminFiltersOnSearch('admin-batch-discussion-search')" oninput="autoResetAdminFiltersOnSearch('admin-batch-discussion-search'); debounceAdminAction('bdiscSearch', () => renderAdminBatchDiscussionBoard(), 140)" style="width: 210px; padding: 5px 10px; font-size: 11.5px; min-height: 30px;">
           </div>
 
           <div id="admin-batch-discussion-feed" style="display: flex; flex-direction: column; gap: 8px; max-height: 490px; overflow-y: auto; padding-right: 4px;"></div>
@@ -1070,7 +1070,7 @@
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; min-width: 0;">
         <h4> Existing Materials </h4>
         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex: 1; justify-content: flex-end; min-width: 0;">
-          <input type="text" id="admin-search-materials" class="form-control" placeholder="Search title, subtab, batch..." onclick="autoResetAdminFiltersOnSearch('admin-search-materials')" onfocus="autoResetAdminFiltersOnSearch('admin-search-materials')" oninput="autoResetAdminFiltersOnSearch('admin-search-materials'); currentAdminMaterialPage = 1; renderAdminMaterialsTable();" style="flex: 1 1 min(100%, 190px); max-width: 240px; min-width: 0; margin: 0;">
+          <input type="text" id="admin-search-materials" class="form-control" placeholder="Search title, subtab, batch..." onclick="autoResetAdminFiltersOnSearch('admin-search-materials')" onfocus="autoResetAdminFiltersOnSearch('admin-search-materials')" oninput="autoResetAdminFiltersOnSearch('admin-search-materials'); debounceAdminAction('materialsSearch', () => { currentAdminMaterialPage = 1; renderAdminMaterialsTable(); }, 140);" style="flex: 1 1 min(100%, 190px); max-width: 240px; min-width: 0; margin: 0;">
           <select id="admin-filter-material-type" class="form-control" onchange="currentAdminMaterialPage = 1; renderAdminMaterialsTable();" style="flex: 1 1 min(100%, 145px); max-width: 180px; min-width: 0; margin: 0;">
             <option value="ALL">All Types</option>
             <option value="pdf">PDF</option>
@@ -1270,7 +1270,7 @@
         <input type="text" id="admin-search-users" class="form-control" placeholder="Search by Name, Email, Mobile, Batch, Monitor, or UserID..."
           onclick="autoResetAdminFiltersOnSearch('admin-search-users')"
           onfocus="autoResetAdminFiltersOnSearch('admin-search-users')"
-          oninput="autoResetAdminFiltersOnSearch('admin-search-users'); currentAdminUserPage = 1; renderAdminUsers();"
+          oninput="autoResetAdminFiltersOnSearch('admin-search-users'); debounceAdminAction('usersSearch', () => { currentAdminUserPage = 1; renderAdminUsers(); }, 140);"
           style="flex: 1 1 220px; min-width: 180px; min-height: 34px; font-size: 12px; margin: 0;">
         <div style="display: flex; gap: 8px; flex-wrap: wrap; flex: 1 1 auto; justify-content: flex-end;">
           <select id="admin-filter-user-batch" class="form-control" onchange="currentAdminUserPage = 1; renderAdminUsers()" style="flex: 1 1 140px; min-width: 125px; max-width: 185px; min-height: 34px; font-size: 12px; margin: 0;">
@@ -1438,7 +1438,7 @@
         <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
             <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-list-check" style="color: #059669;"></i> Active Batches</strong>
-            <input type="text" id="admin-batch-chip-search-input" class="form-control" placeholder="Search batches..." onclick="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" onfocus="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" oninput="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input'); populateAllBatchSelectDropdowns()" style="width: min(100%, 200px); min-width: 0; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">
+            <input type="text" id="admin-batch-chip-search-input" class="form-control" placeholder="Search batches..." onclick="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" onfocus="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" oninput="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input'); debounceAdminAction('batchChipSearch', () => populateAllBatchSelectDropdowns(), 140)" style="width: min(100%, 200px); min-width: 0; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">
           </div>
           <div style="font-size: 11.5px; color: var(--text-muted);">Click a batch name to filter students, click <i class="fa-solid fa-lock-open" style="color:#059669;"></i>/<i class="fa-solid fa-lock" style="color:#dc2626;"></i> to manually close/reopen admission, <i class="fa-solid fa-pen-to-square" style="color:#0284c7;"></i> to edit name, validity, admission close date &amp; status, or &times; to delete.</div>
           <div id="admin-rename-batch-inline-bar" style="display: none; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(2,132,199,0.08); border: 1px solid rgba(2,132,199,0.3);">
@@ -1582,7 +1582,7 @@
           <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Daily practice grid, active streaks, and monthly attendance ratio per student across every batch, exportable to CSV.</p>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <input type="text" id="admin-attendance-search-input" class="form-control" placeholder="Search student / ID..." style="width: 170px; padding: 4px 10px; font-size: 12px; margin: 0;" oninput="renderAdminMonthlyAttendanceMatrix()">
+          <input type="text" id="admin-attendance-search-input" class="form-control" placeholder="Search student / ID..." style="width: 170px; padding: 4px 10px; font-size: 12px; margin: 0;" oninput="debounceAdminAction('attendanceSearch', () => renderAdminMonthlyAttendanceMatrix(), 150)">
           <input type="month" id="admin-attendance-month-picker" class="form-control" style="width: auto; padding: 4px 8px; font-size: 12px; margin: 0;" onchange="renderAdminMonthlyAttendanceMatrix()">
           <select id="admin-attendance-batch-filter" class="form-control" style="width: auto; padding: 4px 8px; font-size: 12px; margin: 0;" onchange="renderAdminMonthlyAttendanceMatrix()">
             <option value="ALL">All Batches</option>
@@ -1645,7 +1645,7 @@
       </div>
 
       <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
-        <input type="text" id="admin-search-logs" class="form-control" placeholder="🔍 Search logs by User, Role, Action, or Details..." onclick="autoResetAdminFiltersOnSearch('admin-search-logs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-logs')" oninput="autoResetAdminFiltersOnSearch('admin-search-logs'); logsPage = 1; renderAdminLogs();" style="flex: 1; min-width: 220px;">
+        <input type="text" id="admin-search-logs" class="form-control" placeholder="🔍 Search logs by User, Role, Action, or Details..." onclick="autoResetAdminFiltersOnSearch('admin-search-logs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-logs')" oninput="autoResetAdminFiltersOnSearch('admin-search-logs'); debounceAdminAction('logsSearch', () => { logsPage = 1; renderAdminLogs(); }, 140);" style="flex: 1; min-width: 220px;">
         <select id="admin-filter-log-role" class="form-control" onchange="logsPage = 1; renderAdminLogs();" style="max-width: 175px;">
           <option value="ALL">All Staff &amp; User Roles</option>
           <option value="superadmin">Superadmin Only</option>
@@ -1731,7 +1731,7 @@
 
         <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex: 1; min-width: min(100%, 300px);">
           <div style="width: 230px; max-width: 100%; flex-shrink: 0;">
-            <input type="text" id="admin-search-subtabs" class="form-control" placeholder="🔍 Search subtab name..." onclick="autoResetAdminFiltersOnSearch('admin-search-subtabs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-subtabs')" oninput="autoResetAdminFiltersOnSearch('admin-search-subtabs'); currentAdminSubtabPage = 1; renderAdminSubtabsTable();" style="width: 100%; min-height: 36px; padding: 6px 12px; font-size: 12.5px;">
+            <input type="text" id="admin-search-subtabs" class="form-control" placeholder="🔍 Search subtab name..." onclick="autoResetAdminFiltersOnSearch('admin-search-subtabs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-subtabs')" oninput="autoResetAdminFiltersOnSearch('admin-search-subtabs'); debounceAdminAction('subtabsSearch', () => { currentAdminSubtabPage = 1; renderAdminSubtabsTable(); }, 140);" style="width: 100%; min-height: 36px; padding: 6px 12px; font-size: 12.5px;">
           </div>
           <select id="admin-filter-subtab-type" class="form-control" onchange="currentAdminSubtabPage = 1; renderAdminSubtabsTable();" style="width: 185px; max-width: 100%; min-height: 36px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; flex-shrink: 0;">
             <option value="ALL">🌐 All Material Types</option>
@@ -2206,7 +2206,7 @@
             </h5>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <input type="text" id="admin-search-eval-rules" class="form-control" placeholder="🔍 Search saved rules..." onclick="autoResetAdminFiltersOnSearch('admin-search-eval-rules')" onfocus="autoResetAdminFiltersOnSearch('admin-search-eval-rules')" oninput="autoResetAdminFiltersOnSearch('admin-search-eval-rules'); currentEvalRulesPage = 1; renderAdminEvaluationRulesTable();" style="max-width: 220px;">
+            <input type="text" id="admin-search-eval-rules" class="form-control" placeholder="🔍 Search saved rules..." onclick="autoResetAdminFiltersOnSearch('admin-search-eval-rules')" onfocus="autoResetAdminFiltersOnSearch('admin-search-eval-rules')" oninput="autoResetAdminFiltersOnSearch('admin-search-eval-rules'); debounceAdminAction('evalRulesSearch', () => { currentEvalRulesPage = 1; renderAdminEvaluationRulesTable(); }, 140);" style="max-width: 220px;">
             <select id="admin-filter-eval-category" class="form-control" onchange="currentEvalRulesPage = 1; renderAdminEvaluationRulesTable();" style="max-width: 180px;">
               <option value="ALL">All Categories</option>
               <option value="audio">🔉 Audio Rules</option>
@@ -2557,7 +2557,7 @@
         <select id="admin-livetest-rank-batch" class="form-control" style="flex: 0.7; min-width: min(100%, 150px); min-height: 34px; font-size: 12px;" onchange="if(typeof renderAdminLiveTestRanksTable==='function') renderAdminLiveTestRanksTable()">
           <option value="ALL">All Batches</option>
         </select>
-        <input type="text" id="admin-livetest-rank-search" class="form-control" placeholder="Search student name or ID..." oninput="if(typeof renderAdminLiveTestRanksTable==='function') renderAdminLiveTestRanksTable()" style="flex: 0.9; min-width: min(100%, 170px); min-height: 34px; font-size: 12px;">
+        <input type="text" id="admin-livetest-rank-search" class="form-control" placeholder="Search student name or ID..." oninput="debounceAdminAction('ltRankSearch', () => { if(typeof renderAdminLiveTestRanksTable==='function') renderAdminLiveTestRanksTable(); }, 140)" style="flex: 0.9; min-width: min(100%, 170px); min-height: 34px; font-size: 12px;">
       </div>
 
       <div id="admin-livetest-ranks-summary" style="font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 10px;">Select a Live Test to load candidate rankings.</div>
@@ -3105,7 +3105,7 @@
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; padding: 12px; background: var(--background); border-radius: 10px; border: 1px solid var(--border);">
         <div>
           <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">🔍 Search Candidate / Exam</label>
-          <input type="text" id="admin-search-leaderboard" class="form-control" placeholder="Name, UserID, or Title..." onclick="autoResetAdminFiltersOnSearch('admin-search-leaderboard')" onfocus="autoResetAdminFiltersOnSearch('admin-search-leaderboard')" oninput="autoResetAdminFiltersOnSearch('admin-search-leaderboard'); currentAdminLeaderboardPage = 1; renderAdminLeaderboard();">
+          <input type="text" id="admin-search-leaderboard" class="form-control" placeholder="Name, UserID, or Title..." onclick="autoResetAdminFiltersOnSearch('admin-search-leaderboard')" onfocus="autoResetAdminFiltersOnSearch('admin-search-leaderboard')" oninput="autoResetAdminFiltersOnSearch('admin-search-leaderboard'); debounceAdminAction('leaderboardSearch', () => { currentAdminLeaderboardPage = 1; renderAdminLeaderboard(); }, 140);">
         </div>
         <div>
           <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">📂 Exam Category</label>
@@ -3188,7 +3188,7 @@
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 14px; padding: 12px; background: var(--background); border-radius: 10px; border: 1px solid var(--border);">
         <div>
           <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">🔍 Search User / Ticket</label>
-          <input type="text" id="admin-search-feedback" class="form-control" placeholder="Search user, message, or ID..." onclick="autoResetAdminFiltersOnSearch('admin-search-feedback')" onfocus="autoResetAdminFiltersOnSearch('admin-search-feedback')" oninput="autoResetAdminFiltersOnSearch('admin-search-feedback'); currentAdminFeedbackPage = 1; renderAdminFeedback();">
+          <input type="text" id="admin-search-feedback" class="form-control" placeholder="Search user, message, or ID..." onclick="autoResetAdminFiltersOnSearch('admin-search-feedback')" onfocus="autoResetAdminFiltersOnSearch('admin-search-feedback')" oninput="autoResetAdminFiltersOnSearch('admin-search-feedback'); debounceAdminAction('feedbackSearch', () => { currentAdminFeedbackPage = 1; renderAdminFeedback(); }, 140);">
         </div>
         <div>
           <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">🏷️ Query Category</label>
@@ -3355,7 +3355,7 @@
                 <button type="button" id="admin-branch-save-btn" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed;" onclick="addAdminFranchiseBranch()"><i class="fa-solid fa-plus"></i> Add Branch</button>
                 <button type="button" id="admin-branch-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none;" onclick="cancelEditAdminFranchiseBranch()">Cancel</button>
               </div>
-              <input type="text" id="admin-branch-search-input" class="form-control" style="font-size: 11.5px; padding: 4px 9px; min-height: 30px; margin-bottom: 8px;" placeholder="🔍 Filter branches by name, city, head or batch..." oninput="if(typeof window.filterAdminFranchiseBranches==='function') window.filterAdminFranchiseBranches()">
+              <input type="text" id="admin-branch-search-input" class="form-control" style="font-size: 11.5px; padding: 4px 9px; min-height: 30px; margin-bottom: 8px;" placeholder="🔍 Filter branches by name, city, head or batch..." oninput="debounceAdminAction('branchSearch', () => { if(typeof window.filterAdminFranchiseBranches==='function') window.filterAdminFranchiseBranches(); }, 140)">
               <div id="admin-enterprise-branches-list" style="display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto;">
                 <div style="font-size: 11.5px; color: var(--text-muted); padding: 6px; text-align: center;">No franchise branches configured yet.</div>
               </div>
@@ -3554,7 +3554,7 @@
       <div class="rp-books-section-toolbar">
         <h4 style="margin: 0; font-size: 15px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-book-open" style="color:#0d9488;"></i> 2. Published Books Catalog</h4>
         <div class="rp-books-filter-controls">
-          <input type="search" id="admin-books-catalog-search" class="form-control" placeholder="Search title, author, exam..." oninput="filterAdminBooksCatalog()" style="min-width: 180px; max-width: 240px;">
+          <input type="search" id="admin-books-catalog-search" class="form-control" placeholder="Search title, author, exam..." oninput="debounceAdminAction('booksCatalogSearch', () => filterAdminBooksCatalog(), 140)" style="min-width: 180px; max-width: 240px;">
           <select id="admin-books-catalog-format-filter" class="form-control" onchange="filterAdminBooksCatalog()" style="width: auto; min-width: 145px;">
             <option value="all">All Formats</option>
             <option value="both">Both Formats</option>
@@ -3588,7 +3588,7 @@
       <div class="rp-books-section-toolbar">
         <h4 style="margin: 0; font-size: 15px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-truck-fast" style="color: var(--primary);"></i> 3. Student Book Orders (Shipping &amp; Digital Unlock)</h4>
         <div class="rp-books-filter-controls">
-          <input type="search" id="admin-book-orders-search" class="form-control" placeholder="Search student, order ID, UTR..." oninput="filterAdminBookOrders()" style="min-width: 180px; max-width: 240px;">
+          <input type="search" id="admin-book-orders-search" class="form-control" placeholder="Search student, order ID, UTR..." oninput="debounceAdminAction('bookOrdersSearch', () => filterAdminBookOrders(), 140)" style="min-width: 180px; max-width: 240px;">
           <select id="admin-book-orders-status-filter" class="form-control" onchange="filterAdminBookOrders()" style="width: auto; min-width: 145px;">
             <option value="all">All Statuses</option>
             <option value="pending">Pending</option>

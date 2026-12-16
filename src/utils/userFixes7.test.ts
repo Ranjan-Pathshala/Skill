@@ -81,9 +81,10 @@ test('Points 6 & 7: Single unclipped submission date/time, pure duration, and Ac
   });
   assert.equal(summary.accurateWordsCount, 452);
   assert.equal(summary.accurateWordsLabel, '452 / 500');
-  assert.equal(summary.highestMistakeWordsCount, 18);
-  assert.ok(summary.highestMistakeCategoryLabel.includes('Spelling / Wrong (18)'));
+  assert.equal(summary.highestMistakeWordsCount, 1);
+  assert.ok(summary.highestMistakeCategoryLabel.includes('government (2x)'));
   assert.ok(summary.topRepeatedMistakeWords.includes('government (2x)'));
+  assert.ok(!summary.topRepeatedMistakeWords.includes('parliament'));
 });
 
 test('Points 2, 3, 4, 8, 9, 10, 12, 13, 17, 18: Architectural & UI guarantees remain intact', () => {
