@@ -7091,7 +7091,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           <div class="rp-sc-kpi-tile" style="--sc-accent: #d97706;">
             <div class="rp-sc-kpi-label">Highest Mistake Words (2+ Same Word)</div>
             <div class="rp-sc-kpi-value" style="color: #b45309;">${topStats.highestMistakeWordsCount}</div>
-            <div class="rp-sc-kpi-sub mono-num">Words with 2+ mistakes</div>
+            <div class="rp-sc-kpi-sub mono-num">No. of words with 2+ mistakes</div>
           </div>
           <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-emerald);">
             <div class="rp-sc-kpi-label">Net Speed (Rule Time)</div>
@@ -7209,7 +7209,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               <i class="fa-solid fa-repeat" style="color: #d97706; font-size: 15px;"></i>
               <div>
                 <h4 style="margin: 0; font-size: 13.5px; font-weight: 800; color: var(--secondary);">Highest Mistake Words (2+ Mistakes on Same Word)</h4>
-                <div style="font-size: 11.5px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">Total number of distinct words with 2+ mistakes</div>
+                <div style="font-size: 11.5px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">No. of words in which there are 2 or more mistakes</div>
               </div>
             </div>
             <div class="mono-num" style="font-size: 20px; font-weight: 900; color: #b45309; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(217, 119, 6, 0.34); padding: 4px 14px; border-radius: 8px; min-width: 52px; text-align: center;">
@@ -7861,7 +7861,8 @@ window.rpHandlePitmanPlateImgError = function (imgEl) {
   const driveId = typeof extractGoogleDriveFileId === 'function' ? extractGoogleDriveFileId(rawUrl) : '';
   if (stage === 0 && driveId) {
     imgEl.dataset.pitFallbackStage = '1';
-    imgEl.src = `https://drive.google.com/thumbnail?id=${driveId}&sz=w1600`;
+    imgEl.referrerPolicy = 'no-referrer';
+    imgEl.src = `https://lh3.googleusercontent.com/d/${encodeURIComponent(driveId)}=s1600`;
     return;
   }
   if (stage <= 1 && typeof apiCall === 'function' && (driveId || /^https?:\/\//i.test(rawUrl))) {

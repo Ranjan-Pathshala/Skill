@@ -182,6 +182,7 @@ export interface TopMistakeSummaryInput {
     singularPlural?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
     capitalErrors?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
     punctErrors?: Array<{ refWord?: string; userWord?: string; subType?: string; isSecondaryOnly?: boolean }>;
+    multiMistakeWords?: Array<{ refWord?: string; userWord?: string; countedLabel?: string; skippedLabels?: string[] }>;
   } | null;
 }
 
@@ -250,6 +251,21 @@ export function computeTopMistakeAndAccuracySummary(input: TopMistakeSummaryInpu
         if (!key) continue;
         wordFreq.set(key, (wordFreq.get(key) || 0) + 1);
         addWordCategory(key, category);
+      }
+    }
+    const mmList = details.multiMistakeWords;
+    if (Array.isArray(mmList)) {
+      for (const mm of mmList) {
+        const refCandidate = String(mm?.refWord || '').trim();
+        const userCandidate = String(mm?.userWord || '').trim();
+        const chosen = (refCandidate && !refCandidate.startsWith('(')) ? refCandidate : userCandidate;
+        if (!chosen || chosen.startsWith('(')) continue;
+        const key = cleanWordKey(chosen);
+        if (!key) continue;
+        const skippedLen = Math.max(1, Array.isArray(mm?.skippedLabels) ? mm.skippedLabels.length : 1);
+        const cur = wordFreq.get(key) || 0;
+        wordFreq.set(key, Math.max(cur + skippedLen, 1 + skippedLen));
+        addWordCategory(key, '2+ Mistakes on Word');
       }
     }
   } else if (Array.isArray(input.repeatedMistakeWordsList) && input.repeatedMistakeWordsList.length > 0) {

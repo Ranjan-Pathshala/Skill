@@ -206,3 +206,27 @@ test('Follow-up Part 3: Deep bug fixes preserve live AudioUrl, normalize CBT rev
   assert.ok(mediaJs.includes("const sourcePool = Array.isArray(preFilteredList) ? preFilteredList : getScheduledLiveTestsList();") && mediaJs.includes("return targets.some(t => t === 'all' || myBatchSet.has(t));"), 'checkAndRenderLiveTestAutoReminders must filter batch-locked and comma-separated multi-batch tests even with preFilteredList');
 });
 
+test('Follow-up Part 4: Single-word multiMistakeWords counting & GitHub Pages + Google Apps Script deployment readiness', () => {
+  const typingJs = read('src/features/typingAndEvaluation.js');
+  const viteCfg = read('vite.config.ts');
+  const deployYml = read('.github/workflows/deploy-pages.yml');
+  const manifest = read('public/manifest.json');
+  const configTs = read('src/core/config.ts');
+
+  const multiInOneWord = computeTopMistakeAndAccuracySummary({
+    matchingWords: 90,
+    totalWordsMaterial: 100,
+    sectionWiseMistakeDetails: {
+      wrongWords: [{ refWord: 'Government,' }],
+      multiMistakeWords: [{ refWord: 'Government,', userWord: 'goverment', skippedLabels: ['Punct Left (-0.5)'] }]
+    }
+  });
+  assert.equal(multiInOneWord.highestMistakeWordsCount, 1, 'One word with 2+ mistakes in multiMistakeWords must count as 1 highest mistake word');
+
+  assert.ok(!typingJs.includes('https://drive.google.com/thumbnail?id='), 'Pitman image error handler must not call drive.google.com/thumbnail');
+  assert.ok(viteCfg.includes("base: './'"), 'Vite config must use relative ./ base for GitHub Pages project subpaths');
+  assert.ok(deployYml.includes('actions/deploy-pages@v4') && deployYml.includes('VITE_APPS_SCRIPT_URL'), 'GitHub Pages workflow must build with VITE_APPS_SCRIPT_URL and deploy dist');
+  assert.ok(manifest.includes('"start_url": "./"') && manifest.includes('"scope": "./"'), 'PWA manifest must use relative paths for GitHub Pages');
+  assert.ok(configTs.includes("host.endsWith('.github.io')") && configTs.includes('DEFAULT_APPS_SCRIPT_URL'), 'Runtime config must detect .github.io and route directly to Apps Script');
+});
+
