@@ -164,11 +164,14 @@ test('Follow-up Part 1: Dedicated Highest Mistake Words (2+ same word) section a
   assert.ok(typingJs.includes('3. Highest Mistake Words (2+ Mistakes on Same Word)'), 'HTML & Vector PDF scorecards must include dedicated section 3 for Highest Mistake Words');
   assert.ok(typingJs.includes('HIGHEST MISTAKE WORDS (2+ MISTAKES ON SAME WORD)'), 'PDF-lib fallback scorecard must include dedicated Highest Mistake Words section');
   assert.ok(typingJs.includes('repeatedMistakeWordsList: emailTopStats.repeatedMistakeWordsList'), 'Email scorecard dispatch must pass repeatedMistakeWordsList');
+  assert.ok(!typingJs.includes('Detected Mistake Types'), 'Scorecard UI/HTML PDF must show count only without listing individual mistake words');
+  assert.ok(!typingJs.includes('repeatedMistakeWordsList.map('), 'View Material & Typed and HTML PDF must not render a word list grid/table');
 
   assert.doesNotThrow(() => new Function(codeGs), 'backend/Code.gs must parse cleanly under strict ES5');
   assert.ok(codeGs.includes('Highest Mistake Words Section (2+ Mistakes on Same Word'), 'Email HTML body must render dedicated Highest Mistake Words section');
   assert.ok(codeGs.includes('Highest Mistake Words Section (2+ Same Word)'), 'Email plain text must include dedicated Highest Mistake Words section');
   assert.ok(codeGs.includes('highestMistakeSectionPdfHtml'), 'Server-side PDF builder must render dedicated Highest Mistake Words section');
+  assert.ok(!codeGs.includes('Detected Mistake Types') && !codeGs.includes('emailRepRows'), 'Server PDF and Email must show count only without listing individual repeated words');
 });
 
 test('Follow-up Part 2: Dedicated Dashboard Live Tests section displays Total & Upcoming counts without duplicate IDs', () => {
@@ -177,6 +180,7 @@ test('Follow-up Part 2: Dedicated Dashboard Live Tests section displays Total & 
   const mediaJs = read('src/features/mediaAndDictation.js');
 
   assert.ok(dashHtml.includes('id="dashboard-live-tests-overview-section"'), 'Dashboard must include dedicated Live Tests overview section');
+  assert.ok(/id="dashboard-live-tests-overview-section"[^>]*display:\s*flex/i.test(dashHtml), 'Dashboard Live Tests overview section must use compact horizontal bar layout');
   const totalMatches = dashHtml.match(/id="stat-total-live-tests"/g) || [];
   const upcomingMatches = dashHtml.match(/id="stat-upcoming-live-tests"/g) || [];
   const liveNowMatches = dashHtml.match(/id="stat-live-now-tests"/g) || [];

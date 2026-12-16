@@ -7091,7 +7091,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           <div class="rp-sc-kpi-tile" style="--sc-accent: #d97706;">
             <div class="rp-sc-kpi-label">Highest Mistake Words (2+ Same Word)</div>
             <div class="rp-sc-kpi-value" style="color: #b45309;">${topStats.highestMistakeWordsCount}</div>
-            <div class="rp-sc-kpi-sub mono-num">${escapeHtml(topStats.highestMistakeCategoryLabel)}</div>
+            <div class="rp-sc-kpi-sub mono-num">Words with 2+ mistakes</div>
           </div>
           <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-emerald);">
             <div class="rp-sc-kpi-label">Net Speed (Rule Time)</div>
@@ -7202,38 +7202,20 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           </div>
         </div>
 
-        <!-- DEDICATED SECTION: HIGHEST MISTAKE WORDS (2+ MISTAKES ON SAME WORD) -->
-        <div id="highest-mistake-words-section-card" class="rp-sc-panel-card" style="border-left: 4px solid #d97706; padding: 14px 16px;">
-          <div class="rp-sc-panel-head" style="margin-bottom: 10px;">
-            <h4 style="margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <i class="fa-solid fa-repeat" style="color: #d97706;"></i>
-              <span>Highest Mistake Words (2+ Mistakes on Same Word)</span>
-            </h4>
-            <span class="mono-num" style="font-size: 11px; font-weight: 800; color: #b45309; background: rgba(245, 158, 11, 0.14); padding: 3px 10px; border-radius: 7px;">
-              ${topStats.highestMistakeWordsCount} ${topStats.highestMistakeWordsCount === 1 ? 'Word' : 'Words'}
-            </span>
+        <!-- DEDICATED SECTION: HIGHEST MISTAKE WORDS (2+ MISTAKES ON SAME WORD - COUNT ONLY) -->
+        <div id="highest-mistake-words-section-card" class="rp-sc-panel-card" style="border-left: 4px solid #d97706; padding: 12px 16px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+              <i class="fa-solid fa-repeat" style="color: #d97706; font-size: 15px;"></i>
+              <div>
+                <h4 style="margin: 0; font-size: 13.5px; font-weight: 800; color: var(--secondary);">Highest Mistake Words (2+ Mistakes on Same Word)</h4>
+                <div style="font-size: 11.5px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">Total number of distinct words with 2+ mistakes</div>
+              </div>
+            </div>
+            <div class="mono-num" style="font-size: 20px; font-weight: 900; color: #b45309; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(217, 119, 6, 0.34); padding: 4px 14px; border-radius: 8px; min-width: 52px; text-align: center;">
+              ${topStats.highestMistakeWordsCount}
+            </div>
           </div>
-          ${Array.isArray(topStats.repeatedMistakeWordsList) && topStats.repeatedMistakeWordsList.length > 0 ? `
-            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 9px;">
-              ${topStats.repeatedMistakeWordsList.map((entry) => `
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 11px; border-radius: 9px; background: var(--background); border: 1px solid rgba(217, 119, 6, 0.34);">
-                  <div style="min-width: 0;">
-                    <div class="mono-num" style="font-size: 13.5px; font-weight: 800; color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(entry.word)}</div>
-                    ${Array.isArray(entry.categories) && entry.categories.length > 0
-                      ? `<div style="font-size: 10.5px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">${escapeHtml(entry.categories.join(' · '))}</div>`
-                      : ''}
-                  </div>
-                  <span class="mono-num" style="flex-shrink: 0; font-size: 11.5px; font-weight: 900; color: #b45309; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(217, 119, 6, 0.32); padding: 2px 8px; border-radius: 6px;">
-                    ${entry.count}x
-                  </span>
-                </div>
-              `).join('')}
-            </div>
-          ` : `
-            <div style="padding: 10px 12px; border-radius: 9px; background: var(--background); border: 1px dashed var(--border); font-size: 12.5px; font-weight: 700; color: var(--text-muted);">
-              0 Words — No word had 2+ mistakes in this attempt.
-            </div>
-          `}
         </div>
 
         ${(!isStrictAudioComparison && isPitmanComparison && resolvedPitmanDisplaySrc) ? `
@@ -8063,7 +8045,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     <table class="hero-kpi-tbl">
       <tr>
         <td style="background: rgba(16,185,129,0.34);"><span class="hero-kpi-label" style="color: #d1fae5;">Accurate Words</span><span class="hero-kpi-val">${escapeHtml(d.accurateWordsLabel || htmlTopStats.accurateWordsLabel)}</span><span style="display:block;font-size:9px;color:#d1fae5;font-weight:700;margin-top:2px;">${escapeHtml(d.accurateWordsPct || htmlTopStats.accurateWordsPct)} Exact Match</span></td>
-        <td style="background: rgba(245,158,11,0.34);"><span class="hero-kpi-label" style="color: #fef3c7;">Highest Mistake Words (2+)</span><span class="hero-kpi-val">${escapeHtml(htmlTopStats.highestMistakeWordsCount)}</span><span style="display:block;font-size:9px;color:#fef3c7;font-weight:700;margin-top:2px;">${escapeHtml(htmlTopStats.highestMistakeCategoryLabel)}</span></td>
+        <td style="background: rgba(245,158,11,0.34);"><span class="hero-kpi-label" style="color: #fef3c7;">Highest Mistake Words (2+)</span><span class="hero-kpi-val">${escapeHtml(htmlTopStats.highestMistakeWordsCount)}</span><span style="display:block;font-size:9px;color:#fef3c7;font-weight:700;margin-top:2px;">2+ Mistakes on Same Word</span></td>
         <td style="background: rgba(255,255,255,0.18);"><span class="hero-kpi-label" style="color: #f1f5f9;">Accuracy</span><span class="hero-kpi-val">${escapeHtml(d.accuracy)}%</span><span style="display:block;font-size:9px;color:#e2e8f0;font-weight:700;margin-top:2px;">Cutoff: ${escapeHtml(d.passingCutoffPct || 95)}%</span></td>
       </tr>
       <tr>
@@ -8115,30 +8097,12 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   </table>
 
   <div class="sec-title">3. Highest Mistake Words (2+ Mistakes on Same Word)</div>
-  ${Array.isArray(htmlTopStats.repeatedMistakeWordsList) && htmlTopStats.repeatedMistakeWordsList.length > 0 ? `
   <table class="grid-tbl" style="margin-bottom: 10px;">
-    <thead>
-      <tr>
-        <th style="text-align:left; background:#fffbeb; color:#92400e; border:1px solid #fde68a; padding:6px 8px; font-size:10px; width:34%;">Word</th>
-        <th style="text-align:center; background:#fffbeb; color:#92400e; border:1px solid #fde68a; padding:6px 8px; font-size:10px; width:18%;">Mistake Count</th>
-        <th style="text-align:left; background:#fffbeb; color:#92400e; border:1px solid #fde68a; padding:6px 8px; font-size:10px; width:48%;">Detected Mistake Types</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${htmlTopStats.repeatedMistakeWordsList.map((entry) => `
-        <tr>
-          <td style="font-weight:800; color:#0f172a; background:#ffffff;">${escapeHtml(entry.word)}</td>
-          <td style="text-align:center; font-weight:900; color:#b45309; background:#fffbeb;">${entry.count}x</td>
-          <td style="color:#475569; background:#ffffff;">${escapeHtml((Array.isArray(entry.categories) && entry.categories.length > 0) ? entry.categories.join(', ') : 'Repeated 2+ times')}</td>
-        </tr>
-      `).join('')}
-    </tbody>
+    <tr>
+      <td style="width:74%; border-left: 4px solid #d97706; background:#fffbeb; color:#92400e; font-weight:700; font-size:10.5px;">Total Words with 2+ Same-Word Mistakes</td>
+      <td style="width:26%; text-align:center; background:#ffffff; color:#b45309; font-weight:900; font-size:14px;">${escapeHtml(htmlTopStats.highestMistakeWordsCount)}</td>
+    </tr>
   </table>
-  ` : `
-  <div style="border:1px solid #fde68a; background:#fffbeb; color:#92400e; border-radius:8px; padding:8px 11px; font-size:10.5px; font-weight:700; margin-bottom:10px;">
-    0 Words — No word had 2+ mistakes in this attempt.
-  </div>
-  `}
 
   ${safePitmanHtmlImg ? `
   <div class="sec-title">4. Pitman Shorthand Plate (Exam Image)</div>
@@ -8254,7 +8218,7 @@ export async function generateDetailedScorecardPdfBase64(d) {
         });
       }
     } else {
-      drawWrapped(`ACCURATE WORDS: ${d.accurateWordsLabel || pdfLibTopStats.accurateWordsLabel} (${d.accurateWordsPct || pdfLibTopStats.accurateWordsPct})   |   HIGHEST MISTAKE WORDS (2+ SAME WORD): ${pdfLibTopStats.highestMistakeWordsCount} (${pdfLibTopStats.highestMistakeCategoryLabel})`, 10, true, PDFLib.rgb(0.08, 0.32, 0.55));
+      drawWrapped(`ACCURATE WORDS: ${d.accurateWordsLabel || pdfLibTopStats.accurateWordsLabel} (${d.accurateWordsPct || pdfLibTopStats.accurateWordsPct})   |   HIGHEST MISTAKE WORDS (2+ SAME WORD): ${pdfLibTopStats.highestMistakeWordsCount}`, 10, true, PDFLib.rgb(0.08, 0.32, 0.55));
       drawWrapped(`RESULT: ${d.status || '-'}   |   ACCURACY: ${d.accuracy}%   |   PASSING CUTOFF: ${d.passingCutoffPct}%`, 10.5, true, d.status === 'PASSED' ? PDFLib.rgb(0.02, 0.48, 0.32) : PDFLib.rgb(0.75, 0.12, 0.16));
       drawWrapped(`RULE TIME (${extractPureDurationLabel(d.timeDuration)}): Net Speed ${d.netAdmin} WPM | Gross Speed ${d.grossAdmin} WPM   ||   USER TIME (${pdfLibTimeTaken}): Net Speed ${d.netUserTime} WPM | Gross Speed ${d.grossUserTime} WPM`, 9.2, true);
       y -= 6;
@@ -8264,14 +8228,7 @@ export async function generateDetailedScorecardPdfBase64(d) {
       drawWrapped(`Verb Form: ${d.verbFormCount} (-${d.verbFormDeduction}) | Singular/Plural: ${d.singularPluralCount} (-${d.singularPluralDeduction}) | Case: ${d.capitalErrorCount} | Para: ${d.paraNotChangedCount} | Punct: ${d.totalPunctErrorCount}`, 9, false);
       y -= 6;
       drawWrapped('HIGHEST MISTAKE WORDS (2+ MISTAKES ON SAME WORD)', 10.5, true, PDFLib.rgb(0.7, 0.33, 0.04));
-      if (Array.isArray(pdfLibTopStats.repeatedMistakeWordsList) && pdfLibTopStats.repeatedMistakeWordsList.length > 0) {
-        pdfLibTopStats.repeatedMistakeWordsList.forEach((entry) => {
-          const catStr = (Array.isArray(entry.categories) && entry.categories.length > 0) ? ` [${entry.categories.join(', ')}]` : '';
-          drawWrapped(`- ${entry.word}: ${entry.count}x mistakes${catStr}`, 8.8, true, PDFLib.rgb(0.47, 0.21, 0.06), 8);
-        });
-      } else {
-        drawWrapped('0 Words (No word had 2+ mistakes in this attempt)', 8.8, false, PDFLib.rgb(0.35, 0.4, 0.48), 8);
-      }
+      drawWrapped(`Total Words with 2+ Same-Word Mistakes: ${pdfLibTopStats.highestMistakeWordsCount}`, 9.2, true, PDFLib.rgb(0.47, 0.21, 0.06), 8);
       if (!d.isAudioExam && d.pitmanImageUrl) {
         try {
           const pitImg = await _loadImageDataUrlForPdf(d.pitmanImageUrl);
@@ -9107,7 +9064,7 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     // 3x3 High-Contrast Executive KPI Cards (Accurate Words & Highest Mistake Words on top, zero clipping)
     const kpis = [
       { k: 'ACCURATE WORDS', v: d.accurateWordsLabel || vecTopStats.accurateWordsLabel, s: `${d.accurateWordsPct || vecTopStats.accurateWordsPct} Exact Match`, c: [5, 150, 105] },
-      { k: 'HIGHEST MISTAKE (2+ WORD)', v: `${safeNum(vecTopStats.highestMistakeWordsCount, 0)} Words`, s: vecTopStats.highestMistakeCategoryLabel, c: [180, 83, 9] },
+      { k: 'HIGHEST MISTAKE (2+ WORD)', v: `${safeNum(vecTopStats.highestMistakeWordsCount, 0)}`, s: '2+ Mistakes on Same Word', c: [180, 83, 9] },
       { k: 'ACCURACY', v: `${safeNum(d.accuracy, 0)}%`, s: `Passing Cutoff: ${safeNum(d.passingCutoffPct, 95)}%`, c: [79, 70, 229] },
       { k: 'NET SPEED (RULE)', v: `${safeNum(d.netAdmin, 0)} WPM`, s: `Gross ${safeNum(d.grossAdmin, 0)} WPM | ${vecTimeDurationClean}`, c: [5, 150, 105] },
       { k: 'NET SPEED (USER)', v: `${safeNum(d.netUserTime, 0)} WPM`, s: `Gross ${safeNum(d.grossUserTime, 0)} WPM | ${vecTimeTakenClean}`, c: [2, 132, 199] },
@@ -9213,52 +9170,24 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       y += 15.2;
     }
 
-    // 3. Dedicated Section: Highest Mistake Words (2+ Mistakes on Same Word)
+    // 3. Dedicated Section: Highest Mistake Words (2+ Mistakes on Same Word - Count Only)
     let nextSecIdx = 3;
     drawSectionBar(`${nextSecIdx}. Highest Mistake Words (2+ Mistakes on Same Word)`);
     nextSecIdx++;
-    const vecRepList = Array.isArray(vecTopStats.repeatedMistakeWordsList) ? vecTopStats.repeatedMistakeWordsList : [];
-    if (vecRepList.length === 0) {
-      ensureSpace(12);
-      pdf.setFillColor(255, 251, 235);
-      pdf.setDrawColor(253, 230, 138);
-      pdf.roundedRect(margin, y, contentW, 9.5, 1.5, 1.5, 'FD');
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(8.2);
-      pdf.setTextColor(146, 64, 14);
-      pdf.text('0 Words - No word had 2+ mistakes in this attempt.', margin + 3, y + 6.0);
-      y += 12.2;
-    } else {
-      const repColW = (contentW - 3) / 2;
-      for (let rIdx = 0; rIdx < vecRepList.length; rIdx += 2) {
-        ensureSpace(13);
-        for (let cIdx = 0; cIdx < 2; cIdx++) {
-          const item = vecRepList[rIdx + cIdx];
-          if (!item) continue;
-          const rx = margin + cIdx * (repColW + 3);
-          pdf.setFillColor(255, 251, 235);
-          pdf.setDrawColor(253, 230, 138);
-          pdf.roundedRect(rx, y, repColW, 10.5, 1.4, 1.4, 'FD');
-          pdf.setFillColor(217, 119, 6);
-          pdf.rect(rx, y, 1.3, 10.5, 'F');
-          pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(8.4);
-          pdf.setTextColor(15, 23, 42);
-          const wordLabel = _rpCleanPdfText(item.word || '').slice(0, 28);
-          pdf.text(wordLabel, rx + 3.2, y + 4.4);
-          pdf.setTextColor(180, 83, 9);
-          pdf.text(`${safeNum(item.count, 2)}x`, rx + repColW - 3, y + 4.4, { align: 'right' });
-          pdf.setFont('helvetica', 'normal');
-          pdf.setFontSize(6.9);
-          pdf.setTextColor(71, 85, 105);
-          const catText = _rpCleanPdfText(Array.isArray(item.categories) && item.categories.length > 0 ? item.categories.join(', ') : 'Repeated 2+ times');
-          const catLine = pdf.splitTextToSize(catText, repColW - 7)[0] || '';
-          pdf.text(catLine, rx + 3.2, y + 8.6);
-        }
-        y += 12.2;
-      }
-      y += 1.2;
-    }
+    ensureSpace(13);
+    pdf.setFillColor(255, 251, 235);
+    pdf.setDrawColor(253, 230, 138);
+    pdf.roundedRect(margin, y, contentW, 10.0, 1.5, 1.5, 'FD');
+    pdf.setFillColor(217, 119, 6);
+    pdf.rect(margin, y, 1.4, 10.0, 'F');
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.2);
+    pdf.setTextColor(146, 64, 14);
+    pdf.text('Total Words with 2+ Same-Word Mistakes:', margin + 4, y + 6.3);
+    pdf.setFontSize(9.5);
+    pdf.setTextColor(180, 83, 9);
+    pdf.text(`${safeNum(vecTopStats.highestMistakeWordsCount, 0)}`, pageW - margin - 4, y + 6.4, { align: 'right' });
+    y += 12.5;
 
     // Optional Pitman Shorthand Plate Image Section (STRICTLY Pitman exams only, never Audio)
     if (!d.isAudioExam && d.pitmanImageUrl) {

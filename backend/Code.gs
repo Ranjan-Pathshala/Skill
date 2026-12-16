@@ -23293,51 +23293,19 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName, pitmanI
       pitmanPdfImgSrc = '';
     }
     var accWordsStr = String(d.accurateWordsLabel || ((d.accurateWordsCount !== undefined ? d.accurateWordsCount : '-') + ' / ' + (d.totalMasterWords !== undefined ? d.totalMasterWords : '-')));
-    var hiMistCountPdf = (d.highestMistakeWordsCount !== undefined && d.highestMistakeWordsCount !== null && d.highestMistakeWordsCount !== '') ? Number(d.highestMistakeWordsCount) : '';
-    var rawHiMistPdf = String(d.topRepeatedMistakeWords || d.highestMistakeCategoryLabel || '').trim();
-    var isLegacyCatFallbackPdf = /^(?:spelling\s*\/|words omitted|extra words|verb form|singular\s*\/|capitalization|punctuation|none\s*\()/i.test(rawHiMistPdf);
-    var repListPdf = [];
-    if (Array.isArray(d.repeatedMistakeWordsList) && d.repeatedMistakeWordsList.length > 0) {
-      for (var rpi = 0; rpi < d.repeatedMistakeWordsList.length; rpi++) {
-        var rpe = d.repeatedMistakeWordsList[rpi] || {};
-        var rpw = String(rpe.word || '').trim();
-        var rpc = Number(rpe.count || 0) || 0;
-        if (rpw && rpc >= 2) {
-          repListPdf.push({
-            word: rpw,
-            count: rpc,
-            categories: Array.isArray(rpe.categories) ? rpe.categories : []
-          });
-        }
-      }
-    }
-    var hiMistStr = (!isLegacyCatFallbackPdf && rawHiMistPdf && rawHiMistPdf !== 'None')
-      ? ((hiMistCountPdf !== '' && !isNaN(hiMistCountPdf) && hiMistCountPdf > 0) ? (hiMistCountPdf + ' Words: ' + rawHiMistPdf) : rawHiMistPdf)
-      : '0 Words (No 2+ same-word mistakes)';
+    var hiMistNumPdf = (d.highestMistakeWordsCount !== undefined && d.highestMistakeWordsCount !== null && d.highestMistakeWordsCount !== '' && !isNaN(Number(d.highestMistakeWordsCount)))
+      ? Number(d.highestMistakeWordsCount)
+      : (Array.isArray(d.repeatedMistakeWordsList) ? d.repeatedMistakeWordsList.length : 0);
+    var hiMistStr = String(hiMistNumPdf);
     var cleanTimeTakenPdf = String(d.timeTaken || '-').replace(/\s*\(Submitted\s+at[^)]*\)/gi, '').trim() || '-';
 
     var highestMistakeSectionPdfHtml = '';
     if (!d.isCbtExam) {
-      if (repListPdf.length > 0) {
-        var repRowsPdf = [];
-        for (var rpj = 0; rpj < repListPdf.length; rpj++) {
-          var rpItem = repListPdf[rpj];
-          var rpCats = (rpItem.categories && rpItem.categories.length > 0) ? rpItem.categories.join(', ') : 'Repeated 2+ times';
-          repRowsPdf.push(
-            '<tr><td style="font-weight:800;color:#0f172a;">' + escapeTelegramHtml(rpItem.word) + '</td>'
-            + '<td style="text-align:center;font-weight:900;color:#b45309;background:#fffbeb;">' + rpItem.count + 'x</td>'
-            + '<td style="color:#475569;">' + escapeTelegramHtml(rpCats) + '</td></tr>'
-          );
-        }
-        highestMistakeSectionPdfHtml = '<h3 style="color:#b45309;font-size:13px;margin:14px 0 6px;">Highest Mistake Words (2+ Mistakes on Same Word)</h3>'
-          + '<table style="margin-top:4px;"><thead><tr><th style="background:#fffbeb;color:#92400e;width:34%;">Word</th><th style="background:#fffbeb;color:#92400e;width:18%;text-align:center;">Mistakes</th><th style="background:#fffbeb;color:#92400e;width:48%;">Detected Mistake Types</th></tr></thead><tbody>'
-          + repRowsPdf.join('')
-          + '</tbody></table>';
-      } else {
-        highestMistakeSectionPdfHtml = '<h3 style="color:#b45309;font-size:13px;margin:14px 0 6px;">Highest Mistake Words (2+ Mistakes on Same Word)</h3>'
-          + '<div style="border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;padding:8px 10px;font-size:11px;font-weight:700;">'
-          + escapeTelegramHtml(hiMistStr) + '</div>';
-      }
+      highestMistakeSectionPdfHtml = '<h3 style="color:#b45309;font-size:13px;margin:14px 0 6px;">Highest Mistake Words (2+ Mistakes on Same Word)</h3>'
+        + '<table style="margin-top:4px;"><tbody><tr>'
+        + '<td style="background:#fffbeb;color:#92400e;font-weight:700;width:74%;">Total Words with 2+ Same-Word Mistakes</td>'
+        + '<td style="text-align:center;font-weight:900;color:#b45309;background:#ffffff;font-size:13px;width:26%;">' + escapeTelegramHtml(hiMistStr) + '</td>'
+        + '</tr></tbody></table>';
     }
 
     var metricsTableHtml = d.isCbtExam
@@ -23525,9 +23493,7 @@ function handleSendScorecardPdf(payload) {
   var rawTopRepEmail = String(scData.topRepeatedMistakeWords || scData.highestMistakeCategoryLabel || '').trim();
   var isNormalCatFallbackEmail = /^(?:spelling\s*\/|words omitted|extra words|verb form|singular\s*\/|capitalization|punctuation|none\s*\()/i.test(rawTopRepEmail);
   var cleanTopRepEmail = (!isNormalCatFallbackEmail && rawTopRepEmail && rawTopRepEmail !== 'None') ? rawTopRepEmail : '';
-  var highestMistakeLabelEmail = (hiMistCountEmail > 0 && cleanTopRepEmail)
-    ? (hiMistCountEmail + ' Words (' + cleanTopRepEmail + ')')
-    : (hiMistCountEmail > 0 ? (hiMistCountEmail + ' Words (2+ Same Word)') : '0 Words (No 2+ same-word mistakes)');
+  var highestMistakeLabelEmail = String(hiMistCountEmail);
 
   var mergedData = {
     userName: userName,
@@ -23621,33 +23587,12 @@ function handleSendScorecardPdf(payload) {
     var highestMistakeEmailSectionHtml = '';
     var highestMistakeEmailPlainLines = '';
     if (!isCbtScorecard) {
-      if (repListEmail.length > 0) {
-        var emailRepRows = [];
-        var plainRepItems = [];
-        for (var erIdx = 0; erIdx < repListEmail.length; erIdx++) {
-          var erItem = repListEmail[erIdx];
-          var erCats = (erItem.categories && erItem.categories.length > 0) ? erItem.categories.join(', ') : 'Repeated 2+ times';
-          emailRepRows.push(
-            '<tr>'
-            + '<td style="padding:6px 8px;border-bottom:1px solid #fde68a;font-size:12px;font-weight:800;color:#0f172a;">' + escapeTelegramHtml(erItem.word) + '</td>'
-            + '<td style="padding:6px 8px;border-bottom:1px solid #fde68a;font-size:12px;font-weight:900;color:#b45309;text-align:center;">' + erItem.count + 'x</td>'
-            + '<td style="padding:6px 8px;border-bottom:1px solid #fde68a;font-size:11.5px;color:#475569;">' + escapeTelegramHtml(erCats) + '</td>'
-            + '</tr>'
-          );
-          plainRepItems.push('  - ' + erItem.word + ': ' + erItem.count + 'x (' + erCats + ')');
-        }
-        highestMistakeEmailSectionHtml = '<div style="margin:12px 0;border:1px solid #fde68a;border-left:4px solid #d97706;border-radius:10px;background:#fffbeb;padding:12px 14px;">'
-          + '<div style="font-size:12px;font-weight:900;color:#92400e;text-transform:uppercase;margin-bottom:8px;">Highest Mistake Words Section (2+ Mistakes on Same Word — ' + repListEmail.length + ' Words)</div>'
-          + '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;background:#ffffff;border-radius:6px;overflow:hidden;">'
-          + '<thead><tr style="background:#fef3c7;"><th style="padding:6px 8px;text-align:left;font-size:10.5px;color:#92400e;">Word</th><th style="padding:6px 8px;text-align:center;font-size:10.5px;color:#92400e;">Mistakes</th><th style="padding:6px 8px;text-align:left;font-size:10.5px;color:#92400e;">Mistake Types</th></tr></thead>'
-          + '<tbody>' + emailRepRows.join('') + '</tbody></table></div>';
-        highestMistakeEmailPlainLines = '\nHighest Mistake Words Section (2+ Same Word):\n' + plainRepItems.join('\n') + '\n';
-      } else {
-        highestMistakeEmailSectionHtml = '<div style="margin:12px 0;border:1px solid #fde68a;border-left:4px solid #d97706;border-radius:10px;background:#fffbeb;padding:10px 14px;">'
-          + '<div style="font-size:11.5px;font-weight:900;color:#92400e;text-transform:uppercase;margin-bottom:3px;">Highest Mistake Words Section (2+ Mistakes on Same Word)</div>'
-          + '<div style="font-size:12px;font-weight:700;color:#78350f;">' + escapeTelegramHtml(highestMistakeLabelEmail) + '</div></div>';
-        highestMistakeEmailPlainLines = '\nHighest Mistake Words Section (2+ Same Word): ' + highestMistakeLabelEmail + '\n';
-      }
+      highestMistakeEmailSectionHtml = '<div style="margin:12px 0;border:1px solid #fde68a;border-left:4px solid #d97706;border-radius:10px;background:#fffbeb;padding:10px 14px;">'
+        + '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;"><tr>'
+        + '<td style="font-size:12px;font-weight:900;color:#92400e;text-transform:uppercase;">Highest Mistake Words Section (2+ Mistakes on Same Word)</td>'
+        + '<td style="text-align:right;font-size:16px;font-weight:900;color:#b45309;">' + escapeTelegramHtml(highestMistakeLabelEmail) + '</td>'
+        + '</tr></table></div>';
+      highestMistakeEmailPlainLines = '\nHighest Mistake Words Section (2+ Same Word): ' + highestMistakeLabelEmail + '\n';
     }
 
     var metaFooterHtml = isCbtScorecard
