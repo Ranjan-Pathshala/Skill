@@ -524,7 +524,8 @@ function dispatchPortalAction(action, payload) {
     }
     if (needsScriptLock) {
       lock = LockService.getScriptLock();
-      if (!lock.tryLock(12000)) {
+      var lockTimeoutMs = (action === 'saveTestHistory') ? 18000 : 12000;
+      if (!lock.tryLock(lockTimeoutMs)) {
         return { success: false, message: 'Server Busy Now... Please Try Again Shortly.' };
       }
       DbConnectionManager.setWriteLocked(true);
@@ -3753,10 +3754,10 @@ function readUserCloudStateRow(userId) {
     var pinnedRules = [];
     var dismissedInvites = [];
     for (var p = 0; p < prefRows.length; p++) {
-      if (String(prefRows[p].UserID || '').trim() !== uid) continue;
+      if (String(prefRows[p].UserID || '').toLowerCase().trim() !== uid.toLowerCase()) continue;
       var pk = String(prefRows[p].PrefKey || '').trim();
       var pv = prefRows[p].PrefValue;
-      if (!pk || pk === '-' || pv === undefined || pv === null || pv === '-') continue;
+      if (!pk || pk === '-' || pk === 'WEEKLY_ERROR_TREND' || pv === undefined || pv === null || pv === '-') continue;
       if (pk === 'dailyGoalTarget') {
         var gNum = parseInt(pv, 10);
         if (!isNaN(gNum) && gNum >= 50) out.dailyGoalTarget = gNum;
@@ -3957,6 +3958,22 @@ function writeUserCloudStateRow(userId, cloudObj) {
       prefRows.push({ 'UserID': uid, 'PrefKey': mk, 'PrefValue': typeof mv === 'boolean' ? (mv ? 'Yes' : 'No') : String(mv), 'UpdatedAt': nowIso });
     }
     if (prefRows.length > 0) {
+      try {
+        var existingPrefRows = getSheetData('USER_PREFERENCES');
+        var uidLowForPref = uid.toLowerCase();
+        for (var epr = 0; epr < existingPrefRows.length; epr++) {
+          var er = existingPrefRows[epr];
+          if (er && String(er.UserID || '').toLowerCase().trim() === uidLowForPref && String(er.PrefKey || '').trim() === 'WEEKLY_ERROR_TREND') {
+            prefRows.push({
+              'UserID': uid,
+              'PrefKey': 'WEEKLY_ERROR_TREND',
+              'PrefValue': String(er.PrefValue || '-'),
+              'UpdatedAt': String(er.UpdatedAt || nowIso)
+            });
+            break;
+          }
+        }
+      } catch (_preservePrefErr) {}
       replaceUserScopedRows('USER_PREFERENCES', uid, prefRows);
     }
 
@@ -6853,8 +6870,26 @@ function handleGetDashboardData(payload) {
     return attachCompactDashboardMaterialMeta_(redactLockedMaterialForCaller_(m, callerMatCtx));
   });
   var effectiveOwnUid = verifiedOwnUid || requestUserId;
-  var userHistoryFull = effectiveOwnUid
-    ? allHistory.filter(function(h) { return String(h.UserID || '').trim() === effectiveOwnUid; })
+  var effectiveOwnUidLow = String(effectiveOwnUid || '').trim().toLowerCase();
+  var effectiveOwnEmailLow = '';
+  if (effectiveOwnUidLow) {
+    for (var uei = 0; uei < usersList.length; uei++) {
+      var uRec = usersList[uei];
+      if (!uRec) continue;
+      if (String(uRec.UserID || '').trim().toLowerCase() === effectiveOwnUidLow) {
+        effectiveOwnEmailLow = String(uRec.Email || '').trim().toLowerCase();
+        break;
+      }
+    }
+  }
+  var userHistoryFull = effectiveOwnUidLow
+    ? allHistory.filter(function(h) {
+        var rowUidLow = String(h.UserID || '').trim().toLowerCase();
+        if (!rowUidLow || rowUidLow === '-') return false;
+        if (rowUidLow === effectiveOwnUidLow) return true;
+        if (effectiveOwnEmailLow && rowUidLow === effectiveOwnEmailLow) return true;
+        return false;
+      })
     : [];
   // Keep payload compact: include inline transcripts only for the user's most recent 20 attempts (older rows hydrate on demand)
   var recentOwnSlice = userHistoryFull.slice(-80);
@@ -6867,7 +6902,7 @@ function handleGetDashboardData(payload) {
     }
     return clone;
   });
-  var lightRecentHistory = allHistory.slice(-300).map(projectLightweightHistoryRow);
+  var lightRecentHistory = allHistory.slice(-500).map(projectLightweightHistoryRow);
   var dailyGoalForUser = requestUserId ? (handleGetDailyGoalProgress({ userId: requestUserId }).goal || null) : null;
   var autoSched = parseAutoSendScheduleSettings_(settings);
   var autoWeeklyReportAll = autoSched.autoWeeklyReportAll;
@@ -7144,8 +7179,8 @@ function handleGetDashboardData(payload) {
   try {
     if (dashCache && dashCacheKey && dashRespObj && dashRespObj.success) {
       var dashJson = JSON.stringify(dashRespObj);
-      if (dashJson && dashJson.length <= 450000) {
-        cachePutChunked(dashCache, dashCacheKey, dashJson, 45);
+      if (dashJson && dashJson.length <= 670000) {
+        cachePutChunked(dashCache, dashCacheKey, dashJson, 90);
       }
     }
   } catch (_dcWriteErr) {}
@@ -8880,7 +8915,7 @@ function handleGetAdminData(payload) {
   var historyStart = hasHistoryCursor ? Math.max(0, parseInt(payload.historyCursor, 10) || 0) : ((historyPage - 1) * historyLimit);
   var useFastHistoryTail = !(startBoundMs > 0 || endBoundMs > 0) && historyStart === 0;
   var allHistory = useFastHistoryTail
-    ? getLastSheetRowsFast_('TEST_HISTORY', Math.max(historyLimit + 100, 260)).slice().reverse()
+    ? getLastSheetRowsFast_('TEST_HISTORY', Math.max(historyLimit + 250, 600)).slice().reverse()
     : getSheetData('TEST_HISTORY').slice().reverse();
   if (startBoundMs > 0 || endBoundMs > 0) {
     allHistory = allHistory.filter(function(h) {
@@ -10236,8 +10271,20 @@ function handleGetTestHistory(payload) {
     return '';
   };
 
+  var targetUidLow = String(userId || '').trim().toLowerCase();
+  var targetEmailLow = '';
+  try {
+    var uRowsHist = getSheetData('USERS');
+    for (var uh = 0; uh < uRowsHist.length; uh++) {
+      if (String(uRowsHist[uh].UserID || '').trim().toLowerCase() === targetUidLow) {
+        targetEmailLow = String(uRowsHist[uh].Email || '').trim().toLowerCase();
+        break;
+      }
+    }
+  } catch (_ueErr) {}
   var userHistory = historyList.filter(function(h) {
-    if (String(h.UserID || '').trim() !== String(userId)) return false;
+    var hUidLow = String(h.UserID || '').trim().toLowerCase();
+    if (!hUidLow || (hUidLow !== targetUidLow && (!targetEmailLow || hUidLow !== targetEmailLow))) return false;
     var rawDate = h.Date || h.Timestamp || '';
     if (startDateStr || endDateStr) {
       var rowIso = extractHistoryDateIso(rawDate);
@@ -11184,7 +11231,7 @@ function handleGetDriveFileBase64(payload) {
   }
 
   var MAX_GAS_RELAY_BYTES = 18 * 1024 * 1024;
-  var GAS_RANGE_CHUNK_BYTES = 8 * 1024 * 1024;
+  var GAS_RANGE_CHUNK_BYTES = 10 * 1024 * 1024;
   var MAX_GAS_RANGE_CHUNK_BYTES = 12 * 1024 * 1024;
   var rawRangeStart = payload && payload.rangeStart !== undefined && payload.rangeStart !== null && payload.rangeStart !== '' ? parseInt(payload.rangeStart, 10) : -1;
   var rawRangeEnd = payload && payload.rangeEnd !== undefined && payload.rangeEnd !== null && payload.rangeEnd !== '' ? parseInt(payload.rangeEnd, 10) : -1;
@@ -12544,6 +12591,7 @@ function parseScheduledLiveTestsSettings(settings) {
     var rows = getSheetData('SCHEDULED_LIVE_TESTS');
     if (rows && rows.length > 0) {
       var materialsTypeById = null;
+      var materialsTitleById = {};
       var getMaterialsTypeMap = function() {
         if (materialsTypeById !== null) return materialsTypeById;
         materialsTypeById = {};
@@ -12551,7 +12599,11 @@ function parseScheduledLiveTestsSettings(settings) {
           var mats = getSheetData('MATERIALS');
           for (var m = 0; m < mats.length; m++) {
             var idStr = String(mats[m].ID || '').trim();
-            if (idStr) materialsTypeById[idStr] = String(mats[m].Type || '').trim();
+            if (idStr) {
+              materialsTypeById[idStr] = String(mats[m].Type || '').trim();
+              var mTitleStr = String(mats[m].Title || '').trim();
+              if (mTitleStr && mTitleStr !== '-') materialsTitleById[idStr] = mTitleStr;
+            }
           }
         } catch (_mErr) {}
         return materialsTypeById;
@@ -12577,6 +12629,7 @@ function parseScheduledLiveTestsSettings(settings) {
 
         var directCat = _matchLiveTestCategoryToken_(cleanStr(row.Category, '') || cleanStr(row.Type, ''));
         var resolvedCat = directCat || normalizeLiveTestCategoryKey_(cleanStr(row.Category, '') || cleanStr(row.Type, ''), row, getMaterialsTypeMap());
+        var matIdStr = cleanStr(row.MaterialID, '');
         var targetBatchVal = cleanStr(row.TargetBatch, 'ALL');
         if (targetBatchVal.toUpperCase() === 'ALL_BATCHES') targetBatchVal = 'ALL';
 
@@ -12634,7 +12687,8 @@ function parseScheduledLiveTestsSettings(settings) {
           combinedParts: Array.isArray(customOverrides.combinedParts) ? customOverrides.combinedParts : [],
           combinedTimingMode: parsedCombinedTimingMode,
           combinedOverallMinutes: parsedCombinedOverallMins,
-          materialId: cleanStr(row.MaterialID, ''),
+          materialId: matIdStr,
+          materialTitle: (matIdStr && materialsTitleById[matIdStr]) ? materialsTitleById[matIdStr] : cleanStr(customOverrides.materialTitle, ''),
           evalRuleKey: cleanStr(row.EvalRuleKey, ''),
           targetBatch: targetBatchVal || 'ALL',
           startTime: cleanStr(row.StartTime, ''),
@@ -17536,15 +17590,39 @@ function handleApplyEnrollmentValidity(payload) {
   };
 }
 
+function parseScheduledTimeMsServer_(rawVal) {
+  if (!rawVal) return 0;
+  if (rawVal instanceof Date && !isNaN(rawVal.getTime())) return rawVal.getTime();
+  var s = String(rawVal || '').trim();
+  if (!s || s === '-') return 0;
+  var hasTz = /([zZ]|[+-]\d{2}:?\d{2})$/.test(s);
+  if (!hasTz) {
+    var m = s.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?/);
+    if (m) {
+      var cleanFmt = m[1] + ' ' + m[2] + ':' + (m[3] || '00');
+      try {
+        if (typeof Utilities !== 'undefined' && typeof Utilities.parseDate === 'function') {
+          var dt = Utilities.parseDate(cleanFmt, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+          if (dt && !isNaN(dt.getTime())) return dt.getTime();
+        }
+      } catch (_pdErr) {}
+      s = m[1] + 'T' + m[2] + ':' + (m[3] || '00');
+    }
+  }
+  var ms = new Date(s).getTime();
+  return isNaN(ms) ? 0 : ms;
+}
+
 function handleGetAdminLiveTestRanks(payload) {
   var liveTestId = String(payload.liveTestId || '').trim();
   var batchFilter = String(payload.batch || 'ALL').trim().toLowerCase();
-  preloadCachedSheetsBatch_(['SETTINGS', 'SCHEDULED_LIVE_TESTS', 'TEST_HISTORY', 'USERS']);
+  preloadCachedSheetsBatch_(['SETTINGS', 'SCHEDULED_LIVE_TESTS', 'MATERIALS', 'TEST_HISTORY', 'USERS']);
   var settings = getSheetData('SETTINGS');
   var liveTests = parseScheduledLiveTestsSettings(settings);
   var selectedTest = null;
+  var liveTestIdLow = liveTestId.toLowerCase();
   for (var i = 0; i < liveTests.length; i++) {
-    if (String(liveTests[i].id || '') === liveTestId) {
+    if (String(liveTests[i].id || '').trim().toLowerCase() === liveTestIdLow) {
       selectedTest = liveTests[i];
       break;
     }
@@ -17557,15 +17635,26 @@ function handleGetAdminLiveTestRanks(payload) {
   var userBatchMap = {};
   var userNameMap = {};
   for (var u = 0; u < usersList.length; u++) {
-    var uid = String(usersList[u].UserID || '');
-    userBatchMap[uid] = String(usersList[u].Batch || 'RP-Trail');
-    userNameMap[uid] = String(usersList[u].Name || uid);
+    var uid = String(usersList[u].UserID || '').trim();
+    var uidLow = uid.toLowerCase();
+    var uEmailLow = String(usersList[u].Email || '').trim().toLowerCase();
+    var uBatchStr = String(usersList[u].Batch || 'RP-Trail').trim() || 'RP-Trail';
+    var uNameStr = String(usersList[u].Name || uid).trim() || uid;
+    if (uidLow) {
+      userBatchMap[uidLow] = uBatchStr;
+      userNameMap[uidLow] = uNameStr;
+    }
+    if (uEmailLow && !userBatchMap[uEmailLow]) {
+      userBatchMap[uEmailLow] = uBatchStr;
+      userNameMap[uEmailLow] = uNameStr;
+    }
   }
 
   var targetTitle = selectedTest ? String(selectedTest.title || '').toLowerCase().trim() : '';
   var targetMatTitle = selectedTest ? String(selectedTest.materialTitle || '').toLowerCase().trim() : '';
-  var startMs = (selectedTest && selectedTest.startTime) ? new Date(selectedTest.startTime).getTime() : 0;
-  var endMs = (selectedTest && selectedTest.endTime) ? (new Date(selectedTest.endTime).getTime() + 1800000) : 0;
+  var startMs = (selectedTest && selectedTest.startTime) ? parseScheduledTimeMsServer_(selectedTest.startTime) : 0;
+  var rawEndMs = (selectedTest && selectedTest.endTime) ? parseScheduledTimeMsServer_(selectedTest.endTime) : 0;
+  var endMs = rawEndMs > 0 ? (rawEndMs + 1800000) : 0;
 
   // Preserve EVERY attempt per student (never collapse multiple live test submissions into a single row)
   var allMatchedAttempts = [];
@@ -17573,29 +17662,51 @@ function handleGetAdminLiveTestRanks(payload) {
   for (var h = 0; h < allHistory.length; h++) {
     var row = allHistory[h];
     var examName = String(row.ExamName || '').toLowerCase().trim();
+    var passageTitleLow = String(row.PassageTitle || '').toLowerCase().trim();
+    var notesLow = String(row.AdditionalNotes || '').toLowerCase();
+    var rowLtId = String(row.LiveTestID || '').trim();
+    var rowLtIdLow = rowLtId.toLowerCase();
+    var extraLtIdLow = '';
+    if (row.ExtraMetaJson && typeof row.ExtraMetaJson === 'string' && row.ExtraMetaJson.indexOf('{') !== -1) {
+      try {
+        var parsedMeta = JSON.parse(row.ExtraMetaJson);
+        if (parsedMeta && parsedMeta.liveTestId) {
+          extraLtIdLow = String(parsedMeta.liveTestId).trim().toLowerCase();
+        }
+      } catch (_metaParseErr) {}
+    }
     var matched = false;
     if (selectedTest) {
-      if (liveTestId && String(row.LiveTestID || '').trim() === liveTestId) matched = true;
-      else if (liveTestId && examName.indexOf(liveTestId.toLowerCase()) !== -1) matched = true;
-      else if (targetTitle && examName.indexOf(targetTitle) !== -1) matched = true;
-      else if (targetMatTitle && examName.indexOf(targetMatTitle) !== -1) {
-        if (!startMs || isNaN(startMs)) {
+      if (liveTestIdLow && (
+        rowLtIdLow === liveTestIdLow ||
+        rowLtIdLow.indexOf(liveTestIdLow + '__stage_') === 0 ||
+        extraLtIdLow === liveTestIdLow ||
+        extraLtIdLow.indexOf(liveTestIdLow + '__stage_') === 0 ||
+        notesLow.indexOf('livetestid: ' + liveTestIdLow) !== -1 ||
+        examName.indexOf(liveTestIdLow) !== -1
+      )) {
+        matched = true;
+      } else if (targetTitle && (examName.indexOf(targetTitle) !== -1 || passageTitleLow.indexOf(targetTitle) !== -1)) {
+        matched = true;
+      } else if (targetMatTitle && (examName.indexOf(targetMatTitle) !== -1 || passageTitleLow.indexOf(targetMatTitle) !== -1)) {
+        if (!startMs) {
           matched = true;
         } else {
-          var tsNormalized = String(row.Timestamp || '').trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2');
-          var rowMs = new Date(tsNormalized).getTime();
-          if (!isNaN(rowMs) && rowMs >= (startMs - 600000) && (!endMs || rowMs <= endMs)) {
+          var rowMs = parseScheduledTimeMsServer_(row.Timestamp || row.Date || '');
+          if (rowMs > 0 && rowMs >= (startMs - 600000) && (!endMs || rowMs <= endMs)) {
             matched = true;
           }
         }
       }
     } else {
-      matched = examName.indexOf('live') !== -1;
+      matched = examName.indexOf('live') !== -1 || passageTitleLow.indexOf('live') !== -1;
     }
     if (!matched) continue;
 
-    var rowUid = String(row.UserID || row.UserName || '');
-    var uBatch = userBatchMap[rowUid] || 'RP-Trail';
+    var rowUid = String(row.UserID || row.UserName || '').trim();
+    var rowUidKey = rowUid.toLowerCase();
+    var rowFallbackBatch = (row.Batch && String(row.Batch).trim() !== '-') ? String(row.Batch).trim() : '';
+    var uBatch = userBatchMap[rowUidKey] || rowFallbackBatch || 'RP-Trail';
     if (batchFilter && batchFilter !== 'all') {
       if (uBatch.toLowerCase().indexOf(batchFilter) === -1) continue;
     }
@@ -17620,12 +17731,13 @@ function handleGetAdminLiveTestRanks(payload) {
     var marksObtVal = parseFloat(row.MarksObtained !== undefined ? row.MarksObtained : acc) || 0;
     var totalMarksVal = parseFloat(row.TotalMarks !== undefined ? row.TotalMarks : 100) || 100;
     var timeUsedVal = String((row.TimeUsed && row.TimeUsed !== '-') ? row.TimeUsed : ((row.TimeTaken && row.TimeTaken !== '-') ? row.TimeTaken : '-')).trim();
-    var resolvedDisplayName = String(userNameMap[rowUid] || row.UserName || rowUid);
+    var resolvedDisplayName = String(userNameMap[rowUidKey] || row.UserName || rowUid);
     var resolvedTime = formatCleanSheetTimestamp_(row.Timestamp);
-    var rawSortTs = new Date(String(row.Timestamp || row.Date || 0).replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2')).getTime() || 0;
+    var rawSortTs = parseScheduledTimeMsServer_(row.Timestamp || row.Date || 0);
     var candidateObj = {
       historyId: String(row.HistoryID || ''),
       userId: rowUid,
+      _uidGroupKey: rowUidKey || resolvedDisplayName.toLowerCase(),
       name: resolvedDisplayName,
       userName: resolvedDisplayName,
       batch: uBatch,
@@ -17651,7 +17763,7 @@ function handleGetAdminLiveTestRanks(payload) {
       _sortTs: rawSortTs
     };
     allMatchedAttempts.push(candidateObj);
-    attemptsCountByUser[rowUid] = (attemptsCountByUser[rowUid] || 0) + 1;
+    attemptsCountByUser[candidateObj._uidGroupKey] = (attemptsCountByUser[candidateObj._uidGroupKey] || 0) + 1;
   }
 
   // Assign chronological attempt numbers per user (Attempt #1, #2, #3...)
@@ -17659,10 +17771,11 @@ function handleGetAdminLiveTestRanks(payload) {
   var userSeqCounter = {};
   for (var seq = 0; seq < allMatchedAttempts.length; seq++) {
     var seqRow = allMatchedAttempts[seq];
-    var seqUid = seqRow.userId;
+    var seqUid = seqRow._uidGroupKey;
     userSeqCounter[seqUid] = (userSeqCounter[seqUid] || 0) + 1;
     seqRow.attemptNumber = userSeqCounter[seqUid];
     seqRow.totalUserAttempts = attemptsCountByUser[seqUid] || 1;
+    delete seqRow._uidGroupKey;
   }
 
   var ranked = allMatchedAttempts.slice();
@@ -22079,8 +22192,25 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
 
 function _readLiveTestReminderRegistry_() {
   try {
-    var props = PropertiesService.getScriptProperties();
-    var raw = props ? props.getProperty('RP_LIVE_TEST_REMINDERS_V1') : '';
+    var raw = '';
+    try {
+      var props = PropertiesService.getScriptProperties();
+      raw = props ? (props.getProperty('RP_LIVE_TEST_REMINDERS_V1') || '') : '';
+    } catch (_pErr) {}
+    if (!raw || raw === '-') {
+      try {
+        var settingsRows = getSheetData('SETTINGS');
+        for (var si = 0; si < settingsRows.length; si++) {
+          if (String(settingsRows[si].Key || '').toUpperCase().trim() === 'RP_LIVE_TEST_REMINDERS_V1') {
+            var sv = String(settingsRows[si].Value || '').trim();
+            if (sv && sv !== '-') {
+              raw = sv;
+              break;
+            }
+          }
+        }
+      } catch (_sErr) {}
+    }
     var parsed = raw ? JSON.parse(raw) : {};
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     var nowMs = Date.now();
@@ -22103,8 +22233,6 @@ function _readLiveTestReminderRegistry_() {
 
 function _writeLiveTestReminderRegistry_(registryObj) {
   try {
-    var props = PropertiesService.getScriptProperties();
-    if (!props) return;
     var keys = Object.keys(registryObj || {});
     if (keys.length > 180) {
       keys.sort(function(a, b) {
@@ -22114,7 +22242,14 @@ function _writeLiveTestReminderRegistry_(registryObj) {
       for (var i = 0; i < 180; i++) trimmed[keys[i]] = registryObj[keys[i]];
       registryObj = trimmed;
     }
-    props.setProperty('RP_LIVE_TEST_REMINDERS_V1', JSON.stringify(registryObj));
+    var jsonStr = JSON.stringify(registryObj || {});
+    try {
+      var props = PropertiesService.getScriptProperties();
+      if (props) props.setProperty('RP_LIVE_TEST_REMINDERS_V1', jsonStr);
+    } catch (_pErr) {}
+    try {
+      upsertSettingsScalarMap({ 'RP_LIVE_TEST_REMINDERS_V1': safeSheetCellValue(jsonStr, 48000) });
+    } catch (_sErr) {}
   } catch (e) {}
 }
 
@@ -22498,6 +22633,69 @@ function _buildStaffAndMonitorUidSet_() {
   return map;
 }
 
+function _upsertUserPrefRowInSheet_(userId, prefKey, prefValue) {
+  var uid = String(userId || '').trim();
+  var pk = String(prefKey || '').trim();
+  if (!uid || !pk) return;
+  try {
+    var sheet = getOrCreateSheet('USER_PREFERENCES');
+    var headers = ensureSheetHeadersCached(sheet, 'USER_PREFERENCES');
+    var data = sheet.getDataRange().getValues();
+    var uidCol = headers.indexOf('UserID');
+    var keyCol = headers.indexOf('PrefKey');
+    var valCol = headers.indexOf('PrefValue');
+    var updCol = headers.indexOf('UpdatedAt');
+    if (uidCol === -1) uidCol = 0;
+    if (keyCol === -1) keyCol = 1;
+    if (valCol === -1) valCol = 2;
+    if (updCol === -1) updCol = 3;
+    var uidLow = uid.toLowerCase();
+    var nowIso = new Date().toISOString();
+    var safeVal = safeSheetCellValue(String(prefValue || '-'), 48000);
+    var targetRow = -1;
+    for (var i = 1; i < data.length; i++) {
+      if (String(data[i][uidCol] || '').toLowerCase().trim() === uidLow && String(data[i][keyCol] || '').trim() === pk) {
+        targetRow = i + 1;
+        break;
+      }
+    }
+    if (targetRow > 0) {
+      var valRng = sheet.getRange(targetRow, valCol + 1);
+      try { valRng.setNumberFormat('@'); } catch (_nf1) {}
+      valRng.setValue(safeVal);
+      sheet.getRange(targetRow, updCol + 1).setValue(nowIso);
+    } else {
+      var newRow = new Array(headers.length);
+      for (var c = 0; c < headers.length; c++) newRow[c] = '-';
+      newRow[uidCol] = uid;
+      newRow[keyCol] = pk;
+      newRow[valCol] = safeVal;
+      newRow[updCol] = nowIso;
+      var appendRowIdx = Math.max(2, sheet.getLastRow() + 1);
+      try { sheet.getRange(appendRowIdx, valCol + 1).setNumberFormat('@'); } catch (_nf2) {}
+      sheet.getRange(appendRowIdx, 1, 1, headers.length).setValues([newRow]);
+    }
+    DbConnectionManager.markDirty('USER_PREFERENCES');
+    invalidateSheetCache('USER_PREFERENCES');
+  } catch (_upErr) {}
+}
+
+function _readUserPrefRowFromSheet_(userId, prefKey) {
+  var uidLow = String(userId || '').toLowerCase().trim();
+  var pk = String(prefKey || '').trim();
+  if (!uidLow || !pk) return '';
+  try {
+    var rows = getSheetData('USER_PREFERENCES');
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].UserID || '').toLowerCase().trim() === uidLow && String(rows[i].PrefKey || '').trim() === pk) {
+        var val = String(rows[i].PrefValue || '').trim();
+        return (val && val !== '-') ? val : '';
+      }
+    }
+  } catch (_rpErr) {}
+  return '';
+}
+
 function handleSaveWeeklyErrorTrend(payload) {
   payload = payload || {};
   var verifiedUid = String(payload._verifiedUserId || '').trim();
@@ -22525,12 +22723,14 @@ function handleSaveWeeklyErrorTrend(payload) {
     updatedAtMs: Date.now(),
     entries: entries
   };
+  var summaryJson = JSON.stringify(summary);
   try {
     var props = PropertiesService.getScriptProperties();
     if (props) {
-      props.setProperty('RP_WEEKLY_ERR_V1::' + uidLow, JSON.stringify(summary));
+      props.setProperty('RP_WEEKLY_ERR_V1::' + uidLow, summaryJson);
     }
   } catch (e) {}
+  _upsertUserPrefRowInSheet_(uid, 'WEEKLY_ERROR_TREND', summaryJson);
   return {
     success: true,
     weeklyErrorTrend: summary,
@@ -22549,7 +22749,7 @@ function handleGetWeeklyErrorTrend(payload) {
   // Strictly scope "My Repeated Mistakes" to the authenticated caller's own UserID
   var uid = verifiedUid;
   var uidLow = uid.toLowerCase();
-  preloadCachedSheetsBatch_(['USER_WEAK_VAULT', 'TEST_HISTORY', 'USER_CLOUD_STATE', 'USERS', 'BATCH_MONITORS', 'SETTINGS']);
+  preloadCachedSheetsBatch_(['USER_WEAK_VAULT', 'TEST_HISTORY', 'USER_CLOUD_STATE', 'USER_PREFERENCES', 'USERS', 'BATCH_MONITORS', 'SETTINGS']);
   var staffOrMonitorSet = _buildStaffAndMonitorUidSet_();
   var isStaffOrMonitorAcc = Boolean(
     isStaff ||
@@ -22606,7 +22806,10 @@ function handleGetWeeklyErrorTrend(payload) {
   var props = null;
   try {
     props = PropertiesService.getScriptProperties();
-    var raw = props ? props.getProperty('RP_WEEKLY_ERR_V1::' + uidLow) : '';
+    var raw = _readUserPrefRowFromSheet_(uid, 'WEEKLY_ERROR_TREND');
+    if (!raw && props) {
+      raw = props.getProperty('RP_WEEKLY_ERR_V1::' + uidLow) || '';
+    }
     if (raw) {
       var parsedSaved = JSON.parse(raw);
       var savedOwnerLow = String((parsedSaved && parsedSaved.userId) || '').toLowerCase().trim();
@@ -22621,18 +22824,21 @@ function handleGetWeeklyErrorTrend(payload) {
   var hasNoPersonalDataAnywhere = (!hasOwnVaultRows && !hasOwnNonCbtHistory);
   if (hasNoPersonalDataAnywhere) {
     if (saved && Array.isArray(saved.entries) && saved.entries.length > 0) {
+      var emptyTrendObj = {
+        schemaVersion: 2,
+        userId: uid,
+        isStaffOrMonitor: isStaffOrMonitorAcc,
+        updatedAt: new Date().toISOString(),
+        updatedAtMs: Date.now(),
+        entries: []
+      };
+      var emptyTrendJson = JSON.stringify(emptyTrendObj);
       try {
         if (props) {
-          props.setProperty('RP_WEEKLY_ERR_V1::' + uidLow, JSON.stringify({
-            schemaVersion: 2,
-            userId: uid,
-            isStaffOrMonitor: isStaffOrMonitorAcc,
-            updatedAt: new Date().toISOString(),
-            updatedAtMs: Date.now(),
-            entries: []
-          }));
+          props.setProperty('RP_WEEKLY_ERR_V1::' + uidLow, emptyTrendJson);
         }
       } catch (_wipeErr) {}
+      _upsertUserPrefRowInSheet_(uid, 'WEEKLY_ERROR_TREND', emptyTrendJson);
     }
     saved = {
       schemaVersion: 2,

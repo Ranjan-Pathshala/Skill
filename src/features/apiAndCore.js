@@ -1077,18 +1077,31 @@ export function filterRecordsForCurrentUser(list, user = portalState.currentUser
 
 export function normalizeMaterialRecord(m) {
       if (!m || typeof m !== 'object') return m;
+      if (m._rpNormalizedDone) return m;
       const strFields = ['ID', 'id', 'Type', 'type', 'Subtab', 'Category', 'Title', 'Name', 'Word', 'ContentOrUrl', 'ThumbnailUrl', 'LogoUrl', 'AttachedPdfUrl', 'attachedPdfUrl', 'PdfDownloadable', 'pdfDownloadable', 'AccessLevel', 'Medium', 'Difficulty', 'ExamDate', 'TargetDate', 'Details', 'Content'];
-      strFields.forEach(k => {
-        if (m[k] !== undefined && m[k] !== null) {
-          m[k] = String(m[k]);
+      for (let idx = 0; idx < strFields.length; idx++) {
+        const k = strFields[idx];
+        const v = m[k];
+        if (v !== undefined && v !== null && typeof v !== 'string') {
+          m[k] = String(v);
         }
-      });
+      }
       let extraMeta = null;
-      if (m.ExtraMetaJson && m.ExtraMetaJson !== '-') {
-        if (typeof m.ExtraMetaJson === 'object') {
-          extraMeta = m.ExtraMetaJson;
+      const rawExtra = m.ExtraMetaJson;
+      if (rawExtra && rawExtra !== '-') {
+        if (typeof rawExtra === 'object') {
+          extraMeta = rawExtra;
         } else {
-          try { extraMeta = JSON.parse(String(m.ExtraMetaJson)); } catch (e) {}
+          const extraStr = String(rawExtra);
+          if (
+            extraStr.includes('MediaStartTime') ||
+            extraStr.includes('MediaEndTime') ||
+            extraStr.includes('BaseWpm') ||
+            extraStr.includes('baseWpm') ||
+            extraStr.includes('MergedAudioTracks')
+          ) {
+            try { extraMeta = JSON.parse(extraStr); } catch (e) {}
+          }
         }
       }
       const rawMetaStart = extraMeta && extraMeta.MediaStartTime !== undefined ? extraMeta.MediaStartTime : '';
@@ -1129,6 +1142,9 @@ export function normalizeMaterialRecord(m) {
           try { m.ExtraMetaJson = JSON.stringify(extraMeta); } catch (e) {}
         }
       }
+      try {
+        Object.defineProperty(m, '_rpNormalizedDone', { value: true, enumerable: false, configurable: true });
+      } catch (_defErr) {}
       return m;
     }
 
@@ -1684,6 +1700,7 @@ export function applyUserCloudStateFromBackend(cloudState) {
             }
           });
           localStorage.setItem(weakKey, JSON.stringify(Array.from(mergedMap.values()).slice(0, 250)));
+          if (typeof window.invalidateWeakVaultMemoCache === 'function') window.invalidateWeakVaultMemoCache();
           if (portalState.activeTab === 'weak-vault' && typeof window.renderDashboardWeakOutlinesVault === 'function') {
             window.renderDashboardWeakOutlinesVault();
           }
@@ -2304,8 +2321,16 @@ export let _inFlightDashboardSyncPromise = null;
 
 export let _lastDashboardSyncOkTs = 0;
 
+let _consecutiveDashSyncFailures = 0;
+let _retryBannerAutoHideTimer = null;
+let _dashQuietRecoveryTimer = null;
+
 export function showPortalLoadRetryBanner(show, message) {
       let banner = document.getElementById('rp-load-retry-banner');
+      if (_retryBannerAutoHideTimer) {
+        clearTimeout(_retryBannerAutoHideTimer);
+        _retryBannerAutoHideTimer = null;
+      }
       if (!show) {
         if (banner) banner.remove();
         return;
@@ -2313,29 +2338,34 @@ export function showPortalLoadRetryBanner(show, message) {
       if (!banner) {
         banner = document.createElement('div');
         banner.id = 'rp-load-retry-banner';
-        banner.style.cssText = 'position:fixed; bottom:18px; right:18px; z-index:99990; background:#0f172a; color:#f8fafc; border:1px solid rgba(239,68,68,0.55); border-left:4px solid #ef4444; border-radius:12px; padding:11px 14px; box-shadow:0 12px 28px rgba(15,23,42,0.32); display:flex; align-items:center; gap:10px; font-size:12px; max-width:min(390px, calc(100vw - 24px));';
+        banner.style.cssText = 'position:fixed; bottom:18px; right:18px; z-index:99990; background:#0f172a; color:#f8fafc; border:1px solid rgba(56,189,248,0.45); border-left:4px solid #38bdf8; border-radius:12px; padding:11px 14px; box-shadow:0 12px 28px rgba(15,23,42,0.32); display:flex; align-items:center; gap:10px; font-size:12px; max-width:min(390px, calc(100vw - 24px));';
         document.body.appendChild(banner);
       }
-      const safeMsg = window.escapeHtml(message || 'Server took too long to respond.');
+      const safeMsg = window.escapeHtml(message || 'Sync will continue automatically in background.');
       banner.innerHTML = `
-        <i class="fa-solid fa-wifi" style="color:#f87171; font-size:15px;"></i>
+        <i class="fa-solid fa-wifi" style="color:#38bdf8; font-size:15px;"></i>
         <div style="flex:1; min-width:0;">
-          <div style="font-weight:800; color:#fecaca;">Cloud Sync Delayed</div>
+          <div style="font-weight:800; color:#e0f2fe;">Offline / Slow Connection</div>
           <div style="font-size:11px; color:#cbd5e1;">${safeMsg}</div>
         </div>
-        <button type="button" onclick="syncPortalDataInBackground(true)" style="background:#ef4444; color:#fff; border:none; border-radius:8px; padding:6px 11px; font-size:11px; font-weight:800; cursor:pointer; white-space:nowrap;">Retry</button>
+        <button type="button" onclick="syncPortalDataInBackground(true)" style="background:#2563eb; color:#fff; border:none; border-radius:8px; padding:6px 11px; font-size:11px; font-weight:800; cursor:pointer; white-space:nowrap;">Retry</button>
         <button type="button" onclick="const b=document.getElementById('rp-load-retry-banner'); if(b) b.remove();" aria-label="Dismiss" style="background:transparent; color:#94a3b8; border:none; padding:4px; font-size:13px; cursor:pointer; line-height:1;"><i class="fa-solid fa-xmark"></i></button>
       `;
+      _retryBannerAutoHideTimer = setTimeout(() => {
+        const cur = document.getElementById('rp-load-retry-banner');
+        if (cur) cur.remove();
+        _retryBannerAutoHideTimer = null;
+      }, 7500);
     }
 
-export async function syncPortalDataInBackground(force = false) {
+export async function syncPortalDataInBackground(force = false, _isQuietRecoveryPass = false) {
       if (!portalState.currentUser || !portalState.currentUser.userId || !(portalState.currentUser.sessionToken || portalState.currentUser.token)) {
         if (typeof fetchPublicFooterStats === 'function') {
           fetchPublicFooterStats();
         }
         return null;
       }
-      // Deduplicate concurrent dashboard syncs & apply 12-second cooldown for non-forced tab switches
+      // Deduplicate concurrent dashboard syncs & apply 45-second cooldown for non-forced tab switches
       if (_inFlightDashboardSyncPromise) {
         return _inFlightDashboardSyncPromise;
       }
@@ -2384,6 +2414,11 @@ export async function syncPortalDataInBackground(force = false) {
           const uid = portalState.currentUser ? (portalState.currentUser.userId || '') : '';
           const dashRes = await apiCall('getDashboardData', { userId: uid }, true, 1, 500);
           if (dashRes && dashRes.success) {
+            _consecutiveDashSyncFailures = 0;
+            if (_dashQuietRecoveryTimer) {
+              clearTimeout(_dashQuietRecoveryTimer);
+              _dashQuietRecoveryTimer = null;
+            }
             _lastDashboardSyncOkTs = Date.now();
             showPortalLoadRetryBanner(false);
             portalState.globalData = { ...portalState.globalData, ...dashRes };
@@ -2721,7 +2756,20 @@ export async function syncPortalDataInBackground(force = false) {
             }
             return dashRes;
           } else if (dashRes && dashRes.networkError && !dashRes.aborted) {
-            showPortalLoadRetryBanner(true, 'Showing cached data if available. Tap Retry to sync latest updates.');
+            _consecutiveDashSyncFailures += 1;
+            const hasCachedContent = Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0;
+            const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+            if (!_isQuietRecoveryPass && !isOffline) {
+              if (_dashQuietRecoveryTimer) clearTimeout(_dashQuietRecoveryTimer);
+              _dashQuietRecoveryTimer = setTimeout(() => {
+                _dashQuietRecoveryTimer = null;
+                if (portalState.currentUser && portalState.currentUser.userId) {
+                  syncPortalDataInBackground(true, true);
+                }
+              }, 2400);
+            } else if (isOffline || (!hasCachedContent && _consecutiveDashSyncFailures >= 2)) {
+              showPortalLoadRetryBanner(true, isOffline ? 'You appear offline. Cached data remains available.' : 'Server waking up. Tap Retry to refresh.');
+            }
           }
           return dashRes;
         } finally {
@@ -3326,6 +3374,9 @@ export function resetMaterialSessionLocksAndSyncState() {
       }
       const pill = document.getElementById('bg-sync-status-pill');
       if (pill) pill.style.display = 'none';
+      if (typeof window.invalidateWeakVaultMemoCache === 'function') {
+        try { window.invalidateWeakVaultMemoCache(); } catch (_wvErr) {}
+      }
       if (typeof window.resetLoadedMaterialTabsCache === 'function') {
         try { window.resetLoadedMaterialTabsCache(); } catch (_rErr) {}
       }
@@ -3874,6 +3925,44 @@ onDomReady(() => {
       renderUnsyncedTestRetryBanner();
     });
 
+if (typeof window !== 'undefined' && !window._rpPendingSubBeaconWired) {
+  window._rpPendingSubBeaconWired = true;
+  window.addEventListener('pagehide', () => {
+    try {
+      if (!navigator || typeof navigator.sendBeacon !== 'function') return;
+      const pendingList = getPendingSubmissionQueue().filter(p => p && p.action === 'saveTestHistory' && p.payload);
+      if (!pendingList.length) return;
+      const isStaticDeploy = isKnownStaticHost();
+      const standaloneUrl = (typeof resolveStandaloneBackendUrl === 'function' ? resolveStandaloneBackendUrl() : '') || String(DEFAULT_APPS_SCRIPT_URL || '').trim();
+      const targetUrl = (!isStaticDeploy && !window._rpGasProxyUnavailable) ? '/api/gas-proxy' : standaloneUrl;
+      if (!targetUrl) return;
+      const isProxy = targetUrl === '/api/gas-proxy';
+      pendingList.slice(0, 2).forEach(entry => {
+        const clonePayload = { ...entry.payload };
+        if (portalState.currentUser && portalState.currentUser.userId && !clonePayload.authSessionToken) {
+          clonePayload.authUserId = portalState.currentUser.userId;
+          clonePayload.authSessionToken = String(portalState.currentUser.sessionToken || portalState.currentUser.token || '');
+        }
+        let bodyJson = JSON.stringify({ action: 'saveTestHistory', payload: clonePayload });
+        if (bodyJson.length > 58000) {
+          delete clonePayload.cbtQuestionsReview;
+          if (typeof clonePayload.referenceText === 'string' && clonePayload.referenceText.length > 12000) {
+            clonePayload.referenceText = clonePayload.referenceText.slice(0, 12000);
+          }
+          if (typeof clonePayload.userTranscription === 'string' && clonePayload.userTranscription.length > 12000) {
+            clonePayload.userTranscription = clonePayload.userTranscription.slice(0, 12000);
+          }
+          bodyJson = JSON.stringify({ action: 'saveTestHistory', payload: clonePayload });
+        }
+        if (bodyJson.length <= 62000) {
+          const blob = new Blob([bodyJson], { type: isProxy ? 'application/json' : 'text/plain;charset=utf-8' });
+          navigator.sendBeacon(targetUrl, blob);
+        }
+      });
+    } catch (_beaconErr) {}
+  });
+}
+
 const NON_IDEMPOTENT_NO_RETRY_ACTIONS = {
   sendScorecardPdf: true,
   emailResultScorecard: true,
@@ -3886,7 +3975,6 @@ const NON_IDEMPOTENT_NO_RETRY_ACTIONS = {
   sendParentWeeklySummary: true,
   sendLiveTestReminder: true,
   broadcastNotification: true,
-  saveTestHistory: true,
   uploadMaterial: true,
   deleteMaterial: true,
   bulkDeleteMaterials: true,
@@ -3922,7 +4010,12 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         }
       }
       if (retries === null || retries === undefined) {
-        retries = (AUTH_NON_RETRY_ACTIONS[action] || NON_IDEMPOTENT_NO_RETRY_ACTIONS[action]) ? 0 : (isReadAction ? 1 : 1);
+        if (action === 'saveTestHistory') {
+          retries = 2;
+          if (delay === 750) delay = 550;
+        } else {
+          retries = (AUTH_NON_RETRY_ACTIONS[action] || NON_IDEMPOTENT_NO_RETRY_ACTIONS[action]) ? 0 : (isReadAction ? 1 : 1);
+        }
       }
 
       const canShortCache = isReadAction && !NON_CACHEABLE_READ_ACTIONS[action] && !payload._bypassCache;
@@ -4264,13 +4357,16 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
 
             const executeHttpPost = async (targetUrl, overrideSignal) => {
               const isProxyMode = targetUrl === '/api/gas-proxy';
+              const bodyStr = JSON.stringify({ action: action, payload: payload });
+              const useKeepalive = (keepAliveOnNav || action === 'saveTestHistory' || action === 'logActivity') && bodyStr.length <= 60000;
               const response = await fetch(targetUrl, {
                 method: 'POST',
                 redirect: 'follow',
                 credentials: isProxyMode ? 'include' : 'omit',
                 cache: 'no-store',
+                keepalive: useKeepalive,
                 headers: { 'Content-Type': isProxyMode ? 'application/json' : 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ action: action, payload: payload }),
+                body: bodyStr,
                 signal: overrideSignal || controller.signal
               });
               const rawText = await response.text();

@@ -16,6 +16,7 @@ import {
   reconcileSourceWithUserHistory
 } from '../utils/weakVaultClassifier.ts';
 import { shouldResetWeakVaultSyncedKeys } from '../utils/loadingStability.ts';
+import { isKnownStaticHost } from '../core/config.ts';
 
 const getActiveViewName = () => (typeof window.currentActiveViewName === 'string' && window.currentActiveViewName ? window.currentActiveViewName : (portalState.activeTab || ''));
 
@@ -135,23 +136,51 @@ export function isLegacySeededWeakWordEntry(item) {
         return false;
     }
 
+let _weakTitleMatCacheKey = '';
+let _weakTitleExactMap = new Map();
+let _weakTitleLongEntries = [];
+let _weakVaultMemoCache = { key: '', data: null };
+
+export function invalidateWeakVaultMemoCache() {
+        _weakVaultMemoCache.key = '';
+        _weakVaultMemoCache.data = null;
+    }
+if (typeof window !== 'undefined') {
+        window.invalidateWeakVaultMemoCache = invalidateWeakVaultMemoCache;
+    }
+
 function _matchMaterialTypeForWeakTitle(catText) {
         const raw = String(catText || '').trim();
         if (!raw) return '';
         const cleanedTitle = raw.replace(/^(pitman|audio|typing|skill\s+typing|learning)\s+(test|dictation|exercise|lookup|shorthand)\s*[·:\-–]\s*/i, '').trim().toLowerCase();
         if (!cleanedTitle) return '';
         const mats = Array.isArray(portalState.materialsData) ? portalState.materialsData : [];
-        for (let i = 0; i < mats.length; i++) {
-            const m = mats[i];
-            if (!m) continue;
-            const mt = String(m.Title || m.Name || '').trim().toLowerCase();
-            if (!mt) continue;
-            if (mt === cleanedTitle || (mt.length >= 6 && cleanedTitle.includes(mt))) {
+        const firstId = mats[0] ? String(mats[0].ID || mats[0].id || '') : '';
+        const lastId = mats.length > 0 && mats[mats.length - 1] ? String(mats[mats.length - 1].ID || mats[mats.length - 1].id || '') : '';
+        const cacheKey = `${mats.length}:${firstId}:${lastId}`;
+        if (_weakTitleMatCacheKey !== cacheKey) {
+            _weakTitleExactMap = new Map();
+            _weakTitleLongEntries = [];
+            for (let i = 0; i < mats.length; i++) {
+                const m = mats[i];
+                if (!m) continue;
+                const mt = String(m.Title || m.Name || '').trim().toLowerCase();
+                if (!mt) continue;
                 const mType = String(m.Type || '').toLowerCase().trim();
-                if (mType === 'audio') return 'audio';
-                if (mType === 'pitman') return 'pitman';
-                if (mType === 'typingtest' || mType === 'learningtyping') return 'typing';
+                const mapped = mType === 'audio'
+                    ? 'audio'
+                    : (mType === 'pitman' ? 'pitman' : ((mType === 'typingtest' || mType === 'learningtyping') ? 'typing' : ''));
+                if (!mapped) continue;
+                if (!_weakTitleExactMap.has(mt)) _weakTitleExactMap.set(mt, mapped);
+                if (mt.length >= 6) _weakTitleLongEntries.push({ title: mt, type: mapped });
             }
+            _weakTitleMatCacheKey = cacheKey;
+        }
+        const exact = _weakTitleExactMap.get(cleanedTitle);
+        if (exact) return exact;
+        for (let i = 0; i < _weakTitleLongEntries.length; i++) {
+            const entry = _weakTitleLongEntries[i];
+            if (cleanedTitle.includes(entry.title)) return entry.type;
         }
         return '';
     }
@@ -277,14 +306,26 @@ window.getWeakOutlinesVault = function() {
             const uid = getCurrentLoggedInUserStorageUid();
             if (!uid) return [];
             const scopedKey = `${WEAK_VAULT_STORAGE_KEY}::${uid}`;
-            const raw = localStorage.getItem(scopedKey);
+            const raw = localStorage.getItem(scopedKey) || '';
+            const matsLen = Array.isArray(portalState.materialsData) ? portalState.materialsData.length : 0;
+            const ownHistLen = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList.length : 0;
+            const memoKey = `${uid}|${matsLen}|${ownHistLen}|${raw}`;
+            if (_weakVaultMemoCache.key === memoKey && Array.isArray(_weakVaultMemoCache.data)) {
+                return _weakVaultMemoCache.data;
+            }
             const parsed = raw ? JSON.parse(raw) : [];
             if (Array.isArray(parsed)) {
                 const { cleaned, mutated } = _normalizeAndSplitWeakVaultEntries(parsed, uid);
+                let finalRaw = raw;
                 if (mutated) {
-                    try { localStorage.setItem(scopedKey, JSON.stringify(cleaned)); } catch (e) {}
+                    try {
+                        finalRaw = JSON.stringify(cleaned);
+                        localStorage.setItem(scopedKey, finalRaw);
+                    } catch (e) {}
                     if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
                 }
+                _weakVaultMemoCache.key = `${uid}|${matsLen}|${ownHistLen}|${finalRaw}`;
+                _weakVaultMemoCache.data = cleaned;
                 return cleaned;
             }
         } catch (e) {}
@@ -294,13 +335,19 @@ window.getWeakOutlinesVault = function() {
 export let _weakVaultClearArmUntil = 0;
 
 window.saveWeakOutlinesVault = function(list) {
+        invalidateWeakVaultMemoCache();
         try {
             const uid = getCurrentLoggedInUserStorageUid();
             if (!uid) return;
             const scopedKey = `${WEAK_VAULT_STORAGE_KEY}::${uid}`;
             const { cleaned } = _normalizeAndSplitWeakVaultEntries(list || [], uid);
             const tagged = cleaned.slice(0, 1000).map(item => ({ ...item, ownerUserId: uid }));
-            localStorage.setItem(scopedKey, JSON.stringify(tagged));
+            const serialized = JSON.stringify(tagged);
+            localStorage.setItem(scopedKey, serialized);
+            const matsLen = Array.isArray(portalState.materialsData) ? portalState.materialsData.length : 0;
+            const ownHistLen = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList.length : 0;
+            _weakVaultMemoCache.key = `${uid}|${matsLen}|${ownHistLen}|${serialized}`;
+            _weakVaultMemoCache.data = tagged;
         } catch (e) {}
         window.renderDashboardWeakOutlinesVault();
         if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
@@ -504,6 +551,17 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
             return window.classifyWeakWordSources({ category: item.category || sourceLabel || '' })[0] || 'typing';
         };
 
+        const vaultMap = new Map();
+        for (let vi = 0; vi < vault.length; vi++) {
+            const v = vault[vi];
+            if (!v || !v.word) continue;
+            const vSources = window.classifyWeakWordSources(v);
+            if (vSources.length === 1) {
+                const k = `${String(v.word).toLowerCase()}::${vSources[0]}`;
+                if (!vaultMap.has(k)) vaultMap.set(k, v);
+            }
+        }
+
         const nowMs = Date.now();
         const nowIso = new Date(nowMs).toISOString();
 
@@ -513,11 +571,8 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
             const srcTag = resolveSrc(item);
             const cleanTyped = item.typed ? String(item.typed).trim() : '';
             const incomingTyped = cleanTyped && cleanTyped.toLowerCase() !== cleanWord.toLowerCase() ? cleanTyped : 'Omitted';
-            const existing = vault.find(v => {
-                if (String(v.word || '').toLowerCase() !== cleanWord.toLowerCase()) return false;
-                const vSources = window.classifyWeakWordSources(v);
-                return vSources.length === 1 && vSources[0] === srcTag;
-            });
+            const vKey = `${cleanWord.toLowerCase()}::${srcTag}`;
+            const existing = vaultMap.get(vKey);
             if (existing) {
                 const nextWrong = (Number(existing.wrongCount ?? existing.count) || 0) + 1;
                 existing.count = nextWrong;
@@ -536,7 +591,7 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
                 existing.mastered = false;
                 existing.ownerUserId = uid;
             } else {
-                vault.unshift({
+                const created = {
                     word: cleanWord,
                     typed: incomingTyped,
                     category: item.category || sourceLabel || (srcTag === 'pitman' ? 'Pitman Shorthand' : (srcTag === 'typing' ? 'Typing Test' : 'Audio Dictation')),
@@ -550,7 +605,9 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
                     lastMissedAtMs: nowMs,
                     mastered: false,
                     ownerUserId: uid
-                });
+                };
+                vault.unshift(created);
+                vaultMap.set(vKey, created);
             }
         });
         window.saveWeakOutlinesVault(vault);
@@ -666,7 +723,7 @@ window.syncWeeklyErrorTrendToBackend = function(vaultList, immediate = false) {
                     entries: payloadEntries
                 }, true).catch(() => {});
             }
-            if (window.location && /^https?:$/i.test(window.location.protocol) && !window._rpGasProxyUnavailable) {
+            if (window.location && /^https?:$/i.test(window.location.protocol) && !window._rpGasProxyUnavailable && !isKnownStaticHost()) {
                 fetch('/api/weekly-error-trend', {
                     method: 'POST',
                     headers: {
@@ -760,11 +817,11 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
             if (updated && typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
                 window.renderDashboardWeeklyErrorTrendSummary(true);
             }
-            return Boolean(data.success && Array.isArray(incomingOverall));
+            return Boolean(data && data.success && (data.weeklyErrorTrend || Array.isArray(incomingOverall)));
         };
 
         const fetchExpressFallback = () => {
-            if (!window.location || !/^https?:$/i.test(window.location.protocol) || window._rpGasProxyUnavailable) {
+            if (!window.location || !/^https?:$/i.test(window.location.protocol) || window._rpGasProxyUnavailable || isKnownStaticHost()) {
                 return Promise.resolve(false);
             }
             return fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}&includeOverall=true&refresh=1`, {
@@ -976,41 +1033,71 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
 
     localVault.forEach(item => absorbInto(myMergedMap, item, false, false));
 
-    // Direct personal history transcript fallback if localVault is still empty
+    // Non-blocking fallback diff backfill: never block post-login Dashboard paint with synchronous DP diffs
+    const myOwnCacheSig = `${currentUid}:${combinedOwnHistory.length}:${combinedOwnHistory[0]?.HistoryID || combinedOwnHistory[0]?.id || ''}`;
     if (myMergedMap.size === 0 && combinedOwnHistory.length > 0 && typeof window.extractAccurateWeakWordsFromDiff === 'function') {
-        combinedOwnHistory.forEach(rec => {
-            let refText = String(rec.referenceText || rec.ReferenceText || rec.OriginalText || '').trim();
-            let userText = String(rec.userTranscription || rec.UserTranscription || rec.TypedText || '').trim();
-            if ((!refText || refText === '-') && typeof window.getCachedTestAttemptTranscripts === 'function') {
-                try {
-                    const cachedT = window.getCachedTestAttemptTranscripts(rec);
-                    if (cachedT) {
-                        if (!refText || refText === '-') refText = String(cachedT.referenceText || '').trim();
-                        if (!userText || userText === '-') userText = String(cachedT.userTranscription || '').trim();
+        if (window.__rpCachedWeeklyOwnSig === myOwnCacheSig && Array.isArray(window.__rpCachedWeeklyOwnItems)) {
+            window.__rpCachedWeeklyOwnItems.forEach(item => absorbInto(myMergedMap, item, false, false));
+        } else if (window.__rpWeeklyOwnWorkerSig !== myOwnCacheSig) {
+            window.__rpWeeklyOwnWorkerSig = myOwnCacheSig;
+            const ownQueue = combinedOwnHistory.slice(0, 18);
+            const ownCollected = new Map();
+            let oIdx = 0;
+            const stepOwn = () => {
+                if (window.__rpWeeklyOwnWorkerSig !== myOwnCacheSig) return;
+                if (oIdx >= ownQueue.length) {
+                    window.__rpCachedWeeklyOwnSig = myOwnCacheSig;
+                    window.__rpCachedWeeklyOwnItems = Array.from(ownCollected.values());
+                    if (window.__rpCachedWeeklyOwnItems.length > 0 && typeof window.renderDashboardWeeklyErrorTrendSummary === 'function' && portalState.activeTab === 'dashboard') {
+                        window.renderDashboardWeeklyErrorTrendSummary(true);
                     }
-                } catch (_ce) {}
-            }
-            if (!refText || refText === '-') return;
-            const examLow = String(rec.examName || rec.ExamName || rec.Title || '').toLowerCase();
-            const ruleLow = String(rec.evaluationRules?.tabType || rec.TabType || rec.TestType || rec.Type || '').toLowerCase();
-            const srcTag = (ruleLow.includes('pitman') || examLow.includes('pitman'))
-                ? 'pitman'
-                : ((ruleLow.includes('audio') || ruleLow.includes('dictation') || examLow.includes('audio') || examLow.includes('dictation')) ? 'audio' : 'typing');
-            const recMs = Date.parse(String(rec.date || rec.Date || rec.timestamp || rec.Timestamp || '')) || 0;
-            const { missed } = window.extractAccurateWeakWordsFromDiff(refText, userText);
-            missed.forEach(m => {
-                const clean = normalizeWeakVaultWord(m.word);
-                if (!clean || clean.length < 2) return;
-                absorbInto(myMergedMap, {
-                    word: clean,
-                    count: 1,
-                    sources: [srcTag],
-                    lastMissedAtMs: recMs,
-                    withinLast7Days: recMs > 0 ? ((nowMs - recMs) <= sevenDaysMs) : false,
-                    mastered: false
-                }, false, false);
-            });
-        });
+                    return;
+                }
+                const rec = ownQueue[oIdx++];
+                let refText = String(rec.referenceText || rec.ReferenceText || rec.OriginalText || '').trim();
+                let userText = String(rec.userTranscription || rec.UserTranscription || rec.TypedText || '').trim();
+                if ((!refText || refText === '-') && typeof window.getCachedTestAttemptTranscripts === 'function') {
+                    try {
+                        const cachedT = window.getCachedTestAttemptTranscripts(rec);
+                        if (cachedT) {
+                            if (!refText || refText === '-') refText = String(cachedT.referenceText || '').trim();
+                            if (!userText || userText === '-') userText = String(cachedT.userTranscription || '').trim();
+                        }
+                    } catch (_ce) {}
+                }
+                if (refText && refText !== '-') {
+                    const examLow = String(rec.examName || rec.ExamName || rec.Title || '').toLowerCase();
+                    const ruleLow = String(rec.evaluationRules?.tabType || rec.TabType || rec.TestType || rec.Type || '').toLowerCase();
+                    const srcTag = (ruleLow.includes('pitman') || examLow.includes('pitman'))
+                        ? 'pitman'
+                        : ((ruleLow.includes('audio') || ruleLow.includes('dictation') || examLow.includes('audio') || examLow.includes('dictation')) ? 'audio' : 'typing');
+                    const recMs = Date.parse(String(rec.date || rec.Date || rec.timestamp || rec.Timestamp || '')) || 0;
+                    const { missed } = window.extractAccurateWeakWordsFromDiff(refText.slice(0, 6000), userText.slice(0, 6000));
+                    missed.forEach(m => {
+                        const clean = normalizeWeakVaultWord(m.word);
+                        if (!clean || clean.length < 2) return;
+                        const key = `${clean.toLowerCase()}::${srcTag}`;
+                        const prev = ownCollected.get(key);
+                        if (prev) {
+                            prev.count += 1;
+                            prev.lastMissedAtMs = Math.max(prev.lastMissedAtMs, recMs);
+                            prev.withinLast7Days = prev.withinLast7Days || (recMs > 0 && ((Date.now() - recMs) <= sevenDaysMs));
+                        } else {
+                            ownCollected.set(key, {
+                                word: clean,
+                                count: 1,
+                                sources: [srcTag],
+                                lastMissedAtMs: recMs,
+                                withinLast7Days: recMs > 0 ? ((Date.now() - recMs) <= sevenDaysMs) : false,
+                                mastered: false
+                            });
+                        }
+                    });
+                }
+                setTimeout(stepOwn, 24);
+            };
+            setTimeout(stepOwn, 40);
+        }
     }
 
     if (confirmedNoOwnData) {
@@ -1031,7 +1118,7 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
         _weeklyTrendOverallEntries.forEach(item => absorbInto(overallMergedMap, item, true, true));
     }
 
-    // Client-side student cohort fallback: scan available non-staff student history transcripts and non-staff local student entries
+    // Client-side student cohort fallback: scan available non-staff student history transcripts asynchronously so login never stalls
     const isStaffViewer = isCurrentUserStaffOrMonitor();
     if (!isStaffViewer && myMergedMap.size > 0) {
         myMergedMap.forEach(item => {
@@ -1058,7 +1145,8 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
         const fallbackSig = `${studentHistPool.length}:${studentHistPool[0]?.HistoryID || studentHistPool[0]?.id || ''}:${studentHistPool[studentHistPool.length - 1]?.HistoryID || ''}`;
         if (window.__rpCachedWeeklyFallbackSig === fallbackSig && Array.isArray(window.__rpCachedWeeklyFallbackItems)) {
             window.__rpCachedWeeklyFallbackItems.forEach(item => absorbInto(overallMergedMap, item, false, true));
-        } else {
+        } else if (studentHistPool.length > 0 && window.__rpWeeklyFallbackWorkerSig !== fallbackSig) {
+            window.__rpWeeklyFallbackWorkerSig = fallbackSig;
             const knownStaffIds = new Set(['admin', 'superadmin', 'guest', '-']);
             if (isStaffViewer) {
                 if (myIdLow) knownStaffIds.add(myIdLow);
@@ -1080,86 +1168,95 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
 
             const perStudentFallback = new Map();
             const seenHistIds = new Set();
+            let si = 0;
             let scannedCount = 0;
-            const MAX_FALLBACK_DIFF_RECORDS = 25;
-            for (let si = 0; si < studentHistPool.length && scannedCount < MAX_FALLBACK_DIFF_RECORDS; si++) {
-                const rec = studentHistPool[si];
-                if (!rec || typeof rec !== 'object') continue;
-                const hid = String(rec.HistoryID || rec.historyId || rec.ID || rec.id || '').trim();
-                if (hid && seenHistIds.has(hid)) continue;
-                if (hid) seenHistIds.add(hid);
+            const MAX_FALLBACK_DIFF_RECORDS = 15;
+            const stepFallback = () => {
+                if (window.__rpWeeklyFallbackWorkerSig !== fallbackSig) return;
+                while (si < studentHistPool.length && scannedCount < MAX_FALLBACK_DIFF_RECORDS) {
+                    const rec = studentHistPool[si++];
+                    if (!rec || typeof rec !== 'object') continue;
+                    const hid = String(rec.HistoryID || rec.historyId || rec.ID || rec.id || '').trim();
+                    if (hid && seenHistIds.has(hid)) continue;
+                    if (hid) seenHistIds.add(hid);
 
-                const rUid = String(rec.UserID || rec.userId || rec.StudentID || rec.studentId || '').toLowerCase().trim();
-                const rRole = String(rec.Role || rec.role || '').toLowerCase().trim();
-                if (!rUid || knownStaffIds.has(rUid) || rRole === 'admin' || rRole === 'superadmin' || rRole === 'monitor') continue;
+                    const rUid = String(rec.UserID || rec.userId || rec.StudentID || rec.studentId || '').toLowerCase().trim();
+                    const rRole = String(rec.Role || rec.role || '').toLowerCase().trim();
+                    if (!rUid || knownStaffIds.has(rUid) || rRole === 'admin' || rRole === 'superadmin' || rRole === 'monitor') continue;
 
-                const rawCbt = rec.isCbtExam ?? rec.IsCbtExam;
-                const examLow = String(rec.examName || rec.ExamName || rec.Title || '').toLowerCase();
-                const isCbt = rawCbt === true || ['true', 'yes', '1'].includes(String(rawCbt || '').trim().toLowerCase()) || examLow.includes('cbt');
-                if (isCbt) continue;
+                    const rawCbt = rec.isCbtExam ?? rec.IsCbtExam;
+                    const examLow = String(rec.examName || rec.ExamName || rec.Title || '').toLowerCase();
+                    const isCbt = rawCbt === true || ['true', 'yes', '1'].includes(String(rawCbt || '').trim().toLowerCase()) || examLow.includes('cbt');
+                    if (isCbt) continue;
 
-                let refText = String(rec.referenceText || rec.ReferenceText || rec.OriginalText || '').trim();
-                let userText = String(rec.userTranscription || rec.UserTranscription || rec.TypedText || '').trim();
-                if ((!refText || refText === '-') && typeof window.getCachedTestAttemptTranscripts === 'function') {
-                    try {
-                        const cachedT = window.getCachedTestAttemptTranscripts(rec);
-                        if (cachedT) {
-                            if (!refText || refText === '-') refText = String(cachedT.referenceText || '').trim();
-                            if (!userText || userText === '-') userText = String(cachedT.userTranscription || '').trim();
+                    let refText = String(rec.referenceText || rec.ReferenceText || rec.OriginalText || '').trim();
+                    let userText = String(rec.userTranscription || rec.UserTranscription || rec.TypedText || '').trim();
+                    if ((!refText || refText === '-') && typeof window.getCachedTestAttemptTranscripts === 'function') {
+                        try {
+                            const cachedT = window.getCachedTestAttemptTranscripts(rec);
+                            if (cachedT) {
+                                if (!refText || refText === '-') refText = String(cachedT.referenceText || '').trim();
+                                if (!userText || userText === '-') userText = String(cachedT.userTranscription || '').trim();
+                            }
+                        } catch (_ce) {}
+                    }
+                    if (!refText || refText === '-') continue;
+                    scannedCount++;
+
+                    const ruleLow = String(rec.evaluationRules?.tabType || rec.TabType || rec.TestType || rec.Type || '').toLowerCase();
+                    const srcTag = (ruleLow.includes('pitman') || examLow.includes('pitman'))
+                        ? 'pitman'
+                        : ((ruleLow.includes('audio') || ruleLow.includes('dictation') || examLow.includes('audio') || examLow.includes('dictation')) ? 'audio' : 'typing');
+                    const recMs = Date.parse(String(rec.date || rec.Date || rec.timestamp || rec.Timestamp || '')) || 0;
+                    const { missed } = window.extractAccurateWeakWordsFromDiff(refText.slice(0, 6000), userText.slice(0, 6000));
+                    if (!perStudentFallback.has(rUid)) perStudentFallback.set(rUid, new Map());
+                    const sMap = perStudentFallback.get(rUid);
+                    missed.forEach(m => {
+                        const clean = normalizeWeakVaultWord(m.word);
+                        if (!clean || clean.length < 2) return;
+                        const wKey = clean.toLowerCase();
+                        const prev = sMap.get(wKey);
+                        if (prev) {
+                            prev.count += 1;
+                            prev.tsMs = Math.max(prev.tsMs, recMs);
+                            if (!prev.sources.includes(srcTag)) prev.sources.push(srcTag);
+                        } else {
+                            sMap.set(wKey, { word: clean, count: 1, sources: [srcTag], tsMs: recMs });
                         }
-                    } catch (_ce) {}
+                    });
+                    setTimeout(stepFallback, 24);
+                    return;
                 }
-                if (!refText || refText === '-') continue;
-                scannedCount++;
 
-                const ruleLow = String(rec.evaluationRules?.tabType || rec.TabType || rec.TestType || rec.Type || '').toLowerCase();
-                const srcTag = (ruleLow.includes('pitman') || examLow.includes('pitman'))
-                    ? 'pitman'
-                    : ((ruleLow.includes('audio') || ruleLow.includes('dictation') || examLow.includes('audio') || examLow.includes('dictation')) ? 'audio' : 'typing');
-                const recMs = Date.parse(String(rec.date || rec.Date || rec.timestamp || rec.Timestamp || '')) || 0;
-                const { missed } = window.extractAccurateWeakWordsFromDiff(refText.slice(0, 6000), userText.slice(0, 6000));
-                if (!perStudentFallback.has(rUid)) perStudentFallback.set(rUid, new Map());
-                const sMap = perStudentFallback.get(rUid);
-                missed.forEach(m => {
-                    const clean = normalizeWeakVaultWord(m.word);
-                    if (!clean || clean.length < 2) return;
-                    const wKey = clean.toLowerCase();
-                    const prev = sMap.get(wKey);
-                    if (prev) {
-                        prev.count += 1;
-                        prev.tsMs = Math.max(prev.tsMs, recMs);
-                        if (!prev.sources.includes(srcTag)) prev.sources.push(srcTag);
-                    } else {
-                        sMap.set(wKey, { word: clean, count: 1, sources: [srcTag], tsMs: recMs });
-                    }
+                const rolledUp = new Map();
+                perStudentFallback.forEach((sMap) => {
+                    sMap.forEach((entry, wKey) => {
+                        const agg = rolledUp.get(wKey);
+                        if (agg) {
+                            agg.count += entry.count;
+                            agg.userCount += 1;
+                            agg.tsMs = Math.max(agg.tsMs, entry.tsMs);
+                            entry.sources.forEach(s => { if (!agg.sources.includes(s)) agg.sources.push(s); });
+                        } else {
+                            rolledUp.set(wKey, {
+                                word: entry.word,
+                                count: entry.count,
+                                userCount: 1,
+                                sources: [...entry.sources],
+                                lastMissedAtMs: entry.tsMs,
+                                withinLast7Days: entry.tsMs > 0 ? ((Date.now() - entry.tsMs) <= sevenDaysMs) : false
+                            });
+                        }
+                    });
                 });
-            }
-
-            const rolledUp = new Map();
-            perStudentFallback.forEach((sMap) => {
-                sMap.forEach((entry, wKey) => {
-                    const agg = rolledUp.get(wKey);
-                    if (agg) {
-                        agg.count += entry.count;
-                        agg.userCount += 1;
-                        agg.tsMs = Math.max(agg.tsMs, entry.tsMs);
-                        entry.sources.forEach(s => { if (!agg.sources.includes(s)) agg.sources.push(s); });
-                    } else {
-                        rolledUp.set(wKey, {
-                            word: entry.word,
-                            count: entry.count,
-                            userCount: 1,
-                            sources: [...entry.sources],
-                            lastMissedAtMs: entry.tsMs,
-                            withinLast7Days: entry.tsMs > 0 ? ((nowMs - entry.tsMs) <= sevenDaysMs) : false
-                        });
-                    }
-                });
-            });
-            const rolledArr = Array.from(rolledUp.values());
-            window.__rpCachedWeeklyFallbackSig = fallbackSig;
-            window.__rpCachedWeeklyFallbackItems = rolledArr;
-            rolledArr.forEach(item => absorbInto(overallMergedMap, item, false, true));
+                const rolledArr = Array.from(rolledUp.values());
+                window.__rpCachedWeeklyFallbackSig = fallbackSig;
+                window.__rpCachedWeeklyFallbackItems = rolledArr;
+                if (rolledArr.length > 0 && typeof window.renderDashboardWeeklyErrorTrendSummary === 'function' && portalState.activeTab === 'dashboard') {
+                    window.renderDashboardWeeklyErrorTrendSummary(true);
+                }
+            };
+            setTimeout(stepFallback, 60);
         }
     }
 

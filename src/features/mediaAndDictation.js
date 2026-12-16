@@ -25,6 +25,7 @@ import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSection
 import { isStrictAudioDictationReport } from '../utils/evaluationEngine.ts';
 import { buildAllowedDictationWpmOptions, clampDictationWpmForSource } from '../utils/performanceHelpers.ts';
 import { invalidateMemoizedJsonStorage, isLiveTestCardPassageLoading, readMemoizedJsonStorage } from '../utils/loadingStability.ts';
+import { readFileAsDataUrlSafe } from '../utils/fileReadHelpers.ts';
 
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
 const exitImmersiveFullscreenLock = (...args) => (typeof window.exitImmersiveFullscreenLock === 'function' ? window.exitImmersiveFullscreenLock(...args) : undefined);
@@ -1997,12 +1998,43 @@ export async function loadAdminLiveTestRanks(forceServer = true) {
       if (!serverRanks) {
         // Fallback: compute locally from adminData.history — keep ALL attempts per student (never collapse duplicates)
         const hist = (portalState.adminData && Array.isArray(portalState.adminData.history)) ? portalState.adminData.history : (portalState.allTestHistoryList || []);
-        const titleLow = String(ltObj.title || '').toLowerCase();
+        const titleLow = String(ltObj.title || '').toLowerCase().trim();
+        const matTitleLow = String(ltObj.materialTitle || '').toLowerCase().trim();
+        const ltIdStr = String(ltId || '').trim();
+        const ltIdLow = ltIdStr.toLowerCase();
         const catLow = String(ltObj.category || '').toLowerCase();
+        const startMs = ltObj.startTime ? new Date(String(ltObj.startTime).replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2')).getTime() : 0;
+        const endMs = ltObj.endTime ? (new Date(String(ltObj.endTime).replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2')).getTime() + 1800000) : 0;
         const matchedRows = [];
         hist.forEach((h, hIdx) => {
           const examLow = String(h.ExamName || h.examName || '').toLowerCase();
-          const matched = (ltId && String(h.liveTestId || h.LiveTestID || '') === ltId) || (titleLow && examLow.includes(titleLow)) || (catLow && examLow.includes(catLow));
+          const passageLow = String(h.PassageTitle || h.passageTitle || '').toLowerCase();
+          const notesLow = String(h.AdditionalNotes || h.additionalNotes || '').toLowerCase();
+          const rawRowLtId = String(h.liveTestId || h.LiveTestID || '').trim();
+          let extraLtId = '';
+          if (h.ExtraMetaJson && typeof h.ExtraMetaJson === 'string' && h.ExtraMetaJson.includes('{')) {
+            try { extraLtId = String(JSON.parse(h.ExtraMetaJson)?.liveTestId || '').trim(); } catch (_emErr) {}
+          }
+          const matchedById = Boolean(ltIdStr && (
+            rawRowLtId === ltIdStr ||
+            rawRowLtId.startsWith(`${ltIdStr}__STAGE_`) ||
+            extraLtId === ltIdStr ||
+            extraLtId.startsWith(`${ltIdStr}__STAGE_`) ||
+            notesLow.includes(`livetestid: ${ltIdLow}`) ||
+            examLow.includes(ltIdLow)
+          ));
+          let matchedByTitle = false;
+          if (!matchedById && titleLow) {
+            matchedByTitle = examLow.includes(titleLow) || passageLow.includes(titleLow);
+          }
+          if (!matchedById && !matchedByTitle && matTitleLow && (examLow.includes(matTitleLow) || passageLow.includes(matTitleLow))) {
+            const rawTs = String(h.Timestamp || h.timestamp || h.Date || h.date || '').trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2');
+            const rowMs = new Date(rawTs).getTime();
+            if (!startMs || isNaN(startMs) || (!isNaN(rowMs) && rowMs >= (startMs - 600000) && (!endMs || rowMs <= endMs))) {
+              matchedByTitle = true;
+            }
+          }
+          const matched = matchedById || matchedByTitle || Boolean(!ltIdStr && catLow && examLow.includes(catLow));
           if (!matched) return;
           const uid = String(h.UserID || h.userId || h.UserName || 'USR');
           const acc = parseFloat(String(h.Accuracy ?? h.accuracy ?? h.AccuracyPercentage ?? '0').replace('%', '')) || 0;
@@ -2114,6 +2146,11 @@ export function renderAdminLiveTestRanksTable() {
         const submittedRaw = r.submittedAt || r.timestamp || '';
         const statusStr = String(r.status || 'EVALUATED').toUpperCase();
         const passLike = statusStr.includes('PASS') || statusStr.includes('QUALIF') || statusStr.includes('COMPLET');
+        const submittedIso = String(submittedRaw || '').trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2');
+        const submittedDateObj = submittedIso ? new Date(submittedIso) : null;
+        const formattedSubmitted = (submittedDateObj && !isNaN(submittedDateObj.getTime()))
+          ? submittedDateObj.toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' })
+          : String(submittedRaw || '-');
         return `
           <tr>
             <td class="mono-num" style="font-weight:800; color:${rankNum <= 3 ? '#d97706' : 'var(--secondary)'};">${medal}</td>
@@ -2127,7 +2164,7 @@ export function renderAdminLiveTestRanksTable() {
                  <td class="mono-num" style="font-weight:700; color:var(--primary);">${Number(r.speedWpm || 0).toFixed(1)} WPM</td>
                  <td class="mono-num" style="color:${Number(r.totalErrors || 0) > 10 ? '#dc2626' : 'var(--secondary)'};">${r.totalErrors ?? 0}</td>`}
             <td><span class="role-badge" style="background:${passLike ? 'var(--success)' : 'var(--danger)'};">${escapeHtml(statusStr)}</span></td>
-            <td style="font-size:11.5px; color:var(--text-muted);">${submittedRaw ? new Date(submittedRaw).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '-'}</td>
+            <td style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(formattedSubmitted)}</td>
           </tr>
         `;
       }).join('');
@@ -2537,19 +2574,37 @@ function _collectLiveTestParticipantsAndUserStatus(lt) {
         return true;
       });
 
-      const sMs = lt.startTime ? new Date(lt.startTime).getTime() : 0;
-      const eMs = lt.endTime ? new Date(lt.endTime).getTime() : 0;
-      const startWinMs = sMs > 0 ? (sMs - 5 * 60000) : 0;
+      const sMs = lt.startTime ? new Date(String(lt.startTime).replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2')).getTime() : 0;
+      const eMs = lt.endTime ? new Date(String(lt.endTime).replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2')).getTime() : 0;
+      const startWinMs = sMs > 0 ? (sMs - 10 * 60000) : 0;
       const endWinMs = eMs > 0 ? (eMs + 180 * 60000) : 0;
       const contestTitleLower = String(lt.title || '').toLowerCase().trim();
+      const contestIdStr = String(lt.id || '').trim();
+      const contestIdLow = contestIdStr.toLowerCase();
 
       const rawMatching = allHist.filter(h => {
-        if (lt.id && String(h.liveTestId || h.LiveTestID || '').trim() === String(lt.id).trim()) return true;
+        const rowLtId = String(h.liveTestId || h.LiveTestID || '').trim();
+        let extraLtId = '';
+        if (h.ExtraMetaJson && typeof h.ExtraMetaJson === 'string' && h.ExtraMetaJson.includes('{')) {
+          try { extraLtId = String(JSON.parse(h.ExtraMetaJson)?.liveTestId || '').trim(); } catch (_e) {}
+        }
+        const notesLow = String(h.AdditionalNotes || h.additionalNotes || '').toLowerCase();
+        if (contestIdStr && (
+          rowLtId === contestIdStr ||
+          rowLtId.startsWith(`${contestIdStr}__STAGE_`) ||
+          extraLtId === contestIdStr ||
+          extraLtId.startsWith(`${contestIdStr}__STAGE_`) ||
+          notesLow.includes(`livetestid: ${contestIdLow}`)
+        )) {
+          return true;
+        }
         if (!contestTitleLower) return false;
-        const ex = String(h.ExamName || h.examName || h.TestTitle || h.passageTitle || '').toLowerCase();
-        if (!ex.includes(contestTitleLower)) return false;
+        const ex = String(h.ExamName || h.examName || h.TestTitle || h.PassageTitle || h.passageTitle || '').toLowerCase();
+        const pas = String(h.PassageTitle || h.passageTitle || '').toLowerCase();
+        if (!ex.includes(contestTitleLower) && !pas.includes(contestTitleLower)) return false;
         if (startWinMs > 0 && endWinMs > 0) {
-          const ts = new Date(h.Timestamp || h.timestamp || h.Date || h.date || '').getTime();
+          const tsNorm = String(h.Timestamp || h.timestamp || h.Date || h.date || '').trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2');
+          const ts = new Date(tsNorm).getTime();
           if (!isNaN(ts) && (ts < startWinMs || ts > endWinMs)) return false;
         }
         return true;
@@ -3103,182 +3158,16 @@ export function renderLiveTestsEverywhere() {
         .sort((a, b) => new Date(b.endTime).getTime() - new Date(a.endTime).getTime());
 
       const sortedFullList = [...liveNowItems, ...upcomingItems, ...recentEndedItems];
-      const MAX_DASHBOARD_PREVIEW = 2;
-      const isDashExpanded = Boolean(window._rpDashLiveTestsExpanded);
 
-      let dashVisibleItems = [];
-      if (isDashExpanded) {
-        dashVisibleItems = sortedFullList;
-      } else if (liveNowItems.length > 0 || upcomingItems.length > 0) {
-        // Show top 2 priority live/upcoming tests in a sleek compact grid so Dashboard stays uncluttered
-        dashVisibleItems = [...liveNowItems, ...upcomingItems].slice(0, MAX_DASHBOARD_PREVIEW);
-      } else if (recentEndedItems.length > 0) {
-        dashVisibleItems = recentEndedItems.slice(0, 1);
+      // Dashboard keeps Live Test cards hidden so the home screen stays uncluttered; full Live Contests live in the dedicated Live Tests tab.
+      const dashStripEl = document.getElementById('dashboard-live-tests-strip');
+      if (dashStripEl) {
+        if (dashStripEl.dataset.rpRenderSig !== 'EMPTY' || dashStripEl.innerHTML !== '') {
+          dashStripEl.dataset.rpRenderSig = 'EMPTY';
+          dashStripEl.innerHTML = '';
+        }
+        dashStripEl.style.display = 'none';
       }
-      const hiddenCount = Math.max(0, sortedFullList.length - dashVisibleItems.length);
-
-      const buildStripHtml = (items) => {
-        if (!items || items.length === 0) return '';
-        const summaryParts = [];
-        if (liveNowItems.length > 0) summaryParts.push(`<span class="mono-num" style="color:#dc2626; font-weight:800;">● ${liveNowItems.length} Live</span>`);
-        if (upcomingItems.length > 0) summaryParts.push(`<span class="mono-num" style="color:#d97706; font-weight:800;">${upcomingItems.length} Upcoming</span>`);
-        if (recentEndedItems.length > 0) summaryParts.push(`<span class="mono-num" style="color:var(--text-muted); font-weight:700;">${recentEndedItems.length} Recent</span>`);
-
-        const headerBarHtml = `
-          <div class="rp-dash-live-strip-hdr">
-            <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; font-size:11.5px; min-width:0;">
-              <strong style="color:var(--secondary); white-space:nowrap;"><i class="fa-solid fa-tower-broadcast" style="color:#dc2626;"></i> Live Contests &amp; Scheduled Tests</strong>
-              <span style="color:var(--border);">|</span>
-              ${summaryParts.join(' <span style="color:var(--text-muted);">·</span> ')}
-            </div>
-            <div style="display:flex; align-items:center; gap:5px; flex-wrap:nowrap; flex-shrink:0;">
-              ${(hiddenCount > 0 || isDashExpanded) && sortedFullList.length > MAX_DASHBOARD_PREVIEW ? `
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px; min-height:24px; white-space:nowrap;" onclick="window._rpDashLiveTestsExpanded = !window._rpDashLiveTestsExpanded; renderLiveTestsEverywhere();">
-                  <i class="fa-solid ${isDashExpanded ? 'fa-chevron-up' : 'fa-chevron-down'}"></i> ${isDashExpanded ? 'Compact' : `+${hiddenCount} More`}
-                </button>
-              ` : ''}
-              <button type="button" class="btn btn-primary btn-sm" style="padding:2px 9px; font-size:10.5px; min-height:24px; white-space:nowrap;" onclick="navigateTo('livetests')">
-                All (${sortedFullList.length}) <i class="fa-solid fa-arrow-right"></i>
-              </button>
-            </div>
-          </div>
-        `;
-
-        const cardsHtml = items.map((lt, ltIdx) => renderCardBoundaryHtml(
-          { kind: 'Live Test', id: String(lt?.id || ltIdx), title: String(lt?.title || 'Live Test'), retryKey: 'dashboard-livetests', compact: true },
-          () => {
-          const sMs = new Date(lt.startTime).getTime();
-          const eMs = new Date(lt.endTime).getTime();
-          const isUpcoming = nowMs < sMs;
-          const isLiveNow = nowMs >= sMs && nowMs < eMs;
-          const meta = _resolveLiveTestCardMeta(lt);
-          const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type, lt);
-          const isDashMetaLoading = isLiveTestCardPassageLoading({
-            category: catLow,
-            isMaterialReady: meta.isMaterialReady,
-            isPortalDataLoading: Boolean(window.isPortalDataLoading),
-            wordCount: meta.wordCount,
-            strokeCount: meta.strokeCount,
-            questionCount: meta.questionCount
-          });
-          const disabledLoadingDashBtn = `<button type="button" class="btn btn-secondary btn-sm" disabled aria-disabled="true" data-rp-lt-loading-btn="1" style="opacity:0.76; cursor:not-allowed; background:var(--border); color:var(--text-muted);" title="Loading passage info… Please wait"><i class="fa-solid fa-spinner fa-spin"></i> Loading passage…</button>`;
-
-          const announceState = getLiveTestResultAnnouncementState(lt);
-          const attemptStatus = _collectLiveTestParticipantsAndUserStatus(lt);
-          let timeBadge = '';
-          let actionBtn = '';
-          const batchLocked = isBatchLockedDash(lt);
-          const safeLockedBatchJs = String(lt.targetBatch || 'Assigned Batch').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-          const isFreeTierDash = (typeof window.isUserFreeTierOnly === 'function') ? window.isUserFreeTierOnly() : false;
-          const canPaidReattemptDash = !batchLocked && isLiveNow && (lt.reattemptScope === 'all' || (Boolean(lt.allowReattempt) && !isFreeTierDash));
-          const safeLtIdAttr = escapeHtml(String(lt.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-          if (batchLocked) {
-            timeBadge = isLiveNow
-              ? `<span style="color:#dc2626; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-lock"></i> LIVE · Locked</span>`
-              : (isUpcoming
-                ? `<span style="color:#b45309; font-size:11.5px; font-weight:700;"><i class="fa-solid fa-lock"></i> Upcoming · Locked</span>`
-                : `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;"><i class="fa-solid fa-lock"></i> Ended · Locked</span>`);
-            actionBtn = `<button class="btn btn-secondary btn-sm" style="background:var(--border); color:var(--text-muted);" onclick="showToast('🔒 Locked: Assigned to Batch: ${safeLockedBatchJs}')"><i class="fa-solid fa-lock"></i> Locked (${escapeHtml(lt.targetBatch || 'Batch')})</button>`;
-          } else if (attemptStatus.attempted) {
-            const reattemptBtnDash = canPaidReattemptDash
-              ? (isDashMetaLoading
-                ? disabledLoadingDashBtn
-                : `<button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-rotate-right"></i> Reattempt</button>`)
-              : '';
-            if (announceState.announced) {
-              const ur = attemptStatus.userRecord || {};
-              const myAcc = Number(ur._a ?? ur.AccuracyPercentage ?? ur.accuracyPercentage ?? 0).toFixed(1);
-              const myMarks = ur.MarksObtained ?? ur.marksObtained ?? ur._marks ?? '-';
-              const myTotMarks = ur.TotalMarks ?? ur.totalMarks ?? meta.totalMarks ?? '-';
-              const rankText = attemptStatus.userRank > 0 ? `Rank #${attemptStatus.userRank}/${attemptStatus.totalParticipants}` : 'Evaluated';
-              const statPillText = catLow === 'cbttest' ? `${myMarks}/${myTotMarks} Marks` : `${myAcc}% Acc`;
-              timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Submitted · ${escapeHtml(rankText)} · ${escapeHtml(statPillText)}</span>`;
-              actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;">${reattemptBtnDash}<button class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${safeLtIdAttr}')"><i class="fa-solid fa-trophy"></i> Live Result &amp; Rank</button>${ur && !ur._localOnly ? `<button class="btn btn-secondary btn-sm" onclick="openMyLiveTestScorecard('${safeLtIdAttr}')">Scorecard</button>` : ''}</div>`;
-            } else {
-              timeBadge = `<span style="color:#b45309; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Submitted · Result Announces: ${escapeHtml(announceState.publishTimeLabel)}</span>`;
-              actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;">${reattemptBtnDash}<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${safeLtIdAttr}')"><i class="fa-solid fa-calendar-check"></i> Result Date</button></div>`;
-            }
-          } else if (isUpcoming) {
-            const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
-            timeBadge = `<span class="mono-num" style="color:#b45309; font-size:11.5px; font-weight:700;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="upcoming" data-lt-target-ms="${sMs}" data-lt-prefix="⏳ Starts in " data-lt-suffix="">⏳ Starts in ${formatLiveTestCountdown(secsUntil)}</span>`;
-            actionBtn = `<button class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${safeLtIdAttr}')"><i class="fa-solid fa-hourglass-start"></i> Enter Lobby</button>`;
-          } else if (isLiveNow) {
-            const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
-            timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="● LIVE NOW (" data-lt-suffix=" left)">● LIVE NOW (${formatLiveTestCountdown(secsLeft)} left)</span>`;
-            actionBtn = isDashMetaLoading
-              ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">${disabledLoadingDashBtn}</div>`
-              : `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-bolt"></i> Start Now</button></div>`;
-          } else {
-            timeBadge = `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;">Ended (${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})})</span>`;
-            actionBtn = `<span style="font-size:11px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:4px;"><i class="fa-solid fa-lock"></i> Ranks Locked</span>`;
-          }
-
-          const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
-          const statSummary = catLow === 'cbttest'
-            ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT'} · ${meta.totalMarks}M`
-            : (catLow === 'combined'
-              ? `${meta.combinedStagesMeta ? meta.combinedStagesMeta.map((s, i) => `${i + 1}.${s.categoryLabel.split(' ')[0]}`).join(' → ') : 'Combined'}${meta.timingModeLabel ? ` · ${meta.timingModeLabel}` : ''}`
-              : (meta.wordCount > 0
-                ? `${meta.wordCount.toLocaleString()}W`
-                : (meta.evalDuration > 0 ? `${meta.evalDuration}m` : (isDashMetaLoading ? 'Loading…' : ''))));
-          const catBadgeLabel = catLow === 'pitman' ? 'PITMAN' : (catLow === 'typingtest' ? 'TYPING' : (catLow === 'combined' ? 'COMBINED' : (catLow ? catLow.toUpperCase() : 'LIVE')));
-          const accentColor = attemptStatus.attempted ? '#059669' : (isLiveNow ? '#dc2626' : (isUpcoming ? '#d97706' : '#64748b'));
-          const borderColor = attemptStatus.attempted ? 'rgba(5,150,105,0.42)' : (isLiveNow ? 'rgba(220,38,38,0.42)' : 'var(--border)');
-          return `
-            <div class="rp-dash-live-strip-card" style="border-color:${borderColor}; border-left:4px solid ${accentColor};">
-              <div class="rp-dash-live-strip-main">
-                <img class="rp-dash-live-strip-thumb" src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="object-fit:contain; background:var(--surface-subtle, #f1f5f9); padding:3px;" onerror="this.onerror=null; this.src='./logo.png';">
-                <div class="rp-dash-live-strip-info">
-                  <div class="rp-dash-live-strip-top">
-                    <span class="subtab-badge" style="font-size:10px; padding:1px 6px;">${escapeHtml(catBadgeLabel)}</span>
-                    <strong class="rp-dash-live-strip-title">${escapeHtml(lt.title)}</strong>
-                    ${timeBadge}
-                  </div>
-                  <div class="rp-dash-live-strip-meta">
-                    <span style="color:#4f46e5; font-weight:700;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</span>
-                    ${statSummary ? `<span class="mono-num">· ${escapeHtml(statSummary)}</span>` : ''}
-                    <span>· ${escapeHtml(batchText)}</span>
-                    <span>· ${new Date(sMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}–${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>
-                  </div>
-                </div>
-              </div>
-              <div class="rp-dash-live-strip-actions">${actionBtn}</div>
-            </div>
-          `;
-        })).join('');
-        return `${headerBarHtml}<div class="rp-dash-live-strip-list">${cardsHtml}</div>`;
-      };
-
-      registerCardBoundaryRetryHandler('dashboard-livetests', () => {
-        const el = document.getElementById('dashboard-live-tests-strip');
-        if (el) delete el.dataset.rpRenderSig;
-        renderLiveTestsEverywhere();
-      });
-
-      const renderStripWithoutBlink = (el, items, keyPrefix) => {
-        if (!el) return;
-        renderSectionBoundary(el, { kind: 'Live Tests Strip', title: 'Live Tests strip paused', retryKey: 'dashboard-livetests' }, () => {
-          if (items.length > 0) {
-            el.style.display = 'block';
-            const sig = _buildLiveTestListStructuralSig(items, nowMs, `${keyPrefix}:tot=${sortedFullList.length}:exp=${isDashExpanded ? 1 : 0}`);
-            if (el.dataset.rpRenderSig === sig) {
-              _updateLiveTestCountdownsInPlace(el, nowMs);
-            } else {
-              el.dataset.rpRenderSig = sig;
-              el.innerHTML = buildStripHtml(items);
-            }
-            _prewarmUnhydratedLiveTestMaterials(items);
-          } else {
-            if (el.dataset.rpRenderSig !== 'EMPTY') {
-              el.dataset.rpRenderSig = 'EMPTY';
-              el.style.display = 'none';
-              el.innerHTML = '';
-            }
-          }
-        });
-      };
-
-      renderStripWithoutBlink(document.getElementById('dashboard-live-tests-strip'), dashVisibleItems, 'dash');
 
       if (portalState.activeTab === 'livetests') {
         renderDedicatedLiveTestsTab();
@@ -3338,13 +3227,9 @@ export function renderLiveTestsEverywhere() {
           }
           _ltTickCounter++;
           const tickNow = Date.now();
-          const activeTabs = ['dashboard', 'livetests'];
-          if (activeTabs.includes(portalState.activeTab)) {
-            const activeRoot = portalState.activeTab === 'livetests'
-              ? document.getElementById('dedicated-livetests-grid')
-              : document.getElementById('dashboard-live-tests-strip');
+          if (portalState.activeTab === 'livetests') {
+            const activeRoot = document.getElementById('dedicated-livetests-grid');
             const tickRes = _updateLiveTestCountdownsInPlace(activeRoot, tickNow);
-            // Only do full structural/rank re-evaluation when a countdown crosses 0 (phase change), no countdown spans exist, or every 15s
             if (tickRes.phaseChanged || tickRes.count === 0 || (_ltTickCounter % 15 === 0)) {
               renderLiveTestsEverywhere();
             }
@@ -5942,7 +5827,7 @@ function _storePdfDocInCache(key, doc) {
     }
 
 function _storePdfBytesInCache(key, bytes) {
-      if (!key || !bytes || !bytes.byteLength) return;
+      if (!key || !bytes || !bytes.byteLength || bytes.byteLength > 12 * 1024 * 1024) return;
       if (_rpPdfBytesCache.has(key)) _rpPdfBytesCache.delete(key);
       // Store an independent copy because pdf.js worker transfers/detaches the ArrayBuffer it receives
       _rpPdfBytesCache.set(key, { bytes: bytes.slice(0), cachedAt: Date.now() });
@@ -12096,15 +11981,20 @@ export async function submitLearningStudioPracticeResult() {
       if (typeof window.showTestSubmissionProgressOverlay === 'function') {
         window.showTestSubmissionProgressOverlay('Practice Result Saved!', 100, 'Touch-typing metrics recorded.');
       }
-      setTimeout(() => {
-        if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
-          window.hideTestSubmissionProgressOverlay();
-        }
-      }, 140);
+      if (typeof window.finishTestSubmissionProgressOverlay === 'function') {
+        window.finishTestSubmissionProgressOverlay('Practice Result Saved!', 'Touch-typing metrics recorded.', 90)
+          .then(() => { if (typeof window.hideTestSubmissionProgressOverlay === 'function') window.hideTestSubmissionProgressOverlay(); });
+      } else {
+        setTimeout(() => {
+          if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
+            window.hideTestSubmissionProgressOverlay();
+          }
+        }, 140);
+      }
 
       showToast(`✅ Touch-Typing Studio Result Saved! Net Speed: ${netSpeed} WPM | Accuracy: ${acc}%`);
       try {
-        apiCall('saveTestHistory', payload, true).catch(() => {});
+        apiCall('saveTestHistory', { ...payload, _keepAliveOnNav: true }, true).catch(() => {});
       } catch (e) {}
     }
 
@@ -14787,12 +14677,11 @@ window.captureShorthandPadPhotoFromCamera = function() {
         if (typeof showToast === 'function') showToast('Shorthand pad photo captured! Click "Upload to Monitor & Admin" to submit it.');
     };
 
-window.handleShorthandPadPhotoUpload = function(inputEl) {
+window.handleShorthandPadPhotoUpload = async function(inputEl) {
         const file = inputEl && inputEl.files && inputEl.files[0];
         if (!file) return;
-        const reader = new FileReader();
-        reader.onload = function(evt) {
-            const rawDataUrl = String(evt.target?.result || '');
+        try {
+            const rawDataUrl = await readFileAsDataUrlSafe(file);
             const img = new Image();
             img.onload = function() {
                 const maxDim = 960;
@@ -14820,8 +14709,12 @@ window.handleShorthandPadPhotoUpload = function(inputEl) {
                 applySelectedShorthandPadDataUrl(rawDataUrl, file.name);
             };
             img.src = rawDataUrl;
-        };
-        reader.readAsDataURL(file);
+        } catch (err) {
+            if (typeof showToast === 'function') {
+                showToast('❌ ' + ((err && err.message) || 'Could not read the selected photo. Please re-select it from local storage.'), true);
+            }
+            if (inputEl) inputEl.value = '';
+        }
     };
 
 window.clearShorthandPadPhotoUpload = function() {
@@ -16047,12 +15940,7 @@ window.uploadSelectedAudioToDriveVault = async function (customBlob, customFileN
     if (statusEl) statusEl.innerHTML = `<span style="color: var(--primary); font-weight: 700;"><i class="fa-solid fa-spinner fa-spin"></i> Uploading "${escapeHtml(fileName)}" (${(fileObj.size / (1024 * 1024)).toFixed(1)} MB) to Google Drive Vault...</span>`;
 
     try {
-      const base64Data = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Failed to read audio file'));
-        reader.readAsDataURL(fileObj);
-      });
+      const base64Data = await readFileAsDataUrlSafe(fileObj);
 
       const titleVal = document.getElementById('adm-upload-title')?.value?.trim() || fileName;
       const res = await apiCall('uploadAudioToDrive', {
@@ -16123,12 +16011,7 @@ window.uploadFileToDriveVault = async function (fileInputId, targetUrlInputId, s
         if (fileObj.size > maxBytes) {
           throw new Error('File exceeds 10.5 MB direct upload limit. Please compress or paste a Google Drive link.');
         }
-        base64Data = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ''));
-          reader.onerror = () => reject(new Error('Failed to read selected file'));
-          reader.readAsDataURL(fileObj);
-        });
+        base64Data = await readFileAsDataUrlSafe(fileObj);
       }
       const res = await apiCall('uploadFileToDrive', {
         fileDataUrl: base64Data,
@@ -16484,12 +16367,11 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
 
     const fileIn = document.getElementById('rp-pad-ann-local-file');
     if (fileIn) {
-      fileIn.onchange = (ev) => {
+      fileIn.onchange = async (ev) => {
         const f = ev.target.files && ev.target.files[0];
         if (!f) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          const rawUrl = String(reader.result || '');
+        try {
+          const rawUrl = await readFileAsDataUrlSafe(f);
           const tmpImg = new Image();
           tmpImg.onload = () => {
             try {
@@ -16513,8 +16395,13 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
             if (emptyMsg) emptyMsg.style.display = 'none';
           };
           tmpImg.src = rawUrl;
-        };
-        reader.readAsDataURL(f);
+        } catch (readErr) {
+          if (typeof showToast === 'function') {
+            showToast('❌ ' + ((readErr && readErr.message) || 'Could not read pad photo. Please re-select the file.'), true);
+          }
+        } finally {
+          try { ev.target.value = ''; } catch (_vErr) {}
+        }
       };
     }
 

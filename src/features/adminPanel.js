@@ -18,6 +18,7 @@ import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } f
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage, sanitizeFastCacheValue, sanitizeMaterialForStorage } from '../utils/loadingStability.ts';
+import { readFileAsDataUrlSafe, readFileAsTextSafe } from '../utils/fileReadHelpers.ts';
 
 const loadShorthandPadsFromServer = (...args) => (typeof window.loadShorthandPadsFromServer === 'function' ? window.loadShorthandPadsFromServer(...args) : undefined);
 
@@ -11507,51 +11508,56 @@ export function addSlideToDashboardCarouselDraft() {
       showToast(`✅ Slide #${window._adminDashBannerSlidesDraft.length} added! Click "Save & Publish Carousel" to make it live.`);
     }
 
-export function handleDashboardBannerFileUpload(event) {
+export async function handleDashboardBannerFileUpload(event) {
       const fileInput = event && event.target ? event.target : null;
       const file = fileInput && fileInput.files && fileInput.files[0];
       if (!file) return;
       showToast('☁️ Uploading banner photo to cloud storage...');
-      const reader = new FileReader();
-      reader.onload = function(ev) {
-        const img = new Image();
-        img.onload = async function() {
-          try {
-            const maxW = 1280;
-            const scale = img.width > maxW ? (maxW / img.width) : 1;
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.round(img.width * scale);
-            canvas.height = Math.round(img.height * scale);
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+      try {
+        const dataUrlRaw = await readFileAsDataUrlSafe(file, 'image/jpeg');
+        await new Promise((resolve) => {
+          const img = new Image();
+          img.onload = async function() {
+            try {
+              const maxW = 1280;
+              const scale = img.width > maxW ? (maxW / img.width) : 1;
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.round(img.width * scale);
+              canvas.height = Math.round(img.height * scale);
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
 
-            const upRes = await apiCall('uploadImageToDrive', {
-              imageDataUrl: dataUrl,
-              fileName: file.name || ('banner_' + Date.now() + '.jpg'),
-              folderName: 'Dashboard_Banners'
-            });
-            if (upRes && upRes.success && upRes.imageUrl) {
-              const imgIn = document.getElementById('dash-banner-image-url');
-              if (imgIn) imgIn.value = upRes.imageUrl;
-              updateDashboardBannerAdminLivePreview();
-              showToast('✅ Banner photo uploaded! Click "+ Add Slide to Carousel" to include it.');
-            } else {
-              showToast('❌ ' + ((upRes && upRes.message) || 'Cloud image upload failed. Please paste a direct image URL instead.'));
+              const upRes = await apiCall('uploadImageToDrive', {
+                imageDataUrl: dataUrl,
+                fileName: file.name || ('banner_' + Date.now() + '.jpg'),
+                folderName: 'Dashboard_Banners'
+              });
+              if (upRes && upRes.success && upRes.imageUrl) {
+                const imgIn = document.getElementById('dash-banner-image-url');
+                if (imgIn) imgIn.value = upRes.imageUrl;
+                updateDashboardBannerAdminLivePreview();
+                showToast('✅ Banner photo uploaded! Click "+ Add Slide to Carousel" to include it.');
+              } else {
+                showToast('❌ ' + ((upRes && upRes.message) || 'Cloud image upload failed. Please paste a direct image URL instead.'));
+              }
+            } catch (_err) {
+              showToast('❌ Could not upload banner photo. Please paste a direct image link.');
+            } finally {
+              resolve();
             }
-          } catch (_err) {
-            showToast('❌ Could not upload banner photo. Please paste a direct image link.');
-          } finally {
-            if (fileInput) fileInput.value = '';
-          }
-        };
-        img.onerror = function() {
-          if (fileInput) fileInput.value = '';
-          showToast('❌ Invalid image file selected.');
-        };
-        img.src = ev.target.result;
-      };
-      reader.readAsDataURL(file);
+          };
+          img.onerror = function() {
+            showToast('❌ Invalid image file selected.');
+            resolve();
+          };
+          img.src = dataUrlRaw;
+        });
+      } catch (readErr) {
+        showToast('❌ ' + ((readErr && readErr.message) || 'Failed to read selected banner image.'));
+      } finally {
+        if (fileInput) fileInput.value = '';
+      }
     }
 
 export function moveAdminDashBannerSlide(idx, dir) {
@@ -12114,19 +12120,20 @@ window.downloadBulkStudentSampleCsv = function() {
     if (typeof showToast === 'function') showToast('Sample CSV Template Downloaded.');
   };
 
-window.handleBulkCsvFileUpload = function(inputEl) {
+window.handleBulkCsvFileUpload = async function(inputEl) {
     const file = inputEl && inputEl.files && inputEl.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const txt = String(ev?.target?.result || '');
+    try {
+      const txt = await readFileAsTextSafe(file);
       const csvInp = document.getElementById('suite-csv-onboard-input');
-      if (csvInp) csvInp.value = txt.trim();
+      if (csvInp) csvInp.value = String(txt || '').trim();
       window.previewBulkCsvStudents();
       if (typeof showToast === 'function') showToast(`Loaded CSV File "${file.name}" For Validation Preview.`);
-    };
-    reader.readAsText(file);
-    inputEl.value = '';
+    } catch (readErr) {
+      if (typeof showToast === 'function') showToast('❌ ' + ((readErr && readErr.message) || 'Could not read CSV file.'));
+    } finally {
+      if (inputEl) inputEl.value = '';
+    }
   };
 
 window.previewBulkCsvStudents = function() {

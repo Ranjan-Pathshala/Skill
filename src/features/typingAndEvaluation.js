@@ -22,6 +22,7 @@ import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { computeBatchAndAllIndiaPercentile, formatCleanSubmissionTimestamp, formatTypingPassageOptionLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
 import { computeDualTimeSpeedSummary } from '../utils/portalStats.ts';
 import { hasPdfMagic, stampTopWatermarkOnImageBytes, stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
+import { createSmoothSubmissionProgressController } from '../utils/submissionProgress.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -2265,10 +2266,17 @@ export function renderWords(debounced = false, preserveWindow = false) {
     // Always place UNLOCKED (accessible) words first on top, followed by locked words below
     const unlockedEntries = [];
     const lockedEntries = [];
+    const wordPermsMemo = new Map();
     for (let i = 0; i < words.length; i++) {
       const wItem = words[i];
       const aLevel = (wItem.AccessLevel || 'public').toLowerCase();
-      const perms = checkMaterialAccessPermissions(aLevel, wItem);
+      const tbKey = String(wItem.TargetBatch || wItem.targetBatch || wItem.Batch || '').trim();
+      const memoKey = `${aLevel}|${tbKey}|${wItem.Locked === true || wItem.locked === true ? 1 : 0}|${wItem.Downloadable === false || wItem.downloadable === false ? 0 : 1}`;
+      let perms = wordPermsMemo.get(memoKey);
+      if (!perms) {
+        perms = checkMaterialAccessPermissions(aLevel, wItem);
+        wordPermsMemo.set(memoKey, perms);
+      }
       const entry = { item: wItem, accessLevel: aLevel, perms };
       if (perms.canView) unlockedEntries.push(entry);
       else lockedEntries.push(entry);
@@ -3370,7 +3378,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         let nextIdx = 0;
         let failed = false;
         let detectedChunkMime = 'application/pdf';
-        const concurrency = Math.min(3, tasks.length);
+        const concurrency = Math.min(4, tasks.length);
 
         const fetchOneRangeWithRetry = async (task) => {
           for (let attempt = 0; attempt < 2; attempt++) {
@@ -3495,7 +3503,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             if (!isHtmlOrJson) {
               const isPdfResp = inferredKind === 'pdf' || ct.includes('application/pdf');
               const activeByteCap = isPdfResp ? MAX_PDF_IN_MEMORY_BYTES : MAX_MEDIA_STREAM_BYTES;
-              if (cLen > activeByteCap) {
+              const STREAM_IMMEDIATE_PDF_BYTES = 35 * 1024 * 1024;
+              if (cLen > activeByteCap || (isPdfResp && cLen > STREAM_IMMEDIATE_PDF_BYTES)) {
                 stopProgressTrickle();
                 try { await resp.body?.cancel(); } catch (_c) {}
                 _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
@@ -3694,6 +3703,13 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         const rawWatermarkStr = String(getWatermarkText() || 'RP Skill Portal');
 
         if (isActualPdfBytes) {
+          const MAX_IN_PAGE_WATERMARK_PDF_BYTES = 35 * 1024 * 1024;
+          if (downloadedBytes.byteLength > MAX_IN_PAGE_WATERMARK_PDF_BYTES) {
+            pushHud(`Finalizing large PDF (${formatSizeMb(downloadedBytes.byteLength)})...`, 95, 'loading', finalFileName);
+            _triggerBrowserBlobDownload(new Blob([downloadedBytes], { type: 'application/pdf' }), finalFileName);
+            pushHud(`Large PDF saved (${formatSizeMb(downloadedBytes.byteLength)})`, 100, 'done', finalFileName);
+            return;
+          }
           if (pdfLibWarmPromise) await pdfLibWarmPromise;
           else await ensurePdfLib();
           pushHud(`Applying top watermark (${formatSizeMb(downloadedBytes.byteLength)})...`, 88, 'securing', finalFileName);
@@ -4132,35 +4148,7 @@ export function playWarningBeep() {
 
 let _rpSubmitOverlayFailsafeTimer = null;
 
-export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your Test...', pct = 1, subtext = 'Please wait while your response is evaluated and saved.') {
-  let overlay = document.getElementById('rp-test-submit-progress-overlay');
-  if (!overlay) {
-    overlay = document.createElement('div');
-    overlay.id = 'rp-test-submit-progress-overlay';
-    overlay.style.cssText = 'position:fixed; inset:0; z-index:2147483600; background:rgba(15,23,42,0.76); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); display:flex; align-items:center; justify-content:center; padding:20px;';
-    overlay.innerHTML = `
-      <div style="width:100%; max-width:440px; background:var(--surface, #ffffff); color:var(--text, #0f172a); border:1px solid var(--border, #e2e8f0); border-radius:18px; padding:26px 24px; box-shadow:0 24px 60px rgba(2,6,23,0.45); text-align:center;">
-        <div style="width:58px; height:58px; margin:0 auto 14px auto; border-radius:16px; background:linear-gradient(135deg, #2563eb, #0284c7); color:#ffffff; display:flex; align-items:center; justify-content:center; font-size:24px; box-shadow:0 10px 24px rgba(37,99,235,0.35);">
-          <i id="rp-submit-prog-icon" class="fa-solid fa-paper-plane fa-beat-fade"></i>
-        </div>
-        <h3 id="rp-submit-prog-title" style="margin:0 0 6px 0; font-size:17px; font-weight:900; color:var(--secondary, #0f172a);">Submitting Your Test...</h3>
-        <p id="rp-submit-prog-sub" style="margin:0 0 16px 0; font-size:12.5px; color:var(--text-muted, #64748b); line-height:1.5;">Please wait while your response is evaluated and saved.</p>
-        <div style="width:100%; height:11px; border-radius:999px; background:rgba(148,163,184,0.22); overflow:hidden; margin-bottom:8px; border:1px solid rgba(148,163,184,0.25);">
-          <div id="rp-submit-prog-bar" style="height:100%; width:1%; border-radius:999px; background:linear-gradient(90deg, #2563eb, #06b6d4, #10b981); transition:width 0.16s ease-out;"></div>
-        </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px; font-weight:800; color:var(--primary, #2563eb);">
-          <span id="rp-submit-prog-step">Starting...</span>
-          <span id="rp-submit-prog-pct" class="tabular-nums">1%</span>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(overlay);
-  }
-  overlay.style.display = 'flex';
-  if (_rpSubmitOverlayFailsafeTimer) clearTimeout(_rpSubmitOverlayFailsafeTimer);
-  _rpSubmitOverlayFailsafeTimer = setTimeout(() => {
-    hideTestSubmissionProgressOverlay();
-  }, 15000);
+function _renderTestSubmissionProgressDom({ pct, title, subtext }) {
   const clampedPct = Math.max(1, Math.min(100, Math.round(Number(pct) || 1)));
   const tEl = document.getElementById('rp-submit-prog-title');
   const sEl = document.getElementById('rp-submit-prog-sub');
@@ -4168,8 +4156,8 @@ export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your 
   const pEl = document.getElementById('rp-submit-prog-pct');
   const stEl = document.getElementById('rp-submit-prog-step');
   const icEl = document.getElementById('rp-submit-prog-icon');
-  if (tEl) tEl.innerText = stageTitle;
-  if (sEl) sEl.innerText = subtext;
+  if (tEl && title) tEl.innerText = title;
+  if (sEl && subtext) sEl.innerText = subtext;
   if (bEl) bEl.style.width = clampedPct + '%';
   if (pEl) pEl.innerText = clampedPct + '%';
   if (stEl) {
@@ -4185,13 +4173,57 @@ export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your 
     icEl.className = clampedPct >= 100 ? 'fa-solid fa-circle-check' : 'fa-solid fa-paper-plane fa-beat-fade';
   }
 }
+
+const _rpSmoothSubmitProgress = createSmoothSubmissionProgressController(_renderTestSubmissionProgressDom, {
+  stepMs: 11,
+  fastFinishMs: 5,
+  maxFinishWaitMs: 1800
+});
+
+export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your Test...', pct = 1, subtext = 'Please wait while your response is evaluated and saved.') {
+  let overlay = document.getElementById('rp-test-submit-progress-overlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'rp-test-submit-progress-overlay';
+    overlay.style.cssText = 'position:fixed; inset:0; z-index:2147483600; background:rgba(15,23,42,0.76); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); display:flex; align-items:center; justify-content:center; padding:20px;';
+    overlay.innerHTML = `
+      <div class="rp-submit-progress-card" style="width:100%; max-width:440px; background:var(--surface, #ffffff); color:var(--text, #0f172a); border:1px solid var(--border, #e2e8f0); border-radius:18px; padding:26px 24px; box-shadow:0 24px 60px rgba(2,6,23,0.45); text-align:center;">
+        <div style="width:58px; height:58px; margin:0 auto 14px auto; border-radius:16px; background:linear-gradient(135deg, #2563eb, #0284c7); color:#ffffff; display:flex; align-items:center; justify-content:center; font-size:24px; box-shadow:0 10px 24px rgba(37,99,235,0.35);">
+          <i id="rp-submit-prog-icon" class="fa-solid fa-paper-plane fa-beat-fade"></i>
+        </div>
+        <h3 id="rp-submit-prog-title" style="margin:0 0 6px 0; font-size:17px; font-weight:900; color:var(--secondary, #0f172a);">Submitting Your Test...</h3>
+        <p id="rp-submit-prog-sub" style="margin:0 0 16px 0; font-size:12.5px; color:var(--text-muted, #64748b); line-height:1.5;">Please wait while your response is evaluated and saved.</p>
+        <div style="width:100%; height:11px; border-radius:999px; background:rgba(148,163,184,0.22); overflow:hidden; margin-bottom:8px; border:1px solid rgba(148,163,184,0.25);">
+          <div id="rp-submit-prog-bar" style="height:100%; width:1%; border-radius:999px; background:linear-gradient(90deg, #2563eb, #06b6d4, #10b981); transition:width 45ms linear;"></div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px; font-weight:800; color:var(--primary, #2563eb);">
+          <span id="rp-submit-prog-step">Starting...</span>
+          <span id="rp-submit-prog-pct" class="tabular-nums">1%</span>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+  }
+  overlay.style.display = 'flex';
+  if (_rpSubmitOverlayFailsafeTimer) clearTimeout(_rpSubmitOverlayFailsafeTimer);
+  _rpSubmitOverlayFailsafeTimer = setTimeout(() => {
+    hideTestSubmissionProgressOverlay();
+  }, 15000);
+  _rpSmoothSubmitProgress.update(stageTitle, pct, subtext);
+}
 window.showTestSubmissionProgressOverlay = showTestSubmissionProgressOverlay;
+
+export async function finishTestSubmissionProgressOverlay(stageTitle = 'Scorecard Ready!', subtext = 'Your evaluation is complete.', holdMs = 95) {
+  await _rpSmoothSubmitProgress.completeAndWait(stageTitle, subtext, holdMs);
+}
+window.finishTestSubmissionProgressOverlay = finishTestSubmissionProgressOverlay;
 
 export function hideTestSubmissionProgressOverlay() {
   if (_rpSubmitOverlayFailsafeTimer) {
     clearTimeout(_rpSubmitOverlayFailsafeTimer);
     _rpSubmitOverlayFailsafeTimer = null;
   }
+  _rpSmoothSubmitProgress.reset();
   const overlay = document.getElementById('rp-test-submit-progress-overlay');
   if (overlay) overlay.style.display = 'none';
 }
@@ -5107,7 +5139,8 @@ export async function submitStenoTest(event) {
 
   if (liveResultPublishTimeMs > 0 && Date.now() < liveResultPublishTimeMs) {
     showTestSubmissionProgressOverlay('Submitted!', 100, 'Live test response recorded safely.');
-    setTimeout(() => hideTestSubmissionProgressOverlay(), 140);
+    await finishTestSubmissionProgressOverlay('Submitted!', 'Live test response recorded safely.', 90);
+    hideTestSubmissionProgressOverlay();
     const pubStr = new Date(liveResultPublishTimeMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
     showToast(`✅ Live Test Submitted! Result will be displayed at ${pubStr}.`);
     const rModal = document.getElementById('reader-modal');
@@ -5135,10 +5168,11 @@ export async function submitStenoTest(event) {
       rModal.style.display = 'flex';
     }
   } else {
+    showTestSubmissionProgressOverlay('Scorecard Ready!', 100, 'Your evaluation is complete.');
+    await finishTestSubmissionProgressOverlay('Scorecard Ready!', 'Your evaluation is complete.', 90);
+    hideTestSubmissionProgressOverlay();
     window._returnToOriginTabOnCloseComparison = true;
     openTestComparison(payload);
-    showTestSubmissionProgressOverlay('Scorecard Ready!', 100, 'Your evaluation is complete.');
-    setTimeout(() => hideTestSubmissionProgressOverlay(), 140);
   }
 
   // Defer background dashboard, history, and weak-vault DOM updates so scorecard paints immediately
@@ -5192,9 +5226,10 @@ export async function submitStenoTest(event) {
     sendResultPdf: false,
     scorecardHtml: '',
     userTranscription: String(payload.userTranscription || '-').slice(0, 44000),
-    referenceText: String(payload.referenceText || '-').slice(0, 44000)
+    referenceText: String(payload.referenceText || '-').slice(0, 44000),
+    _keepAliveOnNav: true
   };
-  apiCall('saveTestHistory', safeSheetPayload, true).then((res) => {
+  const stenoSavePromise = apiCall('saveTestHistory', safeSheetPayload, true).then((res) => {
     if (res && res.success) {
       if (res.historyId) {
         payload.historyId = res.historyId;
@@ -5216,12 +5251,21 @@ export async function submitStenoTest(event) {
         });
       }
       showToast('✅ Test evaluated & saved!');
+      return res;
     } else {
       showToast('✅ Test evaluated locally — syncing in background.');
+      return res;
     }
   }).catch(() => {
     showToast('✅ Test evaluated locally — saved offline for sync.');
+    return { success: false };
   });
+
+  // Give live/normal test save a brief guaranteed window before releasing submit flow
+  await Promise.race([
+    stenoSavePromise,
+    new Promise((resolve) => setTimeout(resolve, activeLiveTestObj ? 3500 : 1800))
+  ]);
 
   if (typeof window.clearActiveTypingExamDraft === 'function') {
     window.clearActiveTypingExamDraft();

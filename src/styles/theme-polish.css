@@ -4496,9 +4496,15 @@
     transform: translateX(3px);
   }
 
-  .nav-tab-btn.active {
-    background: linear-gradient(135deg, rgba(37, 99, 235, 0.14), rgba(124, 58, 237, 0.1)) !important;
-    box-shadow: inset 0 0 0 1px rgba(79, 70, 229, 0.22);
+  #menu-authenticated-tabs-list .nav-tab-btn.active {
+    background: linear-gradient(135deg, #4f46e5 0%, #0f766e 100%) !important;
+    color: #ffffff !important;
+    border-color: transparent !important;
+    box-shadow: 0 8px 18px -8px rgba(49, 46, 129, 0.55) !important;
+  }
+
+  #menu-authenticated-tabs-list .nav-tab-btn.active .rp-nav-ico {
+    color: #fde68a !important;
   }
 
   /* Personal Top Repeated Mistakes Multi-Column Responsive Grid + Multicolour Bars */
@@ -8846,7 +8852,84 @@ body.dark-mode .btn-secondary {
   border-color: var(--border-strong);
 }
 
+/* ==========================================================================
+   GPU-COMPOSITED MOTION & INTERACTION POLISH
+   ========================================================================== */
+@keyframes rpViewEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
 
+@keyframes rpModalPop {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
 
+@keyframes rpProgressShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
 
+.app-view[style*="display: block"],
+.app-view.active-view {
+  animation: rpViewEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
 
+.rp-submit-progress-card {
+  animation: rpModalPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#rp-submit-prog-bar,
+#top-sync-progress-bar {
+  background-size: 200% 100%;
+  animation: rpProgressShimmer 1.35s linear infinite;
+}
+
+.material-card,
+.stat-card,
+.rp-nav-btn,
+.btn {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.18s ease;
+}
+
+.material-card:hover,
+.stat-card:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+.btn:active:not(:disabled) {
+  transform: translate3d(0, 1px, 0) scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-view[style*="display: block"],
+  .app-view.active-view,
+  .rp-submit-progress-card,
+  #rp-submit-prog-bar,
+  #top-sync-progress-bar {
+    animation: none !important;
+  }
+  .material-card,
+  .stat-card,
+  .rp-nav-btn,
+  .btn {
+    transition: none !important;
+  }
+  .material-card:hover,
+  .stat-card:hover,
+  .btn:active:not(:disabled) {
+    transform: none !important;
+  }
+}

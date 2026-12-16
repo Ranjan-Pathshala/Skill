@@ -475,8 +475,8 @@ test('Final 9-point pre-launch checklist invariants', () => {
   // 5 & 6. Landscape Touch-Typing Studio + Compact Dashboard Live Strip
   const examsCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/exams.css'), 'utf8');
   assert.ok(examsCss.includes('@media (orientation: landscape) and (max-height: 360px)'), 'exams.css must protect landscape typing boxes when on-screen keyboard shrinks height');
-  assert.ok(mediaSrc.includes('const MAX_DASHBOARD_PREVIEW = 2;'), 'Dashboard Live Contests strip must default to compact 2-item preview');
-  assert.ok(themeCss.includes('max-height: 196px;'), 'Dashboard Live Contests strip must stay vertically compact');
+  assert.ok(mediaSrc.includes("const dashStripEl = document.getElementById('dashboard-live-tests-strip');") && mediaSrc.includes("dashStripEl.style.display = 'none';"), 'Dashboard must hide Live Contests cards while keeping Live Tests tab intact');
+  assert.ok(mediaSrc.includes('renderDedicatedLiveTestsTab()'), 'Dedicated Live Tests tab must continue rendering live tests');
 
   // 7 & 8. Bounded Admin Materials Actions & Complete Hydrated Material Preview
   const adminJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/adminPanel.js'), 'utf8');

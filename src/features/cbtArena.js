@@ -16,6 +16,7 @@ import { autoCalculateWordsAndStrokes, checkAndTriggerHighScoreNotification, pus
 import { CBT_BOOKMARKS_STORAGE_KEY, CBT_MISTAKES_STORAGE_KEY } from './weakVaultAndPlanner.js';
 import { getPunctRuleModeLabel } from '../utils/evaluationEngine.ts';
 import { computeBatchAndAllIndiaPercentile, computeCbtSectionTimeAnalytics } from '../utils/enterpriseHelpers.ts';
+import { readFileAsTextSafe } from '../utils/fileReadHelpers.ts';
 
 const renderCbtSectionsBar = (...args) => (typeof window.renderCbtSectionsBar === 'function' ? window.renderCbtSectionsBar(...args) : undefined);
 const renderCbtPalette = (...args) => (typeof window.renderCbtPalette === 'function' ? window.renderCbtPalette(...args) : undefined);
@@ -2046,6 +2047,8 @@ export async function submitCbtExam(forceAutoSubmit = false) {
       const cbtQuestionsReview = [];
       const cbtQuestionsList = Array.isArray(portalState.activeCbtTest.questions) ? portalState.activeCbtTest.questions : [];
       const totalCbtQCount = Math.max(1, cbtQuestionsList.length);
+      const cbtNowFn = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+      let cbtSliceStartMs = cbtNowFn();
       for (let idx = 0; idx < cbtQuestionsList.length; idx++) {
         const q = cbtQuestionsList[idx];
         const userAns = cbtUserResponses[idx];
@@ -2140,13 +2143,14 @@ export async function submitCbtExam(forceAutoSubmit = false) {
             </div>
           </div>
         `);
-        if ((idx + 1) % 25 === 0 || idx === cbtQuestionsList.length - 1) {
+        if ((idx + 1) % 10 === 0 || idx === cbtQuestionsList.length - 1) {
           if (typeof window.showTestSubmissionProgressOverlay === 'function') {
             const evalPct = Math.min(72, 24 + Math.round(((idx + 1) / totalCbtQCount) * 48));
             window.showTestSubmissionProgressOverlay('Submitting CBT Exam...', evalPct, `Evaluating question ${idx + 1} of ${cbtQuestionsList.length}...`);
           }
-          if ((idx + 1) % 50 === 0 && idx < cbtQuestionsList.length - 1) {
+          if (idx < cbtQuestionsList.length - 1 && (cbtNowFn() - cbtSliceStartMs) >= 12) {
             await _yieldCbtFrame();
+            cbtSliceStartMs = cbtNowFn();
           }
         }
       }
@@ -2385,10 +2389,10 @@ export async function submitCbtExam(forceAutoSubmit = false) {
               </div>
             </div>
           `;
-          if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
-            window.hideTestSubmissionProgressOverlay();
-          }
           if (activeLiveTestObj && activeLiveTestObj._isCombinedStage && typeof window.advanceCombinedLiveTestStage === 'function') {
+            if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
+              window.hideTestSubmissionProgressOverlay();
+            }
             const hasNextStage = window.advanceCombinedLiveTestStage({
               stageTitle: cbtHistoryRecord.examName,
               testType: 'cbttest',
@@ -2398,12 +2402,9 @@ export async function submitCbtExam(forceAutoSubmit = false) {
             if (hasNextStage) return;
           }
           if (typeof window.openTestComparison === 'function') {
-            setTimeout(() => window.openTestComparison(cbtHistoryRecord), 60);
+            setTimeout(() => window.openTestComparison(cbtHistoryRecord), 180);
           }
         }
-      }
-      if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
-        window.hideTestSubmissionProgressOverlay();
       }
 
       if (typeof checkAndTriggerHighScoreNotification === 'function') {
@@ -2421,26 +2422,67 @@ export async function submitCbtExam(forceAutoSubmit = false) {
         if (typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere();
         if (typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab();
       }
-      apiCall('saveTestHistory', {
+      const compactCbtReview = Array.isArray(cbtQuestionsReview)
+        ? cbtQuestionsReview.map((qr) => ({
+            qIndex: qr.qIndex,
+            id: qr.id,
+            section: qr.section,
+            subTopic: qr.subTopic,
+            qText: String(qr.qText || '').slice(0, 600),
+            options: Array.isArray(qr.options) ? qr.options.map((o) => String(o || '').slice(0, 220)) : [],
+            correctIndex: qr.correctIndex,
+            userChoice: qr.userChoice,
+            timeSpentSec: qr.timeSpentSec,
+            confidenceTag: qr.confidenceTag,
+            explanation: String(qr.explanation || '').slice(0, 600)
+          }))
+        : [];
+      const cbtSavePayload = {
         ...cbtHistoryRecord,
+        referenceText: String(cbtHistoryRecord.referenceText || '-').slice(0, 40000),
+        cbtQuestionsReview: compactCbtReview,
         userEmail: (portalState.currentUser && portalState.currentUser.email) ? String(portalState.currentUser.email).trim() : '',
         batch: cbtHistoryRecord.batch || (portalState.currentUser ? (portalState.currentUser.batch || '') : ''),
-        sendResultPdf: false
-      }, true).then(res => {
-        if (res && res.isNewHighScore && typeof pushAdminRealtimeNotification === 'function') {
-          pushAdminRealtimeNotification({
-            type: 'HIGH_SCORE',
-            title: '🏆 High-Score Record Broken (CBT Exam)',
-            message: `${cbtHistoryRecord.userName} set a new ${res.newRecordValue || netScore} Marks record in ${cbtHistoryRecord.examName} (Prev Best: ${res.previousBest || 0} Marks)!`,
-            userName: cbtHistoryRecord.userName,
-            examName: cbtHistoryRecord.examName,
-            timestamp: new Date().toISOString()
-          });
-        }
-      }).catch(() => {});
+        sendResultPdf: false,
+        _keepAliveOnNav: true
+      };
+      try {
+        localStorage.setItem('steno_pending_submission', JSON.stringify({
+          ...cbtSavePayload,
+          cbtQuestionsReview: compactCbtReview.slice(0, 120)
+        }));
+      } catch (_cbtLsErr) {}
+
       logPortalAction('SUBMIT_CBT_EXAM', `Submitted CBT Exam: ${portalState.activeCbtTest.title} | Score: ${netScore}/${maxMarks}`);
+
+      const cbtSavePromise = apiCall('saveTestHistory', cbtSavePayload, true).then((res) => {
+        if (res && res.success) {
+          try { localStorage.removeItem('steno_pending_submission'); } catch (_rmErr) {}
+          if (res.isNewHighScore && typeof pushAdminRealtimeNotification === 'function') {
+            pushAdminRealtimeNotification({
+              type: 'HIGH_SCORE',
+              title: '🏆 High-Score Record Broken (CBT Exam)',
+              message: `${cbtHistoryRecord.userName} set a new ${res.newRecordValue || netScore} Marks record in ${cbtHistoryRecord.examName} (Prev Best: ${res.previousBest || 0} Marks)!`,
+              userName: cbtHistoryRecord.userName,
+              examName: cbtHistoryRecord.examName,
+              timestamp: new Date().toISOString()
+            });
+          }
+        }
+        return res;
+      }).catch(() => ({ success: false }));
+
+      // Wait briefly so Live CBT submissions finish reaching Google Sheets before user exits or closes the tab
+      await Promise.race([
+        cbtSavePromise,
+        new Promise((resolve) => setTimeout(resolve, activeLiveTestObj ? 3500 : 1800))
+      ]);
+
       if (typeof window.showTestSubmissionProgressOverlay === 'function') {
         window.showTestSubmissionProgressOverlay('CBT Scorecard Ready!', 100, 'Evaluation completed successfully.');
+      }
+      if (typeof window.finishTestSubmissionProgressOverlay === 'function') {
+        await window.finishTestSubmissionProgressOverlay('CBT Scorecard Ready!', 'Evaluation completed successfully.', 95);
       }
       setTimeout(() => {
         try { renderTestHistoryTable(); } catch (_rtErr) {}
@@ -2456,7 +2498,7 @@ export async function submitCbtExam(forceAutoSubmit = false) {
   } finally {
     window._rpCbtSubmitting = false;
     if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
-      setTimeout(() => window.hideTestSubmissionProgressOverlay(), 140);
+      window.hideTestSubmissionProgressOverlay();
     }
     if (typeof window.hideInstantPortalActionLoader === 'function') {
       window.hideInstantPortalActionLoader();
@@ -2637,17 +2679,20 @@ export function loadSampleBulkMcqFormat() {
       showToast('Paste your own numbered MCQs or upload a CSV / JSON file directly.');
     }
 
-export function handleBulkCbtFileUpload(event) {
-      const file = event?.target?.files?.[0];
+export async function handleBulkCbtFileUpload(event) {
+      const inputEl = event && event.target ? event.target : null;
+      const file = inputEl && inputEl.files && inputEl.files[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const text = String(e.target?.result || '');
+      try {
+        const text = String(await readFileAsTextSafe(file) || '');
         const inp = document.getElementById('bulk-cbt-raw-paste-input');
         if (inp) inp.value = text;
         showToast(`📂 Loaded "${file.name}" — Click "Parse & Fill CBT Questions JSON"`);
-      };
-      reader.readAsText(file);
+      } catch (err) {
+        showToast('❌ ' + ((err && err.message) || 'Could not read selected MCQ file.'));
+      } finally {
+        if (inputEl) inputEl.value = '';
+      }
     }
 
 export function parseAndApplyBulkCbtQuestions() {

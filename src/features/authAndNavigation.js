@@ -2050,9 +2050,6 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
         if (portalState.currentUser && portalState.currentUser.userId && loginGoalVal >= 50 && loginGoalVal <= 25000) {
           localStorage.setItem(`rp_daily_goal_${portalState.currentUser.userId}`, String(loginGoalVal));
         }
-        if (portalState.currentUser.preferences && typeof applyUserCloudStateFromBackend === 'function') {
-          applyUserCloudStateFromBackend(portalState.currentUser.preferences);
-        }
       } catch (e) {}
       try {
         const gLoader = document.getElementById('global-loader');
@@ -2068,12 +2065,19 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
       } catch (_modalResetErr) {}
       try { setupAuthenticatedUI(); } catch (e) { console.warn('[RP Skill auth] setupAuthenticatedUI warning:', e); }
       try { navigateTo('dashboard'); } catch (e) { console.warn('[RP Skill auth] navigateTo dashboard warning:', e); }
-      // Start streaming fresh dashboard data immediately in the background (non-blocking)
+      // Launch background dashboard fetch via microtask while deferring heavy cloud preference/vault merge past initial paint
       queueMicrotask(() => {
         try {
           if (typeof syncPortalDataInBackground === 'function') syncPortalDataInBackground(true);
         } catch (_syncErr) {}
       });
+      setTimeout(() => {
+        try {
+          if (portalState.currentUser && portalState.currentUser.preferences && typeof applyUserCloudStateFromBackend === 'function') {
+            applyUserCloudStateFromBackend(portalState.currentUser.preferences);
+          }
+        } catch (_prefErr) {}
+      }, 16);
       // Pre-warm Admin data silently in idle time after Dashboard finishes initial paint (without mounting hidden DOM early)
       const loginRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
       if (loginRoleLow === 'admin' || loginRoleLow === 'superadmin') {

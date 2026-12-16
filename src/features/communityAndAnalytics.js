@@ -1686,6 +1686,9 @@ window.__enterpriseSuiteState = {
     franchiseBranches: []
   };
 
+let _rpWordLookupSig = '';
+let _rpWordLookupMap = new Map();
+
 window.findExistingWordInWordsTabData = function(rawWord) {
     const clean = String(rawWord || '').trim().toLowerCase();
     if (!clean) return null;
@@ -1696,15 +1699,40 @@ window.findExistingWordInWordsTabData = function(rawWord) {
       ? portalState.globalData.materials
       : ((window.globalData && Array.isArray(window.globalData.materials)) ? window.globalData.materials : []);
     const pool = primaryPool.length > 0 ? primaryPool : globalPool;
-    const matches = pool.filter(item => {
-      if (!item || String(item.Type || '').toLowerCase().trim() !== 'word') return false;
-      const t = String(item.Title || item.Word || '').trim().toLowerCase();
-      if (!t) return false;
-      if (t === clean) return true;
-      const parts = t.split(/[\/|,;()-]+/).map(s => s.trim()).filter(Boolean);
-      return parts.includes(clean);
-    });
-    if (matches.length === 0) return null;
+    const firstId = pool[0] ? String(pool[0].ID || pool[0].id || '') : '';
+    const lastId = pool.length > 0 && pool[pool.length - 1] ? String(pool[pool.length - 1].ID || pool[pool.length - 1].id || '') : '';
+    const sig = `${pool.length}:${firstId}:${lastId}`;
+    if (_rpWordLookupSig !== sig) {
+      const nextMap = new Map();
+      const pushWordKey = (k, item) => {
+        if (!k) return;
+        let arr = nextMap.get(k);
+        if (!arr) {
+          arr = [item];
+          nextMap.set(k, arr);
+        } else {
+          arr.push(item);
+        }
+      };
+      for (let i = 0; i < pool.length; i++) {
+        const item = pool[i];
+        if (!item || String(item.Type || '').toLowerCase().trim() !== 'word') continue;
+        const t = String(item.Title || item.Word || '').trim().toLowerCase();
+        if (!t) continue;
+        pushWordKey(t, item);
+        if (/[\/|,;()-]/.test(t)) {
+          const parts = t.split(/[\/|,;()-]+/);
+          for (let j = 0; j < parts.length; j++) {
+            const p = parts[j].trim();
+            if (p && p !== t) pushWordKey(p, item);
+          }
+        }
+      }
+      _rpWordLookupMap = nextMap;
+      _rpWordLookupSig = sig;
+    }
+    const matches = _rpWordLookupMap.get(clean);
+    if (!matches || matches.length === 0) return null;
     if (matches.length === 1 || typeof window.checkMaterialAccessPermissions !== 'function') {
       return matches[0];
     }
@@ -3719,10 +3747,14 @@ onDomReady(function() {
     }, 500);
   });
 
+let _weakVaultFilterDebounceTimer = null;
 window.filterWeakOutlinesVaultUI = function() {
-    if (typeof window.renderDashboardWeakOutlinesVault === 'function') {
-      window.renderDashboardWeakOutlinesVault(true);
-    }
+    clearTimeout(_weakVaultFilterDebounceTimer);
+    _weakVaultFilterDebounceTimer = setTimeout(() => {
+      if (typeof window.renderDashboardWeakOutlinesVault === 'function') {
+        window.renderDashboardWeakOutlinesVault(true);
+      }
+    }, 110);
   };
 
 window.refreshPlannerAndGoalsTab = function() {

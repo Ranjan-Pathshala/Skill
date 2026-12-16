@@ -6,9 +6,10 @@
  * work seamlessly with strict Vite ES modules and zero duplicate overrides.
  */
 
-import { resolveStandaloneBackendUrl } from '../core/config.ts';
+import { resolveStandaloneBackendUrl, isKnownStaticHost } from '../core/config.ts';
 import { escapeHtml, rpSanitizeUrl, getLocalDateString, formatLocalDate, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { rpRetryCardBoundary } from '../utils/cardErrorBoundary.ts';
+import { readFileAsDataUrlSafe, readFileAsTextSafe } from '../utils/fileReadHelpers.ts';
 import * as apiAndCoreMod from '../features/apiAndCore.js';
 import * as authAndNavigationMod from '../features/authAndNavigation.js';
 import * as dashboardAndProfileMod from '../features/dashboardAndProfile.js';
@@ -26,12 +27,15 @@ export function bindPortalGlobals(): void {
   if (typeof window === 'undefined') return;
   const exportsMap: Record<string, unknown> = {
   resolveStandaloneBackendUrl,
+  isKnownStaticHost,
   escapeHtml,
   rpSanitizeUrl,
   getLocalDateString,
   formatLocalDate,
   normalizeMediaClipTimeValue,
   rpRetryCardBoundary,
+  readFileAsDataUrlSafe,
+  readFileAsTextSafe,
   ...apiAndCoreMod,
   ...authAndNavigationMod,
   ...dashboardAndProfileMod,
