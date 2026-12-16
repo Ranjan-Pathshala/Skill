@@ -996,6 +996,9 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
               foundRaw.title || foundRaw.Title || 'CBT Mock Exam',
               detail,
               () => {
+                if (typeof window.requestExamNativeFullscreen === 'function') {
+                  window.requestExamNativeFullscreen(true);
+                }
                 const ovMins = matchedDraft.timeLeftSec > 30 ? Number((matchedDraft.timeLeftSec / 60).toFixed(2)) : overrideLiveMinutes;
                 Promise.resolve(startCbtMockTest(testId, ovMins, true, true)).then(() => {
                   setTimeout(() => {
@@ -1009,6 +1012,9 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
                 });
               },
               () => {
+                if (typeof window.requestExamNativeFullscreen === 'function') {
+                  window.requestExamNativeFullscreen(true);
+                }
                 if (typeof window.clearActiveCbtExamDraft === 'function') window.clearActiveCbtExamDraft(targetIdStr);
                 startCbtMockTest(testId, overrideLiveMinutes, _skipInstructions, true);
               }
@@ -1257,6 +1263,11 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         examSec.style.display = 'flex';
         examSec.style.flexDirection = 'column';
         examSec.classList.add('cbt-fullscreen-active');
+      }
+      if (typeof window.__syncRpTaskbarSafePadding === 'function') {
+        window.__syncRpTaskbarSafePadding();
+        setTimeout(() => window.__syncRpTaskbarSafePadding?.(), 110);
+        setTimeout(() => window.__syncRpTaskbarSafePadding?.(), 320);
       }
       renderGlobalWatermark();
       // toggleCbtFullScreen & applyCbtCrashRecoveryDraft are unified at module top-level above
@@ -2382,6 +2393,12 @@ export async function submitCbtExam(forceAutoSubmit = false) {
               <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
                 <button type="button" class="btn btn-primary" onclick="if(window._lastSubmittedCbtRecord && typeof window.openTestComparison==='function') window.openTestComparison(window._lastSubmittedCbtRecord);">
                   <i class="fa-solid fa-file-invoice"></i> View Official CBT Scorecard
+                </button>
+                <button type="button" class="btn btn-success" onclick="if(window._lastSubmittedCbtRecord && typeof window.triggerSubmittedCbtPdf==='function') window.triggerSubmittedCbtPdf('download');">
+                  <i class="fa-solid fa-file-pdf"></i> Download CBT PDF (With Solutions)
+                </button>
+                <button type="button" class="btn btn-secondary" onclick="if(window._lastSubmittedCbtRecord && typeof window.triggerSubmittedCbtPdf==='function') window.triggerSubmittedCbtPdf('email');">
+                  <i class="fa-solid fa-envelope"></i> Email CBT PDF
                 </button>
                 <button type="button" class="btn btn-secondary" onclick="exitCbtExam()">
                   <i class="fa-solid fa-arrow-left"></i> ${backBtnLabel}

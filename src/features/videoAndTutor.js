@@ -824,6 +824,9 @@ export function launchLearningEphemeralExercise() {
 
       const epRuleModalEl = document.getElementById('learning-ephemeral-rule-modal');
       if (epRuleModalEl) epRuleModalEl.style.display = 'none';
+      if (window._activeImmersiveLocks && typeof window._activeImmersiveLocks.delete === 'function') {
+        window._activeImmersiveLocks.delete('learning-rule-modal');
+      }
 
       const isCountUp = timerMode === 'countup';
       window.lastOriginTabBeforeTest = 'learningtyping';

@@ -15,7 +15,7 @@ import { initLearningTypingTutor, renderVideoCourseView, seedRichDemoDataIfNeede
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
 import { buildAlphabetBar, checkMaterialAccessPermissions, getUniversalUrl, initTypingTestWizard, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { renderCbtTestCatalog } from './cbtArena.js';
-import { isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
+import { classifyUniversalResourceUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { resolveAuthoritativeFooterStats, resolveHomeworkDateSelection } from '../utils/portalStats.ts';
 import { ensureChartJs, ensureD3 } from '../utils/lazyScripts.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
@@ -1392,11 +1392,12 @@ export function renderDashboardCustomBanner() {
         const safeCtaUrl = rawCtaLink.startsWith('#') ? '' : rpSanitizeUrl(rawCtaLink);
         const safeTargetTab = escapeHtml(rawCtaLink.replace(/^#/, ''));
         const safeCtaTitleAttr = escapeHtml(String(s.ctaText || s.title || 'Material'));
+        const ctaKind = safeCtaUrl && safeCtaUrl !== '#' ? classifyUniversalResourceUrl(rawCtaLink, s.ctaText || s.title || '') : 'external';
         const ctaHtml = hasCta
           ? (rawCtaLink.startsWith('#')
               ? `<button type="button" class="btn btn-primary btn-sm" data-nav-tab="${safeTargetTab}" onclick="navigateTo(this.dataset.navTab)"><i class="fa-solid fa-arrow-right"></i> ${escapeHtml(s.ctaText)}</button>`
-              : (safeCtaUrl && isGoogleDriveOrDocsUrl(rawCtaLink)
-                  ? `<button type="button" class="btn btn-primary btn-sm" data-media-url="${escapeHtml(safeCtaUrl)}" data-media-title="${safeCtaTitleAttr}" onclick="openUniversalMediaViewer(this.dataset.mediaUrl, this.dataset.mediaTitle, 'auto')"><i class="fa-solid fa-eye"></i> ${escapeHtml(s.ctaText)}</button>`
+              : (safeCtaUrl && (isGoogleDriveOrDocsUrl(rawCtaLink) || ctaKind === 'audio' || ctaKind === 'image' || ctaKind === 'pdf' || ctaKind === 'video')
+                  ? `<button type="button" class="btn btn-primary btn-sm" data-media-url="${escapeHtml(safeCtaUrl)}" data-media-title="${safeCtaTitleAttr}" data-media-mode="${ctaKind === 'audio' ? 'audio' : 'auto'}" onclick="openUniversalMediaViewer(this.dataset.mediaUrl, this.dataset.mediaTitle, this.dataset.mediaMode === 'audio' ? true : 'auto')"><i class="fa-solid ${ctaKind === 'audio' ? 'fa-headphones' : (ctaKind === 'video' ? 'fa-play' : 'fa-eye')}"></i> ${escapeHtml(s.ctaText)}</button>`
                   : (safeCtaUrl && safeCtaUrl !== '#'
                       ? `<a href="${escapeHtml(safeCtaUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="text-decoration:none;"><i class="fa-solid fa-up-right-from-square"></i> ${escapeHtml(s.ctaText)}</a>`
                       : '')))
@@ -2953,7 +2954,7 @@ export function renderUserPerformanceChart() {
       });
     }
 
-export function formatTextWithUrlButtons(text) {
+export function formatTextWithUrlButtons(text, contextTitle = 'Attached Study Material') {
       if (!text) return '';
       const rawText = String(text);
       const urlRegex = /(https?:\/\/[^\s<>"']+)/g;
@@ -2963,6 +2964,8 @@ export function formatTextWithUrlButtons(text) {
       const sanitizeUrl = typeof window.rpSanitizeUrl === 'function'
         ? window.rpSanitizeUrl
         : (u) => (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '#');
+      const safeTitleText = String(contextTitle || 'Attached Study Material').trim() || 'Attached Study Material';
+      const safeJsTitle = esc(safeTitleText).replace(/'/g, "\\'");
 
       if (urlRegex.test(rawText)) {
         urlRegex.lastIndex = 0;
@@ -2976,9 +2979,36 @@ export function formatTextWithUrlButtons(text) {
           const safeUrl = sanitizeUrl(match[0]);
           if (safeUrl && safeUrl !== '#') {
             const safeJsUrl = safeUrl.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            out += `<br><button type="button" class="btn btn-primary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; margin: 6px 0;" onclick="openUniversalMediaViewer('${safeJsUrl}', 'Attached Study Material', 'auto')">
-                    <i class="fa-solid fa-paperclip"></i> View Attached File (Secure In-App)
-                  </button>`;
+            const kind = classifyUniversalResourceUrl(safeUrl, safeTitleText);
+            if (kind === 'external') {
+              out += `<br><span style="display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0;">
+                <a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none;">
+                  <i class="fa-solid fa-up-right-from-square"></i> Open Official Link
+                </a>
+                <button type="button" class="btn btn-secondary btn-sm" style="display:inline-flex; align-items:center; gap:5px;" onclick="openUniversalMediaViewer('${safeJsUrl}', '${safeJsTitle}', 'auto')">
+                  <i class="fa-solid fa-circle-info"></i> Details
+                </button>
+              </span>`;
+            } else if (kind === 'audio') {
+              out += `<br><button type="button" class="btn btn-primary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; margin: 6px 0;" onclick="openUniversalMediaViewer('${safeJsUrl}', '${safeJsTitle}', true)">
+                      <i class="fa-solid fa-headphones"></i> Listen Audio (In-App)
+                    </button>`;
+            } else if (kind === 'video') {
+              out += `<br><span style="display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0;">
+                <button type="button" class="btn btn-primary btn-sm" style="display:inline-flex; align-items:center; gap:6px;" onclick="openUniversalMediaViewer('${safeJsUrl}', '${safeJsTitle}', 'auto')">
+                  <i class="fa-solid fa-play"></i> Watch Video
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" style="display:inline-flex; align-items:center; gap:6px;" onclick="openUniversalMediaViewer('${safeJsUrl}', '${safeJsTitle}', true)">
+                  <i class="fa-solid fa-headphones"></i> Audio Mode
+                </button>
+              </span>`;
+            } else {
+              const iconCls = kind === 'image' ? 'fa-regular fa-image' : 'fa-solid fa-file-lines';
+              const btnLabel = kind === 'image' ? 'View Image (In-App)' : 'Open Study File (In-App)';
+              out += `<br><button type="button" class="btn btn-primary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; margin: 6px 0;" onclick="openUniversalMediaViewer('${safeJsUrl}', '${safeJsTitle}', 'auto')">
+                      <i class="${iconCls}"></i> ${btnLabel}
+                    </button>`;
+            }
           } else {
             out += esc(match[0]);
           }
@@ -3363,7 +3393,7 @@ export function renderAnnouncements() {
           dateOnly = formatLocalDate(rawDate) || String(rawDate).split('T')[0];
         }
 
-        const formattedContent = formatTextWithUrlButtons(content);
+        const formattedContent = formatTextWithUrlButtons(content, title || 'Official Notice');
 
         const safeTitle = escapeHtml(title);
         const safeDate = escapeHtml(dateOnly);
@@ -3689,7 +3719,7 @@ export function renderHomework() {
       return `
       <div style="${idx > 0 ? 'margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px;' : ''}">
         <strong style="color:var(--secondary); font-size: 14px;">${escapeHtml(hw.Title || '')}${batchBadge}</strong>
-        <p style="margin-top: 4px;">${formatTextWithUrlButtons(hw.Details || '')}</p>
+        <p style="margin-top: 4px;">${formatTextWithUrlButtons(hw.Details || '', hw.Title || 'Daily Homework')}</p>
       </div>`;
     }).join('');
 
@@ -5128,7 +5158,7 @@ export function setupDedicatedTabsAndMoveSections() {
               </div>
             </div>
 
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; padding-top:12px; border-top:1px solid var(--border);">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:10px; padding-top:12px; border-top:1px solid var(--border);">
               <div style="padding:10px 14px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
                 <div style="font-size:11px; font-weight:700; color:var(--text-muted);">Total Saved Words</div>
                 <div id="weak-vault-kpi-total" style="font-size:22px; font-weight:900; color:var(--secondary); font-variant-numeric:tabular-nums;">0</div>
@@ -5136,6 +5166,14 @@ export function setupDedicatedTabsAndMoveSections() {
               <div style="padding:10px 14px; border-radius:10px; background:rgba(225,29,72,0.06); border:1px solid rgba(225,29,72,0.22);">
                 <div style="font-size:11px; font-weight:700; color:#be123c;">Needs Practice</div>
                 <div id="weak-vault-kpi-pending" style="font-size:22px; font-weight:900; color:#e11d48; font-variant-numeric:tabular-nums;">0</div>
+              </div>
+              <div style="padding:10px 14px; border-radius:10px; background:rgba(217,119,6,0.07); border:1px solid rgba(217,119,6,0.25);">
+                <div style="font-size:11px; font-weight:700; color:#b45309;">Highest Mistake Words</div>
+                <div id="weak-vault-kpi-highest" style="font-size:15px; font-weight:900; color:#d97706; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px;">0</div>
+              </div>
+              <div style="padding:10px 14px; border-radius:10px; background:rgba(37,99,235,0.06); border:1px solid rgba(37,99,235,0.22);">
+                <div style="font-size:11px; font-weight:700; color:var(--primary);">Accurate Words</div>
+                <div id="weak-vault-kpi-accurate" style="font-size:22px; font-weight:900; color:var(--primary); font-variant-numeric:tabular-nums;">0</div>
               </div>
               <div style="padding:10px 14px; border-radius:10px; background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.22);">
                 <div style="font-size:11px; font-weight:700; color:#047857;">Mastered</div>

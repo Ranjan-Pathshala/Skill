@@ -56,12 +56,12 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface {
         right: 0 !important;
         bottom: auto !important;
         width: 100% !important;
-        height: var(--rp-vvh, 100%) !important;
+        height: var(--rp-vvh, 100dvh) !important;
         max-width: 100% !important;
-        max-height: var(--rp-vvh, 100%) !important;
+        max-height: var(--rp-vvh, 100dvh) !important;
         z-index: 99998 !important;
         margin: 0 !important;
-        padding: 0 !important;
+        padding: 0 0 env(safe-area-inset-bottom, 0px) 0 !important;
         border-radius: 0 !important;
         border: none !important;
         background: var(--surface) !important;
@@ -238,13 +238,15 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
 .rp-cbt-bar-primary {
         display: flex !important;
         align-items: center !important;
-        gap: 8px !important;
-        flex-wrap: nowrap !important;
+        gap: 6px !important;
+        flex-wrap: wrap !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
       }
 
 .rp-cbt-bottom-bar .btn {
-        min-height: 36px !important;
-        padding: 7px 14px !important;
+        min-height: 34px !important;
+        padding: 6px 12px !important;
         font-size: 12px !important;
         font-weight: 800 !important;
         border-radius: 9px !important;
@@ -256,6 +258,26 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         justify-content: center !important;
         gap: 6px !important;
       }
+
+@media (min-width: 769px) and (max-width: 1260px) {
+  .rp-cbt-bottom-bar {
+    gap: 6px !important;
+    padding: 7px 6px max(8px, env(safe-area-inset-bottom, 0px)) 6px !important;
+  }
+  .rp-cbt-bottom-bar .btn {
+    min-height: 31px !important;
+    padding: 5px 10px !important;
+    font-size: 11.5px !important;
+  }
+  #cbt-active-interface .rp-cbt-top-header {
+    gap: 6px !important;
+    flex-wrap: wrap !important;
+  }
+  #cbt-active-interface .rp-cbt-header-actions {
+    flex-wrap: wrap !important;
+    gap: 5px !important;
+  }
+}
 
 .rp-cbt-btn-review {
         border: 1.5px solid #7c3aed !important;

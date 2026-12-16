@@ -376,3 +376,52 @@ export function installAntiNewTabMaterialGuards(): void {
     true,
   );
 }
+
+export type UniversalResourceKind = 'audio' | 'image' | 'pdf' | 'video' | 'external';
+
+/**
+ * Classifies an attached Notice Board / Announcement / Homework link without misrouting
+ * websites, PDFs, images, or Drive links into the video player when no video/audio file exists.
+ */
+export function classifyUniversalResourceUrl(rawInput: string, titleHint = ''): UniversalResourceKind {
+  const raw = String(rawInput || '').trim();
+  if (!raw) return 'external';
+  const low = raw.toLowerCase();
+  const titleLow = String(titleHint || '').toLowerCase();
+
+  if (/\.(mp3|wav|ogg|m4a|aac|flac)(\?.*)?$/i.test(low) || /[?&](kind|type)=audio\b/i.test(low)) {
+    return 'audio';
+  }
+  if (
+    /^data:image\//i.test(low) ||
+    /\.(png|jpe?g|webp|gif|svg|bmp)(\?.*)?$/i.test(low) ||
+    /^https?:\/\/lh\d\.googleusercontent\.com\//i.test(low) ||
+    /[?&](kind|type)=image\b/i.test(low)
+  ) {
+    return 'image';
+  }
+  if (
+    /youtube\.com\/|youtu\.be\/|vimeo\.com\//i.test(low) ||
+    /\.(mp4|webm|mkv|mov|avi|m4v|m3u8|ogv)(\?.*)?$/i.test(low) ||
+    /[?&](kind|type)=video\b/i.test(low)
+  ) {
+    return 'video';
+  }
+  if (/drive\.google\.com\/drive\/folders\//i.test(low)) {
+    return 'external';
+  }
+  if (
+    /\.(pdf|docx?|xlsx?|pptx?|odt|ods|odp)(\?.*)?$/i.test(low) ||
+    /docs\.google\.com\/(document|spreadsheets|presentation)\//i.test(low) ||
+    isGoogleDriveOrDocsUrl(raw) ||
+    /[?&](kind|type)=pdf\b/i.test(low)
+  ) {
+    if (titleLow.includes('audio')) return 'audio';
+    if (titleLow.includes('video')) return 'video';
+    return 'pdf';
+  }
+  if (titleLow.includes('audio')) return 'audio';
+  if (titleLow.includes('video')) return 'video';
+  return 'external';
+}
+

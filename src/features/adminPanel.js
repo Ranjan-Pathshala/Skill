@@ -7022,7 +7022,7 @@ export function getFilteredAdminLogs() {
           }
         }
         if (search) {
-          const hay = `${l.LogID || ''} ${l.UserName || ''} ${l.UserID || ''} ${l.UserRole || ''} ${l.IPAddress || l.ipAddress || ''} ${l.ActivityType || ''} ${l.Details || ''} ${l.Timestamp || ''}`.toLowerCase();
+          const hay = `${l.UserName || ''} ${l.UserID || ''} ${l.UserRole || ''} ${l.ActivityType || ''} ${l.Details || ''} ${l.Timestamp || ''}`.toLowerCase();
           return hay.includes(search);
         }
         return true;
@@ -7054,7 +7054,7 @@ export function renderAdminLogs() {
       const paginatedLogs = logs.slice(startIndex, startIndex + ADMIN_LOGS_PER_PAGE);
 
       if (paginatedLogs.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No security or activity logs match your filter.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No security or activity logs match your filter.</td></tr>`;
         return;
       }
 
@@ -7077,11 +7077,8 @@ export function renderAdminLogs() {
         const tsDisplay = fmtSafeLogTs(l.Timestamp);
         const roleLabel = String(l.UserRole || l.Role || '').trim();
         const canonicalActor = normActor(l.UserName || '', roleLabel);
-        const ipDisplay = String(l.IPAddress || l.ipAddress || l.ClientIP || '-').trim() || '-';
         tr.innerHTML = `
-          <td><code>${escapeHtml(l.LogID || '')}</code></td>
           <td><strong>${escapeHtml(canonicalActor)}</strong>${roleLabel ? `<div style="font-size:10px; font-weight:800; color:var(--primary); text-transform:uppercase;">${escapeHtml(roleLabel)}</div>` : ''}</td>
-          <td class="mono-num" style="font-size:11px; white-space:nowrap;">${escapeHtml(ipDisplay)}</td>
           <td><span class="subtab-badge">${escapeHtml(l.ActivityType || '')}</span></td>
           <td>${escapeHtml(l.Details || '')}</td>
           <td class="mono-num" style="white-space:nowrap;">${escapeHtml(tsDisplay)}</td>
@@ -7113,7 +7110,7 @@ export function exportAdminLogsToCSV() {
       if (typeof logPortalAction === 'function') {
         logPortalAction('EXPORT_LOGS_CSV', `Exported ${logs.length} audit log records to CSV`);
       }
-      const headers = ['LogID', 'UserID', 'UserName', 'UserRole', 'IPAddress', 'ActivityType', 'Details', 'Timestamp'];
+      const headers = ['UserID', 'UserName', 'UserRole', 'ActivityType', 'Details', 'Timestamp'];
       const escapeCsv = (val) => {
         let s = String(val ?? '');
         if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
@@ -7128,11 +7125,9 @@ export function exportAdminLogsToCSV() {
         ? window.formatCanonicalActivityActor(rawVal, rawRole || '')
         : String(rawVal || ''));
       const rows = logs.map(l => [
-        escapeCsv(l.LogID || ''),
         escapeCsv(l.UserID || ''),
         escapeCsv(normActor(l.UserName || '', l.UserRole || '')),
         escapeCsv(l.UserRole || l.Role || ''),
-        escapeCsv(l.IPAddress || l.ipAddress || '-'),
         escapeCsv(l.ActivityType || ''),
         escapeCsv(l.Details || ''),
         escapeCsv(safeIsoTimestamp(l.Timestamp))

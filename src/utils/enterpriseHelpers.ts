@@ -100,6 +100,139 @@ export function formatCleanSubmissionTimestamp(raw: unknown): string {
   return `${dd} ${mmm} ${yyyy}, ${hh}:${mins} ${ampm}`;
 }
 
+export function extractPureDurationLabel(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if (!s || s === '-' || s === 'undefined' || s === 'null') return '-';
+  const cleaned = s.replace(/\s*\(Submitted\s+at[^)]*\)/gi, '').trim();
+  return cleaned || '-';
+}
+
+export function formatSingleSubmissionDateTime(
+  rawDate?: unknown,
+  rawSubTime?: unknown,
+  rawFallbackTs?: unknown
+): string {
+  const cleanField = (v: unknown): string => {
+    const s = String(v ?? '').trim();
+    if (!s || s === '-' || s === 'undefined' || s === 'null') return '';
+    return s.replace(/\s*GMT[+-]\d{4}\s*\([^)]*\)/gi, '').trim();
+  };
+
+  let subStr = cleanField(rawSubTime);
+  const subInsideMatch = subStr.match(/\(Submitted\s+at\s+([^)]+)\)/i);
+  if (subInsideMatch && subInsideMatch[1]) {
+    subStr = subInsideMatch[1].trim();
+  } else if (/^\d+(?:\.\d+)?\s*(?:m|min|mins|s|sec|secs)\b/i.test(subStr) && !/\b(?:am|pm)\b/i.test(subStr)) {
+    subStr = '';
+  }
+
+  const fbStr = cleanField(rawFallbackTs);
+  if (fbStr && (/\d{4}-\d{2}-\d{2}/.test(fbStr) || /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/i.test(fbStr)) && /\d{1,2}:\d{2}/.test(fbStr)) {
+    const formattedFb = formatCleanSubmissionTimestamp(fbStr);
+    if (formattedFb && formattedFb !== '-') return formattedFb;
+  }
+
+  const dateStr = cleanField(rawDate);
+  const hasFullDateInSub = Boolean(
+    subStr && (/\d{4}/.test(subStr) || /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/i.test(subStr) || /\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/.test(subStr))
+  );
+  if (hasFullDateInSub) {
+    const formattedSub = formatCleanSubmissionTimestamp(subStr);
+    return formattedSub !== '-' ? formattedSub : subStr;
+  }
+
+  let datePart = dateStr;
+  if (datePart && (/^\d{4}-\d{2}-\d{2}/.test(datePart) || datePart.includes('T'))) {
+    const parsedD = new Date(/^\d{4}-\d{2}-\d{2}$/.test(datePart) ? `${datePart}T12:00:00` : datePart);
+    if (!Number.isNaN(parsedD.getTime())) {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      datePart = `${String(parsedD.getDate()).padStart(2, '0')} ${months[parsedD.getMonth()]} ${parsedD.getFullYear()}`;
+    }
+  }
+
+  if (datePart && subStr) {
+    return `${datePart}, ${subStr}`;
+  }
+  return datePart || subStr || '-';
+}
+
+export interface TopMistakeSummaryInput {
+  matchingWords?: number | string;
+  totalWordsMaterial?: number | string;
+  wrongWordsCount?: number | string;
+  wordsLeftCount?: number | string;
+  extraWordsCount?: number | string;
+  verbFormCount?: number | string;
+  singularPluralCount?: number | string;
+  capitalErrorCount?: number | string;
+  totalPunctErrorCount?: number | string;
+  sectionWiseMistakeDetails?: {
+    wrongWords?: Array<{ refWord?: string; userWord?: string }>;
+    omittedWords?: Array<{ refWord?: string; userWord?: string }>;
+    extraWords?: Array<{ refWord?: string; userWord?: string }>;
+    verbErrors?: Array<{ refWord?: string; userWord?: string }>;
+    singularPlural?: Array<{ refWord?: string; userWord?: string }>;
+  } | null;
+}
+
+export function computeTopMistakeAndAccuracySummary(input: TopMistakeSummaryInput = {}) {
+  const num = (v: unknown) => {
+    const n = Number(v ?? 0);
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+  };
+  const accurateWordsCount = num(input.matchingWords);
+  const totalMasterWords = Math.max(accurateWordsCount, num(input.totalWordsMaterial));
+  const accurateWordsPct = totalMasterWords > 0
+    ? `${Math.min(100, Math.round((accurateWordsCount / totalMasterWords) * 1000) / 10)}%`
+    : '0%';
+
+  const categories = [
+    { label: 'Spelling / Wrong', count: num(input.wrongWordsCount) },
+    { label: 'Words Omitted', count: num(input.wordsLeftCount) },
+    { label: 'Extra Words', count: num(input.extraWordsCount) },
+    { label: 'Verb Form', count: num(input.verbFormCount) },
+    { label: 'Singular / Plural', count: num(input.singularPluralCount) },
+    { label: 'Capitalization', count: num(input.capitalErrorCount) },
+    { label: 'Punctuation', count: num(input.totalPunctErrorCount) },
+  ];
+  const totalMistakeWordsCount = categories.reduce((acc, c) => acc + c.count, 0);
+  const sortedCats = [...categories].sort((a, b) => b.count - a.count);
+  const topCat = sortedCats[0];
+  const highestMistakeCategoryLabel = topCat && topCat.count > 0
+    ? `${topCat.label} (${topCat.count})`
+    : 'None (0 Mistakes)';
+
+  const wordFreq = new Map<string, number>();
+  const details = input.sectionWiseMistakeDetails;
+  if (details && typeof details === 'object') {
+    const lists = [details.wrongWords, details.omittedWords, details.verbErrors, details.singularPlural];
+    for (const lst of lists) {
+      if (!Array.isArray(lst)) continue;
+      for (const item of lst) {
+        const rawW = String(item?.refWord || item?.userWord || '').replace(/[^a-zA-Z0-9\u0900-\u097F'-]/g, '').trim();
+        if (!rawW || rawW.startsWith('(')) continue;
+        const key = rawW.toLowerCase();
+        wordFreq.set(key, (wordFreq.get(key) || 0) + 1);
+      }
+    }
+  }
+  const topWordsList = Array.from(wordFreq.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([w, cnt]) => (cnt > 1 ? `${w} (${cnt}x)` : w));
+
+  return {
+    accurateWordsCount,
+    totalMasterWords,
+    accurateWordsPct,
+    accurateWordsLabel: `${accurateWordsCount} / ${totalMasterWords}`,
+    totalMistakeWordsCount,
+    highestMistakeWordsCount: topCat ? topCat.count : 0,
+    highestMistakeCategoryLabel,
+    topRepeatedMistakeWords: topWordsList.length > 0 ? topWordsList.join(', ') : highestMistakeCategoryLabel,
+  };
+}
+
 /**
  * Normalizes PDF and Video links from Google Drive, GitHub, YouTube, and Government
  * websites so PDFs stream cleanly via proxy (zero Drive "Shared with me" footprint)

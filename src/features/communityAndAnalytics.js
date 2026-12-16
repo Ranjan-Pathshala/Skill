@@ -1940,6 +1940,9 @@ window.__syncRpTaskbarSafePadding = function() {
       const isFs = Boolean(fsEl || isF11Win);
       document.body.classList.toggle('rp-native-fs-active', isFs);
       document.documentElement.style.setProperty('--rp-taskbar-safe-bottom', '0px');
+      if (typeof window.__syncRpHeaderBottom === 'function') {
+        window.__syncRpHeaderBottom();
+      }
       document.querySelectorAll('.rp-exit-fs-btn').forEach((btn) => {
         const icon = btn.querySelector('i');
         const lbl = btn.querySelector('.rp-exit-fs-label');
@@ -1961,6 +1964,8 @@ if (!window.__rpFsSyncListenerBound) {
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
       document.body.classList.toggle('rp-native-fs-active', Boolean(fsEl));
       window.__syncRpTaskbarSafePadding?.();
+      requestAnimationFrame(() => window.__syncRpTaskbarSafePadding?.());
+      setTimeout(() => window.__syncRpTaskbarSafePadding?.(), 100);
     });
   });
 }
@@ -1987,6 +1992,7 @@ window.requestExamNativeFullscreen = function(enable = true) {
     try {
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
       if (enable === false) {
+        window._rpFsReqInFlight = false;
         if (fsEl) {
           if (document.exitFullscreen) {
             document.exitFullscreen().catch(() => {});
@@ -2007,33 +2013,45 @@ window.requestExamNativeFullscreen = function(enable = true) {
         window.__syncRpTaskbarSafePadding?.();
         return;
       }
-      const nowMs = Date.now();
-      if (window._rpLastFsReqAt && (nowMs - window._rpLastFsReqAt) < 600) {
+      if (window._rpFsReqInFlight) {
         return;
       }
-      window._rpLastFsReqAt = nowMs;
       const rootEl = document.documentElement;
       const reqFn = rootEl.requestFullscreen || rootEl.webkitRequestFullscreen || rootEl.msRequestFullscreen;
       if (typeof reqFn === 'function') {
+        window._rpFsReqInFlight = true;
         let res = null;
         try {
           res = reqFn === rootEl.requestFullscreen
             ? reqFn.call(rootEl, { navigationUI: 'hide' })
             : reqFn.call(rootEl);
         } catch (_optErr) {
-          res = reqFn.call(rootEl);
+          try {
+            res = reqFn.call(rootEl);
+          } catch (_fallbackErr) {
+            window._rpFsReqInFlight = false;
+          }
         }
         if (res && typeof res.then === 'function') {
           res.then(() => {
+            window._rpFsReqInFlight = false;
             document.body.classList.add('rp-native-fs-active');
             window.__syncRpTaskbarSafePadding?.();
           }).catch(() => {
-            // Browser may require direct user gesture; fallback CSS immersive mode remains active
+            window._rpFsReqInFlight = false;
+            // Browser may require direct user gesture or iframe policy; fallback CSS immersive mode remains active
             window.__syncRpTaskbarSafePadding?.();
           });
+        } else {
+          setTimeout(() => {
+            window._rpFsReqInFlight = false;
+            window.__syncRpTaskbarSafePadding?.();
+          }, 120);
         }
       }
-    } catch (_e) {}
+    } catch (_e) {
+      window._rpFsReqInFlight = false;
+    }
   };
 
 window.togglePortalFullscreen = function() {
@@ -2103,7 +2121,11 @@ window.exitImmersiveFullscreenLock = function(sourceKey = 'modal') {
         ...mediaModalIds,
         'cbt-active-interface'
       ];
-      const stillActive = fullScreenIds.some(id => {
+      const isStudioPracticeOpen = Boolean(
+        document.body.classList.contains('rp-learning-practice-active') ||
+        document.getElementById('learning-studio-screen-practice')?.classList.contains('rp-practice-fs-on')
+      );
+      const stillActive = isStudioPracticeOpen || fullScreenIds.some(id => {
         const el = document.getElementById(id);
         return el && (el.style.display === 'flex' || el.style.display === 'block') && el.offsetWidth > 0;
       });

@@ -16,7 +16,8 @@ import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, ren
 import { countMasterPassageStrokes, countMasterPassageWords, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
 import { getActiveDictationAudioElement } from './weakVaultAndPlanner.js';
 import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from '../utils/pitman.ts';
-import { buildProtectedMediaProxyUrl, buildStaticHostPdfEmbedCandidates, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
+import { buildDirectNativeDownloadUrl, buildProtectedMediaProxyUrl, buildStaticHostPdfEmbedCandidates, classifyUniversalResourceUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
+import { getCachedMaterialBytes, putCachedMaterialBytes } from '../utils/materialCache.ts';
 import { computeNormalizedWordRangeTimeline, mapUnifiedOffsetToTrackTarget, normalizeTrackSegments } from '../utils/audioRangeTimeline.ts';
 import { canAdminViewMaterialScope, parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 import { ensurePdfJs, ensurePdfLib } from '../utils/lazyScripts.ts';
@@ -3688,6 +3689,9 @@ export async function launchScheduledLiveTest(liveTestId) {
         const originTabBeforeLive = portalState.activeTab || 'livetests';
         window.lastOriginTabBeforeTest = originTabBeforeLive;
         window._rpLiveTestLaunchInProgress = true;
+        if (typeof window.requestExamNativeFullscreen === 'function') {
+          window.requestExamNativeFullscreen(true);
+        }
 
         if (typeof window.showInstantPortalActionLoader === 'function') {
           window.showInstantPortalActionLoader('Opening Live Exam…', lt.title || 'Loading exam content & rules…', 30000);
@@ -4506,31 +4510,21 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         }
       } else if (isGoogleDriveOrDocsUrl(url)) {
         const proxiedVideoUrl = buildProtectedMediaProxyUrl(url, 'video');
-        const driveVidId = extractGoogleDriveFileId(url);
-        const drivePreviewEmbed = driveVidId ? `https://drive.google.com/file/d/${encodeURIComponent(driveVidId)}/preview` : '';
-        if (window.__RP_MEDIA_PROXY_AVAILABLE__ === false && drivePreviewEmbed) {
-          mediaHtml = `
-            <div style="position: relative; width: 100%; height: 100%; background: #000; display: flex; flex-direction: column; min-height: 0;" oncontextmenu="return false;">
-              ${jumpBarHtml}
-              <div style="position:relative; width:100%; flex:1; min-height:0;">
-                <iframe id="ref-drive-video-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-presentation" src="${escapeHtml(drivePreviewEmbed)}" style="width:100%; height:100%; border:none; display:block; background:#000;" allow="autoplay; fullscreen" allowfullscreen></iframe>
-                <div style="position:absolute; top:0; right:0; width:58px; height:56px; background:#000; z-index:20; pointer-events:auto;" aria-hidden="true"></div>
-              </div>
+        const directNativeVid = buildDirectNativeDownloadUrl(url, 'video');
+        const effectiveVidSrc = (window.__RP_MEDIA_PROXY_AVAILABLE__ === false && directNativeVid && directNativeVid.url)
+          ? directNativeVid.url
+          : proxiedVideoUrl;
+        mediaHtml = `
+          <div style="position: relative; width: 100%; height: 100%; background: #000; display: flex; flex-direction: column; min-height: 0;" oncontextmenu="return false;">
+            ${jumpBarHtml}
+            <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload" disablePictureInPicture oncontextmenu="return false;" referrerpolicy="no-referrer" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(effectiveVidSrc)}" onerror="document.getElementById('ref-protected-video-err') && (document.getElementById('ref-protected-video-err').style.display='flex');"></video>
+            <div id="ref-protected-video-err" style="display:none; position:absolute; inset:0; align-items:center; justify-content:center; padding:24px; text-align:center; color:#e2e8f0; background:rgba(15,23,42,0.92); font-size:13px; flex-direction:column; gap:10px;">
+              <i class="fa-solid fa-shield-halved" style="font-size:28px; color:#38bdf8;"></i>
+              <strong>Protected video stream unavailable</strong>
+              <span style="color:#94a3b8; max-width:380px;">Ensure this video is accessible as a direct stream (no Drive Preview frame is loaded so zero Drive "Shared" footprint is left).</span>
             </div>
-          `;
-        } else {
-          mediaHtml = `
-            <div style="position: relative; width: 100%; height: 100%; background: #000; display: flex; flex-direction: column; min-height: 0;" oncontextmenu="return false;">
-              ${jumpBarHtml}
-              <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(proxiedVideoUrl)}" onerror="window.fallbackRefDriveVideoToPreview && window.fallbackRefDriveVideoToPreview('${escapeHtml(drivePreviewEmbed)}')"></video>
-              <div id="ref-protected-video-err" style="display:none; position:absolute; inset:0; align-items:center; justify-content:center; padding:24px; text-align:center; color:#e2e8f0; background:rgba(15,23,42,0.92); font-size:13px; flex-direction:column; gap:10px;">
-                <i class="fa-solid fa-shield-halved" style="font-size:28px; color:#38bdf8;"></i>
-                <strong>Protected video stream unavailable</strong>
-                <span style="color:#94a3b8; max-width:380px;">Ensure the source file is shared as "Anyone with the link" so the portal can stream it smoothly.</span>
-              </div>
-            </div>
-          `;
-        }
+          </div>
+        `;
       } else if (url.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || normalizedVidInfo.sourceType === 'github' || normalizedVidInfo.sourceType === 'govt' || /^https?:\/\//i.test(url)) {
         const proxiedDirect = buildProtectedMediaProxyUrl(url, 'video');
         mediaHtml = `
@@ -5826,8 +5820,12 @@ function _storePdfDocInCache(key, doc) {
       }
     }
 
-function _storePdfBytesInCache(key, bytes) {
-      if (!key || !bytes || !bytes.byteLength || bytes.byteLength > 12 * 1024 * 1024) return;
+function _storePdfBytesInCache(key, bytes, rawSourceUrl = '', materialId = '') {
+      if (!key || !bytes || !bytes.byteLength || bytes.byteLength > 40 * 1024 * 1024) return;
+      if (rawSourceUrl) {
+        putCachedMaterialBytes(rawSourceUrl, bytes, 'application/pdf', materialId).catch(() => {});
+      }
+      if (bytes.byteLength > 24 * 1024 * 1024) return;
       if (_rpPdfBytesCache.has(key)) _rpPdfBytesCache.delete(key);
       // Store an independent copy because pdf.js worker transfers/detaches the ArrayBuffer it receives
       _rpPdfBytesCache.set(key, { bytes: bytes.slice(0), cachedAt: Date.now() });
@@ -6303,8 +6301,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         modal.classList.remove('hidden');
         modal.style.display = 'flex';
         modal.style.zIndex = '99996';
-        modal.style.background = '#ffffff';
-        modal.style.setProperty('background-color', '#ffffff', 'important');
+        modal.style.background = 'var(--surface, #ffffff)';
+        modal.style.removeProperty('background-color');
         modal.style.setProperty('color-scheme', 'light', 'important');
       }
       if (typeof window.hideInstantPortalActionLoader === 'function') {
@@ -6409,23 +6407,11 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           `;
         }
 
-        // Large PDF (up to 400 MB) & Static-Host (GitHub Pages) zero-footprint streaming embed for Google Drive, Google Workspace, GitHub, and Government/External PDFs
-        // Sandboxed without allow-downloads/allow-popups so embedded previews never trigger unwanted downloads or popout tabs.
-        if (isHttpUrl && !maxPreviewPages) {
+        // NEVER render drive.google.com/.../preview iframes — that adds every opened file to the user's Google Drive "Shared with me" tab!
+        // Only allow non-Drive external CORS/direct PDF frames when appropriate.
+        if (isHttpUrl && !maxPreviewPages && !isGoogleDrive && !isGoogleWorkspaceDoc) {
           const embedCand = buildStaticHostPdfEmbedCandidates(rawUrl);
-          if (embedCand && embedCand.primaryUrl) {
-            if (embedCand.isDrivePreview) {
-              resolvedFallbackEmbedBaseUrl = String(embedCand.primaryUrl).split('#')[0];
-              resolvedFallbackEmbedIsDrive = true;
-              return `
-                <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#202124; touch-action:pan-x pan-y pinch-zoom;" oncontextmenu="return false;">
-                  <div style="position:relative; width:100%; flex:1; min-height:0;">
-                    <iframe id="custom-pdf-embed-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin" src="${escapeHtml(embedCand.primaryUrl)}" title="${escapeHtml(docTitle)}" style="width:100%; height:100%; border:none; display:block; background:#202124; touch-action:pan-x pan-y pinch-zoom;"></iframe>
-                    <div style="position:absolute; top:0; right:0; width:56px; height:56px; background:#202124; z-index:20; pointer-events:auto;" aria-hidden="true"></div>
-                  </div>
-                </div>
-              `;
-            }
+          if (embedCand && embedCand.primaryUrl && !embedCand.isDrivePreview) {
             const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 768;
             const directBase = String(embedCand.primaryUrl).split('#')[0];
             resolvedFallbackEmbedBaseUrl = directBase;
@@ -6489,7 +6475,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
           let pdfSource = null;
 
-          // Instant reopen path 2: reuse cached PDF bytes without any network call
+          // Instant reopen path 2: reuse cached PDF bytes (in-memory or persistent IndexedDB) without any network call
           if (!customPdfDoc) {
             const cachedBytesEntry = _rpPdfBytesCache.get(pdfCacheKey);
             if (cachedBytesEntry && cachedBytesEntry.bytes && cachedBytesEntry.bytes.byteLength > 64) {
@@ -6497,6 +6483,14 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               pdfSource = { data: cachedBytesEntry.bytes.slice(0) };
               _rpPdfBytesCache.delete(pdfCacheKey);
               _rpPdfBytesCache.set(pdfCacheKey, { bytes: cachedBytesEntry.bytes, cachedAt: Date.now() });
+            } else {
+              const idbCached = await getCachedMaterialBytes(rawUrl, optMatId).catch(() => null);
+              if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+              if (idbCached && idbCached.bytes && idbCached.bytes.byteLength > 64) {
+                fetchedPdfBytesForBlobFallback = idbCached.bytes;
+                _storePdfBytesInCache(pdfCacheKey, idbCached.bytes, rawUrl, optMatId);
+                pdfSource = { data: idbCached.bytes.slice(0) };
+              }
             }
           }
 
@@ -6507,7 +6501,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 const binStr = atob(b64);
                 const bytes = new Uint8Array(binStr.length);
                 for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-                _storePdfBytesInCache(pdfCacheKey, bytes);
+                _storePdfBytesInCache(pdfCacheKey, bytes, rawUrl, optMatId);
                 fetchedPdfBytesForBlobFallback = bytes;
                 pdfSource = { data: bytes.slice(0) };
               } catch (_b64Err) {
@@ -6872,8 +6866,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     }
                     if (isPdfMagicHeader(bytes)) {
                       fetchedPdfBytesForBlobFallback = bytes;
-                      if (bytes.byteLength <= 20 * 1024 * 1024) {
-                        _storePdfBytesInCache(pdfCacheKey, bytes);
+                      if (bytes.byteLength <= 40 * 1024 * 1024) {
+                        _storePdfBytesInCache(pdfCacheKey, bytes, rawUrl, optMatId);
                       }
                       return { data: bytes.slice(0) };
                     } else if (respContentType.includes('text/html') && !isGoogleDrive) {
@@ -6995,7 +6989,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                         if (isPdfMagicHeader(bytes)) {
                           lastServerPdfErrorMsg = '';
                           fetchedPdfBytesForBlobFallback = bytes;
-                          if (bytes.byteLength <= 20 * 1024 * 1024) _storePdfBytesInCache(pdfCacheKey, bytes);
+                          if (bytes.byteLength <= 40 * 1024 * 1024) _storePdfBytesInCache(pdfCacheKey, bytes, rawUrl, optMatId);
                           pdfSource = { data: bytes.slice(0) };
                         }
                       }
@@ -7056,7 +7050,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                         } else if (firstBytes.byteLength > 64) {
                           lastServerPdfErrorMsg = '';
                           fetchedPdfBytesForBlobFallback = firstBytes;
-                          if (firstBytes.byteLength <= 20 * 1024 * 1024) _storePdfBytesInCache(pdfCacheKey, firstBytes);
+                          if (firstBytes.byteLength <= 40 * 1024 * 1024) _storePdfBytesInCache(pdfCacheKey, firstBytes, rawUrl, optMatId);
                           pdfSource = { data: firstBytes.slice(0) };
                           return true;
                         }
@@ -7083,7 +7077,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                       if (isPdfMagicHeader(bytes)) {
                         lastServerPdfErrorMsg = '';
                         fetchedPdfBytesForBlobFallback = bytes;
-                        _storePdfBytesInCache(pdfCacheKey, bytes);
+                        _storePdfBytesInCache(pdfCacheKey, bytes, rawUrl, optMatId);
                         pdfSource = { data: bytes.slice(0) };
                       }
                     } else if (proxyRes && proxyRes.tooLargeForRelay) {
@@ -11810,6 +11804,11 @@ export function openLearningStudioPracticeScreen() {
         try { window.syncVisualViewportMetrics(); } catch (_vvErr) {}
       }
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('learning-practice');
+      setTimeout(() => {
+        if (document.body.classList.contains('rp-learning-practice-active') && typeof window.requestExamNativeFullscreen === 'function') {
+          window.requestExamNativeFullscreen(true);
+        }
+      }, 80);
       if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
       if (typeof window.refreshLearningStudioAvailableTotals === 'function') window.refreshLearningStudioAvailableTotals();
       window.__lastLearningKeystrokeTs = 0;
@@ -14864,7 +14863,19 @@ window.openShorthandPadLightbox = function(src, title) {
         const titleEl = document.getElementById('shorthand-pad-lightbox-title');
         if (!modal || !img) return;
         window.__shorthandPadLightboxScale = 1;
-        img.src = src;
+        const rawSrcStr = String(src).trim();
+        img.dataset.rpOrigSrc = rawSrcStr;
+        img.dataset.rpImgStage = '';
+        img.referrerPolicy = 'no-referrer';
+        img.onerror = function() {
+          if (typeof window.rpHandleImageError === 'function') {
+            window.rpHandleImageError(this, false);
+          }
+        };
+        const resolvedLightboxSrc = rawSrcStr.startsWith('data:')
+          ? rawSrcStr
+          : (typeof getUniversalUrl === 'function' ? getUniversalUrl(rawSrcStr, 'image') : rawSrcStr);
+        img.src = resolvedLightboxSrc;
         img.style.width = '100%';
         img.style.maxWidth = '100%';
         if (titleEl) titleEl.textContent = title || 'Shorthand Notebook Page Preview';
@@ -14956,7 +14967,10 @@ window.renderShorthandPadsGallery = function(targetContext = 'batchhub') {
         listEl.innerHTML = filtered.map(pad => {
             const padId = String(pad.PadID || '');
             const safePadId = padId.replace(/'/g, "\\'");
-            const imgSrc = String(pad.ImageDataOrUrl || '');
+            const imgSrc = String(pad.ImageDataOrUrl || pad.ImageUrl || pad.PhotoUrl || pad.fileUrl || '');
+            const displayThumbSrc = imgSrc && !imgSrc.startsWith('data:') && typeof getUniversalUrl === 'function'
+              ? getUniversalUrl(imgSrc, 'image')
+              : imgSrc;
             const status = String(pad.ReviewStatus || 'Pending Review');
             const statusColor = status === 'Reviewed' ? '#059669' : (status === 'Needs Practice' ? '#d97706' : '#2563eb');
             const submittedAt = pad.SubmittedAt ? new Date(pad.SubmittedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
@@ -14974,8 +14988,8 @@ window.renderShorthandPadsGallery = function(targetContext = 'batchhub') {
                         <span style="font-size: 11px; font-weight: 700; color: ${statusColor}; white-space: nowrap;">${escapeHtml(status)}</span>
                     </div>
 
-                    <div style="position: relative; border-radius: 8px; overflow: hidden; background: #0f172a; border: 1px solid var(--border); aspect-ratio: 4 / 3; cursor: zoom-in;" onclick="openShorthandPadLightbox('${imgSrc.replace(/'/g, "\\'")}', '${safeTitle}')">
-                        <img src="${escapeHtml(imgSrc)}" alt="Shorthand Notebook Submission" loading="lazy" style="width: 100%; height: 100%; object-fit: cover; display: block;">
+                    <div style="position: relative; border-radius: 8px; overflow: hidden; background: #0f172a; border: 1px solid var(--border); aspect-ratio: 4 / 3; cursor: zoom-in;" onclick="openShorthandPadLightbox(this.querySelector('img')?.src || '${imgSrc.replace(/'/g, "\\'")}', '${safeTitle}')">
+                        <img src="${escapeHtml(displayThumbSrc)}" data-rp-orig-src="${escapeHtml(imgSrc)}" referrerpolicy="no-referrer" alt="Shorthand Notebook Submission" loading="lazy" style="width: 100%; height: 100%; object-fit: cover; display: block;" onerror="window.rpHandleImageError && window.rpHandleImageError(this, false)">
                         <span style="position: absolute; bottom: 6px; right: 6px; background: rgba(15,23,42,0.78); color: #fff; font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px;">
                             <i class="fa-solid fa-magnifying-glass-plus"></i> Zoom
                         </span>
@@ -15618,7 +15632,65 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
     const inlineControls = document.getElementById('reader-modal-inline-controls');
 
     let url = String(rawUrl).trim();
-    const isAudioUrl = /\.(mp3|wav|ogg|m4a|aac|flac)(\?.*)?$/i.test(url);
+    const detectedResourceKind = isVideoCourseAudioMode === true
+      ? 'audio'
+      : (isVideoCourseAudioMode === false && getActiveViewName() === 'videocourse'
+          ? 'video'
+          : classifyUniversalResourceUrl(url, title));
+
+    if (isVideoCourseAudioMode === 'auto' || detectedResourceKind !== 'audio') {
+      if (detectedResourceKind === 'image' && typeof window.openEmbeddedImageModal === 'function') {
+        window.openEmbeddedImageModal(url, title || 'Attached Study Image', 'public', '', { materialId: cleanMatId });
+        return;
+      }
+      if (detectedResourceKind === 'pdf' && typeof window.openPdfModal === 'function') {
+        window.openPdfModal(url, title || 'Attached Study Material', 'public', '', { materialId: cleanMatId, allowDownloadOverride: 'Yes' });
+        return;
+      }
+      if (detectedResourceKind === 'video' && isVideoCourseAudioMode === 'auto' && typeof window.openReferenceVideoModal === 'function') {
+        window.openReferenceVideoModal(url, title || 'Video Lecture', '', cleanMatId);
+        return;
+      }
+      if (detectedResourceKind === 'external') {
+        if (!modal || !viewport) return;
+        if (titleElem) titleElem.innerText = title || 'Attached Resource Link';
+        if (inlineControls) inlineControls.innerHTML = '';
+        let hostLabel = 'External Resource';
+        try { hostLabel = new URL(url).hostname; } catch (_uErr) {}
+        const safeUrlJsAttr = url.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        viewport.innerHTML = `
+          <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; height:100%; padding:24px; box-sizing:border-box; background:var(--background);">
+            <div style="max-width:560px; width:100%; background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:24px; text-align:center; box-shadow:0 12px 30px rgba(15,23,42,0.12); display:flex; flex-direction:column; gap:14px; align-items:center;">
+              <div style="width:56px; height:56px; border-radius:14px; background:rgba(37,99,235,0.1); color:var(--primary); display:flex; align-items:center; justify-content:center; font-size:24px;">
+                <i class="fa-solid fa-link"></i>
+              </div>
+              <div>
+                <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:var(--primary); margin-bottom:4px;">Notice / Homework Attached Link (${escapeHtml(hostLabel)})</div>
+                <h3 style="margin:0; font-size:16px; font-weight:800; color:var(--secondary);">${escapeHtml(title || 'Attached Resource')}</h3>
+                <div style="margin-top:8px; font-size:12px; color:var(--text-muted); word-break:break-all; background:var(--background); padding:8px 10px; border-radius:8px; border:1px solid var(--border);">${escapeHtml(url)}</div>
+              </div>
+              <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center; width:100%;">
+                <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="text-decoration:none; font-weight:800;">
+                  <i class="fa-solid fa-up-right-from-square"></i> Open Official Link
+                </a>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="if(navigator.clipboard){navigator.clipboard.writeText('${safeUrlJsAttr}').then(()=>showToast('Link copied!'));}">
+                  <i class="fa-regular fa-copy"></i> Copy Link
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+        modal.classList.remove('hidden');
+        modal.style.removeProperty('background-color');
+        modal.style.removeProperty('color-scheme');
+        modal.style.background = 'var(--background)';
+        modal.style.display = 'flex';
+        if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('reader-modal');
+        return;
+      }
+    }
+
+    const isAudioUrl = detectedResourceKind === 'audio' || /\.(mp3|wav|ogg|m4a|aac|flac)(\?.*)?$/i.test(url);
     const isAudioLectureMode = Boolean(
       isVideoCourseAudioMode === true ||
       (isVideoCourseAudioMode !== 'auto' && getActiveViewName() === 'videocourse') ||
@@ -16194,7 +16266,7 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
         <div style="position: relative; background: var(--background); border: 1px solid var(--border); border-radius: 10px; overflow: auto; min-height: 220px; max-height: 520px; display: flex; align-items: center; justify-content: center;">
           ${resolvedImg ? '' : `<div id="rp-pad-ann-empty-msg" style="padding: 28px; text-align: center; color: var(--text-muted); font-size: 12.5px;">${canEditPad ? 'No shorthand pad photo attached for this test yet. Click <strong>Load Pad Photo</strong> above to annotate &amp; compare side-by-side with the transcription diff.' : 'No shorthand pad photo was uploaded for this test.'}</div>`}
           <div id="rp-pad-ann-stage" style="position: relative; display: ${resolvedImg ? 'inline-block' : 'none'}; max-width: 100%;">
-            <img id="rp-pad-ann-img" src="${escapeHtml(resolvedImg)}" crossorigin="anonymous" style="display: block; max-width: 100%; height: auto; user-select: none;">
+            <img id="rp-pad-ann-img" src="${escapeHtml(resolvedImg)}" data-rp-orig-src="${escapeHtml((pad && pad.imageUrl) || resolvedImg)}" referrerpolicy="no-referrer" style="display: block; max-width: 100%; height: auto; user-select: none;" onerror="window.rpHandleImageError && window.rpHandleImageError(this, false)">
             <canvas id="rp-pad-ann-canvas" style="position: absolute; inset: 0; width: 100%; height: 100%; cursor: ${canEditPad ? 'crosshair' : 'default'}; ${canEditPad ? 'touch-action: none;' : 'pointer-events: none;'}"></canvas>
           </div>
         </div>

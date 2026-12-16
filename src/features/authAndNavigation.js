@@ -806,9 +806,12 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
     resetTransientViewStateOnTabSwitch(previousTab, tabName);
   }
 
+  const targetView = document.getElementById(`view-${tabName}`);
   document.querySelectorAll('.app-view').forEach(view => {
-    view.style.display = 'none';
-    view.classList.remove('active-view');
+    if (view !== targetView && (view.classList.contains('active-view') || view.style.display !== 'none')) {
+      view.style.display = 'none';
+      view.classList.remove('active-view');
+    }
   });
 
   // Requirement #1: If tab/site is under maintenance and user is not Admin/Superadmin, show custom Maintenance View (or auto-redirect to first working tab if initial load)
@@ -820,12 +823,9 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
     return;
   }
   
-  const targetView = document.getElementById(`view-${tabName}`);
   if (targetView) {
     targetView.style.display = 'block';
     targetView.classList.add('active-view');
-    targetView.classList.remove('rp-view-enter');
-    void targetView.offsetWidth;
     targetView.classList.add('rp-view-enter');
     // Show non-blocking admin preview notice if Admin is viewing a tab that is under maintenance for students
     let adminMaintNotice = targetView.querySelector('.admin-maint-preview-banner');

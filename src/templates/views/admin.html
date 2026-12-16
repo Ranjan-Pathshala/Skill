@@ -1645,7 +1645,7 @@
       </div>
 
       <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
-        <input type="text" id="admin-search-logs" class="form-control" placeholder="🔍 Search logs by User, Role, IP Address, Action, or Details..." onclick="autoResetAdminFiltersOnSearch('admin-search-logs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-logs')" oninput="autoResetAdminFiltersOnSearch('admin-search-logs'); logsPage = 1; renderAdminLogs();" style="flex: 1; min-width: 220px;">
+        <input type="text" id="admin-search-logs" class="form-control" placeholder="🔍 Search logs by User, Role, Action, or Details..." onclick="autoResetAdminFiltersOnSearch('admin-search-logs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-logs')" oninput="autoResetAdminFiltersOnSearch('admin-search-logs'); logsPage = 1; renderAdminLogs();" style="flex: 1; min-width: 220px;">
         <select id="admin-filter-log-role" class="form-control" onchange="logsPage = 1; renderAdminLogs();" style="max-width: 175px;">
           <option value="ALL">All Staff &amp; User Roles</option>
           <option value="superadmin">Superadmin Only</option>
@@ -1673,7 +1673,7 @@
         <table style="width: 100%; border-collapse: collapse; font-size: 12px;" border="1" borderColor="var(--border)" cellpadding="8">
           <thead>
             <tr style="background: var(--border);">
-              <th>LogID</th><th>User &amp; Role</th><th>IP Address</th><th>Activity Type</th><th>Action Details</th><th>Timestamp</th>
+              <th>User &amp; Role</th><th>Activity Type</th><th>Action Details</th><th>Timestamp</th>
             </tr>
           </thead>
           <tbody id="admin-logs-tbody"></tbody>

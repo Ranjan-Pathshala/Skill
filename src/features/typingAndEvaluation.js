@@ -19,10 +19,11 @@ import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialC
 import { areHomophones, buildEvaluationTokens, computeStenoAlignmentDpAsync, computeStenoAlignmentDpFlat, computeTypingLookaheadBound, extractTokenPunctuation, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isSingularPluralPairFast, isStrictAudioDictationReport, normalizePunctRuleMode, resolveMasterPassageEvaluationPolicy, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 import { cleanPdfAsciiText, computeTypingHighlightSegments, hasUnsupportedPdfScript, shouldFetchHistoryDetail, shouldRecordProctoringViolation, shouldTryDirectCorsBeforeGasRelay } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
-import { computeBatchAndAllIndiaPercentile, formatCleanSubmissionTimestamp, formatTypingPassageOptionLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
+import { computeBatchAndAllIndiaPercentile, computeTopMistakeAndAccuracySummary, extractPureDurationLabel, formatCleanSubmissionTimestamp, formatSingleSubmissionDateTime, formatTypingPassageOptionLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
 import { computeDualTimeSpeedSummary } from '../utils/portalStats.ts';
 import { hasPdfMagic, stampTopWatermarkOnImageBytes, stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 import { createSmoothSubmissionProgressController } from '../utils/submissionProgress.ts';
+import { getCachedMaterialBytes, putCachedMaterialBytes } from '../utils/materialCache.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -1261,11 +1262,17 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
               itemTitle || foundDraft.title || 'Typing Exam',
               detail,
               () => {
+                if (typeof window.requestExamNativeFullscreen === 'function') {
+                  window.requestExamNativeFullscreen(true);
+                }
                 if (typeof window.restoreExamCrashRecoveryDraft === 'function') {
                   window.restoreExamCrashRecoveryDraft('typing');
                 }
               },
               () => {
+                if (typeof window.requestExamNativeFullscreen === 'function') {
+                  window.requestExamNativeFullscreen(true);
+                }
                 if (typeof window.clearActiveTypingExamDraft === 'function') {
                   window.clearActiveTypingExamDraft(foundDraft.examKey || '');
                 }
@@ -1773,48 +1780,51 @@ export function handleTypingInputProgress() {
       }
 
       if (rules.autoScrollMode === 'on') {
-        const behavior = String(rules.autoScrollBehavior || 'line').toLowerCase();
-        const activeSpan = document.getElementById('rp-active-typing-char');
-        if (activeSpan) {
-          const cRect = passageContainer.getBoundingClientRect();
-          const sRect = activeSpan.getBoundingClientRect();
-          const relTop = (sRect.top - cRect.top) + passageContainer.scrollTop;
-          const lineH = Math.max(18, Math.round(sRect.height || parseFloat(getComputedStyle(passageContainer).lineHeight) || 26));
-          const viewH = passageContainer.clientHeight || 200;
-
-          if (behavior === 'screen') {
-            // Scroll forward by one full visible screen page only when cursor reaches bottom threshold
-            const cursorScreenBottom = sRect.bottom - cRect.top;
-            const cursorScreenTop = sRect.top - cRect.top;
-            if (cursorScreenBottom > viewH - Math.round(lineH * 1.1)) {
-              const targetTop = Math.max(0, relTop - Math.round(lineH * 0.6));
-              passageContainer.scrollTo({ top: targetTop, behavior: 'smooth' });
-            } else if (cursorScreenTop < 0) {
-              passageContainer.scrollTo({ top: Math.max(0, relTop - Math.round(viewH * 0.5)), behavior: 'smooth' });
-            }
-          } else {
-            // Line-by-line auto-scroll: smoothly advance as the active cursor advances to a new line
-            const currentLineNum = Math.floor(relTop / lineH);
-            if (window.__rpLastAutoScrollLine !== currentLineNum) {
-              window.__rpLastAutoScrollLine = currentLineNum;
-              const desiredTop = Math.max(0, relTop - Math.round(lineH * 1.4));
-              passageContainer.scrollTo({ top: desiredTop, behavior: 'smooth' });
-            }
-          }
-        } else if (ref.length > 0) {
-          // Fallback ratio scrolling when highlightMode is OFF
-          const progress = Math.min(1, typed.length / ref.length);
-          const maxScroll = Math.max(0, passageContainer.scrollHeight - passageContainer.clientHeight);
-          if (behavior === 'screen') {
-            const pageH = Math.max(80, passageContainer.clientHeight - 28);
-            const targetScreen = Math.floor((progress * maxScroll) / pageH) * pageH;
-            if (Math.abs(passageContainer.scrollTop - targetScreen) >= pageH * 0.85) {
-              passageContainer.scrollTo({ top: targetScreen, behavior: 'smooth' });
-            }
-          } else {
-            passageContainer.scrollTo({ top: Math.round(progress * maxScroll), behavior: 'smooth' });
-          }
+        if (window.__rpTypingAutoScrollRaf) {
+          cancelAnimationFrame(window.__rpTypingAutoScrollRaf);
         }
+        window.__rpTypingAutoScrollRaf = requestAnimationFrame(() => {
+          window.__rpTypingAutoScrollRaf = 0;
+          const behavior = String(rules.autoScrollBehavior || 'line').toLowerCase();
+          const activeSpan = document.getElementById('rp-active-typing-char');
+          if (activeSpan) {
+            const cRect = passageContainer.getBoundingClientRect();
+            const sRect = activeSpan.getBoundingClientRect();
+            const relTop = (sRect.top - cRect.top) + passageContainer.scrollTop;
+            const lineH = Math.max(18, Math.round(sRect.height || parseFloat(getComputedStyle(passageContainer).lineHeight) || 26));
+            const viewH = passageContainer.clientHeight || 200;
+
+            if (behavior === 'screen') {
+              const cursorScreenBottom = sRect.bottom - cRect.top;
+              const cursorScreenTop = sRect.top - cRect.top;
+              if (cursorScreenBottom > viewH - Math.round(lineH * 1.1)) {
+                const targetTop = Math.max(0, relTop - Math.round(lineH * 0.6));
+                passageContainer.scrollTo({ top: targetTop, behavior: 'smooth' });
+              } else if (cursorScreenTop < 0) {
+                passageContainer.scrollTo({ top: Math.max(0, relTop - Math.round(viewH * 0.5)), behavior: 'smooth' });
+              }
+            } else {
+              const currentLineNum = Math.floor(relTop / lineH);
+              if (window.__rpLastAutoScrollLine !== currentLineNum) {
+                window.__rpLastAutoScrollLine = currentLineNum;
+                const desiredTop = Math.max(0, relTop - Math.round(lineH * 1.4));
+                passageContainer.scrollTo({ top: desiredTop, behavior: 'smooth' });
+              }
+            }
+          } else if (ref.length > 0) {
+            const progress = Math.min(1, typed.length / ref.length);
+            const maxScroll = Math.max(0, passageContainer.scrollHeight - passageContainer.clientHeight);
+            if (behavior === 'screen') {
+              const pageH = Math.max(80, passageContainer.clientHeight - 28);
+              const targetScreen = Math.floor((progress * maxScroll) / pageH) * pageH;
+              if (Math.abs(passageContainer.scrollTop - targetScreen) >= pageH * 0.85) {
+                passageContainer.scrollTo({ top: targetScreen, behavior: 'smooth' });
+              }
+            } else {
+              passageContainer.scrollTo({ top: Math.round(progress * maxScroll), behavior: 'smooth' });
+            }
+          }
+        });
       }
     }
 
@@ -3345,15 +3355,22 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
       return;
     }
 
-    pushHud('Connecting to secure study stream...', 8, 'loading');
-    startProgressTrickle(36, 3);
+    // Check IndexedDB / in-memory cache first so recently opened materials NEVER re-download!
+    const cacheMatId = String(matId || matchedItem?.ID || matchedItem?.id || '').trim();
+    const cachedHit = await getCachedMaterialBytes(rawUrl, cacheMatId).catch(() => null);
+    if (cachedHit && cachedHit.bytes && cachedHit.bytes.byteLength > 32) {
+      pushHud('Using cached study material (instant)...', 82, 'loading');
+    } else {
+      pushHud('Connecting to secure study stream...', 8, 'loading');
+      startProgressTrickle(36, 3);
+    }
     // Prewarm pdf-lib in parallel while PDF bytes download so watermarking has zero extra CDN wait
     const pdfLibWarmPromise = inferredKind === 'pdf' ? ensurePdfLib().catch(() => false) : null;
     try {
-      let downloadedBytes = null;
-      let detectedContentType = '';
+      let downloadedBytes = (cachedHit && cachedHit.bytes && cachedHit.bytes.byteLength > 32) ? cachedHit.bytes : null;
+      let detectedContentType = (cachedHit && cachedHit.mimeType) ? cachedHit.mimeType : '';
       let knownTooLargeForMemory = false;
-      const MAX_MEDIA_STREAM_BYTES = 25 * 1024 * 1024;
+      const MAX_MEDIA_STREAM_BYTES = 40 * 1024 * 1024;
       const MAX_PDF_IN_MEMORY_BYTES = 420 * 1024 * 1024;
       const MAX_IN_MEMORY_DOWNLOAD_BYTES = inferredKind === 'pdf' ? MAX_PDF_IN_MEMORY_BYTES : MAX_MEDIA_STREAM_BYTES;
 
@@ -3503,7 +3520,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             if (!isHtmlOrJson) {
               const isPdfResp = inferredKind === 'pdf' || ct.includes('application/pdf');
               const activeByteCap = isPdfResp ? MAX_PDF_IN_MEMORY_BYTES : MAX_MEDIA_STREAM_BYTES;
-              const STREAM_IMMEDIATE_PDF_BYTES = 35 * 1024 * 1024;
+              const STREAM_IMMEDIATE_PDF_BYTES = 80 * 1024 * 1024;
               if (cLen > activeByteCap || (isPdfResp && cLen > STREAM_IMMEDIATE_PDF_BYTES)) {
                 stopProgressTrickle();
                 try { await resp.body?.cancel(); } catch (_c) {}
@@ -3699,6 +3716,9 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
       if (downloadedBytes && downloadedBytes.byteLength > 0) {
         const isActualPdfBytes = _hasPdfMagicHeader(downloadedBytes);
         const meta = _detectDownloadMimeAndExt(downloadedBytes, detectedContentType, rawUrl, isActualPdfBytes ? 'pdf' : inferredKind);
+        if (!cachedHit && downloadedBytes.byteLength <= 40 * 1024 * 1024) {
+          putCachedMaterialBytes(rawUrl, downloadedBytes, isActualPdfBytes ? 'application/pdf' : meta.mime, cacheMatId).catch(() => {});
+        }
         const finalFileName = `${baseName}.${isActualPdfBytes ? 'pdf' : meta.ext}`;
         const rawWatermarkStr = String(getWatermarkText() || 'RP Skill Portal');
 
@@ -4175,9 +4195,9 @@ function _renderTestSubmissionProgressDom({ pct, title, subtext }) {
 }
 
 const _rpSmoothSubmitProgress = createSmoothSubmissionProgressController(_renderTestSubmissionProgressDom, {
-  stepMs: 11,
-  fastFinishMs: 5,
-  maxFinishWaitMs: 1800
+  stepMs: 4,
+  fastFinishMs: 3,
+  maxFinishWaitMs: 650
 });
 
 export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your Test...', pct = 1, subtext = 'Please wait while your response is evaluated and saved.') {
@@ -4213,7 +4233,7 @@ export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your 
 }
 window.showTestSubmissionProgressOverlay = showTestSubmissionProgressOverlay;
 
-export async function finishTestSubmissionProgressOverlay(stageTitle = 'Scorecard Ready!', subtext = 'Your evaluation is complete.', holdMs = 95) {
+export async function finishTestSubmissionProgressOverlay(stageTitle = 'Scorecard Ready!', subtext = 'Your evaluation is complete.', holdMs = 35) {
   await _rpSmoothSubmitProgress.completeAndWait(stageTitle, subtext, holdMs);
 }
 window.finishTestSubmissionProgressOverlay = finishTestSubmissionProgressOverlay;
@@ -4884,7 +4904,7 @@ export async function submitStenoTest(event) {
     TotalMistakes: mistakeTotals.totalWeightedMistakes,
     totalErrorCount: mistakeTotals.totalWeightedMistakes,
     status: isPassed ? 'PASSED' : 'FAILED',
-    timeUsed: `${timeUsedMinutes} mins (Submitted at ${submissionTimeFormatted})`,
+    timeUsed: `${timeUsedMinutes} mins`,
     userTranscription: typedText || '-',
     referenceText: referenceText || '-',
     evaluationRules: rules,
@@ -5076,33 +5096,39 @@ export async function submitStenoTest(event) {
     payload.IsLiveTest = true;
     payload.liveTestCategory = payload.liveTestCategory || activeLiveTestObj.category || activeLiveTestObj.type || '';
   }
-  const activeUserIdForPad = String((portalState.currentUser && portalState.currentUser.userId) || payload.userId || '').trim().toLowerCase();
-  const recentPadMeta = window.__lastUploadedShorthandPadMeta || null;
-  const recentPadUrl = recentPadMeta
-    ? String(recentPadMeta.fileUrl || recentPadMeta.imageUrl || recentPadMeta.ImageUrl || recentPadMeta.PhotoUrl || recentPadMeta.photoUrl || '').trim()
-    : '';
-  const recentPadTs = recentPadMeta ? Number(recentPadMeta.uploadedAtMs || recentPadMeta.uploadedAt || 0) : 0;
-  const recentPadIsFresh = Boolean(
-    recentPadMeta
-    && recentPadUrl
-    && (!recentPadTs || (Date.now() - recentPadTs) < (2 * 60 * 60 * 1000))
-    && (!activeUserIdForPad || !recentPadMeta.userId || String(recentPadMeta.userId).trim().toLowerCase() === activeUserIdForPad)
-  );
-  const resolvedPadUrlForPayload = String(
-    payload.shorthandPadUrl
-    || payload.ShorthandPadUrl
-    || (recentPadIsFresh ? recentPadUrl : '')
-    || window.__uploadedShorthandPadDataUrl
-    || window.__uploadedShorthandPadPhotoDataUrl
-    || window.__lastUploadedShorthandPadDataUrl
-    || ''
-  ).trim();
-  if (resolvedPadUrlForPayload) {
-    payload.shorthandPadUrl = resolvedPadUrlForPayload;
-    payload.ShorthandPadUrl = resolvedPadUrlForPayload;
-    if (recentPadIsFresh && (recentPadMeta.padId || recentPadMeta.id || recentPadMeta.ID)) {
-      payload.shorthandPadId = recentPadMeta.padId || recentPadMeta.id || recentPadMeta.ID;
+  if (weakSourceType === 'audio') {
+    const activeUserIdForPad = String((portalState.currentUser && portalState.currentUser.userId) || payload.userId || '').trim().toLowerCase();
+    const recentPadMeta = window.__lastUploadedShorthandPadMeta || null;
+    const recentPadUrl = recentPadMeta
+      ? String(recentPadMeta.fileUrl || recentPadMeta.imageUrl || recentPadMeta.ImageUrl || recentPadMeta.PhotoUrl || recentPadMeta.photoUrl || '').trim()
+      : '';
+    const recentPadTs = recentPadMeta ? Number(recentPadMeta.uploadedAtMs || recentPadMeta.uploadedAt || 0) : 0;
+    const recentPadIsFresh = Boolean(
+      recentPadMeta
+      && recentPadUrl
+      && (!recentPadTs || (Date.now() - recentPadTs) < (2 * 60 * 60 * 1000))
+      && (!activeUserIdForPad || !recentPadMeta.userId || String(recentPadMeta.userId).trim().toLowerCase() === activeUserIdForPad)
+    );
+    const resolvedPadUrlForPayload = String(
+      payload.shorthandPadUrl
+      || payload.ShorthandPadUrl
+      || (recentPadIsFresh ? recentPadUrl : '')
+      || window.__uploadedShorthandPadDataUrl
+      || window.__uploadedShorthandPadPhotoDataUrl
+      || window.__lastUploadedShorthandPadDataUrl
+      || ''
+    ).trim();
+    if (resolvedPadUrlForPayload) {
+      payload.shorthandPadUrl = resolvedPadUrlForPayload;
+      payload.ShorthandPadUrl = resolvedPadUrlForPayload;
+      if (recentPadIsFresh && (recentPadMeta.padId || recentPadMeta.id || recentPadMeta.ID)) {
+        payload.shorthandPadId = recentPadMeta.padId || recentPadMeta.id || recentPadMeta.ID;
+      }
     }
+  } else {
+    delete payload.shorthandPadUrl;
+    delete payload.ShorthandPadUrl;
+    delete payload.shorthandPadId;
   }
   window.__lastUploadedShorthandPadDataUrl = '';
   window.__uploadedShorthandPadDataUrl = '';
@@ -5139,7 +5165,7 @@ export async function submitStenoTest(event) {
 
   if (liveResultPublishTimeMs > 0 && Date.now() < liveResultPublishTimeMs) {
     showTestSubmissionProgressOverlay('Submitted!', 100, 'Live test response recorded safely.');
-    await finishTestSubmissionProgressOverlay('Submitted!', 'Live test response recorded safely.', 90);
+    await finishTestSubmissionProgressOverlay('Submitted!', 'Live test response recorded safely.', 35);
     hideTestSubmissionProgressOverlay();
     const pubStr = new Date(liveResultPublishTimeMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
     showToast(`✅ Live Test Submitted! Result will be displayed at ${pubStr}.`);
@@ -5169,7 +5195,7 @@ export async function submitStenoTest(event) {
     }
   } else {
     showTestSubmissionProgressOverlay('Scorecard Ready!', 100, 'Your evaluation is complete.');
-    await finishTestSubmissionProgressOverlay('Scorecard Ready!', 'Your evaluation is complete.', 90);
+    await finishTestSubmissionProgressOverlay('Scorecard Ready!', 'Your evaluation is complete.', 35);
     hideTestSubmissionProgressOverlay();
     window._returnToOriginTabOnCloseComparison = true;
     openTestComparison(payload);
@@ -5786,8 +5812,13 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     if (titleEl) {
       titleEl.innerText = `🖥️ CBT Scorecard : ${examNameVal}${passageTitle && passageTitle !== examNameVal ? ' — ' + passageTitle : ''} (${dateVal || '-'})`;
     }
-    const timeDuration = historyItem.TimeDuration || historyItem.timeDuration || '20 Mins';
-    const submittedTimeStr = historyItem.submissionTime || historyItem.TimeUsed || historyItem.timeUsed || '-';
+    const timeDuration = extractPureDurationLabel(historyItem.TimeDuration || historyItem.timeDuration || '20 Mins');
+    const cbtTimeTaken = extractPureDurationLabel(historyItem.TimeUsed || historyItem.timeUsed || historyItem.TimeTaken || historyItem.timeTaken || timeDuration);
+    const submittedTimeStr = formatSingleSubmissionDateTime(
+      historyItem.TypingDate || historyItem.typingDate || historyItem.Date || historyItem.date || dateVal,
+      historyItem.submissionTime || historyItem.SubmissionTime || historyItem.TimeUsed || historyItem.timeUsed,
+      historyItem.Timestamp || historyItem.timestamp
+    );
     const accuracy = historyItem.AccuracyPercentage ?? historyItem.accuracyPercentage ?? 0;
     const status = historyItem.Status || historyItem.status || 'COMPLETED';
     const cbtCorrect = historyItem.correctCount ?? historyItem.CorrectWords ?? historyItem.correctWords ?? 0;
@@ -5867,7 +5898,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       dateVal,
       submittedTimeStr,
       timeDuration,
-      timeTaken: historyItem.TimeUsed || historyItem.timeUsed || historyItem.TimeTaken || historyItem.timeTaken || timeDuration,
+      timeTaken: cbtTimeTaken,
       accuracy,
       status,
       cbtCorrect,
@@ -5890,7 +5921,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       const calcSureCorrect = savedAnalytics ? savedAnalytics.sureCorrect : reviewItems.filter(q => q.confidenceTag === 'sure' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice === q.correctAnswer).length;
       const calcSureWrong = savedAnalytics ? savedAnalytics.sureWrong : reviewItems.filter(q => q.confidenceTag === 'sure' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice !== q.correctAnswer).length;
       const calcGuessCorrect = savedAnalytics ? savedAnalytics.guessCorrect : reviewItems.filter(q => q.confidenceTag === 'guess' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice === q.correctAnswer).length;
-      const calcGuessWrong = savedAnalytics ? savedAnalytics.guessWrong : reviewItems.filter(q => q.confidenceTag === 'guess' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice !== q.correctAnswer).length;
+      const calcGuessWrong = savedAnalytics ? savedAnalytics.guessWrong : reviewItems.filter(q => q.confidenceTag === 'guess' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice === q.correctAnswer).length;
       const corrTimes = reviewItems.filter(q => q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice === q.correctAnswer && Number.isFinite(Number(q.timeSpentSec))).map(q => Number(q.timeSpentSec));
       const wrongTimes = reviewItems.filter(q => q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice !== q.correctAnswer && Number.isFinite(Number(q.timeSpentSec))).map(q => Number(q.timeSpentSec));
       const calcAvgTimeCorrect = savedAnalytics ? savedAnalytics.avgTimeCorrect : (corrTimes.length ? Math.round(corrTimes.reduce((a, b) => a + b, 0) / corrTimes.length) : 0);
@@ -5913,9 +5944,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
                   <span>•</span>
                   <span><i class="fa-solid fa-layer-group"></i> ${escapeHtml(cbtCandidateBatch)}</span>
                   <span>•</span>
-                  <span><i class="fa-solid fa-calendar-day"></i> ${escapeHtml(dateVal || '-')}</span>
-                  <span>•</span>
-                  <span><i class="fa-solid fa-clock"></i> ${escapeHtml(submittedTimeStr || '-')}</span>
+                  <span><i class="fa-solid fa-clock"></i> Submitted: ${escapeHtml(submittedTimeStr || '-')}</span>
                 </div>
               </div>
               <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
@@ -6686,9 +6715,13 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       titleEl.innerText = `Detailed Scorecard : ${displayExamTitle}${passageTitle && passageTitle !== displayExamTitle ? ' — ' + passageTitle : ''} (${dateVal || '-'})`;
     }
 
-    const timeDuration = historyItem.TimeDuration || historyItem.timeDuration || (rules.timeLimit ? `${rules.timeLimit} Mins` : '10 Mins');
-    const timeTaken = historyItem.TimeTaken || historyItem.timeTaken || historyItem.TimeUsed || historyItem.timeUsed || '-';
-    const submittedTimeStr = historyItem.submissionTime || historyItem.SubmissionTime || (dateVal ? `${dateVal}` : '-');
+    const timeDuration = extractPureDurationLabel(historyItem.TimeDuration || historyItem.timeDuration || (rules.timeLimit ? `${rules.timeLimit} Mins` : '10 Mins'));
+    const timeTaken = extractPureDurationLabel(historyItem.TimeTaken || historyItem.timeTaken || historyItem.TimeUsed || historyItem.timeUsed || '-');
+    const submittedTimeStr = formatSingleSubmissionDateTime(
+      historyItem.TypingDate || historyItem.typingDate || historyItem.Date || historyItem.date || dateVal,
+      historyItem.submissionTime || historyItem.SubmissionTime || historyItem.TimeUsed || historyItem.timeUsed,
+      historyItem.Timestamp || historyItem.timestamp
+    );
     const grossAdmin = pickSheetNum(historyItem.GrossSpeed, historyItem.grossSpeed) ?? 0;
     const netAdmin = pickSheetNum(historyItem.NetSpeed, historyItem.netSpeed) ?? 0;
     const parseDurationMinutes = (raw) => {
@@ -6735,14 +6768,14 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     const compClassifiedCat = typeof window.classifyLeaderboardCategory === 'function'
       ? window.classifyLeaderboardCategory(historyItem)
       : '';
-    const isPitmanComparison = Boolean(
+    const isPitmanComparison = !isStrictAudioComparison && Boolean(
       compClassifiedCat === 'pitman' ||
       String(historyItem.sourceType || historyItem.ExamCategory || historyItem.examCategory || historyItem.TabType || historyItem.tabType || '').toLowerCase().includes('pitman') ||
       String(displayExamTitle || '').toLowerCase().includes('pitman') ||
       (matchedMaterialForReview && String(matchedMaterialForReview.Type || '').toLowerCase() === 'pitman')
     );
     let resolvedPitmanImageUrl = '';
-    if (isPitmanComparison || isPitmanUrlStr(historyItem.pitmanImageUrl || historyItem.PitmanImageUrl)) {
+    if (isPitmanComparison) {
       const explicitPitImg = String(historyItem.pitmanImageUrl || historyItem.PitmanImageUrl || '').trim();
       if (isPitmanUrlStr(explicitPitImg) && explicitPitImg !== DEFAULT_LOGO_URL) {
         resolvedPitmanImageUrl = explicitPitImg;
@@ -6775,6 +6808,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       }
     }
     const _resolvePublicPitmanHttpsUrl = (rawImg) => {
+      if (isStrictAudioComparison || !isPitmanComparison) return '';
       const s = String(rawImg || '').trim();
       if (!s || s === '-' || s === DEFAULT_LOGO_URL) return '';
       if (s.startsWith('data:image/')) return s;
@@ -6791,8 +6825,24 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       }
       return /^https?:\/\//i.test(s) ? s : '';
     };
-    const resolvedPitmanPublicUrl = _resolvePublicPitmanHttpsUrl(resolvedPitmanImageUrl);
-    const resolvedPitmanDisplaySrc = resolvedPitmanImageUrl ? getUniversalUrl(resolvedPitmanImageUrl, 'image') : '';
+    const resolvedPitmanPublicUrl = isPitmanComparison ? _resolvePublicPitmanHttpsUrl(resolvedPitmanImageUrl) : '';
+    const resolvedPitmanDisplaySrc = (isPitmanComparison && resolvedPitmanImageUrl) ? getUniversalUrl(resolvedPitmanImageUrl, 'image') : '';
+
+    const topStats = computeTopMistakeAndAccuracySummary({
+      matchingWords,
+      totalWordsMaterial,
+      wrongWordsCount,
+      wordsLeftCount,
+      extraWordsCount,
+      verbFormCount,
+      singularPluralCount,
+      capitalErrorCount,
+      totalPunctErrorCount,
+      sectionWiseMistakeDetails
+    });
+    const resolvedShorthandPadUrlForExport = isStrictAudioComparison
+      ? cleanTextField(historyItem.ShorthandPadUrl || historyItem.shorthandPadUrl || historyItem.padImageUrl || historyItem.PhotoUrl)
+      : '';
 
     window._lastCompleteUserTypedPassageText = userText || '';
     window._lastEvaluatedSheetExportData = {
@@ -6800,6 +6850,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       candidateId: scCandidateId,
       candidateBatch: scCandidateBatch,
       examNameVal: displayExamTitle,
+      examCategory: isPitmanComparison ? 'pitman' : (isStrictAudioComparison ? 'audio' : String(historyItem.examCategory || historyItem.tabType || 'typing')),
       passageTitle,
       dateVal: dateVal || '-',
       timeDuration,
@@ -6818,6 +6869,14 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       halfMistakes: halfMistakesVal,
       totalWeightedMistakes: totalWeightedMistakesVal,
       rawMistakeCount: compMistakeTotals.rawMistakeCount,
+      accurateWordsCount: topStats.accurateWordsCount,
+      totalMasterWords: topStats.totalMasterWords,
+      accurateWordsPct: topStats.accurateWordsPct,
+      accurateWordsLabel: topStats.accurateWordsLabel,
+      totalMistakeWordsCount: topStats.totalMistakeWordsCount,
+      highestMistakeWordsCount: topStats.highestMistakeWordsCount,
+      highestMistakeCategoryLabel: topStats.highestMistakeCategoryLabel,
+      topRepeatedMistakeWords: topStats.topRepeatedMistakeWords,
       ruleName: displayExamTitle,
       status,
       grossAdmin,
@@ -6867,14 +6926,16 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       refText,
       userText,
       isPitmanExam: isPitmanComparison,
-      pitmanImageUrl: resolvedPitmanDisplaySrc || resolvedPitmanPublicUrl || resolvedPitmanImageUrl || '',
-      pitmanPublicImageUrl: resolvedPitmanPublicUrl || '',
-      pitmanRawImageUrl: resolvedPitmanImageUrl || '',
+      isAudioExam: isStrictAudioComparison,
+      shorthandPadUrl: resolvedShorthandPadUrlForExport,
+      pitmanImageUrl: isPitmanComparison ? (resolvedPitmanDisplaySrc || resolvedPitmanPublicUrl || resolvedPitmanImageUrl || '') : '',
+      pitmanPublicImageUrl: isPitmanComparison ? (resolvedPitmanPublicUrl || '') : '',
+      pitmanRawImageUrl: isPitmanComparison ? (resolvedPitmanImageUrl || '') : '',
       annotatedRefHtmlStr: annotatedRefHtml.join(' '),
       annotatedUserHtmlStr: annotatedUserHtml.join(' '),
       sectionWiseMistakeDetails: sectionWiseMistakeDetails,
       sectionWiseMistakeHtml: buildSectionWiseMistakeComparisonHtml(sectionWiseMistakeDetails, false),
-      sectionWiseMistakePdfHtml: buildSectionWiseMistakeComparisonHtml(sectionWiseMistakeDetails, true)
+      sectionWiseMistakePdfHtml: ''
     };
 
     const comparisonHeatmapHtml = typeof buildComparisonHeatmapHtml === 'function'
@@ -6921,9 +6982,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
                 <span aria-hidden="true">·</span>
                 <span><i class="fa-solid fa-user-graduate"></i> ${escapeHtml(scCandidateName)} (${escapeHtml(scCandidateBatch)})</span>
                 <span aria-hidden="true">·</span>
-                <span><i class="fa-solid fa-calendar-day"></i> ${escapeHtml(dateVal || '-')}</span>
-                <span aria-hidden="true">·</span>
-                <span><i class="fa-solid fa-clock"></i> ${escapeHtml(submittedTimeStr)}</span>
+                <span><i class="fa-solid fa-clock"></i> Submitted: ${escapeHtml(submittedTimeStr)}</span>
               </div>
             </div>
             <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0;">
@@ -6969,6 +7028,16 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
 
         <!-- 2. HIGH-CONTRAST PRIMARY KPI DECK (Surface-clean Light & Dark) -->
         <div class="rp-sc-kpi-row" style="margin-bottom: 0;">
+          <div class="rp-sc-kpi-tile" style="--sc-accent: #10b981;">
+            <div class="rp-sc-kpi-label">Accurate Words</div>
+            <div class="rp-sc-kpi-value" style="color: #059669;">${topStats.accurateWordsCount} <small style="font-size:13px; font-weight:700; opacity:0.8;">/ ${topStats.totalMasterWords}</small></div>
+            <div class="rp-sc-kpi-sub mono-num">${escapeHtml(topStats.accurateWordsPct)} exact words matched</div>
+          </div>
+          <div class="rp-sc-kpi-tile" style="--sc-accent: #d97706;">
+            <div class="rp-sc-kpi-label">Highest Mistake Words</div>
+            <div class="rp-sc-kpi-value" style="color: #b45309;">${topStats.highestMistakeWordsCount}</div>
+            <div class="rp-sc-kpi-sub mono-num">${escapeHtml(topStats.highestMistakeCategoryLabel)}</div>
+          </div>
           <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-emerald);">
             <div class="rp-sc-kpi-label">Net Speed (Rule Time)</div>
             <div class="rp-sc-kpi-value">${netAdmin} <small style="font-size:13px; font-weight:700; opacity:0.8;">WPM</small></div>
@@ -7078,8 +7147,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           </div>
         </div>
 
-        ${resolvedPitmanDisplaySrc ? `
-        <!-- PITMAN SHORTHAND PLATE IMAGE (SHOWN DURING EXAM) -->
+        ${(!isStrictAudioComparison && isPitmanComparison && resolvedPitmanDisplaySrc) ? `
+        <!-- PITMAN SHORTHAND PLATE IMAGE (PITMAN EXAM ONLY) -->
         <div id="pitman-result-plate-card" class="rp-sc-panel-card" style="padding: 14px 16px;">
           <div class="rp-sc-panel-head" style="margin-bottom: 10px;">
             <h4><i class="fa-solid fa-image" style="color: var(--primary);"></i> Pitman Shorthand Plate (Exam Image)</h4>
@@ -7222,6 +7291,14 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       const srvLiveCat = cleanTextField(detail && (detail.LiveTestCategory ?? detail.liveTestCategory));
       const srvPitmanImg = cleanTextField(detail && (detail.pitmanImageUrl ?? detail.PitmanImageUrl));
       if (detailRes && detailRes.success && (srvRef || srvUser || srvPad || srvPitmanImg)) {
+        const curPadUrl = cleanTextField(historyItem.ShorthandPadUrl || historyItem.shorthandPadUrl || historyItem.padImageUrl || historyItem.PhotoUrl);
+        const curPitUrl = cleanTextField(historyItem.pitmanImageUrl || historyItem.PitmanImageUrl);
+        const hasNewMeaningfulData = Boolean(
+          (srvRef && srvRef !== refText) ||
+          (srvUser && srvUser !== userText) ||
+          (isStrictAudioComparison && srvPad && srvPad !== curPadUrl) ||
+          (!isStrictAudioComparison && srvPitmanImg && srvPitmanImg !== curPitUrl)
+        );
         if (srvRef) {
           historyItem.ReferenceText = srvRef;
           historyItem.referenceText = srvRef;
@@ -7230,15 +7307,15 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           historyItem.UserTranscription = srvUser;
           historyItem.userTranscription = srvUser;
         }
-        if (srvPad) {
+        if (srvPad && isStrictAudioComparison) {
           historyItem.ShorthandPadUrl = srvPad;
           historyItem.shorthandPadUrl = srvPad;
         }
-        if (srvPitmanImg) {
+        if (srvPitmanImg && !isStrictAudioComparison) {
           historyItem.pitmanImageUrl = srvPitmanImg;
           historyItem.PitmanImageUrl = srvPitmanImg;
         }
-        if (srvAudio) {
+        if (srvAudio && isStrictAudioComparison) {
           historyItem.AudioUrl = srvAudio;
           historyItem.audioUrl = srvAudio;
         }
@@ -7259,7 +7336,12 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           historyItem.passageTitle = historyItem.PassageTitle;
         }
         cacheTestAttemptTranscripts(historyItem);
-        openTestComparison(historyItem, true);
+        if (hasNewMeaningfulData) {
+          openTestComparison(historyItem, true);
+        } else {
+          const loadingBanner = document.getElementById('comparison-transcript-loading-banner');
+          if (loadingBanner) loadingBanner.remove();
+        }
       } else {
         const loadingBanner = document.getElementById('comparison-transcript-loading-banner');
         if (loadingBanner) loadingBanner.remove();
@@ -7520,9 +7602,7 @@ export function toggleModalSpeedView() {
   if (!historyItem) return;
 
   const dual = computeDualTimeSpeedSummary(historyItem);
-  const rawSubmittedAt = historyItem.submissionTime || historyItem.Timestamp || historyItem.timestamp || '-';
-  const cleanSubmittedAt = formatCleanSubmissionTimestamp(rawSubmittedAt);
-  const submittedFull = historyItem.TimeUsed || historyItem.timeUsed || `${dual.timeTakenLabel} (${cleanSubmittedAt})`;
+  const submittedFull = extractPureDurationLabel(historyItem.TimeUsed || historyItem.timeUsed || dual.timeTakenLabel);
 
   const ruleSpeedEl = document.getElementById('comp-metric-gross');
   const userSpeedEl = document.getElementById('comp-metric-net');
@@ -7561,41 +7641,53 @@ function resolvePdfColorVars(rawHtml) {
     .replace(/var\(--background[^)]*\)/gi, '#f8fafc');
 }
 
-function _normalizeCbtReviewRowsForPdf(d) {
+export function _normalizeCbtReviewRowsForPdf(d) {
   const rawList = Array.isArray(d?.reviewItems) && d.reviewItems.length > 0
     ? d.reviewItems
-    : (Array.isArray(d?.cbtReviewRows) ? d.cbtReviewRows : []);
+    : (Array.isArray(d?.cbtReviewRows) ? d.cbtReviewRows : (Array.isArray(d?.cbtQuestionsReview) ? d.cbtQuestionsReview : []));
   return rawList.map((item, idx) => {
     const qNo = item?.qNo || (idx + 1);
-    const qText = String(item?.q || item?.qText || item?.question || '-').trim();
-    const rawOpts = Array.isArray(item?.options) ? item.options : [];
-    const hasIndexedChoice = item?.correctAnswer !== undefined && item?.correctAnswer !== null;
-    const correctIdx = hasIndexedChoice ? Number(item.correctAnswer) : -1;
-    const userIdx = (item?.userChoice !== undefined && item?.userChoice !== null && typeof item.userChoice === 'number')
-      ? Number(item.userChoice)
+    const qText = String(item?.q || item?.qText || item?.qEn || item?.question || '-').trim();
+    const rawOpts = Array.isArray(item?.options) ? item.options : (Array.isArray(item?.optionsEn) ? item.optionsEn : []);
+    const resolvedCorrectRaw = item?.correctAnswer ?? item?.correctIndex ?? item?.correctIdx;
+    const hasIndexedChoice = resolvedCorrectRaw !== undefined && resolvedCorrectRaw !== null && resolvedCorrectRaw !== '';
+    const correctIdx = hasIndexedChoice ? Number(resolvedCorrectRaw) : -1;
+    const resolvedUserRaw = item?.userChoice ?? item?.userAns;
+    const userIdx = (resolvedUserRaw !== undefined && resolvedUserRaw !== null && resolvedUserRaw !== '' && !Number.isNaN(Number(resolvedUserRaw)))
+      ? Number(resolvedUserRaw)
       : -1;
+    const options = rawOpts.map((optItem, oIdx) => {
+      if (optItem && typeof optItem === 'object') {
+        const lbl = String(optItem.label || String.fromCharCode(65 + oIdx));
+        return {
+          label: lbl,
+          text: String(optItem.text ?? optItem.label ?? '').trim(),
+          isCorrect: Boolean(optItem.isCorrect || oIdx === correctIdx),
+          isSelected: Boolean(optItem.isSelected || (userIdx >= 0 && oIdx === userIdx))
+        };
+      }
+      return {
+        label: String.fromCharCode(65 + oIdx),
+        text: String(optItem ?? '').trim(),
+        isCorrect: oIdx === correctIdx,
+        isSelected: userIdx >= 0 && oIdx === userIdx
+      };
+    });
+    const hasAnySelected = options.some((o) => o.isSelected);
     const isUnanswered = hasIndexedChoice
-      ? (item.userChoice === undefined || item.userChoice === null || item.userChoice === -1 || item.userChoice === '')
-      : (!item?.userChoice || String(item.userChoice).toLowerCase() === 'skipped' || String(item.userChoice).toLowerCase() === 'not attempted');
+      ? (resolvedUserRaw === undefined || resolvedUserRaw === null || resolvedUserRaw === -1 || resolvedUserRaw === '' || (!hasAnySelected && userIdx < 0))
+      : (!hasAnySelected && (!resolvedUserRaw || ['skipped', 'not attempted'].includes(String(resolvedUserRaw).toLowerCase())));
     const isCorrect = hasIndexedChoice
-      ? (!isUnanswered && userIdx === correctIdx)
-      : Boolean(item?.isCorrect);
+      ? (!isUnanswered && (userIdx === correctIdx || options.some((o) => o.isCorrect && o.isSelected)))
+      : (Boolean(item?.isCorrect) || options.some((o) => o.isCorrect && o.isSelected));
     const status = isUnanswered ? 'Skipped' : (isCorrect ? 'Correct' : 'Wrong');
-    const options = rawOpts.map((optText, oIdx) => ({
-      label: String.fromCharCode(65 + oIdx),
-      text: String(optText ?? '').trim(),
-      isCorrect: oIdx === correctIdx,
-      isSelected: !isUnanswered && oIdx === userIdx
-    }));
-    const correctChoiceText = (correctIdx >= 0 && rawOpts[correctIdx] !== undefined)
-      ? `(${String.fromCharCode(65 + correctIdx)}) ${String(rawOpts[correctIdx])}`
-      : String(item?.correctChoice || '-');
+    const rightObj = options.find((o) => o.isCorrect);
+    const selObj = options.find((o) => o.isSelected);
+    const correctChoiceText = String(item?.correctChoiceText || item?.correctChoice || (rightObj ? `(${rightObj.label}) ${rightObj.text}` : '-'));
     const userChoiceText = isUnanswered
       ? 'Not Attempted'
-      : ((userIdx >= 0 && rawOpts[userIdx] !== undefined)
-          ? `(${String.fromCharCode(65 + userIdx)}) ${String(rawOpts[userIdx])}`
-          : String(item?.userChoice || 'Not Attempted'));
-    const explanation = String(item?.explanation || item?.shortcutTrick || '').trim();
+      : String(item?.userChoiceText || (selObj ? `(${selObj.label}) ${selObj.text}` : String(resolvedUserRaw || 'Not Attempted')));
+    const explanation = String(item?.explanation || item?.shortcutTrick || 'Refer to the highlighted correct option above.').trim();
     const section = String(item?.section || '').trim();
     return { qNo, qText, section, options, userChoiceText, correctChoiceText, status, isCorrect, isUnanswered, explanation };
   });
@@ -7805,7 +7897,12 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   const scHalfMistakes = htmlReconciled.halfMistakes;
   const scTotalMistakes = htmlReconciled.totalWeightedMistakes;
   const scResolvedRuleName = d.ruleName || d.examNameVal || 'Standard Evaluation Rule';
-  const safePitmanHtmlImg = d.pitmanImageUrl ? (typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(d.pitmanImageUrl, 'image') : d.pitmanImageUrl) : '';
+  const safePitmanHtmlImg = (!d.isAudioExam && d.pitmanImageUrl)
+    ? (typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(d.pitmanImageUrl, 'image') : d.pitmanImageUrl)
+    : '';
+  const htmlTopStats = computeTopMistakeAndAccuracySummary(d);
+  const htmlSubmittedSingle = formatSingleSubmissionDateTime(d.dateVal, d.submittedTimeStr, d.timestamp || d.Timestamp);
+  const htmlTimeTakenClean = extractPureDurationLabel(d.timeTaken || '-');
 
   const safeRefHtml = resolvePdfColorVars(d.annotatedRefHtmlStr || '<span style="color:#64748b;">(Reference passage not available)</span>');
   const safeUserHtml = resolvePdfColorVars(d.annotatedUserHtmlStr || '<span style="color:#64748b;">(No text typed during this test)</span>');
@@ -7865,7 +7962,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
             Rule: <strong>${escapeHtml(scResolvedRuleName)}</strong> &nbsp;•&nbsp;
             Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong><br>
             Batch: <strong>${escapeHtml(candidateBatch)}</strong> &nbsp;•&nbsp;
-            Submitted: <strong>${escapeHtml(d.submittedTimeStr || d.dateVal || '-')}</strong>
+            Submitted: <strong>${escapeHtml(htmlSubmittedSingle || '-')}</strong>
           </div>
         </td>
         <td style="width: 32%; text-align: right;">
@@ -7876,14 +7973,19 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     </table>
     <table class="hero-kpi-tbl">
       <tr>
-        <td style="background: rgba(16,185,129,0.28);"><span class="hero-kpi-label" style="color: #d1fae5;">Net Speed (Rule)</span><span class="hero-kpi-val">${escapeHtml(d.netAdmin)} WPM</span><span style="display:block;font-size:9px;color:#d1fae5;font-weight:700;margin-top:2px;">Gross: ${escapeHtml(d.grossAdmin)} WPM</span></td>
-        <td style="background: rgba(14,165,233,0.28);"><span class="hero-kpi-label" style="color: #e0f2fe;">Net Speed (User)</span><span class="hero-kpi-val">${escapeHtml(d.netUserTime)} WPM</span><span style="display:block;font-size:9px;color:#e0f2fe;font-weight:700;margin-top:2px;">Gross: ${escapeHtml(d.grossUserTime)} WPM</span></td>
+        <td style="background: rgba(16,185,129,0.34);"><span class="hero-kpi-label" style="color: #d1fae5;">Accurate Words</span><span class="hero-kpi-val">${escapeHtml(d.accurateWordsLabel || htmlTopStats.accurateWordsLabel)}</span><span style="display:block;font-size:9px;color:#d1fae5;font-weight:700;margin-top:2px;">${escapeHtml(d.accurateWordsPct || htmlTopStats.accurateWordsPct)} Exact Match</span></td>
+        <td style="background: rgba(245,158,11,0.34);"><span class="hero-kpi-label" style="color: #fef3c7;">Highest Mistake Words</span><span class="hero-kpi-val">${escapeHtml(d.highestMistakeWordsCount ?? htmlTopStats.highestMistakeWordsCount)}</span><span style="display:block;font-size:9px;color:#fef3c7;font-weight:700;margin-top:2px;">${escapeHtml(d.highestMistakeCategoryLabel || htmlTopStats.highestMistakeCategoryLabel)}</span></td>
         <td style="background: rgba(255,255,255,0.18);"><span class="hero-kpi-label" style="color: #f1f5f9;">Accuracy</span><span class="hero-kpi-val">${escapeHtml(d.accuracy)}%</span><span style="display:block;font-size:9px;color:#e2e8f0;font-weight:700;margin-top:2px;">Cutoff: ${escapeHtml(d.passingCutoffPct || 95)}%</span></td>
       </tr>
       <tr>
+        <td style="background: rgba(16,185,129,0.28);"><span class="hero-kpi-label" style="color: #d1fae5;">Net Speed (Rule)</span><span class="hero-kpi-val">${escapeHtml(d.netAdmin)} WPM</span><span style="display:block;font-size:9px;color:#d1fae5;font-weight:700;margin-top:2px;">Gross: ${escapeHtml(d.grossAdmin)} WPM</span></td>
+        <td style="background: rgba(14,165,233,0.28);"><span class="hero-kpi-label" style="color: #e0f2fe;">Net Speed (User)</span><span class="hero-kpi-val">${escapeHtml(d.netUserTime)} WPM</span><span style="display:block;font-size:9px;color:#e0f2fe;font-weight:700;margin-top:2px;">Gross: ${escapeHtml(d.grossUserTime)} WPM</span></td>
         <td style="background: rgba(244,63,94,0.28);"><span class="hero-kpi-label" style="color: #ffe4e6;">Total Mistakes</span><span class="hero-kpi-val">${scTotalMistakes}</span><span style="display:block;font-size:9px;color:#ffe4e6;font-weight:700;margin-top:2px;">Full: ${scFullMistakes} • Half: ${scHalfMistakes}</span></td>
+      </tr>
+      <tr>
         <td style="background: rgba(168,85,247,0.28);"><span class="hero-kpi-label" style="color: #f3e8ff;">Completion</span><span class="hero-kpi-val">${scCompletionPct}%</span><span style="display:block;font-size:9px;color:#f3e8ff;font-weight:700;margin-top:2px;">${escapeHtml(d.matchingWords)} / ${escapeHtml(d.totalWordsMaterial)} Matched</span></td>
         <td style="background: rgba(245,158,11,0.28);"><span class="hero-kpi-label" style="color: #fef3c7;">Backspaces</span><span class="hero-kpi-val">${escapeHtml(d.totalBackspaces || 0)}</span><span style="display:block;font-size:9px;color:#fef3c7;font-weight:700;margin-top:2px;">${escapeHtml(d.backspaceRuleLabel || 'Unlimited')}</span></td>
+        <td style="background: rgba(14,165,233,0.24);"><span class="hero-kpi-label" style="color: #e0f2fe;">Time Used / Rule</span><span class="hero-kpi-val" style="font-size:12px;">${escapeHtml(htmlTimeTakenClean)}</span><span style="display:block;font-size:9px;color:#e0f2fe;font-weight:700;margin-top:2px;">Rule: ${escapeHtml(extractPureDurationLabel(d.timeDuration || '-'))}</span></td>
       </tr>
     </table>
     <div class="meter-wrap">
@@ -7900,8 +8002,8 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   <div class="sec-title">1. Timing &amp; Evaluation Rule Parameters</div>
   <table class="grid-tbl">
     <tr>
-      <td style="width:25%;"><span class="cell-label">Allotted Duration</span><span class="cell-val">${escapeHtml(d.timeDuration || '-')}</span></td>
-      <td style="width:25%;"><span class="cell-label">Actual Time Taken</span><span class="cell-val">${escapeHtml(d.timeTaken || '-')}</span></td>
+      <td style="width:25%;"><span class="cell-label">Allotted Duration</span><span class="cell-val">${escapeHtml(extractPureDurationLabel(d.timeDuration || '-'))}</span></td>
+      <td style="width:25%;"><span class="cell-label">Actual Time Taken</span><span class="cell-val">${escapeHtml(htmlTimeTakenClean)}</span></td>
       <td style="width:25%;"><span class="cell-label">Word Count Formula</span><span class="cell-val">${escapeHtml(d.wordCountFormula || '1 Space = 1 Word')}</span></td>
       <td style="width:25%;"><span class="cell-label">Error Relaxation</span><span class="cell-val">${escapeHtml(d.errorRelaxed || '0%')}</span></td>
     </tr>
@@ -8004,10 +8106,14 @@ export async function generateDetailedScorecardPdfBase64(d) {
     const candidateId = d.candidateId || (portalState.currentUser ? (portalState.currentUser.userId || 'RP-STD') : 'RP-STD');
     const candidateBatch = d.candidateBatch || (portalState.currentUser ? (portalState.currentUser.batch || 'RP-Trail') : 'RP-Trail');
 
+    const pdfLibSubmittedSingle = formatSingleSubmissionDateTime(d.dateVal, d.submittedTimeStr, d.timestamp || d.Timestamp);
+    const pdfLibTimeTaken = extractPureDurationLabel(d.timeTaken || '-');
+    const pdfLibTopStats = computeTopMistakeAndAccuracySummary(d);
+
     page.drawRectangle({ x: margin, y: y - 54, width: maxW, height: 64, color: PDFLib.rgb(0.11, 0.19, 0.48) });
     page.drawText('RP SKILL | RANJAN PATHSHALA — OFFICIAL SCORECARD', { x: margin + 14, y: y - 16, size: 13.5, font: fontBold, color: PDFLib.rgb(1, 1, 1) });
     page.drawText(cleanAscii(`Candidate: ${candidateName} (${candidateId})  |  Batch: ${candidateBatch}`), { x: margin + 14, y: y - 32, size: 9.5, font: fontRegular, color: PDFLib.rgb(0.86, 0.92, 1) });
-    page.drawText(cleanAscii(`Exercise: ${d.passageTitle || d.examNameVal || '-'}  |  Rule: ${d.examNameVal || '-'}  |  Date: ${d.submittedTimeStr || d.dateVal || '-'}`), { x: margin + 14, y: y - 46, size: 8.8, font: fontRegular, color: PDFLib.rgb(0.82, 0.9, 1) });
+    page.drawText(cleanAscii(`Exercise: ${d.passageTitle || d.examNameVal || '-'}  |  Rule: ${d.examNameVal || '-'}  |  Submitted: ${pdfLibSubmittedSingle}`), { x: margin + 14, y: y - 46, size: 8.8, font: fontRegular, color: PDFLib.rgb(0.82, 0.9, 1) });
     y -= 74;
 
     if (d.isCbtExam || d.isCbt) {
@@ -8033,14 +8139,15 @@ export async function generateDetailedScorecardPdfBase64(d) {
         });
       }
     } else {
+      drawWrapped(`ACCURATE WORDS: ${d.accurateWordsLabel || pdfLibTopStats.accurateWordsLabel} (${d.accurateWordsPct || pdfLibTopStats.accurateWordsPct})   |   HIGHEST MISTAKE WORDS: ${d.highestMistakeCategoryLabel || pdfLibTopStats.highestMistakeCategoryLabel}`, 10, true, PDFLib.rgb(0.08, 0.32, 0.55));
       drawWrapped(`RESULT: ${d.status || '-'}   |   ACCURACY: ${d.accuracy}%   |   PASSING CUTOFF: ${d.passingCutoffPct}%`, 10.5, true, d.status === 'PASSED' ? PDFLib.rgb(0.02, 0.48, 0.32) : PDFLib.rgb(0.75, 0.12, 0.16));
-      drawWrapped(`RULE TIME (${d.timeDuration}): Net Speed ${d.netAdmin} WPM | Gross Speed ${d.grossAdmin} WPM   ||   USER TIME (${d.timeTaken}): Net Speed ${d.netUserTime} WPM | Gross Speed ${d.grossUserTime} WPM`, 9.2, true);
+      drawWrapped(`RULE TIME (${extractPureDurationLabel(d.timeDuration)}): Net Speed ${d.netAdmin} WPM | Gross Speed ${d.grossAdmin} WPM   ||   USER TIME (${pdfLibTimeTaken}): Net Speed ${d.netUserTime} WPM | Gross Speed ${d.grossUserTime} WPM`, 9.2, true);
       y -= 6;
       drawWrapped('MISTAKE & VOLUME BREAKDOWN', 11, true, PDFLib.rgb(0.12, 0.25, 0.65));
       drawWrapped(`Master Words: ${d.totalWordsMaterial} | Typed Words: ${d.totalWordsUser} | Exact Matched: ${d.matchingWords} | Backspaces: ${d.totalBackspaces}`, 9, false);
       drawWrapped(`Spelling/Wrong: ${d.wrongWordsCount} (-${d.wrongDeduction}) | Omitted: ${d.wordsLeftCount} (-${d.wordLeftDeduction}) | Extra: ${d.extraWordsCount} (-${d.extraDeduction})`, 9, false);
       drawWrapped(`Verb Form: ${d.verbFormCount} (-${d.verbFormDeduction}) | Singular/Plural: ${d.singularPluralCount} (-${d.singularPluralDeduction}) | Case: ${d.capitalErrorCount} | Para: ${d.paraNotChangedCount} | Punct: ${d.totalPunctErrorCount}`, 9, false);
-      if (d.pitmanImageUrl) {
+      if (!d.isAudioExam && d.pitmanImageUrl) {
         try {
           const pitImg = await _loadImageDataUrlForPdf(d.pitmanImageUrl);
           if (pitImg && pitImg.dataUrl) {
@@ -8210,11 +8317,12 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
     showToast('Emailing your PDF scorecard in background — please wait a moment.');
     return;
   }
-  const d = window._lastEvaluatedSheetExportData;
-  if (!d) {
+  const rawExportData = window._lastEvaluatedSheetExportData;
+  if (!rawExportData) {
     showToast('⚠️ Open a Detailed Scorecard first to email its PDF.');
     return;
   }
+  const d = { ...rawExportData };
   const user = portalState.currentUser || {};
   const userEmail = String(user.email || '').trim();
   if (!userEmail || !userEmail.includes('@')) {
@@ -8304,7 +8412,13 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
     }
     return /^https?:\/\//i.test(s) ? s : '';
   };
-  const emailPitmanUrl = resolvePublicEmailPitmanUrl(d.pitmanPublicImageUrl || d.pitmanRawImageUrl || d.pitmanImageUrl || '');
+  const emailPitmanUrl = (!d.isAudioExam && d.isPitmanExam)
+    ? resolvePublicEmailPitmanUrl(d.pitmanPublicImageUrl || d.pitmanRawImageUrl || d.pitmanImageUrl || '')
+    : '';
+  d.pitmanImageUrl = emailPitmanUrl || '';
+  const emailTopStats = computeTopMistakeAndAccuracySummary(d);
+  const emailSubmittedSingle = formatSingleSubmissionDateTime(d.dateVal, d.submittedTimeStr, d.timestamp || d.Timestamp);
+  const emailTimeTakenClean = extractPureDurationLabel(d.timeTaken || '-');
   const compactCbtReviewForEmail = (d.isCbt || d.isCbtExam)
     ? _normalizeCbtReviewRowsForPdf(d).map((r) => ({
         qNo: r.qNo,
@@ -8328,14 +8442,23 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
       userName: user.name || 'Student',
       email: userEmail,
       batch: user.batch || '',
-      pitmanImageUrl: emailPitmanUrl || '',
+      pitmanImageUrl: d.pitmanImageUrl || '',
       scorecardData: {
         examName: d.examNameVal || '',
+        examCategory: d.examCategory || (d.isPitmanExam ? 'pitman' : (d.isAudioExam ? 'audio' : '')),
+        isPitmanExam: Boolean(d.isPitmanExam && !d.isAudioExam),
+        isAudioExam: Boolean(d.isAudioExam && !d.isPitmanExam),
         passageTitle: d.passageTitle || d.examNameVal || '',
         dateVal: d.dateVal || '',
-        submittedTimeStr: d.submittedTimeStr || '',
+        submittedTimeStr: emailSubmittedSingle,
         status: d.status || '',
         accuracy: d.accuracy || 0,
+        accurateWordsCount: d.accurateWordsCount ?? emailTopStats.accurateWordsCount,
+        totalMasterWords: d.totalMasterWords ?? emailTopStats.totalMasterWords,
+        accurateWordsLabel: d.accurateWordsLabel || emailTopStats.accurateWordsLabel,
+        highestMistakeWordsCount: d.highestMistakeWordsCount ?? emailTopStats.highestMistakeWordsCount,
+        highestMistakeCategoryLabel: d.highestMistakeCategoryLabel || emailTopStats.highestMistakeCategoryLabel,
+        topRepeatedMistakeWords: d.topRepeatedMistakeWords || emailTopStats.topRepeatedMistakeWords,
         netSpeed: d.netAdmin || 0,
         grossSpeed: d.grossAdmin || 0,
         netUserSpeed: d.netUserTime || 0,
@@ -8344,8 +8467,8 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
         fullMistakes: reconciled.fullMistakes,
         halfMistakes: reconciled.halfMistakes,
         mistakesDisplay: reconciled.displayLabel,
-        timeDuration: d.timeDuration || '-',
-        timeTaken: d.timeTaken || '-',
+        timeDuration: extractPureDurationLabel(d.timeDuration || '-'),
+        timeTaken: emailTimeTakenClean,
         isCbtExam: Boolean(d.isCbt || d.isCbtExam),
         marksObtained: d.marksObtained ?? d.cbtCorrect ?? 0,
         totalMarks: d.totalMarks ?? d.cbtTotalQ ?? 0,
@@ -8539,7 +8662,8 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     const cbtItems = _normalizeCbtReviewRowsForPdf(d);
     const titleLines = pdf.splitTextToSize(_rpCleanPdfText(d.examNameVal || 'CBT Examination'), contentW - 8);
     const metaLine1 = pdf.splitTextToSize(_rpCleanPdfText(`Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch}`), contentW - 8);
-    const metaLine2 = pdf.splitTextToSize(_rpCleanPdfText(`Category: ${d.passageTitle || '-'} | Duration: ${d.timeDuration || '-'} | Date: ${d.submittedTimeStr || d.dateVal || '-'}`), contentW - 8);
+    const cbtSubmittedSingle = formatSingleSubmissionDateTime(d.dateVal, d.submittedTimeStr, d.timestamp || d.Timestamp);
+    const metaLine2 = pdf.splitTextToSize(_rpCleanPdfText(`Category: ${d.passageTitle || '-'} | Duration: ${extractPureDurationLabel(d.timeDuration || '-')} | Submitted: ${cbtSubmittedSingle}`), contentW - 8);
     const hdrH = 12 + titleLines.length * 5.2 + metaLine1.length * 4 + metaLine2.length * 4 + 4;
     pdf.setFillColor(30, 27, 75);
     pdf.roundedRect(margin, y, contentW, hdrH, 3, 3, 'F');
@@ -8777,7 +8901,10 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     const scHalfMistakes = reconciledErrors.halfMistakes;
     const scTotalMistakes = reconciledErrors.totalWeightedMistakes;
     const scResolvedRuleName = d.ruleName || d.examNameVal || 'Standard Evaluation Rule';
-    const scSubmittedClean = formatCleanSubmissionTimestamp(d.submissionTime || d.timestamp || d.Timestamp || d.submittedTimeStr || d.dateVal || new Date().toISOString());
+    const scSubmittedClean = formatSingleSubmissionDateTime(d.dateVal, d.submittedTimeStr, d.submissionTime || d.timestamp || d.Timestamp);
+    const vecTimeTakenClean = extractPureDurationLabel(d.timeTaken || '-');
+    const vecTimeDurationClean = extractPureDurationLabel(d.timeDuration || '-');
+    const vecTopStats = computeTopMistakeAndAccuracySummary(d);
 
     const scRankStats = (() => {
       try {
@@ -8813,12 +8940,12 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       ? ` | Batch #${scRankStats.batchRank}/${scRankStats.batchTotal} | All-India #${scRankStats.allIndiaRank}/${scRankStats.allIndiaTotal}`
       : '';
     const heroMetaLines = pdf.splitTextToSize(
-      _rpCleanPdfText(`Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch} | Rule: ${scResolvedRuleName} | ${scSubmittedClean}${rankBannerPart}`),
+      _rpCleanPdfText(`Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch} | Rule: ${scResolvedRuleName} | Submitted: ${scSubmittedClean}${rankBannerPart}`),
       contentW - 8
     );
 
     const headerTopH = Math.max(17, 7.5 + heroTitleLines.length * 4.9) + heroMetaLines.length * 3.8 + 4;
-    const kpiGridH = 34; // 2 rows of 3 roomy KPI cards
+    const kpiGridH = 50; // 3 rows of 3 roomy KPI cards (top row includes Accurate Words & Highest Mistake Words)
     const meterH = 10.5;
     const heroTotalH = headerTopH + kpiGridH + meterH + 3;
 
@@ -8851,14 +8978,17 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     pdf.setTextColor(226, 232, 240);
     pdf.text(heroMetaLines, margin + 4, metaY);
 
-    // 2x3 High-Contrast Executive KPI Cards (roomy 58mm width each, zero clipping)
+    // 3x3 High-Contrast Executive KPI Cards (Accurate Words & Highest Mistake Words on top, zero clipping)
     const kpis = [
-      { k: 'NET SPEED (RULE)', v: `${safeNum(d.netAdmin, 0)} WPM`, s: `Gross ${safeNum(d.grossAdmin, 0)} WPM | ${d.timeDuration || '-'}`, c: [5, 150, 105] },
-      { k: 'NET SPEED (USER)', v: `${safeNum(d.netUserTime, 0)} WPM`, s: `Gross ${safeNum(d.grossUserTime, 0)} WPM | ${d.timeTaken || '-'}`, c: [2, 132, 199] },
+      { k: 'ACCURATE WORDS', v: d.accurateWordsLabel || vecTopStats.accurateWordsLabel, s: `${d.accurateWordsPct || vecTopStats.accurateWordsPct} Exact Match`, c: [5, 150, 105] },
+      { k: 'HIGHEST MISTAKE WORDS', v: `${safeNum(d.highestMistakeWordsCount ?? vecTopStats.highestMistakeWordsCount, 0)}`, s: d.highestMistakeCategoryLabel || vecTopStats.highestMistakeCategoryLabel, c: [180, 83, 9] },
       { k: 'ACCURACY', v: `${safeNum(d.accuracy, 0)}%`, s: `Passing Cutoff: ${safeNum(d.passingCutoffPct, 95)}%`, c: [79, 70, 229] },
+      { k: 'NET SPEED (RULE)', v: `${safeNum(d.netAdmin, 0)} WPM`, s: `Gross ${safeNum(d.grossAdmin, 0)} WPM | ${vecTimeDurationClean}`, c: [5, 150, 105] },
+      { k: 'NET SPEED (USER)', v: `${safeNum(d.netUserTime, 0)} WPM`, s: `Gross ${safeNum(d.grossUserTime, 0)} WPM | ${vecTimeTakenClean}`, c: [2, 132, 199] },
       { k: 'TOTAL MISTAKES', v: `${scTotalMistakes}`, s: `Full: ${scFullMistakes} | Half: ${scHalfMistakes}`, c: [220, 38, 38] },
-      { k: 'COMPLETION', v: `${safeNum(scCompletionPct, 0)}%`, s: `${safeNum(d.matchingWords, 0)} / ${safeNum(d.totalWordsMaterial, 0)} Words Matched`, c: [124, 58, 237] },
-      { k: 'BACKSPACES', v: `${safeNum(d.totalBackspaces, 0)}`, s: `Rule: ${d.backspaceRuleLabel || 'Unlimited'}`, c: [217, 119, 6] }
+      { k: 'COMPLETION', v: `${safeNum(scCompletionPct, 0)}%`, s: `${safeNum(d.matchingWords, 0)} / ${safeNum(d.totalWordsMaterial, 0)} Matched`, c: [124, 58, 237] },
+      { k: 'BACKSPACES', v: `${safeNum(d.totalBackspaces, 0)}`, s: `Rule: ${d.backspaceRuleLabel || 'Unlimited'}`, c: [217, 119, 6] },
+      { k: 'TIME USED / RULE', v: vecTimeTakenClean, s: `Rule Limit: ${vecTimeDurationClean}`, c: [15, 118, 110] }
     ];
     const kpiStartY = y + headerTopH + 2.2;
     const kw = (contentW - 12) / 3;
@@ -8866,26 +8996,26 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       const rIdx = Math.floor(idx / 3);
       const cIdx = idx % 3;
       const kx = margin + 4 + cIdx * (kw + 2);
-      const ky = kpiStartY + rIdx * 16.5;
+      const ky = kpiStartY + rIdx * 16.0;
       pdf.setFillColor(255, 255, 255);
-      pdf.roundedRect(kx, ky, kw, 14.8, 1.8, 1.8, 'F');
+      pdf.roundedRect(kx, ky, kw, 14.3, 1.8, 1.8, 'F');
       pdf.setFillColor(kp.c[0], kp.c[1], kp.c[2]);
       pdf.rect(kx, ky, kw, 1.3, 'F');
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(6.4);
+      pdf.setFontSize(6.2);
       pdf.setTextColor(100, 116, 139);
-      pdf.text(kp.k, kx + kw / 2, ky + 4.8, { align: 'center' });
-      pdf.setFontSize(10.4);
+      pdf.text(kp.k, kx + kw / 2, ky + 4.5, { align: 'center' });
+      pdf.setFontSize(9.8);
       pdf.setTextColor(kp.c[0], kp.c[1], kp.c[2]);
-      pdf.text(_rpCleanPdfText(kp.v), kx + kw / 2, ky + 9.8, { align: 'center' });
+      pdf.text(_rpCleanPdfText(kp.v), kx + kw / 2, ky + 9.2, { align: 'center' });
       pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(6.4);
+      pdf.setFontSize(6.1);
       pdf.setTextColor(71, 85, 105);
-      pdf.text(_rpCleanPdfText(kp.s).slice(0, 34), kx + kw / 2, ky + 13.4, { align: 'center' });
+      pdf.text(_rpCleanPdfText(kp.s), kx + kw / 2, ky + 12.8, { align: 'center', maxWidth: kw - 3 });
     });
 
     // Precision Meter bar
-    const meterY = kpiStartY + 34.5;
+    const meterY = kpiStartY + 50.0;
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.1);
     pdf.setTextColor(241, 245, 249);
@@ -8900,8 +9030,8 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     // 1. Evaluation Rule & Timing Specs (concise — no duplicated speeds or mistakes)
     drawSectionBar('1. Timing & Evaluation Rule Parameters');
     const telCells = [
-      { k: 'ALLOTTED DURATION', v: d.timeDuration || '-' },
-      { k: 'ACTUAL TIME TAKEN', v: d.timeTaken || '-' },
+      { k: 'ALLOTTED DURATION', v: vecTimeDurationClean },
+      { k: 'ACTUAL TIME TAKEN', v: vecTimeTakenClean },
       { k: 'WORD COUNT FORMULA', v: d.wordCountFormula || '1 Space = 1 Word' },
       { k: 'ERROR RELAXATION', v: `${d.errorRelaxed || '0%'} (x${d.penaltyWord || '1.0'})` }
     ];
@@ -8910,16 +9040,17 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       const tx = margin + i * (tw + 2);
       pdf.setFillColor(248, 250, 252);
       pdf.setDrawColor(203, 213, 225);
-      pdf.roundedRect(tx, y, tw, 11.5, 1.5, 1.5, 'FD');
+      pdf.roundedRect(tx, y, tw, 12.5, 1.5, 1.5, 'FD');
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(6.2);
       pdf.setTextColor(100, 116, 139);
       pdf.text(tc.k, tx + 2.5, y + 4.2);
-      pdf.setFontSize(8);
+      pdf.setFontSize(7.6);
       pdf.setTextColor(15, 23, 42);
-      pdf.text(_rpCleanPdfText(tc.v).slice(0, 24), tx + 2.5, y + 9.2);
+      const cellValLines = pdf.splitTextToSize(_rpCleanPdfText(tc.v), tw - 5).slice(0, 2);
+      pdf.text(cellValLines, tx + 2.5, y + 8.6);
     });
-    y += 14.5;
+    y += 15.5;
 
     // 2. Detailed Mistake Breakdown (2x4 grid — clean, zero overflow)
     drawSectionBar('2. Detailed Mistake Classification & Volume Breakdown');
@@ -8956,9 +9087,9 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       y += 15.2;
     }
 
-    // Optional Pitman Shorthand Plate Image Section
+    // Optional Pitman Shorthand Plate Image Section (STRICTLY Pitman exams only, never Audio)
     let nextSecIdx = 3;
-    if (d.pitmanImageUrl) {
+    if (!d.isAudioExam && d.pitmanImageUrl) {
       const pitImg = await _loadImageDataUrlForPdf(d.pitmanImageUrl);
       if (pitImg && pitImg.dataUrl) {
         const maxImgW = contentW - 8;
@@ -8973,6 +9104,24 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
         pdf.setDrawColor(203, 213, 225);
         pdf.roundedRect(margin, y, contentW, drawH + 5, 2, 2, 'FD');
         pdf.addImage(pitImg.dataUrl, pitImg.format || 'JPEG', margin + (contentW - drawW) / 2, y + 2.5, drawW, drawH, undefined, 'FAST');
+        y += drawH + 8;
+      }
+    }
+    if (d.isAudioExam && d.shorthandPadUrl) {
+      const padImg = await _loadImageDataUrlForPdf(d.shorthandPadUrl);
+      if (padImg && padImg.dataUrl) {
+        const maxImgW = contentW - 8;
+        const maxImgH = 88;
+        const ratio = Math.min(maxImgW / Math.max(1, padImg.width), maxImgH / Math.max(1, padImg.height));
+        const drawW = Math.max(24, padImg.width * ratio);
+        const drawH = Math.max(18, padImg.height * ratio);
+        drawSectionBar(`${nextSecIdx}. Candidate Uploaded Shorthand Steno Pad`);
+        nextSecIdx++;
+        ensureSpace(drawH + 8);
+        pdf.setFillColor(255, 255, 255);
+        pdf.setDrawColor(203, 213, 225);
+        pdf.roundedRect(margin, y, contentW, drawH + 5, 2, 2, 'FD');
+        pdf.addImage(padImg.dataUrl, padImg.format || 'JPEG', margin + (contentW - drawW) / 2, y + 2.5, drawW, drawH, undefined, 'FAST');
         y += drawH + 8;
       }
     }
@@ -9380,6 +9529,55 @@ export async function downloadOfficialEvaluatedAnswerSheetPdf() {
     }
   }
 }
+
+export async function triggerSubmittedCbtPdf(mode = 'download') {
+  const cbtRec = window._lastSubmittedCbtRecord || window._currentComparisonItem;
+  if (!cbtRec) {
+    showToast('⚠️ No CBT exam result found to export.');
+    return;
+  }
+  const timeDuration = extractPureDurationLabel(cbtRec.TimeDuration || cbtRec.timeDuration || '20 Mins');
+  const cbtTimeTaken = extractPureDurationLabel(cbtRec.TimeUsed || cbtRec.timeUsed || cbtRec.TimeTaken || cbtRec.timeTaken || timeDuration);
+  const dateVal = typeof formatLocalDate === 'function'
+    ? formatLocalDate(cbtRec.Date || cbtRec.date || cbtRec.TypingDate || '')
+    : String(cbtRec.Date || cbtRec.date || cbtRec.TypingDate || '-');
+  const submittedTimeStr = formatSingleSubmissionDateTime(
+    cbtRec.TypingDate || cbtRec.typingDate || cbtRec.Date || cbtRec.date || dateVal,
+    cbtRec.submissionTime || cbtRec.SubmissionTime || cbtRec.TimeUsed || cbtRec.timeUsed,
+    cbtRec.Timestamp || cbtRec.timestamp
+  );
+  const cbtCorrect = cbtRec.correctCount ?? cbtRec.CorrectWords ?? cbtRec.correctWords ?? 0;
+  const cbtWrong = cbtRec.wrongCount ?? cbtRec.WrongTyped ?? cbtRec.wrongTyped ?? 0;
+  const cbtSkipped = cbtRec.unansweredCount ?? cbtRec.WordLeft ?? cbtRec.wordLeft ?? 0;
+  const cbtTotalQ = cbtRec.TotalWord ?? cbtRec.totalWord ?? (Number(cbtCorrect) + Number(cbtWrong) + Number(cbtSkipped));
+  window._lastEvaluatedSheetExportData = {
+    isCbtExam: true,
+    examNameVal: String(cbtRec.ExamName || cbtRec.examName || 'CBT Examination'),
+    passageTitle: String(cbtRec.PassageTitle || cbtRec.passageTitle || cbtRec.Title || 'SSC / General CBT Mock Exam'),
+    dateVal,
+    submittedTimeStr,
+    timeDuration,
+    timeTaken: cbtTimeTaken,
+    accuracy: cbtRec.AccuracyPercentage ?? cbtRec.accuracyPercentage ?? 0,
+    status: cbtRec.Status || cbtRec.status || 'COMPLETED',
+    cbtCorrect,
+    cbtWrong,
+    cbtSkipped,
+    cbtTotalQ,
+    marksObtained: cbtRec.MarksObtained ?? cbtRec.marksObtained ?? cbtCorrect,
+    totalMarks: cbtRec.TotalMarks ?? cbtRec.totalMarks ?? cbtTotalQ,
+    candidateName: cbtRec.UserName || cbtRec.userName || (portalState.currentUser ? (portalState.currentUser.name || 'Candidate') : 'Candidate'),
+    candidateId: cbtRec.UserID || cbtRec.userId || (portalState.currentUser ? (portalState.currentUser.userId || 'RP-STD') : 'RP-STD'),
+    candidateBatch: cbtRec.Batch || cbtRec.batch || (portalState.currentUser ? (portalState.currentUser.batch || 'General') : 'General'),
+    reviewItems: Array.isArray(cbtRec.cbtQuestionsReview) ? cbtRec.cbtQuestionsReview : []
+  };
+  if (mode === 'email') {
+    await dispatchActiveScorecardPdf('email');
+  } else {
+    await downloadOfficialEvaluatedAnswerSheetPdf();
+  }
+}
+window.triggerSubmittedCbtPdf = triggerSubmittedCbtPdf;
 
 window.isHomophoneConfusionPair = areHomophones;
 

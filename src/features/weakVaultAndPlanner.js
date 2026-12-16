@@ -336,6 +336,7 @@ export let _weakVaultClearArmUntil = 0;
 
 window.saveWeakOutlinesVault = function(list) {
         invalidateWeakVaultMemoCache();
+        window.__rpWeakVaultBackfillSettledSig = '';
         try {
             const uid = getCurrentLoggedInUserStorageUid();
             if (!uid) return;
@@ -1679,6 +1680,7 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
             }
 
             if (hasRemainingUnprocessed && !window.__rpWeakVaultBackfillTimer) {
+                window.__rpWeakVaultBackfillSettledSig = '';
                 const runNextSlice = () => {
                     window.__rpWeakVaultBackfillTimer = null;
                     if (!portalState.currentUser) return;
@@ -1697,13 +1699,18 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                         runNextSlice();
                     }
                 }, 260);
-            } else if (!hasRemainingUnprocessed && window.__rpWeakVaultPendingCloudSync) {
-                window.__rpWeakVaultPendingCloudSync = false;
-                if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
-                if (portalState.activeTab === 'weak-vault' && typeof window.renderDashboardWeakOutlinesVault === 'function') {
-                    window.renderDashboardWeakOutlinesVault();
-                } else if (portalState.activeTab === 'dashboard' && typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
-                    window.renderDashboardWeeklyErrorTrendSummary(true);
+            } else if (!hasRemainingUnprocessed) {
+                const histPoolA = Array.isArray(portalState.globalData && portalState.globalData.userHistory) ? portalState.globalData.userHistory.length : 0;
+                const histPoolB = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList.length : 0;
+                window.__rpWeakVaultBackfillSettledSig = `${currentUid}|${histPoolA}|${histPoolB}|${vault.length}`;
+                if (window.__rpWeakVaultPendingCloudSync) {
+                    window.__rpWeakVaultPendingCloudSync = false;
+                    if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
+                    if (portalState.activeTab === 'weak-vault' && typeof window.renderDashboardWeakOutlinesVault === 'function') {
+                        window.renderDashboardWeakOutlinesVault();
+                    } else if (portalState.activeTab === 'dashboard' && typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
+                        window.renderDashboardWeeklyErrorTrendSummary(true);
+                    }
                 }
             }
             return vault;
@@ -1724,7 +1731,14 @@ window.seedWeakVaultFromHistoryOrMaterials = function() {
             legacySeeds.every(k => vault.some(v => String(v.word || '').toLowerCase() === k && String(v.typed || '') === 'Outline Drill'))
         ) {
             vault = [];
+            window.__rpWeakVaultBackfillSettledSig = '';
             try { localStorage.setItem(`${WEAK_VAULT_STORAGE_KEY}::${currentUid}`, '[]'); } catch (e) {}
+        }
+        const histPoolA = Array.isArray(portalState.globalData && portalState.globalData.userHistory) ? portalState.globalData.userHistory.length : 0;
+        const histPoolB = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList.length : 0;
+        const fastSig = `${currentUid}|${histPoolA}|${histPoolB}|${vault.length}`;
+        if (!window.__rpWeakVaultBackfillTimer && window.__rpWeakVaultBackfillSettledSig === fastSig) {
+            return vault;
         }
         return window.syncWeakVaultFromAudioAndPitmanHistory();
     };
@@ -2091,13 +2105,67 @@ window.setWeakVaultFilterMode = function(mode) {
 window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
         const vault = window.seedWeakVaultFromHistoryOrMaterials();
         const activeSrc = window.__weakVaultSourceTab || 'all';
+        const q = String(document.getElementById('weak-vault-search-input')?.value || '').toLowerCase().trim();
+        const mode = window.__weakVaultFilterMode || 'all';
+
         const srcCounts = { all: vault.length, audio: 0, pitman: 0, typing: 0 };
-        vault.forEach(item => {
+        let totalPendingBadge = 0;
+        let scopedTotalCount = 0;
+        let pendingCount = 0;
+        let masteredCount = 0;
+        let accurateWordsTotal = 0;
+        let highestMistakeItem = null;
+        let highestMistakeCount = 0;
+        const validKeys = new Set();
+        const filteredRows = [];
+
+        // Single-pass classification + timestamp extraction + filtering so 5,000+ words never lag or freeze
+        for (let i = 0; i < vault.length; i++) {
+            const item = vault[i];
+            if (!item || !item.word) continue;
             const srcs = window.classifyWeakWordSources(item);
+            const primarySrc = srcs[0] || 'typing';
             if (srcs.includes('audio')) srcCounts.audio++;
             if (srcs.includes('pitman')) srcCounts.pitman++;
             if (srcs.includes('typing')) srcCounts.typing++;
-        });
+            if (!item.mastered) totalPendingBadge++;
+
+            const wordKey = String(item.word || '').trim().toLowerCase();
+            const itemKey = `${wordKey}::${primarySrc}`;
+            validKeys.add(itemKey);
+
+            if (activeSrc !== 'all' && !srcs.includes(activeSrc)) continue;
+            scopedTotalCount++;
+            const wrongNum = Number(item.wrongCount ?? item.count) || 0;
+            const correctNum = Number(item.correctCount) || 0;
+            accurateWordsTotal += correctNum;
+            if (!item.mastered && wrongNum > highestMistakeCount) {
+                highestMistakeCount = wrongNum;
+                highestMistakeItem = item;
+            } else if (!highestMistakeItem && wrongNum > highestMistakeCount) {
+                highestMistakeCount = wrongNum;
+                highestMistakeItem = item;
+            }
+            if (item.mastered) masteredCount++;
+            else pendingCount++;
+
+            if (mode === 'pending' && item.mastered) continue;
+            if (mode === 'mastered' && !item.mastered) continue;
+            if (q) {
+                const hay = `${item.word || ''} ${item.category || ''} ${item.typed || ''}`.toLowerCase();
+                if (!hay.includes(q)) continue;
+            }
+            filteredRows.push({
+                item,
+                primarySrc,
+                itemKey,
+                wordKey,
+                wrongNum: wrongNum || 1,
+                correctNum,
+                tsMs: _parseItemTimestampMs(item)
+            });
+        }
+
         ['all', 'audio', 'pitman', 'typing'].forEach(t => {
             const cntEl = document.getElementById(`weak-vault-src-count-${t}`);
             if (cntEl) cntEl.textContent = `(${srcCounts[t]})`;
@@ -2105,43 +2173,38 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
             if (tabBtn) tabBtn.classList.toggle('active', activeSrc === t);
         });
 
-        const srcScopedVault = activeSrc === 'all'
-            ? vault
-            : vault.filter(item => window.classifyWeakWordSources(item).includes(activeSrc));
-        const pendingCount = srcScopedVault.filter(v => !v.mastered).length;
-        const masteredCount = srcScopedVault.filter(v => v.mastered).length;
+        filteredRows.sort((a, b) => {
+            if (Boolean(a.item.mastered) !== Boolean(b.item.mastered)) return a.item.mastered ? 1 : -1;
+            const wrongDiff = b.wrongNum - a.wrongNum;
+            if (wrongDiff !== 0) return wrongDiff;
+            return b.tsMs - a.tsMs;
+        });
 
         // Update KPI counters in #view-weak-vault
         const totalKpi = document.getElementById('weak-vault-kpi-total');
         const pendingKpi = document.getElementById('weak-vault-kpi-pending');
         const masteredKpi = document.getElementById('weak-vault-kpi-mastered');
+        const highestKpi = document.getElementById('weak-vault-kpi-highest');
+        const accurateKpi = document.getElementById('weak-vault-kpi-accurate');
         const badgeEl = document.getElementById('weak-outlines-count-badge');
-        if (totalKpi) totalKpi.textContent = String(srcScopedVault.length);
+        if (totalKpi) totalKpi.textContent = String(scopedTotalCount);
         if (pendingKpi) pendingKpi.textContent = String(pendingCount);
         if (masteredKpi) masteredKpi.textContent = String(masteredCount);
-        if (badgeEl) badgeEl.textContent = `${vault.filter(v => !v.mastered).length} Needs Practice`;
+        if (highestKpi) {
+            highestKpi.textContent = highestMistakeItem
+                ? `${highestMistakeItem.word} (${highestMistakeCount}x)`
+                : '0';
+            highestKpi.title = highestMistakeItem
+                ? `Most frequently missed word: ${highestMistakeItem.word} (${highestMistakeCount} mistakes)`
+                : 'No mistakes recorded';
+        }
+        if (accurateKpi) accurateKpi.textContent = String(accurateWordsTotal);
+        if (badgeEl) badgeEl.textContent = `${totalPendingBadge} Needs Practice`;
 
         // Render clean inline list inside #view-weak-vault
         const inlineListEl = document.getElementById('weak-vault-inline-list');
         if (inlineListEl) {
-            const q = String(document.getElementById('weak-vault-search-input')?.value || '').toLowerCase().trim();
-            const mode = window.__weakVaultFilterMode || 'all';
-            let filtered = srcScopedVault.filter(item => {
-                if (mode === 'pending' && item.mastered) return false;
-                if (mode === 'mastered' && !item.mastered) return false;
-                if (q) {
-                    const hay = `${item.word || ''} ${item.category || ''} ${item.typed || ''}`.toLowerCase();
-                    if (!hay.includes(q)) return false;
-                }
-                return true;
-            }).sort((a, b) => {
-                if (Boolean(a.mastered) !== Boolean(b.mastered)) return a.mastered ? 1 : -1;
-                const wrongDiff = (Number(b.wrongCount ?? b.count) || 0) - (Number(a.wrongCount ?? a.count) || 0);
-                if (wrongDiff !== 0) return wrongDiff;
-                return _parseItemTimestampMs(b) - _parseItemTimestampMs(a);
-            });
-
-            if (srcScopedVault.length === 0) {
+            if (scopedTotalCount === 0) {
                 window.__lastFilteredWeakVaultWords = [];
                 if (window.__selectedWeakVaultWords) window.__selectedWeakVaultWords.clear();
                 const tabFriendly = activeSrc === 'audio' ? 'Audio Dictation' : (activeSrc === 'pitman' ? 'Pitman Shorthand' : (activeSrc === 'typing' ? 'Typing Test' : 'Weak Outlines Vault'));
@@ -2154,23 +2217,22 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                     activeSrc === 'all' ? "navigateTo('audio')" : "window.setWeakVaultSourceTab('all')"
                 );
                 window.syncWeakVaultBulkBar();
-            } else if (filtered.length === 0) {
+            } else if (filteredRows.length === 0) {
                 window.__lastFilteredWeakVaultWords = [];
                 inlineListEl.innerHTML = `<div style="padding:20px; text-align:center; font-size:12.5px; color:var(--text-muted); border:1px dashed var(--border); border-radius:10px;">No saved words match this filter or search query.</div>`;
                 window.syncWeakVaultBulkBar();
             } else {
-                const validKeys = new Set(vault.map(v => `${String(v.word || '').trim().toLowerCase()}::${window.classifyWeakWordSources(v)[0] || 'typing'}`));
                 if (window.__selectedWeakVaultWords) {
                     Array.from(window.__selectedWeakVaultWords).forEach(k => { if (!validKeys.has(k)) window.__selectedWeakVaultWords.delete(k); });
                 } else {
                     window.__selectedWeakVaultWords = new Set();
                 }
-                window.__lastFilteredWeakVaultWords = filtered.map(item => `${String(item.word || '').trim().toLowerCase()}::${window.classifyWeakWordSources(item)[0] || 'typing'}`).filter(Boolean);
+                window.__lastFilteredWeakVaultWords = filteredRows.map(r => r.itemKey);
 
-                // Paginate Weak Vault list + O(1) Words lookup so 1,000+ words never freeze the browser (#11)
-                const visibleLimit = Math.max(40, Number(window.__weakVaultVisibleLimit) || 40);
-                const visibleSlice = filtered.slice(0, visibleLimit);
-                const remainingCount = Math.max(0, filtered.length - visibleSlice.length);
+                // Paginate Weak Vault list + O(1) Words lookup so 1,000+ words never freeze the browser
+                const visibleLimit = Math.max(25, Number(window.__weakVaultVisibleLimit) || 25);
+                const visibleSlice = filteredRows.slice(0, visibleLimit);
+                const remainingCount = Math.max(0, filteredRows.length - visibleSlice.length);
 
                 // Pre-index word outline status once for visible slice
                 const wordStatusCache = new Map();
@@ -2183,16 +2245,11 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                     return res;
                 };
 
-                inlineListEl.innerHTML = visibleSlice.map(item => {
+                inlineListEl.innerHTML = visibleSlice.map(({ item, primarySrc: itemSrc, itemKey, wordKey, wrongNum: wrongTimes, correctNum: correctTimes }) => {
                     const rawWord = String(item.word || '');
-                    const wordKey = rawWord.trim().toLowerCase();
                     const safeWord = window.escapeHtml(rawWord);
                     const safeJs = safeWord.replace(/'/g, "\\'");
-                    const itemSrc = window.classifyWeakWordSources(item)[0] || 'typing';
-                    const itemKey = `${wordKey}::${itemSrc}`;
                     const isChecked = Boolean(window.__selectedWeakVaultWords && (window.__selectedWeakVaultWords.has(itemKey) || window.__selectedWeakVaultWords.has(wordKey)));
-                    const wrongTimes = Number(item.wrongCount ?? item.count) || 1;
-                    const correctTimes = Number(item.correctCount) || 0;
                     const totalTimes = wrongTimes + correctTimes;
 
                     const wordTabStatus = getFastWordStatus(rawWord);
@@ -2242,7 +2299,7 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                     `;
                 }).join('') + (remainingCount > 0 ? `
                     <div style="display:flex; justify-content:center; align-items:center; gap:10px; padding:12px 0;">
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="window.__weakVaultVisibleLimit = (Number(window.__weakVaultVisibleLimit) || 40) + 60; window.renderDashboardWeakOutlinesVault();">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="window.__weakVaultVisibleLimit = (Number(window.__weakVaultVisibleLimit) || 25) + 50; window.renderDashboardWeakOutlinesVault();">
                             <i class="fa-solid fa-angles-down"></i> Load More (${remainingCount} remaining)
                         </button>
                     </div>
@@ -2324,6 +2381,9 @@ window.clearMasteredWeakOutlines = function() {
 
 window.launchWeakOutlinesCustomDrill = function() {
         window.closeWeakOutlinesVaultModal();
+        if (typeof window.requestExamNativeFullscreen === 'function') {
+            window.requestExamNativeFullscreen(true);
+        }
         const activeSrc = window.__weakVaultSourceTab || 'all';
         const seededVault = window.seedWeakVaultFromHistoryOrMaterials();
         const scoped = activeSrc === 'all' ? seededVault : seededVault.filter(v => window.classifyWeakWordSources(v).includes(activeSrc));
