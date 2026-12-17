@@ -32,7 +32,7 @@ export const TAB_DISPLAY_META = {
   'buy-plans': { icon: 'fa-solid fa-cart-shopping', label: 'Buy Batches & Plans' },
   'batch-leaderboard': { icon: 'fa-solid fa-trophy', label: 'Batch Leaderboard' },
   'attendance-matrix': { icon: 'fa-solid fa-calendar-check', label: 'Attendance & Streak' },
-  'planner-goals': { icon: 'fa-solid fa-calendar-week', label: '7-Day Planner & Goals' },
+  'planner-goals': { icon: 'fa-solid fa-calendar-week', label: 'Study Planner & Daily Goals' },
   'batchhub': { icon: 'fa-solid fa-people-group', label: 'Batch Monitor and communication' },
   'weak-vault': { icon: 'fa-solid fa-vault', label: 'My Weak Outlines Vault' },
   'cbt-revision': { icon: 'fa-solid fa-bookmark', label: 'Saved MCQs & Logbook' },

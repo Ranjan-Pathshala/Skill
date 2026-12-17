@@ -11,6 +11,10 @@ import {
   parseDurationMinutesFromLabel,
   computeDualTimeSpeedSummary,
   resolveHomeworkDateSelection,
+  computeCompletionRateSummary,
+  computeTypedSpanLineSkipStreak,
+  aggregateMinuteTelemetryCheckpoints,
+  computeMonthlyAttendanceRate,
 } from './portalStats.ts';
 import {
   buildDirectNativeDownloadUrl,
@@ -895,6 +899,93 @@ test('Daily Homework Tracker always defaults to todayDate unless user explicitly
   assert.ok(apiCore.includes("window.stopDashboardAutoTimers === 'function'"), 'cleanupAllAuthAndSessionResources must invoke stopDashboardAutoTimers');
   assert.ok(authJs.includes('!isAuthVisible || document.hidden || _showcaseAutoScrollPaused'), 'Showcase marquee RAF loop must stop when auth view is hidden');
 });
+
+test('Planner, Attendance Calendar, History Table, and Detailed Scorecard math & layout refactors', () => {
+  // 1. Completion Rate never falsely hits 100% when words remain unreached or mismatched
+  const partialTimed = computeCompletionRateSummary({
+    matchingWords: 200,
+    typedWords: 210,
+    evaluatedWords: 210,
+    fullPassageWords: 800,
+  });
+  assert.equal(partialTimed.targetPassageWords, 800);
+  assert.equal(partialTimed.completionPct, 25);
+  assert.equal(partialTimed.unreachedWords, 590);
+
+  const mismatchedFull = computeCompletionRateSummary({
+    matchingWords: 750,
+    typedWords: 800,
+    evaluatedWords: 800,
+    fullPassageWords: 800,
+  });
+  assert.equal(mismatchedFull.completionPct, 93.8);
+
+  // 2. Typed-span Line-Skip ignores trailing unreached reference words after last matched word
+  const master50 = Array.from({ length: 50 }, (_, idx) => `w${idx + 1}`);
+  const typedFirst20 = master50.slice(0, 20);
+  assert.equal(
+    computeTypedSpanLineSkipStreak(master50, typedFirst20, 7),
+    0,
+    'Unreached trailing words due to time expiry must not count as a mid-test Line-Skip'
+  );
+
+  // Real mid-passage line-skip of 9 words between w4 and w14 MUST still be detected
+  const typedWithRealSkip = [...master50.slice(0, 4), ...master50.slice(13, 25)];
+  assert.equal(
+    computeTypedSpanLineSkipStreak(master50, typedWithRealSkip, 7),
+    9,
+    'Mid-passage skipped line of 9 words inside typed span must be detected'
+  );
+
+  // 3. Minute-by-Minute telemetry aggregator captures full M1..M10 duration cleanly
+  const tenMinCheckpoints = [];
+  for (let sec = 15; sec <= 600; sec += 15) {
+    const mins = sec / 60;
+    tenMinCheckpoints.push({
+      elapsedMs: sec * 1000,
+      words: Math.round(mins * 80),
+      errors: Math.floor(mins),
+    });
+  }
+  const minuteSlices = aggregateMinuteTelemetryCheckpoints(tenMinCheckpoints);
+  assert.equal(minuteSlices.length, 10, '10-minute test must record M1 through M10 slices');
+  assert.equal(minuteSlices[0].minute, 1);
+  assert.equal(minuteSlices[9].minute, 10);
+  assert.equal(minuteSlices[9].cumWords, 800);
+
+  // 4. Current-month Attendance Rate divides by elapsed days rather than full month length
+  const currentMonthAtt = computeMonthlyAttendanceRate({
+    activeDaysCount: 8,
+    daysInMonth: 31,
+    isCurrentMonth: true,
+    elapsedDaysInMonth: 17,
+  });
+  assert.equal(currentMonthAtt.denominatorDays, 17);
+  assert.equal(currentMonthAtt.attendancePct, 47);
+
+  // 5. Source & template invariants for Planner, Attendance, History Table & Scorecard Modal
+  const plannerHtml = fs.readFileSync(path.resolve(ROOT_DIR, 'src/templates/views/planner-goals.html'), 'utf8');
+  const attendanceHtml = fs.readFileSync(path.resolve(ROOT_DIR, 'src/templates/views/attendance-matrix.html'), 'utf8');
+  const testHtml = fs.readFileSync(path.resolve(ROOT_DIR, 'src/templates/views/test.html'), 'utf8');
+  const coreModalsHtml = fs.readFileSync(path.resolve(ROOT_DIR, 'src/templates/modals/core-modals.html'), 'utf8');
+  const typingJs = fs.readFileSync(path.resolve(ROOT_DIR, 'src/features/typingAndEvaluation.js'), 'utf8');
+  const hooksJs = fs.readFileSync(path.resolve(ROOT_DIR, 'src/features/registerHooks.js'), 'utf8');
+  const dashJs = fs.readFileSync(path.resolve(ROOT_DIR, 'src/features/dashboardAndProfile.js'), 'utf8');
+  const polishCss = fs.readFileSync(path.resolve(ROOT_DIR, 'src/styles/theme-polish.css'), 'utf8');
+
+  assert.ok(!plannerHtml.includes('id="daily-goal-active-saved-banner"'), 'Redundant active goal saved banner must be removed');
+  assert.ok(plannerHtml.includes('Clear Week'), 'Planner reset action must be labeled Clear Week');
+  assert.ok(!attendanceHtml.includes('<input type="month" id="student-attendance-month-picker"'), 'Duplicate month input must be hidden');
+  assert.ok(testHtml.includes('id="history-prev-btn"') && testHtml.includes('id="history-next-btn"'), 'History pagination buttons must have explicit IDs for single-page hiding');
+  assert.ok(typingJs.includes('Speed (Rule / User)') && typingJs.includes('>View Scorecard<'), 'History table must merge speed columns and use compact View Scorecard action');
+  assert.ok(!typingJs.includes('container.appendChild(createInlineDataLoadStatusEl(false))'), 'Debug All Material Loaded badge must not be appended to test history');
+  assert.ok(typingJs.includes('Scoring Formula:') && typingJs.includes('Show verified words ▾'), 'Scorecard must display scoring formula and collapse Section H by default');
+  assert.ok(hooksJs.includes('computeTypedSpanLineSkipStreak(oTokens, tTokens, 7)'), 'Forensic Line-Skip must use typed-span alignment helper');
+  assert.ok(!dashJs.includes('id="comparison-heatmap-toggle-btn"'), 'Static Heatmap ON pill must be removed');
+  assert.ok(polishCss.includes('grid-template-columns: repeat(4, minmax(0, 1fr))'), 'Scorecard KPI grid must use balanced 4x2 desktop columns');
+  assert.ok(coreModalsHtml.includes('opacity: 0.025'), 'Reader modal watermark must stay light over tables and charts');
+});
+
 
 
 

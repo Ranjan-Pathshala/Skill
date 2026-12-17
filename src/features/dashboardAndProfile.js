@@ -3162,7 +3162,7 @@ export function refreshVisibleDataLoadFooters() {
           const cardCount = Array.from(parent.children).filter(
             (ch) => !ch.classList.contains('inline-data-load-status') && !ch.classList.contains('rp-stream-status-footer') && !ch.classList.contains('rp-vc-coming-soon-card')
           ).length;
-          if (!window.isPortalDataLoading && (parentId === 'pdf-grid' || (cardCount === 0 && node.dataset.endOfList === 'true'))) {
+          if (!window.isPortalDataLoading && (parentId === 'pdf-grid' || parentId === 'test-history-container' || (cardCount === 0 && node.dataset.endOfList === 'true'))) {
             node.remove();
             return;
           }
@@ -4927,7 +4927,6 @@ export function buildComparisonHeatmapHtml(snapshotObj) {
       const rhythmColor = rhythmPct === null
         ? 'var(--text-muted)'
         : (rhythmPct >= 85 ? '#059669' : (rhythmPct >= 65 ? '#d97706' : '#dc2626'));
-      const isEnabled = window.isComparisonHeatmapVisible !== false;
 
       const chipsHtml = sortedBySlowest.length === 0
         ? `<span style="font-size: 11.5px; color: var(--text-muted);">Per-key latency telemetry was not stored for this older submission. New typing, audio, and Pitman tests automatically record exact per-key latency and rhythm steadiness here.</span>`
@@ -4954,11 +4953,8 @@ export function buildComparisonHeatmapHtml(snapshotObj) {
               <span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(245,158,11,0.16); color: #d97706;">🟡 Medium (160–280ms)</span>
               <span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(239,68,68,0.16); color: #dc2626;">🔴 Slow (&gt;280ms)</span>
             </div>
-            <button type="button" id="comparison-heatmap-toggle-btn" class="btn btn-sm" style="padding: 4px 12px; font-size: 11px; font-weight: 800; background: var(--surface); border: 1.5px solid ${isEnabled ? '#10b981' : '#94a3b8'}; color: ${isEnabled ? '#059669' : 'var(--text-muted)'}; border-radius: 999px;" onclick="toggleComparisonModalHeatmap()">
-              <i class="fa-solid fa-fire-flame-curved"></i> Rhythm &amp; Latency Heatmap: <span id="comparison-heatmap-state-txt">${isEnabled ? 'ON' : 'OFF'}</span>
-            </button>
           </div>
-          <div id="comparison-heatmap-body-panel" style="display: ${isEnabled ? 'flex' : 'none'}; flex-direction: column; gap: 8px;">
+          <div id="comparison-heatmap-body-panel" style="display: flex; flex-direction: column; gap: 8px;">
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px; font-variant-numeric: tabular-nums;">
               <div style="background: var(--surface); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 11.5px;">
                 <span style="color: var(--text-muted); font-weight: 700;">Avg Key Latency:</span>
@@ -5416,7 +5412,7 @@ export function setupDedicatedTabsAndMoveSections() {
       TAB_DISPLAY_META['weak-vault'] = { icon: 'fa-solid fa-vault', label: 'My Weak Outlines Vault' };
       TAB_DISPLAY_META['batchhub'] = { icon: 'fa-solid fa-people-group', label: 'Batch Monitor and communication' };
       TAB_DISPLAY_META['cbt-revision'] = { icon: 'fa-solid fa-bookmark', label: 'Saved MCQs & Logbook' };
-      TAB_DISPLAY_META['planner-goals'] = { icon: 'fa-solid fa-calendar-week', label: '7-Day Planner & Goals' };
+      TAB_DISPLAY_META['planner-goals'] = { icon: 'fa-solid fa-calendar-week', label: 'Study Planner & Daily Goals' };
       delete TAB_DISPLAY_META['official-contacts'];
     }
 

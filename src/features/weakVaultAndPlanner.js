@@ -2743,17 +2743,43 @@ window.toggleWeeklyStudyPlannerTask = function(dayIdx, taskId) {
         window.renderWeeklyStudyPlanner();
     };
 
+let _pendingClearWeekConfirm = false;
+
+window.confirmClearWeeklyStudyPlanner = function() {
+        const st = getStudyPlannerState();
+        st.completedMap = {};
+        st.presetLoaded = false;
+        st.customTasksByDay = {};
+        st.selectedDayIdx = new Date().getDay();
+        _pendingClearWeekConfirm = false;
+        saveStudyPlannerState(st);
+        window.renderWeeklyStudyPlanner();
+        if (typeof showToast === 'function') showToast('Weekly study planner cleared.');
+    };
+
+window.cancelClearWeeklyStudyPlanner = function() {
+        _pendingClearWeekConfirm = false;
+        window.renderWeeklyStudyPlanner();
+    };
+
 window.regenerateWeeklyStudyPlanner = function(resetChecks) {
         const st = getStudyPlannerState();
         if (resetChecks) {
-            st.completedMap = {};
-            st.presetLoaded = false;
-            st.customTasksByDay = {};
+            const hasTasks = Object.values(st.customTasksByDay || {}).some(arr => Array.isArray(arr) && arr.length > 0);
+            const hasCompleted = Object.values(st.completedMap || {}).some(Boolean);
+            if (!hasTasks && !hasCompleted) {
+                if (typeof showToast === 'function') showToast('Study planner is already empty.');
+                return;
+            }
+            _pendingClearWeekConfirm = true;
+            window.renderWeeklyStudyPlanner();
+            return;
         }
+        _pendingClearWeekConfirm = false;
         st.selectedDayIdx = new Date().getDay();
         saveStudyPlannerState(st);
         window.renderWeeklyStudyPlanner();
-        if (typeof showToast === 'function') showToast(resetChecks ? 'Study planner cleared to empty state.' : 'Weekly 7-Day Study Planner refreshed!');
+        if (typeof showToast === 'function') showToast('Jumped to today in 7-Day Study Planner.');
     };
 
 window.renderWeeklyStudyPlanner = function() {
@@ -2767,7 +2793,7 @@ window.renderWeeklyStudyPlanner = function() {
         const customTotal = Object.values(st.customTasksByDay || {}).reduce((acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 0);
         const hasAnyPlan = customTotal > 0;
         if (badgeEl) {
-            badgeEl.textContent = customTotal > 0 ? `Custom Plan (${customTotal} Tasks)` : 'Custom Plan';
+            badgeEl.textContent = customTotal > 0 ? `Custom Plan (${customTotal} Task${customTotal === 1 ? '' : 's'})` : 'Custom Plan';
         }
 
         const getTasksForDay = (idx) => {
@@ -2811,7 +2837,20 @@ window.renderWeeklyStudyPlanner = function() {
         const weeklyPct = weeklyTotalTasks > 0 ? Math.round((weeklyDoneTasks / weeklyTotalTasks) * 100) : 0;
 
         if (summaryEl) {
-            if (hasAnyPlan) {
+            if (_pendingClearWeekConfirm) {
+                summaryEl.style.display = 'flex';
+                summaryEl.style.cssText = 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:10px 14px; border-radius:10px; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.34); font-size:12px;';
+                summaryEl.innerHTML = `
+                    <div style="display:flex; align-items:center; gap:8px; color:var(--danger); font-weight:700;">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                        <span>Clear all tasks and completed checkmarks for this week?</span>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                        <button type="button" class="btn btn-sm" style="background:var(--danger); color:#fff; border:none; min-height:30px; padding:4px 12px; font-weight:700; font-size:11.5px;" onclick="confirmClearWeeklyStudyPlanner()">Yes, Clear Week</button>
+                        <button type="button" class="btn btn-secondary btn-sm" style="min-height:30px; padding:4px 12px; font-weight:700; font-size:11.5px;" onclick="cancelClearWeeklyStudyPlanner()">Cancel</button>
+                    </div>
+                `;
+            } else if (hasAnyPlan) {
                 summaryEl.style.display = 'flex';
                 summaryEl.style.cssText = 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:10px 14px; border-radius:10px; background:rgba(79,70,229,0.08); border:1px solid rgba(79,70,229,0.28); font-size:12px;';
                 summaryEl.innerHTML = `
@@ -2822,7 +2861,7 @@ window.renderWeeklyStudyPlanner = function() {
                     </div>
                     <div class="mono-num" style="display:flex; align-items:center; gap:10px; font-weight:800; color:var(--secondary);">
                         <span>${weeklyDoneTasks}/${weeklyTotalTasks} Done (${weeklyPct}%)</span>
-                        <span style="color:var(--primary);">${selectedDayMeta.isToday ? 'Today • ' : ''}${safeEsc(selectedDayMeta.fullLabel)}</span>
+                        <span style="color:var(--primary);">${selectedDayMeta.isToday ? 'Today · ' : ''}${safeEsc(selectedDayMeta.fullLabel)}</span>
                     </div>
                 `;
             } else {
@@ -2839,33 +2878,36 @@ window.renderWeeklyStudyPlanner = function() {
             const doneCount = dayTasks.filter(t => st.completedMap[`${st.track}_d${idx}_${t.id}`]).length;
             const isSelected = idx === st.selectedDayIdx;
             const isToday = dObj.isToday;
-            const allDone = dayTasks.length > 0 && doneCount === dayTasks.length;
+            const hasDayTasks = dayTasks.length > 0;
+            const allDone = hasDayTasks && doneCount === dayTasks.length;
             const btnStyle = isSelected
-                ? 'padding:8px 4px; border-radius:10px; border:1.5px solid #4f46e5; background:#4f46e5; color:#ffffff; text-align:center; cursor:pointer; box-shadow:0 4px 10px rgba(79,70,229,0.25); transition:all 0.15s ease;'
-                : `padding:8px 4px; border-radius:10px; border:1px solid ${isToday ? 'var(--primary)' : 'var(--border)'}; background:var(--background); color:var(--secondary); text-align:center; cursor:pointer; transition:all 0.15s ease;`;
-            const countColor = isSelected ? '#e0e7ff' : (allDone ? '#059669' : 'var(--text-muted)');
+                ? 'padding:8px 4px; border-radius:10px; border:1.5px solid #4f46e5; background:#4f46e5; color:#ffffff; text-align:center; cursor:pointer; box-shadow:0 4px 10px rgba(79,70,229,0.25); transition:all 0.15s ease; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:58px;'
+                : `padding:8px 4px; border-radius:10px; border:1px solid ${isToday ? 'var(--primary)' : (hasDayTasks ? 'rgba(79,70,229,0.35)' : 'var(--border)')}; background:${hasDayTasks ? 'rgba(79,70,229,0.05)' : 'var(--background)'}; color:var(--secondary); text-align:center; cursor:pointer; transition:all 0.15s ease; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:58px;`;
+            const countColor = isSelected ? '#e0e7ff' : (allDone ? '#059669' : '#4f46e5');
             const subDateColor = isSelected ? '#c7d2fe' : (isToday ? 'var(--primary)' : 'var(--text-muted)');
             return `
                 <button type="button" onclick="selectWeeklyStudyPlannerDay(${idx})" style="${btnStyle}" title="${safeEsc(dObj.fullLabel)}">
                     <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.03em;">${dObj.weekday}${isToday ? ' ★' : ''}</div>
-                    <div class="mono-num" style="font-size:10px; font-weight:700; color:${subDateColor}; margin-top:1px;">${dObj.dateNum} ${dObj.monthStr}</div>
-                    <div class="mono-num" style="font-size:10px; font-weight:800; margin-top:2px; color:${countColor};">${doneCount}/${dayTasks.length}</div>
+                    <div class="mono-num" style="font-size:10px; font-weight:700; color:${subDateColor}; margin-top:2px;">${dObj.dateNum} ${dObj.monthStr}</div>
+                    ${hasDayTasks ? `<div class="mono-num" style="font-size:10px; font-weight:800; margin-top:3px; color:${countColor};">${doneCount}/${dayTasks.length}</div>` : ''}
                 </button>
             `;
         }).join('');
 
         const activeTasks = getTasksForDay(st.selectedDayIdx);
         const addTaskBarHtml = `
-            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:4px; padding:10px; border-radius:10px; border:1px solid var(--border); background:var(--background);">
-                <input type="text" id="study-planner-new-task-input" class="form-control" placeholder="Add a custom study task for ${safeEsc(selectedDayMeta.fullLabel)}..." style="flex:1; min-width:170px; margin:0; padding:7px 10px; font-size:12.5px;" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomStudyPlannerTask();}">
-                <select id="study-planner-new-task-view" class="form-control" style="width:auto; margin:0; padding:7px 10px; font-size:12px;">
-                    <option value="audio">Audio Dictation</option>
-                    <option value="pitman">Pitman Book</option>
-                    <option value="learningtyping">Typing Studio</option>
-                    <option value="typingtest">Skill Typing</option>
-                    <option value="cbttest">CBT Exam</option>
-                </select>
-                <button type="button" class="btn btn-primary btn-sm" onclick="addCustomStudyPlannerTask()" style="white-space:nowrap;">+ Add Task</button>
+            <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:4px; padding:10px; border-radius:10px; border:1px solid var(--border); background:var(--background);">
+                <input type="text" id="study-planner-new-task-input" class="form-control" placeholder="Add a custom study task for ${safeEsc(selectedDayMeta.fullLabel)}..." style="width:100%; box-sizing:border-box; margin:0; padding:8px 11px; font-size:12.5px; min-height:36px;" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomStudyPlannerTask();}">
+                <div style="display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap;">
+                    <select id="study-planner-new-task-view" class="form-control" style="flex:1; min-width:150px; margin:0; padding:6px 10px; font-size:12px; min-height:34px;">
+                        <option value="audio">Audio Dictation</option>
+                        <option value="pitman">Pitman Book</option>
+                        <option value="learningtyping">Typing Studio</option>
+                        <option value="typingtest">Skill Typing</option>
+                        <option value="cbttest">CBT Exam</option>
+                    </select>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="addCustomStudyPlannerTask()" style="white-space:nowrap; min-height:34px; padding:6px 14px; font-weight:700;">+ Add Task</button>
+                </div>
             </div>
         `;
 

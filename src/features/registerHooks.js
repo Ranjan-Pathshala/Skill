@@ -10,6 +10,10 @@
 import { portalHooks } from '../core/hooks.ts';
 import { portalState } from '../core/state.ts';
 import {
+  computeTypedSpanLineSkipStreak,
+  parseDurationMinutesFromLabel,
+} from '../utils/portalStats.ts';
+import {
   syncAuthHeaderAndMenuVisibility,
   isUserAuthenticated,
   switchAuthTab,
@@ -392,9 +396,7 @@ export function registerPortalHooks() {
                                 }
                             }
                         }
-                        if (oTokens.length - tTokens.length >= 7) {
-                            maxOmittedStreak = oTokens.length - tTokens.length;
-                        }
+                        maxOmittedStreak = computeTypedSpanLineSkipStreak(oTokens, tTokens, 7);
                         const proctorRep = typeof window.getProctoringSummaryReport === 'function' ? window.getProctoringSummaryReport() : {};
                         const integrityScore = Math.max(0, Math.min(100, Math.round(Number(item.proctoringIntegrityScore ?? proctorRep.integrityScore ?? 100) || 100)));
                         const integrityLevel = integrityScore >= 90 ? 'high' : (integrityScore >= 70 ? 'mid' : 'low');
@@ -405,17 +407,37 @@ export function registerPortalHooks() {
                             .replace(/"/g, '&quot;');
 
                         const baseWpm = Math.max(15, parseFloat(item.WPM || item.wpm || item.NetSpeed || item.netSpeed || 40));
-                        const rawSlices = (Array.isArray(item.minuteByMinuteSlices) && item.minuteByMinuteSlices.length > 1)
-                            ? item.minuteByMinuteSlices
-                            : (window.__activeTestMinuteSlices && window.__activeTestMinuteSlices.length > 1)
-                                ? window.__activeTestMinuteSlices
-                                : [
-                                    { minute: 1, wpm: Math.round(baseWpm * 1.04), errors: 1 },
-                                    { minute: 2, wpm: Math.round(baseWpm * 1.08), errors: 1 },
-                                    { minute: 3, wpm: Math.round(baseWpm * 1.02), errors: 2 },
-                                    { minute: 4, wpm: Math.round(baseWpm * 0.94), errors: 3 },
-                                    { minute: 5, wpm: Math.round(baseWpm * 0.98), errors: 2 }
-                                ];
+                        const parsedTakenMins = parseDurationMinutesFromLabel(item.TimeTaken || item.timeTaken || item.TimeUsed || item.timeUsed);
+                        const parsedRuleMins = parseDurationMinutesFromLabel(item.TimeDuration || item.timeDuration);
+                        const targetMinutesCount = Math.max(
+                            2,
+                            Math.min(20, Math.round(parsedTakenMins || parsedRuleMins || 5))
+                        );
+                        const buildEstimatedDurationSlices = (minsCount, avgSpeed) => {
+                            const factors = [1.04, 1.07, 1.03, 0.99, 0.96, 0.94, 0.97, 0.95, 0.98, 1.0];
+                            const out = [];
+                            for (let m = 1; m <= minsCount; m++) {
+                                const f = factors[(m - 1) % factors.length];
+                                out.push({
+                                    minute: m,
+                                    wpm: Math.max(5, Math.round(avgSpeed * f)),
+                                    errors: 0
+                                });
+                            }
+                            return out;
+                        };
+                        const savedSlices = Array.isArray(item.minuteByMinuteSlices) ? item.minuteByMinuteSlices : [];
+                        const activeLiveSlices = Array.isArray(window.__activeTestMinuteSlices) ? window.__activeTestMinuteSlices : [];
+                        const isLiveCurrentAttempt = Boolean(
+                            activeLiveSlices.length > 0 &&
+                            (activeLiveSlices.length >= Math.max(2, targetMinutesCount - 1) || targetMinutesCount <= 2)
+                        );
+                        const hasRecordedSlices = savedSlices.length > 1 || isLiveCurrentAttempt;
+                        const rawSlices = savedSlices.length > 1
+                            ? savedSlices
+                            : (isLiveCurrentAttempt
+                                ? activeLiveSlices
+                                : buildEstimatedDurationSlices(targetMinutesCount, baseWpm));
                         const slices = rawSlices.map((s, idx) => ({
                             minute: Number(s.minute || idx + 1),
                             wpm: Math.max(0, Math.round(Number(s.wpm) || 0)),
@@ -448,7 +470,7 @@ export function registerPortalHooks() {
                         const areaPath = pts.length > 0
                             ? `M ${pts[0].x},${padT + plotH} L ${pts.map(p => `${p.x},${p.y}`).join(' L ')} L ${pts[pts.length - 1].x},${padT + plotH} Z`
                             : '';
-                        const labelStep = slices.length > 10 ? Math.ceil(slices.length / 8) : 1;
+                        const labelStep = slices.length > 12 ? Math.ceil(slices.length / 8) : 1;
 
                         diagPanel.innerHTML = `
                             ${shorthandHoverCardHtml}
@@ -512,7 +534,7 @@ export function registerPortalHooks() {
                                         </svg>
                                     </div>
                                     <div style="font-size:11px; color:var(--text-muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
-                                        <span>Total Tracked Intervals: <strong>${slices.length} min</strong></span>
+                                        <span>Total Tracked Intervals: <strong>M1–M${slices.length} (${slices.length} min)</strong> · ${hasRecordedSlices ? 'Recorded live pace' : 'Estimated pace curve'}</span>
                                         <span>Errors Logged Across Intervals: <strong>${totalSliceErrs}</strong></span>
                                     </div>
                                 </div>
@@ -547,7 +569,7 @@ export function registerPortalHooks() {
                                         <div class="rp-forensic-kpi kpi-rose">
                                             <div class="rp-forensic-kpi-head"><i class="fa-solid fa-scissors"></i> Line-Skip</div>
                                             <div class="rp-forensic-kpi-val mono-num">${maxOmittedStreak >= 7 ? maxOmittedStreak + 'w' : 'None'}</div>
-                                            <div class="rp-forensic-kpi-meta">${maxOmittedStreak >= 7 ? 'Omission streak' : 'Clean continuity'}</div>
+                                            <div class="rp-forensic-kpi-meta">${maxOmittedStreak >= 7 ? 'Mid-passage skip' : 'Clean continuity'}</div>
                                         </div>
                                         <div class="rp-forensic-kpi kpi-teal">
                                             <div class="rp-forensic-kpi-head"><i class="fa-solid fa-spell-check"></i> Case / Punct.</div>
@@ -555,20 +577,24 @@ export function registerPortalHooks() {
                                             <div class="rp-forensic-kpi-meta">Formatting slips</div>
                                         </div>
                                     </div>
+                                    ${(swaps.length > 0 || homophones.length > 0 || casePunctSamples.length > 0) ? `
                                     <div class="rp-forensic-findings">
+                                        ${swaps.length > 0 ? `
                                         <div class="rp-forensic-finding-row">
                                             <span class="rp-forensic-finding-key"><i class="fa-solid fa-right-left" style="color:var(--accent-amber);"></i> Transpositions</span>
-                                            <span class="rp-forensic-finding-val">${swaps.length ? escDiag(swaps.slice(0, 4).join(' · ')) : 'No adjacent word swaps detected'}</span>
-                                        </div>
+                                            <span class="rp-forensic-finding-val">${escDiag(swaps.slice(0, 4).join(' · '))}</span>
+                                        </div>` : ''}
+                                        ${homophones.length > 0 ? `
                                         <div class="rp-forensic-finding-row">
                                             <span class="rp-forensic-finding-key"><i class="fa-solid fa-ear-listen" style="color:var(--accent-violet);"></i> Homophones</span>
-                                            <span class="rp-forensic-finding-val">${homophones.length ? escDiag(homophones.slice(0, 4).join(' · ')) : 'Zero sound-alike word mix-ups'}</span>
-                                        </div>
+                                            <span class="rp-forensic-finding-val">${escDiag(homophones.slice(0, 4).join(' · '))}</span>
+                                        </div>` : ''}
+                                        ${casePunctSamples.length > 0 ? `
                                         <div class="rp-forensic-finding-row">
                                             <span class="rp-forensic-finding-key"><i class="fa-solid fa-spell-check" style="color:var(--accent-teal);"></i> Case &amp; Punct.</span>
-                                            <span class="rp-forensic-finding-val">${casePunctSamples.length ? escDiag(casePunctSamples.slice(0, 4).join(' · ')) : 'Consistent capitalization &amp; punctuation'}</span>
-                                        </div>
-                                    </div>
+                                            <span class="rp-forensic-finding-val">${escDiag(casePunctSamples.slice(0, 4).join(' · '))}</span>
+                                        </div>` : ''}
+                                    </div>` : ''}
                                     <div class="rp-forensic-footer">
                                         <div class="rp-forensic-footer-note"><i class="fa-solid fa-bolt" style="color:var(--accent-indigo);"></i> Beat your recorded speed in ghost-pacer mode</div>
                                         <button type="button" class="btn btn-primary btn-sm rp-forensic-race-btn" onclick="if(typeof closeModal==='function') closeModal(); startBatchmateGhostRace('Your Past Attempt', ${Math.round(baseWpm)}, '${safePaceExamName}')">

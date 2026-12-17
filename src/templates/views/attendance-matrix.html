@@ -7,7 +7,7 @@
             <p style="margin: 3px 0 0 0; font-size: 12.5px; color: var(--text-muted);">Calendar-month Present/Absent attendance sheet, active &amp; longest consecutive streaks, and monthly coverage % unified with your Practice Consistency Heatmap.</p>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-            <input type="month" id="student-attendance-month-picker" class="form-control" style="width: auto; min-height: 36px; font-size: 12.5px; margin: 0;" onchange="if(typeof window.renderStudentAttendanceMatrixView==='function') window.renderStudentAttendanceMatrixView()">
+            <input type="hidden" id="student-attendance-month-picker" value="">
             <button type="button" class="btn btn-secondary btn-sm" style="min-height: 36px;" onclick="if(typeof window.renderStudentAttendanceMatrixView==='function') window.renderStudentAttendanceMatrixView()">
               <i class="fa-solid fa-rotate"></i> Refresh
             </button>

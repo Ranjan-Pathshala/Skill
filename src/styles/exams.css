@@ -3,7 +3,7 @@
 /* Global Watermark Overlay (Covers Text, Photos, PDFs, Audio, Exams)[cite: 1] */
     .global-watermark-layer {
       position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 999; color: var(--secondary);
-      display: flex; flex-wrap: wrap; justify-content: space-around; align-content: space-around; opacity: 0.055; overflow: hidden;
+      display: flex; flex-wrap: wrap; justify-content: space-around; align-content: space-around; opacity: 0.03; overflow: hidden;
     }
 
 /* Fullscreen Lock Mode for Live CBT Exam — Hides All Menus & Fits 100% of Visible Browser Viewport Above Taskbar */
@@ -1166,23 +1166,27 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
     }
     .rp-history-desktop-table table {
       width: 100%;
-      min-width: 780px;
       border-collapse: collapse;
       font-size: 12.5px;
       font-variant-numeric: tabular-nums;
     }
+    @media (max-width: 899px) {
+      .rp-history-desktop-table table {
+        min-width: 680px;
+      }
+    }
     .rp-history-desktop-table th {
       text-align: left;
       font-weight: 800;
-      font-size: 11.5px;
+      font-size: 11px;
       color: var(--secondary);
       background: var(--background);
       border-bottom: 1.5px solid var(--border);
-      padding: 10px 10px;
+      padding: 10px 8px;
       white-space: nowrap;
     }
     .rp-history-desktop-table td {
-      padding: 9px 10px;
+      padding: 9px 8px;
       border-bottom: 1px solid var(--border);
       vertical-align: middle;
       color: var(--text);

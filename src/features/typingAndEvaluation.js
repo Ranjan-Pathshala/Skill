@@ -20,7 +20,7 @@ import { areHomophones, buildEvaluationTokens, computeStenoAlignmentDpAsync, com
 import { cleanPdfAsciiText, computeTypingHighlightSegments, hasUnsupportedPdfScript, shouldFetchHistoryDetail, shouldRecordProctoringViolation, shouldTryDirectCorsBeforeGasRelay } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { computeBatchAndAllIndiaPercentile, computeTopMistakeAndAccuracySummary, extractPureDurationLabel, formatCleanSubmissionTimestamp, formatSingleSubmissionDateTime, formatTypingPassageOptionLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
-import { computeDualTimeSpeedSummary } from '../utils/portalStats.ts';
+import { aggregateMinuteTelemetryCheckpoints, computeCompletionRateSummary, computeDualTimeSpeedSummary } from '../utils/portalStats.ts';
 import { hasPdfMagic, stampTopWatermarkOnImageBytes, stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 import { createSmoothSubmissionProgressController } from '../utils/submissionProgress.ts';
 import { getCachedMaterialBytes, putCachedMaterialBytes } from '../utils/materialCache.ts';
@@ -5088,6 +5088,12 @@ export async function submitStenoTest(event) {
       (Boolean(activeLiveTestObj.allowReattempt) && !isUserFreeTierOnly(activeCuForLock))
     )
   );
+  const recordedMinuteSlices = typeof window.finalizeMinuteByMinuteSlices === 'function'
+    ? window.finalizeMinuteByMinuteSlices()
+    : (Array.isArray(window.__activeTestMinuteSlices) ? window.__activeTestMinuteSlices.slice() : []);
+  const fullPassageWordsOriginal = is5StrokeRule
+    ? Math.max(1, Math.round(totalCharacter / 5))
+    : Math.max(1, fullRefTokens.length);
   const payload = {
     historyId: generatedHistoryId,
     HistoryID: generatedHistoryId,
@@ -5167,6 +5173,9 @@ export async function submitStenoTest(event) {
     showingCompletePassageOverride: Boolean(window.showingCompletePassageOverride),
     unreachedTrailingWordsExcluded: unreachedTrailingWordsExcluded,
     evaluatedRefWordCount: effectiveReachedCount,
+    fullPassageWords: fullPassageWordsOriginal,
+    FullPassageWords: fullPassageWordsOriginal,
+    minuteByMinuteSlices: recordedMinuteSlices,
     ruleName: rules.examDisplayName || window.currentActiveExamRuleTitle || resolvedExamTitle,
     keystrokeLatencySnapshot: latencySnapshot,
     keystrokeIntervalsSnapshot: intervalsSnapshot,
@@ -5603,7 +5612,7 @@ export function loadTestHistory(silent = true) {
     portalState.currentUser
   );
   const alreadyLoaded = (_loadedHistoryUid === curUid) || existingOwned.length > 0;
-  const domHasContent = Boolean(container.querySelector('table, .history-card, [data-end-of-list="true"]'));
+  const domHasContent = Boolean(container.dataset.endOfList === 'true' || container.querySelector('table, .history-card, [data-end-of-list="true"]'));
 
   if (!domHasContent || _loadedHistoryUid !== curUid) {
     renderTestHistoryTable();
@@ -5700,7 +5709,34 @@ export function renderTestHistoryTable() {
   const container = document.getElementById('test-history-container');
   if (!container) return;
 
-  const useTimeToggle = document.getElementById('toggle-time-used')?.checked || false;
+  const toggleEl = document.getElementById('toggle-time-used');
+  const toggleLabelEl = document.getElementById('toggle-time-used-label');
+  const useTimeToggle = Boolean(toggleEl && toggleEl.checked);
+  if (toggleLabelEl) {
+    toggleLabelEl.style.borderColor = useTimeToggle ? 'var(--primary)' : 'var(--border)';
+    toggleLabelEl.style.background = useTimeToggle ? 'rgba(37,99,235,0.08)' : 'var(--background)';
+  }
+  const syncHistoryPaginationUi = (curPage, totalPagesCount, totalEntries) => {
+    const pageIndicator = document.getElementById('history-page-indicator');
+    const prevBtn = document.getElementById('history-prev-btn');
+    const nextBtn = document.getElementById('history-next-btn');
+    const safeTotal = Math.max(1, Number(totalPagesCount) || 1);
+    const safeCur = Math.min(safeTotal, Math.max(1, Number(curPage) || 1));
+    if (pageIndicator) {
+      pageIndicator.innerText = totalEntries === 0
+        ? 'Page 1 of 1 (0 entries)'
+        : `Page ${safeCur} of ${safeTotal} (${totalEntries} total entries)`;
+    }
+    const hasMultiplePages = safeTotal > 1;
+    if (prevBtn) {
+      prevBtn.style.display = hasMultiplePages ? 'inline-flex' : 'none';
+      prevBtn.disabled = !hasMultiplePages || safeCur <= 1;
+    }
+    if (nextBtn) {
+      nextBtn.style.display = hasMultiplePages ? 'inline-flex' : 'none';
+      nextBtn.disabled = !hasMultiplePages || safeCur >= safeTotal;
+    }
+  };
   const searchInput = document.getElementById('history-search-input');
   const searchQuery = searchInput ? searchInput.value.toLowerCase().trim() : '';
   const filterSelect = document.getElementById('history-type-filter');
@@ -5824,11 +5860,10 @@ export function renderTestHistoryTable() {
            No matching records found in loaded history for <strong>${escapeHtml(filterStartIso || 'start')}</strong> to <strong>${escapeHtml(filterEndIso || 'today')}</strong>.
            Click <strong>Fetch Range</strong> above to query older server records or <strong>Clear</strong> to show all.
          </div>`
-      : '';
+      : `<div style="padding: 22px 16px; text-align: center; color: var(--text-muted); font-size: 13px; border: 1px dashed var(--border); border-radius: 10px; background: var(--background);">No test attempts recorded yet for this filter.</div>`;
     container.innerHTML = activeRangeHint;
-    container.appendChild(createInlineDataLoadStatusEl(false));
-    const pageIndicator = document.getElementById('history-page-indicator');
-    if (pageIndicator) pageIndicator.innerText = `Page 1 of 1 (0 entries)`;
+    container.dataset.endOfList = 'true';
+    syncHistoryPaginationUi(1, 1, 0);
     return;
   }
 
@@ -5842,10 +5877,30 @@ export function renderTestHistoryTable() {
   const startIndex = (portalState.currentHistoryPage - 1) * HISTORY_PER_PAGE;
   const paginatedList = historyList.slice(startIndex, startIndex + HISTORY_PER_PAGE);
 
-  const pageIndicator = document.getElementById('history-page-indicator');
-  if (pageIndicator) {
-    pageIndicator.innerText = `Page ${portalState.currentHistoryPage} of ${totalPages} (${historyList.length} total entries)`;
-  }
+  syncHistoryPaginationUi(portalState.currentHistoryPage, totalPages, historyList.length);
+
+  const formatHistoryDateCell = (h) => {
+    const rawDate = h.Date || h.date || h.TypingDate || h.typingDate;
+    const humanDate = formatHumanReadableDate(rawDate) || formatLocalDate(rawDate) || '-';
+    const singleDt = formatSingleSubmissionDateTime(
+      rawDate,
+      h.submissionTime || h.SubmissionTime || h.submissionTimeFormatted || h.TimeUsed || h.timeUsed,
+      h.Timestamp || h.timestamp
+    );
+    let timePart = '';
+    if (singleDt && singleDt !== '-' && singleDt.includes(',')) {
+      timePart = singleDt.split(',').slice(1).join(',').trim();
+    } else {
+      const subCandidate = String(h.submissionTime || h.SubmissionTime || h.submissionTimeFormatted || '').trim();
+      if (subCandidate && /\d{1,2}:\d{2}/.test(subCandidate)) {
+        timePart = subCandidate.replace(/\s*GMT[+-]\d{4}\s*\([^)]*\)/gi, '').trim();
+      }
+    }
+    return `
+      <div style="white-space: nowrap; font-weight: 700; color: var(--secondary);">${escapeHtml(humanDate)}</div>
+      ${timePart ? `<div class="mono-num" style="white-space: nowrap; font-size: 10.5px; color: var(--text-muted); margin-top: 2px;">${escapeHtml(timePart)}</div>` : ''}
+    `;
+  };
 
   let html = `
     <div class="rp-history-desktop-table">
@@ -5854,9 +5909,8 @@ export function renderTestHistoryTable() {
         <tr>
           <th>Date</th>
           <th>Exam / Exercise Name</th>
-          <th>Correct / Total Words</th>
-          <th title="Speed calculated against Admin Allotted Rule Duration">Speed (Rule / Admin Time)</th>
-          <th title="Speed calculated against Actual Time Used by Candidate">Speed (User Time)</th>
+          <th>Correct / Total</th>
+          <th title="Net &amp; Gross WPM for Rule/Admin Time vs. User Time">Speed (Rule / User)</th>
           <th>Accuracy / Marks</th>
           <th>Status</th>
           <th style="white-space:nowrap;">Action</th>
@@ -5867,10 +5921,7 @@ export function renderTestHistoryTable() {
 
   paginatedList.forEach((h, index) => {
     const globalIndex = startIndex + index;
-    const localDateDisplay = formatLocalDate(h.Date || h.date) || '-';
-    const safeLocalDateDisplay = escapeHtml(localDateDisplay);
-    const submittedTimestamp = h.submissionTime || h.submissionTimeFormatted || h.TimeUsed || h.timeUsed || '-';
-    const safeSubmittedTimestamp = escapeHtml(submittedTimestamp);
+    const dateCellHtml = formatHistoryDateCell(h);
     const accuracy = parseFloat(h.AccuracyPercentage || h.accuracyPercentage || 0);
     const status = h.Status || h.status || 'FAILED';
     const safeStatus = escapeHtml(status);
@@ -5889,15 +5940,15 @@ export function renderTestHistoryTable() {
       const unlockStr = escapeHtml(new Date(publishMs).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }));
       html += `
         <tr>
-          <td>${safeLocalDateDisplay}</td>
+          <td>${dateCellHtml}</td>
           <td>
             <strong>🔴 LIVE: ${safeExamName}</strong>
             ${exerciseSubLine}
           </td>
-          <td colspan="4" style="text-align:center; color:#b45309; font-weight:700; background:rgba(245,158,11,0.08);">
+          <td colspan="3" style="text-align:center; color:#b45309; font-weight:700; background:rgba(245,158,11,0.08);">
             🔒 Live Test Result Locked — Announces on ${unlockStr}
           </td>
-          <td><span class="role-badge" style="background:#f59e0b;">⏳ SCHEDULED</span></td>
+          <td style="white-space:nowrap;"><span class="role-badge" style="background:#f59e0b;">⏳ SCHEDULED</span></td>
           <td style="white-space:nowrap;"><button class="btn btn-sm btn-secondary rp-view-material-btn" disabled>🔒 Locked</button></td>
         </tr>
       `;
@@ -5917,26 +5968,26 @@ export function renderTestHistoryTable() {
       const statusBg = (status === 'PASSED' || status === 'COMPLETED') ? 'var(--success)' : 'var(--danger)';
       html += `
         <tr style="background: rgba(124, 58, 237, 0.03);">
-          <td>${safeLocalDateDisplay}</td>
+          <td>${dateCellHtml}</td>
           <td>
             <span class="subtab-badge" style="background:rgba(124,58,237,0.14); color:#7c3aed; border:1px solid rgba(124,58,237,0.3); margin-right:4px;">CBT EXAM</span>
             <strong>${safeExamName}</strong>
             ${exerciseSubLine}
           </td>
           <td>
-            <span style="color:#16a34a; font-weight:800;">✔ ${escapeHtml(cbtCorrect)} Correct</span> |
-            <span style="color:#dc2626; font-weight:800;">✖ ${escapeHtml(cbtWrong)} Wrong</span> |
-            <span style="color:var(--text-muted); font-weight:700;">⚪ ${escapeHtml(cbtSkipped)} Skipped</span>
-            <small style="display:block; color:var(--text-muted);">(${escapeHtml(cbtTotalQ)} Total Questions)</small>
+            <span style="color:#16a34a; font-weight:800;">✔ ${escapeHtml(cbtCorrect)}</span> |
+            <span style="color:#dc2626; font-weight:800;">✖ ${escapeHtml(cbtWrong)}</span> |
+            <span style="color:var(--text-muted); font-weight:700;">⚪ ${escapeHtml(cbtSkipped)}</span>
+            <small style="display:block; color:var(--text-muted);">(${escapeHtml(cbtTotalQ)} Qs)</small>
           </td>
-          <td colspan="2" style="text-align:center;">
-            <span style="background:rgba(124,58,237,0.12); color:#7c3aed; padding:4px 10px; border-radius:8px; font-weight:800; font-size:11px;">
-              Objective CBT Exam (${cbtDurLabel})
+          <td style="text-align:center;">
+            <span style="background:rgba(124,58,237,0.12); color:#7c3aed; padding:4px 8px; border-radius:8px; font-weight:800; font-size:11px; white-space:nowrap;">
+              CBT (${cbtDurLabel})
             </span>
           </td>
-          <td><strong style="color:#7c3aed;">${escapeHtml(cbtMarksObt)} / ${escapeHtml(cbtTotalMarks)} Marks</strong></td>
+          <td style="white-space:nowrap;"><strong style="color:#7c3aed;">${escapeHtml(cbtMarksObt)} / ${escapeHtml(cbtTotalMarks)}</strong></td>
           <td style="white-space:nowrap;"><span class="role-badge" style="background: ${statusBg};">${safeStatus}</span></td>
-          <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary rp-view-material-btn" style="background:#7c3aed; white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})"><i class="fa-solid fa-square-poll-vertical"></i> View CBT Scorecard</button></td>
+          <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary rp-view-material-btn" style="background:#7c3aed; white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})"><i class="fa-solid fa-square-poll-vertical"></i> View Scorecard</button></td>
         </tr>
       `;
       return;
@@ -5949,43 +6000,38 @@ export function renderTestHistoryTable() {
       ? parseFloat(h.CorrectWords)
       : (h.correctWords !== undefined ? parseFloat(h.correctWords) : Math.round((accuracy / 100) * (totalWords || totalTyped)));
 
-    const ruleSpeedCell = `
+    const combinedSpeedCell = `
       <div class="rp-dual-speed-stack">
-        <span class="rp-speed-chip is-rule ${!useTimeToggle ? 'is-active-highlight' : ''}">
-          <span>Net: <strong>${escapeHtml(dualSpeed.adminNetWpm)}</strong> · Gross: <strong>${escapeHtml(dualSpeed.adminGrossWpm)}</strong> WPM</span>
+        <span class="rp-speed-chip is-rule ${!useTimeToggle ? 'is-active-highlight' : ''}" title="Rule / Admin Time (${escapeHtml(dualSpeed.timeDurationLabel)})">
+          <span>Rule: Net <strong>${escapeHtml(dualSpeed.adminNetWpm)}</strong> · Gr <strong>${escapeHtml(dualSpeed.adminGrossWpm)}</strong></span>
+          <small class="mono-num" style="opacity:0.85;">(${escapeHtml(dualSpeed.timeDurationLabel)})</small>
         </span>
-        <small class="mono-num" style="color:var(--text-muted); font-size:10.5px;"><i class="fa-regular fa-clock"></i> Rule: ${escapeHtml(dualSpeed.timeDurationLabel)}</small>
-      </div>`;
-
-    const userSpeedCell = `
-      <div class="rp-dual-speed-stack">
-        <span class="rp-speed-chip is-user ${useTimeToggle ? 'is-active-highlight' : ''}">
-          <span>Net: <strong>${escapeHtml(dualSpeed.userNetWpm)}</strong> · Gross: <strong>${escapeHtml(dualSpeed.userGrossWpm)}</strong> WPM</span>
+        <span class="rp-speed-chip is-user ${useTimeToggle ? 'is-active-highlight' : ''}" title="User Time Used (${escapeHtml(dualSpeed.timeTakenLabel)})">
+          <span>User: Net <strong>${escapeHtml(dualSpeed.userNetWpm)}</strong> · Gr <strong>${escapeHtml(dualSpeed.userGrossWpm)}</strong></span>
+          <small class="mono-num" style="opacity:0.85;">(${escapeHtml(dualSpeed.timeTakenLabel)})</small>
         </span>
-        <small class="mono-num" style="color:var(--text-muted); font-size:10.5px;"><i class="fa-solid fa-stopwatch"></i> Used: ${escapeHtml(dualSpeed.timeTakenLabel)}</small>
       </div>`;
 
     const stBg = status === 'PASSED' ? 'var(--success)' : 'var(--danger)';
     html += `
       <tr>
-        <td>${safeLocalDateDisplay}</td>
+        <td>${dateCellHtml}</td>
         <td>
           <strong>${safeExamName}</strong>
           ${exerciseSubLine}
         </td>
-        <td><strong style="color: var(--success);">${escapeHtml(correctWords)}</strong> / ${escapeHtml(totalWords || '-')}</td>
-        <td>${ruleSpeedCell}</td>
-        <td>${userSpeedCell}</td>
-        <td style="white-space:nowrap;">${escapeHtml(accuracy)}%</td>
+        <td style="white-space:nowrap;"><strong style="color: var(--success);">${escapeHtml(correctWords)}</strong> / ${escapeHtml(totalWords || '-')}</td>
+        <td>${combinedSpeedCell}</td>
+        <td style="white-space:nowrap;"><strong>${escapeHtml(accuracy)}%</strong></td>
         <td style="white-space:nowrap;"><span class="role-badge" style="background: ${stBg};">${safeStatus}</span></td>
-        <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary rp-view-material-btn" style="white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})">View Material &amp; Typed</button></td>
+        <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary rp-view-material-btn" style="white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})">View Scorecard</button></td>
       </tr>
     `;
   });
 
   html += `</tbody></table></div>`;
   container.innerHTML = html;
-  container.appendChild(createInlineDataLoadStatusEl(false));
+  container.dataset.endOfList = 'true';
 }
 
 export function paginateHistory(direction) {
@@ -6584,6 +6630,9 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
   let totalWordsMaterial = fullRefTokens.length > 0
     ? (is5StrokeRule ? Math.round(totalStrokesMaterial / 5) : fullRefTokens.length)
     : (pickSheetNum(historyItem.TotalWord, historyItem.totalWord, historyItem.TotalWordsOriginal) ?? (is5StrokeRule ? Math.round(totalStrokesMaterial / 5) : 0));
+  const fullPassageWordsOriginalCount = fullRefTokens.length > 0
+    ? (is5StrokeRule ? Math.round(totalStrokesMaterial / 5) : fullRefTokens.length)
+    : (pickSheetNum(historyItem.fullPassageWords, historyItem.FullPassageWords, historyItem.TotalWord, historyItem.totalWord) ?? totalWordsMaterial);
   const totalWordsUser = userTokens.length > 0
     ? (is5StrokeRule ? Math.round(totalStrokesUser / 5) : userTokens.length)
     : (pickSheetNum(historyItem.TotalTypedWords, historyItem.totalTypedWords, historyItem.TypedWords) ?? (is5StrokeRule ? Math.round(totalStrokesUser / 5) : 0));
@@ -7336,7 +7385,17 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           : resolvedAudioUrl)
       : '';
 
-    const scCompletionPct = totalWordsMaterial > 0 ? Math.min(100, Math.round((totalWordsUser / totalWordsMaterial) * 100)) : 0;
+    const completionSummary = computeCompletionRateSummary({
+      matchingWords,
+      typedWords: totalWordsUser,
+      evaluatedWords: totalWordsMaterial,
+      fullPassageWords: fullPassageWordsOriginalCount,
+      explicitTargetWords: compHasExplicitWordLimit ? (compPolicy.adminMinLimit || fullPassageWordsOriginalCount) : 0
+    });
+    const scCompletionPct = completionSummary.completionPct;
+    const scCompletionLabel = completionSummary.completionLabel;
+    const scTargetPassageWords = completionSummary.targetPassageWords;
+    window._lastEvaluatedSheetExportData.completionRatePct = completionSummary.completionPct.toFixed(1);
     const scReconciled = reconcileScorecardErrors({
       fullMistakes: fullMistakesVal,
       halfMistakes: halfMistakesVal,
@@ -7345,6 +7404,15 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     const scTotalMistakesCount = scReconciled.totalWeightedMistakes;
     const scAccNum = Math.max(0, Math.min(100, parseFloat(accuracy) || 0));
     const scIsPassed = status === 'PASSED';
+
+    const scIgnorePctNum = parseFloat(String(errorRelaxed).replace('%', '')) || 0;
+    const scPenaltyNum = parseFloat(String(penaltyWord)) || 1;
+    const scAllowedFreeErrors = Math.round(totalWordsMaterial * (scIgnorePctNum / 100) * 100) / 100;
+    const scExcessErrors = Math.max(0, Math.round((scTotalMistakesCount - scAllowedFreeErrors) * 100) / 100);
+    const scEffectivePenalized = Math.round(scExcessErrors * scPenaltyNum * 100) / 100;
+    const scScoredWords = Math.max(0, Math.round((totalWordsMaterial - scEffectivePenalized) * 100) / 100);
+    const fmtMetricNum = (v) => (Number.isInteger(v) ? String(v) : Number(v).toFixed(2).replace(/\.?0+$/, ''));
+    const scoringFormulaNote = `((${totalWordsMaterial} evaluated${compUnreachedCount > 0 ? ` of ${fullPassageWordsOriginalCount} passage words, ${compUnreachedCount} unreached excluded` : ''} − ${fmtMetricNum(scEffectivePenalized)} penalized errors [max(0, ${fmtMetricNum(scTotalMistakesCount)} mistakes − ${fmtMetricNum(scAllowedFreeErrors)} relaxed) × ${fmtMetricNum(scPenaltyNum)}]) / ${totalWordsMaterial}) × 100 = ${scAccNum.toFixed(2)}%`;
 
     body.scrollTop = 0;
     body.innerHTML = `
@@ -7382,8 +7450,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           <!-- Precision Progress Meter -->
           <div style="position: relative; z-index: 1; margin-top: 16px;">
             <div style="display:flex; justify-content:space-between; font-size:11.5px; font-weight:700; color:#e2e8f0; margin-bottom:6px; flex-wrap:wrap; gap:6px;">
-              <span><i class="fa-solid fa-bullseye" style="color:#38bdf8;"></i> Precision Meter — Matched ${matchingWords} / ${totalWordsMaterial} Evaluated Words${compUnreachedCount > 0 ? ` (${compUnreachedCount} unreached excluded)` : ''}</span>
-              <span class="mono-num">${scAccNum.toFixed(2)}% (Cutoff ${passingCutoffPct}%)</span>
+              <span><i class="fa-solid fa-bullseye" style="color:#38bdf8;"></i> Precision Meter — ${matchingWords} exact / ${totalWordsMaterial} evaluated words (${escapeHtml(topStats.accurateWordsPct)} exact)${compUnreachedCount > 0 ? ` · ${compUnreachedCount} of ${fullPassageWordsOriginalCount} unreached` : ''}</span>
+              <span class="mono-num">${scAccNum.toFixed(2)}% Rule Accuracy (Cutoff ${passingCutoffPct}%)</span>
             </div>
             <div style="height: 8px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden;">
               <div style="height: 100%; width: ${scAccNum}%; border-radius: 999px; background: ${scIsPassed ? 'linear-gradient(90deg, #34d399, #22d3ee, #fbbf24)' : 'linear-gradient(90deg, #fb7185, #f97316, #fbbf24)'}; transition: width 0.5s ease;"></div>
@@ -7409,7 +7477,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           </div>
         </div>
 
-        <!-- 2. HIGH-CONTRAST PRIMARY KPI DECK (Surface-clean Light & Dark) -->
+        <!-- 2. HIGH-CONTRAST PRIMARY KPI DECK (Balanced 4x2 Desktop Grid) -->
         <div class="rp-sc-kpi-row" style="margin-bottom: 0;">
           <div class="rp-sc-kpi-tile" style="--sc-accent: #10b981;">
             <div class="rp-sc-kpi-label">Accurate Words</div>
@@ -7432,9 +7500,9 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             <div class="rp-sc-kpi-sub mono-num">Gross ${grossUserTime} WPM · ${escapeHtml(timeTaken)}</div>
           </div>
           <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-indigo);">
-            <div class="rp-sc-kpi-label">Accuracy &amp; Marks</div>
+            <div class="rp-sc-kpi-label">Rule Accuracy &amp; Marks</div>
             <div class="rp-sc-kpi-value">${accuracy}%</div>
-            <div class="rp-sc-kpi-sub mono-num">Marks ${escapeHtml(String(marksObtainedVal))} / ${escapeHtml(String(totalMarksVal))}</div>
+            <div class="rp-sc-kpi-sub mono-num">Marks ${escapeHtml(String(marksObtainedVal))} / ${escapeHtml(String(totalMarksVal))} · ${fmtMetricNum(scScoredWords)}/${totalWordsMaterial} net</div>
           </div>
           <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-rose);">
             <div class="rp-sc-kpi-label">Total Mistakes</div>
@@ -7443,8 +7511,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           </div>
           <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-violet);">
             <div class="rp-sc-kpi-label">Completion Rate</div>
-            <div class="rp-sc-kpi-value">${scCompletionPct}%</div>
-            <div class="rp-sc-kpi-sub mono-num">${matchingWords} / ${totalWordsMaterial} matched</div>
+            <div class="rp-sc-kpi-value">${scCompletionLabel}</div>
+            <div class="rp-sc-kpi-sub mono-num">${completionSummary.matchedWords} / ${scTargetPassageWords} passage words${compUnreachedCount > 0 ? ` · ${compUnreachedCount} unreached` : ''}</div>
           </div>
           <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-amber);">
             <div class="rp-sc-kpi-label">Backspaces</div>
@@ -7463,10 +7531,14 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               </span>
             </div>
             <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;" id="modal-summary-metrics-grid">
-              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluated Master</span><strong class="mono-num rp-sc-stat-v">${totalWordsMaterial}w · ${effectiveTotalStrokesMaterial} ch</strong></div>
+              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluated Master</span><strong class="mono-num rp-sc-stat-v">${totalWordsMaterial}w${compUnreachedCount > 0 ? ` / ${fullPassageWordsOriginalCount}w` : ''} · ${effectiveTotalStrokesMaterial} ch</strong></div>
               <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Typed Volume</span><strong class="mono-num rp-sc-stat-v">${totalWordsUser}w · ${totalStrokesUser} ch</strong></div>
               <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Accurate Strokes</span><strong class="mono-num rp-sc-stat-v" style="color: #10b981;">${correctStrokesUser} / ${totalStrokesUser}</strong></div>
               <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluation Scope</span><strong class="rp-sc-stat-v">${compShouldExcludeUnreached ? 'Up to Last Reached' : (compHasExplicitWordLimit ? 'Target Limit' : 'Full Passage')}</strong></div>
+            </div>
+            <div style="margin-top: 10px; padding: 9px 11px; border-radius: 9px; background: rgba(37,99,235,0.06); border: 1px solid rgba(37,99,235,0.2); font-size: 11px; line-height: 1.5; color: var(--text);">
+              <strong style="color: var(--primary);">Scoring Formula:</strong>
+              <span class="mono-num">${escapeHtml(scoringFormulaNote)}</span>
             </div>
             <div class="rp-sc-transcript-dock">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
@@ -7534,6 +7606,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           </div>
         </div>
 
+        ${topStats.highestMistakeWordsCount > 0 ? `
         <!-- DEDICATED SECTION: HIGHEST MISTAKE WORDS (ONLY WORDS WHERE LOWER MISTAKE WAS SKIPPED) -->
         <div id="highest-mistake-words-section-card" class="rp-sc-panel-card" style="border-left: 4px solid #d97706; padding: 12px 16px;">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
@@ -7549,6 +7622,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             </div>
           </div>
         </div>
+        ` : ''}
 
         ${(!isStrictAudioComparison && isPitmanComparison && resolvedPitmanDisplaySrc) ? `
         <!-- PITMAN SHORTHAND PLATE IMAGE (PITMAN EXAM ONLY) -->
@@ -7595,7 +7669,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
                 <h4><i class="fa-solid fa-file-lines" style="color: #10b981;"></i> Official Master Passage</h4>
                 <span class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">${compShouldExcludeUnreached && compUnreachedCount > 0 ? compEffectiveReached : fullRefTokens.length} Words · ${effectiveTotalStrokesMaterial} Strokes${isStrictAudioComparison ? ' · Click word for audio' : ''}</span>
               </div>
-              <div class="watermark-text-container" style="flex: 1; background: var(--background); border: 1px solid var(--border); border-top: 3px solid #10b981; padding: 15px 16px; border-radius: 10px; min-height: 210px; max-height: 470px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedRefHtml.length ? annotatedRefHtml.join(' ') : '<span style="color:var(--text-muted);">(Reference passage text not available for this record)</span>'}</div>
+              <div class="watermark-text-container" style="flex: 1; background: var(--background); border: 1px solid var(--border); border-top: 3px solid #10b981; padding: 15px 16px; border-radius: 10px; min-height: 210px; max-height: 470px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedRefHtml.length ? annotatedRefHtml.join(' ') : '<span style="color:var(--text-muted);">(Reference passage text not available for this record)</span>'}</div>
             </div>
           </div>
         </div>
@@ -7830,23 +7904,23 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
     }
   ];
 
-  const correctList = details.correctWords || [];
-  const multiMistakeList = (details.multiMistakeWords || []).filter((mm) => Array.isArray(mm.skippedLabels) && mm.skippedLabels.length > 0);
-  const totalMistakeItems = sections.reduce((acc, s) => acc + s.items.filter(it => !it.isSecondaryOnly).length, 0);
+  const nonZeroSections = sections.filter(sec => sec.items.length > 0);
+  const zeroSections = sections.filter(sec => sec.items.length === 0);
 
-  const sectionCardsHtml = sections.map(sec => {
+  const zeroPillsRowHtml = zeroSections.length > 0
+    ? `
+      <div style="display: flex; flex-wrap: wrap; gap: 7px; align-items: center;">
+        ${zeroSections.map(sec => {
+          const shortTitle = sec.title.replace(/^Section [A-Z]:\s*/i, '').replace(/\s*\([^)]*\)/g, '').trim();
+          return `<span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 800; color: ${isPdfMode ? '#047857' : '#10b981'}; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.28); padding: 4px 10px; border-radius: 999px;">✔ ${esc(shortTitle)}: 0 Mistakes</span>`;
+        }).join('')}
+      </div>
+    `
+    : '';
+
+  const sectionCardsHtml = nonZeroSections.map(sec => {
     const countedLen = sec.items.filter(it => !it.isSecondaryOnly).length;
     const secondaryLen = sec.items.length - countedLen;
-    if (sec.items.length === 0) {
-      return `
-        <div style="border: 1px solid ${isPdfMode ? '#cbd5e1' : 'var(--border)'}; border-top: 3px solid ${sec.color}; border-radius: 10px; padding: 10px 12px; background: ${isPdfMode ? '#ffffff' : 'var(--background)'};">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <strong style="font-size: 12px; color: ${isPdfMode ? sec.color : 'var(--secondary)'};">${sec.title}</strong>
-            <span style="font-size: 11px; font-weight: 800; color: #10b981; background: rgba(16,185,129,0.14); padding: 2px 8px; border-radius: 999px;">✔ 0 Mistakes</span>
-          </div>
-        </div>
-      `;
-    }
     const rowsHtml = sec.items.map((item, idx) => {
       const subBadge = sec.key === 'punctErrors' && item.subType
         ? `<span style="display:inline-block; margin-left:4px; padding:1px 5px; border-radius:4px; font-size:9.5px; font-weight:800; background:${item.subType === 'left' ? 'rgba(234,88,12,0.16)' : (item.subType === 'extra' ? 'rgba(139,92,246,0.16)' : 'rgba(2,132,199,0.16)')}; color:${item.subType === 'left' ? '#ea580c' : (item.subType === 'extra' ? '#8b5cf6' : '#0284c7')};">${item.subType === 'left' ? 'Punct Left' : (item.subType === 'extra' ? 'Punct Extra' : 'Punct Wrong')}</span>`
@@ -7934,6 +8008,33 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
     ? correctList.map(c => `<span class="rp-sc-correct-pill" style="display:inline-block; padding: 2px 7px; margin: 2px; border-radius: 5px; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); color: #065f46; font-size: 11px; font-family: monospace; font-weight: 700;">#${c.pos}: ${esc(c.refWord)}</span>`).join('')
     : `<span style="font-size: 11.5px; color: ${isPdfMode ? '#64748b' : 'var(--text-muted)'};">No exact matched words recorded in this attempt.</span>`;
 
+  const verifiedWordsSectionHtml = isPdfMode
+    ? `
+      <div style="border: 1px solid #86efac; border-top: 3px solid #10b981; border-radius: 10px; padding: 10px 12px; background: #ffffff;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
+          <strong style="font-size: 12.5px; color: #10b981;">Section H: ✅ Verified Exact Matched Correct Words (${correctList.length} Words)</strong>
+          <span style="font-size: 10.5px; font-weight: 700; color: #047857;">0.00 Deduction • 100% Matched with Master Passage</span>
+        </div>
+        <div style="line-height: 1.6;">
+          ${correctPillsHtml}
+        </div>
+      </div>
+    `
+    : `
+      <details class="rp-sc-verified-details" style="border: 1px solid rgba(16,185,129,0.35); border-top: 3px solid #10b981; border-radius: 10px; padding: 10px 12px; background: var(--background);">
+        <summary style="list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; user-select: none;">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <strong style="font-size: 12.5px; color: #10b981;">Section H: ✅ Verified Exact Matched Correct Words (${correctList.length} Words)</strong>
+            <span style="font-size: 10.5px; font-weight: 700; color: #34d399;">0.00 Deduction · 100% Matched</span>
+          </div>
+          <span style="font-size: 11px; font-weight: 800; color: var(--primary); background: rgba(37,99,235,0.1); border: 1px solid rgba(37,99,235,0.22); padding: 3px 10px; border-radius: 8px;">Show verified words ▾</span>
+        </summary>
+        <div style="max-height: 180px; overflow-y: auto; line-height: 1.6; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border);">
+          ${correctPillsHtml}
+        </div>
+      </details>
+    `;
+
   return `
     <div style="background: ${isPdfMode ? '#f8fafc' : 'var(--surface)'}; border: 1px solid ${isPdfMode ? '#94a3b8' : 'var(--border)'}; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid ${isPdfMode ? '#cbd5e1' : 'var(--border)'}; padding-bottom: 10px;">
@@ -7942,7 +8043,7 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
             🔍 Section-Wise Mistake &amp; Correct Word Breakdown (What You Typed vs. Official Master Word)
           </strong>
           <div style="font-size: 11.5px; color: ${isPdfMode ? '#64748b' : 'var(--text-muted)'}; margin-top: 2px;">
-            Complete side-by-side table of every mistake made in each category alongside all verified correct words.
+            Categories with zero mistakes are summarized below; full comparison tables appear for categories with mistakes.
           </div>
         </div>
         <div style="display: flex; gap: 6px; flex-wrap: wrap;">
@@ -7954,19 +8055,14 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
           </span>
         </div>
       </div>
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px;">
-        ${sectionCardsHtml}
-      </div>
+      ${zeroPillsRowHtml}
+      ${nonZeroSections.length > 0 ? `
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px;">
+          ${sectionCardsHtml}
+        </div>
+      ` : ''}
       ${multiMistakeSectionHtml}
-      <div style="border: 1px solid ${isPdfMode ? '#86efac' : 'rgba(16,185,129,0.35)'}; border-top: 3px solid #10b981; border-radius: 10px; padding: 10px 12px; background: ${isPdfMode ? '#ffffff' : 'var(--background)'};">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
-          <strong style="font-size: 12.5px; color: #10b981;">Section H: ✅ Verified Exact Matched Correct Words (${correctList.length} Words)</strong>
-          <span style="font-size: 10.5px; font-weight: 700; color: ${isPdfMode ? '#047857' : '#34d399'};">0.00 Deduction • 100% Matched with Master Passage</span>
-        </div>
-        <div style="max-height: ${isPdfMode ? 'none' : '120px'}; overflow-y: auto; line-height: 1.6;">
-          ${correctPillsHtml}
-        </div>
-      </div>
+      ${verifiedWordsSectionHtml}
     </div>
   `;
 }
@@ -10138,44 +10234,51 @@ window.addEventListener('blur', () => {
     });
 
 window.__activeTestMinuteSlices = [];
+window.__activeTestTelemetryCheckpoints = [];
+let __activeTelemetryInputFn = null;
+let __activeTelemetryMasterFn = null;
 
 export let __minuteSliceInterval = null;
 
 export let __minuteSliceStartTime = 0;
 
+function captureTelemetryCheckpointNow() {
+        try {
+            if (!__minuteSliceStartTime || !__activeTelemetryInputFn) return;
+            const typed = String(__activeTelemetryInputFn() || '').trim();
+            const master = String(__activeTelemetryMasterFn ? __activeTelemetryMasterFn() : '').trim();
+            const typedWords = typed ? typed.split(/\s+/) : [];
+            const masterWords = master ? master.split(/\s+/) : [];
+            const elapsedMs = Math.max(1000, Date.now() - __minuteSliceStartTime);
+            let approxErr = 0;
+            const checkLen = Math.min(typedWords.length, masterWords.length);
+            for (let i = 0; i < checkLen; i++) {
+                const a = typedWords[i].toLowerCase().replace(/[^a-z0-9]/g, '');
+                const b = masterWords[i].toLowerCase().replace(/[^a-z0-9]/g, '');
+                if (a && b && a !== b) approxErr++;
+            }
+            window.__activeTestTelemetryCheckpoints.push({
+                elapsedMs,
+                words: typedWords.length,
+                errors: approxErr
+            });
+            window.__activeTestMinuteSlices = aggregateMinuteTelemetryCheckpoints(window.__activeTestTelemetryCheckpoints);
+        } catch (e) {}
+}
+
+window.finalizeMinuteByMinuteSlices = function() {
+        captureTelemetryCheckpointNow();
+        window.__activeTestMinuteSlices = aggregateMinuteTelemetryCheckpoints(window.__activeTestTelemetryCheckpoints);
+        return Array.isArray(window.__activeTestMinuteSlices) ? window.__activeTestMinuteSlices.slice() : [];
+};
+
 window.startMinuteByMinuteTelemetryTracker = function(getInputTextFn, getMasterTextFn) {
         window.__activeTestMinuteSlices = [];
+        window.__activeTestTelemetryCheckpoints = [];
+        __activeTelemetryInputFn = getInputTextFn;
+        __activeTelemetryMasterFn = getMasterTextFn;
         __minuteSliceStartTime = Date.now();
         if (__minuteSliceInterval) clearInterval(__minuteSliceInterval);
-
-        const captureSlice = (minuteLabel) => {
-            try {
-                const typed = String(getInputTextFn ? getInputTextFn() : '').trim();
-                const master = String(getMasterTextFn ? getMasterTextFn() : '').trim();
-                const typedWords = typed ? typed.split(/\s+/) : [];
-                const masterWords = master ? master.split(/\s+/) : [];
-                const elapsedMin = Math.max(0.25, (Date.now() - __minuteSliceStartTime) / 60000);
-                const cumWpm = Math.round(typedWords.length / elapsedMin);
-                let approxErr = 0;
-                const checkLen = Math.min(typedWords.length, masterWords.length);
-                for (let i = 0; i < checkLen; i++) {
-                    const a = typedWords[i].toLowerCase().replace(/[^a-z0-9]/g, '');
-                    const b = masterWords[i].toLowerCase().replace(/[^a-z0-9]/g, '');
-                    if (a && b && a !== b) approxErr++;
-                }
-                const prevWords = window.__activeTestMinuteSlices.length > 0
-                    ? window.__activeTestMinuteSlices[window.__activeTestMinuteSlices.length - 1].cumWords
-                    : 0;
-                const sliceWpm = Math.max(0, typedWords.length - prevWords);
-                window.__activeTestMinuteSlices.push({
-                    minute: minuteLabel || (window.__activeTestMinuteSlices.length + 1),
-                    wpm: sliceWpm || cumWpm,
-                    cumWpm,
-                    cumWords: typedWords.length,
-                    errors: approxErr
-                });
-            } catch (e) {}
-        };
 
         __minuteSliceInterval = setInterval(() => {
             if (!window.isAnyActiveExamRunning || !window.isAnyActiveExamRunning()) {
@@ -10185,7 +10288,7 @@ window.startMinuteByMinuteTelemetryTracker = function(getInputTextFn, getMasterT
               }
               return;
             }
-            captureSlice(window.__activeTestMinuteSlices.length + 1);
+            captureTelemetryCheckpointNow();
             if (typeof window.__tickBatchmateGhostRace === 'function') {
                 window.__tickBatchmateGhostRace();
             }
@@ -10196,6 +10299,9 @@ window.stopMinuteByMinuteTelemetryTracker = function() {
         if (__minuteSliceInterval) {
             clearInterval(__minuteSliceInterval);
             __minuteSliceInterval = null;
+        }
+        if (window.__activeTestTelemetryCheckpoints && window.__activeTestTelemetryCheckpoints.length > 0) {
+            captureTelemetryCheckpointNow();
         }
     };
 

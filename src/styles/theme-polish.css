@@ -3634,8 +3634,8 @@
 
   .rp-forensic-kpi-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 
   .rp-forensic-kpi {
@@ -5779,9 +5779,14 @@ table td .btn-secondary {
 
 .rp-sc-kpi-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 18px;
+}
+@media (max-width: 899px) {
+  .rp-sc-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .rp-sc-kpi-tile {
@@ -8648,8 +8653,7 @@ body.dark-mode input[type="datetime-local"].rp-date-input-visible {
   justify-content: center;
 }
 @media (max-width: 640px) {
-  .rp-mobile-hide-label,
-  .rp-hide-bar-label {
+  .rp-mobile-hide-label {
     display: none !important;
   }
   .rp-pdf-viewonly-badge {

@@ -6055,7 +6055,7 @@ window.renderStudentAttendanceMatrixView = function () {
       if (iso.startsWith(ym + '-')) {
         if (!dayStatsMap[iso]) dayStatsMap[iso] = { count: 0, words: 0, accSum: 0, accCount: 0 };
         dayStatsMap[iso].count += 1;
-        dayStatsMap[iso].words += Number(h.TotalWords || h.WordsTyped || h.TypedWords || 0) || 0;
+        dayStatsMap[iso].words += Number(h.TotalTypedWords || h.totalTypedWords || h.TotalWords || h.WordsTyped || h.TypedWords || h.TotalWord || h.totalWord || 0) || 0;
         const acc = parseFloat(h.AccuracyPercentage || h.accuracyPercentage || h.Accuracy || 0);
         if (!isNaN(acc) && acc > 0) {
           dayStatsMap[iso].accSum += acc;
@@ -6097,11 +6097,23 @@ window.renderStudentAttendanceMatrixView = function () {
       }
     }
 
-    const coveragePct = Math.round((activeDays / Math.max(1, daysInMonth)) * 100);
+    const isCurrentMonth = ym === defaultYM;
+    const isFutureMonth = ym > defaultYM;
+    const elapsedDaysInMonth = isCurrentMonth
+      ? Math.min(daysInMonth, Math.max(1, now.getDate()))
+      : (isFutureMonth ? 0 : daysInMonth);
+    const coverageDenominator = elapsedDaysInMonth > 0 ? elapsedDaysInMonth : daysInMonth;
+    const coveragePct = isFutureMonth ? 0 : Math.min(100, Math.round((activeDays / Math.max(1, coverageDenominator)) * 100));
+    const coverageDisplay = isCurrentMonth
+      ? `${activeDays}/${elapsedDaysInMonth} <span style="font-size: 12.5px; opacity: 0.85;">(${coveragePct}% elapsed)</span>`
+      : (isFutureMonth
+          ? `0/${daysInMonth} <span style="font-size: 12.5px; opacity: 0.75;">(upcoming)</span>`
+          : `${activeDays}/${daysInMonth} <span style="font-size: 12.5px; opacity: 0.85;">(${coveragePct}% of full month)</span>`);
+
     const titleEl = card ? card.querySelector('h3') : null;
     if (titleEl) titleEl.textContent = 'Attendance, Streak & Consistency Calendar';
     const descEl = card ? card.querySelector('p') : null;
-    if (descEl) descEl.textContent = 'All-in-one monthly attendance sheet, active streak tracker, and daily practice intensity heatmap.';
+    if (descEl) descEl.textContent = 'Monthly attendance tracker, active streak counter, and daily practice heatmap.';
 
     if (kpiEl) {
       kpiEl.innerHTML = `
@@ -6115,7 +6127,7 @@ window.renderStudentAttendanceMatrixView = function () {
         </div>
         <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;">
           <div style="font-size: 11px; color: var(--text-muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;">Monthly Attendance</div>
-          <div style="font-size: 22px; font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums; margin-top: 3px;">${activeDays}/${daysInMonth} <span style="font-size: 13px; opacity: 0.8;">(${coveragePct}%)</span></div>
+          <div style="font-size: 22px; font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums; margin-top: 3px;">${coverageDisplay}</div>
         </div>
         <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;">
           <div style="font-size: 11px; color: var(--text-muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;">Tests Completed</div>
@@ -6147,28 +6159,53 @@ window.renderStudentAttendanceMatrixView = function () {
     const focusedDay = Math.min(daysInMonth, Math.max(1, Number(window._unifiedAttendanceFocusedDay) || todayInThisMonth));
     window._unifiedAttendanceFocusedDay = focusedDay;
 
+    const formatReadableDayHeading = (dayVal) => {
+      const dObj = new Date(yearNum, monthNum - 1, dayVal);
+      const wd = dObj.toLocaleDateString('en-US', { weekday: 'short' });
+      const mon = dObj.toLocaleDateString('en-US', { month: 'short' });
+      return `${wd}, ${dayVal} ${mon}`;
+    };
+
+    let initialDetailText = '';
+    let initialDetailHasTests = false;
+
     for (let day = 1; day <= daysInMonth; day++) {
       const iso = `${ym}-${String(day).padStart(2, '0')}`;
       const st = dayStatsMap[iso] || { count: 0, words: 0, accSum: 0, accCount: 0 };
       const cnt = st.count;
-      const avgAcc = st.accCount > 0 ? (st.accSum / st.accCount).toFixed(1) + '%' : '—';
+      const avgAcc = st.accCount > 0 ? (st.accSum / st.accCount).toFixed(1) + '%' : '';
       const isToday = iso === todayIso;
+      const isFuture = iso > todayIso;
       const isRovingFocus = day === focusedDay;
-      const borderCol = isToday ? '2px solid var(--primary)' : (cnt > 0 ? '1px solid rgba(16, 185, 129, 0.42)' : '1px solid var(--border)');
+      const dayTitle = formatReadableDayHeading(day);
       const detailText = cnt > 0
-        ? `${iso}: Present · ${cnt} test${cnt === 1 ? '' : 's'} · Avg Accuracy: ${avgAcc}${st.words > 0 ? ` · ${st.words.toLocaleString()} words` : ''}`
-        : `${iso}: No practice recorded yet`;
+        ? `${dayTitle} — Present · ${cnt} test${cnt === 1 ? '' : 's'}${avgAcc ? ` · ${avgAcc} Avg Acc` : ''}${st.words > 0 ? ` · ${st.words.toLocaleString()} words` : ''}`
+        : (isFuture ? `${dayTitle} — Upcoming date` : `${dayTitle} — No tests recorded yet`);
+      if (isRovingFocus) {
+        initialDetailText = detailText;
+        initialDetailHasTests = cnt > 0;
+      }
+      const borderCol = isToday
+        ? '2px solid var(--primary)'
+        : (cnt > 0 ? '1px solid rgba(16, 185, 129, 0.45)' : '1px solid var(--border)');
+      const cellOpacity = isFuture ? 'opacity: 0.48;' : '';
+      const cellSelectionShadow = isRovingFocus ? 'box-shadow: 0 0 0 2px var(--primary);' : '';
+      const statusSlotHtml = cnt > 0
+        ? `<span style="font-size: 11px; font-weight: 800; color: ${heatText(cnt)}; font-variant-numeric: tabular-nums;">${cnt} test${cnt === 1 ? '' : 's'}</span>`
+        : (!isFuture ? `<span aria-hidden="true" style="font-size: 14px; line-height: 1; color: var(--text-muted); opacity: 0.35;">·</span>` : `<span aria-hidden="true" style="height: 14px;"></span>`);
       const safeDetailAttr = detailText.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
       cellsHtml += `
-        <button type="button" role="gridcell" data-att-iso="${iso}" data-att-day="${day}" tabindex="${isRovingFocus ? '0' : '-1'}" aria-selected="${isRovingFocus ? 'true' : 'false'}" aria-label="${safeDetailAttr}" onclick="window.selectUnifiedAttendanceDay('${iso}', '${safeDetailAttr}', ${day})" onkeydown="window.handleUnifiedAttendanceCalendarKeydown(event, ${day}, ${daysInMonth})" style="text-align: left; cursor: pointer; min-height: 62px; padding: 8px 9px; border-radius: 10px; border: ${borderCol}; background: ${heatBg(cnt)}; display: flex; flex-direction: column; justify-content: space-between; transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;">
+        <button type="button" role="gridcell" data-att-iso="${iso}" data-att-day="${day}" data-att-has-tests="${cnt > 0 ? '1' : '0'}" tabindex="${isRovingFocus ? '0' : '-1'}" aria-selected="${isRovingFocus ? 'true' : 'false'}" aria-label="${safeDetailAttr}" onclick="window.selectUnifiedAttendanceDay('${iso}', '${safeDetailAttr}', ${day}, ${cnt > 0 ? 'true' : 'false'})" onkeydown="window.handleUnifiedAttendanceCalendarKeydown(event, ${day}, ${daysInMonth})" style="text-align: left; cursor: pointer; min-height: 62px; padding: 8px 9px; border-radius: 10px; border: ${borderCol}; background: ${heatBg(cnt)}; display: flex; flex-direction: column; justify-content: space-between; transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease; ${cellOpacity} ${cellSelectionShadow}">
           <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-            <span style="font-size: 12px; font-weight: 800; color: ${isToday ? 'var(--primary)' : 'var(--secondary)'}; font-variant-numeric: tabular-nums;">${day}</span>
+            <span style="font-size: 12px; font-weight: 800; color: ${isToday ? 'var(--primary)' : (isFuture ? 'var(--text-muted)' : 'var(--secondary)')}; font-variant-numeric: tabular-nums;">${day}</span>
             ${cnt > 0 ? `<span style="width: 7px; height: 7px; border-radius: 999px; background: #10b981;"></span>` : ''}
           </div>
-          <span style="font-size: 11px; font-weight: 700; color: ${heatText(cnt)}; font-variant-numeric: tabular-nums;">${cnt > 0 ? `${cnt} test${cnt === 1 ? '' : 's'}` : 'Rest'}</span>
+          ${statusSlotHtml}
         </button>
       `;
     }
+
+    const escAtt = typeof window.escapeHtml === 'function' ? window.escapeHtml : (v) => String(v ?? '');
 
     calEl.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; padding: 8px 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);">
@@ -6178,17 +6215,13 @@ window.renderStudentAttendanceMatrixView = function () {
           <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; min-height: 30px;" onclick="window.shiftStudentAttendanceMonth(1)" title="Next Month" aria-label="Next Month"><i class="fa-solid fa-chevron-right"></i></button>
           <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; min-height: 30px; font-size: 11px;" onclick="window.resetStudentAttendanceMonthToToday()">Today</button>
         </div>
-        <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; min-height: 28px; font-size: 11px;" onclick="window.scrollAttendanceContainerHorizontally('student-att-calendar-scroll-wrap', -260)"><i class="fa-solid fa-arrow-left"></i> Left</button>
-          <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; min-height: 28px; font-size: 11px;" onclick="window.scrollAttendanceContainerHorizontally('student-att-calendar-scroll-wrap', 260)">Right <i class="fa-solid fa-arrow-right"></i></button>
-          <div style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--text-muted); margin-left: 4px;">
-            <span>Less</span>
-            <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid var(--border); background: ${heatBg(0)}; display: inline-block;" title="0 tests"></span>
-            <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.4); background: ${heatBg(1)}; display: inline-block;" title="1 test"></span>
-            <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.5); background: ${heatBg(2)}; display: inline-block;" title="2-3 tests"></span>
-            <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.7); background: ${heatBg(4)}; display: inline-block;" title="4+ tests"></span>
-            <span>More</span>
-          </div>
+        <div style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--text-muted);">
+          <span>Less</span>
+          <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid var(--border); background: ${heatBg(0)}; display: inline-block;" title="0 tests"></span>
+          <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.4); background: ${heatBg(1)}; display: inline-block;" title="1 test"></span>
+          <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.5); background: ${heatBg(2)}; display: inline-block;" title="2-3 tests"></span>
+          <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.7); background: ${heatBg(4)}; display: inline-block;" title="4+ tests"></span>
+          <span>More</span>
         </div>
       </div>
       <div id="student-att-calendar-scroll-wrap" class="rp-att-scroll-wrap rp-visible-scrollbar" style="overflow-x: auto; width: 100%; padding-bottom: 8px; -webkit-overflow-scrolling: touch;">
@@ -6196,19 +6229,25 @@ window.renderStudentAttendanceMatrixView = function () {
           ${cellsHtml}
         </div>
       </div>
-      <div id="student-attendance-day-detail" aria-live="polite" style="margin-top: 12px; padding: 9px 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text-muted); display: flex; align-items: center; gap: 8px;">
-        <i class="fa-solid fa-calendar-day" style="color: var(--primary);"></i>
-        <span>Select any date or use Arrow keys (← ↑ → ↓, Home, End, PageUp/Down) to inspect daily tests and practice volume.</span>
+      <div id="student-attendance-day-detail" aria-live="polite" style="margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); font-size: 12.5px; font-weight: 700; color: var(--secondary); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+        <span style="display: inline-flex; align-items: center; gap: 8px;">
+          <i class="fa-solid ${initialDetailHasTests ? 'fa-calendar-check' : 'fa-calendar-day'}" style="color: ${initialDetailHasTests ? '#059669' : 'var(--primary)'};"></i>
+          <span>${escAtt(initialDetailText || 'Select any date to inspect daily tests and practice volume.')}</span>
+        </span>
       </div>
     `;
   };
 
-window.selectUnifiedAttendanceDay = function (iso, detailText, dayNum) {
+window.selectUnifiedAttendanceDay = function (iso, detailText, dayNum, hasTests = false) {
     if (dayNum) window._unifiedAttendanceFocusedDay = Number(dayNum);
     const calEl = document.getElementById('student-attendance-calendar-grid');
+    let cellHasTests = Boolean(hasTests);
     if (calEl) {
       calEl.querySelectorAll('button[data-att-day]').forEach((btn) => {
         const isSelected = btn.getAttribute('data-att-iso') === iso;
+        if (isSelected && btn.getAttribute('data-att-has-tests') === '1') {
+          cellHasTests = true;
+        }
         btn.setAttribute('tabindex', isSelected ? '0' : '-1');
         btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
         btn.style.boxShadow = isSelected ? '0 0 0 2px var(--primary)' : '';
@@ -6217,7 +6256,12 @@ window.selectUnifiedAttendanceDay = function (iso, detailText, dayNum) {
     const detailEl = document.getElementById('student-attendance-day-detail');
     if (detailEl) {
       const safeDetail = typeof window.escapeHtml === 'function' ? window.escapeHtml(detailText) : detailText;
-      detailEl.innerHTML = `<i class="fa-solid fa-calendar-check" style="color: #059669;"></i> <span style="color: var(--secondary); font-weight: 700;">${safeDetail}</span>`;
+      detailEl.innerHTML = `
+        <span style="display: inline-flex; align-items: center; gap: 8px;">
+          <i class="fa-solid ${cellHasTests ? 'fa-calendar-check' : 'fa-calendar-day'}" style="color: ${cellHasTests ? '#059669' : 'var(--primary)'};"></i>
+          <span style="color: var(--secondary); font-weight: 700;">${safeDetail}</span>
+        </span>
+      `;
     }
   };
 

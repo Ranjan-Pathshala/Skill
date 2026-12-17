@@ -220,3 +220,235 @@ export function resolveHomeworkDateSelection(input: HomeworkDateSelectionInput):
   return { targetDate: today, keepUserSelection: false };
 }
 
+export interface CompletionRateInput {
+  matchingWords: number;
+  typedWords?: number;
+  evaluatedWords?: number;
+  fullPassageWords: number;
+  explicitTargetWords?: number;
+}
+
+export interface CompletionRateResult {
+  targetPassageWords: number;
+  matchedWords: number;
+  unreachedWords: number;
+  completionPct: number;
+  completionLabel: string;
+}
+
+/**
+ * Computes Completion Rate against the full/target passage word count (never
+ * inflated to 100% by post-cutoff truncation when unreached or mismatched words remain).
+ */
+export function computeCompletionRateSummary(input: CompletionRateInput): CompletionRateResult {
+  const matched = Math.max(0, Math.round(Number(input.matchingWords) || 0));
+  const evaluated = Math.max(0, Math.round(Number(input.evaluatedWords) || 0));
+  const fullWords = Math.max(0, Math.round(Number(input.fullPassageWords) || 0));
+  const explicitTarget = Math.max(0, Math.round(Number(input.explicitTargetWords) || 0));
+  const targetPassageWords = explicitTarget > 0 ? explicitTarget : Math.max(fullWords, evaluated);
+  const effectiveDenominator = Math.max(0, targetPassageWords);
+  const cappedMatched = effectiveDenominator > 0 ? Math.min(matched, effectiveDenominator) : 0;
+  const completionPct = effectiveDenominator > 0
+    ? Math.min(100, Math.round((cappedMatched / effectiveDenominator) * 1000) / 10)
+    : 0;
+  const unreachedWords = Math.max(0, fullWords - evaluated);
+  return {
+    targetPassageWords: effectiveDenominator,
+    matchedWords: cappedMatched,
+    unreachedWords,
+    completionPct,
+    completionLabel: `${completionPct % 1 === 0 ? completionPct.toFixed(0) : completionPct.toFixed(1)}%`,
+  };
+}
+
+/**
+ * Detects contiguous line-skip omission streaks strictly within the candidate's
+ * typed/matched passage span. Unreached reference words beyond the candidate's
+ * final matched token (due to time expiry) are never flagged as a mid-test line-skip.
+ */
+export function computeTypedSpanLineSkipStreak(
+  refTokens: readonly string[],
+  typedTokens: readonly string[],
+  minStreakThreshold: number = 7
+): number {
+  const norm = (w: unknown) =>
+    String(w ?? '')
+      .toLowerCase()
+      .replace(/^[^a-z0-9\u0900-\u097F]+|[^a-z0-9\u0900-\u097F]+$/g, '');
+  const ref = (Array.isArray(refTokens) ? refTokens : []).map(norm).filter(Boolean);
+  const typed = (Array.isArray(typedTokens) ? typedTokens : []).map(norm).filter(Boolean);
+  if (ref.length === 0 || typed.length === 0) return 0;
+
+  // Cap matrix size cleanly for huge passages while covering full typed span + lookahead
+  const maxRef = Math.min(ref.length, Math.max(typed.length + 120, 400));
+  const m = maxRef;
+  const n = Math.min(typed.length, 2500);
+  const stride = n + 1;
+  const dp = new Int32Array((m + 1) * stride);
+
+  for (let i = 1; i <= m; i++) {
+    const rw = ref[i - 1];
+    const rowOff = i * stride;
+    const prevOff = (i - 1) * stride;
+    for (let j = 1; j <= n; j++) {
+      if (rw === typed[j - 1]) {
+        dp[rowOff + j] = dp[prevOff + (j - 1)] + 1;
+      } else {
+        const up = dp[prevOff + j];
+        const left = dp[rowOff + (j - 1)];
+        dp[rowOff + j] = up >= left ? up : left;
+      }
+    }
+  }
+
+  // Trim reference end to the optimal reached index within typed span
+  let bestReachedM = 0;
+  const bestScore = dp[m * stride + n];
+  for (let r = m; r >= 1; r--) {
+    if (dp[r * stride + n] === bestScore && r > 0 && dp[r * stride + n] > dp[(r - 1) * stride + n]) {
+      bestReachedM = r;
+      break;
+    }
+  }
+  if (bestReachedM === 0) return 0;
+
+  const matchedRefIndices = new Uint8Array(bestReachedM);
+  let i = bestReachedM;
+  let j = n;
+  while (i > 0 && j > 0) {
+    if (ref[i - 1] === typed[j - 1]) {
+      matchedRefIndices[i - 1] = 1;
+      i--;
+      j--;
+    } else if (dp[(i - 1) * stride + j] >= dp[i * stride + (j - 1)]) {
+      i--;
+    } else {
+      j--;
+    }
+  }
+
+  let currentGap = 0;
+  let maxGap = 0;
+  for (let k = 0; k < bestReachedM; k++) {
+    if (matchedRefIndices[k] === 0) {
+      currentGap++;
+      if (currentGap > maxGap) maxGap = currentGap;
+    } else {
+      currentGap = 0;
+    }
+  }
+  return maxGap >= minStreakThreshold ? maxGap : 0;
+}
+
+export interface TelemetryCheckpoint {
+  elapsedMs: number;
+  words: number;
+  errors: number;
+}
+
+export interface MinuteTelemetrySlice {
+  minute: number;
+  wpm: number;
+  cumWpm: number;
+  cumWords: number;
+  errors: number;
+}
+
+/**
+ * Aggregates frequent live polling checkpoints (e.g. every 15s) into clean
+ * 1-minute slices (M1..MN) spanning the full recorded test duration.
+ */
+export function aggregateMinuteTelemetryCheckpoints(
+  checkpoints: readonly TelemetryCheckpoint[]
+): MinuteTelemetrySlice[] {
+  const list = (Array.isArray(checkpoints) ? checkpoints : [])
+    .filter((c) => c && Number.isFinite(c.elapsedMs) && c.elapsedMs > 0)
+    .slice()
+    .sort((a, b) => a.elapsedMs - b.elapsedMs);
+  if (list.length === 0) return [];
+
+  const maxElapsedMs = list[list.length - 1].elapsedMs;
+  const totalMinutes = Math.max(1, Math.ceil(maxElapsedMs / 60000));
+  const slices: MinuteTelemetrySlice[] = [];
+
+  let prevEndWords = 0;
+  let prevEndErrors = 0;
+  let prevEndMs = 0;
+
+  for (let m = 1; m <= totalMinutes; m++) {
+    const targetEndMs = m * 60000;
+    // Pick the checkpoint closest to the end of minute m (at or before targetEndMs, or latest overall on final partial minute)
+    let chosen = list.filter((c) => c.elapsedMs > prevEndMs && c.elapsedMs <= targetEndMs).pop();
+    if (!chosen && m === totalMinutes) {
+      chosen = list[list.length - 1];
+    }
+    if (!chosen) {
+      // Carry forward if a polling tick was skipped inside this minute
+      const priorOrNext = list.filter((c) => c.elapsedMs <= targetEndMs).pop();
+      const endWords = priorOrNext ? Math.max(prevEndWords, Math.round(priorOrNext.words)) : prevEndWords;
+      const endErrors = priorOrNext ? Math.max(prevEndErrors, Math.round(priorOrNext.errors)) : prevEndErrors;
+      const deltaWords = Math.max(0, endWords - prevEndWords);
+      const cumMins = Math.max(0.25, Math.min(targetEndMs, maxElapsedMs) / 60000);
+      slices.push({
+        minute: m,
+        wpm: deltaWords,
+        cumWpm: Math.round(endWords / cumMins),
+        cumWords: endWords,
+        errors: Math.max(0, endErrors - prevEndErrors),
+      });
+      prevEndWords = endWords;
+      prevEndErrors = endErrors;
+      prevEndMs = targetEndMs;
+      continue;
+    }
+
+    const endWords = Math.max(prevEndWords, Math.round(chosen.words));
+    const endErrors = Math.max(prevEndErrors, Math.round(chosen.errors));
+    const windowMs = Math.max(15000, chosen.elapsedMs - prevEndMs);
+    const windowMins = Math.min(1, windowMs / 60000);
+    const deltaWords = Math.max(0, endWords - prevEndWords);
+    const minuteWpm = m < totalMinutes
+      ? deltaWords
+      : Math.round(deltaWords / Math.max(0.25, windowMins));
+    const cumMins = Math.max(0.25, chosen.elapsedMs / 60000);
+
+    slices.push({
+      minute: m,
+      wpm: minuteWpm,
+      cumWpm: Math.round(endWords / cumMins),
+      cumWords: endWords,
+      errors: Math.max(0, endErrors - prevEndErrors),
+    });
+
+    prevEndWords = endWords;
+    prevEndErrors = endErrors;
+    prevEndMs = chosen.elapsedMs;
+  }
+
+  return slices;
+}
+
+export function computeMonthlyAttendanceRate(input: {
+  activeDaysCount: number;
+  daysInMonth: number;
+  isCurrentMonth: boolean;
+  isFutureMonth?: boolean;
+  elapsedDaysInMonth: number;
+}): { denominatorDays: number; attendancePct: number; basisLabel: string } {
+  const daysInMonth = Math.max(1, Math.round(Number(input.daysInMonth) || 30));
+  const active = Math.max(0, Math.round(Number(input.activeDaysCount) || 0));
+  if (input.isFutureMonth) {
+    return { denominatorDays: daysInMonth, attendancePct: 0, basisLabel: 'upcoming' };
+  }
+  const denom = input.isCurrentMonth
+    ? Math.max(1, Math.min(daysInMonth, Math.round(Number(input.elapsedDaysInMonth) || 1)))
+    : daysInMonth;
+  const pct = Math.min(100, Math.round((active / denom) * 100));
+  return {
+    denominatorDays: denom,
+    attendancePct: pct,
+    basisLabel: input.isCurrentMonth ? `${active}/${denom} days elapsed` : `${active}/${denom} days of full month`,
+  };
+}
+
+

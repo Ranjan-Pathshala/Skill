@@ -2493,7 +2493,7 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
           if (activeBgSyncCount > 0) {
             setBackgroundSyncIndicator(false, '', true);
           }
-        }, 20000);
+        }, 8000);
       } else {
         activeBgSyncCount = forceReset ? 0 : Math.max(0, activeBgSyncCount - 1);
         if (activeBgSyncCount === 0) {
@@ -2509,7 +2509,7 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
                 bar.style.opacity = '0';
                 bar.style.width = '0%';
               }
-            }, 280);
+            }, 220);
           }
           if (pill) {
             if (!forceReset && portalState.currentUser && pill.style.display !== 'none') {
@@ -2522,7 +2522,7 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
                 if (activeBgSyncCount === 0 && pill) {
                   pill.style.display = 'none';
                 }
-              }, 1600);
+              }, 900);
             } else {
               pill.style.display = 'none';
             }
@@ -2613,14 +2613,23 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
       const prevBatchStr = String(portalState.currentUser?.batch || '') + '|' + String(portalState.currentUser?.membershipPlan || '') + '|' + String(portalState.currentUser?.feeStatus || '');
 
       _inFlightDashboardSyncPromise = (async () => {
+        const alreadyHasCachedData = Boolean(
+          portalState.globalData &&
+          ((Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0) ||
+           (Array.isArray(portalState.allTestHistoryList) && portalState.allTestHistoryList.length > 0))
+        );
         let syncIndicatorReleased = false;
         const releaseSyncIndicatorOnce = () => {
           if (!syncIndicatorReleased) {
             syncIndicatorReleased = true;
-            setBackgroundSyncIndicator(false);
+            if (!alreadyHasCachedData && !_isQuietRecoveryPass) {
+              setBackgroundSyncIndicator(false);
+            }
           }
         };
-        setBackgroundSyncIndicator(true, 'Checking for latest portal updates...');
+        if (!alreadyHasCachedData && !_isQuietRecoveryPass) {
+          setBackgroundSyncIndicator(true, 'Checking for latest portal updates...');
+        }
         try {
           if (typeof flushPendingCloudWrites === 'function') {
             flushPendingCloudWrites();
@@ -2629,7 +2638,7 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
             window.retryFailedTestSubmissionsNow(true);
           }
           const uid = portalState.currentUser ? (portalState.currentUser.userId || '') : '';
-          const dashRes = await apiCall('getDashboardData', { userId: uid }, true, 1, 500);
+          const dashRes = await apiCall('getDashboardData', { userId: uid, _quietBackground: alreadyHasCachedData || _isQuietRecoveryPass }, true, 1, 500);
           if (dashRes && dashRes.success) {
             _consecutiveDashSyncFailures = 0;
             if (_dashQuietRecoveryTimer) {
@@ -4285,7 +4294,10 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         getPublicStats: true,
         getBatchGroupMessages: true,
         getStreamRecord: true,
-        syncUserCloudState: true
+        syncUserCloudState: true,
+        saveWeeklyStudyPlanner: true,
+        getWeeklyStudyPlanner: true,
+        saveDailyPracticeGoal: true
       };
       const isExplicitSilent = Boolean(
         silent === true ||
@@ -7051,7 +7063,7 @@ window.streamCollectionOneByOne = async function (opts) {
     const setFooterDone = (loadedCount) => {
       if (!footer || _activeStreamTokens[key] !== token) return;
       const n = Number(loadedCount) || 0;
-      if (n <= 0 || _hasExistingInlineDoneBannerForAnchor(anchorId)) {
+      if (n <= 0 || anchorId === 'test-history-container' || _hasExistingInlineDoneBannerForAnchor(anchorId)) {
         footer.style.display = 'none';
         footer.innerHTML = '';
         return;
