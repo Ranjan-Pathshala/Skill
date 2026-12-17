@@ -10,7 +10,7 @@ import { onDomReady } from '../core/domReady.ts';
 import { adjustAdminUploadForm, applyAdminTabPermissions, loadAdminData, pushAdminRealtimeNotification, renderAdminMaterialsTable, renderAdminUsers, safeNotify, switchAdminTab } from './adminPanel.js';
 import { autoResetAdminFiltersOnSearch, loadMaterials, loadUserFeedback, renderDashboardUI, renderHelpAdminContacts, renderPitmanSubtabs, renderPromoBanner, renderSubtabs, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { escapeHtml, getLocalDateString } from '../utils/formatting.ts';
-import { CLIENT_DEVICE_ID, CLIENT_DEVICE_NAME, NOTIFICATION_TTL_24H_MS, apiCall, applyUserCloudStateFromBackend, cancelPendingTabOpenActions, ensureSessionVerifyLoopRunning, fetchPublicFooterStats, logPortalAction, registerSingleDeviceSession, renderUnsyncedTestRetryBanner, showLoader, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend, warmGasProxyOnce } from './apiAndCore.js';
+import { CLIENT_DEVICE_ID, CLIENT_DEVICE_NAME, NOTIFICATION_TTL_24H_MS, apiCall, applyUserCloudStateFromBackend, cancelPendingTabOpenActions, ensureSessionVerifyLoopRunning, fetchPublicFooterStats, logPortalAction, registerSingleDeviceSession, renderUnsyncedTestRetryBanner, rpWithActionLock, showLoader, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend, warmGasProxyOnce } from './apiAndCore.js';
 import { renderDedicatedLiveTestsTab, renderLiveTestsEverywhere } from './mediaAndDictation.js';
 import { FAKE_INJECTED_RULE_KEYS, initLearningTypingTutor, purgeFakeInjectedRules, renderVideoCourseView, seedRichDemoDataIfNeeded, switchLearningTypingSection } from './videoAndTutor.js';
 import { buildAlphabetBar, initTypingTestWizard, loadTestHistory, populateWordsCategoryDropdown, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
@@ -897,7 +897,7 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
       if (typeof renderHelpAdminContacts === 'function') renderHelpAdminContacts(true);
       loadUserFeedback();
     } else if (tabName === 'admin') {
-      const renderMountedAdminNow = () => {
+      const renderMountedAdminNow = (skipLoad = false) => {
         if (typeof applyAdminTabPermissions === 'function') applyAdminTabPermissions();
         const activeSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
         const activeSubKey = activeSubBtn?.getAttribute('data-admin-subtab') || 'content';
@@ -913,16 +913,16 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
             window.renderAdminFeesManager(true);
           }
         } catch (e) {}
-        loadAdminData(true);
+        if (!skipLoad) loadAdminData(true);
       };
       if (isAdminViewMounted()) {
-        renderMountedAdminNow();
+        renderMountedAdminNow(false);
       } else {
         // Start fetching Admin data in parallel with mounting admin.html so both finish together
         loadAdminData(true);
         ensureAdminViewMounted().then((mounted) => {
           if (mounted && portalState.activeTab === 'admin') {
-            renderMountedAdminNow();
+            renderMountedAdminNow(true);
           }
         });
       }
@@ -940,6 +940,9 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
     // 0. Cancel any in-flight PDF probes, comparison hydrations, preview fetches, or pending open modals from the previous tab
     if (typeof cancelPendingTabOpenActions === 'function') {
       try { cancelPendingTabOpenActions(); } catch (_cErr) {}
+    }
+    if (previousTab === 'admin' && nextTab !== 'admin' && typeof window.stopAdminProctoringAutoPoll === 'function') {
+      try { window.stopAdminProctoringAutoPoll(); } catch (_pErr) {}
     }
 
     // 1. Close non-exam overlays/drawers so navigating away never leaves stale popups behind
@@ -1088,6 +1091,7 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
     } else if (nextTab === 'feedback') {
       clearInput('fb-subject');
       clearInput('fb-message');
+      if (typeof window.clearFeedbackAttachment === 'function') window.clearFeedbackAttachment();
       const fbStatus = document.getElementById('fb-status-msg');
       if (fbStatus) { fbStatus.style.display = 'none'; fbStatus.textContent = ''; }
     } else if (nextTab === 'admin') {
@@ -1425,6 +1429,7 @@ export async function openExistingUserVerificationModal() {
 
 export async function saveOwnContactBeforeVerify() {
       if (!portalState.currentUser) return;
+      return rpWithActionLock('save_own_contact_verify', null, async () => {
       const newEmail = (document.getElementById('modal-edit-contact-email')?.value || '').trim();
       const newMobile = (document.getElementById('modal-edit-contact-mobile')?.value || '').replace(/\D/g, '');
       const statusEl = document.getElementById('modal-edit-contact-status');
@@ -1456,6 +1461,7 @@ export async function saveOwnContactBeforeVerify() {
         if (statusEl) statusEl.innerHTML = '<span style="color:#dc2626;">❌ ' + window.escapeHtml((res && res.message) || 'Could not update contact details.') + '</span>';
         showToast((res && res.message) || 'Could not update contact details.');
       }
+      });
     }
 
 export function closeExistingUserVerificationModal(_bypassUnsavedGuard = false) {
@@ -1470,6 +1476,7 @@ export function closeExistingUserVerificationModal(_bypassUnsavedGuard = false) 
 
 export async function sendExistingUserEmailAndWaOtp() {
       if (!portalState.currentUser) return;
+      return rpWithActionLock('send_existing_dual_otp', null, async () => {
       const res = await apiCall('sendMfaOtp', { userId: portalState.currentUser.userId, email: portalState.currentUser.email, mobile: portalState.currentUser.mobile, identifier: portalState.currentUser.email || portalState.currentUser.userId });
       if (res && res.success) {
         window._existingModalWaRequired = Boolean(res.whatsappOtpRequired);
@@ -1489,10 +1496,12 @@ export async function sendExistingUserEmailAndWaOtp() {
         }
         showToast(res.message || 'Verification OTP sent to your registered email!');
       }
+      });
     }
 
 export async function sendExistingUserWhatsAppOtpOnly() {
       if (!portalState.currentUser) return;
+      return rpWithActionLock('send_existing_wa_otp', null, async () => {
       const typedMob = (document.getElementById('modal-edit-contact-mobile')?.value || '').replace(/\D/g, '');
       const targetMob = typedMob.length === 10 ? typedMob : String(portalState.currentUser.mobile || '').replace(/\D/g, '');
       if (targetMob.length !== 10) {
@@ -1519,10 +1528,12 @@ export async function sendExistingUserWhatsAppOtpOnly() {
       } else {
         showToast((res && res.message) || 'Could not dispatch Mobile OTP. Check your number and try again.');
       }
+      });
     }
 
 export async function verifyExistingUserDualOtp(mode) {
       if (!portalState.currentUser) return;
+      return rpWithActionLock(`verify_dual_otp_${mode}`, null, async () => {
       const emailCode = (document.getElementById('modal-email-otp-input')?.value || '').trim();
       const mobileCode = (document.getElementById('modal-mobile-otp-input')?.value || '').trim();
       const emailAlready = isUserEmailAlreadyVerified(portalState.currentUser);
@@ -1606,6 +1617,7 @@ export async function verifyExistingUserDualOtp(mode) {
       } else {
         showToast((res && res.message) || '❌ Invalid or expired 6-digit OTP code.');
       }
+      });
     }
 
 export function skipLoginEmailVerifyToDashboardLock() {
@@ -1894,6 +1906,7 @@ export function syncUnverifiedEmailPortalLockUI(scrollIntoViewIfLocked = false) 
 
 export async function sendInPortalEmailVerificationOtp(silentAuto = false) {
       if (!portalState.currentUser) return;
+      return rpWithActionLock('inportal_send_verify_otp', null, async () => {
       const targetEmail = portalState.currentUser.email || portalState.currentUser.userId || 'user';
       const targetMobile = portalState.currentUser.mobile || '';
       const res = await apiCall('sendMfaOtp', {
@@ -1922,10 +1935,12 @@ export async function sendInPortalEmailVerificationOtp(silentAuto = false) {
       if (!silentAuto) {
         showToast((res && res.message) ? res.message : `📧 6-Digit Verification OTP Sent To ${targetEmail}!`);
       }
+      });
     }
 
 export async function verifyInPortalEmailOtpNow() {
       if (!portalState.currentUser) return;
+      return rpWithActionLock('inportal_verify_otp', null, async () => {
       const emailVer = isUserEmailAlreadyVerified(portalState.currentUser);
       const mobileVer = isUserMobileAlreadyVerified(portalState.currentUser);
       const waRequired = Boolean(window._inPortalWaOtpRequired);
@@ -1981,6 +1996,7 @@ export async function verifyInPortalEmailOtpNow() {
       } else {
         showToast((res && res.message) || '❌ Invalid Or Expired 6-Digit OTP.');
       }
+      });
     }
 
 export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerified = false) {
@@ -2470,6 +2486,7 @@ portalState._forgetPasswordInProgress = false;
 
 export async function handleForgetPasswordSubmit() {
       if (portalState._forgetPasswordInProgress) return;
+      return rpWithActionLock('forget_password_submit', 'btn-forget-submit', async () => {
       const email = String(document.getElementById('forget-email')?.value || '').trim().toLowerCase();
       const rawMobile = String(document.getElementById('forget-mobile')?.value || '').trim();
       const mobile = rawMobile.replace(/\D/g, '').slice(-10);
@@ -2594,6 +2611,7 @@ export async function handleForgetPasswordSubmit() {
         if (submitBtn) submitBtn.disabled = false;
         showLoader(false);
       }
+      });
     }
 
 export const PORTAL_NOTIFICATIONS_KEY = 'steno_portal_notifications_v1';
@@ -2769,7 +2787,7 @@ export function renderNotificationCenterUI() {
         if (!b) return;
         if (unreadCount > 0) {
           b.style.display = 'inline-flex';
-          b.innerText = unreadCount > 99 ? '99+' : String(unreadCount);
+          b.innerText = unreadCount > 9 ? '9+' : String(unreadCount);
         } else {
           b.style.display = 'none';
         }

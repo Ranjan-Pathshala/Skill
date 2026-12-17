@@ -966,6 +966,22 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         showToast(window.isPortalDataLoading ? 'This CBT exam is still syncing. Please try again in a moment.' : 'CBT mock exam not found.');
         return;
       }
+      const preActiveLiveObj = window.activeScheduledLiveTestObj || foundRaw._liveTestObj || null;
+      const preCbtPerms = checkMaterialAccessPermissions(foundRaw.AccessLevel || foundRaw.accessLevel || 'public', foundRaw);
+      if (!preCbtPerms.canView && !preActiveLiveObj) {
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+        showToast(`Access Denied: Restricted to ${preCbtPerms.requiredRoleLabel}.`);
+        return;
+      }
+      if (!preActiveLiveObj && typeof window.canUserStartOrReattemptTest === 'function') {
+        if (!window.canUserStartOrReattemptTest({ materialId: foundRaw.ID || foundRaw.id, title: foundRaw.title || foundRaw.Title, material: foundRaw, moduleType: 'cbttest' })) {
+          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+          if (typeof window.clearActiveCbtExamDraft === 'function') {
+            window.clearActiveCbtExamDraft(String(foundRaw.ID || foundRaw.id || testId || ''));
+          }
+          return;
+        }
+      }
       // If a paused local or cross-device cloud draft exists for this CBT exam, ask Resume vs Start Fresh!
       if (!_bypassDraftPrompt && !window.activeScheduledLiveTestObj && typeof window.promptResumeOrStartFreshDraft === 'function') {
         try {
@@ -1231,6 +1247,9 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       const cbtHallProf = document.getElementById('cbt-header-hall-profile-select');
       if (cbtHallProf) cbtHallProf.value = window.examHallNoiseProfile || 'full_mix';
       portalState.activeCbtTest = found;
+      if (typeof window.assignFreshAttemptToken === 'function') {
+        window.assignFreshAttemptToken({ materialId: found.ID || found.id, title: found.title || found.Title, moduleType: 'cbttest' });
+      }
       activeCbtQIndex = 0;
       cbtUserResponses = {};
       cbtQuestionStatus = {};
@@ -2009,9 +2028,29 @@ export function cbtClearResponse() {
       renderCbtQuestion();
     }
 
+const _cbtSubmittedAttemptTokens = new Set();
+
 export async function submitCbtExam(forceAutoSubmit = false) {
   if (window._rpCbtSubmitting) return;
   if (!portalState.activeCbtTest) return;
+  const activeAttemptToken = String(window._rpActiveExamAttemptToken || window._rpCurrentAttemptToken || '').trim();
+  if (activeAttemptToken && _cbtSubmittedAttemptTokens.has(activeAttemptToken)) {
+    if (forceAutoSubmit !== true) showToast('This CBT exam has already been submitted.');
+    return;
+  }
+  const activeLiveCheck = window.activeScheduledLiveTestObj || portalState.activeCbtTest._liveTestObj || null;
+  const cbtCheckMatId = String(portalState.activeCbtTest.ID || portalState.activeCbtTest.id || '').trim();
+  if (!activeLiveCheck && typeof window.canUserStartOrReattemptTest === 'function') {
+    if (!window.canUserStartOrReattemptTest({
+      materialId: cbtCheckMatId,
+      title: portalState.activeCbtTest.title || portalState.activeCbtTest.Title,
+      material: portalState.activeCbtTest,
+      moduleType: 'cbttest',
+      isSubmitting: true
+    })) {
+      return;
+    }
+  }
   if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
   const orderedSections = getCbtOrderedSections(portalState.activeCbtTest);
   const strictSectionLock = isCbtStrictSectionalLockActive(portalState.activeCbtTest, orderedSections);
@@ -2025,6 +2064,18 @@ export async function submitCbtExam(forceAutoSubmit = false) {
     }
   }
   window._rpCbtSubmitting = true;
+  if (activeAttemptToken) _cbtSubmittedAttemptTokens.add(activeAttemptToken);
+  if (typeof window.markAttemptSubmittedLocally === 'function') {
+    window.markAttemptSubmittedLocally({
+      materialId: cbtCheckMatId,
+      title: portalState.activeCbtTest.title || portalState.activeCbtTest.Title,
+      moduleType: 'cbttest'
+    });
+  }
+  const cbtSubmitBtns = ['cbt-bottom-submit-test-btn', 'cbt-palette-submit-btn']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+  cbtSubmitBtns.forEach((b) => { b.disabled = true; });
   const _yieldCbtFrame = () => new Promise((resolve) => {
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => setTimeout(resolve, 0));
@@ -2321,6 +2372,16 @@ export async function submitCbtExam(forceAutoSubmit = false) {
         liveTestId: resolvedCbtLiveId,
         LiveTestID: resolvedCbtLiveId,
         LiveTestId: resolvedCbtLiveId,
+        attemptToken: activeAttemptToken || cbtHistoryId,
+        AttemptToken: activeAttemptToken || cbtHistoryId,
+        reattemptLocked: typeof window.isReattemptLockedAfterAttempt === 'function'
+          ? window.isReattemptLockedAfterAttempt({
+              liveTest: activeLiveTestObj,
+              materialId: cbtCheckMatId,
+              material: portalState.activeCbtTest,
+              moduleType: 'cbttest',
+            })
+          : false,
         liveResultDisplayMode: liveResultDisplayMode,
         liveResultPublishTimeMs: liveResultPublishTimeMs
       };
@@ -2488,6 +2549,19 @@ export async function submitCbtExam(forceAutoSubmit = false) {
       logPortalAction('SUBMIT_CBT_EXAM', `Submitted CBT Exam: ${portalState.activeCbtTest.title} | Score: ${netScore}/${maxMarks}`);
 
       const cbtSavePromise = apiCall('saveTestHistory', cbtSavePayload, true).then((res) => {
+        if (res && res.duplicateBlocked) {
+          try { localStorage.removeItem('steno_pending_submission'); } catch (_rmErr) {}
+          portalState.allTestHistoryList = portalState.allTestHistoryList.filter(r => String(r.HistoryID || r.historyId || '') !== cbtHistoryId);
+          if (portalState.globalData && Array.isArray(portalState.globalData.history)) {
+            portalState.globalData.history = portalState.globalData.history.filter(r => String(r.HistoryID || r.historyId || '') !== cbtHistoryId);
+          }
+          if (portalState.globalData && Array.isArray(portalState.globalData.userHistory)) {
+            portalState.globalData.userHistory = portalState.globalData.userHistory.filter(r => String(r.HistoryID || r.historyId || '') !== cbtHistoryId);
+          }
+          if (typeof renderTestHistoryTable === 'function') renderTestHistoryTable();
+          showToast(res.message || 'This test has already been submitted and is locked against multiple submissions.');
+          return res;
+        }
         if (res && res.success) {
           try { localStorage.removeItem('steno_pending_submission'); } catch (_rmErr) {}
           if (res.isNewHighScore && typeof pushAdminRealtimeNotification === 'function') {

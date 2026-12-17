@@ -165,6 +165,7 @@ export interface RepeatedMistakeWordEntry {
 export interface TopMistakeSummaryInput {
   matchingWords?: number | string;
   totalWordsMaterial?: number | string;
+  spellingWordsCount?: number | string;
   wrongWordsCount?: number | string;
   wordsLeftCount?: number | string;
   extraWordsCount?: number | string;
@@ -175,9 +176,10 @@ export interface TopMistakeSummaryInput {
   multiMistakeWords?: Array<{ word?: string; count?: number }> | Record<string, number> | null;
   repeatedMistakeWordsList?: Array<{ word?: string; count?: number; categories?: string[] }> | null;
   sectionWiseMistakeDetails?: {
+    spellingErrors?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
     wrongWords?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
     omittedWords?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
-    extraWords?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
+    extraWords?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean; entryKind?: string }>;
     verbErrors?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
     singularPlural?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
     capitalErrors?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
@@ -198,7 +200,8 @@ export function computeTopMistakeAndAccuracySummary(input: TopMistakeSummaryInpu
     : '0%';
 
   const categories = [
-    { label: 'Spelling / Wrong', count: num(input.wrongWordsCount) },
+    { label: 'Spelling', count: num(input.spellingWordsCount) },
+    { label: 'Wrong (Extra Rule)', count: num(input.wrongWordsCount) },
     { label: 'Words Omitted', count: num(input.wordsLeftCount) },
     { label: 'Extra Words', count: num(input.extraWordsCount) },
     { label: 'Verb Form', count: num(input.verbFormCount) },
@@ -208,7 +211,9 @@ export function computeTopMistakeAndAccuracySummary(input: TopMistakeSummaryInpu
   ];
   const totalMistakeWordsCount = categories.reduce((acc, c) => acc + c.count, 0);
 
-  // "Highest mistake words" strictly counts words that have 2+ mistakes on the SAME word.
+  // "Highest mistake words" strictly contains ONLY words in which a lower mistake was skipped
+  // (i.e. 2+ simultaneous mistakes on that SAME single word occurrence inside multiMistakeWords).
+  // Separate occurrences of the same word across different positions are NOT merged into this count.
   const wordFreq = new Map<string, number>();
   const wordCategories = new Map<string, Set<string>>();
   const cleanWordKey = (raw: unknown) => String(raw || '')
@@ -227,32 +232,6 @@ export function computeTopMistakeAndAccuracySummary(input: TopMistakeSummaryInpu
 
   const details = input.sectionWiseMistakeDetails;
   if (details && typeof details === 'object') {
-    const typedLists: Array<{
-      items?: Array<{ refWord?: string; userWord?: string; isSecondaryOnly?: boolean }>;
-      category: string;
-    }> = [
-      { items: details.wrongWords, category: 'Spelling / Wrong' },
-      { items: details.omittedWords, category: 'Word Left' },
-      { items: details.extraWords, category: 'Extra Word' },
-      { items: details.verbErrors, category: 'Verb Form' },
-      { items: details.singularPlural, category: 'Singular / Plural' },
-      { items: details.capitalErrors, category: 'Capitalization' },
-      { items: details.punctErrors, category: 'Punctuation' },
-    ];
-    for (const { items, category } of typedLists) {
-      if (!Array.isArray(items)) continue;
-      for (const item of items) {
-        if (item?.isSecondaryOnly) continue;
-        const refCandidate = String(item?.refWord || '').trim();
-        const userCandidate = String(item?.userWord || '').trim();
-        const chosen = (refCandidate && !refCandidate.startsWith('(')) ? refCandidate : userCandidate;
-        if (!chosen || chosen.startsWith('(')) continue;
-        const key = cleanWordKey(chosen);
-        if (!key) continue;
-        wordFreq.set(key, (wordFreq.get(key) || 0) + 1);
-        addWordCategory(key, category);
-      }
-    }
     const mmList = details.multiMistakeWords;
     if (Array.isArray(mmList)) {
       for (const mm of mmList) {
@@ -262,10 +241,12 @@ export function computeTopMistakeAndAccuracySummary(input: TopMistakeSummaryInpu
         if (!chosen || chosen.startsWith('(')) continue;
         const key = cleanWordKey(chosen);
         if (!key) continue;
-        const skippedLen = Math.max(1, Array.isArray(mm?.skippedLabels) ? mm.skippedLabels.length : 1);
-        const cur = wordFreq.get(key) || 0;
-        wordFreq.set(key, Math.max(cur + skippedLen, 1 + skippedLen));
-        addWordCategory(key, '2+ Mistakes on Word');
+        const skippedArr = Array.isArray(mm?.skippedLabels) ? mm.skippedLabels.filter(Boolean) : [];
+        if (skippedArr.length === 0) continue;
+        const totalOnWord = 1 + skippedArr.length;
+        wordFreq.set(key, Math.max(wordFreq.get(key) || 0, totalOnWord));
+        if (mm?.countedLabel) addWordCategory(key, String(mm.countedLabel).trim());
+        skippedArr.forEach((lbl) => addWordCategory(key, `Skipped: ${String(lbl).trim()}`));
       }
     }
   } else if (Array.isArray(input.repeatedMistakeWordsList) && input.repeatedMistakeWordsList.length > 0) {
@@ -310,7 +291,7 @@ export function computeTopMistakeAndAccuracySummary(input: TopMistakeSummaryInpu
   const remainingRepeated = Math.max(0, highestMistakeWordsCount - topWordsList.length);
   const highestMistakeCategoryLabel = highestMistakeWordsCount > 0
     ? `${topWordsList.join(', ')}${remainingRepeated > 0 ? ` +${remainingRepeated} more` : ''}`
-    : '0 Words (No 2+ same-word mistakes)';
+    : '0 Words (No lower mistake skipped)';
   const topRepeatedMistakeWords = repeatedEntries.length > 0
     ? repeatedEntries.slice(0, 5).map(([w, cnt]) => `${w} (${cnt}x)`).join(', ')
     : 'None';

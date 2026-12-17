@@ -16,7 +16,7 @@ import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralR
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildDirectNativeDownloadUrl, buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
 import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList, resolveAttachedPdfDownloadPermission, resolveMaterialRoleDownloadPermission } from '../utils/permissions.ts';
-import { areHomophones, buildEvaluationTokens, computeStenoAlignmentDpAsync, computeStenoAlignmentDpFlat, computeTypingLookaheadBound, extractTokenPunctuation, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isSingularPluralPairFast, isStrictAudioDictationReport, normalizePunctRuleMode, resolveMasterPassageEvaluationPolicy, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
+import { areHomophones, buildEvaluationTokens, computeStenoAlignmentDpAsync, computeStenoAlignmentDpFlat, computeTypingLookaheadBound, extractTokenPunctuation, findOptimalReachedRefCount, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isSingularPluralPairFast, isSpellingMistake, isStrictAudioDictationReport, normalizePunctRuleMode, resolveMasterPassageEvaluationPolicy, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 import { cleanPdfAsciiText, computeTypingHighlightSegments, hasUnsupportedPdfScript, shouldFetchHistoryDetail, shouldRecordProctoringViolation, shouldTryDirectCorsBeforeGasRelay } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { computeBatchAndAllIndiaPercentile, computeTopMistakeAndAccuracySummary, extractPureDurationLabel, formatCleanSubmissionTimestamp, formatSingleSubmissionDateTime, formatTypingPassageOptionLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
@@ -1092,18 +1092,69 @@ export function isUserFreeTierOnly(userObj = null) {
   return true;
 }
 
-export function hasUserAttemptedTestMaterial(opts = {}) {
-  const cu = portalState.currentUser;
-  if (!cu) return false;
-  const uidLow = String(cu.userId || '').toLowerCase().trim();
-  const targetMatId = String(opts.materialId || opts.id || '').toLowerCase().trim();
-  const normTitle = (s) => String(s || '')
+const LOCAL_SUBMITTED_ATTEMPTS_KEY = 'rp_local_submitted_attempts_v1';
+const _submittedAttemptTokens = new Set();
+
+function _normAttemptTitleKey(s) {
+  return String(s || '')
     .toLowerCase()
     .replace(/^(typing test|audio dictation|pitman shorthand|pitman test|pitman|cbt mock exam|cbt mock|cbt|live test|learning):\s*/i, '')
     .replace(/\(\d{4}-\d{2}-\d{2}\)\s*$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
-  const targetTitle = normTitle(opts.title || opts.examName || '');
+}
+
+export function assignFreshAttemptToken(meta = {}) {
+  const token = `ATT-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  window._rpActiveExamAttemptToken = token;
+  window._rpActiveExamAttemptMeta = meta && typeof meta === 'object' ? { ...meta } : {};
+  return token;
+}
+window.assignFreshAttemptToken = assignFreshAttemptToken;
+
+export function markAttemptSubmittedLocally(meta = {}) {
+  try {
+    const cu = portalState.currentUser;
+    const uid = String(meta.userId || (cu && cu.userId) || '').toLowerCase().trim() || 'guest';
+    const matId = String(meta.materialId || meta.id || '').toLowerCase().trim();
+    const titleNorm = _normAttemptTitleKey(meta.title || meta.passageTitle || meta.examName || '');
+    const store = JSON.parse(localStorage.getItem(LOCAL_SUBMITTED_ATTEMPTS_KEY) || '{}') || {};
+    const now = Date.now();
+    if (matId) store[`${uid}|id:${matId}`] = now;
+    if (titleNorm) store[`${uid}|title:${titleNorm}`] = now;
+    const entries = Object.entries(store);
+    if (entries.length > 300) {
+      entries
+        .sort((a, b) => Number(a[1] || 0) - Number(b[1] || 0))
+        .slice(0, entries.length - 300)
+        .forEach(([k]) => delete store[k]);
+    }
+    localStorage.setItem(LOCAL_SUBMITTED_ATTEMPTS_KEY, JSON.stringify(store));
+  } catch (_e) {}
+}
+window.markAttemptSubmittedLocally = markAttemptSubmittedLocally;
+
+export function isLocallyLockedForReattempt(opts = {}) {
+  try {
+    const cu = portalState.currentUser;
+    if (!cu) return false;
+    const uid = String(cu.userId || '').toLowerCase().trim() || 'guest';
+    const matId = String(opts.materialId || opts.id || '').toLowerCase().trim();
+    const titleNorm = _normAttemptTitleKey(opts.title || opts.examName || '');
+    const store = JSON.parse(localStorage.getItem(LOCAL_SUBMITTED_ATTEMPTS_KEY) || '{}') || {};
+    if (matId && store[`${uid}|id:${matId}`]) return true;
+    if (titleNorm && store[`${uid}|title:${titleNorm}`]) return true;
+  } catch (_e) {}
+  return false;
+}
+
+export function hasUserAttemptedTestMaterial(opts = {}) {
+  const cu = portalState.currentUser;
+  if (!cu) return false;
+  if (isLocallyLockedForReattempt(opts)) return true;
+  const uidLow = String(cu.userId || '').toLowerCase().trim();
+  const targetMatId = String(opts.materialId || opts.id || '').toLowerCase().trim();
+  const targetTitle = _normAttemptTitleKey(opts.title || opts.examName || '');
   if (!targetMatId && !targetTitle) return false;
 
   const pool = [];
@@ -1133,7 +1184,7 @@ export function hasUserAttemptedTestMaterial(opts = {}) {
       row.Title, row.title,
       row.ExamName, row.examName
     ];
-    return Boolean(targetTitle && candidates.some((c) => normTitle(c) === targetTitle));
+    return Boolean(targetTitle && candidates.some((c) => _normAttemptTitleKey(c) === targetTitle));
   });
 }
 
@@ -1163,7 +1214,7 @@ export function canUserStartOrReattemptTest(opts = {}) {
   });
 
   if (!decision.allowed) {
-    if (typeof showToast === 'function') {
+    if (!opts.silent && typeof showToast === 'function') {
       showToast(decision.reason || 'Free Tier / All-Batch tests allow 1 attempt. Upgrade to a paid batch covering this test to unlock reattempts.');
     }
     return false;
@@ -1171,6 +1222,40 @@ export function canUserStartOrReattemptTest(opts = {}) {
   return true;
 }
 window.canUserStartOrReattemptTest = canUserStartOrReattemptTest;
+
+export function isReattemptLockedAfterAttempt(opts = {}) {
+  const activeLive = opts.liveTest || null;
+  const cu = portalState.currentUser;
+  if (!cu) return false;
+  if (activeLive) {
+    return !(
+      activeLive.reattemptScope === 'all' ||
+      (Boolean(activeLive.allowReattempt) && !isUserFreeTierOnly(cu))
+    );
+  }
+  const matId = String(opts.materialId || opts.id || '').trim();
+  let matObj = opts.material && typeof opts.material === 'object' ? opts.material : null;
+  if (!matObj && matId && Array.isArray(portalState.materialsData)) {
+    matObj = portalState.materialsData.find((m) => String(m.ID || m.id || '').trim() === matId) || null;
+  }
+  const activeBatches = typeof window.getCurrentUserAssignedBatchesList === 'function'
+    ? (window.getCurrentUserAssignedBatchesList(false) || [])
+    : (cu.batch || cu.Batch || '');
+  const batchCreatedMap =
+    (portalState.globalData && portalState.globalData.batchCreatedAtMap) ||
+    (portalState.adminData && portalState.adminData.batchCreatedAtMap) ||
+    null;
+  return !evaluateTestReattemptPermission({
+    userObj: cu,
+    userAssignedBatches: activeBatches,
+    material: matObj,
+    materialTargetBatch: opts.targetBatch || opts.TargetBatch,
+    moduleType: opts.moduleType || opts.tabType || (matObj && (matObj.TabType || matObj.tabType || matObj.Type)) || '',
+    hasAttempted: true,
+    batchCreatedAtMap: batchCreatedMap,
+  }).allowed;
+}
+window.isReattemptLockedAfterAttempt = isReattemptLockedAfterAttempt;
 
 export async function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = null, _bypassDraftPrompt = false) {
       if (!item || typeof item !== 'object') {
@@ -1347,6 +1432,7 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
       }
       portalState.testBackspaces = 0;
       portalState.testStartTime = 0;
+      assignFreshAttemptToken({ materialId: item.ID || item.id, title: item.Title || item.title, moduleType: 'typingtest' });
       if (typeof window.resetActiveTestKeystrokeTelemetry === 'function') {
         window.resetActiveTestKeystrokeTelemetry();
       }
@@ -2012,6 +2098,7 @@ export async function startPitmanTest(item, overrideRuleKey) {
       }
       portalState.testBackspaces = 0;
       portalState.testStartTime = Date.now();
+      assignFreshAttemptToken({ materialId: item.ID || item.id, title: item.Title || item.title, moduleType: 'pitman' });
       if (typeof window.resetActiveTestKeystrokeTelemetry === 'function') {
         window.resetActiveTestKeystrokeTelemetry();
       }
@@ -4250,10 +4337,18 @@ export function hideTestSubmissionProgressOverlay() {
 window.hideTestSubmissionProgressOverlay = hideTestSubmissionProgressOverlay;
 
 export function computeRuleMistakeTotals(counts = {}, weights = {}) {
+  const hasSeparateSpelling = counts.spelling !== undefined;
+  const wSpelling = weights.deductWrong !== undefined ? Number(weights.deductWrong) : 1.0;
+  const wExtra = weights.deductExtraWord !== undefined ? Number(weights.deductExtraWord) : 0.5;
   const entries = [
-    [Number(counts.wrong) || 0, weights.deductWrong !== undefined ? Number(weights.deductWrong) : 1.0],
+    ...(hasSeparateSpelling
+      ? [
+          [Number(counts.spelling) || 0, wSpelling],
+          [Number(counts.wrong) || 0, wExtra]
+        ]
+      : [[Number(counts.wrong) || 0, wSpelling]]),
     [Number(counts.omission) || 0, weights.deductOmission !== undefined ? Number(weights.deductOmission) : 1.0],
-    [Number(counts.extra) || 0, weights.deductExtraWord !== undefined ? Number(weights.deductExtraWord) : 0.5],
+    [Number(counts.extra) || 0, wExtra],
     [Number(counts.verbForm) || 0, weights.deductVerbForm !== undefined ? Number(weights.deductVerbForm) : 0.5],
     [Number(counts.singularPlural) || 0, weights.deductSingularPlural !== undefined ? Number(weights.deductSingularPlural) : 0.5],
     [Number(counts.capital) || 0, weights.deductCapital !== undefined ? Number(weights.deductCapital) : 0.25],
@@ -4293,6 +4388,11 @@ export async function submitStenoTest(event) {
     showToast('⏳ Submission already in progress, please wait...');
     return;
   }
+  const activeAttemptToken = String(window._rpActiveExamAttemptToken || '').trim();
+  if (activeAttemptToken && _submittedAttemptTokens.has(activeAttemptToken)) {
+    showToast('🔒 This attempt has already been submitted.');
+    return;
+  }
 
   const rules = window.currentExamRules || getEvaluationRulesForTab(portalState.activeTestSubtabKey);
   if (!rules) {
@@ -4317,6 +4417,29 @@ export async function submitStenoTest(event) {
     showToast('Master passage was not loaded — submission blocked so your attempt is not wasted at 0%. Please reopen the test after it loads.', 'warning');
     return;
   }
+
+  const attemptMatObj = portalState.pendingAudioDictationItem || portalState.selectedTypingPassage || portalState.pendingEphemeralLearningItem || null;
+  const attemptMatId = String(
+    (attemptMatObj && (attemptMatObj.ID || attemptMatObj.id)) ||
+    (window.activeScheduledLiveTestObj && (window.activeScheduledLiveTestObj.materialId || window.activeScheduledLiveTestObj.MaterialID)) ||
+    ''
+  ).trim();
+  const attemptTitleStr = String(
+    window.currentActivePassageTitle || (attemptMatObj && (attemptMatObj.Title || attemptMatObj.title)) || ''
+  ).trim();
+  if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({
+    materialId: attemptMatId,
+    title: attemptTitleStr,
+    material: attemptMatObj,
+    moduleType: portalState.currentTestMaterialType || portalState.activeTab || '',
+  })) {
+    return;
+  }
+
+  if (activeAttemptToken) _submittedAttemptTokens.add(activeAttemptToken);
+  markAttemptSubmittedLocally({ materialId: attemptMatId, title: attemptTitleStr });
+  const _subBtnNow = document.getElementById('test-submit-btn');
+  if (_subBtnNow) _subBtnNow.disabled = true;
 
   window._rpStenoSubmitting = true;
   const _yieldFrame = () => new Promise((resolve) => {
@@ -4368,18 +4491,34 @@ export async function submitStenoTest(event) {
   ).trim().toLowerCase();
   const ruleTabTypeLow = String(rules.tabType || '').trim().toLowerCase();
   const evalActiveTabLow = String(portalState.activeTab || '').trim().toLowerCase();
+  const evalOriginTabLow = String(window.lastOriginTabBeforeTest || '').trim().toLowerCase();
+  const evalMatTypeLow = String(portalState.currentTestMaterialType || '').trim().toLowerCase();
   const submitScopeEl = document.getElementById('test-main-body-container') || document.getElementById('active-test-modal');
+  const hasSubmitPitmanDom = Boolean(submitScopeEl && submitScopeEl.querySelector('#test-pitman-img'));
+  const hasSubmitAudioDom = Boolean(submitScopeEl && submitScopeEl.querySelector('#stenoshala-dictation-audio, #stenoshala-youtube-audio, #tts-voice-mode-select'));
+  const hasSubmitAudioOrigin = Boolean(
+    liveTestCatLow === 'audio' || liveTestCatLow.includes('audio') ||
+    evalOriginTabLow === 'audio' || evalMatTypeLow === 'audio' ||
+    portalState.currentAudioId || portalState.pendingAudioDictationItem || hasSubmitAudioDom
+  );
+  const hasSubmitPitmanOrigin = Boolean(
+    liveTestCatLow === 'pitman' || liveTestCatLow.includes('pitman') ||
+    evalOriginTabLow === 'pitman' || evalMatTypeLow === 'pitman' ||
+    portalState.currentPitmanImageUrl || hasSubmitPitmanDom
+  );
+  const explicitOriginTabType = hasSubmitPitmanOrigin ? 'pitman' : (hasSubmitAudioOrigin ? 'audio' : '');
   const isStenoExam = isAudioOrPitmanEquivalenceEnabled({
     examName: portalState.currentExamName || '',
+    tabType: explicitOriginTabType,
     subtabKey: portalState.activeTestSubtabKey || '',
     ruleTabType: ruleTabTypeLow,
     activeTab: evalActiveTabLow,
-    originTab: window.lastOriginTabBeforeTest || '',
+    originTab: evalOriginTabLow,
     liveTestCategory: liveTestCatLow,
-    materialType: portalState.currentTestMaterialType || '',
+    materialType: evalMatTypeLow,
     hasAudioId: Boolean(portalState.currentAudioId || portalState.pendingAudioDictationItem),
-    hasPitmanDom: Boolean(submitScopeEl && submitScopeEl.querySelector('#test-pitman-img')),
-    hasAudioDom: Boolean(submitScopeEl && submitScopeEl.querySelector('#stenoshala-dictation-audio, #stenoshala-youtube-audio, #tts-voice-mode-select'))
+    hasPitmanDom: hasSubmitPitmanDom,
+    hasAudioDom: hasSubmitAudioDom
   });
   const punctMode = normalizePunctRuleMode(rules.punctRuleMode, isStenoExam);
 
@@ -4522,7 +4661,12 @@ export async function submitStenoTest(event) {
   } : null;
 
   showTestSubmissionProgressOverlay('Submitting Your Test...', 74, 'Classifying errors, accuracy & speed metrics...');
-  let i = m, j = n;
+  const optimalReachedRefCount = shouldExcludeUnreachedTrailing
+    ? (m > 0 ? findOptimalReachedRefCount(dpFlat, dpStride, m, n, minMasterTokensFloor) : 0)
+    : m;
+  let i = shouldExcludeUnreachedTrailing ? optimalReachedRefCount : m;
+  let j = n;
+  let spellingErrorCount = 0;
   let wrongTypedCount = 0;
   let verbFormErrorCount = 0;
   let singularPluralErrorCount = 0;
@@ -4554,7 +4698,12 @@ export async function submitStenoTest(event) {
   const applySingleHighestMistakeToCounters = (candidates, expectedWordClean = '', typedWordClean = '') => {
     const chosen = pickHighestWordMistake(candidates);
     if (!chosen) return;
-    if (chosen.type === 'wrong') {
+    if (chosen.type === 'spelling') {
+      spellingErrorCount++;
+      if (expectedWordClean && expectedWordClean.length >= 2) {
+        detectedMistakeWordsInTest.push({ word: expectedWordClean, typed: typedWordClean || '-', type: 'spelling' });
+      }
+    } else if (chosen.type === 'wrong') {
       wrongTypedCount++;
       if (expectedWordClean && expectedWordClean.length >= 2) {
         detectedMistakeWordsInTest.push({ word: expectedWordClean, typed: typedWordClean || '-', type: 'wrong' });
@@ -4584,7 +4733,7 @@ export async function submitStenoTest(event) {
   };
 
   let seenAnyUserToken = false;
-  let reachedRefTokenCount = refTokens.length;
+  let reachedRefTokenCount = shouldExcludeUnreachedTrailing ? optimalReachedRefCount : refTokens.length;
   const matchedCorrectWordsInTest = [];
 
   while (i > 0 || j > 0) {
@@ -4634,7 +4783,8 @@ export async function submitStenoTest(event) {
           applySingleHighestMistakeToCounters([{ type: 'punct_wrong', deduct: deductPunctuation }], refTokens[i - 1].cleanRaw, userTokens[j - 1].cleanRaw);
         }
       } else {
-        const wordMistakes = [{ type: 'wrong', deduct: deductWrong }];
+        const isSpellingSub = isSpellingMistake(refTokens[i - 1].cleanRaw || refTokens[i - 1].raw, userTokens[j - 1].cleanRaw || userTokens[j - 1].raw);
+        const wordMistakes = [isSpellingSub ? { type: 'spelling', deduct: deductWrong } : { type: 'wrong', deduct: deductExtraWord }];
         if (refTokens[i - 1].punct !== userTokens[j - 1].punct) {
           const rP = refTokens[i - 1].punct;
           const uP = userTokens[j - 1].punct;
@@ -4680,7 +4830,8 @@ export async function submitStenoTest(event) {
           applySingleHighestMistakeToCounters([{ type: 'punct_wrong', deduct: deductPunctuation }], refTokens[i - 1].cleanRaw, userTokens[j - 1].cleanRaw);
         }
       } else {
-        const wordMistakes = [{ type: 'wrong', deduct: deductWrong }];
+        const isSpellingSub = isSpellingMistake(refTokens[i - 1].cleanRaw || refTokens[i - 1].raw, userTokens[j - 1].cleanRaw || userTokens[j - 1].raw);
+        const wordMistakes = [isSpellingSub ? { type: 'spelling', deduct: deductWrong } : { type: 'wrong', deduct: deductExtraWord }];
         if (refTokens[i - 1].punct !== userTokens[j - 1].punct) {
           const rP = refTokens[i - 1].punct;
           const uP = userTokens[j - 1].punct;
@@ -4700,8 +4851,10 @@ export async function submitStenoTest(event) {
   const unreachedTrailingWordsExcluded = shouldExcludeUnreachedTrailing
     ? Math.max(0, fullRefTokens.length - effectiveReachedCount)
     : 0;
+  let effectiveTotalCharacter = totalCharacter;
   if (shouldExcludeUnreachedTrailing && unreachedTrailingWordsExcluded > 0) {
     const reachedRefCharCount = Math.max(1, fullRefTokens.slice(0, effectiveReachedCount).map((t) => t.raw).join(' ').length);
+    effectiveTotalCharacter = reachedRefCharCount;
     totalWordsOriginal = is5StrokeRule
       ? Math.max(1, Number((reachedRefCharCount / 5).toFixed(2)))
       : effectiveReachedCount;
@@ -4712,11 +4865,12 @@ export async function submitStenoTest(event) {
     showToast(`Warning: Minimum gross stroke required is ${requiredGrossStrokes} (${minGrossStrokePct}%). You typed ${totalTypedCharacter}.`);
   }
 
-  const lcsScoreTotal = dpFlat ? dpResult.lcsLength : matchedCorrectWordsInTest.length;
+  const lcsScoreTotal = dpFlat ? dpGet(shouldExcludeUnreachedTrailing ? effectiveReachedCount : m, n) : matchedCorrectWordsInTest.length;
   const matchingTokenWords = Math.max(0, lcsScoreTotal - verbFormErrorCount - singularPluralErrorCount);
   const totalPunctuationErrors = punctuationLeftCount + punctuationExtraCount + punctuationWrongCount;
 
-  const wrongTypedDeduction = (wrongTypedCount * deductWrong).toFixed(2);
+  const spellingDeduction = (spellingErrorCount * deductWrong).toFixed(2);
+  const wrongTypedDeduction = (wrongTypedCount * deductExtraWord).toFixed(2);
   const wordLeftDeduction = (wordLeftCount * deductOmission).toFixed(2);
   const verbFormDeduction = (verbFormErrorCount * deductVerbForm).toFixed(2);
   const singularPluralDeduction = (singularPluralErrorCount * deductSingularPlural).toFixed(2);
@@ -4727,6 +4881,7 @@ export async function submitStenoTest(event) {
 
   const mistakeTotals = computeRuleMistakeTotals(
     {
+      spelling: spellingErrorCount,
       wrong: wrongTypedCount,
       omission: wordLeftCount,
       extra: extraTypedCount,
@@ -4843,9 +4998,38 @@ export async function submitStenoTest(event) {
     (activeLiveTestObj && (activeLiveTestObj.materialId || activeLiveTestObj.MaterialID)) ||
     ''
   ).trim();
+  const activeCuForLock = portalState.currentUser;
+  const activeBatchesForLock = typeof window.getCurrentUserAssignedBatchesList === 'function'
+    ? (window.getCurrentUserAssignedBatchesList(false) || [])
+    : (activeCuForLock ? (activeCuForLock.batch || activeCuForLock.Batch || '') : '');
+  const batchCreatedMapForLock =
+    (portalState.globalData && portalState.globalData.batchCreatedAtMap) ||
+    (portalState.adminData && portalState.adminData.batchCreatedAtMap) ||
+    null;
+  const isNormalReattemptLocked = Boolean(
+    !activeLiveTestObj &&
+    activeCuForLock &&
+    !evaluateTestReattemptPermission({
+      userObj: activeCuForLock,
+      userAssignedBatches: activeBatchesForLock,
+      material: attemptMatObj,
+      moduleType: portalState.currentTestMaterialType || portalState.activeTab || '',
+      hasAttempted: true,
+      batchCreatedAtMap: batchCreatedMapForLock,
+    }).allowed
+  );
+  const isLiveReattemptLocked = Boolean(
+    activeLiveTestObj &&
+    !(
+      activeLiveTestObj.reattemptScope === 'all' ||
+      (Boolean(activeLiveTestObj.allowReattempt) && !isUserFreeTierOnly(activeCuForLock))
+    )
+  );
   const payload = {
     historyId: generatedHistoryId,
     HistoryID: generatedHistoryId,
+    attemptToken: activeAttemptToken || generatedHistoryId,
+    reattemptLocked: isNormalReattemptLocked || isLiveReattemptLocked,
     materialId: activeSubmitMaterialId,
     MaterialID: activeSubmitMaterialId,
     userId: portalState.currentUser ? portalState.currentUser.userId : 'GUEST',
@@ -4870,7 +5054,7 @@ export async function submitStenoTest(event) {
     matchingTokenWords: matchingTokenWords,
     wordCountRule: rules.wordCountRule || '1word',
     punctRuleMode: punctMode,
-    totalCharacter: totalCharacter,
+    totalCharacter: effectiveTotalCharacter,
     totalTypedCharacter: totalTypedCharacter,
     totalTypedWords: Math.round(totalTypedWords),
     totalBackspace: typeof portalState.testBackspaces !== 'undefined' ? portalState.testBackspaces : 0,
@@ -4878,6 +5062,9 @@ export async function submitStenoTest(event) {
     errorPercentage: errorPercentage,
     marksObtained: marksObtained,
     totalMarks: totalMarks,
+    spellingError: spellingErrorCount,
+    SpellingError: spellingErrorCount,
+    spellingDeduction: spellingDeduction,
     wrongTyped: wrongTypedCount,
     wrongTypedDeduction: wrongTypedDeduction,
     wordLeft: wordLeftCount,
@@ -5028,6 +5215,12 @@ export async function submitStenoTest(event) {
   payload.materialType = canonicalCategory;
   payload.testType = canonicalCategory;
   payload.tabType = canonicalCategory;
+  payload.TabType = canonicalCategory;
+  payload.isStenoExam = Boolean(isStenoExam);
+  payload.hasExplicitWordLimit = Boolean(hasExplicitWordLimit);
+  payload.evaluationScopeMode = masterPolicy.mode;
+  payload.unreachedTrailingWordsExcluded = Boolean(shouldExcludeUnreachedTrailing);
+  payload.evaluatedRefWordCount = refTokens.length;
 
   // Preserve Pitman shorthand plate image URL on Pitman results for scorecard, PDF download & email
   if (weakSourceType === 'pitman') {
@@ -5106,7 +5299,7 @@ export async function submitStenoTest(event) {
     payload.LiveTestId = resolvedLtId;
     payload.isLiveTest = true;
     payload.IsLiveTest = true;
-    payload.liveTestCategory = payload.liveTestCategory || activeLiveTestObj.category || activeLiveTestObj.type || '';
+    payload.liveTestCategory = payload.liveTestCategory || activeLiveTestObj.category || activeLiveTestObj.type || canonicalCategory || '';
   }
   if (weakSourceType === 'audio') {
     const activeUserIdForPad = String((portalState.currentUser && portalState.currentUser.userId) || payload.userId || '').trim().toLowerCase();
@@ -5268,6 +5461,18 @@ export async function submitStenoTest(event) {
     _keepAliveOnNav: true
   };
   const stenoSavePromise = apiCall('saveTestHistory', safeSheetPayload, true).then((res) => {
+    if (res && res.duplicateBlocked) {
+      portalState.allTestHistoryList = portalState.allTestHistoryList.filter((r) => r && r.historyId !== generatedHistoryId);
+      if (portalState.globalData && Array.isArray(portalState.globalData.history)) {
+        portalState.globalData.history = portalState.globalData.history.filter((r) => r && r.historyId !== generatedHistoryId);
+      }
+      if (portalState.globalData && Array.isArray(portalState.globalData.userHistory)) {
+        portalState.globalData.userHistory = portalState.globalData.userHistory.filter((r) => r && r.historyId !== generatedHistoryId);
+      }
+      try { localStorage.removeItem('steno_pending_submission'); } catch (_rmErr) {}
+      showToast(res.message || '🔒 Reattempt locked: this test has already been submitted.', 'warning');
+      return res;
+    }
     if (res && res.success) {
       if (res.historyId) {
         payload.historyId = res.historyId;
@@ -5343,7 +5548,7 @@ export function loadTestHistory(silent = true) {
 
   // Once loaded, keep history rendered and silently check for newly added/updated records
   if (alreadyLoaded) {
-    if (silent && _loadedHistoryUid === curUid && (Date.now() - _lastHistoryCheckedAt) < 10000) {
+    if (silent && _loadedHistoryUid === curUid && (Date.now() - _lastHistoryCheckedAt) < 45000) {
       return;
     }
     if (_inFlightHistoryCheck) return _inFlightHistoryCheck;
@@ -6248,32 +6453,51 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
   };
   const rules = resolveMatchedRuleForHistory();
 
+  const matchedLiveTestForReview = (() => {
+    try {
+      const ltId = String(historyItem.liveTestId || historyItem.LiveTestID || historyItem.LiveTestId || '').trim();
+      if (!ltId || ltId === '-' || typeof getScheduledLiveTestsList !== 'function') return null;
+      const list = getScheduledLiveTestsList();
+      return Array.isArray(list) ? (list.find(t => String(t && t.id || '').trim() === ltId) || null) : null;
+    } catch (_ltErr) {
+      return null;
+    }
+  })();
+
   const matchedMatTypeLow = String((matchedMaterialForReview && (matchedMaterialForReview.Type || matchedMaterialForReview.type)) || '').trim().toLowerCase();
-  const isStenoExam = isAudioOrPitmanEquivalenceEnabled({
+  const resolvedLiveCatForReview = String(
+    (matchedLiveTestForReview && (matchedLiveTestForReview.category || matchedLiveTestForReview.type)) ||
+    historyItem.liveTestCategory || historyItem.LiveTestCategory || historyItem.ExamCategory || historyItem.TestType || ''
+  ).trim();
+  const isStenoExam = Boolean(historyItem.isStenoExam === true) || isAudioOrPitmanEquivalenceEnabled({
     examName: examNameVal,
-    tabType: historyItem.tabType || historyItem.TabType || '',
+    tabType: historyItem.tabType || historyItem.TabType || historyItem.sourceType || historyItem.SourceType || '',
     subtabKey: historyItem.activeTestSubtabKey || historyItem.subtabKey || '',
     ruleTabType: rules.tabType || '',
-    liveTestCategory: historyItem.liveTestCategory || historyItem.LiveTestCategory || historyItem.ExamCategory || historyItem.TestType || '',
+    liveTestCategory: resolvedLiveCatForReview,
     materialType: matchedMatTypeLow || historyItem.materialType || '',
-    hasAudioId: Boolean(historyItem.AudioId || historyItem.audioId)
+    hasAudioId: Boolean(historyItem.AudioId || historyItem.audioId || historyItem.AudioUrl || historyItem.audioUrl)
   });
   const punctMode = normalizePunctRuleMode(historyItem.punctRuleMode || rules.punctRuleMode, isStenoExam);
 
-  const isStrictAudioComparison = isStrictAudioDictationReport(historyItem, rules, examNameVal, matchedMaterialForReview);
+  const historyItemForCompare = matchedLiveTestForReview && !historyItem.customOverrides
+    ? { ...historyItem, customOverrides: matchedLiveTestForReview.customOverrides, liveTestCategory: resolvedLiveCatForReview }
+    : (resolvedLiveCatForReview && !historyItem.liveTestCategory ? { ...historyItem, liveTestCategory: resolvedLiveCatForReview } : historyItem);
+
+  const isStrictAudioComparison = isStrictAudioDictationReport(historyItemForCompare, rules, examNameVal, matchedMaterialForReview);
   const fullRefTokens = buildEvaluationTokens(refText, punctMode, isStenoExam, typeof window.getVerbRoot === 'function' ? window.getVerbRoot : undefined);
   const userTokens = buildEvaluationTokens(userText, punctMode, isStenoExam, typeof window.getVerbRoot === 'function' ? window.getVerbRoot : undefined);
   const is5StrokeRule = (historyItem.wordCountRule || rules.wordCountRule) === '5stroke';
   const compPolicy = resolveMasterPassageEvaluationPolicy({
     isStenoExam,
     rules,
-    historyItem,
+    historyItem: historyItemForCompare,
     fullRefTokens,
     userTokensLength: userTokens.length,
     showingCompletePassageOverride: Boolean(historyItem.showingCompletePassageOverride),
     is5StrokeRule,
   });
-  const compHasExplicitWordLimit = !isStenoExam && (compPolicy.adminMinLimit > 0 || hasExplicitTypingWordLimit(rules, historyItem));
+  const compHasExplicitWordLimit = !isStenoExam && (compPolicy.adminMinLimit > 0 || hasExplicitTypingWordLimit(rules, historyItemForCompare));
   const compShouldExcludeUnreached = compPolicy.shouldExcludeUnreachedTrailing;
   const compMinMasterTokensFloor = compPolicy.minMasterTokens;
   const compBoundedRefLen = compPolicy.lookaheadBound;
@@ -6325,15 +6549,20 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
   const useFastFlatDp = Boolean(dpFlat);
   const dpGet = (ri, cj) => (dpFlat ? dpFlat[ri * dpStride + cj] : 0);
 
-  let i = m, j = n;
+  const compOptimalReachedRefCount = compShouldExcludeUnreached
+    ? (m > 0 ? findOptimalReachedRefCount(dpFlat, dpStride, m, n, compMinMasterTokensFloor) : 0)
+    : m;
+  let i = compShouldExcludeUnreached ? compOptimalReachedRefCount : m;
+  let j = n;
   let annotatedUserHtml = [];
   let annotatedRefHtml = [];
 
-  let computedWrongWords = 0; 
+  let computedSpellingErrors = 0;
+  let computedWrongWords = 0;
   let computedVerbFormErrors = 0;
   let computedSingularPluralErrors = 0;
-  let computedWordsLeft = 0;   
-  let computedExtraWords = 0; 
+  let computedWordsLeft = 0;
+  let computedExtraWords = 0;
   let computedCapitalErrors = 0;
   let computedPunctuationErrors = { extra: 0, left: 0, wrong: 0 };
   let skippedLowerMistakesCount = 0;
@@ -6360,6 +6589,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
   };
 
   const sectionWiseMistakeDetails = {
+    spellingErrors: [],
     wrongWords: [],
     verbErrors: [],
     singularPlural: [],
@@ -6412,7 +6642,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
 
   let fastMatchedCount = 0;
   let compSeenAnyUserToken = false;
-  let compReachedRefTokenCount = refTokens.length;
+  let compReachedRefTokenCount = compShouldExcludeUnreached ? compOptimalReachedRefCount : refTokens.length;
 
   while (i > 0 || j > 0) {
     const rTok = i > 0 ? refTokens[i - 1] : null;
@@ -6507,9 +6737,12 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
         ? `onclick="seekPostDictationReviewWord(${i - 1}, ${refTokens.length}, '${escCompJs(refT.cleanRaw)}')" style="cursor: pointer;`
         : `style="`;
       const isBothStandalonePunct = refT.isStandalonePunct && userT.isStandalonePunct;
+      const isSpellingSub = !isBothStandalonePunct && isSpellingMistake(refT.cleanRaw || refT.raw, userT.cleanRaw || userT.raw);
       const candidates = isBothStandalonePunct
         ? [{ type: 'punct', subType: 'wrong', label: `Punct Wrong (-${deductPunctuation})`, deduct: deductPunctuation }]
-        : [{ type: 'wrong', label: `Wrong Word (-${deductWrong})`, deduct: deductWrong }];
+        : (isSpellingSub
+            ? [{ type: 'spelling', label: `Spelling Error (-${deductWrong})`, deduct: deductWrong }]
+            : [{ type: 'wrong', label: `Wrong Word [Extra Rule] (-${deductExtraWord})`, deduct: deductExtraWord }]);
       if (!isBothStandalonePunct && refT.punct !== userT.punct) {
         const pSub = !refT.punct && userT.punct ? 'extra' : (refT.punct && !userT.punct ? 'left' : 'wrong');
         candidates.push({ type: 'punct', subType: pSub, label: `${formatPunctSubLabel(pSub)} (-${deductPunctuation})`, deduct: deductPunctuation });
@@ -6528,10 +6761,16 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
         const pTag = formatPunctSubLabel(pSub);
         sectionWiseMistakeDetails.punctErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, subType: pSub, deduct: deductPunctuation, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
         annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(6, 182, 212, 0.22); color: var(--accent); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="${pTag} (-${deductPunctuation})${escCompHtml(skippedNote)}"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong> <small>(${pTag})</small>${dualInlineTag}</span>`);
+      } else if (picked.highest.type === 'spelling') {
+        computedSpellingErrors++;
+        sectionWiseMistakeDetails.spellingErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductWrong, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
+        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(239, 68, 68, 0.22); color: var(--danger); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Spelling Mistake (-${deductWrong})${escCompHtml(skippedNote)}"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong> <small>(Spelling)</small>${dualInlineTag}</span>`);
       } else {
         computedWrongWords++;
-        sectionWiseMistakeDetails.wrongWords.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductWrong, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
-        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(239, 68, 68, 0.25); color: var(--danger); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Spelling / Wrong Word (-${picked.highest.deduct})${escCompHtml(skippedNote)}"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong>${dualInlineTag}</span>`);
+        const alsoStr = picked.skipped.map(s => s.label).join(', ');
+        sectionWiseMistakeDetails.wrongWords.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductExtraWord, entryKind: 'wrong_word', alsoDetected: alsoStr });
+        sectionWiseMistakeDetails.extraWords.push({ pos: i, userWord: userT.raw, refWord: `${refT.raw} (Wrong → Extra Rule)`, deduct: deductExtraWord, entryKind: 'wrong_word', isWrongFollowsExtra: true, alsoDetected: alsoStr });
+        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(139, 92, 246, 0.22); color: #7c3aed; padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Wrong Word — Follows Extra Word Rule (-${deductExtraWord})${escCompHtml(skippedNote)}"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong> <small>(Wrong → Extra Rule)</small>${dualInlineTag}</span>`);
       }
       annotatedRefHtml.push(`<span ${clickWordAttr} color: inherit; margin: 0 2px;">${safeRefRaw}</span>`);
       i--;
@@ -6616,9 +6855,12 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
         ? `onclick="seekPostDictationReviewWord(${i - 1}, ${refTokens.length}, '${escCompJs(refT.cleanRaw)}')" style="cursor: pointer;`
         : `style="`;
       const isBothStandalonePunct = refT.isStandalonePunct && userT.isStandalonePunct;
+      const isSpellingSub = !isBothStandalonePunct && isSpellingMistake(refT.cleanRaw || refT.raw, userT.cleanRaw || userT.raw);
       const candidates = isBothStandalonePunct
         ? [{ type: 'punct', subType: 'wrong', label: `Punct Wrong (-${deductPunctuation})`, deduct: deductPunctuation }]
-        : [{ type: 'wrong', label: `Wrong Word (-${deductWrong})`, deduct: deductWrong }];
+        : (isSpellingSub
+            ? [{ type: 'spelling', label: `Spelling Error (-${deductWrong})`, deduct: deductWrong }]
+            : [{ type: 'wrong', label: `Wrong Word [Extra Rule] (-${deductExtraWord})`, deduct: deductExtraWord }]);
       if (!isBothStandalonePunct && refT.punct !== userT.punct) {
         const pSub = !refT.punct && userT.punct ? 'extra' : (refT.punct && !userT.punct ? 'left' : 'wrong');
         candidates.push({ type: 'punct', subType: pSub, label: `${formatPunctSubLabel(pSub)} (-${deductPunctuation})`, deduct: deductPunctuation });
@@ -6636,10 +6878,16 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
         const pTag = formatPunctSubLabel(pSub);
         sectionWiseMistakeDetails.punctErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, subType: pSub, deduct: deductPunctuation, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
         annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(6, 182, 212, 0.22); color: var(--accent); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="${pTag} (-${deductPunctuation})"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong> <small>(${pTag})</small>${dualInlineTag}</span>`);
+      } else if (picked.highest.type === 'spelling') {
+        computedSpellingErrors++;
+        sectionWiseMistakeDetails.spellingErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductWrong, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
+        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(239, 68, 68, 0.22); color: var(--danger); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Spelling Mistake${picked.skipped.length ? ' | Also: ' + escCompHtml(picked.skipped.map(s => s.label).join(', ')) : ''}"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong> <small>(Spelling)</small>${dualInlineTag}</span>`);
       } else {
         computedWrongWords++;
-        sectionWiseMistakeDetails.wrongWords.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductWrong, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
-        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(239, 68, 68, 0.25); color: var(--danger); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Spelling / Wrong Word${picked.skipped.length ? ' | Also: ' + escCompHtml(picked.skipped.map(s => s.label).join(', ')) : ''}"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong>${dualInlineTag}</span>`);
+        const alsoStr = picked.skipped.map(s => s.label).join(', ');
+        sectionWiseMistakeDetails.wrongWords.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductExtraWord, entryKind: 'wrong_word', alsoDetected: alsoStr });
+        sectionWiseMistakeDetails.extraWords.push({ pos: i, userWord: userT.raw, refWord: `${refT.raw} (Wrong → Extra Rule)`, deduct: deductExtraWord, entryKind: 'wrong_word', isWrongFollowsExtra: true, alsoDetected: alsoStr });
+        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(139, 92, 246, 0.22); color: #7c3aed; padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Wrong Word — Follows Extra Word Rule (-${deductExtraWord})${picked.skipped.length ? ' | Also: ' + escCompHtml(alsoStr) : ''}"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong> <small>(Wrong → Extra Rule)</small>${dualInlineTag}</span>`);
       }
       annotatedRefHtml.push(`<span ${clickWordAttr} color: inherit; margin: 0 2px;">${safeRefRaw}</span>`);
       i--;
@@ -6651,23 +6899,25 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
   annotatedRefHtml.reverse();
   const compEffectiveReached = Math.max(1, Math.max(compMinMasterTokensFloor, compReachedRefTokenCount));
   const compUnreachedCount = compShouldExcludeUnreached ? Math.max(0, fullRefTokens.length - compEffectiveReached) : 0;
+  let effectiveTotalStrokesMaterial = totalStrokesMaterial;
   if (compShouldExcludeUnreached && compUnreachedCount > 0) {
     const reachedRefSlice = fullRefTokens.slice(0, compEffectiveReached);
+    const reachedRefTextStr = reachedRefSlice.map((t) => t.raw).join(' ');
+    effectiveTotalStrokesMaterial = reachedRefTextStr.length;
     totalWordsMaterial = is5StrokeRule
-      ? Math.max(1, Math.round(reachedRefSlice.map((t) => t.raw).join(' ').length / 5))
+      ? Math.max(1, Math.round(effectiveTotalStrokesMaterial / 5))
       : reachedRefSlice.length;
-    const unreachedSnippet = fullRefTokens.slice(compEffectiveReached).map((t) => escCompHtml(t.raw)).join(' ');
     const excludeReasonLabel = compMinMasterTokensFloor > 0
-      ? `Unreached (${compUnreachedCount} words excluded beyond last typed word; Min Floor: ${compPolicy.adminMinLimit})`
-      : `Unreached (${compUnreachedCount} words excluded — Show Full Passage Rule)`;
-    annotatedRefHtml.push(`<span style="display:inline-block; margin: 0 6px; padding: 1px 7px; border-radius: 6px; background: rgba(100,116,139,0.14); color: var(--text-muted); font-size: 11px; font-weight: 800;">${excludeReasonLabel}</span><span style="opacity: 0.48;">${unreachedSnippet}</span>`);
+      ? `Master passage cut off here (${compUnreachedCount} unreached words excluded beyond last reached word; Min Floor: ${compPolicy.adminMinLimit})`
+      : `Master passage cut off here (${compUnreachedCount} unreached words excluded — Up to Last Reached Rule)`;
+    annotatedRefHtml.push(`<span style="display:inline-block; margin: 0 6px; padding: 1px 7px; border-radius: 6px; background: rgba(100,116,139,0.14); color: var(--text-muted); font-size: 11px; font-weight: 800;">${excludeReasonLabel}</span>`);
   }
   Object.keys(sectionWiseMistakeDetails).forEach((k) => {
     if (Array.isArray(sectionWiseMistakeDetails[k])) sectionWiseMistakeDetails[k].reverse();
   });
 
   const hasBothTexts = refTokens.length > 0 && userTokens.length > 0;
-  const lcsScoreVal = useFastFlatDp ? dpGet(m, n) : fastMatchedCount;
+  const lcsScoreVal = useFastFlatDp ? dpGet(compShouldExcludeUnreached ? compEffectiveReached : m, n) : fastMatchedCount;
   const savedCorrectWords = pickSheetNum(historyItem.CorrectWords, historyItem.correctWords);
   const matchingWords = savedCorrectWords !== null
     ? savedCorrectWords
@@ -6682,7 +6932,17 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     const passingCutoffMarks = rules.passingMarks ?? passingCutoffPct;
     
     const totalBackspaces = pickSheetNum(historyItem.TotalBackspace, historyItem.totalBackspace, historyItem.Backspaces) ?? 0;
-    const wrongWordsCount = hasBothTexts ? computedWrongWords : (pickSheetNum(historyItem.WrongTyped, historyItem.wrongTyped, historyItem.WrongWords, historyItem.wrongWords) ?? computedWrongWords);
+    const hasSavedSplit = historyItem.SpellingError !== undefined || historyItem.spellingError !== undefined;
+    const spellingWordsCount = hasBothTexts
+      ? computedSpellingErrors
+      : (hasSavedSplit
+          ? (pickSheetNum(historyItem.SpellingError, historyItem.spellingError) ?? 0)
+          : (pickSheetNum(historyItem.WrongTyped, historyItem.wrongTyped, historyItem.WrongWords, historyItem.wrongWords) ?? computedSpellingErrors));
+    const wrongWordsCount = hasBothTexts
+      ? computedWrongWords
+      : (hasSavedSplit
+          ? (pickSheetNum(historyItem.WrongTyped, historyItem.wrongTyped, historyItem.WrongWords, historyItem.wrongWords) ?? 0)
+          : 0);
     const verbFormCount = hasBothTexts ? computedVerbFormErrors : (pickSheetNum(historyItem.VerbFormError, historyItem.verbFormError, historyItem.VerbErrors) ?? computedVerbFormErrors);
     const singularPluralCount = hasBothTexts ? computedSingularPluralErrors : (pickSheetNum(historyItem.SingularPluralError, historyItem.singularPluralError) ?? computedSingularPluralErrors);
     const wordsLeftCount = hasBothTexts ? computedWordsLeft : (pickSheetNum(historyItem.WordLeft, historyItem.wordLeft, historyItem.WordsLeft, historyItem.OmittedWords) ?? computedWordsLeft);
@@ -6693,7 +6953,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     const computedPunctTotal = computedPunctuationErrors.extra + computedPunctuationErrors.left + computedPunctuationErrors.wrong;
     const totalPunctErrorCount = hasBothTexts ? computedPunctTotal : (pickSheetNum(historyItem.PunctuationLeft, historyItem.punctuationLeft, historyItem.PunctuationError, historyItem.PunctuationErrors) ?? computedPunctTotal);
 
-    const wrongDeduction = (wrongWordsCount * deductWrong).toFixed(2);
+    const spellingDeduction = (spellingWordsCount * deductWrong).toFixed(2);
+    const wrongDeduction = (wrongWordsCount * deductExtraWord).toFixed(2);
     const verbFormDeduction = (verbFormCount * deductVerbForm).toFixed(2);
     const singularPluralDeduction = (singularPluralCount * deductSingularPlural).toFixed(2);
     const wordLeftDeduction = (wordsLeftCount * deductOmission).toFixed(2);
@@ -6703,6 +6964,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     const punctuationDeduction = (totalPunctErrorCount * deductPunctuation).toFixed(2);
     const compMistakeTotals = computeRuleMistakeTotals(
       {
+        spelling: spellingWordsCount,
         wrong: wrongWordsCount,
         omission: wordsLeftCount,
         extra: extraWordsCount,
@@ -6885,6 +7147,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     const topStats = computeTopMistakeAndAccuracySummary({
       matchingWords,
       totalWordsMaterial,
+      spellingWordsCount,
       wrongWordsCount,
       wordsLeftCount,
       extraWordsCount,
@@ -6939,7 +7202,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       grossUserTime,
       netUserTime,
       totalWordsMaterial,
-      totalStrokesMaterial,
+      totalStrokesMaterial: effectiveTotalStrokesMaterial,
       refTokensCount: compShouldExcludeUnreached && compUnreachedCount > 0 ? Math.max(1, compReachedRefTokenCount) : fullRefTokens.length,
       totalWordsUser,
       totalStrokesUser,
@@ -6949,6 +7212,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       completionRatePct: totalWordsMaterial > 0 ? Math.min(100, (matchingWords / totalWordsMaterial) * 100).toFixed(1) : '0.0',
       totalBackspaces,
       backspaceRuleLabel: resolvedBackspaceRuleLabel,
+      spellingWordsCount,
+      spellingDeduction,
       wrongWordsCount,
       deductWrong,
       wrongDeduction,
@@ -7089,9 +7354,9 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             <div class="rp-sc-kpi-sub mono-num">${escapeHtml(topStats.accurateWordsPct)} exact words matched</div>
           </div>
           <div class="rp-sc-kpi-tile" style="--sc-accent: #d97706;">
-            <div class="rp-sc-kpi-label">Highest Mistake Words (2+ Same Word)</div>
+            <div class="rp-sc-kpi-label">Highest Mistake Words (Lower Skipped)</div>
             <div class="rp-sc-kpi-value" style="color: #b45309;">${topStats.highestMistakeWordsCount}</div>
-            <div class="rp-sc-kpi-sub mono-num">No. of words with 2+ mistakes</div>
+            <div class="rp-sc-kpi-sub mono-num">2+ mistakes, lower skipped</div>
           </div>
           <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-emerald);">
             <div class="rp-sc-kpi-label">Net Speed (Rule Time)</div>
@@ -7135,10 +7400,10 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               </span>
             </div>
             <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;" id="modal-summary-metrics-grid">
-              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluated Master</span><strong class="mono-num rp-sc-stat-v">${totalWordsMaterial}w · ${totalStrokesMaterial} ch</strong></div>
+              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluated Master</span><strong class="mono-num rp-sc-stat-v">${totalWordsMaterial}w · ${effectiveTotalStrokesMaterial} ch</strong></div>
               <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Typed Volume</span><strong class="mono-num rp-sc-stat-v">${totalWordsUser}w · ${totalStrokesUser} ch</strong></div>
               <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Accurate Strokes</span><strong class="mono-num rp-sc-stat-v" style="color: #10b981;">${correctStrokesUser} / ${totalStrokesUser}</strong></div>
-              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluation Scope</span><strong class="rp-sc-stat-v">${compUnreachedCount > 0 ? 'Up to Last Reached' : (compHasExplicitWordLimit ? 'Target Limit' : 'Full Passage')}</strong></div>
+              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluation Scope</span><strong class="rp-sc-stat-v">${compShouldExcludeUnreached ? 'Up to Last Reached' : (compHasExplicitWordLimit ? 'Target Limit' : 'Full Passage')}</strong></div>
             </div>
             <div class="rp-sc-transcript-dock">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
@@ -7166,9 +7431,13 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               </span>
             </div>
             <div class="rp-scorecard-breakdown-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;">
-              <div class="rp-sc-err-tile${wrongWordsCount === 0 ? ' is-zero' : ''}" style="--err-accent: var(--danger);">
-                <div class="rp-sc-err-head"><span>Wrong / Spelling</span><strong class="mono-num" style="color: var(--danger);">${wrongWordsCount}</strong></div>
-                <div class="rp-sc-err-meta">-${deductWrong}/word · -${wrongDeduction}</div>
+              <div class="rp-sc-err-tile${spellingWordsCount === 0 ? ' is-zero' : ''}" style="--err-accent: var(--danger);">
+                <div class="rp-sc-err-head"><span>Spelling</span><strong class="mono-num" style="color: var(--danger);">${spellingWordsCount}</strong></div>
+                <div class="rp-sc-err-meta">-${deductWrong}/word · -${spellingDeduction}</div>
+              </div>
+              <div class="rp-sc-err-tile${wrongWordsCount === 0 ? ' is-zero' : ''}" style="--err-accent: #9333ea;">
+                <div class="rp-sc-err-head"><span>Wrong (Extra Rule)</span><strong class="mono-num" style="color: #9333ea;">${wrongWordsCount}</strong></div>
+                <div class="rp-sc-err-meta">-${deductExtraWord}/word · -${wrongDeduction}</div>
               </div>
               <div class="rp-sc-err-tile${wordsLeftCount === 0 ? ' is-zero' : ''}" style="--err-accent: var(--warning);">
                 <div class="rp-sc-err-head"><span>Words Left</span><strong class="mono-num" style="color: var(--warning);">${wordsLeftCount}</strong></div>
@@ -7176,7 +7445,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               </div>
               <div class="rp-sc-err-tile${extraWordsCount === 0 ? ' is-zero' : ''}" style="--err-accent: #7c3aed;">
                 <div class="rp-sc-err-head"><span>Extra Words</span><strong class="mono-num" style="color: #8b5cf6;">${extraWordsCount}</strong></div>
-                <div class="rp-sc-err-meta">-${deductExtraWord}/word · -${extraDeduction}</div>
+                <div class="rp-sc-err-meta">-${deductExtraWord}/word · -${extraDeduction}${wrongWordsCount > 0 ? ` (+${wrongWordsCount} wrong shown in Extra)` : ''}</div>
               </div>
               <div class="rp-sc-err-tile${verbFormCount === 0 ? ' is-zero' : ''}" style="--err-accent: #db2777;">
                 <div class="rp-sc-err-head"><span>Verb Form</span><strong class="mono-num" style="color: #ec4899;">${verbFormCount}</strong></div>
@@ -7202,14 +7471,14 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           </div>
         </div>
 
-        <!-- DEDICATED SECTION: HIGHEST MISTAKE WORDS (2+ MISTAKES ON SAME WORD - COUNT ONLY) -->
+        <!-- DEDICATED SECTION: HIGHEST MISTAKE WORDS (ONLY WORDS WHERE LOWER MISTAKE WAS SKIPPED) -->
         <div id="highest-mistake-words-section-card" class="rp-sc-panel-card" style="border-left: 4px solid #d97706; padding: 12px 16px;">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
             <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
               <i class="fa-solid fa-repeat" style="color: #d97706; font-size: 15px;"></i>
               <div>
-                <h4 style="margin: 0; font-size: 13.5px; font-weight: 800; color: var(--secondary);">Highest Mistake Words (2+ Mistakes on Same Word)</h4>
-                <div style="font-size: 11.5px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">No. of words in which there are 2 or more mistakes</div>
+                <h4 style="margin: 0; font-size: 13.5px; font-weight: 800; color: var(--secondary);">Highest Mistake Words (Lower Mistake Skipped)</h4>
+                <div style="font-size: 11.5px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">Words with 2+ simultaneous mistakes where a lower mistake was skipped (${escapeHtml(topStats.topRepeatedMistakeWords)})</div>
               </div>
             </div>
             <div class="mono-num" style="font-size: 20px; font-weight: 900; color: #b45309; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(217, 119, 6, 0.34); padding: 4px 14px; border-radius: 8px; min-width: 52px; text-align: center;">
@@ -7235,12 +7504,12 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
         <div class="rp-sc-diff-shell">
           <div class="error-legend-bar" id="comparison-error-legend-bar" style="margin: 0;">
             <span style="color: var(--secondary); font-weight: 800;"><i class="fa-solid fa-palette"></i> Highlight Key:</span>
-            <div class="legend-badge"><span class="legend-color-box" style="background: rgba(239, 68, 68, 0.4);"></span> Spelling / Wrong</div>
+            <div class="legend-badge"><span class="legend-color-box" style="background: rgba(239, 68, 68, 0.4);"></span> Spelling</div>
+            <div class="legend-badge"><span class="legend-color-box" style="background: rgba(139, 92, 246, 0.4);"></span> Wrong / Extra Word</div>
             <div class="legend-badge"><span class="legend-color-box" style="background: rgba(236, 72, 153, 0.4);"></span> Verb Form</div>
             <div class="legend-badge"><span class="legend-color-box" style="background: rgba(14, 165, 233, 0.4);"></span> Singular / Plural</div>
             <div class="legend-badge"><span class="legend-color-box" style="background: rgba(6, 182, 212, 0.4);"></span> Punctuation</div>
             <div class="legend-badge"><span class="legend-color-box" style="background: rgba(245, 158, 11, 0.4);"></span> Capitalization</div>
-            <div class="legend-badge"><span class="legend-color-box" style="background: rgba(139, 92, 246, 0.4);"></span> Extra Word</div>
             <div class="legend-badge"><span class="legend-color-box" style="background: #ef4444;"></span> Word Left</div>
           </div>
 
@@ -7261,7 +7530,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             <div class="rp-sc-passage-pane">
               <div class="rp-sc-passage-pane-head">
                 <h4><i class="fa-solid fa-file-lines" style="color: #10b981;"></i> Official Master Passage</h4>
-                <span class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">${fullRefTokens.length} Words · ${totalStrokesMaterial} Strokes${isStrictAudioComparison ? ' · Click word for audio' : ''}</span>
+                <span class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">${compShouldExcludeUnreached && compUnreachedCount > 0 ? compEffectiveReached : fullRefTokens.length} Words · ${effectiveTotalStrokesMaterial} Strokes${isStrictAudioComparison ? ' · Click word for audio' : ''}</span>
               </div>
               <div class="watermark-text-container" style="flex: 1; background: var(--background); border: 1px solid var(--border); border-top: 3px solid #10b981; padding: 15px 16px; border-radius: 10px; min-height: 210px; max-height: 470px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedRefHtml.length ? annotatedRefHtml.join(' ') : '<span style="color:var(--text-muted);">(Reference passage text not available for this record)</span>'}</div>
             </div>
@@ -7434,12 +7703,12 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const sections = [
     {
-      key: 'wrongWords',
-      title: 'Section A: ❌ Spelling / Wrong Words (Typed Wrong vs. Correct Master Word)',
+      key: 'spellingErrors',
+      title: 'Section A: ✏️ Spelling Mistakes (Misspelled Word vs. Correct Master Word)',
       color: '#dc2626',
       bg: 'rgba(239,68,68,0.08)',
-      items: details.wrongWords || [],
-      wrongLabel: 'Your Typed Word (Wrong)',
+      items: details.spellingErrors || [],
+      wrongLabel: 'Your Misspelled Word',
       rightLabel: 'Official Master Word (Correct)'
     },
     {
@@ -7471,12 +7740,12 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
     },
     {
       key: 'extraWords',
-      title: 'Section E: ➕ Extra Words Added (Not Present in Master Passage)',
+      title: 'Section E: ➕ Extra Words & Wrong Words (Extra Words Showing · Extra Word Rule)',
       color: '#7c3aed',
       bg: 'rgba(139,92,246,0.08)',
       items: details.extraWords || [],
-      wrongLabel: 'Extra Word Typed (Wrong)',
-      rightLabel: 'Master Passage Expects'
+      wrongLabel: 'Extra / Wrong Word Typed',
+      rightLabel: 'Rule / Master Expects'
     },
     {
       key: 'capitalErrors',
@@ -7499,7 +7768,7 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
   ];
 
   const correctList = details.correctWords || [];
-  const multiMistakeList = details.multiMistakeWords || [];
+  const multiMistakeList = (details.multiMistakeWords || []).filter((mm) => Array.isArray(mm.skippedLabels) && mm.skippedLabels.length > 0);
   const totalMistakeItems = sections.reduce((acc, s) => acc + s.items.filter(it => !it.isSecondaryOnly).length, 0);
 
   const sectionCardsHtml = sections.map(sec => {
@@ -7518,7 +7787,9 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
     const rowsHtml = sec.items.map((item, idx) => {
       const subBadge = sec.key === 'punctErrors' && item.subType
         ? `<span style="display:inline-block; margin-left:4px; padding:1px 5px; border-radius:4px; font-size:9.5px; font-weight:800; background:${item.subType === 'left' ? 'rgba(234,88,12,0.16)' : (item.subType === 'extra' ? 'rgba(139,92,246,0.16)' : 'rgba(2,132,199,0.16)')}; color:${item.subType === 'left' ? '#ea580c' : (item.subType === 'extra' ? '#8b5cf6' : '#0284c7')};">${item.subType === 'left' ? 'Punct Left' : (item.subType === 'extra' ? 'Punct Extra' : 'Punct Wrong')}</span>`
-        : '';
+        : (sec.key === 'extraWords' && (item.isWrongFollowsExtra || item.entryKind === 'wrong_word')
+            ? `<span style="display:inline-block; margin-left:4px; padding:1px 5px; border-radius:4px; font-size:9.5px; font-weight:800; background:rgba(147,51,234,0.16); color:#7e22ce;">Wrong → Extra Rule</span>`
+            : '');
       const alsoLine = item.isSecondaryOnly
         ? `<div style="font-size:9.5px; color:${isPdfMode ? '#475569' : 'var(--text-muted)'}; font-weight:700; margin-top:2px;"><span style="display:inline-block; background:${isPdfMode ? '#e2e8f0' : 'rgba(148,163,184,0.22)'}; color:${isPdfMode ? '#334155' : 'var(--secondary)'}; padding:1px 5px; border-radius:4px; font-weight:800; margin-right:4px;">🚫 NOT COUNTED (0)</span> Higher mistake counted instead: <strong>${esc(item.countedInstead || '')}</strong></div>`
         : (item.alsoDetected
@@ -7567,8 +7838,8 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
     ? `
       <div style="border: 1px solid ${isPdfMode ? '#f59e0b' : 'rgba(245,158,11,0.45)'}; border-top: 3px solid #d97706; border-radius: 10px; padding: 10px 12px; background: ${isPdfMode ? '#fffbeb' : 'rgba(245,158,11,0.06)'};">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px;">
-          <strong style="font-size: 12.5px; color: ${isPdfMode ? '#b45309' : '#f59e0b'};">⚖️ Highest-Mistake Words — 2+ Mistakes on Same Word (${multiMistakeList.length} Word${multiMistakeList.length > 1 ? 's' : ''})</strong>
-          <span style="font-size: 10.5px; font-weight: 800; color: ${isPdfMode ? '#92400e' : 'var(--text-muted)'};">Both mistakes shown below • Only the highest deduction is counted</span>
+          <strong style="font-size: 12.5px; color: ${isPdfMode ? '#b45309' : '#f59e0b'};">⚖️ Highest-Mistake Words — Lower Mistake Skipped (${multiMistakeList.length} Word${multiMistakeList.length > 1 ? 's' : ''})</strong>
+          <span style="font-size: 10.5px; font-weight: 800; color: ${isPdfMode ? '#92400e' : 'var(--text-muted)'};">Words where 2+ simultaneous mistakes occurred and the lower deduction was skipped</span>
         </div>
         <div style="max-height: ${isPdfMode ? 'none' : '210px'}; overflow-y: auto; overflow-x: auto; border: 1px solid rgba(217,119,6,0.28); border-radius: 8px;">
           <table style="width: 100%; min-width: 420px; border-collapse: collapse; text-align: left;">
@@ -8046,7 +8317,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     <table class="hero-kpi-tbl">
       <tr>
         <td style="background: rgba(16,185,129,0.34);"><span class="hero-kpi-label" style="color: #d1fae5;">Accurate Words</span><span class="hero-kpi-val">${escapeHtml(d.accurateWordsLabel || htmlTopStats.accurateWordsLabel)}</span><span style="display:block;font-size:9px;color:#d1fae5;font-weight:700;margin-top:2px;">${escapeHtml(d.accurateWordsPct || htmlTopStats.accurateWordsPct)} Exact Match</span></td>
-        <td style="background: rgba(245,158,11,0.34);"><span class="hero-kpi-label" style="color: #fef3c7;">Highest Mistake Words (2+)</span><span class="hero-kpi-val">${escapeHtml(htmlTopStats.highestMistakeWordsCount)}</span><span style="display:block;font-size:9px;color:#fef3c7;font-weight:700;margin-top:2px;">2+ Mistakes on Same Word</span></td>
+        <td style="background: rgba(245,158,11,0.34);"><span class="hero-kpi-label" style="color: #fef3c7;">Highest Mistake (Lower Skipped)</span><span class="hero-kpi-val">${escapeHtml(htmlTopStats.highestMistakeWordsCount)}</span><span style="display:block;font-size:9px;color:#fef3c7;font-weight:700;margin-top:2px;">2+ Mistakes, Lower Skipped</span></td>
         <td style="background: rgba(255,255,255,0.18);"><span class="hero-kpi-label" style="color: #f1f5f9;">Accuracy</span><span class="hero-kpi-val">${escapeHtml(d.accuracy)}%</span><span style="display:block;font-size:9px;color:#e2e8f0;font-weight:700;margin-top:2px;">Cutoff: ${escapeHtml(d.passingCutoffPct || 95)}%</span></td>
       </tr>
       <tr>
@@ -8086,21 +8357,21 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     <tr>
       <td style="width:25%; background:#eff6ff; border-color:#93c5fd;"><span class="m-card-title" style="color:#1d4ed8;">Master Passage</span><div class="m-line">Words: <strong>${escapeHtml(d.totalWordsMaterial)}</strong></div><div class="m-line">Strokes: <strong>${escapeHtml(d.totalStrokesMaterial)}</strong></div></td>
       <td style="width:25%; background:#f0fdf4; border-color:#86efac;"><span class="m-card-title" style="color:#15803d;">Typed Volume</span><div class="m-line">Words: <strong>${escapeHtml(d.totalWordsUser)}</strong></div><div class="m-line">Matched: <strong>${escapeHtml(d.matchingWords)}</strong></div></td>
-      <td style="width:25%; border-top:3px solid #dc2626; background:#ffffff;"><span class="m-card-title" style="color:#dc2626;">Spelling / Wrong</span><div class="m-line">Count: <strong>${escapeHtml(d.wrongWordsCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.wrongDeduction)}</strong></div></td>
-      <td style="width:25%; border-top:3px solid #ea580c; background:#ffffff;"><span class="m-card-title" style="color:#ea580c;">Words Omitted</span><div class="m-line">Count: <strong>${escapeHtml(d.wordsLeftCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.wordLeftDeduction)}</strong></div></td>
+      <td style="width:25%; border-top:3px solid #dc2626; background:#ffffff;"><span class="m-card-title" style="color:#dc2626;">Spelling Mistakes</span><div class="m-line">Count: <strong>${escapeHtml(d.spellingWordsCount ?? d.wrongWordsCount ?? 0)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.spellingDeduction ?? '0.00')}</strong></div></td>
+      <td style="width:25%; border-top:3px solid #9333ea; background:#ffffff;"><span class="m-card-title" style="color:#9333ea;">Wrong Words (Extra Rule)</span><div class="m-line">Count: <strong>${escapeHtml(d.wrongWordsCount ?? 0)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.wrongDeduction ?? '0.00')}</strong></div></td>
     </tr>
     <tr>
-      <td style="width:25%; border-top:3px solid #9333ea; background:#ffffff;"><span class="m-card-title" style="color:#9333ea;">Extra Words</span><div class="m-line">Count: <strong>${escapeHtml(d.extraWordsCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.extraDeduction)}</strong></div></td>
-      <td style="width:25%; border-top:3px solid #db2777; background:#ffffff;"><span class="m-card-title" style="color:#be185d;">Verb Form</span><div class="m-line">Count: <strong>${escapeHtml(d.verbFormCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.verbFormDeduction)}</strong></div></td>
-      <td style="width:25%; border-top:3px solid #0284c7; background:#ffffff;"><span class="m-card-title" style="color:#0369a1;">Singular / Plural</span><div class="m-line">Count: <strong>${escapeHtml(d.singularPluralCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.singularPluralDeduction)}</strong></div></td>
+      <td style="width:25%; border-top:3px solid #ea580c; background:#ffffff;"><span class="m-card-title" style="color:#ea580c;">Words Omitted</span><div class="m-line">Count: <strong>${escapeHtml(d.wordsLeftCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.wordLeftDeduction)}</strong></div></td>
+      <td style="width:25%; border-top:3px solid #7c3aed; background:#ffffff;"><span class="m-card-title" style="color:#7c3aed;">Extra Words</span><div class="m-line">Count: <strong>${escapeHtml(d.extraWordsCount)}</strong>${Number(d.wrongWordsCount || 0) > 0 ? ` (+${escapeHtml(d.wrongWordsCount)} wr)` : ''}</div><div class="m-line">Deducted: <strong>-${escapeHtml(d.extraDeduction)}</strong></div></td>
+      <td style="width:25%; border-top:3px solid #db2777; background:#ffffff;"><span class="m-card-title" style="color:#be185d;">Verb Form &amp; Sing/Pl</span><div class="m-line">Verb: <strong>${escapeHtml(d.verbFormCount)} (-${escapeHtml(d.verbFormDeduction)})</strong></div><div class="m-line">Sing/Pl: <strong>${escapeHtml(d.singularPluralCount)} (-${escapeHtml(d.singularPluralDeduction)})</strong></div></td>
       <td style="width:25%; border-top:3px solid #d97706; background:#ffffff;"><span class="m-card-title" style="color:#b45309;">Case / Para / Punct</span><div class="m-line">Case / Para: <strong>${escapeHtml(d.capitalErrorCount)} / ${escapeHtml(d.paraNotChangedCount)}</strong></div><div class="m-line">Punct: <strong>${escapeHtml(d.totalPunctErrorCount)} (-${escapeHtml(d.punctuationDeduction)})</strong></div></td>
     </tr>
   </table>
 
-  <div class="sec-title">3. Highest Mistake Words (2+ Mistakes on Same Word)</div>
+  <div class="sec-title">3. Highest Mistake Words (Lower Mistake Skipped)</div>
   <table class="grid-tbl" style="margin-bottom: 10px;">
     <tr>
-      <td style="width:74%; border-left: 4px solid #d97706; background:#fffbeb; color:#92400e; font-weight:700; font-size:10.5px;">Total Words with 2+ Same-Word Mistakes</td>
+      <td style="width:74%; border-left: 4px solid #d97706; background:#fffbeb; color:#92400e; font-weight:700; font-size:10.5px;">Words Where Lower Mistake Was Skipped (${escapeHtml(htmlTopStats.topRepeatedMistakeWords)})</td>
       <td style="width:26%; text-align:center; background:#ffffff; color:#b45309; font-weight:900; font-size:14px;">${escapeHtml(htmlTopStats.highestMistakeWordsCount)}</td>
     </tr>
   </table>
@@ -8115,11 +8386,11 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   <div class="legend-bar">
     <strong>Color-Coded Evaluation Key:</strong>&nbsp;
     <span class="legend-pill" style="background:rgba(16,185,129,0.16);color:#065f46;border:1px solid #10b981;">✔ Exact Match</span>
-    <span class="legend-pill" style="background:rgba(239,68,68,0.2);color:#dc2626;border:1px solid #ef4444;">✖ Spelling / Wrong</span>
+    <span class="legend-pill" style="background:rgba(239,68,68,0.2);color:#dc2626;border:1px solid #ef4444;">✖ Spelling</span>
+    <span class="legend-pill" style="background:rgba(139,92,246,0.2);color:#7c3aed;border:1px solid #8b5cf6;">➕ Wrong / Extra Word</span>
     <span class="legend-pill" style="background:rgba(236,72,153,0.2);color:#be185d;border:1px solid #ec4899;">🔄 Verb Form</span>
     <span class="legend-pill" style="background:rgba(14,165,233,0.2);color:#0369a1;border:1px solid #0ea5e9;">🔢 Singular/Plural</span>
     <span class="legend-pill" style="background:rgba(234,88,12,0.18);color:#9a3412;border:1px solid #ea580c;">⏭ Omitted (Left)</span>
-    <span class="legend-pill" style="background:rgba(139,92,246,0.2);color:#7c3aed;border:1px solid #8b5cf6;">➕ Extra Word</span>
     <span class="legend-pill" style="background:rgba(245,158,11,0.22);color:#b45309;border:1px solid #f59e0b;">Aa Capitalization</span>
     <span class="legend-pill" style="background:rgba(6,182,212,0.2);color:#0891b2;border:1px solid #06b6d4;">.,! Punctuation</span>
   </div>
@@ -8219,17 +8490,17 @@ export async function generateDetailedScorecardPdfBase64(d) {
         });
       }
     } else {
-      drawWrapped(`ACCURATE WORDS: ${d.accurateWordsLabel || pdfLibTopStats.accurateWordsLabel} (${d.accurateWordsPct || pdfLibTopStats.accurateWordsPct})   |   HIGHEST MISTAKE WORDS (2+ SAME WORD): ${pdfLibTopStats.highestMistakeWordsCount}`, 10, true, PDFLib.rgb(0.08, 0.32, 0.55));
+      drawWrapped(`ACCURATE WORDS: ${d.accurateWordsLabel || pdfLibTopStats.accurateWordsLabel} (${d.accurateWordsPct || pdfLibTopStats.accurateWordsPct})   |   HIGHEST MISTAKE (LOWER SKIPPED): ${pdfLibTopStats.highestMistakeWordsCount}`, 10, true, PDFLib.rgb(0.08, 0.32, 0.55));
       drawWrapped(`RESULT: ${d.status || '-'}   |   ACCURACY: ${d.accuracy}%   |   PASSING CUTOFF: ${d.passingCutoffPct}%`, 10.5, true, d.status === 'PASSED' ? PDFLib.rgb(0.02, 0.48, 0.32) : PDFLib.rgb(0.75, 0.12, 0.16));
       drawWrapped(`RULE TIME (${extractPureDurationLabel(d.timeDuration)}): Net Speed ${d.netAdmin} WPM | Gross Speed ${d.grossAdmin} WPM   ||   USER TIME (${pdfLibTimeTaken}): Net Speed ${d.netUserTime} WPM | Gross Speed ${d.grossUserTime} WPM`, 9.2, true);
       y -= 6;
       drawWrapped('MISTAKE & VOLUME BREAKDOWN', 11, true, PDFLib.rgb(0.12, 0.25, 0.65));
       drawWrapped(`Master Words: ${d.totalWordsMaterial} | Typed Words: ${d.totalWordsUser} | Exact Matched: ${d.matchingWords} | Backspaces: ${d.totalBackspaces}`, 9, false);
-      drawWrapped(`Spelling/Wrong: ${d.wrongWordsCount} (-${d.wrongDeduction}) | Omitted: ${d.wordsLeftCount} (-${d.wordLeftDeduction}) | Extra: ${d.extraWordsCount} (-${d.extraDeduction})`, 9, false);
-      drawWrapped(`Verb Form: ${d.verbFormCount} (-${d.verbFormDeduction}) | Singular/Plural: ${d.singularPluralCount} (-${d.singularPluralDeduction}) | Case: ${d.capitalErrorCount} | Para: ${d.paraNotChangedCount} | Punct: ${d.totalPunctErrorCount}`, 9, false);
+      drawWrapped(`Spelling: ${d.spellingWordsCount ?? 0} (-${d.spellingDeduction ?? '0.00'}) | Wrong (Extra Rule): ${d.wrongWordsCount ?? 0} (-${d.wrongDeduction ?? '0.00'}) | Extra Words: ${d.extraWordsCount} (-${d.extraDeduction})`, 9, false);
+      drawWrapped(`Omitted: ${d.wordsLeftCount} (-${d.wordLeftDeduction}) | Verb Form: ${d.verbFormCount} (-${d.verbFormDeduction}) | Singular/Plural: ${d.singularPluralCount} (-${d.singularPluralDeduction}) | Case: ${d.capitalErrorCount} | Para: ${d.paraNotChangedCount} | Punct: ${d.totalPunctErrorCount}`, 9, false);
       y -= 6;
-      drawWrapped('HIGHEST MISTAKE WORDS (2+ MISTAKES ON SAME WORD)', 10.5, true, PDFLib.rgb(0.7, 0.33, 0.04));
-      drawWrapped(`Total Words with 2+ Same-Word Mistakes: ${pdfLibTopStats.highestMistakeWordsCount}`, 9.2, true, PDFLib.rgb(0.47, 0.21, 0.06), 8);
+      drawWrapped('HIGHEST MISTAKE WORDS (LOWER MISTAKE SKIPPED)', 10.5, true, PDFLib.rgb(0.7, 0.33, 0.04));
+      drawWrapped(`Words Where Lower Mistake Was Skipped: ${pdfLibTopStats.highestMistakeWordsCount} (${pdfLibTopStats.topRepeatedMistakeWords})`, 9.2, true, PDFLib.rgb(0.47, 0.21, 0.06), 8);
       if (!d.isAudioExam && d.pitmanImageUrl) {
         try {
           const pitImg = await _loadImageDataUrlForPdf(d.pitmanImageUrl);
@@ -8361,6 +8632,7 @@ function _getReconciledMistakesForExport(d) {
   }
   const totals = computeRuleMistakeTotals(
     {
+      spelling: d.spellingWordsCount,
       wrong: d.wrongWordsCount,
       omission: d.wordsLeftCount,
       extra: d.extraWordsCount,
@@ -8949,6 +9221,7 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       : 0;
     const pdfMistakeTotals = computeRuleMistakeTotals(
       {
+        spelling: d.spellingWordsCount,
         wrong: d.wrongWordsCount,
         omission: d.wordsLeftCount,
         extra: d.extraWordsCount,
@@ -9065,7 +9338,7 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     // 3x3 High-Contrast Executive KPI Cards (Accurate Words & Highest Mistake Words on top, zero clipping)
     const kpis = [
       { k: 'ACCURATE WORDS', v: d.accurateWordsLabel || vecTopStats.accurateWordsLabel, s: `${d.accurateWordsPct || vecTopStats.accurateWordsPct} Exact Match`, c: [5, 150, 105] },
-      { k: 'HIGHEST MISTAKE (2+ WORD)', v: `${safeNum(vecTopStats.highestMistakeWordsCount, 0)}`, s: '2+ Mistakes on Same Word', c: [180, 83, 9] },
+      { k: 'HIGHEST MISTAKE (SKIPPED)', v: `${safeNum(vecTopStats.highestMistakeWordsCount, 0)}`, s: 'Lower Mistake Skipped', c: [180, 83, 9] },
       { k: 'ACCURACY', v: `${safeNum(d.accuracy, 0)}%`, s: `Passing Cutoff: ${safeNum(d.passingCutoffPct, 95)}%`, c: [79, 70, 229] },
       { k: 'NET SPEED (RULE)', v: `${safeNum(d.netAdmin, 0)} WPM`, s: `Gross ${safeNum(d.grossAdmin, 0)} WPM | ${vecTimeDurationClean}`, c: [5, 150, 105] },
       { k: 'NET SPEED (USER)', v: `${safeNum(d.netUserTime, 0)} WPM`, s: `Gross ${safeNum(d.grossUserTime, 0)} WPM | ${vecTimeTakenClean}`, c: [2, 132, 199] },
@@ -9141,11 +9414,11 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     const mistakeCards = [
       { t: 'MASTER PASSAGE', l1: `Words: ${safeNum(d.totalWordsMaterial, 0)}`, l2: `Strokes: ${safeNum(d.totalStrokesMaterial, 0)}`, c: [29, 78, 216] },
       { t: 'TYPED VOLUME', l1: `Words: ${safeNum(d.totalWordsUser, 0)}`, l2: `Matched: ${safeNum(d.matchingWords, 0)}`, c: [21, 128, 61] },
-      { t: 'SPELLING / WRONG', l1: `Count: ${safeNum(d.wrongWordsCount, 0)}`, l2: `Deducted: -${safeNum(d.wrongDeduction, 0)}`, c: [220, 38, 38] },
+      { t: 'SPELLING', l1: `Count: ${safeNum(d.spellingWordsCount, 0)}`, l2: `Deducted: -${safeNum(d.spellingDeduction, 0)}`, c: [220, 38, 38] },
+      { t: 'WRONG (EXTRA RULE)', l1: `Count: ${safeNum(d.wrongWordsCount, 0)}`, l2: `Deducted: -${safeNum(d.wrongDeduction, 0)}`, c: [147, 51, 234] },
       { t: 'WORDS OMITTED', l1: `Count: ${safeNum(d.wordsLeftCount, 0)}`, l2: `Deducted: -${safeNum(d.wordLeftDeduction, 0)}`, c: [234, 88, 12] },
-      { t: 'EXTRA WORDS', l1: `Count: ${safeNum(d.extraWordsCount, 0)}`, l2: `Deducted: -${safeNum(d.extraDeduction, 0)}`, c: [147, 51, 234] },
-      { t: 'VERB FORM', l1: `Count: ${safeNum(d.verbFormCount, 0)}`, l2: `Deducted: -${safeNum(d.verbFormDeduction, 0)}`, c: [190, 24, 93] },
-      { t: 'SINGULAR / PLURAL', l1: `Count: ${safeNum(d.singularPluralCount, 0)}`, l2: `Deducted: -${safeNum(d.singularPluralDeduction, 0)}`, c: [3, 105, 161] },
+      { t: 'EXTRA WORDS', l1: `Count: ${safeNum(d.extraWordsCount, 0)}${Number(d.wrongWordsCount || 0) > 0 ? ` (+${safeNum(d.wrongWordsCount, 0)} wr)` : ''}`, l2: `Deducted: -${safeNum(d.extraDeduction, 0)}`, c: [124, 58, 237] },
+      { t: 'VERB / SING-PL', l1: `Verb: ${safeNum(d.verbFormCount, 0)} (-${safeNum(d.verbFormDeduction, 0)})`, l2: `Sing/Pl: ${safeNum(d.singularPluralCount, 0)} (-${safeNum(d.singularPluralDeduction, 0)})`, c: [190, 24, 93] },
       { t: 'CASE / PARA / PUNCT', l1: `Case/Para: ${safeNum(d.capitalErrorCount, 0)}/${safeNum(d.paraNotChangedCount, 0)}`, l2: `Punct: ${safeNum(d.totalPunctErrorCount, 0)} (-${safeNum(d.punctuationDeduction, 0)})`, c: [180, 83, 9] }
     ];
     for (let rowIdx = 0; rowIdx < 2; rowIdx++) {
@@ -9171,9 +9444,9 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       y += 15.2;
     }
 
-    // 3. Dedicated Section: Highest Mistake Words (2+ Mistakes on Same Word - Count Only)
+    // 3. Dedicated Section: Highest Mistake Words (Only Words Where Lower Mistake Was Skipped)
     let nextSecIdx = 3;
-    drawSectionBar(`${nextSecIdx}. Highest Mistake Words (2+ Mistakes on Same Word)`);
+    drawSectionBar(`${nextSecIdx}. Highest Mistake Words (Lower Mistake Skipped)`);
     nextSecIdx++;
     ensureSpace(13);
     pdf.setFillColor(255, 251, 235);
@@ -9182,9 +9455,9 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     pdf.setFillColor(217, 119, 6);
     pdf.rect(margin, y, 1.4, 10.0, 'F');
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8.2);
+    pdf.setFontSize(8.0);
     pdf.setTextColor(146, 64, 14);
-    pdf.text('Total Words with 2+ Same-Word Mistakes:', margin + 4, y + 6.3);
+    pdf.text(_rpCleanPdfText(`Words Where Lower Mistake Was Skipped: ${vecTopStats.topRepeatedMistakeWords}`), margin + 4, y + 6.3, { maxWidth: contentW - 22 });
     pdf.setFontSize(9.5);
     pdf.setTextColor(180, 83, 9);
     pdf.text(`${safeNum(vecTopStats.highestMistakeWordsCount, 0)}`, pageW - margin - 4, y + 6.4, { align: 'right' });
@@ -9231,9 +9504,9 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     // Wrapped Color Legend (never overflows right margin)
     const legendItems = [
       { label: 'Exact Match', c: [6, 95, 70] },
-      { label: 'Wrong/Spell', c: [220, 38, 38] },
+      { label: 'Spelling', c: [220, 38, 38] },
+      { label: 'Wrong/Extra', c: [124, 58, 237] },
       { label: 'Omitted', c: [154, 52, 18] },
-      { label: 'Extra', c: [124, 58, 237] },
       { label: 'Verb Form', c: [190, 24, 93] },
       { label: 'Sing/Pl', c: [3, 105, 161] },
       { label: 'Case/Punct', c: [180, 83, 9] }

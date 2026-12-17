@@ -2513,7 +2513,8 @@ var SHEET_SCHEMAS = {
     'TaskTitle', 'ActionView', 'IsCustom', 'IsCompleted', 'UpdatedAt'
   ],
   'USER_WEAK_VAULT': [
-    'RowID', 'UserID', 'Word', 'TypedWord', 'MistakeCount', 'CorrectCount', 'Category', 'LastSeenAt', 'Mastered', 'Notes', 'UpdatedAt'
+    'RowID', 'UserID', 'Word', 'TypedWord', 'MistakeCount', 'CorrectCount', 'Category', 'LastSeenAt', 'Mastered', 'Notes', 'UpdatedAt',
+    'SourceType', 'MasteredAtMs', 'LastMissedAtMs', 'UpdatedAtMs'
   ],
   'USER_CBT_SAVED_MCQS': [
     'RowID', 'UserID', 'McqID', 'ExamTitle', 'Section', 'SubTopic', 'QuestionText', 'OptionA', 'OptionB', 'OptionC',
@@ -2608,7 +2609,7 @@ var SHEET_SCHEMAS = {
   'SUBTABS': ['ID', 'Type', 'SubtabName'],
   'HOMEWORK': ['ID', 'TargetDate', 'Title', 'Details', 'CreatedDate', 'TargetBatch', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AutoDeleteAt'],
   'ANNOUNCEMENTS': ['ID', 'Title', 'Content', 'PostedDate', 'TargetBatch', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AutoDeleteAt'],
-  'FEEDBACK': ['ID', 'UserID', 'UserName', 'Category', 'Message', 'SubmittedDate', 'AdminResponse'],
+  'FEEDBACK': ['ID', 'UserID', 'UserName', 'Category', 'Message', 'SubmittedDate', 'AdminResponse', 'AttachmentUrl', 'AttachmentName'],
   'ACTIVITY_LOGS': ['LogID', 'UserID', 'UserName', 'ActivityType', 'Details', 'Timestamp', 'UserRole', 'IPAddress'],
   'ACTIVITY_LOGS_ARCHIVE': ['LogID', 'UserID', 'UserName', 'ActivityType', 'Details', 'Timestamp', 'UserRole', 'IPAddress', 'ArchivedAt'],
   'TEST_HISTORY': [
@@ -3655,7 +3656,15 @@ function readUserCloudStateRow(userId) {
         var wWrong = parseInt(weakRows[w].MistakeCount || 1, 10) || 1;
         var wCorrect = parseInt(weakRows[w].CorrectCount || 0, 10) || 0;
         var wLast = (weakRows[w].LastSeenAt && weakRows[w].LastSeenAt !== '-') ? String(weakRows[w].LastSeenAt) : '';
-        weakList.push({
+        var wSource = (weakRows[w].SourceType && weakRows[w].SourceType !== '-') ? String(weakRows[w].SourceType).toLowerCase().trim() : '';
+        var wMasteredAtMs = parseInt(weakRows[w].MasteredAtMs || 0, 10) || 0;
+        var wLastMissedAtMs = parseInt(weakRows[w].LastMissedAtMs || 0, 10) || 0;
+        var wUpdatedAtMs = parseInt(weakRows[w].UpdatedAtMs || 0, 10) || 0;
+        var wIsMastered = String(weakRows[w].Mastered || '').toLowerCase().trim() === 'yes';
+        if (wIsMastered && !wMasteredAtMs) {
+          wMasteredAtMs = wUpdatedAtMs || Date.parse(String(weakRows[w].UpdatedAt || '')) || 0;
+        }
+        var wEntry = {
           word: String(weakRows[w].Word),
           typed: (weakRows[w].TypedWord && weakRows[w].TypedWord !== '-') ? String(weakRows[w].TypedWord) : 'Omitted',
           count: wWrong,
@@ -3664,10 +3673,18 @@ function readUserCloudStateRow(userId) {
           category: (weakRows[w].Category && weakRows[w].Category !== '-') ? String(weakRows[w].Category) : 'General',
           lastSeen: wLast,
           lastSeenAt: wLast,
-          mastered: String(weakRows[w].Mastered || '').toLowerCase().trim() === 'yes',
+          mastered: wIsMastered,
+          masteredAtMs: wMasteredAtMs,
+          lastMissedAtMs: wLastMissedAtMs,
+          updatedAtMs: wUpdatedAtMs || wMasteredAtMs || wLastMissedAtMs,
           notes: (weakRows[w].Notes && weakRows[w].Notes !== '-') ? String(weakRows[w].Notes) : '',
           ownerUserId: uid.toLowerCase()
-        });
+        };
+        if (wSource) {
+          wEntry.sourceType = wSource;
+          wEntry.sourceTypes = [wSource];
+        }
+        weakList.push(wEntry);
       }
     }
     if (weakList.length > 0) out.weakOutlinesVault = weakList;
@@ -3813,6 +3830,10 @@ function writeUserCloudStateRow(userId, cloudObj) {
       for (var w = 0; w < Math.min(cloudObj.weakOutlinesVault.length, 250); w++) {
         var item = cloudObj.weakOutlinesVault[w];
         if (!item || !item.word) continue;
+        var itemSrcType = String(item.sourceType || (Array.isArray(item.sourceTypes) && item.sourceTypes[0]) || '').toLowerCase().trim();
+        var itemMasteredMs = parseInt(item.masteredAtMs || 0, 10) || 0;
+        var itemLastMissedMs = parseInt(item.lastMissedAtMs || 0, 10) || 0;
+        var itemUpdatedMs = parseInt(item.updatedAtMs || 0, 10) || Math.max(itemMasteredMs, itemLastMissedMs);
         wRows.push({
           'RowID': 'WV-' + uid + '-' + (w + 1),
           'UserID': uid,
@@ -3824,7 +3845,11 @@ function writeUserCloudStateRow(userId, cloudObj) {
           'LastSeenAt': String(item.lastSeen || item.lastSeenAt || item.updatedAt || nowIso),
           'Mastered': item.mastered ? 'Yes' : 'No',
           'Notes': sanitizeInput(String(item.notes || '-')).slice(0, 300),
-          'UpdatedAt': nowIso
+          'UpdatedAt': nowIso,
+          'SourceType': itemSrcType || '-',
+          'MasteredAtMs': itemMasteredMs || 0,
+          'LastMissedAtMs': itemLastMissedMs || 0,
+          'UpdatedAtMs': itemUpdatedMs || 0
         });
       }
       replaceUserScopedRows('USER_WEAK_VAULT', uid, wRows);
@@ -6765,11 +6790,38 @@ function projectLightweightHistoryRow(h) {
         if (parsedMeta.fullMistakes !== undefined) out.fullMistakes = parsedMeta.fullMistakes;
         if (parsedMeta.halfMistakes !== undefined) out.halfMistakes = parsedMeta.halfMistakes;
         if (parsedMeta.totalWeightedMistakes !== undefined) out.totalWeightedMistakes = parsedMeta.totalWeightedMistakes;
+        if (parsedMeta.liveTestId) {
+          out.liveTestId = parsedMeta.liveTestId;
+          out.LiveTestID = parsedMeta.liveTestId;
+        }
+        if (parsedMeta.isLiveTest !== undefined) {
+          out.isLiveTest = Boolean(parsedMeta.isLiveTest);
+          out.IsLiveTest = Boolean(parsedMeta.isLiveTest);
+        }
+        if (parsedMeta.liveTestCategory) {
+          out.liveTestCategory = parsedMeta.liveTestCategory;
+          out.LiveTestCategory = parsedMeta.liveTestCategory;
+        }
+        if (parsedMeta.tabType) {
+          out.tabType = parsedMeta.tabType;
+          out.TabType = parsedMeta.tabType;
+        }
+        if (parsedMeta.sourceType) out.sourceType = parsedMeta.sourceType;
+        if (parsedMeta.materialType) out.materialType = parsedMeta.materialType;
+        if (parsedMeta.isStenoExam !== undefined) out.isStenoExam = Boolean(parsedMeta.isStenoExam);
+        if (parsedMeta.hasExplicitWordLimit !== undefined) out.hasExplicitWordLimit = Boolean(parsedMeta.hasExplicitWordLimit);
+        if (parsedMeta.unreachedTrailingWordsExcluded !== undefined) out.unreachedTrailingWordsExcluded = Boolean(parsedMeta.unreachedTrailingWordsExcluded);
+        if (parsedMeta.evaluatedRefWordCount !== undefined) out.evaluatedRefWordCount = parsedMeta.evaluatedRefWordCount;
+        if (parsedMeta.evaluationScopeMode) out.evaluationScopeMode = parsedMeta.evaluationScopeMode;
         if (parsedMeta.liveResultDisplayMode) out.liveResultDisplayMode = parsedMeta.liveResultDisplayMode;
         if (parsedMeta.liveResultPublishTimeMs) out.liveResultPublishTimeMs = parsedMeta.liveResultPublishTimeMs;
         if (parsedMeta.pitmanImageUrl) {
           out.pitmanImageUrl = parsedMeta.pitmanImageUrl;
           out.PitmanImageUrl = parsedMeta.pitmanImageUrl;
+        }
+        if (parsedMeta.audioUrl) {
+          out.audioUrl = parsedMeta.audioUrl;
+          out.AudioUrl = parsedMeta.audioUrl;
         }
       }
     } catch (_emErr) {}
@@ -7144,7 +7196,7 @@ function handleGetDashboardData(payload) {
       totalCbtTests: matCounts.cbttest,
       totalTestsGiven: allHistory.length,
       userTestsGiven: userHistoryFull.length,
-      totalUsers: usersList.length,
+      totalUsers: countEligibleTrackedStudents_(usersList),
       totalVisits: totalVisitsCount
     },
     banner: banner,
@@ -7193,6 +7245,35 @@ function handleGetDashboardData(payload) {
   return dashRespObj;
 }
 
+function _isEligibleTrackedStudentRow_(uRow) {
+  if (!uRow || typeof uRow !== 'object') return false;
+  var role = String(uRow.Role || uRow.role || 'user').toLowerCase().trim();
+  if (role === 'admin' || role === 'superadmin' || role === 'monitor' || role === 'batch_monitor') return false;
+  var st = String(uRow.Status || uRow.status || '').toLowerCase().trim();
+  if (st === 'blocked' || st === 'disabled' || st === 'deleted') return false;
+  if (uRow.Blocked === true || String(uRow.Blocked || uRow.blocked || '').toLowerCase().trim() === 'true') return false;
+  var uidLow = String(uRow.UserID || uRow.userId || '').toLowerCase().trim();
+  if (uidLow === 'guest' || uidLow === 'system' || uidLow === 'system_trigger') return false;
+  return true;
+}
+
+function countEligibleTrackedStudents_(usersList) {
+  if (!Array.isArray(usersList)) return 0;
+  var seen = {};
+  var count = 0;
+  for (var i = 0; i < usersList.length; i++) {
+    var uRow = usersList[i];
+    if (!_isEligibleTrackedStudentRow_(uRow)) continue;
+    var uidLow = String(uRow.UserID || uRow.userId || '').toLowerCase().trim();
+    var emailLow = String(uRow.Email || uRow.email || '').toLowerCase().trim();
+    var dedupKey = uidLow || emailLow || ('row_' + i);
+    if (seen[dedupKey]) continue;
+    seen[dedupKey] = true;
+    count++;
+  }
+  return count;
+}
+
 function handleGetPublicStats(payload) {
   var pubCacheKey = '';
   var pubCache = null;
@@ -7224,19 +7305,31 @@ function handleGetPublicStats(payload) {
 
   var adminContacts = buildAdminContactsFromUsersList(usersList);
 
+  var eligibleStudentsMap = {};
+  var eligibleCanonicalByKey = {};
+  var excludedUidMap = {};
   var activeUsersMap = {};
   var activeCutoffMs = Date.now() - (30 * 60 * 1000);
   for (var au = 0; au < usersList.length; au++) {
     var uRow = usersList[au];
-    var st = String(uRow.Status || '').toLowerCase().trim();
-    if (st === 'blocked') continue;
-    var uKey = String(uRow.UserID || uRow.Email || ('row_' + au)).trim().toLowerCase();
+    var uidRaw = String(uRow.UserID || '').trim().toLowerCase();
+    var emailRaw = String(uRow.Email || '').trim().toLowerCase();
+    if (!_isEligibleTrackedStudentRow_(uRow)) {
+      if (uidRaw) excludedUidMap[uidRaw] = true;
+      if (emailRaw) excludedUidMap[emailRaw] = true;
+      continue;
+    }
+    var canonicalKey = uidRaw || emailRaw || ('row_' + au);
+    eligibleStudentsMap[canonicalKey] = true;
+    if (uidRaw) eligibleCanonicalByKey[uidRaw] = canonicalKey;
+    if (emailRaw) eligibleCanonicalByKey[emailRaw] = canonicalKey;
     var lastActRaw = uRow.LastActiveAt || uRow.LastSeenAt || uRow.LastLoginAt || '';
     var lastActMs = lastActRaw ? new Date(lastActRaw).getTime() : 0;
     if (lastActMs && !isNaN(lastActMs) && lastActMs >= activeCutoffMs) {
-      activeUsersMap[uKey] = true;
+      activeUsersMap[canonicalKey] = true;
     }
   }
+  var totalTrackedStudents = Object.keys(eligibleStudentsMap).length;
   try {
     var recentActs = getLastSheetRowsFast_('ACTIVITY_LOGS', 120);
     for (var ra = 0; ra < recentActs.length; ra++) {
@@ -7245,18 +7338,18 @@ function handleGetPublicStats(payload) {
       var actMs = actTsRaw ? new Date(actTsRaw).getTime() : 0;
       if (actMs && !isNaN(actMs) && actMs >= activeCutoffMs) {
         var actUid = String(actRow.UserID || '').trim().toLowerCase();
-        if (actUid && actUid !== 'guest' && actUid !== 'system' && actUid !== 'system_trigger') {
-          activeUsersMap[actUid] = true;
+        if (actUid && actUid !== 'guest' && actUid !== 'system' && actUid !== 'system_trigger' && !excludedUidMap[actUid]) {
+          var mappedCanon = eligibleCanonicalByKey[actUid] || '';
+          if (mappedCanon) {
+            activeUsersMap[mappedCanon] = true;
+          }
         }
       }
     }
   } catch (_actCountErr) {}
   var activeUsersCount = Object.keys(activeUsersMap).length;
-  if (usersList.length > 0 && activeUsersCount > usersList.length) {
-    activeUsersCount = usersList.length;
-  }
-  if (usersList.length > 0 && activeUsersCount === 0) {
-    activeUsersCount = 1;
+  if (activeUsersCount > totalTrackedStudents) {
+    activeUsersCount = totalTrackedStudents;
   }
 
   var publicStatsResp = {
@@ -7271,7 +7364,7 @@ function handleGetPublicStats(payload) {
     scheduledLiveTests: scheduledLiveTests,
     stats: {
       activeUsers: activeUsersCount,
-      totalUsers: usersList.length,
+      totalUsers: totalTrackedStudents,
       totalVisits: totalVisitsCount
     }
   };
@@ -8571,7 +8664,36 @@ function handleSubmitFeedback(payload) {
   var isStaff = (actorRole === 'admin' || actorRole === 'superadmin');
   var effectiveUserId = isStaff ? (payload.userId || payload._verifiedUserId) : (payload._verifiedUserId || payload.userId);
   var sheet = getOrCreateSheet('FEEDBACK');
+  ensureSheetHeadersCached(sheet, 'FEEDBACK');
   var id = 'FBD-' + Date.now();
+  var attachmentUrl = '-';
+  var attachmentName = sanitizeInput(String(payload.attachmentName || '').trim()).slice(0, 120) || '-';
+  var rawAttachmentData = String(payload.attachmentDataUrl || payload.attachmentUrl || '').trim();
+  if (rawAttachmentData) {
+    if (rawAttachmentData.indexOf('http://') === 0 || rawAttachmentData.indexOf('https://') === 0) {
+      attachmentUrl = rawAttachmentData;
+    } else if (rawAttachmentData.indexOf('data:image/') === 0) {
+      var offloadedImg = offloadBase64ImageToDrive_(rawAttachmentData, 'Support_Attachments', 'Feedback_' + id);
+      if (offloadedImg) {
+        attachmentUrl = offloadedImg;
+      } else if (rawAttachmentData.length <= 45000) {
+        attachmentUrl = rawAttachmentData;
+      }
+    } else if (rawAttachmentData.indexOf('data:application/pdf;base64,') === 0 && typeof DriveApp !== 'undefined') {
+      try {
+        var pdfB64 = rawAttachmentData.split(',')[1] || '';
+        if (pdfB64 && pdfB64.length <= 6500000) {
+          var pdfBytes = Utilities.base64Decode(pdfB64);
+          var pdfSafeName = (attachmentName !== '-' ? attachmentName : ('Feedback_' + id + '.pdf')).replace(/[^a-zA-Z0-9._-]/g, '_');
+          var pdfBlob = Utilities.newBlob(pdfBytes, 'application/pdf', pdfSafeName);
+          var pdfFolder = getOrCreateDriveMediaSubfolder('Support_Attachments');
+          var pdfFile = pdfFolder.createFile(pdfBlob);
+          hardenDriveFileSharing_(pdfFile);
+          attachmentUrl = 'https://drive.google.com/file/d/' + pdfFile.getId() + '/view';
+        }
+      } catch (_pdfAttErr) {}
+    }
+  }
   appendMappedSheetRow(sheet, 'FEEDBACK', {
     'ID': id,
     'UserID': defaultDash(effectiveUserId),
@@ -8579,10 +8701,17 @@ function handleSubmitFeedback(payload) {
     'Category': sanitizeInput(payload.category),
     'Message': sanitizeInput(payload.message),
     'SubmittedDate': new Date().toISOString(),
-    'AdminResponse': '-'
+    'AdminResponse': '-',
+    'AttachmentUrl': attachmentUrl,
+    'AttachmentName': attachmentName
   });
   invalidateSheetCache('FEEDBACK');
-  return { success: true, message: 'Feedback submitted successfully.' };
+  return {
+    success: true,
+    feedbackId: id,
+    attachmentUrl: attachmentUrl !== '-' ? attachmentUrl : '',
+    message: 'Your support ticket has been submitted successfully.'
+  };
 }
 
 function handleGetFeedbackHistory(payload) {
@@ -9036,6 +9165,16 @@ function handleGetAdminData(payload) {
       }
       return '';
     };
+    var excludedAttUidMap = {};
+    for (var exU = 0; exU < users.length; exU++) {
+      var exRow = users[exU];
+      if (!_isEligibleTrackedStudentRow_(exRow)) {
+        var exUidLow = String(exRow.UserID || '').toLowerCase().trim();
+        var exEmailLow = String(exRow.Email || '').toLowerCase().trim();
+        if (exUidLow) excludedAttUidMap[exUidLow] = true;
+        if (exEmailLow) excludedAttUidMap[exEmailLow] = true;
+      }
+    }
     var recordAttHit = function(uidVal, nameVal, dateVal, weight) {
       var iso = extractIsoDateOnly(dateVal);
       if (!iso) return;
@@ -9043,8 +9182,9 @@ function handleGetAdminData(payload) {
       var keys = [];
       var uKey = String(uidVal || '').toLowerCase().trim();
       var nKey = String(nameVal || '').toLowerCase().trim();
-      if (uKey && uKey !== '-' && uKey !== 'guest') keys.push(uKey);
-      if (nKey && nKey !== '-' && nKey !== 'anonymous' && nKey !== uKey) keys.push(nKey);
+      if (uKey && excludedAttUidMap[uKey]) return;
+      if (uKey && uKey !== '-' && uKey !== 'guest' && uKey !== 'system' && uKey !== 'system_trigger') keys.push(uKey);
+      if (nKey && nKey !== '-' && nKey !== 'anonymous' && nKey !== uKey && !excludedAttUidMap[nKey]) keys.push(nKey);
       for (var k = 0; k < keys.length; k++) {
         var bucket = keys[k];
         if (!attendanceActivityMap[bucket]) attendanceActivityMap[bucket] = {};
@@ -9899,6 +10039,7 @@ function handleUpdateMaintenanceSettings(payload) {
 function handleSaveTestHistory(payload) {
   payload = payload || {};
   var historyId = String(payload.historyId || payload.HistoryID || ('TST-' + Date.now())).trim();
+  var attemptToken = String(payload.attemptToken || payload.AttemptToken || '').trim();
   var fastCache = DbConnectionManager.getCache();
   var dedupKey = 'HIST_DEDUP_' + historyId;
   if (fastCache && fastCache.get(dedupKey)) {
@@ -9908,6 +10049,74 @@ function handleSaveTestHistory(payload) {
       deduplicated: true,
       message: 'Test history already recorded.'
     };
+  }
+  var attemptDedupKey = attemptToken ? ('HIST_ATTEMPT_' + attemptToken) : '';
+  if (attemptDedupKey && fastCache && fastCache.get(attemptDedupKey)) {
+    return {
+      success: false,
+      duplicateBlocked: true,
+      message: 'Duplicate submission blocked. This test attempt has already been submitted.'
+    };
+  }
+
+  var reqUidCheck = String(payload._verifiedUserId || payload.userId || payload.UserID || '').trim().toLowerCase();
+  var reqMatIdCheck = String(payload.materialId || payload.MaterialID || '').trim().toLowerCase();
+  var reqLiveIdCheck = String(payload.liveTestId || payload.LiveTestID || payload.LiveTestId || '').trim();
+  if (reqLiveIdCheck === '-') reqLiveIdCheck = '';
+  var reattemptLockedReq = Boolean(payload.reattemptLocked === true || payload.enforceSingleAttempt === true);
+  if (reqUidCheck && reqUidCheck !== 'guest' && (attemptToken || reattemptLockedReq || reqLiveIdCheck)) {
+    try {
+      var liveReattemptAllowed = false;
+      if (reqLiveIdCheck) {
+        var settingsRowsChk = getSheetData('SETTINGS');
+        var liveTestsChk = parseScheduledLiveTestsSettings(settingsRowsChk);
+        for (var lti = 0; lti < liveTestsChk.length; lti++) {
+          var ltEntry = liveTestsChk[lti];
+          if (ltEntry && String(ltEntry.id || '').trim() === reqLiveIdCheck) {
+            liveReattemptAllowed = Boolean(ltEntry.allowReattempt);
+            break;
+          }
+        }
+      }
+      var existingHistRows = getSheetData('TEST_HISTORY');
+      for (var ehIdx = existingHistRows.length - 1; ehIdx >= 0; ehIdx--) {
+        var ehRow = existingHistRows[ehIdx];
+        if (!ehRow) continue;
+        var rowUidLow = String(ehRow.UserID || '').trim().toLowerCase();
+        if (rowUidLow !== reqUidCheck) continue;
+        var parsedMetaChk = null;
+        if (ehRow.ExtraMetaJson && ehRow.ExtraMetaJson !== '-') {
+          try { parsedMetaChk = typeof ehRow.ExtraMetaJson === 'string' ? JSON.parse(ehRow.ExtraMetaJson) : ehRow.ExtraMetaJson; } catch (_pmErr) { parsedMetaChk = null; }
+        }
+        if (attemptToken && parsedMetaChk && String(parsedMetaChk.attemptToken || '') === attemptToken) {
+          return {
+            success: false,
+            duplicateBlocked: true,
+            message: 'Duplicate submission blocked. This test attempt has already been recorded.'
+          };
+        }
+        if (reqLiveIdCheck && !liveReattemptAllowed) {
+          var rowLtId = String((parsedMetaChk && parsedMetaChk.liveTestId) || ehRow.LiveTestID || '').trim();
+          if (rowLtId && rowLtId !== '-' && rowLtId.toLowerCase() === reqLiveIdCheck.toLowerCase()) {
+            return {
+              success: false,
+              duplicateBlocked: true,
+              message: 'Multiple submissions are not allowed because reattempt is locked for this test.'
+            };
+          }
+        }
+        if (reattemptLockedReq && reqMatIdCheck) {
+          var rowMatId = String((parsedMetaChk && parsedMetaChk.materialId) || ehRow.MaterialID || '').trim().toLowerCase();
+          if (rowMatId && rowMatId === reqMatIdCheck) {
+            return {
+              success: false,
+              duplicateBlocked: true,
+              message: 'Multiple submissions are not allowed because reattempt is locked for this test.'
+            };
+          }
+        }
+      }
+    } catch (_dupChkErr) {}
   }
   var sheet = getOrCreateSheet('TEST_HISTORY', true);
   
@@ -9962,12 +10171,21 @@ function handleSaveTestHistory(payload) {
   }
 
   var extraHistMeta = {
+    attemptToken: attemptToken,
     materialId: String(payload.materialId || payload.MaterialID || '').trim(),
     userTimeGrossSpeed: payload.userTimeGrossSpeed !== undefined ? payload.userTimeGrossSpeed : (payload.grossSpeed || 0),
     userTimeNetSpeed: payload.userTimeNetSpeed !== undefined ? payload.userTimeNetSpeed : (payload.netSpeed || 0),
     ruleKey: String(payload.ruleKey || payload.evalRuleKey || '').trim(),
     ruleName: String(payload.ruleName || payload.examRule || '').trim(),
     evaluationRules: (payload.evaluationRules && typeof payload.evaluationRules === 'object') ? payload.evaluationRules : undefined,
+    spellingError: Number(payload.spellingError) || 0,
+    spellingDeduction: Number(payload.spellingDeduction) || 0,
+    wrongTyped: Number(payload.wrongTyped) || 0,
+    wrongWordDeduction: Number(payload.wrongWordDeduction) || 0,
+    extraTyped: Number(payload.extraTyped) || 0,
+    highestMistakeWordsCount: Number(payload.highestMistakeWordsCount) || 0,
+    repeatedMistakeWordsList: Array.isArray(payload.repeatedMistakeWordsList) ? payload.repeatedMistakeWordsList.slice(0, 80) : undefined,
+    evaluationScopeMode: String(payload.evaluationScopeMode || '').trim() || undefined,
     verbFormError: Number(payload.verbFormError) || 0,
     singularPluralError: Number(payload.singularPluralError) || 0,
     transpositionErrors: Number(payload.transpositionErrors) || 0,
@@ -9999,8 +10217,20 @@ function handleSaveTestHistory(payload) {
       payload.IsLiveTest === true ||
       String(payload.isLiveTest || payload.IsLiveTest || '').toLowerCase() === 'true'
     ),
+    tabType: String(payload.tabType || payload.TabType || payload.examCategory || payload.ExamCategory || '').trim() || undefined,
+    sourceType: String(payload.sourceType || '').trim() || undefined,
+    materialType: String(payload.materialType || '').trim() || undefined,
+    liveTestCategory: String(payload.liveTestCategory || payload.LiveTestCategory || '').trim() || undefined,
+    isStenoExam: payload.isStenoExam !== undefined ? Boolean(payload.isStenoExam) : undefined,
+    hasExplicitWordLimit: payload.hasExplicitWordLimit !== undefined ? Boolean(payload.hasExplicitWordLimit) : undefined,
+    unreachedTrailingWordsExcluded: payload.unreachedTrailingWordsExcluded !== undefined ? Boolean(payload.unreachedTrailingWordsExcluded) : undefined,
+    evaluatedRefWordCount: Number(payload.evaluatedRefWordCount) || undefined,
     liveResultDisplayMode: payload.liveResultDisplayMode || 'immediate',
     liveResultPublishTimeMs: Number(payload.liveResultPublishTimeMs) || 0,
+    audioUrl: (function() {
+      var rawA = String(payload.audioUrl || payload.AudioUrl || '').trim();
+      return (rawA && rawA !== '-' && rawA.length <= 2000) ? rawA : '';
+    })(),
     pitmanImageUrl: (function() {
       var rawP = String(payload.pitmanImageUrl || payload.PitmanImageUrl || '').trim();
       return (rawP && rawP !== '-' && rawP.length <= 2000) ? rawP : '';
@@ -10093,7 +10323,10 @@ function handleSaveTestHistory(payload) {
   };
   // Fast deduplication guard via CacheService (avoids reading full TEST_HISTORY transcripts on every submission)
   if (fastCache) {
-    try { fastCache.put(dedupKey, '1', 600); } catch (_dkErr) {}
+    try {
+      fastCache.put(dedupKey, '1', 600);
+      if (attemptDedupKey) fastCache.put(attemptDedupKey, '1', 3600);
+    } catch (_dkErr) {}
   }
   appendMappedSheetRow(sheet, 'TEST_HISTORY', historyRowMap);
   // Persist full CBT question-by-question review in clean tabular CBT_REVIEW_LOG (zero truncation!)
@@ -14751,17 +14984,29 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
   }
 
   var activeUserSet = {};
+  var eligibleStudentLookup = {};
+  for (var es = 0; es < studentsList.length; es++) {
+    var eStu = studentsList[es];
+    var eIdLow = String(eStu.UserID || '').toLowerCase().trim();
+    var eEmLow = String(eStu.Email || '').toLowerCase().trim();
+    var eCanon = eIdLow || eEmLow || ('row_' + es);
+    if (eIdLow) eligibleStudentLookup[eIdLow] = eCanon;
+    if (eEmLow) eligibleStudentLookup[eEmLow] = eCanon;
+  }
   for (var i = 0; i < attemptsList.length; i++) {
     var att = attemptsList[i];
     var uid = String(att.UserID || '').trim();
-    if (uid) activeUserSet[uid] = true;
+    var uidLowAtt = uid.toLowerCase();
+    var emailLowAtt = String(att.Email || '').toLowerCase().trim();
+    var canonAttKey = eligibleStudentLookup[uidLowAtt] || eligibleStudentLookup[emailLowAtt] || uidLowAtt;
+    if (canonAttKey) activeUserSet[canonAttKey] = true;
     var catKey = _classifyDailyReportCategory_(att, scheduledLiveTests);
     var bkt = buckets[catKey] || buckets.typing;
     var wpm = parseFloat(att.NetSpeed || att.WPM || 0) || 0;
     var acc = parseFloat(att.AccuracyPercentage !== undefined ? att.AccuracyPercentage : (att.Accuracy || 0)) || 0;
     var marks = parseFloat(att.MarksObtained !== undefined && att.MarksObtained !== '' && att.MarksObtained !== '-' ? att.MarksObtained : (att.CorrectWords || 0)) || 0;
     var totMarks = parseFloat(att.TotalMarks !== undefined && att.TotalMarks !== '' && att.TotalMarks !== '-' ? att.TotalMarks : (att.TotalWord || 100)) || 100;
-    var uBatches = (uid && userBatchMap[uid]) ? userBatchMap[uid].join(', ') : String(att.Batch || 'RP-Trail');
+    var uBatches = (uid && userBatchMap[uid]) ? userBatchMap[uid].join(', ') : ((uidLowAtt && userBatchMap[uidLowAtt]) ? userBatchMap[uidLowAtt].join(', ') : String(att.Batch || 'RP-Trail'));
     var isCbtAttempt = Boolean(
       att.isCbtExam === true ||
       String(att.IsCbtExam || att.isCbtExam || '').toLowerCase() === 'yes' ||
@@ -14790,7 +15035,7 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
       marks: Math.round(marks * 100) / 100,
       totalMarks: Math.round(totMarks * 100) / 100
     });
-    if (uid) bkt.userSet[uid] = true;
+    if (canonAttKey) bkt.userSet[canonAttKey] = true;
     bkt.sumSpeed += wpm;
     bkt.sumAcc += acc;
     bkt.sumMarks += marks;
@@ -14801,7 +15046,10 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
   for (var s = 0; s < studentsList.length; s++) {
     var stu = studentsList[s];
     var sId = String(stu.UserID || '').trim();
-    if (activeUserSet[sId]) {
+    var sIdLow = sId.toLowerCase();
+    var sEmailLow = String(stu.Email || '').toLowerCase().trim();
+    var sCanon = sIdLow || sEmailLow || ('row_' + s);
+    if (activeUserSet[sIdLow] || (sEmailLow && activeUserSet[sEmailLow]) || activeUserSet[sCanon]) {
       participatingCount++;
     } else {
       missedList.push(String(stu.Name || sId) + ' (' + String(stu.Batch || 'RP-Trail') + ')');
@@ -15139,10 +15387,26 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
       return !isNaN(parsedMs) && parsedMs >= cutoffMs;
     });
 
+    var seenEligibleStudents = {};
+    var eligibleReportStudents = [];
+    var excludedReportActors = {};
+    for (var erIdx = 0; erIdx < users.length; erIdx++) {
+      var erU = users[erIdx];
+      var erUidLow = String(erU.UserID || '').toLowerCase().trim();
+      var erEmailLow = String(erU.Email || '').toLowerCase().trim();
+      if (!_isEligibleTrackedStudentRow_(erU)) {
+        if (erUidLow) excludedReportActors[erUidLow] = true;
+        if (erEmailLow) excludedReportActors[erEmailLow] = true;
+        continue;
+      }
+      var erDedupKey = erUidLow || erEmailLow || ('row_' + erIdx);
+      if (seenEligibleStudents[erDedupKey]) continue;
+      seenEligibleStudents[erDedupKey] = true;
+      eligibleReportStudents.push(erU);
+    }
+
     var filterStudentsByBatchList = function(allowedBatchesLower) {
-      return users.filter(function(u) {
-        var role = String(u.Role || 'user').toLowerCase().trim();
-        if (role === 'superadmin' || role === 'admin') return false;
+      return eligibleReportStudents.filter(function(u) {
         if (!allowedBatchesLower || allowedBatchesLower.length === 0) return true;
         var uBatches = _parseUserBatchesListForReport_(u.Batch);
         for (var bi = 0; bi < uBatches.length; bi++) {
@@ -15153,10 +15417,14 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
     };
 
     var filterAttemptsByAllowedBatches = function(allowedBatchesLower) {
-      if (!allowedBatchesLower || allowedBatchesLower.length === 0) return allRecentAttempts.slice();
       return allRecentAttempts.filter(function(att) {
         var uid = String(att.UserID || '').trim();
-        var uBatches = (uid && userBatchMap[uid]) ? userBatchMap[uid] : _parseUserBatchesListForReport_(att.Batch);
+        var uidLow = uid.toLowerCase();
+        var emailLow = String(att.Email || '').trim().toLowerCase();
+        if (excludedReportActors[uidLow] || (emailLow && excludedReportActors[emailLow])) return false;
+        if (uidLow === 'guest' || uidLow === 'system' || uidLow === 'system_trigger') return false;
+        if (!allowedBatchesLower || allowedBatchesLower.length === 0) return true;
+        var uBatches = (uid && userBatchMap[uid]) ? userBatchMap[uid] : ((uidLow && userBatchMap[uidLow]) ? userBatchMap[uidLow] : _parseUserBatchesListForReport_(att.Batch));
         for (var bi = 0; bi < uBatches.length; bi++) {
           if (allowedBatchesLower.indexOf(uBatches[bi].toLowerCase()) !== -1) return true;
         }
@@ -23301,11 +23569,16 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName, pitmanI
 
     var highestMistakeSectionPdfHtml = '';
     if (!d.isCbtExam) {
-      highestMistakeSectionPdfHtml = '<h3 style="color:#b45309;font-size:13px;margin:14px 0 6px;">Highest Mistake Words (2+ Mistakes on Same Word)</h3>'
+      var hasSplitMistakesPdf = (d.spellingError !== undefined && d.spellingError !== null) || (d.wrongTyped !== undefined && d.wrongTyped !== null);
+      var splitMistakesRowPdf = hasSplitMistakesPdf
+        ? ('<tr><td style="background:#f8fafc;color:#1e293b;font-weight:700;">Spelling Mistakes (Wrong Rule)</td><td style="text-align:center;font-weight:800;color:#b91c1c;">' + escapeTelegramHtml(String(d.spellingError || 0)) + ' (-' + escapeTelegramHtml(String(d.spellingDeduction !== undefined ? d.spellingDeduction : (d.spellingError || 0))) + ')</td></tr>'
+          + '<tr><td style="background:#f8fafc;color:#1e293b;font-weight:700;">Wrong Words (Extra Words Showing &amp; Rule)</td><td style="text-align:center;font-weight:800;color:#7c3aed;">' + escapeTelegramHtml(String(d.wrongTyped || 0)) + ' (-' + escapeTelegramHtml(String(d.wrongWordDeduction !== undefined ? d.wrongWordDeduction : (d.wrongTyped || 0))) + ')</td></tr>')
+        : '';
+      highestMistakeSectionPdfHtml = '<h3 style="color:#b45309;font-size:13px;margin:14px 0 6px;">Highest Mistake Words (Lower Mistake Skipped)</h3>'
         + '<table style="margin-top:4px;"><tbody><tr>'
-        + '<td style="background:#fffbeb;color:#92400e;font-weight:700;width:74%;">Total Words with 2+ Same-Word Mistakes</td>'
+        + '<td style="background:#fffbeb;color:#92400e;font-weight:700;width:74%;">Words Where Lower Mistake Was Skipped</td>'
         + '<td style="text-align:center;font-weight:900;color:#b45309;background:#ffffff;font-size:13px;width:26%;">' + escapeTelegramHtml(hiMistStr) + '</td>'
-        + '</tr></tbody></table>';
+        + '</tr>' + splitMistakesRowPdf + '</tbody></table>';
     }
 
     var metricsTableHtml = d.isCbtExam
@@ -23316,7 +23589,7 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName, pitmanI
         + '<td style="font-weight:800;color:#dc2626;">' + escapeTelegramHtml(String(d.cbtWrong || 0)) + ' / ' + escapeTelegramHtml(String(d.cbtSkipped || 0)) + '</td>'
         + '<td>' + escapeTelegramHtml(String(d.timeDuration || '-')) + '</td>'
         + '</tr></tbody></table>')
-      : ('<table><thead><tr><th>Status</th><th>Accuracy</th><th>Accurate Words</th><th>Highest Mistake Words (2+ Same Word)</th><th>Net Speed (Rule / User)</th><th>Total Mistakes</th><th>Duration / Used</th></tr></thead><tbody><tr>'
+      : ('<table><thead><tr><th>Status</th><th>Accuracy</th><th>Accurate Words</th><th>Highest Mistake Words (Lower Skipped)</th><th>Net Speed (Rule / User)</th><th>Total Mistakes</th><th>Duration / Used</th></tr></thead><tbody><tr>'
         + '<td style="font-weight:900;color:' + badgeCol + ';">' + escapeTelegramHtml(d.status || '-') + '</td>'
         + '<td style="font-weight:800;color:#2563eb;">' + escapeTelegramHtml(String(d.accuracy || 0)) + '%</td>'
         + '<td style="font-weight:800;color:#059669;">' + escapeTelegramHtml(accWordsStr) + '</td>'
@@ -23479,17 +23752,22 @@ function handleSendScorecardPdf(payload) {
     for (var rei = 0; rei < scData.repeatedMistakeWordsList.length; rei++) {
       var reEntry = scData.repeatedMistakeWordsList[rei] || {};
       var reWord = String(reEntry.word || '').trim();
-      var reCount = Number(reEntry.count || 0) || 0;
-      if (reWord && reCount >= 2) {
+      var reSkippedArr = Array.isArray(reEntry.skippedLabels) ? reEntry.skippedLabels : null;
+      var hasLowerSkipped = reSkippedArr ? (reSkippedArr.length > 0) : (Number(reEntry.count || 0) >= 2);
+      var reCount = Number(reEntry.count || 0) || (reSkippedArr ? reSkippedArr.length + 1 : 0);
+      if (reWord && hasLowerSkipped) {
         repListEmail.push({
           word: reWord,
           count: reCount,
-          categories: Array.isArray(reEntry.categories) ? reEntry.categories : []
+          categories: Array.isArray(reEntry.categories) ? reEntry.categories : [],
+          skippedLabels: reSkippedArr || []
         });
       }
     }
   }
-  var hiMistCountEmail = Number(scData.highestMistakeWordsCount || repListEmail.length || 0) || 0;
+  var hiMistCountEmail = scData.highestMistakeWordsCount !== undefined && scData.highestMistakeWordsCount !== null
+    ? (Number(scData.highestMistakeWordsCount) || 0)
+    : repListEmail.length;
   var rawTopRepEmail = String(scData.topRepeatedMistakeWords || scData.highestMistakeCategoryLabel || '').trim();
   var isNormalCatFallbackEmail = /^(?:spelling\s*\/|words omitted|extra words|verb form|singular\s*\/|capitalization|punctuation|none\s*\()/i.test(rawTopRepEmail);
   var cleanTopRepEmail = (!isNormalCatFallbackEmail && rawTopRepEmail && rawTopRepEmail !== 'None') ? rawTopRepEmail : '';
@@ -23511,6 +23789,11 @@ function handleSendScorecardPdf(payload) {
     totalMistakes: totalMistakesNum,
     fullMistakes: fullMistakesNum,
     halfMistakes: halfMistakesNum,
+    spellingError: scData.spellingError,
+    spellingDeduction: scData.spellingDeduction,
+    wrongTyped: scData.wrongTyped,
+    wrongWordDeduction: scData.wrongWordDeduction,
+    extraTyped: scData.extraTyped,
     mistakesDisplay: mistakesLabel,
     accurateWordsCount: scData.accurateWordsCount,
     totalMasterWords: scData.totalMasterWords,
@@ -23574,7 +23857,7 @@ function handleSendScorecardPdf(payload) {
       kpiGridHtml = '<table role="presentation" cellpadding="0" cellspacing="8" style="width:100%;border-collapse:separate;table-layout:fixed;margin:0 0 12px 0;">'
         + '<tr>'
         + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #059669;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Accurate Words</div><div style="font-size:15px;font-weight:900;color:#059669;margin-top:3px;">' + escapeTelegramHtml(accWordsLabelEmail) + '</div></td>'
-        + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #d97706;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Highest Mistake Words (2+ Same Word)</div><div style="font-size:13px;font-weight:900;color:#b45309;margin-top:3px;">' + escapeTelegramHtml(highestMistakeLabelEmail) + '</div></td>'
+        + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #d97706;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Highest Mistake Words (Lower Skipped)</div><div style="font-size:13px;font-weight:900;color:#b45309;margin-top:3px;">' + escapeTelegramHtml(highestMistakeLabelEmail) + '</div></td>'
         + '</tr><tr>'
         + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid ' + badgeBgEmail + ';border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Status</div><div style="font-size:15px;font-weight:900;color:' + badgeBgEmail + ';margin-top:3px;">' + escapeTelegramHtml(mergedData.status) + '</div></td>'
         + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #4f46e5;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Accuracy</div><div style="font-size:15px;font-weight:900;color:#4f46e5;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.accuracy)) + '%</div></td>'
@@ -23589,10 +23872,10 @@ function handleSendScorecardPdf(payload) {
     if (!isCbtScorecard) {
       highestMistakeEmailSectionHtml = '<div style="margin:12px 0;border:1px solid #fde68a;border-left:4px solid #d97706;border-radius:10px;background:#fffbeb;padding:10px 14px;">'
         + '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;"><tr>'
-        + '<td style="font-size:12px;font-weight:900;color:#92400e;text-transform:uppercase;">Highest Mistake Words Section (2+ Mistakes on Same Word)</td>'
+        + '<td style="font-size:12px;font-weight:900;color:#92400e;text-transform:uppercase;">Highest Mistake Words (Lower Mistake Skipped)</td>'
         + '<td style="text-align:right;font-size:16px;font-weight:900;color:#b45309;">' + escapeTelegramHtml(highestMistakeLabelEmail) + '</td>'
         + '</tr></table></div>';
-      highestMistakeEmailPlainLines = '\nHighest Mistake Words Section (2+ Same Word): ' + highestMistakeLabelEmail + '\n';
+      highestMistakeEmailPlainLines = '\nHighest Mistake Words (Lower Mistake Skipped): ' + highestMistakeLabelEmail + '\n';
     }
 
     var metaFooterHtml = isCbtScorecard
@@ -23625,7 +23908,7 @@ function handleSendScorecardPdf(payload) {
       : ('RP Skill Official Scorecard PDF — ' + mergedData.passageTitle + ' (' + mergedData.accuracy + '% Accuracy)');
     var emailPlain = isCbtScorecard
       ? (scGreet.plainLine + '\n\nAttached is your Official CBT Scorecard PDF (with all questions, options, answers, and explanations).\n\nCandidate: ' + mergedData.userName + ' (' + mergedData.userId + ')\nBatch: ' + mergedData.batch + '\nExam: ' + mergedData.examName + '\nSubmitted: ' + mergedData.dateVal + '\nMarks Obtained: ' + mergedData.marksObtained + ' / ' + mergedData.totalMarks + '\nCorrect: ' + mergedData.cbtCorrect + ' / ' + mergedData.cbtTotalQ + '\nWrong: ' + mergedData.cbtWrong + ' | Skipped: ' + mergedData.cbtSkipped + '\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala')
-      : (scGreet.plainLine + '\n\nAttached is the official color-coded Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nCandidate: ' + mergedData.userName + ' (' + mergedData.userId + ')\nBatch: ' + mergedData.batch + '\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nSubmitted: ' + mergedData.dateVal + '\nAccurate Words: ' + accWordsLabelEmail + '\nHighest Mistake Words (2+ Same Word): ' + highestMistakeLabelEmail + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed (Rule / User): ' + mergedData.netSpeed + ' / ' + mergedData.netUserSpeed + ' WPM\nGross Speed: ' + mergedData.grossSpeed + ' WPM\nStatus: ' + mergedData.status + highestMistakeEmailPlainLines + '\n(Open the attached PDF for detailed mistake breakdown and word comparison.)\n\nBest Regards,\nRP Skill | Ranjan Pathshala');
+      : (scGreet.plainLine + '\n\nAttached is the official color-coded Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nCandidate: ' + mergedData.userName + ' (' + mergedData.userId + ')\nBatch: ' + mergedData.batch + '\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nSubmitted: ' + mergedData.dateVal + '\nAccurate Words: ' + accWordsLabelEmail + '\nHighest Mistake Words (Lower Mistake Skipped): ' + highestMistakeLabelEmail + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed (Rule / User): ' + mergedData.netSpeed + ' / ' + mergedData.netUserSpeed + ' WPM\nGross Speed: ' + mergedData.grossSpeed + ' WPM\nStatus: ' + mergedData.status + highestMistakeEmailPlainLines + '\n(Open the attached PDF for detailed mistake breakdown and word comparison.)\n\nBest Regards,\nRP Skill | Ranjan Pathshala');
 
     var mailPayload = {
       to: targetEmail,

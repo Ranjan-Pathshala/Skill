@@ -896,6 +896,9 @@ export function launchLearningEphemeralExercise() {
       portalState.testDurationMinutes = isCountUp ? 0 : timeLimitVal;
       portalState.testBackspaces = 0;
       portalState.testStartTime = Date.now();
+      if (typeof window.assignFreshAttemptToken === 'function') {
+        window.assignFreshAttemptToken({ materialId: item.ID || item.id, title: item.Title || item.title, moduleType: 'learningtyping' });
+      }
       const rawFullPassage = item.ContentOrUrl || '';
       const totalFullWords = countMasterPassageWords(rawFullPassage);
       const totalFullStrokes = countMasterPassageStrokes(rawFullPassage);

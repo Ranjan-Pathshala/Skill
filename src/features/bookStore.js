@@ -1,6 +1,7 @@
 import { portalState } from '../core/state.ts';
 import {
   apiCall,
+  rpWithActionLock,
   showToast,
   showLoader
 } from './apiAndCore.js';
@@ -40,6 +41,8 @@ let _activeBookFilter = 'all';
 let _selectedCheckoutFormat = 'virtual';
 let _activeBookCoupon = null;
 let _feeConfigLoadedForBooks = false;
+let _lastBookStoreFetchedAt = 0;
+let _inFlightBookStoreFetch = null;
 
 function readBookWishlistSet() {
   try {
@@ -359,6 +362,19 @@ export async function loadAndRenderBookStore(silentBackground = false) {
     renderMyBookOrdersList();
   }
 
+  const nowMs = Date.now();
+  if (!silentBackground && !isInitialLoad && _lastBookStoreFetchedAt > 0 && (nowMs - _lastBookStoreFetchedAt) < 60000) {
+    const countBadge = document.getElementById('books-my-orders-count');
+    if (countBadge) countBadge.textContent = String(_bookOrdersCache.length);
+    const wishBadge = document.getElementById('books-wishlist-count');
+    if (wishBadge) wishBadge.textContent = String(readBookWishlistSet().size);
+    return;
+  }
+  if (_inFlightBookStoreFetch && !silentBackground) {
+    return _inFlightBookStoreFetch;
+  }
+
+  _inFlightBookStoreFetch = (async () => {
   try {
     const [booksRes, ordersRes] = await Promise.all([
       apiCall('getBooks', { includeInactive: false, ...(silentBackground ? { forceFresh: true } : {}) }, true),
@@ -369,6 +385,7 @@ export async function loadAndRenderBookStore(silentBackground = false) {
     if (booksRes && booksRes.success && Array.isArray(booksRes.books)) {
       _bookStoreCatalogCache = booksRes.books.map(normalizeBookRecord).filter((b) => b.isActive);
       portalState.booksCatalog = _bookStoreCatalogCache;
+      _lastBookStoreFetchedAt = Date.now();
     }
     if (booksRes && Array.isArray(booksRes.bookCoupons)) {
       _bookCouponsCache = booksRes.bookCoupons.map(normalizeBookCouponRecord).filter((c) => c.code);
@@ -396,6 +413,10 @@ export async function loadAndRenderBookStore(silentBackground = false) {
   } catch (e) {
     console.warn('Book store fetch error:', e);
   }
+  })().finally(() => {
+    _inFlightBookStoreFetch = null;
+  });
+  await _inFlightBookStoreFetch;
 
   const countBadge = document.getElementById('books-my-orders-count');
   if (countBadge) countBadge.textContent = String(_bookOrdersCache.length);
@@ -909,6 +930,7 @@ export function closeBookRefundModal() {
 window.closeBookRefundModal = closeBookRefundModal;
 
 export async function submitBookRefundRequest() {
+  return rpWithActionLock('book_refund_submit', 'book-refund-submit-btn', async () => {
   const cleanId = String(document.getElementById('book-refund-order-id')?.value || '').trim();
   const reason = String(document.getElementById('book-refund-reason-input')?.value || '').trim();
   if (!cleanId) return;
@@ -930,6 +952,7 @@ export async function submitBookRefundRequest() {
   } finally {
     if (btn) btn.disabled = false;
   }
+  });
 }
 window.submitBookRefundRequest = submitBookRefundRequest;
 
@@ -991,6 +1014,7 @@ export function closeBookReviewsModal() {
 window.closeBookReviewsModal = closeBookReviewsModal;
 
 export async function submitBookReview() {
+  return rpWithActionLock('book_review_submit', 'book-review-submit-btn', async () => {
   const bookId = String(document.getElementById('book-review-target-id')?.value || '').trim();
   const rating = parseInt(String(document.getElementById('book-review-rating-input')?.value || '5'), 10) || 5;
   const reviewText = String(document.getElementById('book-review-text-input')?.value || '').trim();
@@ -1011,6 +1035,7 @@ export async function submitBookReview() {
   } finally {
     if (btn) btn.disabled = false;
   }
+  });
 }
 window.submitBookReview = submitBookReview;
 
@@ -1473,6 +1498,8 @@ let _submittingBookOrder = false;
 
 export async function submitBookStoreOrder() {
   if (_submittingBookOrder) return;
+  return rpWithActionLock('book_order_submit', 'book-checkout-submit-btn', async () => {
+  if (_submittingBookOrder) return;
   const bookId = String(document.getElementById('book-checkout-id')?.value || '').trim();
   const book = _bookStoreCatalogCache.find((b) => b.bookId === bookId);
   if (!book) return showToast('Book not found.', 'error');
@@ -1563,6 +1590,7 @@ export async function submitBookStoreOrder() {
     _submittingBookOrder = false;
     if (btn) btn.disabled = false;
   }
+  });
 }
 
 /* ==========================================================================
@@ -1780,6 +1808,7 @@ export function filterAdminBookOrders() {
 window.filterAdminBookOrders = filterAdminBookOrders;
 
 export async function saveAdminBookOrderTracking(orderId) {
+  return rpWithActionLock(`book_track_${orderId}`, null, async () => {
   const cleanId = String(orderId || '').trim();
   const courierName = String(document.getElementById(`courier-name-${cleanId}`)?.value || '').trim();
   const trackingNumber = String(document.getElementById(`tracking-no-${cleanId}`)?.value || '').trim();
@@ -1794,10 +1823,12 @@ export async function saveAdminBookOrderTracking(orderId) {
   } else {
     showToast(res?.message || 'Could not save tracking info.', 'error');
   }
+  });
 }
 window.saveAdminBookOrderTracking = saveAdminBookOrderTracking;
 
 export async function reviewAdminBookRefund(orderId, decision) {
+  return rpWithActionLock(`book_refund_rev_${orderId}`, null, async () => {
   const cleanId = String(orderId || '').trim();
   const res = await apiCall('reviewBookRefund', { orderId: cleanId, decision });
   if (res && res.success) {
@@ -1809,6 +1840,7 @@ export async function reviewAdminBookRefund(orderId, decision) {
   } else {
     showToast(res?.message || 'Could not update refund status.', 'error');
   }
+  });
 }
 window.reviewAdminBookRefund = reviewAdminBookRefund;
 
@@ -1922,6 +1954,7 @@ export function editAdminBookCoupon(code) {
 }
 
 export async function handleSaveAdminBookCoupon() {
+  return rpWithActionLock('admin_book_coupon_save', 'admin-book-coupon-save-btn', async () => {
   const editCode = String(document.getElementById('admin-book-coupon-edit-code')?.value || '').trim().toUpperCase();
   const code = (editCode || String(document.getElementById('admin-book-coupon-code')?.value || '').trim().toUpperCase()).replace(/[^A-Z0-9_-]/g, '');
   if (!code) return showToast('Valid coupon code is required.', 'error');
@@ -1967,11 +2000,13 @@ export async function handleSaveAdminBookCoupon() {
   } else {
     showToast(res?.message || 'Failed to save book coupon.', 'error');
   }
+  });
 }
 
 export async function deleteAdminBookCoupon(code) {
   const cleanCode = String(code || '').trim().toUpperCase();
   if (!cleanCode) return;
+  return rpWithActionLock(`admin_book_coupon_del_${cleanCode}`, null, async () => {
   const nextList = _adminBookCouponsList.filter((c) => c.code !== cleanCode);
   const res = await apiCall('saveBookCoupons', { coupons: nextList });
   if (res && res.success) {
@@ -1983,6 +2018,7 @@ export async function deleteAdminBookCoupon(code) {
   } else {
     showToast(res?.message || 'Could not remove coupon.', 'error');
   }
+  });
 }
 
 export async function renderAdminBooksManager(silentBackground = false) {
@@ -2069,6 +2105,7 @@ export function editAdminBook(bookId) {
 }
 
 export async function handleSaveAdminBook() {
+  return rpWithActionLock('admin_book_save', 'admin-book-save-btn', async () => {
   const isActStr = String(document.getElementById('admin-book-is-active')?.value || 'YES').toUpperCase();
   const virtAvailStr = String(document.getElementById('admin-book-virtual-available')?.value || 'YES').toUpperCase();
   const virtDlStr = String(document.getElementById('admin-book-virtual-downloadable')?.value || 'NO').toUpperCase();
@@ -2133,10 +2170,12 @@ export async function handleSaveAdminBook() {
   } else {
     showToast(res?.message || res?.error || 'Failed to save book.', 'error');
   }
+  });
 }
 
 export async function deleteAdminBook(bookId) {
   if (!bookId) return;
+  return rpWithActionLock(`admin_book_del_${bookId}`, null, async () => {
   const res = await apiCall('deleteBook', { bookId, id: bookId });
   if (res && res.success) {
     _adminBooksList = _adminBooksList.filter((b) => b.bookId !== String(bookId).trim());
@@ -2148,10 +2187,12 @@ export async function deleteAdminBook(bookId) {
   } else {
     showToast(res?.message || res?.error || 'Could not delete book.', 'error');
   }
+  });
 }
 
 export async function updateAdminBookOrderStatus(orderId, status) {
   if (!orderId || !status) return;
+  return rpWithActionLock(`admin_book_order_${orderId}`, null, async () => {
   const res = await apiCall('updateBookOrderStatus', { orderId, status });
   if (res && res.success) {
     _adminBookOrdersList = _adminBookOrdersList.map((o) =>
@@ -2163,4 +2204,5 @@ export async function updateAdminBookOrderStatus(orderId, status) {
   } else {
     showToast(res?.message || res?.error || 'Could not update order.', 'error');
   }
+  });
 }

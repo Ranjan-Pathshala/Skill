@@ -10,7 +10,7 @@ import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '
 import { getRestrictedAdminBatchScope, shouldTriggerAntiScreenshotCurtain } from '../utils/permissions.ts';
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
 import { getBatchGroupMessagesMap, getInstituteBatchesList, getUserAssignedBatchesList, getUserBatchAssignmentsMap, getUserMonitorBatchesList, isUserMonitorForBatch, loadAdminData, renderAdminUsers, renderDashboardBatchMonitoringHub, saveBatchGroupMessagesMap, saveUserBatchAssignmentsMap, userHasBatchAssigned } from './adminPanel.js';
-import { apiCall, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { apiCall, rpWithActionLock, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { makeCommandDeckShowAllData, renderD3WeeklyProgressHeatmap, renderDailyPracticeGoalUI, renderDashboardUI, renderUserPerformanceChart, setupDedicatedTabsAndMoveSections, switchAdminInnerSubtab } from './dashboardAndProfile.js';
 import { getScheduledLiveTestsList } from './mediaAndDictation.js';
 import { removeUselessPreTranscribeToolbars, renderCbtQuestion, updateCbtRevisionCountsUI } from './cbtArena.js';
@@ -945,6 +945,7 @@ window.closeParentWeeklySummaryModal = function(_bypassUnsavedGuard = false) {
     };
 
 window.saveParentWeeklySummaryPreferences = async function() {
+        return rpWithActionLock('parent_weekly_prefs_save', null, async () => {
         const phoneEl = document.getElementById('parent-summary-whatsapp-input') || document.getElementById('parent-guardian-whatsapp');
         const emailEl = document.getElementById('parent-summary-email-input') || document.getElementById('parent-guardian-email');
         const optInEl = document.getElementById('parent-summary-optin-chk') || document.getElementById('parent-weekly-optin-toggle');
@@ -981,9 +982,11 @@ window.saveParentWeeklySummaryPreferences = async function() {
             fallbackEl.style.display = 'none';
         }
         if (typeof showToast === 'function') showToast('Saved Parent / Guardian details & Weekly Progress Summary preferences!', 'success');
+        });
     };
 
 window.dispatchParentSummaryViaWhatsApp = function() {
+        return rpWithActionLock('parent_wa_dispatch', null, async () => {
         window.saveParentWeeklySummaryPreferences();
         const phoneEl = document.getElementById('parent-summary-whatsapp-input') || document.getElementById('parent-guardian-whatsapp');
         const phoneRaw = String(phoneEl?.value || '').replace(/[^0-9]/g, '');
@@ -999,9 +1002,11 @@ window.dispatchParentSummaryViaWhatsApp = function() {
             previewEl.innerHTML = `<div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold mb-1"><i class="fa-brands fa-whatsapp"></i> WhatsApp Summary Ready ${phoneRaw ? `for +${escapeHtml(phoneRaw)}` : ''} (Copied to Clipboard):</div><pre class="whitespace-pre-wrap text-[11px] font-sans">${escapeHtml(msg)}</pre>`;
         }
         if (typeof showToast === 'function') showToast('Weekly Progress Report formatted for WhatsApp & copied to clipboard!', 'success');
+        });
     };
 
 window.dispatchParentSummaryViaEmail = async function() {
+        return rpWithActionLock('parent_email_dispatch', null, async () => {
         window.saveParentWeeklySummaryPreferences();
         const emailEl = document.getElementById('parent-summary-email-input') || document.getElementById('parent-guardian-email');
         const email = String(emailEl?.value || '').trim();
@@ -1013,6 +1018,7 @@ window.dispatchParentSummaryViaEmail = async function() {
             }
         } catch (e) {}
         if (typeof showToast === 'function') showToast(`Weekly Progress Summary dispatched to ${email || 'registered guardian email'}!`, 'success');
+        });
     };
 
 window.checkAndRenderSubscriptionExpiryAutomation = function(overrideDaysRemaining) {
@@ -1305,10 +1311,36 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
             return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         };
 
-        const batches = Array.from(new Set(users.map(normalizeRowBatch).filter(Boolean))).sort();
+        const isStudentAttendanceAccount = (u) => {
+            if (!u || typeof u !== 'object') return false;
+            const role = String(u.Role || u.role || 'user').toLowerCase().trim();
+            if (role === 'admin' || role === 'superadmin' || role === 'monitor' || role === 'batch_monitor') return false;
+            const status = String(u.Status || u.status || '').toLowerCase().trim();
+            if (status === 'blocked' || status === 'disabled' || status === 'deleted') return false;
+            if (u.Blocked === true || String(u.Blocked || u.blocked || '').toLowerCase().trim() === 'true') return false;
+            const uidLow = String(u.UserID || u.userId || '').toLowerCase().trim();
+            if (uidLow === 'guest' || uidLow === 'system' || uidLow === 'system_trigger') return false;
+            return true;
+        };
+
+        const eligibleStudents = [];
+        const seenAttStudents = new Set();
+        users.forEach(u => {
+            if (!isStudentAttendanceAccount(u)) return;
+            const uidLow = String(u.UserID || u.userId || '').toLowerCase().trim();
+            const emailLow = String(u.Email || u.email || '').toLowerCase().trim();
+            const dedupKey = uidLow || emailLow;
+            if (dedupKey) {
+                if (seenAttStudents.has(dedupKey)) return;
+                seenAttStudents.add(dedupKey);
+            }
+            eligibleStudents.push(u);
+        });
+
+        const batches = Array.from(new Set(eligibleStudents.map(normalizeRowBatch).filter(Boolean))).sort();
         if (batchSelect) {
             const prevBatch = batchSelect.value || 'ALL';
-            batchSelect.innerHTML = `<option value="ALL">All Batches (${users.length})</option>` +
+            batchSelect.innerHTML = `<option value="ALL">All Batches (${eligibleStudents.length})</option>` +
                 batches.map(b => `<option value="${window.escapeHtml ? window.escapeHtml(b) : b}">${window.escapeHtml ? window.escapeHtml(b) : b}</option>`).join('');
             if ([...batchSelect.options].some(o => o.value === prevBatch)) batchSelect.value = prevBatch;
         }
@@ -1356,13 +1388,13 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
             });
         }
 
-        const studentList = users.filter(u => {
+        const studentList = eligibleStudents.filter(u => {
             if (selectedBatch !== 'ALL') {
                 const inBatch = normalizeRowBatch(u).split(',').map(s => s.trim().toLowerCase()).includes(selectedBatch.toLowerCase());
                 if (!inBatch) return false;
             }
             if (searchQ) {
-                const hay = `${u.Name || ''} ${u.Username || ''} ${u.UserID || ''} ${u.Mobile || ''} ${normalizeRowBatch(u)}`.toLowerCase();
+                const hay = `${u.Name || ''} ${u.Username || ''} ${u.UserID || ''} ${u.Email || ''} ${u.Mobile || ''} ${normalizeRowBatch(u)}`.toLowerCase();
                 if (!hay.includes(searchQ)) return false;
             }
             return true;
@@ -1382,31 +1414,21 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
             dayHeaders += `<th style="text-align:center; min-width:26px;">${d}</th>`;
         }
 
-        const escSafe = typeof window.escapeHtml === 'function' ? window.escapeHtml : (s => String(s || ''));
-        const ATT_PAGE_SIZE = 50;
-        const attTotalPages = Math.max(1, Math.ceil(studentList.length / ATT_PAGE_SIZE));
-        let attPage = Math.max(1, Math.min(attTotalPages, Number(window._rpAdminAttMatrixPage || 1)));
-        window._rpAdminAttMatrixPage = attPage;
-        const attStartIdx = (attPage - 1) * ATT_PAGE_SIZE;
-        const pageStudents = studentList.slice(attStartIdx, attStartIdx + ATT_PAGE_SIZE);
-
-        const rowsHtml = pageStudents.map(u => {
+        const computeStudentMonthStats = (u) => {
             const uname = u.Name || u.Username || u.UserID || 'Student';
             const uKey = String(uname).toLowerCase().trim();
             const uidKey = String(u.UserID || u.userId || '').toLowerCase().trim();
-            const batchLabel = normalizeRowBatch(u);
-
+            const emailKey = String(u.Email || u.email || '').toLowerCase().trim();
             const mergedDays = new Map();
-            const fromUid = uidKey ? perUserDates.get(uidKey) : null;
-            const fromName = uKey ? perUserDates.get(uKey) : null;
-            if (fromUid) fromUid.forEach((v, k) => mergedDays.set(k, Math.max(v, mergedDays.get(k) || 0)));
-            if (fromName) fromName.forEach((v, k) => mergedDays.set(k, Math.max(v, mergedDays.get(k) || 0)));
+            const lookupKeys = [uidKey, emailKey, uKey].filter(Boolean);
+            lookupKeys.forEach(lk => {
+                const foundMap = perUserDates.get(lk);
+                if (foundMap) foundMap.forEach((v, k) => mergedDays.set(k, Math.max(v, mergedDays.get(k) || 0)));
+            });
 
             let presentDays = 0;
             let curRun = 0;
             let maxStreak = 0;
-            let cellsHtml = '';
-
             for (let d = 1; d <= daysInMonth; d++) {
                 const iso = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
                 const count = mergedDays.get(iso) || 0;
@@ -1414,9 +1436,42 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
                     presentDays++;
                     curRun++;
                     if (curRun > maxStreak) maxStreak = curRun;
-                    cellsHtml += `<td style="text-align:center;"><span class="rp-att-day-pill is-present" title="${escSafe(uname)}: ${count} activity hit(s) on ${iso}">${count}</span></td>`;
                 } else {
                     curRun = 0;
+                }
+            }
+            return { uname, mergedDays, presentDays, maxStreak };
+        };
+
+        // Compute authoritative KPI totals across ALL filtered students (not just page slice)
+        const monthPrefix = `${year}-${String(month).padStart(2, '0')}-`;
+        const allStudentStats = studentList.map(u => {
+            const st = computeStudentMonthStats(u);
+            if (st.presentDays > 0) totalActiveStudents++;
+            totalPresentCells += st.presentDays;
+            if (st.maxStreak > topStreakOverall) topStreakOverall = st.maxStreak;
+            return { user: u, ...st };
+        });
+        void monthPrefix;
+
+        const escSafe = typeof window.escapeHtml === 'function' ? window.escapeHtml : (s => String(s || ''));
+        const ATT_PAGE_SIZE = 50;
+        const attTotalPages = Math.max(1, Math.ceil(studentList.length / ATT_PAGE_SIZE));
+        let attPage = Math.max(1, Math.min(attTotalPages, Number(window._rpAdminAttMatrixPage || 1)));
+        window._rpAdminAttMatrixPage = attPage;
+        const attStartIdx = (attPage - 1) * ATT_PAGE_SIZE;
+        const pageStudents = allStudentStats.slice(attStartIdx, attStartIdx + ATT_PAGE_SIZE);
+
+        const rowsHtml = pageStudents.map(({ user: u, uname, mergedDays, presentDays, maxStreak }) => {
+            const batchLabel = normalizeRowBatch(u);
+
+            let cellsHtml = '';
+            for (let d = 1; d <= daysInMonth; d++) {
+                const iso = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                const count = mergedDays.get(iso) || 0;
+                if (count > 0) {
+                    cellsHtml += `<td style="text-align:center;"><span class="rp-att-day-pill is-present" title="${escSafe(uname)}: ${count} activity hit(s) on ${iso}">${count}</span></td>`;
+                } else {
                     cellsHtml += `<td style="text-align:center;"><span class="rp-att-day-pill is-absent" title="${escSafe(uname)}: Absent on ${iso}">·</span></td>`;
                 }
             }
@@ -1436,10 +1491,6 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
                 }
             }
 
-            if (presentDays > 0) totalActiveStudents++;
-            totalPresentCells += presentDays;
-            if (maxStreak > topStreakOverall) topStreakOverall = maxStreak;
-
             return `
                 <tr>
                     <td class="rp-att-sticky-col">${escSafe(uname)}<div style="font-size:10px; font-weight:600; color:var(--text-muted);">${escSafe(u.UserID || u.userId || '')}</div></td>
@@ -1452,7 +1503,7 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
             `;
         }).join('');
 
-        const avgPresentDays = (totalPresentCells / Math.max(1, pageStudents.length)).toFixed(1);
+        const avgPresentDays = (totalPresentCells / Math.max(1, studentList.length)).toFixed(1);
         const attPagerHtml = attTotalPages > 1
             ? `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px; font-size:12px;">
                 <span style="color:var(--text-muted); font-weight:700;">Showing ${attStartIdx + 1}–${Math.min(studentList.length, attStartIdx + pageStudents.length)} of ${studentList.length} students (Page ${attPage}/${attTotalPages})</span>
@@ -1746,6 +1797,8 @@ window.findExistingWordInWordsTabData = function(rawWord) {
 
 window.checkAndSubmitWordOutlineRequest = async function(optionalWord, sourceContext = 'Words & Outlines Tab') {
     const inp = document.getElementById('words-tab-outline-request-input') || document.getElementById('word-outline-request-input');
+    const lockWord = String(optionalWord !== undefined ? optionalWord : (inp ? inp.value : '')).trim().toLowerCase() || 'empty';
+    return rpWithActionLock(`outline_req_${lockWord}`, null, async () => {
     const statusBox = document.getElementById('words-tab-outline-request-status') || document.getElementById('word-outline-request-status-msg');
     const wordVal = String(optionalWord !== undefined ? optionalWord : (inp ? inp.value : '')).trim();
     if (!wordVal) {
@@ -1824,6 +1877,7 @@ window.checkAndSubmitWordOutlineRequest = async function(optionalWord, sourceCon
       window.loadAndRenderOutlineRequestsTracker(false, true);
     }
     return { exists: false, sentToServer: true };
+    });
   };
 
 window.loadAndRenderOutlineRequestsTracker = async function(toggleVisibility = false, forceOpen = false) {
@@ -1900,6 +1954,7 @@ window.loadAndRenderOutlineRequestsTracker = async function(toggleVisibility = f
   };
 
 window.submitInlineOutlineRequestAnswer = async function(requestId) {
+    return rpWithActionLock(`inline_outline_ans_${requestId}`, null, async () => {
     const noteEl = document.getElementById('outline-reply-note-' + requestId);
     const imgEl = document.getElementById('outline-reply-img-' + requestId);
     const pubEl = document.getElementById('outline-reply-publish-' + requestId);
@@ -1926,6 +1981,7 @@ window.submitInlineOutlineRequestAnswer = async function(requestId) {
     } else if (typeof showToast === 'function') {
       showToast((res && res.message) || 'Could not save answer.');
     }
+    });
   };
 
 window._activeImmersiveLocks = new Set();
@@ -2624,6 +2680,7 @@ window.clearAdminTelegramChannelConfig = function(skipConfirm = false) {
   };
 
 window.saveAdminBatchTelegramChannel = async function() {
+    return rpWithActionLock('adm_save_batch_tg', null, async () => {
     const editIdEl = document.getElementById('suite-telegram-batch-edit-id');
     const batchSel = document.getElementById('suite-telegram-batch-select');
     const linkEl = document.getElementById('suite-telegram-batch-link');
@@ -2686,6 +2743,7 @@ window.saveAdminBatchTelegramChannel = async function() {
       // Requirement #1: Always clear form inputs after save/post (success or failure)
       window.cancelEditAdminBatchTelegramChannel();
     }
+    });
   };
 
 window.editAdminBatchTelegramChannel = function(channelId) {
@@ -2846,6 +2904,7 @@ window.toggleSuiteChannelAutoSend = async function(channel, forceVal) {
   };
 
 window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
+    return rpWithActionLock('adm_save_common_tg', null, async () => {
     const linkEl = document.getElementById('suite-telegram-channel-link');
     const chatEl = document.getElementById('suite-telegram-chat-id');
     const botTokenEl = document.getElementById('suite-telegram-bot-token');
@@ -2967,6 +3026,7 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
         window.renderWebsiteTelegramChannelBanner();
       }
     }
+    });
   };
 
 window.loadAdminTelegramChannelConfig = function() {
@@ -3980,6 +4040,7 @@ function _syncPollIntoBatchStores(pollObj) {
   }
 
 window.createNewBatchPoll = async function() {
+    return rpWithActionLock('batch_poll_create', null, async () => {
     const activeBatch =
       document.getElementById('dashboard-batch-monitor-select')?.value ||
       document.getElementById('batch-hub-active-batch-select')?.value ||
@@ -4093,6 +4154,7 @@ window.createNewBatchPoll = async function() {
         submitBtn.innerHTML = prevBtnHtml || '<i class="fa-solid fa-paper-plane"></i> Publish Live Poll';
       }
     }
+    });
   };
 
 window.getBatchPollTimeStatus = function(poll) {
@@ -4112,6 +4174,7 @@ window.getBatchPollTimeStatus = function(poll) {
   };
 
 window.voteInBatchPoll = async function(pollId, optIdx) {
+    return rpWithActionLock(`vote_poll_${pollId}`, null, async () => {
     const uid = (portalState.currentUser && portalState.currentUser.userId) ? String(portalState.currentUser.userId) : 'GUEST-USER';
     const uName = (portalState.currentUser && portalState.currentUser.name) ? String(portalState.currentUser.name) : 'Student';
     const polls = window.getBatchPollsList();
@@ -4163,6 +4226,7 @@ window.voteInBatchPoll = async function(pollId, optIdx) {
         } catch (_lsErr) {}
       }
     } catch (_voteErr) {}
+    });
   };
 
 window.renderBatchPollsWidget = function() {
@@ -5180,8 +5244,8 @@ export function initExamCrashRecoveryHooks() {
       }
     });
 
-    // Harden exam typing inputs once at boot and whenever an exam input is newly mounted (date inputs are already handled by main.ts)
-    const EXAM_INPUT_IDS = ['test-user-input', 'learning-user-input', 'transcribe-input', 'audio-transcription-box'];
+    // Harden real exam typing inputs once at boot and disconnect the observer immediately once mounted inputs are bound
+    const EXAM_INPUT_IDS = ['test-user-input', 'learning-user-input'];
     const hardenExamInputs = () => {
       let allBound = true;
       for (let i = 0; i < EXAM_INPUT_IDS.length; i++) {

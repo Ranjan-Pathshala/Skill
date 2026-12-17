@@ -67,7 +67,8 @@ test('Points 6 & 7: Single unclipped submission date/time, pure duration, and Ac
   const summary = computeTopMistakeAndAccuracySummary({
     matchingWords: 452,
     totalWordsMaterial: 500,
-    wrongWordsCount: 18,
+    spellingWordsCount: 10,
+    wrongWordsCount: 8,
     wordsLeftCount: 12,
     extraWordsCount: 5,
     verbFormCount: 4,
@@ -75,8 +76,11 @@ test('Points 6 & 7: Single unclipped submission date/time, pure duration, and Ac
     capitalErrorCount: 4,
     totalPunctErrorCount: 2,
     sectionWiseMistakeDetails: {
-      wrongWords: [{ refWord: 'government' }, { refWord: 'government' }, { refWord: 'parliament' }],
-      omittedWords: [{ refWord: 'committee' }]
+      spellingErrors: [{ refWord: 'government' }, { refWord: 'government' }, { refWord: 'parliament' }],
+      omittedWords: [{ refWord: 'committee' }],
+      multiMistakeWords: [
+        { refWord: 'government', userWord: 'goverment,', countedLabel: 'Spelling (-1)', skippedLabels: ['Punct Left (-0.5)'] }
+      ]
     }
   });
   assert.equal(summary.accurateWordsCount, 452);

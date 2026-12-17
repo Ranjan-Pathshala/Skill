@@ -34,7 +34,7 @@ test('Point 2: View Material & Typed (openTestComparison) shows immediate loader
   assert.ok(slice.includes('hideInstantPortalActionLoader'), 'openTestComparison must hide loader cleanly once modal renders');
 });
 
-test('Point 3: Highest mistake words counts strictly 2+ mistakes on the same word and avoids outside-PDF normal category fallback in email', () => {
+test('Point 3: Highest mistake words counts strictly words where a lower mistake was skipped and avoids outside-PDF normal category fallback in email', () => {
   const singleMistakesOnly = computeTopMistakeAndAccuracySummary({
     matchingWords: 90,
     totalWordsMaterial: 100,
@@ -42,36 +42,38 @@ test('Point 3: Highest mistake words counts strictly 2+ mistakes on the same wor
     wordsLeftCount: 2,
     extraWordsCount: 2,
     sectionWiseMistakeDetails: {
-      wrongWords: [{ refWord: 'alpha' }, { refWord: 'beta' }],
+      wrongWords: [{ refWord: 'alpha' }, { refWord: 'beta' }, { refWord: 'alpha' }],
       omittedWords: [{ refWord: 'gamma' }],
       extraWords: [{ refWord: '(', userWord: 'delta' }]
     }
   });
-  assert.equal(singleMistakesOnly.highestMistakeWordsCount, 0, 'Single-occurrence mistakes must yield 0 highest mistake words');
-  assert.ok(singleMistakesOnly.highestMistakeCategoryLabel.includes('0 Words'), 'Label must show 0 Words when no word has 2+ mistakes');
+  assert.equal(singleMistakesOnly.highestMistakeWordsCount, 0, 'Separate occurrences without skipped lower mistakes must yield 0 highest mistake words');
+  assert.ok(singleMistakesOnly.highestMistakeCategoryLabel.includes('0 Words'), 'Label must show 0 Words when no word had a skipped lower mistake');
   assert.equal(singleMistakesOnly.topRepeatedMistakeWords, 'None');
   assert.ok(!singleMistakesOnly.highestMistakeCategoryLabel.includes('Spelling / Wrong'), 'Must never fall back to normal category label');
 
-  const repeatedMistakes = computeTopMistakeAndAccuracySummary({
+  const skippedLowerMistakes = computeTopMistakeAndAccuracySummary({
     matchingWords: 88,
     totalWordsMaterial: 100,
     sectionWiseMistakeDetails: {
-      wrongWords: [{ refWord: 'parliament' }, { refWord: 'parliament' }, { refWord: 'unique' }],
-      omittedWords: [{ refWord: 'constitution' }, { refWord: 'constitution' }, { refWord: 'constitution' }],
-      extraWords: [{ refWord: '(extra)', userWord: 'however' }],
-      verbErrors: [{ refWord: 'however' }]
+      spellingErrors: [{ refWord: 'parliament' }, { refWord: 'unique' }],
+      multiMistakeWords: [
+        { refWord: 'constitution,', userWord: 'constituton', countedLabel: 'Spelling (-1)', skippedLabels: ['Cap (-0.5)', 'Punct (-0.5)'] },
+        { refWord: 'parliament', userWord: 'parlament', countedLabel: 'Spelling (-1)', skippedLabels: ['Cap (-0.5)'] },
+        { refWord: 'however', userWord: 'howver', countedLabel: 'Spelling (-1)', skippedLabels: ['Punct (-0.5)'] }
+      ]
     }
   });
-  assert.equal(repeatedMistakes.highestMistakeWordsCount, 3, 'Should count all distinct words with 2+ mistakes across error types');
-  assert.ok(repeatedMistakes.highestMistakeCategoryLabel.includes('constitution (3x)'));
-  assert.ok(repeatedMistakes.topRepeatedMistakeWords.includes('constitution (3x)'));
-  assert.ok(repeatedMistakes.topRepeatedMistakeWords.includes('parliament (2x)'));
-  assert.ok(repeatedMistakes.topRepeatedMistakeWords.includes('however (2x)'));
-  assert.ok(!repeatedMistakes.topRepeatedMistakeWords.includes('unique'));
+  assert.equal(skippedLowerMistakes.highestMistakeWordsCount, 3, 'Should count all distinct words in multiMistakeWords where a lower mistake was skipped');
+  assert.ok(skippedLowerMistakes.highestMistakeCategoryLabel.includes('constitution (3x)'));
+  assert.ok(skippedLowerMistakes.topRepeatedMistakeWords.includes('constitution (3x)'));
+  assert.ok(skippedLowerMistakes.topRepeatedMistakeWords.includes('parliament (2x)'));
+  assert.ok(skippedLowerMistakes.topRepeatedMistakeWords.includes('however (2x)'));
+  assert.ok(!skippedLowerMistakes.topRepeatedMistakeWords.includes('unique'));
 
   const codeGs = read('backend/Code.gs');
   assert.doesNotThrow(() => new Function(codeGs), 'backend/Code.gs must parse cleanly under strict ES5');
-  assert.ok(codeGs.includes('Highest Mistake Words (2+ Same Word)'), 'Email/PDF scorecard must label the 2+ same-word highest mistake metric cleanly');
+  assert.ok(codeGs.includes('Highest Mistake Words (Lower Skipped)'), 'Email/PDF scorecard must label the lower-skipped highest mistake metric cleanly');
   assert.ok(codeGs.includes('isNormalCatFallbackEmail'), 'Email body must strip legacy normal category strings outside PDF');
 });
 
@@ -136,7 +138,7 @@ test('Points 7 & 8: Admin Panel & Portal search debouncing, single-pass renderin
   assert.ok(adminJs.includes('dataset.rpDdSig'), 'Batch select dropdown builder must memoize option rebuilds');
 });
 
-test('Follow-up Part 1: Dedicated Highest Mistake Words (2+ same word) section appears in View Material & Typed, Downloaded PDFs, and Email', () => {
+test('Follow-up Part 1: Dedicated Highest Mistake Words (Lower Mistake Skipped) section appears in View Material & Typed, Downloaded PDFs, and Email', () => {
   const typingJs = read('src/features/typingAndEvaluation.js');
   const codeGs = read('backend/Code.gs');
 
@@ -144,12 +146,15 @@ test('Follow-up Part 1: Dedicated Highest Mistake Words (2+ same word) section a
     matchingWords: 80,
     totalWordsMaterial: 100,
     sectionWiseMistakeDetails: {
-      wrongWords: [{ refWord: 'parliament' }, { refWord: 'unique' }],
-      capitalErrors: [{ refWord: 'parliament' }, { refWord: 'singleCap' }],
-      punctErrors: [{ refWord: 'singleCap', isSecondaryOnly: true }, { refWord: 'statute' }, { refWord: 'statute' }],
+      spellingErrors: [{ refWord: 'parliament' }, { refWord: 'unique' }],
+      capitalErrors: [{ refWord: 'singleCap' }],
+      multiMistakeWords: [
+        { refWord: 'parliament', userWord: 'parlament', countedLabel: 'Spelling (-1)', skippedLabels: ['Cap (-0.5)'] },
+        { refWord: 'statute,', userWord: 'statut', countedLabel: 'Spelling (-1)', skippedLabels: ['Punct (-0.5)'] }
+      ]
     }
   });
-  assert.equal(summary.highestMistakeWordsCount, 2, 'Should count capitalErrors and primary punctErrors while skipping isSecondaryOnly duplicates');
+  assert.equal(summary.highestMistakeWordsCount, 2, 'Should count words from multiMistakeWords with non-empty skippedLabels');
   assert.deepEqual(
     summary.repeatedMistakeWordsList.map((e) => ({ word: e.word, count: e.count })),
     [
@@ -157,19 +162,18 @@ test('Follow-up Part 1: Dedicated Highest Mistake Words (2+ same word) section a
       { word: 'statute', count: 2 },
     ]
   );
-  assert.ok(summary.repeatedMistakeWordsList[0].categories.includes('Spelling / Wrong'));
-  assert.ok(summary.repeatedMistakeWordsList[0].categories.includes('Capitalization'));
+  assert.ok(summary.repeatedMistakeWordsList[0].categories.includes('Spelling (-1)'));
+  assert.ok(summary.repeatedMistakeWordsList[0].categories.includes('Skipped: Cap (-0.5)'));
 
   assert.ok(typingJs.includes('id="highest-mistake-words-section-card"'), 'View Material & Typed must render dedicated Highest Mistake Words section');
-  assert.ok(typingJs.includes('3. Highest Mistake Words (2+ Mistakes on Same Word)'), 'HTML & Vector PDF scorecards must include dedicated section 3 for Highest Mistake Words');
-  assert.ok(typingJs.includes('HIGHEST MISTAKE WORDS (2+ MISTAKES ON SAME WORD)'), 'PDF-lib fallback scorecard must include dedicated Highest Mistake Words section');
+  assert.ok(typingJs.includes('3. Highest Mistake Words (Lower Mistake Skipped)'), 'HTML & Vector PDF scorecards must include dedicated section 3 for Highest Mistake Words');
+  assert.ok(typingJs.includes('Highest Mistake Words (Lower Mistake Skipped)'), 'PDF scorecards must include dedicated Highest Mistake Words section');
   assert.ok(typingJs.includes('repeatedMistakeWordsList: emailTopStats.repeatedMistakeWordsList'), 'Email scorecard dispatch must pass repeatedMistakeWordsList');
   assert.ok(!typingJs.includes('Detected Mistake Types'), 'Scorecard UI/HTML PDF must show count only without listing individual mistake words');
   assert.ok(!typingJs.includes('repeatedMistakeWordsList.map('), 'View Material & Typed and HTML PDF must not render a word list grid/table');
 
   assert.doesNotThrow(() => new Function(codeGs), 'backend/Code.gs must parse cleanly under strict ES5');
-  assert.ok(codeGs.includes('Highest Mistake Words Section (2+ Mistakes on Same Word'), 'Email HTML body must render dedicated Highest Mistake Words section');
-  assert.ok(codeGs.includes('Highest Mistake Words Section (2+ Same Word)'), 'Email plain text must include dedicated Highest Mistake Words section');
+  assert.ok(codeGs.includes('Highest Mistake Words (Lower Skipped)'), 'Email HTML/plain text must render dedicated Highest Mistake Words section');
   assert.ok(codeGs.includes('highestMistakeSectionPdfHtml'), 'Server-side PDF builder must render dedicated Highest Mistake Words section');
   assert.ok(!codeGs.includes('Detected Mistake Types') && !codeGs.includes('emailRepRows'), 'Server PDF and Email must show count only without listing individual repeated words');
 });

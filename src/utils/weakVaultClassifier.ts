@@ -201,6 +201,22 @@ export function classifyWeakOutlineCanonicalSource(
     return 'pitman';
   }
 
+  // 1b. Explicit Audio Hard Words / Dictation Lookup (must remain 'audio' even before the first audio test submission)
+  const examNameLow = String(item.examName || item.ExamName || '').toLowerCase().trim();
+  const explicitTypedLow = String(item.typed || '').toLowerCase().trim();
+  const explicitSrcLow = String(item.sourceType || '').toLowerCase().trim();
+  const lookupHintLow = `${catLow} ${examNameLow}`.trim();
+  if (
+    catLow === 'audio hard words' ||
+    catLow.startsWith('audio hard word') ||
+    catLow.startsWith('audio lookup') ||
+    examNameLow.startsWith('audio hard word') ||
+    examNameLow.startsWith('audio lookup') ||
+    (explicitSrcLow === 'audio' && (explicitTypedLow === 'hard word lookup' || lookupHintLow.includes('hard word')))
+  ) {
+    return 'audio';
+  }
+
   // 2. Cross-reference actual Material Type in portal library first (heals Audio/Pitman evaluated with a Typing rule)
   if (matchedMatType === 'audio' || matchedMatType === 'pitman' || matchedMatType === 'typing') {
     return reconcileSourceWithUserHistory(matchedMatType, historyStreams, matchedMatType);

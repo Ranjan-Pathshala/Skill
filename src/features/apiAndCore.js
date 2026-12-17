@@ -48,6 +48,124 @@ if (typeof window !== 'undefined') {
   window.debounceAdminAction = debouncePortalAction;
 }
 
+const _rpInFlightActionLocks = new Map();
+
+function _resolveLockButtonElement(btnOrEvent) {
+  if (typeof document === 'undefined') return null;
+  try {
+    if (!btnOrEvent) {
+      const ae = document.activeElement;
+      if (ae && typeof ae.closest === 'function') {
+        const b = ae.closest('button, input[type="submit"], [role="button"]');
+        if (b && !b.hasAttribute('data-allow-rapid')) return b;
+      }
+      return null;
+    }
+    if (typeof btnOrEvent === 'string') {
+      const byId = document.getElementById(btnOrEvent) || document.querySelector(btnOrEvent);
+      return byId || null;
+    }
+    if (btnOrEvent instanceof Element) return btnOrEvent;
+    const target = btnOrEvent.currentTarget || btnOrEvent.target;
+    if (target && typeof target.closest === 'function') {
+      return target.closest('button, input[type="submit"], [role="button"]') || null;
+    }
+  } catch (_err) {}
+  return null;
+}
+
+export async function rpWithActionLock(lockKey, btnOrEvent, fn) {
+  let actionFn = fn;
+  let btnArg = btnOrEvent;
+  if (typeof btnOrEvent === 'function' && fn === undefined) {
+    actionFn = btnOrEvent;
+    btnArg = null;
+  }
+  if (typeof actionFn !== 'function') return undefined;
+  const cleanKey = String(lockKey || 'portal_action').trim() || 'portal_action';
+  if (_rpInFlightActionLocks.has(cleanKey)) {
+    return undefined;
+  }
+  const btnEl = _resolveLockButtonElement(btnArg);
+  const wasAlreadyDisabled = Boolean(btnEl && 'disabled' in btnEl && btnEl.disabled);
+  const taskPromise = (async () => {
+    try {
+      if (btnEl) {
+        if ('disabled' in btnEl && !wasAlreadyDisabled) {
+          btnEl.disabled = true;
+          btnEl.dataset.rpActionLockOwned = '1';
+        }
+        btnEl.setAttribute('aria-busy', 'true');
+      }
+      return await actionFn();
+    } finally {
+      _rpInFlightActionLocks.delete(cleanKey);
+      if (btnEl) {
+        btnEl.removeAttribute('aria-busy');
+        if (btnEl.dataset && btnEl.dataset.rpActionLockOwned === '1') {
+          delete btnEl.dataset.rpActionLockOwned;
+          if ('disabled' in btnEl) btnEl.disabled = false;
+        }
+      }
+    }
+  })();
+  _rpInFlightActionLocks.set(cleanKey, taskPromise);
+  return taskPromise;
+}
+
+if (typeof window !== 'undefined') {
+  window.rpWithActionLock = rpWithActionLock;
+  if (typeof document !== 'undefined' && !window.__rpGlobalDoubleClickGuardInstalled) {
+    window.__rpGlobalDoubleClickGuardInstalled = true;
+    const MUTATION_ACTION_RE = /\b(?:save|submit|delete|remove|send|upload|verify|approve|reject|publish|create|vote|dispatch|confirm|purge|request|clearAll|clearMastered|addSubtab|updateBanner|updateMaintenance|applyFee|placeOrder)[A-Za-z0-9_$]*\s*\(/i;
+    const EXEMPT_RAPID_RE = /\b(?:Prev|Next|Page|Zoom|FontSize|Scroll|Toggle|Switch|Filter|Rewind|Seek|Close|Cancel|Play|Pause|ClearResponse|MarkForReview|adjustTest|adjustPdf|navigateEmbedded|navigatePrev|navigateNext)\b/i;
+    document.addEventListener('click', (ev) => {
+      try {
+        const target = ev && ev.target;
+        const btn = target && typeof target.closest === 'function'
+          ? target.closest('button, input[type="submit"]')
+          : null;
+        if (!btn || btn.disabled || btn.hasAttribute('data-allow-rapid')) return;
+        const onclickStr = String(btn.getAttribute('onclick') || '');
+        const isSubmitBtn = String(btn.type || '').toLowerCase() === 'submit';
+        const isExplicitLock = btn.hasAttribute('data-action-lock');
+        const isMutating = isExplicitLock || isSubmitBtn || (MUTATION_ACTION_RE.test(onclickStr) && !EXEMPT_RAPID_RE.test(onclickStr));
+        if (!isMutating) return;
+        if (btn.getAttribute('aria-busy') === 'true') {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          return;
+        }
+        const now = Date.now();
+        const lockUntil = Number(btn.dataset?.rpClickLockUntil || 0);
+        if (lockUntil > now) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          return;
+        }
+        if (btn.dataset) {
+          btn.dataset.rpClickLockUntil = String(now + 550);
+        }
+      } catch (_guardErr) {}
+    }, true);
+
+    document.addEventListener('submit', (ev) => {
+      try {
+        const form = ev && ev.target;
+        if (!form || !form.dataset) return;
+        const now = Date.now();
+        const lockUntil = Number(form.dataset.rpSubmitLockUntil || 0);
+        if (lockUntil > now) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          return;
+        }
+        form.dataset.rpSubmitLockUntil = String(now + 650);
+      } catch (_fErr) {}
+    }, true);
+  }
+}
+
 export const READ_ONLY_ACTIONS = {
   'getDashboardData': true,
   'getPublicStats': true,
@@ -1474,6 +1592,11 @@ function _buildFullCloudStatePayload(extraPartial = {}) {
           if (Array.isArray(parsedV)) {
             weakOutlinesVault = parsedV
               .filter(item => !item?.ownerUserId || String(item.ownerUserId).toLowerCase().trim() === scopeUid)
+              .sort((a, b) => {
+                const aScore = Math.max(Number(a?.updatedAtMs) || 0, Number(a?.masteredAtMs) || 0, Number(a?.lastMissedAtMs) || 0);
+                const bScore = Math.max(Number(b?.updatedAtMs) || 0, Number(b?.masteredAtMs) || 0, Number(b?.lastMissedAtMs) || 0);
+                return bScore - aScore;
+              })
               .slice(0, 250);
           }
         }
@@ -1679,10 +1802,42 @@ export function applyUserCloudStateFromBackend(cloudState) {
             const s = String(t || '').trim().toLowerCase();
             return !s || s === '-' || s === 'omitted' || s === 'omitted / wrong';
           };
+          const getWeakKey = (item) => {
+            const wLow = String(item.word || '').trim().toLowerCase();
+            const rawSrc = String(item.sourceType || (Array.isArray(item.sourceTypes) && item.sourceTypes[0]) || '').trim().toLowerCase();
+            const srcNorm = (rawSrc === 'audio' || rawSrc === 'pitman' || rawSrc === 'typing') ? rawSrc : '';
+            return srcNorm ? `${wLow}::${srcNorm}` : wLow;
+          };
+          const resolveMasterStateByTs = (a, b) => {
+            const aMasterMs = Number(a?.masteredAtMs) || (a?.mastered ? (Number(a?.updatedAtMs) || 1) : 0);
+            const bMasterMs = Number(b?.masteredAtMs) || (b?.mastered ? (Number(b?.updatedAtMs) || 1) : 0);
+            const aUpdMs = Math.max(Number(a?.updatedAtMs) || 0, aMasterMs, Number(a?.lastMissedAtMs) || 0);
+            const bUpdMs = Math.max(Number(b?.updatedAtMs) || 0, bMasterMs, Number(b?.lastMissedAtMs) || 0);
+            if (bUpdMs > aUpdMs) {
+              return {
+                mastered: Boolean(b?.mastered),
+                masteredAtMs: b?.mastered ? Math.max(aMasterMs, bMasterMs) : 0,
+                updatedAtMs: bUpdMs
+              };
+            }
+            if (aUpdMs > bUpdMs) {
+              return {
+                mastered: Boolean(a?.mastered),
+                masteredAtMs: a?.mastered ? Math.max(aMasterMs, bMasterMs) : 0,
+                updatedAtMs: aUpdMs
+              };
+            }
+            const mastered = Boolean(a?.mastered || b?.mastered);
+            return {
+              mastered,
+              masteredAtMs: mastered ? Math.max(aMasterMs, bMasterMs) : 0,
+              updatedAtMs: Math.max(aUpdMs, bUpdMs)
+            };
+          };
           const mergedMap = new Map();
           cleanCloudWeak.forEach(item => {
             if (item && item.word) {
-              const k = String(item.word).trim().toLowerCase();
+              const k = getWeakKey(item);
               const wCount = Number(item.wrongCount ?? item.count) || 1;
               const cCount = Number(item.correctCount) || 0;
               mergedMap.set(k, { ...item, count: wCount, wrongCount: wCount, correctCount: cCount, ownerUserId: scopeUid });
@@ -1690,11 +1845,13 @@ export function applyUserCloudStateFromBackend(cloudState) {
           });
           (Array.isArray(localVault) ? localVault : []).filter(x => !_isLegacySeedWeak(x)).forEach(item => {
             if (item && item.word) {
-              const k = String(item.word).trim().toLowerCase();
-              const prev = mergedMap.get(k);
+              const exactKey = getWeakKey(item);
+              const fallbackWordKey = String(item.word).trim().toLowerCase();
+              const matchedKey = mergedMap.has(exactKey) ? exactKey : (mergedMap.has(fallbackWordKey) ? fallbackWordKey : exactKey);
+              const prev = mergedMap.get(matchedKey);
               if (!prev) {
                 const wCount = Number(item.wrongCount ?? item.count) || 1;
-                mergedMap.set(k, { ...item, count: wCount, wrongCount: wCount, correctCount: Number(item.correctCount) || 0, ownerUserId: scopeUid });
+                mergedMap.set(exactKey, { ...item, count: wCount, wrongCount: wCount, correctCount: Number(item.correctCount) || 0, ownerUserId: scopeUid });
               } else {
                 const maxWrong = Math.max(Number(prev.wrongCount ?? prev.count) || 1, Number(item.wrongCount ?? item.count) || 1);
                 const maxCorrect = Math.max(Number(prev.correctCount) || 0, Number(item.correctCount) || 0);
@@ -1703,12 +1860,19 @@ export function applyUserCloudStateFromBackend(cloudState) {
                   ...(Array.isArray(item.sourceTypes) ? item.sourceTypes : (item.sourceType ? [item.sourceType] : []))
                 ]));
                 const bestTyped = !isGenericTyped(item.typed) ? item.typed : (!isGenericTyped(prev.typed) ? prev.typed : (item.typed || prev.typed || 'Omitted'));
-                mergedMap.set(k, {
+                const resolvedMaster = resolveMasterStateByTs(prev, item);
+                const nextKey = exactKey.includes('::') ? exactKey : matchedKey;
+                if (matchedKey !== nextKey) mergedMap.delete(matchedKey);
+                mergedMap.set(nextKey, {
                   ...prev,
                   ...item,
                   count: maxWrong,
                   wrongCount: maxWrong,
                   correctCount: maxCorrect,
+                  mastered: resolvedMaster.mastered,
+                  masteredAtMs: resolvedMaster.masteredAtMs,
+                  updatedAtMs: resolvedMaster.updatedAtMs,
+                  lastMissedAtMs: Math.max(Number(prev.lastMissedAtMs) || 0, Number(item.lastMissedAtMs) || 0),
                   typed: bestTyped,
                   ...(mergedSources.length > 0 ? { sourceTypes: mergedSources } : {}),
                   ownerUserId: scopeUid
@@ -1716,7 +1880,7 @@ export function applyUserCloudStateFromBackend(cloudState) {
               }
             }
           });
-          localStorage.setItem(weakKey, JSON.stringify(Array.from(mergedMap.values()).slice(0, 250)));
+          localStorage.setItem(weakKey, JSON.stringify(Array.from(mergedMap.values()).slice(0, 1000)));
           if (typeof window.invalidateWeakVaultMemoCache === 'function') window.invalidateWeakVaultMemoCache();
           if (portalState.activeTab === 'weak-vault' && typeof window.renderDashboardWeakOutlinesVault === 'function') {
             window.renderDashboardWeakOutlinesVault();
@@ -2386,7 +2550,7 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
       if (_inFlightDashboardSyncPromise) {
         return _inFlightDashboardSyncPromise;
       }
-      if (!force && _lastDashboardSyncOkTs > 0 && (Date.now() - _lastDashboardSyncOkTs) < 45000) {
+      if (!force && _lastDashboardSyncOkTs > 0 && (Date.now() - _lastDashboardSyncOkTs) < 90000) {
         return null;
       }
 
@@ -3265,10 +3429,30 @@ export function cleanupAllAuthAndSessionResources() {
         clearInterval(portalState.variableSpeedIntervalId);
         portalState.variableSpeedIntervalId = null;
       }
-      // 6. Stop any active speech synthesis or dictation audio
+      // 6. Stop any active speech synthesis, dictation audio, or exam-hall WebAudio synth
       try {
-        if (window.speechSynthesis) window.speechSynthesis.cancel();
+        if (typeof window.stopAllPortalAudioAndMediaPlayback === 'function') {
+          window.stopAllPortalAudioAndMediaPlayback();
+        } else if (window.speechSynthesis) {
+          window.speechSynthesis.cancel();
+        }
       } catch (e) {}
+      // 6b. Stop admin proctoring auto-poll, live lobby countdown, dictation ticker, and pyramid drill intervals
+      if (typeof window.stopAdminProctoringAutoPoll === 'function') {
+        try { window.stopAdminProctoringAutoPoll(); } catch (_pErr) {}
+      }
+      if (window._liveLobbyIntervalId) {
+        clearInterval(window._liveLobbyIntervalId);
+        window._liveLobbyIntervalId = null;
+      }
+      if (window._rpDictationProgressTicker) {
+        clearInterval(window._rpDictationProgressTicker);
+        window._rpDictationProgressTicker = null;
+      }
+      if (window.__rpPyramidDrillInterval) {
+        clearInterval(window.__rpPyramidDrillInterval);
+        window.__rpPyramidDrillInterval = null;
+      }
       // 7. Close shared Web AudioContext if open
       if (window._sharedWarningAudioCtx && typeof window._sharedWarningAudioCtx.close === 'function') {
         try { window._sharedWarningAudioCtx.close(); } catch (e) {}
@@ -3512,6 +3696,9 @@ export function clearAllPortalCacheOnLogout() {
       } catch (_gridResetErr) {}
       if (window.__selectedWeakVaultWords && typeof window.__selectedWeakVaultWords.clear === 'function') {
         try { window.__selectedWeakVaultWords.clear(); } catch (_e) {}
+      }
+      if (typeof window.clearHelpFeedbackClientCaches === 'function') {
+        try { window.clearHelpFeedbackClientCaches(); } catch (_hfErr) {}
       }
       if (typeof window.resetWeeklyErrorTrendMemoryState === 'function') {
         try { window.resetWeeklyErrorTrendMemoryState(); } catch (_wtErr) {}
@@ -6001,9 +6188,10 @@ export function loadSelectedEvaluationRulesIntoForm() {
 }
 
 export async function saveEvaluationRulesSettings() {
-  const selectedTabType = document.getElementById('eval-category-select')?.value || 'audio';
-  const customExamInput = document.getElementById('eval-custom-exam-name');
-  const customDisplayName = customExamInput?.value.trim() || '';
+  return rpWithActionLock('eval_rules_save', null, async () => {
+    const selectedTabType = document.getElementById('eval-category-select')?.value || 'audio';
+    const customExamInput = document.getElementById('eval-custom-exam-name');
+    const customDisplayName = customExamInput?.value.trim() || '';
   const isCreatingNew = Boolean(customExamInput && customExamInput.dataset.createNewMode === 'true');
 
   if (isCreatingNew && !customDisplayName) {
@@ -6204,6 +6392,7 @@ export async function saveEvaluationRulesSettings() {
       populateUploadCbtEvalRulesDropdown();
     }
   }
+  });
 }
 
 export function deleteSelectedEvaluationRules() {
@@ -6213,9 +6402,10 @@ export function deleteSelectedEvaluationRules() {
 }
 
 export async function handleUploadEvaluationRuleJsonFile(event) {
-  const fileInput = event && event.target ? event.target : document.getElementById('eval-rule-json-upload-input');
-  const file = fileInput && fileInput.files && fileInput.files[0];
-  if (!file) return;
+  return rpWithActionLock('eval_rules_upload_json', null, async () => {
+    const fileInput = event && event.target ? event.target : document.getElementById('eval-rule-json-upload-input');
+    const file = fileInput && fileInput.files && fileInput.files[0];
+    if (!file) return;
 
   try {
     const text = await file.text();
@@ -6307,6 +6497,7 @@ export async function handleUploadEvaluationRuleJsonFile(event) {
   } finally {
     if (fileInput) fileInput.value = '';
   }
+  });
 }
 
 export function exportCurrentEvaluationRuleJson() {

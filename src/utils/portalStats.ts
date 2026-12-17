@@ -58,14 +58,16 @@ export function resolveAuthoritativeFooterStats(input: FooterStatsResolveInput):
   const listActive = typeof input.recentlyActiveFromList === 'number' && input.recentlyActiveFromList > 0
     ? Math.floor(input.recentlyActiveFromList)
     : 0;
-  const rawActive = srvActive !== null && srvActive > 0
-    ? srvActive
-    : (listActive > 0
-        ? listActive
-        : (topActive !== null && topActive > 0
-            ? topActive
-            : (cachedActive !== null && cachedActive > 0 ? cachedActive : 1)));
-  const activeUsers = totalUsers > 0 ? Math.min(totalUsers, Math.max(1, rawActive)) : Math.max(1, rawActive);
+  const activeUsers = srvActive !== null
+    ? (totalUsers > 0 ? Math.min(totalUsers, srvActive) : srvActive)
+    : (() => {
+        const rawActive = listActive > 0
+          ? listActive
+          : (topActive !== null && topActive >= 0
+              ? topActive
+              : (cachedActive !== null && cachedActive >= 0 ? cachedActive : 0));
+        return totalUsers > 0 ? Math.min(totalUsers, rawActive) : rawActive;
+      })();
 
   return { activeUsers, totalUsers, totalVisits };
 }

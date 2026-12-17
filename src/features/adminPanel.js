@@ -7,7 +7,7 @@
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { onDomReady } from '../core/domReady.ts';
-import { ADMIN_LEADERBOARD_PER_PAGE, ADMIN_USERS_PER_PAGE, DEFAULT_LOGO_URL, apiCall, forceSingleDeviceLogout, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, normalizeSubtabRecord, normalizeUserRecord, populateEvalCategoryDropdown, saveFastPortalCache, showToast, singleSessionChannel } from './apiAndCore.js';
+import { ADMIN_LEADERBOARD_PER_PAGE, ADMIN_USERS_PER_PAGE, DEFAULT_LOGO_URL, apiCall, forceSingleDeviceLogout, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, normalizeSubtabRecord, normalizeUserRecord, populateEvalCategoryDropdown, rpWithActionLock, saveFastPortalCache, showToast, singleSessionChannel } from './apiAndCore.js';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, evaluateMaintenanceWindowClient, getMaintenanceConfig, getWorkingTabsUnderMaintenance, isTabUnderMaintenance, isUserEmailAlreadyVerified, isUserMobileAlreadyVerified, pushPortalNotification, saveMaintenanceConfigToStorage, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, openPdfModal, openReferenceVideoModal, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
@@ -169,8 +169,8 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
     });
   }
   if (_inFlightAdminDataPromise && !forceFresh) return _inFlightAdminDataPromise;
-  // Once loaded (even if the portal has 0 materials/users), keep data across rapid tab switches during 45s cooldown
-  if (isSilentCheck && _hasLoadedAdminDataOnce && _lastAdminDataLoadedAt > 0 && (Date.now() - _lastAdminDataLoadedAt) < 45000) {
+  // Once loaded (even if the portal has 0 materials/users), keep data across rapid tab switches during 90s cooldown
+  if (isSilentCheck && _hasLoadedAdminDataOnce && _lastAdminDataLoadedAt > 0 && (Date.now() - _lastAdminDataLoadedAt) < 90000) {
     return { success: true, cached: true };
   }
   // Never block the entire screen with a fullscreen loader for Admin reads — use the sleek inline sync pill instead
@@ -961,6 +961,7 @@ window.rpConfirmDelete = function(titleOrOpts, message, onConfirm, extraOpts) {
     iconEl.innerHTML = isPrimary ? '<i class="fa-solid fa-circle-question"></i>' : '<i class="fa-solid fa-triangle-exclamation"></i>';
   }
   if (okBtn) {
+    okBtn.disabled = false;
     okBtn.style.background = isPrimary ? '#2563eb' : '#dc2626';
     okBtn.innerHTML = '';
     const ic = document.createElement('i');
@@ -974,6 +975,7 @@ window.rpConfirmDelete = function(titleOrOpts, message, onConfirm, extraOpts) {
     const finish = (confirmed) => {
       if (settled) return;
       settled = true;
+      if (okBtn) okBtn.disabled = true;
       overlay.style.display = 'none';
       document.removeEventListener('keydown', onEsc);
       overlay.onclick = null;
@@ -5895,6 +5897,7 @@ export async function saveAdminUserBatchManagerModal() {
       const uid = String(document.getElementById('adm-ubm-userid')?.value || '').trim();
       const uName = String(document.getElementById('adm-ubm-username')?.value || uid).trim();
       if (!uid) return;
+      return rpWithActionLock(`admin_ubm_${uid}`, null, async () => {
 
       const selectedBatches = Array.from(document.querySelectorAll('.adm-ubm-batch-chk:checked'))
         .map(chk => String(chk.value || '').trim())
@@ -5933,6 +5936,7 @@ export async function saveAdminUserBatchManagerModal() {
       populateAllBatchSelectDropdowns();
       renderAdminUsers();
       showToast(`✅ Updated batches & monitor roles for ${uName}.`);
+      });
     }
 
 window.renderAdminEditModalTempPasswordBox = function(userId, autoReveal = false) {
@@ -6099,6 +6103,7 @@ export function generateAdminUserTempPassword() {
 
 export async function saveAdminEditedUserDetails() {
       const btn = document.getElementById('admin-edit-user-save-btn');
+      return rpWithActionLock('admin_edit_user_save', btn, async () => {
       try {
         const userId = String(document.getElementById('admin-edit-user-id')?.value || '').trim();
         const name = String(document.getElementById('admin-edit-user-name')?.value || '').trim();
@@ -6195,6 +6200,7 @@ export async function saveAdminEditedUserDetails() {
       } finally {
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save User Details'; }
       }
+      });
     }
 
 export function handleUserRoleSelectChange(userId, newRole, status, userName, existingPerms, existingStudentPerms = 'ALL') {
@@ -6383,6 +6389,7 @@ export function closeAdminMemberAccessModal(reRenderUsers = true, _bypassUnsaved
 
 export async function saveAdminMemberAccessModal() {
       const btn = document.getElementById('admin-member-access-save-btn');
+      return rpWithActionLock('admin_member_access_save', btn, async () => {
       const userId = String(document.getElementById('admin-member-access-userid')?.value || '').trim();
       const pendingReceiptNo = String(document.getElementById('admin-member-access-receipt-no')?.value || '').trim();
       const planSelect = document.getElementById('admin-member-plan-select');
@@ -6508,6 +6515,7 @@ export async function saveAdminMemberAccessModal() {
       } finally {
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-check-double"></i> Save Member &amp; Batch Access'; }
       }
+      });
     }
 
 window.openAdminMemberAccessModal = openAdminMemberAccessModal;
@@ -6817,6 +6825,7 @@ export async function saveSuperadminPermissionsModal() {
       const role = document.getElementById('superadmin-perm-target-role')?.value || 'user';
       const status = document.getElementById('superadmin-perm-target-status')?.value || 'active';
       if (!userId) return;
+      return rpWithActionLock(`superadmin_perm_save_${userId}`, null, async () => {
       const roleLower = String(role || 'user').toLowerCase();
 
       const selectedStudentTabs = [];
@@ -6921,6 +6930,7 @@ export async function saveSuperadminPermissionsModal() {
       if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#superadmin-permissions-modal', false);
       closeSuperadminPermissionsModal(true);
       await updateUserRole(userId, role, status, adminPermsStr, studentPermsStr, uploadTypesStr, uploadBatchesStr);
+      });
     }
 
 export function closeSuperadminPermissionsModal(_bypassUnsavedGuard = false) {
@@ -7304,7 +7314,24 @@ window.executeBulkStudentPromotionWizard = executeBulkStudentPromotionWizard;
 
 let _adminProctorPollTimer = null;
 
+export function stopAdminProctoringAutoPoll() {
+      if (_adminProctorPollTimer) {
+        clearInterval(_adminProctorPollTimer);
+        _adminProctorPollTimer = null;
+      }
+      const btn = document.getElementById('admin-proctor-autopoll-btn');
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-play"></i> Auto-Poll (8s)';
+    }
+if (typeof window !== 'undefined') {
+      window.stopAdminProctoringAutoPoll = stopAdminProctoringAutoPoll;
+    }
+
 export async function refreshAdminLiveProctoringMonitor() {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (portalState.activeTab !== 'admin') {
+        stopAdminProctoringAutoPoll();
+        return;
+      }
       const badge = document.getElementById('admin-proctor-live-count-badge');
       const details = document.getElementById('admin-proctor-live-details');
       if (!badge || !details) return;
@@ -7360,9 +7387,7 @@ window.refreshAdminLiveProctoringMonitor = refreshAdminLiveProctoringMonitor;
 export function toggleAdminProctoringAutoPoll() {
       const btn = document.getElementById('admin-proctor-autopoll-btn');
       if (_adminProctorPollTimer) {
-        clearInterval(_adminProctorPollTimer);
-        _adminProctorPollTimer = null;
-        if (btn) btn.innerHTML = '<i class="fa-solid fa-play"></i> Auto-Poll (8s)';
+        stopAdminProctoringAutoPoll();
         return;
       }
       refreshAdminLiveProctoringMonitor();
@@ -7518,6 +7543,9 @@ export function renderAdminFeedback() {
 
     const rawResp = f.AdminResponse || f.adminResponse || f.response || '';
     const adminResponse = (String(rawResp).trim() !== '-' && String(rawResp).trim() !== '') ? String(rawResp).trim() : '';
+    const rawAttachUrl = String(f.AttachmentUrl || f.attachmentUrl || '').trim();
+    const safeAttachUrl = (rawAttachUrl && rawAttachUrl !== '-' && typeof rpSanitizeUrl === 'function') ? rpSanitizeUrl(rawAttachUrl, { allowDataImage: true }) : ((rawAttachUrl && rawAttachUrl !== '-' && /^(https?:\/\/|data:image\/)/i.test(rawAttachUrl)) ? rawAttachUrl : '');
+    const attachName = String(f.AttachmentName || f.attachmentName || 'Attachment').trim();
     const safeIdJs = escapeHtml(feedbackId.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
 
     const tr = document.createElement('tr');
@@ -7526,12 +7554,15 @@ export function renderAdminFeedback() {
       <td class="mono-num" style="padding:10px; font-weight:700; color:var(--secondary);"><code>${escapeHtml(feedbackId)}</code></td>
       <td style="padding:10px; font-weight:700; color:var(--secondary);">${escapeHtml(userName)}</td>
       <td style="padding:10px;"><span class="subtab-badge">${escapeHtml(category)}</span></td>
-      <td style="padding:10px; max-width:320px; line-height:1.45;">${escapeHtml(message)}</td>
+      <td style="padding:10px; max-width:320px; line-height:1.45;">
+        <div>${escapeHtml(message)}</div>
+        ${safeAttachUrl ? `<div style="margin-top:6px;"><a href="${escapeHtml(safeAttachUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; color:var(--primary); text-decoration:none;"><i class="fa-solid fa-paperclip"></i> ${escapeHtml(attachName !== '-' ? attachName : 'View Attachment')}</a></div>` : ''}
+      </td>
       <td class="mono-num" style="padding:10px; font-size:11.5px; color:var(--text-muted);">${escapeHtml(formattedDate)}</td>
       <td style="padding:10px; max-width:260px;">
         ${adminResponse
           ? `<div style="background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); color:#059669; padding:6px 10px; border-radius:8px; font-size:11.5px; font-weight:700;"><i class="fa-solid fa-circle-check"></i> ${escapeHtml(adminResponse)}</div>`
-          : `<span style="background:rgba(245,158,11,0.14); color:#d97706; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:800;">⏳ Pending Reply</span>`
+          : `<span style="display:inline-flex; align-items:center; gap:5px; color:#d97706; font-size:11.5px; font-weight:700;"><i class="fa-solid fa-clock"></i> Pending Reply</span>`
         }
       </td>
       <td style="padding:10px;">
@@ -7581,9 +7612,17 @@ export function promptAdminReply(feedbackId) {
       const existingResp = item ? String(item.AdminResponse || item.adminResponse || item.response || '') : '';
       inputEl.value = (existingResp && existingResp !== '-') ? existingResp : '';
       if (metaEl) {
-        metaEl.innerText = item
-          ? `Student: ${item.UserName || item.userName || 'Student'} • Category: ${item.Category || 'General'} — "${String(item.Message || item.message || '')}"`
-          : `Ticket #${feedbackId}`;
+        if (item) {
+          const rawAttach = String(item.AttachmentUrl || item.attachmentUrl || '').trim();
+          const safeAttach = rawAttach && rawAttach !== '-' ? rpSanitizeUrl(rawAttach, { allowDataImage: true }) : '';
+          const attachName = String(item.AttachmentName || item.attachmentName || 'View attachment').trim();
+          const summaryTxt = `Student: ${item.UserName || item.userName || 'Student'} · Category: ${item.Category || 'General'} — "${String(item.Message || item.message || '')}"`;
+          metaEl.innerHTML = safeAttach
+            ? `<div>${escapeHtml(summaryTxt)}</div><div style="margin-top:6px;"><a href="${escapeHtml(safeAttach)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:5px; font-weight:700; color:var(--primary); text-decoration:none;"><i class="fa-solid fa-paperclip"></i> ${escapeHtml(attachName !== '-' ? attachName : 'View attachment')}</a></div>`
+            : escapeHtml(summaryTxt);
+        } else {
+          metaEl.textContent = `Ticket #${feedbackId}`;
+        }
       }
       drawer.style.display = 'block';
       drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -7591,6 +7630,7 @@ export function promptAdminReply(feedbackId) {
     }
 
 export async function submitAdminFeedbackInlineReply() {
+      return rpWithActionLock('admin_feedback_reply', null, async () => {
       const targetIdEl = document.getElementById('adm-fb-reply-id-input') || document.getElementById('admin-feedback-reply-target-id');
       const inputEl = document.getElementById('adm-fb-reply-textarea') || document.getElementById('admin-feedback-reply-input');
       const drawer = document.getElementById('admin-feedback-reply-drawer');
@@ -7630,6 +7670,7 @@ export async function submitAdminFeedbackInlineReply() {
         if (inputEl) inputEl.value = '';
         if (targetIdEl) targetIdEl.value = '';
       }
+      });
     }
 
 export function exportAdminFeedbacksCSV() {
@@ -8083,6 +8124,7 @@ export function toggleAdminScheduleOptions(forceOpen) {
 window.toggleAdminScheduleOptions = toggleAdminScheduleOptions;
 
 export async function handleAdminMaterialUpload() {
+      return rpWithActionLock('admin_material_upload', null, async () => {
       const type = document.getElementById('adm-upload-type')?.value || '';
       const title = (document.getElementById('adm-upload-title')?.value || '').trim();
       const medium = document.getElementById('adm-upload-medium')?.value || 'English';
@@ -8561,6 +8603,7 @@ export async function handleAdminMaterialUpload() {
         // Requirement #1: Always clear ALL form fields & selections after posting/uploading (success OR failure)
         cancelEditingMaterial(true);
       }
+      });
     }
 
 export function editMaterialItem(id) {
@@ -10745,6 +10788,7 @@ export async function deleteMaterialItem(id, skipConfirm = false) {
         window.rpConfirmDelete('Delete Material?', 'Are you sure you want to permanently delete this material?', () => deleteMaterialItem(id, true));
         return;
       }
+      return rpWithActionLock(`del_mat_${String(id || '').trim()}`, null, async () => {
       const res = await apiCall('deleteMaterial', { id: id });
       showToast(res.message || 'Material deleted.');
       if (res && res.success) {
@@ -10763,9 +10807,11 @@ export async function deleteMaterialItem(id, skipConfirm = false) {
         renderAdminMaterialsTable();
         loadAdminData(true);
       }
+      });
     }
 
 export async function handleAddSubtab() {
+      return rpWithActionLock('admin_add_subtab', null, async () => {
       const type = document.getElementById('new-subtab-type')?.value || '';
       const name = document.getElementById('new-subtab-name')?.value || '';
 
@@ -10802,6 +10848,7 @@ export async function handleAddSubtab() {
         const typeEl = document.getElementById('new-subtab-type');
         if (typeEl) typeEl.selectedIndex = 0;
       }
+      });
     }
 
 export function resetSubtabForm() {
@@ -11022,6 +11069,7 @@ export async function deleteSubtabItem(type, subtabName, skipConfirm = false) {
         window.rpConfirmDelete('Delete Subtab Category?', `Delete category "${subtabName}"?`, () => deleteSubtabItem(type, subtabName, true));
         return;
       }
+      return rpWithActionLock(`del_subtab_${String(type || '')}_${String(subtabName || '')}`, null, async () => {
       const res = await apiCall('manageSubtab', { subAction: 'delete', type: type, subtabName: subtabName });
       showToast(res.message || `Deleted subtab "${subtabName}".`);
       if (res && res.success) {
@@ -11040,6 +11088,7 @@ export async function deleteSubtabItem(type, subtabName, skipConfirm = false) {
         adjustAdminUploadForm();
         loadAdminData(true);
       }
+      });
     }
 
 window.toggleAdminBannerSameModeUI = function() {
@@ -11065,6 +11114,7 @@ window.copyLoggedInBannerToLoggedOut = function() {
     };
 
 export async function handleSaveBannerSettings() {
+      return rpWithActionLock('admin_save_banner', null, async () => {
       const enableChk = document.getElementById('banner-enable-chk');
       const sameChk = document.getElementById('banner-same-for-both-chk');
       const startInput = document.getElementById('banner-start-input');
@@ -11139,6 +11189,7 @@ export async function handleSaveBannerSettings() {
       if (cancelTopBtn) cancelTopBtn.style.display = 'none';
       renderAdminBannersTable();
       renderPromoBanner();
+      });
     }
 
 function getResolvedAdminActiveBanner() {
@@ -11768,6 +11819,7 @@ export function loadDashboardBannerIntoAdminForm() {
     }
 
 export function handleSaveDashboardCustomBanner() {
+      return rpWithActionLock('admin_save_dash_banner', null, async () => {
       const modeSel = document.getElementById('dash-banner-mode-select');
       const schedSel = document.getElementById('dash-banner-schedule-type');
       const dateIn = document.getElementById('dash-banner-target-date');
@@ -11839,6 +11891,7 @@ export function handleSaveDashboardCustomBanner() {
       renderDashboardCustomBanner();
       renderAdminDashboardBannersTable();
       showToast(`✅ Dashboard Carousel saved with ${slides.length} slide${slides.length === 1 ? '' : 's'} (auto-scroll ${autoScrollSeconds}s)!`);
+      });
     }
 
 export function editDashboardCustomBanner() {
@@ -11979,6 +12032,7 @@ export function loadMaintenanceSettingsIntoAdminForm() {
     }
 
 export async function handleSaveMaintenanceSettings() {
+      return rpWithActionLock('admin_save_maintenance', null, async () => {
       const enableChk = document.getElementById('maint-enable-chk');
       const modeSel = document.getElementById('maint-mode-select');
       const msgIn = document.getElementById('maint-message-input');
@@ -12028,6 +12082,7 @@ export async function handleSaveMaintenanceSettings() {
       const res = await apiCall('updateMaintenanceSettings', cfg);
       logPortalAction('MAINTENANCE_SETTINGS_UPDATE', `Updated Maintenance Mode: ${cfg.enabled ? 'ACTIVE (' + mode + ')' : 'SCHEDULED/OFF'}${scheduledStart ? ' [' + scheduledStart + ' -> ' + (scheduledEnd || 'open') + ']' : ''}`);
       showToast(res && res.message ? res.message : (cfg.enabled ? '🚧 Maintenance settings saved & active!' : (scheduledStart ? '🗓️ Scheduled maintenance window saved!' : '✅ Maintenance Mode disabled!')));
+      });
     }
 
 export async function resetMaintenanceSettings() {
@@ -13058,6 +13113,7 @@ window.renderAdminOutlineRepliesDesk = async function (fetchServer = false) {
   };
 
 window.submitAdminOutlineReplyToSheet = async function (reqId, wordText) {
+    return rpWithActionLock(`adm_outline_reply_${reqId}`, null, async () => {
     const noteEl = document.getElementById(`adm-reply-note-${reqId}`);
     const imgEl = document.getElementById(`adm-reply-img-${reqId}`);
     const pubEl = document.getElementById(`adm-reply-pub-${reqId}`);
@@ -13102,6 +13158,7 @@ window.submitAdminOutlineReplyToSheet = async function (reqId, wordText) {
     }
     safeNotify(`Reply saved for "${wordText}".`);
     window.renderAdminOutlineRepliesDesk(false);
+    });
   };
 
 window.getBatchValidityMap = function () {
@@ -13626,6 +13683,7 @@ export async function loadAdminSystemAutomationStatus(silent = false) {
 }
 
 export async function saveAdminSystemAutomationSelect(task) {
+  return rpWithActionLock(`adm_sys_auto_${task}`, null, async () => {
   const sel = document.getElementById(`auto-freq-${task}`);
   const frequency = sel ? String(sel.value || 'off') : 'off';
   const enabled = frequency !== 'off';
@@ -13669,6 +13727,7 @@ export async function saveAdminSystemAutomationSelect(task) {
   } finally {
     if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
   }
+  });
 }
 
 export function toggleInstructorBannerExpand(btnEl) {

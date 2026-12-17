@@ -1343,8 +1343,24 @@ export function resolveMasterPassageEvaluationPolicy(
       : ((h.wordCountRule || r.wordCountRule) === '5stroke'),
   );
 
-  // Audio & Pitman: full passage -> full; selected range -> exact range (never truncated to last typed word)
-  if (input.isStenoExam) {
+  // Audio & Pitman (including Live Audio / Live Pitman reopened from history):
+  // full passage -> full; selected range -> exact range (never truncated to last typed word)
+  const liveCatHint = String(
+    h.liveTestCategory || h.LiveTestCategory || h.tabType || h.TabType || h.sourceType || h.SourceType || h.ExamCategory || h.examCategory || h.materialType || '',
+  ).trim().toLowerCase();
+  const isLiveHint = Boolean(
+    h.isLiveTest === true || h.IsLiveTest === true ||
+    String(h.isLiveTest || h.IsLiveTest || '').toLowerCase() === 'true' ||
+    (h.liveTestId && String(h.liveTestId).trim() !== '-') ||
+    (h.LiveTestID && String(h.LiveTestID).trim() !== '-') ||
+    (h.LiveTestId && String(h.LiveTestId).trim() !== '-'),
+  );
+  const isLiveAudioOrPitman = isLiveHint && (
+    liveCatHint.includes('audio') ||
+    liveCatHint.includes('pitman') ||
+    liveCatHint.includes('dictation')
+  );
+  if (input.isStenoExam || h.isStenoExam === true || isLiveAudioOrPitman) {
     return {
       mode: 'full_strict',
       shouldExcludeUnreachedTrailing: false,
@@ -1473,7 +1489,13 @@ export function isStrictAudioDictationReport(
     return false;
   }
 
-  if (tabStr === 'audio' || liveCatStr === 'audio' || matType === 'audio' || subtabKey.startsWith('audio')) {
+  if (
+    tabStr === 'audio' ||
+    liveCatStr === 'audio' ||
+    (liveCatStr.includes('audio') && !liveCatStr.includes('typing') && !liveCatStr.includes('cbt')) ||
+    matType === 'audio' ||
+    subtabKey.startsWith('audio')
+  ) {
     return true;
   }
 
@@ -1522,6 +1544,23 @@ export function isAudioOrPitmanEquivalenceEnabled(ctx: StenoEquivalenceContext):
     'cbttest', 'cbt', 'word', 'words', 'pdf', 'video', 'videocourse', 'books',
   ]);
 
+  const liveCatIsAudioOrPitman =
+    liveCat === 'audio' ||
+    liveCat === 'pitman' ||
+    ((liveCat.includes('audio') || liveCat.includes('pitman') || liveCat.includes('dictation')) &&
+      !liveCat.includes('typing') &&
+      !liveCat.includes('cbt'));
+
+  // Explicit Audio / Pitman live category or origin ALWAYS takes precedence over stale ruleTabType / subtabKey
+  if (
+    tabType === 'audio' || tabType === 'pitman' ||
+    liveCatIsAudioOrPitman ||
+    originTab === 'audio' || originTab === 'pitman' ||
+    matType === 'audio' || matType === 'pitman'
+  ) {
+    return true;
+  }
+
   if (
     nonStenoModules.has(tabType) ||
     nonStenoModules.has(ruleTabType) ||
@@ -1541,12 +1580,8 @@ export function isAudioOrPitmanEquivalenceEnabled(ctx: StenoEquivalenceContext):
   }
 
   if (
-    tabType === 'audio' || tabType === 'pitman' ||
     ruleTabType === 'audio' || ruleTabType === 'pitman' ||
-    liveCat === 'audio' || liveCat === 'pitman' ||
-    matType === 'audio' || matType === 'pitman' ||
     activeTab === 'audio' || activeTab === 'pitman' ||
-    originTab === 'audio' || originTab === 'pitman' ||
     subtabKey.startsWith('audio') || subtabKey.startsWith('pitman') ||
     Boolean(ctx.hasAudioId) ||
     Boolean(ctx.hasPitmanDom) ||
@@ -1570,6 +1605,108 @@ export function isAudioOrPitmanEquivalenceEnabled(ctx: StenoEquivalenceContext):
   }
   return hasAudioOrPitmanLabel;
 }
+
+/**
+ * Finds the exact end token count in the reference passage that corresponds to the
+ * user's last actually reached word when "Up to Last Reached" evaluation scope is active.
+ * Scores prefix lengths `k` by `3 * dp(k, n) - k`, breaking ties in favor of the
+ * SMALLEST `k` so trailing common words (like "the", "of", "is") cannot falsely pull
+ * the cutoff deep into unreached text.
+ */
+export function findOptimalReachedRefCount(
+  dpFlat: Int32Array | null,
+  stride: number,
+  m: number,
+  n: number,
+  minFloor = 0,
+): number {
+  const safeM = Math.max(0, Math.floor(Number(m) || 0));
+  const safeN = Math.max(0, Math.floor(Number(n) || 0));
+  const floorVal = Math.max(0, Math.min(safeM, Math.floor(Number(minFloor) || 0)));
+  if (safeM === 0) return 0;
+  if (safeN === 0) return Math.max(floorVal, 1);
+
+  if (!dpFlat || stride <= 0) {
+    return Math.max(floorVal, Math.min(safeM, safeN));
+  }
+
+  let bestK = Math.max(1, floorVal);
+  let bestScore = -Infinity;
+  const startK = Math.max(1, floorVal);
+  for (let k = startK; k <= safeM; k++) {
+    const matched = dpFlat[k * stride + safeN] || 0;
+    const score = 3 * matched - k;
+    if (score > bestScore) {
+      bestScore = score;
+      bestK = k;
+    }
+  }
+
+  const matchedAtAnchor = dpFlat[bestK * stride + safeN] || 0;
+  if (matchedAtAnchor <= 0) {
+    return Math.max(floorVal, Math.min(safeM, Math.max(1, safeN)));
+  }
+  let lastMatchedJ = safeN;
+  while (lastMatchedJ > 0 && (dpFlat[bestK * stride + (lastMatchedJ - 1)] || 0) === matchedAtAnchor) {
+    lastMatchedJ--;
+  }
+  const trailingAfterLastMatch = Math.max(0, safeN - lastMatchedJ);
+  const optimalEnd = Math.min(safeM, bestK + trailingAfterLastMatch);
+  return Math.max(floorVal, Math.max(1, optimalEnd));
+}
+
+/**
+ * Distinguishes orthographic Spelling mistakes (typos, missing/extra letter, single
+ * adjacent transposition like hte/the, close phonetic typos like goverment/government)
+ * from completely Wrong words (like banana vs government), using Optimal String
+ * Alignment (restricted Damerau-Levenshtein) edit distance.
+ */
+export function isSpellingMistake(expectedRaw: string, typedRaw: string): boolean {
+  const a = String(expectedRaw || '')
+    .toLowerCase()
+    .replace(/^[^a-z0-9\u0900-\u097f]+|[^a-z0-9\u0900-\u097f]+$/gi, '')
+    .trim();
+  const b = String(typedRaw || '')
+    .toLowerCase()
+    .replace(/^[^a-z0-9\u0900-\u097f]+|[^a-z0-9\u0900-\u097f]+$/gi, '')
+    .trim();
+  if (!a || !b || a === b) return false;
+
+  const maxLen = Math.max(a.length, b.length);
+  const minLen = Math.min(a.length, b.length);
+  // Single-character words cannot be orthographic spelling variations of another word
+  if (maxLen < 2 || minLen < 1) return false;
+
+  // Compute Damerau-Levenshtein distance
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > Math.max(3, Math.ceil(maxLen * 0.45))) return false;
+
+  const dp: number[][] = Array.from({ length: la + 1 }, () => new Array(lb + 1).fill(0));
+  for (let i = 0; i <= la; i++) dp[i][0] = i;
+  for (let j = 0; j <= lb; j++) dp[0][j] = j;
+
+  for (let i = 1; i <= la; i++) {
+    for (let j = 1; j <= lb; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let val = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost,
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        val = Math.min(val, dp[i - 2][j - 2] + 1);
+      }
+      dp[i][j] = val;
+    }
+  }
+
+  const dist = dp[la][lb];
+  if (maxLen <= 4) return dist <= 1;
+  if (maxLen <= 8) return dist <= 2;
+  return dist <= Math.max(3, Math.floor(maxLen * 0.34));
+}
+
 
 
 

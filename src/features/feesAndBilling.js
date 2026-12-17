@@ -11,7 +11,7 @@ import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCoupon
 import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, resolvePlanAllowedModules } from '../utils/permissions.ts';
 import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, saveInstituteBatchesList, userHasBatchAssigned } from './adminPanel.js';
 import { applyStudentPortalTabPermissions, closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
-import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
+import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, rpWithActionLock, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
 import { computeGstInvoiceBreakdown } from '../utils/enterpriseHelpers.ts';
 import { formatInr, sanitizePdfText } from '../utils/portalStats.ts';
 
@@ -3046,6 +3046,8 @@ let _submittingStudentFeeUtr = false;
 
 window.submitStudentFeeUtrPayment = async function () {
     if (_submittingStudentFeeUtr) return;
+    return rpWithActionLock('student_fee_submit', 'student-fee-submit-btn', async () => {
+    if (_submittingStudentFeeUtr) return;
     if (!_selectedStudentFeePlan || !portalState.currentUser) return;
     const errBox = document.getElementById('student-fee-checkout-error');
     const showCheckoutErr = (msg) => {
@@ -3224,6 +3226,7 @@ window.submitStudentFeeUtrPayment = async function () {
           : '<i class="fa-solid fa-paper-plane"></i> Submit UTR for Admin Approval';
       }
     }
+    });
   };
 
 let _adminPublishedPlansFilter = 'all';
@@ -3836,6 +3839,7 @@ window.focusEditAdminFeePlan = function (type, keyOrIdx) {
   };
 
 window.deleteAdminPublishedPlan = async function (type, keyOrIdx) {
+    return rpWithActionLock(`fee_plan_del_${type}_${keyOrIdx}`, null, async () => {
     readAdminFeeBuilderInputsIntoState();
     if (!_adminFeeBuilderState) return;
     if (type === 'member') {
@@ -3854,6 +3858,7 @@ window.deleteAdminPublishedPlan = async function (type, keyOrIdx) {
     }
     renderAdminFeeBuildersOnly();
     await window.saveAdminFeeConfiguration();
+    });
   };
 
 export function renderAdminPublishedPlansDirectory() {
@@ -4927,10 +4932,10 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
   };
 
 window.saveAdminFeeConfiguration = async function () {
+    return rpWithActionLock('fee_config_save', 'adm-save-fee-config-btn', async () => {
     readAdminFeeBuilderInputsIntoState();
     const existingCfg = getResolvedFeeConfig();
     const btn = document.getElementById('adm-save-fee-config-btn');
-    const topBtn = document.getElementById('adm-save-fee-config-btn-top');
     const upiEl = document.getElementById('adm-fee-upi-id');
     const payeeEl = document.getElementById('adm-fee-payee-name');
     const qrEl = document.getElementById('adm-fee-qr-url');
@@ -5029,7 +5034,6 @@ window.saveAdminFeeConfiguration = async function () {
     });
 
     if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mini-spin"></span> Saving...'; }
-    if (topBtn) { topBtn.disabled = true; topBtn.innerHTML = '<span class="mini-spin"></span> Saving...'; }
     try {
       const payload = {
         upiId,
@@ -5072,8 +5076,8 @@ window.saveAdminFeeConfiguration = async function () {
       }
     } finally {
       if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save UPI, Plans &amp; Coupons'; }
-      if (topBtn) { topBtn.disabled = false; topBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save All Plans &amp; Fees'; }
     }
+    });
   };
 
 window.adminApproveMemberFeeWithScope = function (receiptNo, userId, studentName, planName, validityDays) {
@@ -5108,6 +5112,7 @@ window.adminApproveMemberFeeWithScope = function (receiptNo, userId, studentName
 
 window.adminVerifyFeePayment = async function (receiptNo, decision, reasonInputId) {
     if (!receiptNo) return;
+    return rpWithActionLock(`fee_verify_${receiptNo}`, null, async () => {
     const isApprove = decision === 'approve';
     const customReason = reasonInputId ? String(document.getElementById(reasonInputId)?.value || '').trim() : '';
     const remarks = isApprove
@@ -5148,6 +5153,7 @@ window.adminVerifyFeePayment = async function (receiptNo, decision, reasonInputI
     } else {
       safeNotify((res && res.message) || 'Failed To Update Fee Verification Status.');
     }
+    });
   };
 
 if (typeof window.rpSanitizeUrl !== 'function') {

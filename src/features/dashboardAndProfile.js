@@ -9,7 +9,7 @@ import { portalHooks } from '../core/hooks.ts';
 import { onDomReady, scheduleFrameTasks } from '../core/domReady.ts';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, closeAllDeviceNavMenu, ensureHelpDeskFeedbackFormVisible, getMaintenanceConfig, getUserCustomPreferences, getWorkingTabsUnderMaintenance, isUserEmailAlreadyVerified, markUserEmailVerified, markUserMobileVerified, navigateTo, openAllDeviceNavMenu, renderAuthView, renderNotificationCenterUI, sortMaterialsLatestFirst, startUserEngagementSessionTracker, switchAuthTab, syncUnverifiedEmailPortalLockUI, syncVerifiedBadgesAcrossPortal, toggleNotificationCenterDrawer, updateActiveTabHeaderBadge } from './authAndNavigation.js';
 import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
-import { DEFAULT_LOGO_URL, SITE_NAME, _inFlightDashboardSyncPromise, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, closeAllOpenPortalModalsOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, SITE_NAME, _inFlightDashboardSyncPromise, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, closeAllOpenPortalModalsOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, rpWithActionLock, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { initLearningTypingTutor, renderVideoCourseView, seedRichDemoDataIfNeeded } from './videoAndTutor.js';
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
@@ -21,6 +21,7 @@ import { ensureChartJs, ensureD3 } from '../utils/lazyScripts.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryNode } from '../utils/cardErrorBoundary.ts';
 import { buildCompactSwrMaterialsPayload, buildCompactTypeMaterialsSignature } from '../utils/loadingStability.ts';
+import { readFileAsDataUrlSafe } from '../utils/fileReadHelpers.ts';
 
 const populateAdminValidityTargetDropdown = (...args) => (typeof window.populateAdminValidityTargetDropdown === 'function' ? window.populateAdminValidityTargetDropdown(...args) : undefined);
 const switchDashboardFocusTab = (...args) => (typeof window.switchDashboardFocusTab === 'function' ? window.switchDashboardFocusTab(...args) : undefined);
@@ -220,6 +221,7 @@ export function syncProfileParentDetailsInputs() {
     }
 
 export async function saveParentDetailsFromProfile() {
+      return rpWithActionLock('profile_parent_save', 'prof-parent-save-btn', async () => {
       if (!portalState.currentUser) return;
       const chk = document.getElementById('prof-parent-different-chk');
       const isDifferent = Boolean(chk && chk.checked);
@@ -289,6 +291,7 @@ export async function saveParentDetailsFromProfile() {
       } else {
         showToast((res && res.message) || '⚠️ Could not save Parent details.');
       }
+      });
     }
 
 export function syncProfileTabUI() {
@@ -415,6 +418,7 @@ export function cancelProfileUpdateOtpStep() {
     }
 
 export async function saveProfileChanges() {
+      return rpWithActionLock('profile_save_otp', 'btn-prof-save-changes', async () => {
       if (!portalState.currentUser) return;
       const nameInput = document.getElementById('prof-name');
       const emailInput = document.getElementById('prof-email');
@@ -476,13 +480,14 @@ export async function saveProfileChanges() {
         _pendingProfileUpdatePayload = null;
         showToast((res && res.message) || '⚠️ Could not send profile verification OTP.');
       }
+      });
     }
 
 export async function confirmProfileUpdateWithOtp() {
       if (!portalState.currentUser || !_pendingProfileUpdatePayload) {
-        saveProfileChanges();
-        return;
+        return saveProfileChanges();
       }
+      return rpWithActionLock('profile_commit_otp', null, async () => {
       const otpIn = document.getElementById('prof-update-otp-input');
       const waOtpIn = document.getElementById('prof-update-wa-otp-input');
       const enteredOtp = (otpIn ? otpIn.value : '').trim();
@@ -584,6 +589,7 @@ export async function confirmProfileUpdateWithOtp() {
       } catch (error) {
         showToast('An error occurred while updating profile.');
       }
+      });
     }
 
 export function executeLogout(_bypassUnsavedGuard = false) {
@@ -2390,10 +2396,49 @@ export function copyOfficialContactValue(val, label) {
       if (!val || val === '-') return;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(String(val)).then(() => {
-          showToast(`📋 Copied ${label}: ${val}`);
+          showToast(`Copied ${label}: ${val}`);
         }).catch(() => {});
       } else {
-        showToast(`📋 ${label}: ${val}`);
+        showToast(`${label}: ${val}`);
+      }
+    }
+
+export function maskOfficialEmail(email) {
+      const s = String(email || '').trim();
+      if (!s || s === '-' || !s.includes('@')) return s || '-';
+      const atIdx = s.indexOf('@');
+      const local = s.slice(0, atIdx);
+      const domain = s.slice(atIdx);
+      const prefix = local.slice(0, Math.min(2, local.length));
+      return `${prefix}***${domain}`;
+    }
+
+export function maskOfficialMobile(mobile) {
+      const raw = String(mobile || '').trim();
+      if (!raw || raw === '-') return '-';
+      const digits = raw.replace(/[^0-9]/g, '');
+      if (digits.length < 6) return '***';
+      const tail = digits.slice(-4);
+      const cc = raw.startsWith('+') ? raw.slice(0, Math.max(1, raw.indexOf(digits.slice(-10)))) : '';
+      return `${cc ? cc.trim() + ' ' : ''}******${tail}`;
+    }
+
+export function toggleHelpContactReveal(btn) {
+      const card = btn ? btn.closest('[data-rp-contact-card="true"]') : null;
+      if (!card) return;
+      const isRevealed = card.dataset.revealed === 'true';
+      const next = !isRevealed;
+      card.dataset.revealed = next ? 'true' : 'false';
+      card.querySelectorAll('[data-contact-masked]').forEach(el => {
+        el.textContent = next ? (el.dataset.contactFull || '-') : (el.dataset.contactMasked || '-');
+      });
+      card.querySelectorAll('.rp-contact-copy-btn').forEach(copyBtn => {
+        copyBtn.style.display = next ? 'inline-flex' : 'none';
+      });
+      if (btn) {
+        btn.innerHTML = next
+          ? '<i class="fa-regular fa-eye-slash"></i> Hide details'
+          : '<i class="fa-regular fa-eye"></i> Click to reveal';
       }
     }
 
@@ -2648,6 +2693,8 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
         const isAdmin = c.role === 'admin';
         const isMonitor = Boolean(c.isBatchMonitor || c.role === 'monitor');
         const accent = isSuper ? '#4f46e5' : (isAdmin ? '#0284c7' : '#059669');
+        const roleIconClass = isSuper ? 'fa-solid fa-crown' : (isAdmin ? 'fa-solid fa-shield-halved' : 'fa-solid fa-user-tie');
+
         const roleLabels = [];
         if (isSuper) roleLabels.push('Superadmin');
         else if (isAdmin) roleLabels.push('Admin');
@@ -2658,44 +2705,82 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
         const dispName = escapeHtml(c.name);
         const dispEmail = escapeHtml(c.email);
         const dispMob = escapeHtml(c.mobile);
-        const dispDesig = escapeHtml(c.monitorDesignation);
-        const dispDept = escapeHtml(c.department);
+        const maskedEmail = escapeHtml(maskOfficialEmail(c.email));
+        const maskedMob = escapeHtml(maskOfficialMobile(c.mobile));
+
+        // Consolidate role, designation, and department into one clean non-duplicate subtitle
+        const subtitleParts = [];
+        const seenLower = new Set();
+        const pushUniqueSubPart = (val) => {
+          const t = String(val || '').trim();
+          if (!t || t === '-') return;
+          const low = t.toLowerCase();
+          if (seenLower.has(low)) return;
+          // Avoid repeating generic words already expressed cleanly by roleText
+          if (roleText.toLowerCase().includes(low)) return;
+          if (isMonitor && low === 'batch coordination & doubt desk') return;
+          if (isMonitor && low === 'batch coordination') return;
+          seenLower.add(low);
+          subtitleParts.push(t);
+        };
+        pushUniqueSubPart(c.monitorDesignation);
+        pushUniqueSubPart(c.department);
+        const consolidatedSub = subtitleParts.length > 0
+          ? `${roleText} · ${subtitleParts.join(' · ')}`
+          : roleText;
+
         const escJsArg = (v) => escapeHtml(String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
         const rawEmail = escJsArg(c.email || '');
         const rawMob = escJsArg(c.mobile || '');
         const rawName = escJsArg(c.name || '');
         const cleanDigits = String(c.mobile || '').replace(/[^0-9]/g, '');
+        const hasRevealableContact = c.email !== '-' || c.mobile !== '-';
 
         const card = document.createElement('div');
+        card.dataset.rpContactCard = 'true';
+        card.dataset.revealed = 'false';
         card.style.cssText = 'background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;';
         card.innerHTML = `
           <div>
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px;">
-              <div>
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px;">
+              <div style="min-width: 0;">
                 <strong style="font-size: 14.5px; color: var(--secondary); display: block; line-height: 1.3;">${dispName}</strong>
-                <span style="font-size: 11.5px; color: var(--text-muted);">${dispDesig}</span>
+                <span style="font-size: 11.5px; color: var(--text-muted); display: block; margin-top: 2px; line-height: 1.4;">${escapeHtml(consolidatedSub)}</span>
               </div>
-              <span style="font-size: 11px; font-weight: 700; color: ${accent}; white-space: nowrap;">${roleText}</span>
+              <span style="font-size: 11px; font-weight: 700; color: ${accent}; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;">
+                <i class="${roleIconClass}"></i> ${escapeHtml(isMonitor && !isAdmin && !isSuper ? 'Monitor' : (isSuper ? 'Superadmin' : (isAdmin ? 'Admin' : 'Support')))}
+              </span>
             </div>
-            <div style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 8px; line-height: 1.45;">
-              ${dispDept}${dispBatches !== '-' ? ` · Batch${c.monitoredBatches.length > 1 ? 'es' : ''}: <strong style="color:var(--secondary);">${escapeHtml(dispBatches)}</strong>` : ''}
-            </div>
+            ${dispBatches !== '-' ? `<div style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 8px; line-height: 1.4;">Batch${c.monitoredBatches.length > 1 ? 'es' : ''}: <strong style="color:var(--secondary);">${escapeHtml(dispBatches)}</strong></div>` : ''}
             <div style="display: flex; flex-direction: column; gap: 6px; font-size: 12px;">
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 9px; background: var(--surface); border-radius: 8px; border: 1px solid var(--border);">
-                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><i class="fa-solid fa-envelope" style="color: var(--primary); width: 16px;"></i> ${dispEmail}</span>
-                ${c.email !== '-' ? `<button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 7px; font-size: 10px; min-height: 24px;" onclick="copyOfficialContactValue('${rawEmail}', 'Email ID')">Copy</button>` : ''}
+                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;">
+                  <i class="fa-solid fa-envelope" style="color: var(--primary); width: 14px; text-align: center;"></i>
+                  <span data-contact-masked="${maskedEmail}" data-contact-full="${dispEmail}">${maskedEmail}</span>
+                </span>
+                ${c.email !== '-' ? `<button type="button" class="btn btn-sm btn-secondary rp-contact-copy-btn" style="display: none; padding: 2px 7px; font-size: 10.5px; min-height: 24px; align-items: center; gap: 4px;" onclick="copyOfficialContactValue('${rawEmail}', 'Email ID')"><i class="fa-regular fa-copy"></i> Copy</button>` : ''}
               </div>
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 9px; background: var(--surface); border-radius: 8px; border: 1px solid var(--border);">
-                <span class="mono-num"><i class="fa-solid fa-phone" style="color: #10b981; width: 16px;"></i> ${dispMob}</span>
-                ${c.mobile !== '-' ? `<button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 7px; font-size: 10px; min-height: 24px;" onclick="copyOfficialContactValue('${rawMob}', 'Mobile Number')">Copy</button>` : ''}
+                <span class="mono-num" style="display: inline-flex; align-items: center; gap: 6px;">
+                  <i class="fa-solid fa-phone" style="color: #059669; width: 14px; text-align: center;"></i>
+                  <span data-contact-masked="${maskedMob}" data-contact-full="${dispMob}">${maskedMob}</span>
+                </span>
+                ${c.mobile !== '-' ? `<button type="button" class="btn btn-sm btn-secondary rp-contact-copy-btn" style="display: none; padding: 2px 7px; font-size: 10.5px; min-height: 24px; align-items: center; gap: 4px;" onclick="copyOfficialContactValue('${rawMob}', 'Mobile Number')"><i class="fa-regular fa-copy"></i> Copy</button>` : ''}
               </div>
+              ${hasRevealableContact ? `
+                <div style="display: flex; justify-content: flex-end;">
+                  <button type="button" class="btn btn-sm btn-secondary" style="font-size: 11px; padding: 3px 9px; min-height: 26px; display: inline-flex; align-items: center; gap: 5px;" onclick="toggleHelpContactReveal(this)">
+                    <i class="fa-regular fa-eye"></i> Click to reveal
+                  </button>
+                </div>
+              ` : ''}
             </div>
           </div>
           <div class="rp-contact-actions-row">
-            ${c.email !== '-' ? `<a href="mailto:${dispEmail}" class="btn btn-sm btn-secondary" style="text-decoration: none; font-size: 11px; padding: 6px 8px;">Email</a>` : ''}
-            ${cleanDigits.length >= 10 ? `<a href="tel:${cleanDigits.slice(-10)}" class="btn btn-sm btn-secondary" style="text-decoration: none; font-size: 11px; padding: 6px 8px;">Call</a>` : ''}
-            ${cleanDigits.length >= 10 ? `<a href="https://wa.me/91${cleanDigits.slice(-10)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-success" style="text-decoration: none; font-size: 11px; padding: 6px 8px;">WhatsApp</a>` : ''}
-            <button type="button" class="btn btn-sm btn-primary" style="font-size: 11px; padding: 6px 8px;" onclick="window.prefillHelpFeedbackTemplate('General Query', 'Dear ${rawName}, I need assistance regarding: ');">Message</button>
+            ${c.email !== '-' ? `<a href="mailto:${dispEmail}" class="btn btn-sm rp-contact-action-btn" style="text-decoration: none;"><i class="fa-solid fa-envelope"></i> Email</a>` : ''}
+            ${cleanDigits.length >= 10 ? `<a href="tel:${cleanDigits.slice(-10)}" class="btn btn-sm rp-contact-action-btn" style="text-decoration: none;"><i class="fa-solid fa-phone"></i> Call</a>` : ''}
+            ${cleanDigits.length >= 10 ? `<a href="https://wa.me/91${cleanDigits.slice(-10)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm rp-contact-action-btn rp-contact-action-btn--whatsapp" style="text-decoration: none;"><i class="fa-brands fa-whatsapp"></i> WhatsApp</a>` : ''}
+            <button type="button" class="btn btn-sm rp-contact-action-btn" onclick="window.prefillHelpFeedbackTemplate('General Query', 'Dear ${rawName}, I need assistance regarding: ');"><i class="fa-solid fa-pen-to-square"></i> In-App Ticket</button>
           </div>
         `;
         return card;
@@ -2935,7 +3020,7 @@ export function renderUserPerformanceChart() {
 
       if (typeof Chart === 'undefined') {
         ensureChartJs().then((ok) => {
-          if (ok && document.getElementById('user-performance-chart')) {
+          if (ok && document.getElementById('user-analytics-chart')) {
             renderUserPerformanceChart();
           }
         });
@@ -4068,18 +4153,19 @@ export async function loadMaterials(type, silent = true) {
 
       const tabState = _loadedMaterialTabsState[normType];
       const alreadyHasLoadedData = Boolean(tabState) || existingForType.length > 0;
-      const domHasRenderedContent = Boolean(targetEl && targetEl.querySelector('.card, .word-card, .video-card, [data-end-of-list="true"]'));
+      const domHasRenderedContent = Boolean(targetEl && targetEl.querySelector('.card, .word-card, .video-card, .cbt-card, .quiz-card, .subtab-btn, #typing-select-medium, [data-end-of-list="true"]'));
 
       // Render immediately ONLY if not yet rendered into DOM (keeps already-loaded tabs completely stable with zero reload flicker)
       if (!domHasRenderedContent || !tabState || hydratedFromSwr) {
-        renderByType();
+        if (normType !== 'typingtest' || !portalState.selectedTypingMedium) {
+          renderByType();
+        }
       }
 
-      const hasUnhydratedItems = existingForType.some((m) => typeof isMaterialPayloadHydrated === 'function' && !isMaterialPayloadHydrated(m, normType));
-      // If this tab's data is already loaded (or hydrated from SWR), keep it instant and silently refresh in background
+      // If this tab's data is already loaded (or hydrated from SWR), keep it instant and silently refresh only after cooldown
       if (alreadyHasLoadedData) {
         const now = Date.now();
-        if (silent && !hydratedFromSwr && tabState && !hasUnhydratedItems && (now - tabState.checkedAt) < 60000) {
+        if (silent && !hydratedFromSwr && tabState && (now - tabState.checkedAt) < 120000) {
           return;
         }
         if (_inFlightMaterialChecks[normType] && _inFlightMaterialChecks[normType]._rpEpoch === (window._rpTabActionEpoch || 0)) {
@@ -4315,8 +4401,118 @@ export let currentFeedbackPage = 1;
 export const ITEMS_PER_PAGE = 2;
 
 let _feedbackSubmitting = false;
+let _pendingFeedbackAttachment = null;
+
+async function _compressFeedbackAttachmentImage(fileObj) {
+      return new Promise((resolve) => {
+        try {
+          const url = URL.createObjectURL(fileObj);
+          const img = new Image();
+          img.onload = () => {
+            try {
+              const maxDim = 1280;
+              let w = img.naturalWidth || img.width || 1000;
+              let h = img.naturalHeight || img.height || 1000;
+              if (w > maxDim || h > maxDim) {
+                const ratio = Math.min(maxDim / w, maxDim / h);
+                w = Math.max(1, Math.round(w * ratio));
+                h = Math.max(1, Math.round(h * ratio));
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) {
+                URL.revokeObjectURL(url);
+                resolve('');
+                return;
+              }
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+              URL.revokeObjectURL(url);
+              resolve(dataUrl && dataUrl.startsWith('data:image/') && dataUrl.length > 32 ? dataUrl : '');
+            } catch (_cErr) {
+              URL.revokeObjectURL(url);
+              resolve('');
+            }
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(url);
+            resolve('');
+          };
+          img.src = url;
+        } catch (_e) {
+          resolve('');
+        }
+      });
+    }
+
+export function clearFeedbackAttachment() {
+      _pendingFeedbackAttachment = null;
+      const inp = document.getElementById('fb-attachment-input');
+      const statusEl = document.getElementById('fb-attachment-status-text');
+      const clearBtn = document.getElementById('fb-attachment-clear-btn');
+      if (inp) inp.value = '';
+      if (statusEl) {
+        statusEl.textContent = 'No file attached (JPG, PNG, WebP, or PDF up to 4 MB)';
+        statusEl.style.color = 'var(--text-muted)';
+      }
+      if (clearBtn) clearBtn.style.display = 'none';
+    }
+
+export async function handleFeedbackAttachmentChange(inputEl) {
+      const fileObj = inputEl && inputEl.files && inputEl.files[0];
+      const statusEl = document.getElementById('fb-attachment-status-text');
+      const clearBtn = document.getElementById('fb-attachment-clear-btn');
+      if (!fileObj) {
+        clearFeedbackAttachment();
+        return;
+      }
+      const mimeType = String(fileObj.type || '').toLowerCase();
+      const isSupported = /^image\/(png|jpe?g|webp)$/i.test(mimeType) || mimeType === 'application/pdf';
+      if (!isSupported) {
+        showToast('Please select a JPG, PNG, WebP image, or a PDF file.');
+        clearFeedbackAttachment();
+        return;
+      }
+      if (fileObj.size > 4 * 1024 * 1024) {
+        showToast('Attachment must be 4 MB or smaller.');
+        clearFeedbackAttachment();
+        return;
+      }
+      try {
+        if (statusEl) {
+          statusEl.textContent = `Preparing "${fileObj.name}"...`;
+          statusEl.style.color = 'var(--primary)';
+        }
+        let dataUrl = '';
+        if (mimeType.startsWith('image/') && fileObj.size > 250 * 1024) {
+          dataUrl = await _compressFeedbackAttachmentImage(fileObj);
+        }
+        if (!dataUrl) {
+          dataUrl = await readFileAsDataUrlSafe(fileObj);
+        }
+        _pendingFeedbackAttachment = {
+          name: fileObj.name || 'attachment',
+          dataUrl
+        };
+        if (statusEl) {
+          const kb = Math.max(1, Math.round(fileObj.size / 1024));
+          statusEl.textContent = `Attached: ${fileObj.name} (${kb} KB)`;
+          statusEl.style.color = 'var(--secondary)';
+        }
+        if (clearBtn) clearBtn.style.display = 'inline-flex';
+      } catch (err) {
+        showToast(err && err.message ? err.message : 'Could not read attachment file.');
+        clearFeedbackAttachment();
+      }
+    }
 
 export async function handleFeedbackSubmit() {
+      if (_feedbackSubmitting) return;
+      return rpWithActionLock('feedback_submit', null, async () => {
       if (_feedbackSubmitting) return;
       const category = document.getElementById('fb-category')?.value || 'Query';
       const priority = document.getElementById('fb-priority')?.value || 'Normal';
@@ -4343,7 +4539,9 @@ export async function handleFeedbackSubmit() {
           userId: portalState.currentUser ? portalState.currentUser.userId : 'GUEST',
           userName: portalState.currentUser ? portalState.currentUser.name : 'User',
           category: formattedCategory,
-          message: message
+          message: message,
+          attachmentDataUrl: _pendingFeedbackAttachment ? _pendingFeedbackAttachment.dataUrl : '',
+          attachmentName: _pendingFeedbackAttachment ? _pendingFeedbackAttachment.name : ''
         });
 
         if (!res || !res.success) {
@@ -4356,8 +4554,9 @@ export async function handleFeedbackSubmit() {
         if (catEl) catEl.selectedIndex = 0;
         const prioEl = document.getElementById('fb-priority');
         if (prioEl) prioEl.selectedIndex = 0;
+        clearFeedbackAttachment();
 
-        showToast(res.message || '✅ Your feedback/query has been saved to the Support Desk!');
+        showToast(res.message || 'Your ticket has been submitted to the Support Desk.');
         currentFeedbackPage = 1;
         loadUserFeedback(true);
       } catch (_fbErr) {
@@ -4369,12 +4568,28 @@ export async function handleFeedbackSubmit() {
           if (origBtnHtml) submitBtn.innerHTML = origBtnHtml;
         }
       }
+      });
     }
 
 let _cachedUserFeedbackUid = '';
 let _cachedUserFeedbackList = null;
 let _lastUserFeedbackCheckedAt = 0;
 let _lastUserFeedbackSig = '';
+
+export function clearHelpFeedbackClientCaches() {
+      _cachedUserFeedbackUid = '';
+      _cachedUserFeedbackList = null;
+      _lastUserFeedbackCheckedAt = 0;
+      _lastUserFeedbackSig = '';
+      _pendingFeedbackAttachment = null;
+      if (typeof window !== 'undefined') {
+        window._serverOfficialContactsCache = null;
+      }
+      try { clearFeedbackAttachment(); } catch (_e) {}
+    }
+if (typeof window !== 'undefined') {
+      window.clearHelpFeedbackClientCaches = clearHelpFeedbackClientCaches;
+    }
 
 export async function loadUserFeedback(forceRefresh = false) {
       const container = document.getElementById('feedback-history-container');
@@ -4391,7 +4606,7 @@ export async function loadUserFeedback(forceRefresh = false) {
       };
 
       const buildFeedbackSig = (list) => (Array.isArray(list) ? list : [])
-        .map(it => `${it.FeedbackID || it.ID || ''}|${it.Category || ''}|${it.Message || ''}|${it.AdminResponse || ''}|${it.SubmittedDate || it.submittedDate || ''}`)
+        .map(it => `${it.FeedbackID || it.ID || ''}|${it.Category || ''}|${it.Message || ''}|${it.AdminResponse || ''}|${it.AttachmentUrl || ''}|${it.SubmittedDate || it.submittedDate || ''}`)
         .join('||');
 
       const renderFeedbackList = (rawList) => {
@@ -4405,7 +4620,16 @@ export async function loadUserFeedback(forceRefresh = false) {
         }
 
         if (sortedList.length === 0) {
-          container.innerHTML = `<div class="inline-data-load-status done" data-end-of-list="true" style="padding: 14px; border-radius: 10px; background: var(--background); border: 1px dashed var(--border); color: var(--text-muted); text-align: center; font-size: 13px;">No ${_activeUserFeedbackStatusFilter !== 'ALL' ? _activeUserFeedbackStatusFilter.toLowerCase() + ' ' : ''}tickets found. No more data.</div>`;
+          const emptyMsg = _activeUserFeedbackStatusFilter === 'ALL'
+            ? 'No support tickets yet. Submit a query above to get started.'
+            : (_activeUserFeedbackStatusFilter === 'REPLIED'
+                ? 'No replied tickets yet.'
+                : 'No pending tickets right now.');
+          container.innerHTML = `
+            <div style="padding: 22px 16px; border-radius: 10px; background: var(--background); border: 1px dashed var(--border); color: var(--text-muted); text-align: center; font-size: 13px; display: flex; flex-direction: column; align-items: center; gap: 6px;">
+              <i class="fa-regular fa-comments" style="font-size: 20px; color: var(--primary); opacity: 0.75;"></i>
+              <span>${emptyMsg}</span>
+            </div>`;
           return;
         }
 
@@ -4419,17 +4643,27 @@ export async function loadUserFeedback(forceRefresh = false) {
         let htmlContent = paginatedList.map(item => {
           const hasReply = item.AdminResponse && String(item.AdminResponse).trim() !== '' && String(item.AdminResponse).trim() !== '-';
           const isUrgent = String(item.Category || '').toLowerCase().includes('urgent') || String(item.Category || '').toLowerCase().includes('high');
+          const rawAttach = String(item.AttachmentUrl || item.attachmentUrl || '').trim();
+          const safeAttach = rawAttach && rawAttach !== '-' ? rpSanitizeUrl(rawAttach, { allowDataImage: true }) : '';
+          const attachName = String(item.AttachmentName || item.attachmentName || 'View attachment').trim();
           return `
-          <div class="feedback-card" style="background: var(--background); border: 1px solid var(--border); border-left: 4px solid ${hasReply ? '#10b981' : (isUrgent ? '#ef4444' : 'var(--primary)')}; padding: 14px; margin-bottom: 12px; border-radius: 10px;">
+          <div class="feedback-card" style="background: var(--background); border: 1px solid var(--border); padding: 14px; margin-bottom: 12px; border-radius: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap;">
-              <span style="font-size: 11.5px; font-weight: 800; color: ${isUrgent ? '#dc2626' : 'var(--primary)'}; background: ${isUrgent ? 'rgba(239,68,68,0.12)' : 'rgba(37,99,235,0.1)'}; padding: 2px 9px; border-radius: 999px;">${escapeHtml(item.Category || 'Query')}</span>
-              <span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: ${hasReply ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)'}; color: ${hasReply ? '#059669' : '#d97706'};">
-                ${hasReply ? '✅ Replied by Admin' : '⏳ Pending Review'}
+              <span style="font-size: 11.5px; font-weight: 700; color: ${isUrgent ? '#dc2626' : 'var(--primary)'};">${escapeHtml(item.Category || 'Query')}</span>
+              <span style="font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; color: ${hasReply ? '#059669' : '#d97706'};">
+                <i class="fa-solid ${hasReply ? 'fa-circle-check' : 'fa-clock'}"></i> ${hasReply ? 'Replied by Admin' : 'Pending Review'}
               </span>
             </div>
-            <p style="margin: 0 0 6px 0; font-size: 13.5px; color: var(--secondary); font-weight: 600;">${escapeHtml(item.Message || '-')}</p>
-            <p style="margin: 0 0 10px 0;"><small style="color: var(--text-muted); font-size: 11px;">Submitted: ${escapeHtml(new Date(item.SubmittedDate || item.submittedDate || Date.now()).toLocaleString())}</small></p>
-            <div class="admin-response" style="background: var(--surface); padding: 9px 12px; border-radius: 8px; border-left: 3px solid ${hasReply ? '#10b981' : 'var(--primary)'}; font-size: 12.5px;">
+            <p style="margin: 0 0 6px 0; font-size: 13.5px; color: var(--secondary); font-weight: 600; line-height: 1.45;">${escapeHtml(item.Message || '-')}</p>
+            ${safeAttach ? `
+              <div style="margin: 0 0 8px 0;">
+                <a href="${escapeHtml(safeAttach)}" target="_blank" rel="noopener noreferrer" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--primary); text-decoration: none;">
+                  <i class="fa-solid fa-paperclip"></i> ${escapeHtml(attachName !== '-' ? attachName : 'View attachment')}
+                </a>
+              </div>
+            ` : ''}
+            <p style="margin: 0 0 10px 0;"><small class="mono-num" style="color: var(--text-muted); font-size: 11px;">Submitted: ${escapeHtml(new Date(item.SubmittedDate || item.submittedDate || Date.now()).toLocaleString())}</small></p>
+            <div class="admin-response" style="background: var(--surface); padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); font-size: 12.5px;">
               <strong style="color: var(--secondary);"><i class="fa-solid fa-reply" style="color: var(--primary); margin-right: 4px;"></i>Admin Response:</strong>
               <span style="margin-left: 4px;">${hasReply ? escapeHtml(item.AdminResponse) : '<em style="color: var(--text-muted);">Waiting for official response...</em>'}</span>
             </div>
@@ -4441,12 +4675,10 @@ export async function loadUserFeedback(forceRefresh = false) {
           htmlContent += `
             <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
               <button class="btn btn-sm btn-secondary" onclick="changeFeedbackPage(-1)" ${currentFeedbackPage === 1 ? 'disabled style="opacity: 0.5;"' : ''}><i class="fa-solid fa-chevron-left"></i> Prev</button>
-              <span style="font-size: 12.5px; font-weight: 700; color: var(--text-muted);">Page ${currentFeedbackPage} of ${totalPages}</span>
+              <span class="mono-num" style="font-size: 12px; font-weight: 700; color: var(--text-muted);">Page ${currentFeedbackPage} of ${totalPages}</span>
               <button class="btn btn-sm btn-secondary" onclick="changeFeedbackPage(1)" ${currentFeedbackPage === totalPages ? 'disabled style="opacity: 0.5;"' : ''}>Next <i class="fa-solid fa-chevron-right"></i></button>
             </div>
           `;
-        } else {
-          htmlContent += `<div class="inline-data-load-status done" data-end-of-list="true"><i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>All Material Loaded</span></div>`;
         }
 
         container.innerHTML = htmlContent;
@@ -4455,7 +4687,7 @@ export async function loadUserFeedback(forceRefresh = false) {
       const hasCachedForUser = _cachedUserFeedbackUid === curUid && Array.isArray(_cachedUserFeedbackList);
       if (hasCachedForUser) {
         renderFeedbackList(_cachedUserFeedbackList);
-        if (!forceRefresh && (Date.now() - _lastUserFeedbackCheckedAt) < 10000) {
+        if (!forceRefresh && (Date.now() - _lastUserFeedbackCheckedAt) < 45000) {
           return;
         }
       } else {

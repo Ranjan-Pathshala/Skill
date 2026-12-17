@@ -259,13 +259,19 @@ function _normalizeAndSplitWeakVaultEntries(list, uid) {
                 targetSources = Array.from(new Set(targetSources.map(s => (s === 'typing' ? 'audio' : s))));
             }
             // Auto-heal any legacy ghost 'audio' entries when confirmed history shows ZERO Audio tests
-            if (healGhostAudioEntries) {
+            // (never override explicit Audio Hard Words / Audio Lookup entries chosen in Dictation studio)
+            const catStrLow = String(v.category || '').toLowerCase().trim();
+            const isExplicitAudioLookup = catStrLow === 'audio hard words' ||
+                catStrLow.startsWith('audio hard word') ||
+                catStrLow.startsWith('audio lookup') ||
+                (String(v.sourceType || '').toLowerCase().trim() === 'audio' && String(v.typed || '').toLowerCase().trim() === 'hard word lookup');
+            if (healGhostAudioEntries && !isExplicitAudioLookup) {
                 targetSources = Array.from(new Set(targetSources.map(s => reconcileSourceWithUserHistory(s, historyStreams, matchedMat))));
             }
             let healedCat = v.category;
             if (healMisclassifiedTypingToAudio && targetSources[0] === 'audio' && /^typing\s+test\s*·/i.test(String(healedCat || ''))) {
                 healedCat = String(healedCat).replace(/^typing\s+test\s*·/i, 'Audio Test ·');
-            } else if (healGhostAudioEntries && targetSources[0] !== 'audio' && /^audio\s+test\s*·/i.test(String(healedCat || ''))) {
+            } else if (healGhostAudioEntries && !isExplicitAudioLookup && targetSources[0] !== 'audio' && /^audio\s+test\s*·/i.test(String(healedCat || ''))) {
                 const replacementPrefix = targetSources[0] === 'pitman' ? 'Pitman Test ·' : 'Typing Test ·';
                 healedCat = String(healedCat).replace(/^audio\s+test\s*·/i, replacementPrefix);
             }
@@ -282,7 +288,24 @@ function _normalizeAndSplitWeakVaultEntries(list, uid) {
                     existing.count = Math.max(Number(existing.count) || 1, addWrong);
                     existing.wrongCount = existing.count;
                     existing.correctCount = Math.max(Number(existing.correctCount) || 0, Number(v.correctCount) || 0);
-                    existing.mastered = Boolean(existing.mastered && v.mastered);
+                    const exMasterMs = Number(existing.masteredAtMs) || (existing.mastered ? (Number(existing.updatedAtMs) || 1) : 0);
+                    const vMasterMs = Number(v.masteredAtMs) || (v.mastered ? (Number(v.updatedAtMs) || 1) : 0);
+                    const exUpdMs = Math.max(Number(existing.updatedAtMs) || 0, exMasterMs, Number(existing.lastMissedAtMs) || 0);
+                    const vUpdMs = Math.max(Number(v.updatedAtMs) || 0, vMasterMs, Number(v.lastMissedAtMs) || 0);
+                    if (vUpdMs > exUpdMs) {
+                        existing.mastered = Boolean(v.mastered);
+                        existing.masteredAtMs = v.mastered ? Math.max(exMasterMs, vMasterMs) : 0;
+                        existing.updatedAtMs = vUpdMs;
+                    } else if (exUpdMs > vUpdMs) {
+                        existing.mastered = Boolean(existing.mastered);
+                        existing.masteredAtMs = existing.mastered ? Math.max(exMasterMs, vMasterMs) : 0;
+                        existing.updatedAtMs = exUpdMs;
+                    } else {
+                        existing.mastered = Boolean(existing.mastered || v.mastered);
+                        existing.masteredAtMs = existing.mastered ? Math.max(exMasterMs, vMasterMs) : 0;
+                        existing.updatedAtMs = Math.max(exUpdMs, vUpdMs);
+                    }
+                    existing.lastMissedAtMs = Math.max(Number(existing.lastMissedAtMs) || 0, Number(v.lastMissedAtMs) || 0);
                     mutated = true;
                 } else {
                     const clone = {
@@ -334,7 +357,8 @@ window.getWeakOutlinesVault = function() {
 
 export let _weakVaultClearArmUntil = 0;
 
-window.saveWeakOutlinesVault = function(list) {
+window.saveWeakOutlinesVault = function(list, opts = {}) {
+        const isImmediate = Boolean(opts && opts.immediate);
         invalidateWeakVaultMemoCache();
         window.__rpWeakVaultBackfillSettledSig = '';
         try {
@@ -357,7 +381,9 @@ window.saveWeakOutlinesVault = function(list) {
         if (typeof window.syncWeeklyErrorTrendToBackend === 'function') {
             window.syncWeeklyErrorTrendToBackend(list);
         }
-        if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
+        if (typeof syncUserCloudStateToBackend === 'function') {
+            syncUserCloudStateToBackend({}, isImmediate);
+        }
     };
 
 window.classifyWeakWordSources = function(item) {
@@ -589,7 +615,9 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
                 existing.lastSeen = item.lastSeen || todayStr;
                 existing.lastMissedAt = nowIso;
                 existing.lastMissedAtMs = nowMs;
+                existing.updatedAtMs = nowMs;
                 existing.mastered = false;
+                existing.masteredAtMs = 0;
                 existing.ownerUserId = uid;
             } else {
                 const created = {
@@ -604,7 +632,9 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
                     lastSeen: item.lastSeen || todayStr,
                     lastMissedAt: nowIso,
                     lastMissedAtMs: nowMs,
+                    updatedAtMs: nowMs,
                     mastered: false,
+                    masteredAtMs: 0,
                     ownerUserId: uid
                 };
                 vault.unshift(created);
@@ -625,16 +655,46 @@ let _weeklyTrendFetchInFlight = false;
 let _weeklyTrendServerEntries = [];
 let _weeklyTrendActiveStream = 'all';
 
+export function parseWeakVaultFlexibleTimestampMs(raw) {
+    if (raw === null || raw === undefined || raw === '') return 0;
+    const minValidMs = Date.UTC(2020, 0, 1);
+    if (typeof raw === 'number') {
+        return (Number.isFinite(raw) && raw >= minValidMs) ? raw : 0;
+    }
+    const str = String(raw).trim();
+    if (!str || str === '-') return 0;
+    if (/^\d{10,15}$/.test(str)) {
+        const num = Number(str);
+        return (Number.isFinite(num) && num >= minValidMs) ? num : 0;
+    }
+    // Check if string lacks a 4-digit year (e.g. "03 Apr", "12 May") — V8 defaults yearless dates to 2001!
+    const hasFourDigitYear = /\b(?:19|20)\d{2}\b/.test(str);
+    if (!hasFourDigitYear) {
+        const nowYear = new Date().getFullYear();
+        const withCurYear = Date.parse(`${str} ${nowYear}`);
+        if (Number.isFinite(withCurYear) && withCurYear >= minValidMs) {
+            if (withCurYear > Date.now() + 3 * 86400000) {
+                const withPrevYear = Date.parse(`${str} ${nowYear - 1}`);
+                if (Number.isFinite(withPrevYear) && withPrevYear >= minValidMs) return withPrevYear;
+            }
+            return withCurYear;
+        }
+    }
+    const parsed = Date.parse(str);
+    if (Number.isFinite(parsed) && parsed >= minValidMs) return parsed;
+    return 0;
+}
+
 function _parseItemTimestampMs(item) {
     if (!item || typeof item !== 'object') return 0;
     const minValidMs = Date.UTC(2020, 0, 1);
     const direct = Number(item.lastMissedAtMs || item.updatedAtMs || 0);
     if (Number.isFinite(direct) && direct >= minValidMs) return direct;
-    const candidates = [item.lastMissedAt, item.lastSeenAt, item.updatedAt];
+    const candidates = [item.lastMissedAt, item.lastSeenAt, item.updatedAt, item.lastSeen];
     for (let i = 0; i < candidates.length; i++) {
         if (!candidates[i]) continue;
-        const parsed = Date.parse(String(candidates[i]));
-        if (Number.isFinite(parsed) && parsed >= minValidMs) return parsed;
+        const parsed = parseWeakVaultFlexibleTimestampMs(candidates[i]);
+        if (parsed >= minValidMs) return parsed;
     }
     return 0;
 }
@@ -1290,14 +1350,18 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
         const maxCount = Math.max(1, topWords[0]?.count || 1);
         return topWords.map((item, idx) => {
             const pct = Math.max(18, Math.round((item.count / maxCount) * 100));
-            const safeWord = esc(item.word);
-            const safeJsWord = safeWord.replace(/'/g, "\\'");
+            const rawWord = String(item.word || '');
+            const safeWord = esc(rawWord);
+            const safeJsWord = esc(rawWord.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
             const primarySrc = item.sources[0] || 'typing';
             const srcClass = primarySrc === 'pitman' ? 'is-pitman' : (primarySrc === 'typing' ? 'is-typing' : 'is-audio');
             const srcLabel = primarySrc === 'pitman' ? 'Pitman' : (primarySrc === 'typing' ? 'Typing' : 'Audio');
             const usersTag = isOverallCol
                 ? `<span class="rp-trend-users-tag mono-num" title="Reported across students">${item.userCount || 1}u</span>`
                 : '';
+            const fixBtnHtml = isOverallCol
+                ? ''
+                : `<button type="button" class="btn btn-secondary btn-sm rp-trend-practice-btn" onclick="launchWeeklyErrorTrendDrill('${safeJsWord}')" title="Practice ${safeWord}">Fix</button>`;
             return `
               <div class="rp-trend-word-row">
                 <span class="rp-trend-rank-num mono-num">${idx + 1}</span>
@@ -1312,7 +1376,7 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
                 </div>
                 <div class="rp-trend-word-right">
                   <span class="rp-trend-count-pill mono-num">${item.count}x</span>
-                  <button type="button" class="btn btn-secondary btn-sm rp-trend-practice-btn" onclick="launchWeeklyErrorTrendDrill('${safeJsWord}')" title="Practice ${safeWord}">Fix</button>
+                  ${fixBtnHtml}
                 </div>
               </div>
             `;
@@ -1616,7 +1680,7 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                 const sourcePrefix = isPitman ? 'Pitman Test' : (isTyping ? 'Typing Test' : 'Audio Test');
                 const sourceLabel = examName ? `${sourcePrefix} · ${examName}` : sourcePrefix;
                 const dateLabel = String(rec.date || rec.Date || '').slice(0, 12) || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-                const parsedRecMs = Date.parse(String(rec.date || rec.Date || rec.timestamp || rec.Timestamp || '')) || Date.now();
+                const parsedRecMs = parseWeakVaultFlexibleTimestampMs(rec.timestamp || rec.Timestamp || rec.date || rec.Date) || Date.now();
                 const parsedRecIso = new Date(parsedRecMs).toISOString();
 
                 const { missed } = window.extractAccurateWeakWordsFromDiff(refText.slice(0, 8000), userText.slice(0, 8000));
@@ -1639,8 +1703,13 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                         existing.category = sourceLabel;
                         existing.lastSeen = dateLabel;
                         existing.lastMissedAt = parsedRecIso;
-                        existing.lastMissedAtMs = parsedRecMs;
-                        existing.mastered = false;
+                        existing.lastMissedAtMs = Math.max(Number(existing.lastMissedAtMs) || 0, parsedRecMs);
+                        const prevMasteredAtMs = Number(existing.masteredAtMs) || (existing.mastered ? (Number(existing.updatedAtMs) || 0) : 0);
+                        if (!existing.mastered || (prevMasteredAtMs > 0 && parsedRecMs > prevMasteredAtMs)) {
+                            existing.mastered = false;
+                            existing.masteredAtMs = 0;
+                        }
+                        existing.updatedAtMs = Math.max(Number(existing.updatedAtMs) || 0, parsedRecMs);
                         existing.ownerUserId = currentUid;
                     } else {
                         const newEntry = {
@@ -1655,7 +1724,9 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                             lastSeen: dateLabel,
                             lastMissedAt: parsedRecIso,
                             lastMissedAtMs: parsedRecMs,
+                            updatedAtMs: parsedRecMs,
                             mastered: false,
+                            masteredAtMs: 0,
                             ownerUserId: currentUid
                         };
                         vault.unshift(newEntry);
@@ -1675,6 +1746,8 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                     const scopedVaultKey = `${WEAK_VAULT_STORAGE_KEY}::${currentUid}`;
                     const taggedVault = vault.slice(0, 1000).map(item => (item && typeof item === 'object' ? { ...item, ownerUserId: currentUid } : item));
                     localStorage.setItem(scopedVaultKey, JSON.stringify(taggedVault));
+                    invalidateWeakVaultMemoCache();
+                    window.__rpWeakVaultBackfillSettledSig = '';
                     window.__rpWeakVaultPendingCloudSync = true;
                 } catch (e) {}
             }
@@ -1743,19 +1816,48 @@ window.seedWeakVaultFromHistoryOrMaterials = function() {
         return window.syncWeakVaultFromAudioAndPitmanHistory();
     };
 
+let _weakMasterToggleLockUntil = 0;
 window.toggleWeakOutlineMastered = function(word, sourceType = '') {
+        const nowMs = Date.now();
+        if (nowMs < _weakMasterToggleLockUntil) return;
+        _weakMasterToggleLockUntil = nowMs + 260;
         const target = String(word || '').trim().toLowerCase();
         const src = String(sourceType || '').trim().toLowerCase();
         if (!target) return;
         const vault = window.getWeakOutlinesVault();
-        const item = vault.find(v => String(v.word || '').toLowerCase() === target && (!src || window.classifyWeakWordSources(v)[0] === src));
+        const item = (src
+            ? vault.find(v => String(v.word || '').trim().toLowerCase() === target && window.classifyWeakWordSources(v)[0] === src)
+            : null) || vault.find(v => String(v.word || '').trim().toLowerCase() === target);
         if (!item) return;
         item.mastered = !item.mastered;
-        window.saveWeakOutlinesVault(vault);
-        window.renderWeakOutlinesVaultModalList();
-        if (typeof showToast === 'function') {
-            showToast(item.mastered ? `Marked "${item.word}" as Mastered.` : `Moved "${item.word}" back to Needs Practice.`, 'success');
+        item.masteredAtMs = item.mastered ? nowMs : 0;
+        item.updatedAtMs = nowMs;
+        item.lastSeen = new Date(nowMs).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+        if (item.mastered) {
+            item.correctCount = Math.max(Number(item.correctCount) || 0, 1);
         }
+        window.saveWeakOutlinesVault(vault, { immediate: true });
+        window.renderWeakOutlinesVaultModalList();
+        window.renderDashboardWeakOutlinesVault(true);
+        const modalMasterBtn = document.getElementById('pitman-inspector-master-toggle-btn');
+        if (modalMasterBtn && String(window.__currentInspectedPitmanWord || '').trim().toLowerCase() === target) {
+            modalMasterBtn.className = `btn btn-sm ${item.mastered ? 'btn-success' : 'btn-primary'}`;
+            modalMasterBtn.innerHTML = item.mastered
+                ? '<i class="fas fa-check-circle"></i> Marked Fixed (Undo)'
+                : '<i class="fas fa-check"></i> Mark as Fixed';
+        }
+        if (typeof showToast === 'function') {
+            showToast(item.mastered ? `Marked "${item.word}" as Mastered & Saved.` : `Moved "${item.word}" back to Needs Practice.`, 'success');
+        }
+    };
+
+window.toggleCurrentInspectedWeakWordMastered = function() {
+        const w = String(window.__currentInspectedPitmanWord || '').trim();
+        if (!w) {
+            if (typeof showToast === 'function') showToast('Select a word first to mark as fixed.');
+            return;
+        }
+        window.toggleWeakOutlineMastered(w, window.__currentInspectedPitmanSource || '');
     };
 
 window.__selectedWeakVaultWords = window.__selectedWeakVaultWords || new Set();
@@ -1812,7 +1914,7 @@ window.deleteSelectedWeakOutlineWords = function() {
                 return !selSet.has(`${wLow}::${src}`) && !selSet.has(wLow);
             });
             selSet.clear();
-            window.saveWeakOutlinesVault(vault);
+            window.saveWeakOutlinesVault(vault, { immediate: true });
             window.renderWeakOutlinesVaultModalList();
             window.renderDashboardWeakOutlinesVault(true);
             if (typeof showToast === 'function') showToast(`Deleted ${count} selected word${count === 1 ? '' : 's'} from Weak Outlines Vault.`);
@@ -1842,7 +1944,7 @@ window.deleteWeakOutlineWord = function(word, skipConfirm = false, sourceType = 
             if (window.__selectedWeakVaultWords) {
                 window.__selectedWeakVaultWords.delete(src ? `${target}::${src}` : target);
             }
-            window.saveWeakOutlinesVault(vault);
+            window.saveWeakOutlinesVault(vault, { immediate: true });
             window.renderWeakOutlinesVaultModalList();
             window.renderDashboardWeakOutlinesVault(true);
             if (typeof showToast === 'function') showToast(`Removed "${word}" from your Weak Outlines Vault.`);
@@ -1866,7 +1968,7 @@ window.clearAllWeakOutlinesVault = function() {
         }
         const doClearAll = () => {
             if (window.__selectedWeakVaultWords) window.__selectedWeakVaultWords.clear();
-            window.saveWeakOutlinesVault([]);
+            window.saveWeakOutlinesVault([], { immediate: true });
             window.renderWeakOutlinesVaultModalList();
             window.renderDashboardWeakOutlinesVault(true);
             if (typeof showToast === 'function') showToast('Cleared all words from your Weak Outlines Vault.');
@@ -1961,26 +2063,48 @@ window.openLockedWordInWordsTab = function(rawWord) {
         }, 60);
     };
 
-window.inspectPitmanWordInVault = function(word, inlineOnly = false) {
+window.inspectPitmanWordInVault = function(word, inlineOnly = false, preferredSourceType = '') {
         const cleanWord = String(word || '').trim();
         if (!cleanWord) {
             window.renderInlinePitmanInspectorEmpty();
             return;
         }
         const vault = window.seedWeakVaultFromHistoryOrMaterials();
-        if (!vault.some(v => String(v.word || '').toLowerCase() === cleanWord.toLowerCase())) {
-            window.recordWordsIntoWeakOutlinesVault([{ word: cleanWord, typed: 'Stroke Lookup', category: 'Pitman Lookup' }], 'Pitman Lookup');
+        const prefNorm = String(preferredSourceType || '').trim().toLowerCase();
+        const tabNorm = String(window.__weakVaultSourceTab || '').trim().toLowerCase();
+        const existingMatch = vault.find(v => String(v.word || '').toLowerCase() === cleanWord.toLowerCase());
+        const resolvedSrc = (prefNorm === 'audio' || prefNorm === 'pitman' || prefNorm === 'typing')
+            ? prefNorm
+            : ((tabNorm === 'audio' || tabNorm === 'pitman' || tabNorm === 'typing')
+                ? tabNorm
+                : (existingMatch ? (window.classifyWeakWordSources(existingMatch)[0] || 'pitman') : 'pitman'));
+
+        const existsInSameSource = vault.some(v =>
+            String(v.word || '').toLowerCase() === cleanWord.toLowerCase() &&
+            (window.classifyWeakWordSources(v)[0] || '') === resolvedSrc
+        );
+        if (!existsInSameSource) {
+            const catLabel = resolvedSrc === 'audio'
+                ? 'Audio Hard Words'
+                : (resolvedSrc === 'typing' ? 'Typing Lookup' : 'Pitman Lookup');
+            const typedTag = resolvedSrc === 'audio' ? 'Hard Word Lookup' : 'Stroke Lookup';
+            window.recordWordsIntoWeakOutlinesVault(
+                [{ word: cleanWord, typed: typedTag, category: catLabel, sourceType: resolvedSrc }],
+                catLabel,
+                resolvedSrc
+            );
         }
 
         const info = window.describePitmanShorthandOutline(cleanWord);
         window.__currentInspectedPitmanWord = info.word;
+        window.__currentInspectedPitmanSource = resolvedSrc;
 
         // Check Words & Outlines availability AND user access permissions (never leak locked outline images)
         const wordStatus = window.getWeakVaultWordTabStatus(cleanWord);
         const resolvedExistingOutlineUrl = (wordStatus.exists && wordStatus.unlocked) ? wordStatus.outlineUrl : '';
         const isLockedInWordsTab = Boolean(wordStatus.exists && !wordStatus.unlocked);
-        const safeOutlineUrlJs = resolvedExistingOutlineUrl.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        const safeWordJs = window.escapeHtml(info.word).replace(/'/g, "\\'");
+        const safeOutlineUrlJs = window.escapeHtml(resolvedExistingOutlineUrl.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const safeWordJs = window.escapeHtml(String(info.word || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         const stageVisualHtml = isLockedInWordsTab
           ? `<div style="width:100%; max-width:320px; margin:0 auto; text-align:center; padding:16px 14px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
                <div style="font-size:13px; font-weight:800; color:var(--secondary); margin-bottom:4px;"><i class="fa-solid fa-lock" style="color:#d97706; margin-right:5px;"></i>Available in Words Tab</div>
@@ -2034,6 +2158,17 @@ window.inspectPitmanWordInVault = function(word, inlineOnly = false) {
         const stage = document.getElementById('pitman-outline-svg-stage');
         const notes = document.getElementById('pitman-outline-Coaching-notes');
         const input = document.getElementById('pitman-inspector-practice-input');
+        const modalMasterBtn = document.getElementById('pitman-inspector-master-toggle-btn');
+        if (modalMasterBtn) {
+            const inspectedItem = vault.find(v => String(v.word || '').trim().toLowerCase() === String(info.word || '').trim().toLowerCase() && window.classifyWeakWordSources(v)[0] === resolvedSrc)
+                || vault.find(v => String(v.word || '').trim().toLowerCase() === String(info.word || '').trim().toLowerCase());
+            const isMasteredNow = Boolean(inspectedItem && inspectedItem.mastered);
+            modalMasterBtn.style.display = 'inline-flex';
+            modalMasterBtn.className = `btn btn-sm ${isMasteredNow ? 'btn-success' : 'btn-primary'}`;
+            modalMasterBtn.innerHTML = isMasteredNow
+                ? '<i class="fas fa-check-circle"></i> Marked Fixed (Undo)'
+                : '<i class="fas fa-check"></i> Mark as Fixed';
+        }
         if (posBadge) posBadge.textContent = resolvedExistingOutlineUrl ? info.word : info.position;
         if (stage) {
             stage.innerHTML = `
@@ -2066,15 +2201,22 @@ window.checkPitmanInspectorPracticeInput = function(inputEl) {
             progressEl.style.color = matches >= 5 ? '#059669' : 'var(--primary)';
         }
         if (matches >= 5) {
+            const nowMs = Date.now();
             const vault = window.getWeakOutlinesVault();
-            const item = vault.find(v => String(v.word || '').toLowerCase() === target);
+            const prefSrc = String(window.__currentInspectedPitmanSource || '').toLowerCase().trim();
+            const item = (prefSrc
+                ? vault.find(v => String(v.word || '').toLowerCase() === target && (window.classifyWeakWordSources(v)[0] || '') === prefSrc)
+                : null) || vault.find(v => String(v.word || '').toLowerCase() === target);
             if (item) {
                 item.mastered = true;
+                item.masteredAtMs = nowMs;
+                item.updatedAtMs = nowMs;
                 item.correctCount = (Number(item.correctCount) || 0) + 1;
-                item.lastSeen = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+                item.lastSeen = new Date(nowMs).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
             }
-            window.saveWeakOutlinesVault(vault);
+            window.saveWeakOutlinesVault(vault, { immediate: true });
             window.renderWeakOutlinesVaultModalList();
+            window.renderDashboardWeakOutlinesVault(true);
             inputEl.value = '';
             if (progressEl) progressEl.textContent = '5 / 5 Mastered';
             if (typeof showToast === 'function') showToast(`Mastered "${window.__currentInspectedPitmanWord}"! Marked complete in your Vault.`, 'success');
@@ -2248,14 +2390,14 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                 inlineListEl.innerHTML = visibleSlice.map(({ item, primarySrc: itemSrc, itemKey, wordKey, wrongNum: wrongTimes, correctNum: correctTimes }) => {
                     const rawWord = String(item.word || '');
                     const safeWord = window.escapeHtml(rawWord);
-                    const safeJs = safeWord.replace(/'/g, "\\'");
+                    const safeJs = window.escapeHtml(rawWord.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
                     const isChecked = Boolean(window.__selectedWeakVaultWords && (window.__selectedWeakVaultWords.has(itemKey) || window.__selectedWeakVaultWords.has(wordKey)));
                     const totalTimes = wrongTimes + correctTimes;
 
                     const wordTabStatus = getFastWordStatus(rawWord);
                     const isUnlockedWord = Boolean(wordTabStatus.exists && wordTabStatus.unlocked && wordTabStatus.outlineUrl);
                     const isLockedWord = Boolean(wordTabStatus.exists && !wordTabStatus.unlocked);
-                    const safeOutlineJs = (wordTabStatus.outlineUrl || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    const safeOutlineJs = window.escapeHtml(String(wordTabStatus.outlineUrl || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
                     const wordActionBtnHtml = isUnlockedWord
                       ? `<button type="button" class="btn btn-sm btn-secondary" style="padding:4px 9px; font-size:11px; white-space:nowrap;" onclick="if(typeof openEmbeddedImageModal==='function') openEmbeddedImageModal('${safeOutlineJs}', '${safeJs}')"><i class="fa-regular fa-image"></i> Outline</button>`
                       : (isLockedWord
@@ -2351,11 +2493,14 @@ window.renderWeakOutlinesVaultModalList = function() {
             const wrongTimes = Number(item.wrongCount ?? item.count) || 1;
             const correctTimes = Number(item.correctCount) || 0;
             const totalTimes = wrongTimes + correctTimes;
+            const itemSrc = window.classifyWeakWordSources(item)[0] || 'pitman';
+            const safeWord = window.escapeHtml(String(item.word || ''));
+            const safeJsWord = window.escapeHtml(String(item.word || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
             return `
-            <div onclick="inspectPitmanWordInVault('${window.escapeHtml(String(item.word)).replace(/'/g, "\\'")}')" style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 12px; border: 1.5px solid ${item.mastered ? 'rgba(16,185,129,0.4)' : 'var(--border)'}; background: ${item.mastered ? 'rgba(16,185,129,0.06)' : 'var(--background)'}; cursor: pointer; transition: all 0.15s ease;">
-                <div>
+            <div onclick="inspectPitmanWordInVault('${safeJsWord}', false, '${itemSrc}')" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 12px; border: 1.5px solid ${item.mastered ? 'rgba(16,185,129,0.4)' : 'var(--border)'}; background: ${item.mastered ? 'rgba(16,185,129,0.06)' : 'var(--background)'}; cursor: pointer; transition: all 0.15s ease;">
+                <div style="min-width: 0; flex: 1;">
                     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                        <strong style="font-size: 14px; color: var(--secondary);">${window.escapeHtml(item.word)}</strong>
+                        <strong style="font-size: 14px; color: var(--secondary);">${safeWord}</strong>
                         <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted);">${window.escapeHtml(item.category || 'Steno')}</span>
                         <span style="font-size: 10.5px; font-weight: 800; color: #e11d48; font-variant-numeric:tabular-nums;">Wrong: ${wrongTimes}x</span>
                         <span style="font-size: 10.5px; font-weight: 800; color: #059669; font-variant-numeric:tabular-nums;">Correct: ${correctTimes}x</span>
@@ -2364,9 +2509,14 @@ window.renderWeakOutlinesVaultModalList = function() {
                     </div>
                     <div style="font-size: 11px; color: var(--text-muted); margin-top: 3px;">Last Typed: <span class="mono-num" style="color: #e11d48; font-weight: 700;">${window.escapeHtml(item.typed || 'Outline Drill')}</span> &bull; ${window.escapeHtml(item.lastSeen || 'Active')}</div>
                 </div>
-                <button type="button" class="btn btn-sm btn-secondary" style="font-size: 11px; font-weight: 800; padding: 5px 10px; color: var(--primary);">
-                    <i class="fas fa-pen-nib"></i> View Stroke
-                </button>
+                <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                    <button type="button" onclick="event.stopPropagation(); toggleWeakOutlineMastered('${safeJsWord}', '${itemSrc}')" class="btn btn-sm ${item.mastered ? 'btn-success' : 'btn-secondary'}" style="font-size: 11px; font-weight: 800; padding: 5px 9px;" title="${item.mastered ? 'Marked Fixed (Click to Undo)' : 'Mark as Fixed / Mastered'}">
+                        <i class="fas ${item.mastered ? 'fa-rotate-left' : 'fa-check'}"></i> ${item.mastered ? 'Fixed' : 'Mark Fix'}
+                    </button>
+                    <button type="button" class="btn btn-sm btn-secondary" style="font-size: 11px; font-weight: 800; padding: 5px 10px; color: var(--primary);">
+                        <i class="fas fa-pen-nib"></i> View Stroke
+                    </button>
+                </div>
             </div>
         `;
         }).join('');
@@ -2374,7 +2524,7 @@ window.renderWeakOutlinesVaultModalList = function() {
 
 window.clearMasteredWeakOutlines = function() {
         const vault = window.getWeakOutlinesVault().filter(v => !v.mastered);
-        window.saveWeakOutlinesVault(vault);
+        window.saveWeakOutlinesVault(vault, { immediate: true });
         window.renderWeakOutlinesVaultModalList();
         if (typeof showToast === 'function') showToast('Cleared mastered words from Weak Outlines Vault.');
     };
@@ -2891,6 +3041,10 @@ export function getActiveDictationAudioElement() {
     }
 
 window.rewindAudioDictationByPedal = function(seconds) {
+        if (window.activeScheduledLiveTestObj) {
+            if (typeof showToast === 'function') showToast('🚫 Rewind is disabled during Live Exam.', 'warning');
+            return;
+        }
         const audio = getActiveDictationAudioElement();
         const delta = Number(seconds) || 3;
         if (audio && !isNaN(audio.currentTime)) {
