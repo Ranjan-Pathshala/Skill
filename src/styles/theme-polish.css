@@ -8648,7 +8648,11 @@ body.dark-mode input[type="datetime-local"].rp-date-input-visible {
   justify-content: center;
 }
 @media (max-width: 640px) {
-  .rp-mobile-hide-label {
+  .rp-mobile-hide-label,
+  .rp-hide-bar-label {
+    display: none !important;
+  }
+  .rp-pdf-viewonly-badge {
     display: none !important;
   }
   .rp-outline-viewer-bar {
@@ -9282,3 +9286,212 @@ body.rp-learning-practice-active .app-view {
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   AUDIO-ONLY DARK HEADER, INTEGRATED PLAYER CARD, VIDEO PILLS & PDF TOOLBAR
+   ========================================================================== */
+#reader-modal.rp-reader-audio-dark-mode {
+  background: #020617 !important;
+}
+#reader-modal.rp-reader-audio-dark-mode > .modal-content {
+  background: #020617 !important;
+  color: #f8fafc !important;
+}
+#reader-modal.rp-reader-audio-dark-mode #reader-modal-top-bar {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22) !important;
+  color: #f8fafc !important;
+}
+#reader-modal.rp-reader-audio-dark-mode #modal-title {
+  color: #f8fafc !important;
+}
+#reader-modal.rp-reader-audio-dark-mode #reader-modal-top-bar .btn-secondary {
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+}
+#reader-modal.rp-reader-audio-dark-mode #reader-modal-top-bar .btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.22) !important;
+}
+#reader-modal.rp-reader-audio-dark-mode #modal-viewport {
+  background: radial-gradient(circle at 50% 18%, rgba(37, 99, 235, 0.16), transparent 62%), #020617 !important;
+}
+
+.rp-hide-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.rp-audio-only-stage {
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 20px;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+.rp-audio-only-card {
+  width: 100%;
+  max-width: 720px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 18px;
+  padding: 26px 24px;
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: 0 22px 54px rgba(2, 6, 23, 0.6);
+}
+.rp-audio-integrated-jump {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(2, 6, 23, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.rp-audio-integrated-jump-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rp-audio-jump-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rp-audio-jump-presets .rp-video-jump-pill {
+  background: rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.28);
+}
+.rp-audio-jump-presets .rp-video-jump-pill:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #ffffff;
+}
+.rp-audio-only-notes {
+  width: 100%;
+  max-width: 720px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+  font-size: 12.5px;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rp-video-jump-pill {
+  min-height: 28px;
+  padding: 4px 11px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rp-video-jump-pill:hover {
+  background: rgba(255, 255, 255, 0.24) !important;
+  border-color: rgba(255, 255, 255, 0.42) !important;
+  color: #ffffff !important;
+}
+
+.rp-pdf-viewonly-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.1);
+  color: #dc2626;
+  border: 1px solid rgba(220, 38, 38, 0.28);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.rp-pdf-page-jump-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 9px;
+  margin: 0;
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--secondary);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.rp-pdf-page-jump-pill:hover,
+.rp-pdf-page-jump-pill:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+.rp-pdf-page-jump-pill #custom-pdf-page-input {
+  border: none;
+  border-bottom: 1.5px dashed rgba(37, 99, 235, 0.45);
+  background: transparent;
+  width: 34px;
+  text-align: center;
+  font-weight: 800;
+  color: var(--primary);
+  outline: none;
+  padding: 0 2px;
+}
+.rp-pdf-page-jump-pill #custom-pdf-page-input:focus {
+  border-bottom-color: var(--primary);
+}
+
+/* Interactive 5-Star Rating Picker (Book Reviews Modal) */
+.rp-star-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rp-star-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 5px;
+  font-size: 19px;
+  line-height: 1;
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: transform 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+}
+.rp-star-btn.is-active,
+.rp-star-btn.is-hover {
+  color: #f59e0b;
+}
+.rp-star-btn:hover {
+  transform: scale(1.12);
+  background: rgba(245, 158, 11, 0.1);
+}
+.rp-star-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+

@@ -399,14 +399,25 @@ body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
       #reader-modal-top-bar {
         flex-wrap: wrap !important;
         padding: 5px 8px !important;
+        row-gap: 5px !important;
       }
       #embedded-image-top-bar > div:first-child,
       #reader-modal-top-bar > #modal-title {
         flex: 1 1 100% !important;
         max-width: 100% !important;
       }
-      #embedded-image-top-bar > div:last-child,
       #reader-modal-top-bar > #reader-modal-inline-controls {
+        flex: 1 1 0% !important;
+        min-width: 0 !important;
+        overflow-x: auto !important;
+        max-width: 100% !important;
+        scrollbar-width: none;
+      }
+      #reader-modal-top-bar > #reader-modal-right-actions {
+        flex-shrink: 0 !important;
+        margin-left: auto !important;
+      }
+      #embedded-image-top-bar > div:last-child {
         overflow-x: auto !important;
         max-width: 100% !important;
         scrollbar-width: none;

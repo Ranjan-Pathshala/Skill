@@ -1149,9 +1149,11 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
       return resolved || findInState();
     }
 
-export function notifyPortalDownload(title, status = 'started', detail = '') {
+export function notifyPortalDownload(title, status = 'started', detail = '', opts = null) {
       const cleanTitle = String(title || 'File').trim().slice(0, 90);
-      const cleanDetail = String(detail || '').trim();
+      const rawDetail = String(detail || '').trim();
+      const isSilentStart = rawDetail.toLowerCase() === 'silent' || Boolean(opts && opts.silentToast);
+      const cleanDetail = rawDetail.toLowerCase() === 'silent' ? '' : rawDetail;
       const st = String(status || 'started').toLowerCase();
       let toastMsg = '';
       let notifTitle = '';
@@ -1173,8 +1175,10 @@ export function notifyPortalDownload(title, status = 'started', detail = '') {
         notifMsg = cleanDetail || 'Preparing file for download...';
         notifCat = 'info';
       }
-      showToast(toastMsg, { allowInViewer: true });
-      if (st !== 'started' || !cleanDetail.includes('silent')) {
+      if (!isSilentStart) {
+        showToast(toastMsg, { allowInViewer: true });
+      }
+      if (st !== 'started' || !isSilentStart) {
         try {
           if (typeof window.pushPortalNotification === 'function') {
             window.pushPortalNotification(notifTitle, notifMsg, notifCat, portalState.activeTab || 'dashboard');

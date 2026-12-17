@@ -4409,6 +4409,7 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
 
         const modal = document.getElementById('reference-video-modal');
         const viewport = document.getElementById('ref-video-modal-viewport');
+        const playerHost = document.getElementById('ref-video-player-host') || viewport;
         const titleElem = document.getElementById('ref-video-modal-title');
         const openPdfBtn = document.getElementById('ref-video-open-pdf-btn');
 
@@ -4435,13 +4436,24 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
           ''
         ).trim();
         const hasAnyAttachedPdf = Boolean(resolvedAttachedPdf || matchedMatForPdf?.HasAttachedPdf);
+        const resolvedVideoMatId = cleanMatId || String(matchedMatForPdf?.ID || matchedMatForPdf?.id || '').trim();
+        window._activeRefVideoMeta = {
+          url: cleanRawUrl,
+          title: cleanTitle || 'Reference Video',
+          attachedPdfUrl: resolvedAttachedPdf,
+          materialId: resolvedVideoMatId
+        };
+        const switchAudioBtn = document.getElementById('ref-video-switch-audio-btn');
+        if (switchAudioBtn) {
+          switchAudioBtn.style.display = cleanRawUrl ? 'inline-flex' : 'none';
+        }
         window._activeRefVideoAttachedPdf = hasAnyAttachedPdf
           ? {
               url: resolvedAttachedPdf,
               title: `${cleanTitle || 'Video Lecture'} — Lecture PDF`,
               accessLevel: String(matchedMatForPdf?.AccessLevel || 'user').toLowerCase(),
               targetBatch: String(matchedMatForPdf?.TargetBatch || ''),
-              id: String(matchedMatForPdf?.ID || cleanMatId || ''),
+              id: resolvedVideoMatId,
               pdfDownloadable: hasExplicitPdfDl ? String(rawPdfDlVal).trim() : undefined
             }
           : null;
@@ -4462,7 +4474,7 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
               title: cleanTitle || 'Video Lecture',
               accessLevel: vidAccessLevel,
               targetBatch: vidTargetBatch,
-              materialId: cleanMatId || String(matchedMatForPdf?.ID || matchedMatForPdf?.id || '')
+              materialId: resolvedVideoMatId
             }
           : null;
         if (vidDownloadBtn) {
@@ -4477,7 +4489,7 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
           : '';
 
         if (titleElem) titleElem.innerText = (cleanTitle || 'Reference Video') + clipLabelText;
-        if (!modal || !viewport) return;
+        if (!modal || !viewport || !playerHost) return;
         if (typeof window.showInstantPortalActionLoader === 'function') {
           window.showInstantPortalActionLoader('Loading Video Player…', cleanTitle || 'Reference Video', 900);
         }
@@ -4494,10 +4506,16 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         url.includes('youtu.be')
       );
 
+      const hintedDurationMins = parseFloat(String(matchedMatForPdf?.TimeLimit || '0'));
+      const initialHintDurationSec = Number.isFinite(hintedDurationMins) && hintedDurationMins > 0
+        ? Math.round(hintedDurationMins * 60)
+        : 0;
+      const initialPresetHtml = buildMediaJumpPresetButtonsHtml(initialHintDurationSec, 'rp-video-jump-pill');
+
       const jumpBarHtml = `
         <div id="ref-video-jump-toolbar" style="display: none; background: #0f172a; color: #f8fafc; padding: 6px 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid #334155; z-index: 30; flex-shrink: 0;">
-          <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-            <input type="text" id="ref-video-jump-time-input" placeholder="MM:SS" style="width: 82px; padding: 3px 7px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #fff; font-size: 11.5px; font-weight: 700; margin: 0; min-height: 28px;">
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <input type="text" id="ref-video-jump-time-input" placeholder="MM:SS" style="width: 82px; padding: 3px 7px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #fff; font-size: 11.5px; font-weight: 700; margin: 0; min-height: 28px;" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.seekActiveMediaPlayerToInput('ref-video-jump-time-input');}">
             <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 28px;" onclick="window.seekActiveMediaPlayerToInput('ref-video-jump-time-input')">Go</button>
             <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#cbd5e1; margin:0 0 0 4px;">
               Speed:
@@ -4519,13 +4537,10 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
             </label>
             ${clipLabelText ? `<span style="font-size:10.5px; font-weight:800; color:#34d399; background:rgba(16,185,129,0.16); padding:2px 7px; border-radius:999px;">✂️ ${escapeHtml(clipCfg.startLabel || '00:00')} – ${escapeHtml(clipCfg.endLabel || 'End')}</span>` : ''}
           </div>
-          <div style="display: flex; gap: 4px; flex-wrap: wrap; align-items: center;">
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 26px;" onclick="window.seekActiveMediaPlayerByOffset(-30)">-30s</button>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 26px;" onclick="window.seekActiveMediaPlayerByOffset(30)">+30s</button>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 26px;" onclick="window.seekActiveMediaPlayerToSeconds(120)">02:00</button>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 26px;" onclick="window.seekActiveMediaPlayerToSeconds(300)">05:00</button>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 26px;" onclick="window.seekActiveMediaPlayerToSeconds(600)">10:00</button>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 26px;" onclick="window.seekActiveMediaPlayerToSeconds(900)">15:00</button>
+          <div id="ref-video-jump-presets" style="display: flex; gap: 5px; flex-wrap: wrap; align-items: center;">
+            <button type="button" class="btn btn-sm rp-video-jump-pill" onclick="window.seekActiveMediaPlayerByOffset(-30)">-30s</button>
+            <button type="button" class="btn btn-sm rp-video-jump-pill" onclick="window.seekActiveMediaPlayerByOffset(30)">+30s</button>
+            <span id="ref-video-dynamic-presets" style="display: inline-flex; gap: 5px; flex-wrap: wrap; align-items: center;">${initialPresetHtml}</span>
           </div>
         </div>
       `;
@@ -4581,7 +4596,7 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         `;
       }
 
-      viewport.innerHTML = mediaHtml;
+      playerHost.innerHTML = mediaHtml;
       const toggleJumpBtn = document.getElementById('ref-video-toggle-jump-btn');
       if (toggleJumpBtn) {
         const hasJumpBar = Boolean(document.getElementById('ref-video-jump-toolbar'));
@@ -4600,6 +4615,9 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         }
         html5Vid.addEventListener('loadedmetadata', () => {
           if (html5Vid.duration && isFinite(html5Vid.duration) && html5Vid.duration > 0) {
+            if (typeof window.updateRefVideoJumpPresets === 'function') {
+              window.updateRefVideoJumpPresets(html5Vid.duration);
+            }
             const mins = Math.max(1, Math.round(html5Vid.duration / 60));
             if (titleElem) titleElem.innerText = `${cleanTitle || 'Video Class'} (${mins} Mins)${clipLabelText}`;
             const matchedMat = (portalState.materialsData || []).find(m => m.ContentOrUrl === cleanRawUrl || m.Title === cleanTitle);
@@ -4615,6 +4633,9 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         if (ytId && typeof probeYouTubeVideoDuration === 'function') {
           probeYouTubeVideoDuration(ytId, (durSec) => {
             if (durSec && durSec > 0) {
+              if (typeof window.updateRefVideoJumpPresets === 'function') {
+                window.updateRefVideoJumpPresets(durSec);
+              }
               const mins = Math.max(1, Math.round(durSec / 60));
               if (titleElem) titleElem.innerText = `${cleanTitle || 'Video Class'} (${mins} Mins)${clipLabelText}`;
               const matchedMat = (portalState.materialsData || []).find(m => m.ContentOrUrl === cleanRawUrl || m.Title === cleanTitle);
@@ -4641,6 +4662,78 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         }
       }
     }
+
+function buildDynamicMediaJumpTimestamps(durationSec) {
+      const dur = Math.floor(Number(durationSec) || 0);
+      if (!Number.isFinite(dur) || dur <= 15) return [];
+      const maxJump = dur - 8;
+      if (maxJump < 20) return [];
+      if (dur < 180) {
+        const rawSteps = [Math.floor(dur * 0.25), Math.floor(dur * 0.5), Math.floor(dur * 0.75)]
+          .map((s) => Math.max(15, Math.round(s / 15) * 15))
+          .filter((s) => s > 0 && s <= maxJump);
+        return Array.from(new Set(rawSteps)).slice(0, 3);
+      }
+      const stdMarks = [60, 120, 300, 600, 900, 1200, 1800, 2700, 3600];
+      const eligible = stdMarks.filter((s) => s <= maxJump && !(dur >= 420 && s === 60));
+      if (eligible.length > 5) {
+        const step = Math.ceil(eligible.length / 5);
+        return eligible.filter((_, idx) => idx % step === 0).slice(0, 5);
+      }
+      return eligible;
+    }
+
+function buildMediaJumpPresetButtonsHtml(durationSec, pillClassName = 'rp-video-jump-pill') {
+      const marks = buildDynamicMediaJumpTimestamps(durationSec);
+      return marks.map((sec) => {
+        const label = typeof window.formatSecondsAsMmSs === 'function'
+          ? window.formatSecondsAsMmSs(sec)
+          : formatAudioTimeMmSs(sec);
+        return `<button type="button" class="btn btn-sm ${pillClassName}" onclick="window.seekActiveMediaPlayerToSeconds(${sec})">${escapeHtml(label)}</button>`;
+      }).join('');
+    }
+
+window.updateRefVideoJumpPresets = function(durationSec) {
+      const slot = document.getElementById('ref-video-dynamic-presets');
+      if (slot) {
+        slot.innerHTML = buildMediaJumpPresetButtonsHtml(durationSec, 'rp-video-jump-pill');
+      }
+    };
+
+window.updateUniversalAudioJumpPresets = function(durationSec) {
+      const dur = Number(durationSec) || 0;
+      if (dur > 0) {
+        window.__rpAudioMetadataDurationSec = Math.floor(dur);
+        universalVirtualTotalSec = Math.floor(dur);
+        const totEl = document.getElementById('universal-audio-tot-time');
+        const sliderEl = document.getElementById('universal-audio-seek-slider');
+        if (totEl) totEl.innerText = formatAudioTimeMmSs(dur);
+        if (sliderEl) sliderEl.max = String(Math.max(1, Math.floor(dur)));
+        const chipEl = document.getElementById('vc-audio-duration-chip');
+        if (chipEl) {
+          chipEl.innerHTML = `<i class="fa-regular fa-clock"></i> ${escapeHtml(formatAudioTimeMmSs(dur))}`;
+          chipEl.style.display = 'inline-flex';
+        }
+        const metaDurEl = document.getElementById('vc-audio-meta-duration');
+        if (metaDurEl) metaDurEl.textContent = formatAudioTimeMmSs(dur);
+      }
+      const slot = document.getElementById('vc-audio-dynamic-jump-presets');
+      if (slot) {
+        slot.innerHTML = buildMediaJumpPresetButtonsHtml(dur, 'rp-video-jump-pill');
+      }
+    };
+
+window.switchActiveRefVideoToAudio = function() {
+      const meta = window._activeRefVideoMeta;
+      if (!meta || !meta.url) {
+        showToast('Audio mode is unavailable for this video.', 'warning');
+        return;
+      }
+      closeReferenceVideoModal();
+      if (typeof window.openUniversalMediaViewer === 'function') {
+        window.openUniversalMediaViewer(meta.url, meta.title || 'Video Lecture', true, meta.materialId || '');
+      }
+    };
 
 window.toggleRefVideoJumpToolbar = function() {
       const bar = document.getElementById('ref-video-jump-toolbar');
@@ -4693,10 +4786,10 @@ window.setActiveRefVideoSpeed = function(rawRate) {
 
 window.fallbackRefDriveVideoToPreview = function(previewUrl) {
       const safeUrl = String(previewUrl || '').trim();
-      const viewport = document.getElementById('ref-video-modal-viewport');
+      const playerHost = document.getElementById('ref-video-player-host') || document.getElementById('ref-video-modal-viewport');
       // Only fall back to credentialless Drive preview when the zero-footprint proxy is unavailable
-      if (window.__RP_MEDIA_PROXY_AVAILABLE__ === false && safeUrl && /^https:\/\/drive\.google\.com\/file\/d\/[a-zA-Z0-9_-]+\/preview$/i.test(safeUrl) && viewport) {
-        viewport.innerHTML = `
+      if (window.__RP_MEDIA_PROXY_AVAILABLE__ === false && safeUrl && /^https:\/\/drive\.google\.com\/file\/d\/[a-zA-Z0-9_-]+\/preview$/i.test(safeUrl) && playerHost) {
+        playerHost.innerHTML = `
           <div style="position:relative; width:100%; height:100%; background:#000;">
             <iframe id="ref-drive-video-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-presentation" src="${escapeHtml(safeUrl)}" style="width:100%; height:100%; border:none; display:block; background:#000;" allow="autoplay; fullscreen" allowfullscreen></iframe>
             <div style="position:absolute; top:0; right:0; width:58px; height:56px; background:#000; z-index:20; pointer-events:auto;" aria-hidden="true"></div>
@@ -4806,13 +4899,16 @@ window.toggleCompactViewerChrome = function(viewerType, hideBar) {
 
 export function closeReferenceVideoModal() {
       const modal = document.getElementById('reference-video-modal');
+      const playerHost = document.getElementById('ref-video-player-host');
       const viewport = document.getElementById('ref-video-modal-viewport');
       try {
         const html5Vid = document.getElementById('ref-html5-video-player');
         if (html5Vid && typeof html5Vid.pause === 'function') html5Vid.pause();
       } catch (_pErr) {}
       window._activeRefVideoAttachedPdf = null;
-      if (viewport) viewport.innerHTML = '';
+      window._activeRefVideoMeta = null;
+      if (playerHost) playerHost.innerHTML = '';
+      else if (viewport) viewport.innerHTML = '';
       if (modal) modal.style.display = 'none';
       exitImmersiveFullscreenLock('reference-video');
     }
@@ -4830,7 +4926,7 @@ export let universalAudioTimeSyncInterval = null;
 
 export let universalVirtualElapsedSec = 0;
 
-export let universalVirtualTotalSec = 600;
+export let universalVirtualTotalSec = 0;
 
 export let universalVirtualPlaying = false;
 
@@ -4866,8 +4962,12 @@ export function startUniversalAudioTimeBarSync() {
               universalVirtualElapsedSec = parsed.info.currentTime;
             }
             if (typeof parsed.info.duration === 'number' && parsed.info.duration > 0) {
+              const prevYtDur = Number(window.__rpUniversalYtDurationSec || 0);
               window.__rpUniversalYtDurationSec = parsed.info.duration;
               universalVirtualTotalSec = Math.floor(parsed.info.duration);
+              if (Math.abs(prevYtDur - parsed.info.duration) >= 1 && typeof window.updateUniversalAudioJumpPresets === 'function') {
+                window.updateUniversalAudioJumpPresets(parsed.info.duration);
+              }
             }
             if (typeof parsed.info.playerState === 'number') {
               // 1 = playing, 2 = paused, 0 = ended
@@ -4911,7 +5011,9 @@ export function startUniversalAudioTimeBarSync() {
 
         if (mediaEl && typeof mediaEl.currentTime === 'number') {
           const cur = mediaEl.currentTime || 0;
-          const dur = (Number.isFinite(mediaEl.duration) && mediaEl.duration > 0) ? mediaEl.duration : 0;
+          const dur = (Number.isFinite(mediaEl.duration) && mediaEl.duration > 0)
+            ? mediaEl.duration
+            : Number(window.__rpAudioMetadataDurationSec || 0);
           curEl.innerText = formatAudioTimeMmSs(cur);
           totEl.innerText = dur > 0 ? formatAudioTimeMmSs(dur) : '--:--';
           if (dur > 0 && !window.__rpUniversalAudioScrubbing) {
@@ -4924,17 +5026,24 @@ export function startUniversalAudioTimeBarSync() {
           }
         } else {
           const ytDur = Number(window.__rpUniversalYtDurationSec || 0);
-          const effectiveDur = ytDur > 0 ? ytDur : (universalVirtualTotalSec || 600);
+          const effectiveDur = ytDur > 0 ? ytDur : Number(window.__rpAudioMetadataDurationSec || universalVirtualTotalSec || 0);
           if (universalVirtualPlaying) {
-            universalVirtualElapsedSec = Math.min(effectiveDur, universalVirtualElapsedSec + 0.5);
+            universalVirtualElapsedSec = effectiveDur > 0
+              ? Math.min(effectiveDur, universalVirtualElapsedSec + 0.5)
+              : (universalVirtualElapsedSec + 0.5);
           }
           const cur = universalVirtualElapsedSec;
           curEl.innerText = formatAudioTimeMmSs(cur);
-          totEl.innerText = ytDur > 0 ? formatAudioTimeMmSs(ytDur) : formatAudioTimeMmSs(effectiveDur);
+          totEl.innerText = effectiveDur > 0 ? formatAudioTimeMmSs(effectiveDur) : '--:--';
           if (!window.__rpUniversalAudioScrubbing) {
-            sliderEl.max = String(Math.max(1, Math.floor(effectiveDur)));
-            sliderEl.value = String(Math.min(Math.floor(effectiveDur), Math.floor(cur)));
-            if (fillEl) fillEl.style.width = `${Math.min(100, Math.max(0, (cur / Math.max(1, effectiveDur)) * 100))}%`;
+            if (effectiveDur > 0) {
+              sliderEl.max = String(Math.max(1, Math.floor(effectiveDur)));
+              sliderEl.value = String(Math.min(Math.floor(effectiveDur), Math.floor(cur)));
+              if (fillEl) fillEl.style.width = `${Math.min(100, Math.max(0, (cur / Math.max(1, effectiveDur)) * 100))}%`;
+            } else {
+              sliderEl.value = '0';
+              if (fillEl) fillEl.style.width = '0%';
+            }
           }
           if (typeof window.syncUniversalAudioPlayPauseUI === 'function') {
             window.syncUniversalAudioPlayPauseUI(Boolean(universalVirtualPlaying));
@@ -6218,10 +6327,16 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       const modal = document.getElementById('reader-modal');
       const body = document.getElementById('modal-viewport');
       if (!modal || !body) return;
+      modal.classList.remove('rp-reader-audio-dark-mode');
+      const globalReaderWm = document.getElementById('reader-modal-global-watermark');
+      if (globalReaderWm) globalReaderWm.style.display = 'none';
       const titleEl = document.getElementById('modal-title');
       const docTitle = String(title || 'Protected Study Document').trim();
 
-      if (titleEl) titleEl.innerText = docTitle;
+      if (titleEl) {
+        titleEl.innerText = docTitle;
+        titleEl.title = docTitle;
+      }
       if (typeof window.showInstantPortalActionLoader === 'function') {
         window.showInstantPortalActionLoader('Loading Document…', docTitle, 12000);
       }
@@ -6408,19 +6523,22 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
       const downloadBtnHtml = canDownloadDoc && rawUrl
         ? `<button type="button" class="rp-viewer-ico-btn" style="width:auto; padding:0 9px; gap:5px; font-size:11px; font-weight:800; color:#059669; border-color:rgba(16,185,129,0.4);" onclick="window.downloadActiveReaderDoc && window.downloadActiveReaderDoc()" title="Download Material" aria-label="Download Material"><i class="fa-solid fa-download"></i><span>Download</span></button>`
-        : `<span style="font-size:10.5px; font-weight:800; color:var(--danger, #dc2626); background:rgba(220,38,38,0.08); padding:3px 8px; border:1px solid rgba(220,38,38,0.28); border-radius:6px; white-space:nowrap;" title="This document cannot be downloaded"><i class="fa-solid fa-ban"></i> Can't be downloaded</span>`;
+        : `<span class="rp-pdf-viewonly-badge" title="View-Only Document — Downloading is disabled"><i class="fa-solid fa-lock"></i> <span>View-Only</span></span>`;
+
+      const zoomOutSvg = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/><path d="M8 11h6"/></svg>`;
+      const zoomInSvg = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>`;
 
       const inlineControls = document.getElementById('reader-modal-inline-controls');
       if (inlineControls) {
         inlineControls.innerHTML = `
           <button type="button" class="rp-viewer-ico-btn" id="pdf-prev-page-btn" onclick="changeCustomPdfPage(-1)" title="Previous Page" aria-label="Previous Page"><i class="fa-solid fa-chevron-left"></i></button>
-          <span class="mono-num" style="display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:800; color:var(--secondary); padding:1px 6px; background:var(--background); border:1px solid var(--border); border-radius:6px; white-space:nowrap;">
-            <input type="number" id="custom-pdf-page-input" min="1" value="1" aria-label="Jump to page" onchange="jumpToCustomPdfPage(this.value)" onkeydown="if(event.key==='Enter'){jumpToCustomPdfPage(this.value);this.blur();}" style="width:42px; border:none; background:transparent; text-align:center; font-weight:800; font-size:11px; color:var(--secondary); outline:none; padding:1px 0;">
+          <label id="custom-pdf-page-jump-wrap" class="mono-num rp-pdf-page-jump-pill" title="Click to jump directly to a page" onclick="const inp=document.getElementById('custom-pdf-page-input'); if(inp){inp.focus(); inp.select();}">
+            <input type="number" id="custom-pdf-page-input" min="1" value="1" aria-label="Jump to page" onchange="jumpToCustomPdfPage(this.value)" onkeydown="if(event.key==='Enter'){jumpToCustomPdfPage(this.value);this.blur();}" onfocus="this.select()">
             <span id="custom-pdf-page-indicator">/ 1 · 100%</span>
-          </span>
+          </label>
           <button type="button" class="rp-viewer-ico-btn" id="pdf-next-page-btn" onclick="changeCustomPdfPage(1)" title="Next Page" aria-label="Next Page"><i class="fa-solid fa-chevron-right"></i></button>
-          <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(-0.2)" title="Zoom Out" aria-label="Zoom Out"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
-          <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(0.2)" title="Zoom In" aria-label="Zoom In"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+          <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(-0.2)" title="Zoom Out (-)" aria-label="Zoom Out">${zoomOutSvg}</button>
+          <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(0.2)" title="Zoom In (+)" aria-label="Zoom In">${zoomInSvg}</button>
           <button type="button" class="rp-viewer-ico-btn" onclick="resetPdfZoom()" title="Reset Zoom (100%)" aria-label="Reset Zoom"><i class="fa-solid fa-compress"></i></button>
           ${downloadBtnHtml}
         `;
@@ -6463,13 +6581,14 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         body.style.overscrollBehavior = 'contain';
         body.innerHTML = `
           <div class="watermark-text-container" style="position: relative; width: 100%; height: 100%; min-height: 0; background: #ffffff !important; color-scheme: light !important; display: flex; flex-direction: column; overflow: hidden; flex: 1;">
-            <div id="custom-pdf-scroll-container" oncontextmenu="return false;" style="width: 100%; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; background: linear-gradient(180deg, #eef2ff 0%, #f1f5f9 36%, #f8fafc 100%) !important; display: block; text-align: center; padding: 8px; position: relative; z-index: 5; -webkit-overflow-scrolling: touch;">
+            <div id="custom-pdf-scroll-container" oncontextmenu="return false;" style="width: 100%; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; background: linear-gradient(180deg, #eef2ff 0%, #f1f5f9 36%, #f8fafc 100%) !important; display: flex; flex-direction: column; align-items: stretch; padding: 10px; box-sizing: border-box; position: relative; z-index: 5; -webkit-overflow-scrolling: touch;">
               <div id="custom-pdf-status-msg" class="rp-pdf-loader-host">${renderPdfLoaderHtml('Opening Study Material', docTitle, null, 'indigo')}</div>
-              ${maxPreviewPages > 0 ? `<div id="custom-pdf-preview-cap-banner" style="max-width:720px; margin:0 auto 10px auto; padding:10px 14px; border-radius:10px; background:linear-gradient(135deg,#fffbeb,#fef3c7); border:1px solid #f59e0b; color:#92400e; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px; font-weight:700; text-align:left;"><span><i class="fa-solid fa-eye"></i> Free Sample Preview (First ${maxPreviewPages} Pages) — Pinch to zoom or swipe left/right to turn pages.</span>${previewBookId ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 12px; font-size:11.5px;" onclick="closeModal(); window.openBookCheckoutModal && window.openBookCheckoutModal('${escapeHtml(previewBookId)}', 'virtual')"><i class="fa-solid fa-lock-open"></i> Buy Full eBook</button>` : ''}</div>` : ''}
-              <div id="pdf-zoomable-wrapper" style="background: #ffffff; box-shadow: 0 8px 26px rgba(15, 23, 42, 0.12); border: 1px solid #cbd5e1; border-radius: 6px; display: inline-block; margin: 0 auto; position: relative; vertical-align: top;">
+              ${maxPreviewPages > 0 ? `<div id="custom-pdf-preview-cap-banner" style="width:100%; max-width:720px; margin:0 auto 10px auto; padding:10px 14px; border-radius:10px; background:linear-gradient(135deg,#fffbeb,#fef3c7); border:1px solid #f59e0b; color:#92400e; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px; font-weight:700; text-align:left; box-sizing:border-box; flex-shrink:0;"><span><i class="fa-solid fa-eye"></i> Free Sample Preview (First ${maxPreviewPages} Pages) — Pinch to zoom or swipe left/right to turn pages.</span>${previewBookId ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 12px; font-size:11.5px; flex-shrink:0;" onclick="closeModal(); window.openBookCheckoutModal && window.openBookCheckoutModal('${escapeHtml(previewBookId)}', 'virtual')"><i class="fa-solid fa-lock-open"></i> Buy Full eBook</button>` : ''}</div>` : ''}
+              <div id="pdf-zoomable-wrapper" style="background: #ffffff; box-shadow: 0 8px 26px rgba(15, 23, 42, 0.12); border: 1px solid #cbd5e1; border-radius: 6px; width: max-content; margin: 0 auto; position: relative; overflow: hidden; flex-shrink: 0;">
                 <canvas id="custom-pdf-canvas" style="display: block; background: #ffffff;"></canvas>
+                <div class="global-watermark-layer rp-pdf-page-watermark" style="position: absolute; inset: 0; opacity: 0.075; z-index: 6; pointer-events: none; color: #0f172a; overflow: hidden;"></div>
               </div>
-              <div id="custom-pdf-fallback-frame" style="display: none; width: 100%; height: 100%; min-height: 180px; margin: 0 auto; background: #ffffff; border-radius: 6px; overflow: hidden; box-shadow: 0 8px 26px rgba(15,23,42,0.1); vertical-align: top;"></div>
+              <div id="custom-pdf-fallback-frame" style="display: none; width: 100%; height: 100%; min-height: 180px; margin: 0 auto; background: #ffffff; border-radius: 6px; overflow: hidden; box-shadow: 0 8px 26px rgba(15,23,42,0.1); position: relative; flex-shrink: 0;"></div>
             </div>
           </div>
         `;
@@ -7241,7 +7360,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                   if (knownByteLength >= 15 * 1024 * 1024) {
                     await tryMountGasRangePdf(knownByteLength);
                   } else {
-                    if (statusMsgEl) startPdfProgressTrickle(76, 'Fetching Study Document', 'Loading via secure cloud relay...', 'violet', 400);
+                    if (statusMsgEl) startPdfProgressTrickle(76, 'Fetching Study Document', 'Loading document securely...', 'violet', 400);
                     const proxyRes = await apiCall('getDriveFileBase64', relayPayload, true);
                     stopPdfProgressTrickle();
                     if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
@@ -7403,8 +7522,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
       if (fallbackEl) {
         fallbackEl.style.display = 'block';
-        fallbackEl.innerHTML = buildFallbackEmbedHtml(embedTargetUrl, lastServerPdfErrorMsg);
+        fallbackEl.innerHTML = `${buildFallbackEmbedHtml(embedTargetUrl, lastServerPdfErrorMsg)}<div class="global-watermark-layer rp-pdf-page-watermark" style="position: absolute; inset: 0; opacity: 0.075; z-index: 6; pointer-events: none; color: #0f172a; overflow: hidden;"></div>`;
         applyFallbackPdfZoomLayout();
+        renderGlobalWatermark();
       }
       if (resolvedFallbackEmbedBaseUrl) {
         customPdfRawEmbedUrl = resolvedFallbackEmbedBaseUrl;
@@ -7768,8 +7888,8 @@ export async function renderCustomPdfPage(pageNum) {
         const topBar = document.getElementById('reader-modal-top-bar');
         const topBarH = (topBar && topBar.style.display !== 'none') ? topBar.offsetHeight : 42;
         const unscaledViewport = page.getViewport({ scale: 1.0 });
-        const containerAvailW = Math.max(240, ((scrollContainer && scrollContainer.clientWidth > 120) ? scrollContainer.clientWidth : (window.innerWidth || 360)) - 16);
-        const containerAvailH = Math.max(260, ((scrollContainer && scrollContainer.clientHeight > 120) ? scrollContainer.clientHeight : ((window.innerHeight || 640) - topBarH)) - 16);
+        const containerAvailW = Math.max(240, ((scrollContainer && scrollContainer.clientWidth > 120) ? scrollContainer.clientWidth : (window.innerWidth || 360)) - 24);
+        const containerAvailH = Math.max(260, ((scrollContainer && scrollContainer.clientHeight > 120) ? scrollContainer.clientHeight : ((window.innerHeight || 640) - topBarH)) - 24);
         const fitWidthScale = containerAvailW / Math.max(1, unscaledViewport.width);
         const fitHeightScale = containerAvailH / Math.max(1, unscaledViewport.height);
         // True Fit-to-Screen: fits full page width & height inside the screen on open across mobile, tablet & desktop
@@ -16036,15 +16156,11 @@ window.toggleExerciseHardWordsPanel = toggleExerciseHardWordsPanel;
 
 
 window.toggleUniversalAudioJumpToolbar = function() {
-    const bar = document.getElementById('vc-audio-jump-toolbar');
-    const btn = document.getElementById('vc-audio-toggle-jump-btn');
-    if (!bar) return;
-    const isHidden = bar.style.display === 'none' || !bar.style.display;
-    bar.style.display = isHidden ? 'flex' : 'none';
-    if (btn) {
-      btn.innerHTML = isHidden
-        ? '<i class="fa-solid fa-chevron-up"></i> <span>Hide Jump</span>'
-        : '<i class="fa-solid fa-clock"></i> <span>Jump</span>';
+    const row = document.getElementById('vc-audio-integrated-jump');
+    if (row) {
+      row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const inp = document.getElementById('audio-lecture-jump-time-input');
+      if (inp) inp.focus();
     }
   };
 
@@ -16053,6 +16169,7 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
     const cleanMatId = String(materialId || '').trim();
     const startTabEpoch = window._rpTabActionEpoch || 0;
     let effectiveRawUrl = String(rawUrl || '').trim();
+    let hydratedMatRec = null;
     if ((!effectiveRawUrl || effectiveRawUrl === '-' || effectiveRawUrl.startsWith('STREAM_REF:')) && cleanMatId) {
       if (typeof window.showInstantPortalActionLoader === 'function') {
         window.showInstantPortalActionLoader('Loading Media…', title || 'Syncing audio stream', 12000);
@@ -16060,6 +16177,7 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
       try {
         const rec = await resolveOrHydrateMaterialRecord(cleanMatId, { type: 'videocourse', materialId: cleanMatId });
         if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+        hydratedMatRec = rec || null;
         const rUrl = rec ? String(rec.ContentOrUrl || rec.VoiceUrl || rec.AudioUrl || '').trim() : '';
         if (rUrl && rUrl !== '-' && !rUrl.startsWith('STREAM_REF:')) {
           effectiveRawUrl = rUrl;
@@ -16101,6 +16219,9 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
       }
       if (detectedResourceKind === 'external') {
         if (!modal || !viewport) return;
+        modal.classList.remove('rp-reader-audio-dark-mode');
+        const globalWmEl = document.getElementById('reader-modal-global-watermark');
+        if (globalWmEl) globalWmEl.style.display = 'flex';
         if (titleElem) titleElem.innerText = title || 'Attached Resource Link';
         if (inlineControls) inlineControls.innerHTML = '';
         let hostLabel = 'External Resource';
@@ -16146,10 +16267,17 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
       String(title || '').toLowerCase().includes('audio')
     );
 
+    const matchedAudioMat = hydratedMatRec || (portalState.materialsData || []).find(
+      (m) => (cleanMatId && String(m?.ID || m?.id || '').trim() === cleanMatId) || String(m?.ContentOrUrl || '').trim() === String(rawUrl).trim() || (title && String(m?.Title || '').trim() === String(title).trim())
+    ) || null;
+    const effectiveMatId = cleanMatId || String(matchedAudioMat?.ID || matchedAudioMat?.id || '').trim();
+
     if (titleElem) {
-      titleElem.innerText = isAudioLectureMode
-        ? ('🎧 Audio Only: ' + (title || 'Video Course Lecture'))
+      const topBarTitle = isAudioLectureMode
+        ? ('Audio Only: ' + (title || 'Video Course Lecture'))
         : (title || 'Media Viewer');
+      titleElem.innerText = topBarTitle;
+      titleElem.title = topBarTitle;
     }
 
     if (url.includes('github.com') && url.includes('/blob/')) {
@@ -16163,6 +16291,7 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
     const escJsArg = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
     const safeTitleJs = escJsArg(title || 'Video Lecture');
     const safeUrlJs = escJsArg(rawUrl);
+    const safeMatIdJs = escJsArg(effectiveMatId);
     const clipCfg = typeof window.resolveMaterialMediaClipConfig === 'function'
       ? window.resolveMaterialMediaClipConfig(rawUrl, title)
       : { startSec: null, endSec: null, startLabel: '', endLabel: '', tracks: [] };
@@ -16173,37 +16302,71 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
 
     if (isAudioLectureMode) {
       if (!modal || !viewport) return;
+      modal.classList.add('rp-reader-audio-dark-mode');
+      modal.style.background = '#0f172a';
+      modal.style.setProperty('color-scheme', 'dark', 'important');
+      const globalWmEl = document.getElementById('reader-modal-global-watermark');
+      if (globalWmEl) globalWmEl.style.display = 'none';
+
+      let audioExtraMeta = {};
+      try {
+        if (matchedAudioMat?.ExtraMetaJson && matchedAudioMat.ExtraMetaJson !== '-') {
+          audioExtraMeta = typeof matchedAudioMat.ExtraMetaJson === 'object'
+            ? matchedAudioMat.ExtraMetaJson
+            : JSON.parse(String(matchedAudioMat.ExtraMetaJson));
+        }
+      } catch (_amErr) {}
+      const audioAttachedPdf = String(
+        matchedAudioMat?.AttachedPdfUrl || matchedAudioMat?.attachedPdfUrl || audioExtraMeta?.AttachedPdfUrl || audioExtraMeta?.attachedPdfUrl || ''
+      ).trim();
+      const hasAudioAttachedPdf = Boolean((audioAttachedPdf && audioAttachedPdf !== '-') || matchedAudioMat?.HasAttachedPdf);
+      const audioPdfDlVal = matchedAudioMat?.PdfDownloadable ?? matchedAudioMat?.pdfDownloadable ?? audioExtraMeta?.PdfDownloadable ?? audioExtraMeta?.pdfDownloadable ?? '';
+      const audioPdfDlJs = String(audioPdfDlVal ?? '').trim();
+      const safeAudioPdfJs = escJsArg(audioAttachedPdf && audioAttachedPdf !== '-' ? audioAttachedPdf : '');
+      const safeAudioAccessJs = escJsArg(String(matchedAudioMat?.AccessLevel || 'user').toLowerCase());
+      const safeAudioBatchJs = escJsArg(String(matchedAudioMat?.TargetBatch || ''));
+
+      const hintedAudioMins = parseFloat(String(matchedAudioMat?.TimeLimit || '0'));
+      const hintedAudioSec = Number.isFinite(hintedAudioMins) && hintedAudioMins > 0 ? Math.round(hintedAudioMins * 60) : 0;
+      window.__rpAudioMetadataDurationSec = hintedAudioSec;
+      universalVirtualTotalSec = hintedAudioSec;
+      const initialAudioJumpPresetsHtml = buildMediaJumpPresetButtonsHtml(hintedAudioSec, 'rp-video-jump-pill');
+
+      const matCategory = String(matchedAudioMat?.Subtab || matchedAudioMat?.Category || '').trim();
+      const matBatch = String(matchedAudioMat?.TargetBatch || '').trim();
+      const matRawDate = matchedAudioMat?.ExamDate || matchedAudioMat?.CreatedAt || matchedAudioMat?.UploadedDate || '';
+      const matDateLabel = matRawDate && typeof formatHumanReadableDate === 'function' ? formatHumanReadableDate(matRawDate) : '';
+      const matNotes = String(
+        audioExtraMeta?.Notes || audioExtraMeta?.notes || matchedAudioMat?.Description || matchedAudioMat?.description || ''
+      ).trim();
+      const validMatNotes = (matNotes && matNotes !== '-' && matNotes !== url) ? matNotes : '';
+
       if (inlineControls) {
         inlineControls.innerHTML = `
-          <button type="button" id="vc-audio-toggle-jump-btn" class="rp-viewer-ico-btn" style="width:auto; padding:0 8px; gap:4px; font-size:11px; font-weight:700;" onclick="window.toggleUniversalAudioJumpToolbar()" title="Show / Hide Jump Controls"><i class="fa-solid fa-clock"></i> <span>Jump</span></button>
-          <button type="button" class="rp-viewer-ico-btn" style="width:auto; padding:0 8px; gap:4px; font-size:11px; font-weight:700;" onclick="openReferenceVideoModal('${safeUrlJs}', '${safeTitleJs}')" title="Switch to Full Video Mode"><i class="fa-solid fa-film"></i> <span>Video</span></button>
+          ${hasAudioAttachedPdf ? `<button type="button" class="btn btn-sm" style="padding:3px 10px; min-height:28px; gap:5px; font-size:11px; font-weight:800; background:#dc2626; color:#fff; border:1px solid #ef4444; white-space:nowrap;" onclick="openPdfModal('${safeAudioPdfJs}', '${safeTitleJs} — Lecture PDF', '${safeAudioAccessJs}', '${safeAudioBatchJs}', { materialId: '${safeMatIdJs}', preferAttachedPdf: true${audioPdfDlJs && audioPdfDlJs !== '-' ? `, allowDownloadOverride: '${escJsArg(audioPdfDlJs)}'` : ''} })" title="Open Attached Lecture PDF"><i class="fa-solid fa-file-pdf"></i> <span>Lecture PDF</span></button>` : ''}
+          <button type="button" class="btn btn-sm rp-viewer-dark-btn" style="width:auto; padding:3px 10px; min-height:28px; gap:5px; font-size:11px; font-weight:700; white-space:nowrap;" onclick="openReferenceVideoModal('${safeUrlJs}', '${safeTitleJs}', '', '${safeMatIdJs}')" title="Switch to Full Video Mode"><i class="fa-solid fa-film"></i> <span>Video</span></button>
         `;
       }
+      if (typeof window.toggleCompactViewerChrome === 'function') {
+        window.toggleCompactViewerChrome('reader', false);
+      }
+
       viewport.innerHTML = `
-        <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; height:100%; background:#0f172a; color:#fff; padding:14px; box-sizing:border-box; gap:12px;" oncontextmenu="return false;">
-          <!-- Collapsible Jump to Time Strip (Hidden by default so audio view stays ultra-clean) -->
-          <div id="vc-audio-jump-toolbar" style="display:none; width:100%; max-width:560px; background:rgba(30,41,59,0.92); border:1px solid #334155; border-radius:10px; padding:7px 10px; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;">
-            <div style="display:flex; align-items:center; gap:5px;">
-              <input type="text" id="audio-lecture-jump-time-input" placeholder="MM:SS" style="width:82px; padding:3px 7px; border-radius:6px; border:1px solid #475569; background:#0f172a; color:#fff; font-size:11px; font-weight:700; margin:0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.seekActiveMediaPlayerToInput('audio-lecture-jump-time-input');}">
-              <button type="button" class="btn btn-sm btn-primary" style="padding:3px 8px; font-size:10.5px; min-height:24px;" onclick="window.seekActiveMediaPlayerToInput('audio-lecture-jump-time-input')">Go</button>
-            </div>
-            <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; font-size:10.5px; min-height:24px; background:#1e293b; color:#e2e8f0; border:1px solid #334155;" onclick="window.seekActiveMediaPlayerByOffset(-30)">-30s</button>
-              <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; font-size:10.5px; min-height:24px; background:#1e293b; color:#e2e8f0; border:1px solid #334155;" onclick="window.seekActiveMediaPlayerByOffset(30)">+30s</button>
-              <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; font-size:10.5px; min-height:24px; background:#1e293b; color:#38bdf8; border:1px solid #334155;" onclick="window.seekActiveMediaPlayerToSeconds(300)">05:00</button>
-              <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; font-size:10.5px; min-height:24px; background:#1e293b; color:#38bdf8; border:1px solid #334155;" onclick="window.seekActiveMediaPlayerToSeconds(600)">10:00</button>
-            </div>
-          </div>
-
-          <div style="background:rgba(255,255,255,0.05); border:1px solid rgba(148,163,184,0.22); border-radius:16px; padding:18px 20px; max-width:560px; width:100%; display:flex; flex-direction:column; align-items:center; gap:14px;">
-            <div style="text-align:center;">
-              <div style="font-size:11px; font-weight:800; color:#34d399; letter-spacing:0.04em; margin-bottom:4px;">
-                <i class="fa-solid fa-headphones"></i> PROTECTED MP3 AUDIO-ONLY MODE${hasClipWindow ? ` · ✂️ ${escapeHtml(clipCfg.startLabel || '00:00')}–${escapeHtml(clipCfg.endLabel || 'End')}` : ''}
+        <div class="rp-audio-only-stage" oncontextmenu="return false;">
+          <div class="rp-audio-only-card">
+            <div style="text-align:center; width:100%;">
+              <div style="display:inline-flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                <span style="font-size:11px; font-weight:800; color:#34d399; letter-spacing:0.05em; text-transform:uppercase;">
+                  <i class="fa-solid fa-headphones"></i> Audio-Only Lecture Mode${hasClipWindow ? ` · ${escapeHtml(clipCfg.startLabel || '00:00')}–${escapeHtml(clipCfg.endLabel || 'End')}` : ''}
+                </span>
+                <span id="vc-audio-duration-chip" class="mono-num" style="display:${hintedAudioSec > 0 ? 'inline-flex' : 'none'}; align-items:center; gap:5px; font-size:11px; font-weight:800; color:#38bdf8; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.28); padding:2px 9px; border-radius:999px;">
+                  <i class="fa-regular fa-clock"></i> ${hintedAudioSec > 0 ? escapeHtml(formatAudioTimeMmSs(hintedAudioSec)) : '--:--'}
+                </span>
               </div>
-              <h3 style="margin:0; font-size:16px; font-weight:800; color:#f8fafc; line-height:1.35;">${escapeHtml(title || 'Video Course Lecture')}</h3>
+              <h3 style="margin:0; font-size:clamp(16px, 2.2vw, 20px); font-weight:800; color:#f8fafc; line-height:1.35;">${escapeHtml(title || 'Video Course Lecture')}</h3>
             </div>
 
-            <div id="vc-audio-eq-visualizer" class="rp-eq-paused" style="display:flex; align-items:flex-end; justify-content:center; gap:5px; height:24px;">
+            <div id="vc-audio-eq-visualizer" class="rp-eq-paused" style="display:flex; align-items:flex-end; justify-content:center; gap:6px; height:28px;">
               <span class="rp-eq-bar" style="animation-delay:0s;"></span>
               <span class="rp-eq-bar" style="animation-delay:0.15s;"></span>
               <span class="rp-eq-bar" style="animation-delay:0.3s;"></span>
@@ -16221,14 +16384,14 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
                      src="${escapeHtml(directStreamUrl)}"></audio>
             `}
 
-            <!-- Live Time & Progress Scrubber Bar (Matches Audio & Transcription Console) -->
-            <div style="width:100%; background:rgba(15,23,42,0.75); border:1px solid #334155; border-radius:10px; padding:10px 12px; display:flex; align-items:center; gap:10px; box-sizing:border-box;">
-              <span id="universal-audio-cur-time" class="mono-num" style="font-size:12px; font-weight:800; color:#38bdf8; min-width:42px;">00:00</span>
-              <div style="position:relative; flex:1; height:22px; display:flex; align-items:center;">
+            <!-- Live Time & Progress Scrubber Bar -->
+            <div style="width:100%; background:rgba(15,23,42,0.82); border:1px solid #334155; border-radius:12px; padding:12px 14px; display:flex; align-items:center; gap:12px; box-sizing:border-box;">
+              <span id="universal-audio-cur-time" class="mono-num" style="font-size:12.5px; font-weight:800; color:#38bdf8; min-width:44px;">00:00</span>
+              <div style="position:relative; flex:1; height:24px; display:flex; align-items:center;">
                 <div style="position:absolute; left:0; right:0; height:7px; border-radius:999px; background:rgba(148,163,184,0.28); overflow:hidden; pointer-events:none;">
                   <div id="universal-audio-seek-fill" style="height:100%; width:0%; background:linear-gradient(90deg,#2563eb,#06b6d4); border-radius:999px; transition:width 0.14s linear;"></div>
                 </div>
-                <input type="range" id="universal-audio-seek-slider" min="0" max="600" value="0"
+                <input type="range" id="universal-audio-seek-slider" min="0" max="${hintedAudioSec > 0 ? hintedAudioSec : 100}" value="0"
                        onpointerdown="window.__rpUniversalAudioScrubbing=true"
                        onpointerup="window.__rpUniversalAudioScrubbing=false"
                        onpointercancel="window.__rpUniversalAudioScrubbing=false"
@@ -16236,15 +16399,15 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
                        onchange="window.__rpUniversalAudioScrubbing=false; seekUniversalAudioTimeline(this.value)"
                        style="position:relative; z-index:2; width:100%; margin:0; accent-color:#38bdf8; cursor:pointer; background:transparent;">
               </div>
-              <span id="universal-audio-tot-time" class="mono-num" style="font-size:12px; font-weight:800; color:#94a3b8; min-width:42px; text-align:right;">--:--</span>
+              <span id="universal-audio-tot-time" class="mono-num" style="font-size:12.5px; font-weight:800; color:#94a3b8; min-width:44px; text-align:right;">${hintedAudioSec > 0 ? escapeHtml(formatAudioTimeMmSs(hintedAudioSec)) : '--:--'}</span>
             </div>
 
             <!-- Unified Single Play/Pause Toggle + Skip & Speed Controls -->
-            <div style="display:flex; gap:8px; justify-content:center; align-items:center; flex-wrap:wrap; width:100%;">
-              <button type="button" class="btn btn-secondary btn-sm" style="padding:6px 11px; border-radius:10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155;" onclick="skipUniversalAudioSeconds(-10)" title="Rewind 10 seconds"><i class="fa-solid fa-backward"></i> -10s</button>
-              <button type="button" id="vc-audio-play-pause-btn" data-playing="0" class="btn btn-success btn-sm" style="min-width:110px; padding:7px 18px; border-radius:10px; font-weight:800;" onclick="window.toggleUniversalAudioModePlayPause()"><i class="fa-solid fa-play"></i> Play</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="padding:6px 11px; border-radius:10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155;" onclick="skipUniversalAudioSeconds(10)" title="Forward 10 seconds">+10s <i class="fa-solid fa-forward"></i></button>
-              <select onchange="const rate=Math.max(0.5,Math.min(4.0,parseFloat(this.value)||1)); const a=document.getElementById('universal-audio-player'); if(a){try{if('preservesPitch' in a)a.preservesPitch=true;a.playbackRate=rate;}catch(_e){a.playbackRate=Math.min(2.0,rate);}} else {sendYouTubeAudioCommand('setPlaybackRate',[Math.min(2.0,rate)]);}" title="${ytId ? 'YouTube Playback Speed (up to 2.0x)' : 'Playback Speed (up to 4.0x)'}" style="width:78px; margin:0; padding:6px 6px; border-radius:8px; background:#1e293b; color:#fff; border:1px solid #475569; font-size:11.5px; font-weight:800; flex-shrink:0;">
+            <div style="display:flex; gap:10px; justify-content:center; align-items:center; flex-wrap:wrap; width:100%;">
+              <button type="button" class="btn btn-sm rp-video-jump-pill" style="padding:7px 13px; min-height:36px; font-size:12px;" onclick="skipUniversalAudioSeconds(-10)" title="Rewind 10 seconds"><i class="fa-solid fa-backward"></i> -10s</button>
+              <button type="button" id="vc-audio-play-pause-btn" data-playing="0" class="btn btn-success btn-sm" style="min-width:124px; padding:8px 22px; min-height:38px; border-radius:10px; font-weight:800; font-size:13px;" onclick="window.toggleUniversalAudioModePlayPause()"><i class="fa-solid fa-play"></i> Play</button>
+              <button type="button" class="btn btn-sm rp-video-jump-pill" style="padding:7px 13px; min-height:36px; font-size:12px;" onclick="skipUniversalAudioSeconds(10)" title="Forward 10 seconds">+10s <i class="fa-solid fa-forward"></i></button>
+              <select onchange="const rate=Math.max(0.5,Math.min(4.0,parseFloat(this.value)||1)); const a=document.getElementById('universal-audio-player'); if(a){try{if('preservesPitch' in a)a.preservesPitch=true;a.playbackRate=rate;}catch(_e){a.playbackRate=Math.min(2.0,rate);}} else {sendYouTubeAudioCommand('setPlaybackRate',[Math.min(2.0,rate)]);}" title="${ytId ? 'YouTube Playback Speed (up to 2.0x)' : 'Playback Speed (up to 4.0x)'}" style="width:82px; margin:0; padding:7px 8px; min-height:36px; border-radius:9px; background:#1e293b; color:#fff; border:1px solid #475569; font-size:12px; font-weight:800; flex-shrink:0;">
                 <option value="0.5">0.5x</option>
                 <option value="0.75">0.75x</option>
                 <option value="1" selected>1.0x</option>
@@ -16260,12 +16423,55 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
                 <option value="4">4.0x</option>`}
               </select>
             </div>
+
+            <!-- Integrated Jump & Seeking Controls -->
+            <div id="vc-audio-integrated-jump" class="rp-audio-integrated-jump">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span style="font-size:11px; font-weight:700; color:#94a3b8;"><i class="fa-solid fa-clock"></i> Jump:</span>
+                <input type="text" id="audio-lecture-jump-time-input" placeholder="MM:SS" aria-label="Jump to time MM:SS" style="width:76px; padding:4px 8px; border-radius:7px; border:1px solid #475569; background:#0f172a; color:#fff; font-size:11.5px; font-weight:700; margin:0; min-height:28px;" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.seekActiveMediaPlayerToInput('audio-lecture-jump-time-input');}">
+                <button type="button" class="btn btn-sm btn-primary" style="padding:4px 10px; font-size:11px; min-height:28px;" onclick="window.seekActiveMediaPlayerToInput('audio-lecture-jump-time-input')">Go</button>
+              </div>
+              <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm rp-video-jump-pill" onclick="window.seekActiveMediaPlayerByOffset(-30)">-30s</button>
+                <button type="button" class="btn btn-sm rp-video-jump-pill" onclick="window.seekActiveMediaPlayerByOffset(30)">+30s</button>
+                <span id="vc-audio-dynamic-jump-presets" style="display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;">${initialAudioJumpPresetsHtml}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Lecture Details & Study Notes Panel Underneath -->
+          <div class="rp-audio-only-notes">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+              <div>
+                <div style="font-size:11px; font-weight:800; color:#38bdf8; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:4px;">Lecture Overview</div>
+                <div style="font-size:14px; font-weight:700; color:#f1f5f9;">${escapeHtml(title || 'Audio Lecture')}</div>
+                <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:6px; font-size:12px; color:#94a3b8;">
+                  ${matCategory ? `<span><i class="fa-solid fa-folder-open" style="color:#38bdf8;"></i> ${escapeHtml(matCategory)}</span>` : ''}
+                  ${matBatch ? `<span><i class="fa-solid fa-layer-group" style="color:#34d399;"></i> ${escapeHtml(matBatch)}</span>` : ''}
+                  ${matDateLabel ? `<span><i class="fa-regular fa-calendar" style="color:#fbbf24;"></i> ${escapeHtml(matDateLabel)}</span>` : ''}
+                  <span><i class="fa-regular fa-clock" style="color:#a78bfa;"></i> Duration: <strong id="vc-audio-meta-duration" class="mono-num" style="color:#e2e8f0;">${hintedAudioSec > 0 ? escapeHtml(formatAudioTimeMmSs(hintedAudioSec)) : 'Detecting...'}</strong></span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-sm rp-video-jump-pill" onclick="openReferenceVideoModal('${safeUrlJs}', '${safeTitleJs}', '', '${safeMatIdJs}')">
+                <i class="fa-solid fa-film"></i> Watch Video Version
+              </button>
+            </div>
+            ${validMatNotes ? `<p style="margin:10px 0 0 0; padding-top:10px; border-top:1px solid rgba(148,163,184,0.14); font-size:12.5px; color:#cbd5e1; line-height:1.55;">${escapeHtml(validMatNotes)}</p>` : ''}
           </div>
         </div>
       `;
       modal.style.display = 'flex';
       const audEl = document.getElementById('universal-audio-player');
       if (audEl) {
+        const handleAudioMeta = () => {
+          if (audEl.duration && Number.isFinite(audEl.duration) && audEl.duration > 0) {
+            if (typeof window.updateUniversalAudioJumpPresets === 'function') {
+              window.updateUniversalAudioJumpPresets(audEl.duration);
+            }
+          }
+        };
+        audEl.addEventListener('loadedmetadata', handleAudioMeta);
+        audEl.addEventListener('durationchange', handleAudioMeta);
         if (typeof window.bindHtml5MediaClipBounds === 'function') {
           window.bindHtml5MediaClipBounds(audEl, clipCfg.startSec, clipCfg.endSec);
         }
@@ -16277,6 +16483,18 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
             tryLoadDriveAudioIntoElement(rawUrl, 'universal-audio-player', { forceReplaceOnError: true });
           };
         }
+      } else if (ytId && typeof probeYouTubeVideoDuration === 'function') {
+        probeYouTubeVideoDuration(ytId, (durSec) => {
+          if (durSec && durSec > 0) {
+            window.__rpUniversalYtDurationSec = durSec;
+            if (typeof window.updateUniversalAudioJumpPresets === 'function') {
+              window.updateUniversalAudioJumpPresets(durSec);
+            }
+            if (matchedAudioMat) {
+              matchedAudioMat.TimeLimit = String(Math.max(1, Math.round(durSec / 60)));
+            }
+          }
+        });
       }
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('reader-modal');
       if (typeof startUniversalAudioTimeBarSync === 'function') startUniversalAudioTimeBarSync();
@@ -16284,7 +16502,7 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
     }
 
     if (typeof openReferenceVideoModal === 'function') {
-      openReferenceVideoModal(rawUrl, title);
+      openReferenceVideoModal(rawUrl, title, '', effectiveMatId);
     }
   };
 

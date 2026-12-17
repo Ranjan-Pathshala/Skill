@@ -19843,7 +19843,7 @@ function writeFeeConfigTabular_(cfg) {
   var nowIso = cfg.updatedAt || new Date().toISOString();
   upsertSettingsScalarMap({
     'FEE_UPI_ID': cfg.upiId || '-',
-    'FEE_PAYEE_NAME': cfg.payeeName || 'RP Skill | Ranjan Pathshala',
+    'FEE_PAYEE_NAME': cfg.payeeName || 'Ranjan Pathshala',
     'FEE_QR_URL': cfg.qrImageUrl || '-',
     'FEE_INSTRUCTIONS': cfg.paymentInstructions || '-',
     'FEE_MEMBER_FEE': Number(cfg.memberFee || 0) || 0,
@@ -19950,7 +19950,7 @@ function writeFeeConfigTabular_(cfg) {
 function parseFeeConfigSettings(settings) {
   var def = {
     upiId: '',
-    payeeName: 'RP Skill | Ranjan Pathshala',
+    payeeName: 'Ranjan Pathshala',
     qrImageUrl: '',
     paymentInstructions: 'Scan the UPI QR or pay via UPI app, then enter your 12-digit UTR / Transaction Reference below for quick Admin approval.',
     memberFee: 0,
@@ -20534,7 +20534,7 @@ function handleSaveFeeConfig(payload) {
   var primaryMem = cleanMemberPlans.length ? cleanMemberPlans[0] : null;
   var cfg = {
     upiId: sanitizeInput(String(incoming.upiId || '').trim()),
-    payeeName: sanitizeInput(String(incoming.payeeName || 'RP Skill | Ranjan Pathshala').trim()),
+    payeeName: sanitizeInput(String(incoming.payeeName || 'Ranjan Pathshala').trim()),
     qrImageUrl: sanitizeInput(String(incoming.qrImageUrl || '').trim()),
     paymentInstructions: sanitizeInput(String(incoming.paymentInstructions || '').trim()).slice(0, 400),
     memberFee: primaryMem ? primaryMem.amount : Math.max(0, Number(incoming.memberFee) || 0),

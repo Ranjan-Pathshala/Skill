@@ -639,8 +639,8 @@ export function renderBookStoreGrid() {
               <i class="fa-solid fa-book-open-reader"></i> Read eBook
             </button>` : ''}
           ${unlockedVirtual && b.virtualDownloadable ? `
-            <button type="button" class="btn btn-outline btn-sm" style="font-size:11.5px; color:#047857; border-color:rgba(5,150,105,0.4);" onclick="downloadWatermarkedVirtualBook('${safeBid}')" title="Download Personalized Watermarked PDF">
-              <i class="fa-solid fa-file-arrow-down"></i> PDF
+            <button type="button" class="btn btn-outline btn-sm" style="font-size:11.5px; color:#047857; border-color:rgba(5,150,105,0.4); display:inline-flex; align-items:center; gap:5px;" onclick="downloadWatermarkedVirtualBook('${safeBid}')" title="Download Personalized Watermarked PDF">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg> PDF
             </button>` : ''}
           ${(!unlockedVirtual || hasPhysical) ? `
             <button type="button" class="btn ${buyDisabled ? 'btn-secondary rp-book-unavailable-btn' : 'btn-primary'} btn-sm" style="flex:1;" ${buyDisabled ? 'disabled aria-disabled="true"' : ''} onclick="openBookCheckoutModal('${safeBid}')">
@@ -979,6 +979,47 @@ export async function requestStudentBookRefund(orderId) {
 }
 window.requestStudentBookRefund = requestStudentBookRefund;
 
+const BOOK_REVIEW_RATING_LABELS = {
+  1: '1 / 5 · Needs Work',
+  2: '2 / 5 · Fair',
+  3: '3 / 5 · Good',
+  4: '4 / 5 · Very Good',
+  5: '5 / 5 · Excellent'
+};
+
+function _syncBookReviewStarPickerUi(selectedRating, hoverRating = 0) {
+  const activeRating = Math.max(1, Math.min(5, parseInt(String(selectedRating || 5), 10) || 5));
+  const displayRating = hoverRating > 0 ? Math.max(1, Math.min(5, hoverRating)) : activeRating;
+  const picker = document.getElementById('book-review-stars-picker');
+  if (picker) {
+    picker.querySelectorAll('.rp-star-btn').forEach((btn) => {
+      const val = parseInt(String(btn.getAttribute('data-star') || '0'), 10);
+      btn.classList.toggle('is-active', val <= activeRating);
+      btn.classList.toggle('is-hover', hoverRating > 0 && val <= hoverRating);
+      btn.setAttribute('aria-checked', val === activeRating ? 'true' : 'false');
+    });
+  }
+  const labelEl = document.getElementById('book-review-rating-label');
+  if (labelEl) {
+    labelEl.textContent = BOOK_REVIEW_RATING_LABELS[displayRating] || `${displayRating} / 5`;
+  }
+}
+
+export function setBookReviewRating(rating) {
+  const val = Math.max(1, Math.min(5, parseInt(String(rating || 5), 10) || 5));
+  const inp = document.getElementById('book-review-rating-input');
+  if (inp) inp.value = String(val);
+  _syncBookReviewStarPickerUi(val, 0);
+}
+window.setBookReviewRating = setBookReviewRating;
+
+export function previewBookReviewRating(hoverVal) {
+  const current = parseInt(String(document.getElementById('book-review-rating-input')?.value || '5'), 10) || 5;
+  const hoverNum = parseInt(String(hoverVal || '0'), 10) || 0;
+  _syncBookReviewStarPickerUi(current, hoverNum);
+}
+window.previewBookReviewRating = previewBookReviewRating;
+
 export async function openBookReviewsModal(bookId) {
   const cleanId = String(bookId || '').trim();
   const book = _bookStoreCatalogCache.find((b) => b.bookId === cleanId);
@@ -990,7 +1031,13 @@ export async function openBookReviewsModal(bookId) {
   if (!modal || !book) return;
   const startTabEpoch = window._rpTabActionEpoch || 0;
   if (idEl) idEl.value = cleanId;
+  setBookReviewRating(5);
   if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-star" style="color:#f59e0b;"></i> Reviews: ${escapeHtml(book.title)}`;
+  if (sumEl) {
+    sumEl.innerHTML = `
+      <div style="display:flex; align-items:center; gap:6px;"><i class="fa-regular fa-star" style="color:#f59e0b;"></i> <span style="font-size:12.5px; color:var(--text-muted);">Loading reader ratings…</span></div>
+      <span style="font-size:11px; color:#059669; font-weight:700;"><i class="fa-solid fa-circle-check"></i> Verified buyers get a badge automatically</span>`;
+  }
   if (listEl) listEl.innerHTML = `<div style="display:flex; flex-direction:column; gap:8px; padding:8px 0;"><div class="rp-skel rp-skel-box" style="height:56px;"></div><div class="rp-skel rp-skel-box" style="height:56px;"></div></div>`;
   modal.style.display = 'flex';
   try {
@@ -1001,21 +1048,30 @@ export async function openBookReviewsModal(bookId) {
     const avg = Number(res?.avgRating || 0);
     _bookReviewsCacheMap[cleanId] = { avg, count: reviews.length, reviews };
     if (sumEl) {
+      const hasRatings = reviews.length > 0 && avg > 0;
       sumEl.innerHTML = `
-        <div><strong style="font-size:15px; color:var(--secondary);">${avg > 0 ? avg.toFixed(1) : 'New'} ★</strong> <span style="font-size:12px; color:var(--text-muted);">(${reviews.length} reader review${reviews.length === 1 ? '' : 's'})</span></div>
+        <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <i class="${hasRatings ? 'fa-solid' : 'fa-regular'} fa-star" style="color:#f59e0b; font-size:15px;"></i>
+          <strong style="font-size:${hasRatings ? '15px' : '13.5px'}; color:var(--secondary);">${hasRatings ? avg.toFixed(1) : 'No ratings yet'}</strong>
+          <span style="font-size:12px; color:var(--text-muted);">(${reviews.length} review${reviews.length === 1 ? '' : 's'})</span>
+        </div>
         <span style="font-size:11px; color:#059669; font-weight:700;"><i class="fa-solid fa-circle-check"></i> Verified buyers get a badge automatically</span>`;
     }
     if (listEl) {
       listEl.innerHTML = reviews.length === 0
         ? `<div style="text-align:center; padding:18px; color:var(--text-muted); font-size:12.5px;">No reviews yet. Be the first reader to rate this book!</div>`
-        : reviews.map((rv) => `
+        : reviews.map((rv) => {
+          const starsCnt = Math.max(1, Math.min(5, Math.round(Number(rv.rating || 5))));
+          const starsHtml = Array.from({ length: 5 }, (_, idx) => `<i class="${idx < starsCnt ? 'fa-solid' : 'fa-regular'} fa-star"></i>`).join('');
+          return `
           <div style="padding:10px 12px; border-radius:9px; border:1px solid var(--border); background:var(--surface);">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
               <strong style="font-size:12.5px; color:var(--secondary);">${escapeHtml(rv.userName || 'Student')} ${rv.verifiedBuyer ? '<span style="font-size:10px; color:#059669; background:rgba(16,185,129,0.12); padding:1px 6px; border-radius:4px; margin-left:4px;"><i class="fa-solid fa-circle-check"></i> Verified Buyer</span>' : ''}</strong>
-              <span style="color:#f59e0b; font-size:12px; font-weight:800;">${'★'.repeat(Math.max(1, Math.min(5, Number(rv.rating || 5))))}</span>
+              <span style="color:#f59e0b; font-size:12px; font-weight:800; display:inline-flex; gap:2px;" aria-label="${starsCnt} out of 5 stars">${starsHtml}</span>
             </div>
             ${rv.reviewText ? `<p style="margin:5px 0 0 0; font-size:12px; color:var(--text-muted); line-height:1.45;">${escapeHtml(rv.reviewText)}</p>` : ''}
-          </div>`).join('');
+          </div>`;
+        }).join('');
     }
     renderBookStoreGrid();
   } catch (_e) {
@@ -1045,6 +1101,7 @@ export async function submitBookReview() {
     if (res && res.success) {
       const txtEl = document.getElementById('book-review-text-input');
       if (txtEl) txtEl.value = '';
+      setBookReviewRating(5);
       showToast('⭐ Thank you! Your book review has been published.', 'success');
       openBookReviewsModal(bookId);
     } else {
@@ -1127,22 +1184,24 @@ function renderBookCheckoutEligibleCoupons(book) {
     const isApplied = _activeBookCoupon && _activeBookCoupon.code === c.code;
     const scopeTxt = c.appliesTo === 'SPECIFIC' ? 'Book Offer' : 'Store Offer';
     const fmtBadge = c.formatScope === 'PHYSICAL' ? 'Physical' : (c.formatScope === 'VIRTUAL' ? 'Virtual eBook' : 'All Formats');
+    const expStr = c.validUntil ? ` · Exp: ${formatHumanReadableDate(c.validUntil) || c.validUntil}` : '';
     const disAttr = c.eligibleNow ? '' : 'disabled title="Order amount below minimum"';
     return `
       <button type="button" ${disAttr}
         onclick="pickEligibleBookCoupon('${escapeHtml(c.code)}')"
-        style="border:1.5px dashed ${isApplied ? '#059669' : '#0d9488'}; background:${isApplied ? 'rgba(16,185,129,0.14)' : 'var(--surface)'}; color:${isApplied ? '#047857' : '#0f766e'}; font-size:11px; font-weight:800; padding:4px 10px; border-radius:7px; cursor:${c.eligibleNow ? 'pointer' : 'not-allowed'}; opacity:${c.eligibleNow ? '1' : '0.6'}; display:inline-flex; align-items:center; gap:5px;">
+        style="border:1.5px dashed ${isApplied ? '#059669' : '#0d9488'}; background:${isApplied ? 'rgba(16,185,129,0.14)' : 'var(--surface)'}; color:${isApplied ? '#047857' : '#0f766e'}; font-size:11px; font-weight:800; padding:4px 10px; border-radius:7px; cursor:${c.eligibleNow ? 'pointer' : 'not-allowed'}; opacity:${c.eligibleNow ? '1' : '0.6'}; display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap; text-align:left;">
         <i class="fa-solid ${isApplied ? 'fa-circle-check' : 'fa-tag'}"></i>
         <span>${escapeHtml(c.code)} · ${escapeHtml(c.benefitLabel)}</span>
-        <span style="font-weight:600; opacity:0.82;">(${scopeTxt} · ${fmtBadge}${c.minAmount > 0 ? ` · Min ₹${c.minAmount}` : ''})</span>
+        <span style="font-weight:600; opacity:0.82;">(${scopeTxt} · ${fmtBadge}${c.minAmount > 0 ? ` · Min ₹${c.minAmount}` : ''}${escapeHtml(expStr)})</span>
       </button>`;
   }).join('');
 
   const otherFmtHtml = otherFormatCoupons.map((c) => {
     const reqFmtLabel = c.formatScope === 'PHYSICAL' ? 'Physical Copy' : 'Virtual eBook';
+    const expStr = c.validUntil ? ` · Exp: ${formatHumanReadableDate(c.validUntil) || c.validUntil}` : '';
     return `
       <span style="border:1px dashed var(--border); background:var(--background); color:var(--text-muted); font-size:10.5px; font-weight:700; padding:3px 8px; border-radius:7px; display:inline-flex; align-items:center; gap:5px;" title="Switch format above to ${escapeHtml(reqFmtLabel)} to apply this coupon">
-        <i class="fa-solid fa-ticket" style="opacity:0.7;"></i> ${escapeHtml(c.code)} (${escapeHtml(c.benefitLabel)} — Valid on ${escapeHtml(reqFmtLabel)})
+        <i class="fa-solid fa-ticket" style="opacity:0.7;"></i> ${escapeHtml(c.code)} (${escapeHtml(c.benefitLabel)} — Valid on ${escapeHtml(reqFmtLabel)}${escapeHtml(expStr)})
       </span>`;
   }).join('');
 
@@ -1160,6 +1219,7 @@ function renderBookCheckoutUpiCard(book, netPrice) {
   const amount = Math.max(0, Number(netPrice || 0) || 0);
   if (amount <= 0) {
     upiInfo.style.display = 'none';
+    upiInfo.innerHTML = '';
     return;
   }
   upiInfo.style.display = 'block';
@@ -1172,6 +1232,11 @@ function renderBookCheckoutUpiCard(book, netPrice) {
   const safeQr = qrSrc ? rpSanitizeUrl(qrSrc) : '';
   const safeUpiLink = upiLink ? rpSanitizeUrl(upiLink) : '';
   const safeUpiJsArg = escapeHtml(String(upiId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+  const fmtScope = _selectedCheckoutFormat === 'physical'
+    ? 'Printed copies are usually dispatched within 1–2 working days with courier tracking (delivery in 4–7 days).'
+    : (_selectedCheckoutFormat === 'combo'
+      ? 'Virtual eBook unlocks inside My Orders & eBooks after payment verification (2–6 hrs); printed copy dispatches in 1–2 working days.'
+      : 'UPI payments are verified by Admin within 2–6 hours, after which your Virtual eBook unlocks immediately inside My Orders & eBooks.');
 
   if (upiId || safeQr) {
     upiInfo.innerHTML = `
@@ -1180,7 +1245,7 @@ function renderBookCheckoutUpiCard(book, netPrice) {
           <div style="background:#fff; padding:6px; border-radius:10px; border:1px solid var(--border); flex-shrink:0;">
             <img src="${escapeHtml(safeQr)}" alt="UPI QR Code" style="width:96px; height:96px; object-fit:contain; display:block;" referrerpolicy="no-referrer">
           </div>` : ''}
-        <div style="flex:1; min-width:190px; display:flex; flex-direction:column; gap:5px;">
+        <div style="flex:1; min-width:190px; display:flex; flex-direction:column; gap:6px;">
           <div style="font-size:12px; font-weight:800; color:var(--secondary); display:flex; align-items:center; gap:6px;">
             <i class="fa-solid fa-qrcode" style="color:var(--primary);"></i>
             <span>Pay ₹${formatInr(amount)} to ${escapeHtml(payeeName)}</span>
@@ -1188,24 +1253,24 @@ function renderBookCheckoutUpiCard(book, netPrice) {
           ${upiId ? `
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               <span style="font-size:11.5px; color:var(--text-muted);">UPI ID:</span>
-              <code style="font-size:12px; font-weight:800; color:var(--primary); background:var(--surface); padding:2px 8px; border-radius:6px; border:1px solid var(--border); user-select:all;">${escapeHtml(upiId)}</code>
+              <code style="font-size:12px; font-weight:800; color:var(--primary); background:var(--surface); padding:2px 8px; border-radius:6px; border:1px solid var(--border); user-select:all; word-break:break-all; white-space:normal;">${escapeHtml(upiId)}</code>
               <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px;" onclick="copyBookCheckoutUpiId('${safeUpiJsArg}')">
                 <i class="fa-regular fa-copy"></i> Copy UPI ID
               </button>
             </div>` : ''}
-          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:2px;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:1px;">
             ${safeUpiLink ? `
               <a href="${escapeHtml(safeUpiLink)}" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px; text-decoration:none;">
                 <i class="fa-solid fa-mobile-screen-button"></i> Pay ₹${formatInr(amount)} in UPI App
               </a>` : ''}
           </div>
-          <div style="font-size:10.5px; color:var(--text-muted); line-height:1.35;">
-            ${escapeHtml(cfg.paymentInstructions || 'Scan QR or pay to UPI ID above, then enter your 12-digit UTR / Transaction Ref below.')}
+          <div style="font-size:10.8px; color:var(--text-muted); line-height:1.45; padding:6px 8px; border-radius:7px; background:rgba(37,99,235,0.06); border:1px solid rgba(37,99,235,0.14);">
+            <strong>Order Verification &amp; Fulfillment:</strong> ${escapeHtml(fmtScope)}
           </div>
         </div>
       </div>`;
   } else {
-    upiInfo.innerHTML = `<i class="fa-solid fa-indian-rupee-sign" style="color: var(--primary);"></i> Complete payment via Ranjan Pathshala UPI / QR and enter your UTR / Transaction Reference below.`;
+    upiInfo.innerHTML = `<i class="fa-solid fa-indian-rupee-sign" style="color: var(--primary);"></i> Complete payment to <strong>${escapeHtml(payeeName)}</strong> via UPI / QR and enter your 12-digit UTR below. ${escapeHtml(fmtScope)}`;
   }
 }
 
@@ -1226,6 +1291,7 @@ function updateBookCheckoutTotalDisplay(book) {
   const totalEl = document.getElementById('book-checkout-total-price');
   const badgeEl = document.getElementById('book-checkout-discount-badge');
   const utrGroup = document.getElementById('book-checkout-utr-group');
+  const freeBanner = document.getElementById('book-checkout-free-banner');
   const clearBtn = document.getElementById('book-checkout-coupon-clear-btn');
   const msgEl = document.getElementById('book-checkout-coupon-msg');
 
@@ -1264,6 +1330,13 @@ function updateBookCheckoutTotalDisplay(book) {
 
   const isFreeNow = Number(netPrice || 0) <= 0;
   if (utrGroup) utrGroup.style.display = isFreeNow ? 'none' : 'block';
+  if (isFreeNow) {
+    const utrInp = document.getElementById('book-checkout-utr');
+    if (utrInp && String(utrInp.value || '').trim().toUpperCase() === 'FREE') {
+      utrInp.value = '';
+    }
+  }
+  if (freeBanner) freeBanner.style.display = isFreeNow ? 'block' : 'none';
   renderBookCheckoutUpiCard(book, netPrice);
 
   if (book) renderBookCheckoutEligibleCoupons(book);
@@ -1436,7 +1509,7 @@ export function openBookCheckoutModal(bookId, preferredFormat = '') {
     return `
       <label class="rp-book-format-option ${isSel ? 'is-selected' : ''} ${isUnavailable ? 'is-disabled' : ''}" data-fmt="${f.key}" ${isUnavailable ? '' : `onclick="onBookCheckoutFormatChange('${f.key}', '${escapeHtml(String(book.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')"`} style="${isUnavailable ? 'opacity:0.55; cursor:not-allowed;' : ''}">
         <span style="display:flex; align-items:center; gap:8px;">
-          <input type="radio" name="book-checkout-fmt" value="${f.key}" ${isSel ? 'checked' : ''} ${isUnavailable ? 'disabled' : ''}>
+          <input type="radio" name="book-checkout-fmt" value="${f.key}" ${isSel ? 'checked' : ''} ${isUnavailable ? 'disabled' : ''} ${isUnavailable ? '' : `onchange="onBookCheckoutFormatChange('${f.key}', '${escapeHtml(String(book.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')"`}>
           <span>
             <strong style="display:block; font-size:13px; color: var(--secondary);">${escapeHtml(f.label)}</strong>
             <small style="font-size:11px; color: ${isUnavailable ? '#dc2626' : 'var(--text-muted)'}; font-weight: ${isUnavailable ? '700' : '400'};">${escapeHtml(subMsg)}</small>
@@ -1554,6 +1627,7 @@ export async function submitBookStoreOrder() {
   let shippingPhone = '';
   let shippingAddress = '';
   let shippingCity = '';
+  let shippingState = '';
   let shippingPincode = '';
 
   if (formatType === 'physical' || formatType === 'combo') {
@@ -1561,11 +1635,12 @@ export async function submitBookStoreOrder() {
     shippingPhone = String(document.getElementById('book-ship-phone')?.value || '').trim();
     const addr = String(document.getElementById('book-ship-address')?.value || '').trim();
     shippingCity = String(document.getElementById('book-ship-city')?.value || '').trim();
+    shippingState = String(document.getElementById('book-ship-state')?.value || '').trim();
     shippingPincode = String(document.getElementById('book-ship-pincode')?.value || '').trim();
-    if (!shippingName || !shippingPhone || !addr || !shippingCity || !shippingPincode) {
-      return showToast('Please fill all Physical Delivery Address fields.', 'error');
+    if (!shippingName || !shippingPhone || !addr || !shippingCity || !shippingState || !shippingPincode) {
+      return showToast('Please fill all Physical Delivery Address fields (including City and State).', 'error');
     }
-    shippingAddress = `${addr}, ${shippingCity}`;
+    shippingAddress = `${addr}, ${shippingCity}, ${shippingState}`;
   }
 
   const btn = document.getElementById('book-checkout-submit-btn');
@@ -1584,6 +1659,8 @@ export async function submitBookStoreOrder() {
       shippingAddress,
       city: shippingCity,
       shippingCity,
+      state: shippingState,
+      shippingState,
       pincode: shippingPincode,
       shippingPincode
     });
@@ -1923,7 +2000,7 @@ export function renderAdminBookCouponsTable() {
     const rulesTxt = [
       c.minAmount > 0 ? `Min ₹${c.minAmount}` : 'No min',
       c.maxUses > 0 ? `Used ${effectiveRedemptions}/${c.maxUses}` : `Used ${effectiveRedemptions}`,
-      c.validUntil ? `Exp: ${c.validUntil}` : 'No expiry'
+      c.validUntil ? `Exp: ${formatHumanReadableDate(c.validUntil) || c.validUntil}` : 'No expiry'
     ].join(' · ');
     return `
       <tr>

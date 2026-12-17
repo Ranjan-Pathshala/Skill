@@ -1975,7 +1975,7 @@ export function renderPitmanList(filterSubtab = 'ALL') {
           <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top: 6px; width: 100%;">
             ${perms.canView
               ? `<button class="btn btn-primary btn-sm" ${isPitmanSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick='startPitmanTestById("${pitmanMatId}")'><i class="fa-solid fa-headphones"></i> Transcribe</button>
-                 ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(String(item.AccessLevel || 'public').toLowerCase())}', '${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', 'image', { materialId: '${escapeHtml(String(item.ID || item.id || '')).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' })"><i class="fa-solid fa-download"></i></button>` : ''}`
+                 ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Material" aria-label="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(String(item.AccessLevel || 'public').toLowerCase())}', '${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', 'image', { materialId: '${escapeHtml(String(item.ID || item.id || '')).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' })"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg></button>` : ''}`
               : `<button class="btn btn-secondary btn-sm" style="flex: 1; width: 100%; font-size: 11px; padding: 5px 8px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
           </div>
         `;
@@ -2513,7 +2513,7 @@ export function renderWords(debounced = false, preserveWindow = false) {
             <button type="button" class="btn btn-primary btn-sm" ${isWordSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index}, materialId: '${safeWordMatId}' })">
               <i class="fa-solid fa-magnifying-glass-plus"></i> Inspect
             </button>
-            ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Outline Image" onclick="downloadItem('${safeFullUrlForJs}', '${safeTitle}', '${accessLevel}', '${safeWordBatch}', 'image', { materialId: '${safeWordMatId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
+            ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Outline Image" aria-label="Download Outline Image" onclick="downloadItem('${safeFullUrlForJs}', '${safeTitle}', '${accessLevel}', '${safeWordBatch}', 'image', { materialId: '${safeWordMatId}' })"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg></button>` : ''}
           </div>
         `;
       } else {
@@ -2959,14 +2959,14 @@ export function renderMaterialsList(type, filterSubtab) {
               <button type="button" class="btn btn-primary btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:11px; padding:6px 10px;" onclick="startAudioDictationTestById('${safeItemId}')">
                 <i class="fa-solid fa-headphones"></i> Dictation &amp; Transcribe
               </button>
-              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:6px 10px;" title="Download Audio" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', 'audio', { materialId: '${safeItemId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
+              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:6px 10px;" title="Download Audio" aria-label="Download Audio" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', 'audio', { materialId: '${safeItemId}' })"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg></button>` : ''}
             </div>
           `;
         } else {
           actionButtonsHtml = `
             <div class="rp-mat-card-actions">
               <button type="button" class="btn btn-primary btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:11px; padding:6px 10px;" onclick="viewItem('${safeType}', '${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeItemId}')"><i class="fa-solid fa-eye"></i> View</button>
-              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:6px 10px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeType}', { materialId: '${safeItemId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
+              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:6px 10px;" title="Download Material" aria-label="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeType}', { materialId: '${safeItemId}' })"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg></button>` : ''}
             </div>
           `;
         }
@@ -3440,7 +3440,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
     };
 
     let currentHudPct = 8;
-    let currentHudStage = 'Connecting to secure study stream...';
+    let currentHudStage = 'Connecting to secure download...';
     let trickleTimer = null;
     let _notifiedDownloadStart = false;
     let _notifiedDownloadFinal = false;
@@ -3460,10 +3460,10 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
       if (typeof window.notifyPortalDownload === 'function') {
         if (status === 'loading' && !_notifiedDownloadStart) {
           _notifiedDownloadStart = true;
-          window.notifyPortalDownload(hudTitle, 'started', 'silent');
+          window.notifyPortalDownload(hudTitle, 'started', '', { silentToast: true });
         } else if ((status === 'done' || status === 'error') && !_notifiedDownloadFinal) {
           _notifiedDownloadFinal = true;
-          window.notifyPortalDownload(hudTitle, status === 'done' ? 'done' : 'error', currentHudStage);
+          window.notifyPortalDownload(hudTitle, status === 'done' ? 'done' : 'error', currentHudStage, { silentToast: true });
         }
       }
     };
@@ -3504,9 +3504,9 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
     const cacheMatId = String(matId || matchedItem?.ID || matchedItem?.id || '').trim();
     const cachedHit = await getCachedMaterialBytes(rawUrl, cacheMatId).catch(() => null);
     if (cachedHit && cachedHit.bytes && cachedHit.bytes.byteLength > 32) {
-      pushHud('Using cached study material (instant)...', 82, 'loading');
+      pushHud('Preparing cached document...', 82, 'loading');
     } else {
-      pushHud('Connecting to secure study stream...', 8, 'loading');
+      pushHud('Preparing download...', 8, 'loading');
       startProgressTrickle(36, 3);
     }
     // Prewarm pdf-lib in parallel while PDF bytes download so watermarking has zero extra CDN wait
@@ -3793,7 +3793,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
       // 4. Cloud Relay fallback (handles Drive & CORS-restricted .gov.in PDFs <=18 MB in 1 shot, and 18-400 MB PDFs via parallel Range chunks!)
       if (!downloadedBytes && isHttp && !knownTooLargeForMemory) {
         try {
-          pushHud('Fetching file via cloud relay...', Math.max(currentHudPct, 42), 'loading');
+          pushHud('Preparing document download...', Math.max(currentHudPct, 42), 'loading');
           startProgressTrickle(76, 3);
           const proxyRes = await apiCall('getDriveFileBase64', {
             fileUrl: rawUrl,
@@ -3808,7 +3808,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             if (_isValidDownloadedPayload(bytes, relayCt)) {
               downloadedBytes = bytes;
               detectedContentType = relayCt;
-              pushHud(`Received ${formatSizeMb(bytes.byteLength)} from cloud relay`, 84, 'loading');
+              pushHud(`Document ready (${formatSizeMb(bytes.byteLength)})`, 84, 'loading');
             }
           } else if (proxyRes && proxyRes.tooLargeForRelay) {
             const declaredTotal = Number(proxyRes.sizeBytes || 0);
@@ -4083,8 +4083,13 @@ export function closeModal() {
       modal.querySelectorAll('iframe').forEach(ifr => {
         try { ifr.src = 'about:blank'; } catch (e) {}
       });
+      modal.classList.remove('rp-reader-audio-dark-mode');
+      modal.style.removeProperty('color-scheme');
+      modal.style.removeProperty('background');
       modal.style.display = 'none';
     }
+    const globalWm = document.getElementById('reader-modal-global-watermark');
+    if (globalWm) globalWm.style.display = 'flex';
     const viewport = document.getElementById('modal-viewport');
     if (viewport) viewport.innerHTML = '';
     const inlineControls = document.getElementById('reader-modal-inline-controls');

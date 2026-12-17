@@ -40,20 +40,20 @@
   <div class="modal-backdrop" id="reader-modal" style="position: fixed; inset: 0; width: 100%; height: 100%; background: var(--background); z-index: 9999; display: none; align-items: center; justify-content: center; padding: 0;">
     <div class="modal-content watermark-text-container" id="modal-watermark-container" style="width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; border-radius: 0 !important; margin: 0 !important; display: flex; flex-direction: column; background: var(--background); position: relative; overflow: hidden; box-sizing: border-box;">
       <div id="reader-modal-top-bar" class="modal-header rp-compact-viewer-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; min-height: 40px; border-bottom: 1px solid var(--border); background: var(--surface); z-index: 25; flex-shrink: 0; gap: 6px; flex-wrap: nowrap;">
-        <span id="modal-title" style="font-weight: 800; font-size: 12.5px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1;">Viewer</span>
-        <div id="reader-modal-inline-controls" style="display: flex; align-items: center; gap: 4px; flex-shrink: 1; min-width: 0; overflow-x: auto;"></div>
-        <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
+        <span id="modal-title" style="font-weight: 800; font-size: 12.5px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 120px;">Viewer</span>
+        <div id="reader-modal-inline-controls" style="display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none;"></div>
+        <div id="reader-modal-right-actions" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
           <button type="button" class="btn btn-sm rp-exit-fs-btn" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" aria-label="Exit Fullscreen" style="border-radius: 14px; padding: 3px 10px; min-height: 28px; font-size: 11px; white-space: nowrap; flex-shrink: 0;"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label rp-mobile-hide-label">Exit Fullscreen</span></button>
-          <button type="button" class="rp-viewer-ico-btn" onclick="window.toggleCompactViewerChrome('reader', true)" title="Hide Top Bar" aria-label="Hide Top Bar"><i class="fa-solid fa-eye-slash"></i></button>
+          <button type="button" id="reader-hide-bar-btn" class="rp-viewer-ico-btn rp-hide-bar-btn" onclick="window.toggleCompactViewerChrome('reader', true)" title="Hide Top Bar (Maximize View)" aria-label="Hide Top Bar" style="width: auto; padding: 0 9px; gap: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; flex-shrink: 0;"><i class="fa-solid fa-eye-slash"></i> <span class="rp-hide-bar-label">Hide Bar</span></button>
           <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeModal()" title="Close Viewer" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
       </div>
       <div id="reader-restore-pill" class="rp-viewer-restore-pill" style="display: none;">
-        <button type="button" class="rp-viewer-ico-btn" onclick="window.toggleCompactViewerChrome('reader', false)" title="Show PDF Controls"><i class="fa-solid fa-sliders"></i></button>
+        <button type="button" class="rp-viewer-ico-btn" style="width: auto; padding: 0 9px; gap: 5px; font-size: 11px; font-weight: 700;" onclick="window.toggleCompactViewerChrome('reader', false)" title="Show Controls"><i class="fa-solid fa-sliders"></i> <span>Show Bar</span></button>
         <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeModal()" title="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
-      <!-- Complete Dynamic Watermark Layer (explicit dark ink for light PDF surface in both Light & Dark themes) -->
-      <div class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.14; z-index: 24; pointer-events: none; color: #0f172a;"></div>
+      <!-- Complete Dynamic Watermark Layer (explicit dark ink for light reader surface; hidden during PDF view where watermark is confined to page bounds) -->
+      <div id="reader-modal-global-watermark" class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.08; z-index: 24; pointer-events: none; color: #0f172a;"></div>
       <div class="modal-body" id="modal-viewport" style="flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; position: relative; background: var(--background); overflow: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;"></div>
     </div>
   </div>
@@ -63,16 +63,19 @@
     <div class="modal-content watermark-text-container" style="background: #000; width: 100%; height: 100%; max-width: 100%; max-height: 100%; border-radius: 0; display: flex; flex-direction: column; overflow: hidden; box-shadow: none; position: relative; box-sizing: border-box;">
       <div id="ref-video-top-bar" class="modal-header rp-compact-viewer-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; min-height: 38px; border-bottom: 1px solid #1e293b; background: #0f172a; color: #f8fafc; gap: 8px; flex-wrap: nowrap; flex-shrink: 0; position: relative; z-index: 40;">
         <span id="ref-video-modal-title" style="font-weight: 700; font-size: 12.5px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1;">Reference Video Player</span>
-        <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
           <button type="button" id="ref-video-download-btn" class="btn btn-sm" style="display: none; width: auto; padding: 3px 10px; min-height: 28px; gap: 5px; font-size: 11px; font-weight: 800; white-space: nowrap; flex-shrink: 0; background: #059669; color: #fff; border: 1px solid #10b981;" onclick="if(typeof window.downloadActiveRefVideo==='function') window.downloadActiveRefVideo()" title="Download Video"><i class="fa-solid fa-download"></i> <span>Download</span></button>
           <button type="button" id="ref-video-open-pdf-btn" class="btn btn-sm" style="display: none; width: auto; padding: 3px 10px; min-height: 28px; gap: 5px; font-size: 11px; font-weight: 800; white-space: nowrap; flex-shrink: 0; background: #dc2626; color: #fff; border: 1px solid #ef4444;" onclick="if(typeof window.openActiveRefVideoAttachedPdf==='function') window.openActiveRefVideoAttachedPdf()" title="Open Attached Lecture Notes PDF"><i class="fa-solid fa-file-pdf"></i> <span>Lecture PDF</span></button>
+          <button type="button" id="ref-video-switch-audio-btn" class="btn btn-sm rp-viewer-dark-btn" style="width: auto; padding: 3px 10px; min-height: 28px; gap: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; flex-shrink: 0;" onclick="window.switchActiveRefVideoToAudio && window.switchActiveRefVideoToAudio()" title="Switch to Audio-Only Mode"><i class="fa-solid fa-headphones"></i> <span>Audio</span></button>
           <button type="button" id="ref-video-toggle-jump-btn" class="btn btn-sm rp-viewer-dark-btn" style="width: auto; padding: 3px 10px; min-height: 28px; gap: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; flex-shrink: 0;" onclick="window.toggleRefVideoJumpToolbar()" title="Show / Hide Jump to Time Controls"><i class="fa-solid fa-clock"></i> <span>Jump</span></button>
           <button type="button" class="btn btn-sm rp-exit-fs-btn" style="width: auto; padding: 3px 10px; min-height: 28px; gap: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; flex-shrink: 0;" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" aria-label="Exit Fullscreen"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label rp-mobile-hide-label">Exit Fullscreen</span></button>
           <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" style="flex-shrink: 0;" onclick="closeReferenceVideoModal()" title="Close Video" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
       </div>
-      <div class="global-watermark-layer rp-video-watermark-layer" style="position: absolute; inset: 0; opacity: 0.16; z-index: 30; pointer-events: none; color: #ffffff;"></div>
-      <div class="modal-body" id="ref-video-modal-viewport" style="flex: 1; min-height: 0; display: flex; align-items: stretch; justify-content: center; background: #000; position: relative; padding: 0; overflow: hidden;"></div>
+      <div class="modal-body" id="ref-video-modal-viewport" style="flex: 1; min-height: 0; display: flex; align-items: stretch; justify-content: center; background: #000; position: relative; padding: 0; overflow: hidden;">
+        <div id="ref-video-player-host" style="position: relative; width: 100%; height: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column;"></div>
+        <div class="global-watermark-layer rp-video-watermark-layer" style="position: absolute; inset: 0; opacity: 0.12; z-index: 30; pointer-events: none; color: #ffffff; overflow: hidden;"></div>
+      </div>
     </div>
   </div>
 

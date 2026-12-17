@@ -6,7 +6,7 @@
 
 import { portalState } from '../core/state.ts';
 import { onDomReady } from '../core/domReady.ts';
-import { escapeHtml, formatLocalDate } from '../utils/formatting.ts';
+import { escapeHtml, formatHumanReadableDate, formatLocalDate } from '../utils/formatting.ts';
 import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCouponTargetBatches, normalizePlanIncludedBooks } from '../utils/feeMath.ts';
 import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, resolvePlanAllowedModules } from '../utils/permissions.ts';
 import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, saveInstituteBatchesList, userHasBatchAssigned } from './adminPanel.js';
@@ -456,12 +456,7 @@ export function formatScopeSummary(scope, includedBatches, includeUpcoming) {
 export function formatReadableFeeDate(rawVal) {
     const s = String(rawVal || '').trim();
     if (!s || s === '-') return '-';
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-    const d = new Date(s);
-    if (!isNaN(d.getTime())) {
-      return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-    }
-    return s;
+    return formatHumanReadableDate(s) || s;
   }
 
 export function getResolvedFeeConfig() {
@@ -720,7 +715,7 @@ export function evaluateFeeCouponLocally(cfg, rawCode, feeType, baseAmount, targ
     if (found.validUntil) {
       const exp = new Date(found.validUntil + 'T23:59:59');
       if (!isNaN(exp.getTime()) && Date.now() > exp.getTime()) {
-        return { valid: false, message: `Coupon "${code}" expired on ${found.validUntil}.` };
+        return { valid: false, message: `Coupon "${code}" expired on ${formatHumanReadableDate(found.validUntil) || found.validUntil}.` };
       }
     }
     const localMap = getLocalCouponUsageCountMap();
@@ -1007,11 +1002,12 @@ window.renderDashboardExpiryRenewalAlert = function () {
     const primary = alerts[0];
     const isExpired = primary.daysLeft < 0;
     const isToday = primary.daysLeft === 0;
+    const formattedValidUntil = formatHumanReadableDate(primary.validUntil) || primary.validUntil;
     const urgencyText = isExpired
-      ? `Expired ${Math.abs(primary.daysLeft)} day${Math.abs(primary.daysLeft) === 1 ? '' : 's'} ago (${primary.validUntil})`
+      ? `Expired ${Math.abs(primary.daysLeft)} day${Math.abs(primary.daysLeft) === 1 ? '' : 's'} ago (${formattedValidUntil})`
       : isToday
-        ? `Expires Today (${primary.validUntil})`
-        : `Expires in ${primary.daysLeft} day${primary.daysLeft === 1 ? '' : 's'} (${primary.validUntil})`;
+        ? `Expires Today (${formattedValidUntil})`
+        : `Expires in ${primary.daysLeft} day${primary.daysLeft === 1 ? '' : 's'} (${formattedValidUntil})`;
 
     const safeType = escapeHtml(primary.feeType).replace(/'/g, "\\'");
     const safeBatch = escapeHtml(primary.batchName).replace(/'/g, "\\'");
@@ -2770,7 +2766,7 @@ export function buildCheckoutAvailableCouponsHtml(cfg, feeType, couponBaseAmt, t
                   <span class="mono-num" style="font-weight:800; color:#047857;">${escapeHtml(cp.code)}</span>
                   <span style="font-weight:800; color:var(--primary);">${escapeHtml(cp.benefitLabel)}</span>
                 </div>
-                <span style="font-size:10.5px; color:var(--text-muted);">${cp.eligibleNow ? `Save ₹${formatInr(cp.estimatedDiscount)}` : `Min ₹${formatInr(cp.minAmount)} required`}${batchHint}${remUsesHint}${cp.validUntil ? ` · Till ${escapeHtml(cp.validUntil)}` : ''}</span>
+                <span style="font-size:10.5px; color:var(--text-muted);">${cp.eligibleNow ? `Save ₹${formatInr(cp.estimatedDiscount)}` : `Min ₹${formatInr(cp.minAmount)} required`}${batchHint}${remUsesHint}${cp.validUntil ? ` · Till ${escapeHtml(formatHumanReadableDate(cp.validUntil) || cp.validUntil)}` : ''}</span>
               </button>
             `;
           }).join('')}
@@ -4360,7 +4356,7 @@ export function renderAdminFeeBuildersOnly() {
                     <td class="mono-num" style="font-weight:700;">${cp.discountType === 'PERCENT' ? `${cp.value}% OFF` : `₹${cp.value} OFF`}</td>
                     <td style="font-size:11.5px;">${scopeLabel}</td>
                     <td class="mono-num">₹${cp.minAmount || 0}</td>
-                    <td class="mono-num" style="font-size:11px;">${escapeHtml(cp.validUntil || 'No Expiry')} · <strong>${effUsed}/${maxU > 0 ? maxU : '∞'}</strong> used</td>
+                    <td class="mono-num" style="font-size:11px;">${escapeHtml(cp.validUntil ? (formatHumanReadableDate(cp.validUntil) || cp.validUntil) : 'No Expiry')} · <strong>${effUsed}/${maxU > 0 ? maxU : '∞'}</strong> used</td>
                     <td>
                       <span class="role-badge" style="background:${limitReached ? '#dc2626' : (cp.active !== false ? 'var(--success)' : '#64748b')};">
                         ${limitReached ? 'Limit Reached' : (cp.active !== false ? 'Active' : 'Paused')}
