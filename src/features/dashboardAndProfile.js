@@ -3130,14 +3130,15 @@ export function formatTextWithUrlButtons(text, contextTitle = 'Attached Study Ma
       return `<div style="white-space: pre-wrap; color: var(--text);">${esc(rawText)}</div>`;
     }
 
-export function getInlineDataLoadStatusHtml(forceStreaming = false) {
+export function getInlineDataLoadStatusHtml(forceStreaming = false, containerId = '') {
       if (forceStreaming || window.isPortalDataLoading) {
         return `<span class="mini-spin"></span> <span>Loading...</span>`;
       }
-      return `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>All Material Loaded</span>`;
+      const doneText = containerId === 'videocourse-grid' ? 'All Video Courses Loaded' : 'All Material Loaded';
+      return `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>${doneText}</span>`;
     }
 
-export function createInlineDataLoadStatusEl(spanFullGrid = false, forceStreaming = false) {
+export function createInlineDataLoadStatusEl(spanFullGrid = false, forceStreaming = false, containerId = '') {
       const el = document.createElement('div');
       const isLoading = forceStreaming || Boolean(window.isPortalDataLoading);
       el.className = 'inline-data-load-status ' + (isLoading ? 'loading' : 'done');
@@ -3147,20 +3148,21 @@ export function createInlineDataLoadStatusEl(spanFullGrid = false, forceStreamin
       if (spanFullGrid) {
         el.style.gridColumn = '1 / -1';
       }
-      el.innerHTML = getInlineDataLoadStatusHtml(forceStreaming);
+      el.innerHTML = getInlineDataLoadStatusHtml(forceStreaming, containerId);
       return el;
     }
 
 export function refreshVisibleDataLoadFooters() {
       const nodes = document.querySelectorAll('.inline-data-load-status');
       nodes.forEach(node => {
-        if (node.dataset && node.dataset.cardStreaming === 'true') return;
         const parent = node.parentElement;
+        const parentId = parent ? String(parent.id || '') : '';
+        if (node.dataset && node.dataset.cardStreaming === 'true') return;
         if (parent) {
           const cardCount = Array.from(parent.children).filter(
-            (ch) => !ch.classList.contains('inline-data-load-status') && !ch.classList.contains('rp-stream-status-footer')
+            (ch) => !ch.classList.contains('inline-data-load-status') && !ch.classList.contains('rp-stream-status-footer') && !ch.classList.contains('rp-vc-coming-soon-card')
           ).length;
-          if (cardCount === 0 && !window.isPortalDataLoading && node.dataset.endOfList === 'true') {
+          if (!window.isPortalDataLoading && (parentId === 'pdf-grid' || (cardCount === 0 && node.dataset.endOfList === 'true'))) {
             node.remove();
             return;
           }
@@ -3169,8 +3171,16 @@ export function refreshVisibleDataLoadFooters() {
         if (!window.isPortalDataLoading) {
           node.dataset.endOfList = 'true';
         }
-        node.innerHTML = getInlineDataLoadStatusHtml(false);
+        node.innerHTML = getInlineDataLoadStatusHtml(false, parentId);
       });
+      if (!window.isPortalDataLoading && typeof document !== 'undefined') {
+        document.querySelectorAll('[data-rp-syncing="1"]').forEach((btn) => {
+          btn.removeAttribute('data-rp-syncing');
+          if (btn.classList.contains('rp-vc-btn-play')) {
+            btn.innerHTML = '<i class="fa-solid fa-circle-play"></i> Video';
+          }
+        });
+      }
     }
 
 export function countMasterPassageWords(rawText) {
@@ -3260,12 +3270,15 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
         );
       };
 
+      const isPdfGrid = container.id === 'pdf-grid';
+      const defaultChunkSize = isPdfGrid ? 32 : Math.max(12, Math.min(20, Number(_batchSize) || 16));
+
       if (safeItems.length === 0) {
         container.dataset.renderedSig = '';
         container.dataset.renderedCount = '0';
         // Never print "All Material Loaded" inside empty lists
         if (window.isPortalDataLoading) {
-          container.replaceChildren(createInlineDataLoadStatusEl(true, true));
+          container.replaceChildren(createInlineDataLoadStatusEl(true, true, container.id));
         } else {
           container.replaceChildren();
         }
@@ -3274,7 +3287,7 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
       }
 
       const renderedCardNodesCount = Array.from(container.children).filter(
-        (ch) => !ch.classList.contains('inline-data-load-status')
+        (ch) => !ch.classList.contains('inline-data-load-status') && !ch.classList.contains('rp-vc-coming-soon-card')
       ).length;
       const currLoadingState = String(Boolean(window.isPortalDataLoading));
       const prevLoadingState = container.dataset.renderedLoadingState || '';
@@ -3291,10 +3304,14 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
         const existingStatus = allStatuses[allStatuses.length - 1] || null;
         allStatuses.slice(0, -1).forEach((dup) => dup.remove());
         if (existingStatus && !window.isPortalDataLoading) {
-          delete existingStatus.dataset.cardStreaming;
-          existingStatus.dataset.endOfList = 'true';
-          existingStatus.className = 'inline-data-load-status done';
-          existingStatus.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>All Material Loaded</span>`;
+          if (isPdfGrid) {
+            existingStatus.remove();
+          } else {
+            delete existingStatus.dataset.cardStreaming;
+            existingStatus.dataset.endOfList = 'true';
+            existingStatus.className = 'inline-data-load-status done';
+            existingStatus.innerHTML = getInlineDataLoadStatusHtml(false, container.id);
+          }
         }
         _suppressDuplicateStreamFooterNear(container);
         return;
@@ -3321,20 +3338,19 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
         statusEl = allStatuses[allStatuses.length - 1] || null;
         allStatuses.slice(0, -1).forEach((dup) => dup.remove());
         if (!statusEl) {
-          statusEl = createInlineDataLoadStatusEl(true, true);
+          statusEl = createInlineDataLoadStatusEl(true, true, container.id);
           container.appendChild(statusEl);
         }
       } else {
         // Atomic initial batch swap (zero blank-screen flicker!)
-        const initialChunkSize = Math.max(12, Math.min(20, Number(_batchSize) || 16));
         const initFrag = document.createDocumentFragment();
-        const initEnd = Math.min(safeItems.length, initialChunkSize);
+        const initEnd = Math.min(safeItems.length, defaultChunkSize);
         for (let i = 0; i < initEnd; i++) {
           const node = buildNodeFromItem(safeItems[i], i);
           if (node) initFrag.appendChild(node);
         }
         cursor = initEnd;
-        statusEl = createInlineDataLoadStatusEl(true, cursor < safeItems.length);
+        statusEl = createInlineDataLoadStatusEl(true, cursor < safeItems.length, container.id);
         container.replaceChildren(initFrag, statusEl);
       }
       _suppressDuplicateStreamFooterNear(container);
@@ -3344,27 +3360,46 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
       container.dataset.renderedCount = String(cursor);
       container.dataset.renderedLoadingState = currLoadingState;
 
+      let appendBottomBatch = () => {};
+
       const updateBottomStatus = () => {
         if (!statusEl) return;
         if (cursor < safeItems.length) {
+          statusEl.style.display = 'flex';
           statusEl.dataset.cardStreaming = 'true';
-          statusEl.className = 'inline-data-load-status loading';
-          statusEl.innerHTML = `<span class="mini-spin"></span> <span>Loading...</span>`;
+          statusEl.className = 'inline-data-load-status rp-pdf-pagination-footer';
+          statusEl.innerHTML = `
+            <span>Showing <strong class="tabular-nums">${cursor}</strong> of <strong class="tabular-nums">${safeItems.length}</strong></span>
+            <button type="button" class="btn btn-secondary btn-sm rp-load-more-btn">
+              <i class="fa-solid fa-angles-down"></i> Load More
+            </button>
+          `;
+          const loadMoreBtn = statusEl.querySelector('.rp-load-more-btn');
+          if (loadMoreBtn) {
+            loadMoreBtn.onclick = () => appendBottomBatch(defaultChunkSize);
+          }
         } else {
           delete statusEl.dataset.cardStreaming;
           if (window.isPortalDataLoading) {
+            statusEl.style.display = 'inline-flex';
             statusEl.className = 'inline-data-load-status loading';
             statusEl.innerHTML = `<span class="mini-spin"></span> <span>Loading...</span>`;
+          } else if (isPdfGrid) {
+            // Hide footer once all PDFs are loaded
+            statusEl.style.display = 'none';
+            statusEl.dataset.endOfList = 'true';
+            _suppressDuplicateStreamFooterNear(container);
           } else {
+            statusEl.style.display = 'inline-flex';
             statusEl.dataset.endOfList = 'true';
             statusEl.className = 'inline-data-load-status done';
-            statusEl.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>All Material Loaded</span>`;
+            statusEl.innerHTML = getInlineDataLoadStatusHtml(false, container.id);
             _suppressDuplicateStreamFooterNear(container);
           }
         }
       };
 
-      const appendBottomBatch = (batchCount = 16) => {
+      appendBottomBatch = (batchCount = defaultChunkSize) => {
         if (container.dataset.streamToken !== streamToken) return;
         if (cursor >= safeItems.length) {
           updateBottomStatus();
@@ -3400,7 +3435,7 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
               return;
             }
             if (entries.some(en => en.isIntersecting)) {
-              appendBottomBatch(16);
+              appendBottomBatch(defaultChunkSize);
             }
           }, { rootMargin: '280px 0px' });
           observer.observe(statusEl);
@@ -3408,7 +3443,7 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
         } else {
           const fallbackStep = () => {
             if (container.dataset.streamToken !== streamToken || cursor >= safeItems.length) return;
-            appendBottomBatch(16);
+            appendBottomBatch(defaultChunkSize);
             if (cursor < safeItems.length) setTimeout(fallbackStep, 60);
           };
           setTimeout(fallbackStep, 60);
@@ -4175,7 +4210,10 @@ export async function loadMaterials(type, silent = true) {
         const curEpoch = window._rpTabActionEpoch || 0;
         const bgCheckPromise = (async () => {
           try {
-            const res = await apiCall('getMaterials', { type: normType }, true);
+            const res = await apiCall('getMaterials', {
+              type: normType,
+              ...(silent ? { _quietBackground: true } : { _bypassCache: true })
+            }, true);
             if (res && res.success) {
               const incomingMats = Array.isArray(res.materials)
                 ? res.materials.map(r => (typeof normalizeMaterialRecord === 'function' ? normalizeMaterialRecord(r) : r))
@@ -4184,9 +4222,12 @@ export async function loadMaterials(type, silent = true) {
               const nextSig = buildMaterialsTypeSignature(normType, incomingMats, incomingSubtabs);
               _loadedMaterialTabsState[normType] = { checkedAt: Date.now(), sig: nextSig };
               _writeMatSwrCache(normType, incomingMats, incomingSubtabs);
-              if (nextSig !== prevSig) {
+              if (nextSig !== prevSig || !silent) {
                 mergeMaterialsByType(normType, incomingMats, res.subtabs);
                 renderByType();
+              }
+              if (!silent && typeof showToast === 'function') {
+                showToast('Material list refreshed.');
               }
             }
           } finally {
@@ -4255,6 +4296,48 @@ export async function loadMaterials(type, silent = true) {
       return firstLoadPromise;
     }
 
+export function enhanceScrollableSubtabStrip(container) {
+  if (!container || typeof document === 'undefined') return;
+  let shell = container.parentElement;
+  if (!shell || !shell.classList.contains('rp-subtabs-scroll-shell')) {
+    shell = document.createElement('div');
+    shell.className = 'rp-subtabs-scroll-shell';
+    if (container.parentNode) {
+      container.parentNode.insertBefore(shell, container);
+      shell.appendChild(container);
+    }
+    const rightBtn = document.createElement('button');
+    rightBtn.type = 'button';
+    rightBtn.className = 'rp-subtabs-scroll-btn is-right';
+    rightBtn.title = 'Scroll categories right';
+    rightBtn.setAttribute('aria-label', 'Scroll categories right');
+    rightBtn.innerHTML = '<i class="fa-solid fa-chevron-right"></i>';
+    rightBtn.onclick = () => {
+      container.scrollBy({ left: 220, behavior: 'smooth' });
+    };
+    shell.appendChild(rightBtn);
+  }
+  const syncOverflowState = () => {
+    const canScrollRight = (container.scrollWidth - container.clientWidth - container.scrollLeft) > 8;
+    shell.classList.toggle('has-scroll-right', canScrollRight);
+    const btn = shell.querySelector('.rp-subtabs-scroll-btn.is-right');
+    if (btn) btn.style.display = canScrollRight ? 'inline-flex' : 'none';
+  };
+  if (!container.dataset.rpScrollBound) {
+    container.dataset.rpScrollBound = '1';
+    container.addEventListener('scroll', syncOverflowState, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(syncOverflowState);
+      ro.observe(container);
+    }
+  }
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(syncOverflowState);
+  } else {
+    syncOverflowState();
+  }
+}
+
 export function renderSubtabs(type) {
   const container = document.getElementById(`${type}-subtabs`);
   if (!container) return;
@@ -4286,9 +4369,11 @@ export function renderSubtabs(type) {
     portalState.currentSubtabFilter[type] = activeFilter;
   }
 
+  const allLabelBase = normType === 'pdf' ? 'All PDFs' : 'All Categories';
   const allBtn = document.createElement('button');
+  allBtn.type = 'button';
   allBtn.className = activeFilter === 'ALL' ? 'subtab-btn active' : 'subtab-btn';
-  allBtn.innerText = typeMats.length > 0 ? `All Subtabs (${typeMats.length})` : 'All Subtabs';
+  allBtn.innerText = typeMats.length > 0 ? `${allLabelBase} (${typeMats.length})` : allLabelBase;
   allBtn.onclick = () => {
     container.querySelectorAll('.subtab-btn').forEach(b => b.classList.remove('active'));
     allBtn.classList.add('active');
@@ -4298,11 +4383,16 @@ export function renderSubtabs(type) {
   container.appendChild(allBtn);
 
   matchingSubtabs.forEach(stb => {
+    const subName = String(stb.SubtabName || '').trim();
+    if (!subName || subName === '-') return;
+    const isSel = activeFilter !== 'ALL' && subName.toLowerCase() === String(activeFilter).trim().toLowerCase();
+    const subCount = countBySub[subName.toLowerCase()] || 0;
+    // Hide empty category tabs like "Modern Magazine (0)" unless currently selected
+    if (subCount === 0 && !isSel) return;
     const btn = document.createElement('button');
-    const isSel = activeFilter !== 'ALL' && String(stb.SubtabName || '').trim().toLowerCase() === String(activeFilter).trim().toLowerCase();
+    btn.type = 'button';
     btn.className = isSel ? 'subtab-btn active' : 'subtab-btn';
-    const subCount = countBySub[String(stb.SubtabName || '').trim().toLowerCase()] || 0;
-    btn.innerText = `${stb.SubtabName} (${subCount})`;
+    btn.innerText = `${subName} (${subCount})`;
     btn.onclick = () => {
       container.querySelectorAll('.subtab-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
@@ -4312,6 +4402,7 @@ export function renderSubtabs(type) {
     container.appendChild(btn);
   });
 
+  enhanceScrollableSubtabStrip(container);
   renderMaterialsList(type, activeFilter);
 }
 
@@ -4345,6 +4436,7 @@ export function renderPitmanSubtabs() {
       }
 
       const allBtn = document.createElement('button');
+      allBtn.type = 'button';
       allBtn.className = activeFilter === 'ALL' ? 'subtab-btn active' : 'subtab-btn';
       allBtn.innerText = pitmanMats.length > 0 ? `All Exercises (${pitmanMats.length})` : 'All Exercises';
       allBtn.onclick = () => {
@@ -4356,11 +4448,15 @@ export function renderPitmanSubtabs() {
       container.appendChild(allBtn);
 
       matchingSubtabs.forEach(stb => {
+        const subName = String(stb.SubtabName || '').trim();
+        if (!subName || subName === '-') return;
+        const isSel = activeFilter !== 'ALL' && subName.toLowerCase() === String(activeFilter).trim().toLowerCase();
+        const subCount = countBySub[subName.toLowerCase()] || 0;
+        if (subCount === 0 && !isSel) return;
         const btn = document.createElement('button');
-        const isSel = activeFilter !== 'ALL' && String(stb.SubtabName || '').trim().toLowerCase() === String(activeFilter).trim().toLowerCase();
+        btn.type = 'button';
         btn.className = isSel ? 'subtab-btn active' : 'subtab-btn';
-        const subCount = countBySub[String(stb.SubtabName || '').trim().toLowerCase()] || 0;
-        btn.innerText = `${stb.SubtabName} (${subCount})`;
+        btn.innerText = `${subName} (${subCount})`;
         btn.onclick = () => {
           container.querySelectorAll('.subtab-btn').forEach(b => b.classList.remove('active'));
           btn.classList.add('active');
@@ -4370,6 +4466,7 @@ export function renderPitmanSubtabs() {
         container.appendChild(btn);
       });
 
+      enhanceScrollableSubtabStrip(container);
       renderPitmanList(activeFilter);
     }
 
@@ -5317,7 +5414,7 @@ export function setupDedicatedTabsAndMoveSections() {
     }
     if (typeof TAB_DISPLAY_META !== 'undefined' && TAB_DISPLAY_META) {
       TAB_DISPLAY_META['weak-vault'] = { icon: 'fa-solid fa-vault', label: 'My Weak Outlines Vault' };
-      TAB_DISPLAY_META['batchhub'] = { icon: 'fa-solid fa-people-group', label: 'Batch Monitor & Comms' };
+      TAB_DISPLAY_META['batchhub'] = { icon: 'fa-solid fa-people-group', label: 'Batch Monitor and communication' };
       TAB_DISPLAY_META['cbt-revision'] = { icon: 'fa-solid fa-bookmark', label: 'Saved MCQs & Logbook' };
       TAB_DISPLAY_META['planner-goals'] = { icon: 'fa-solid fa-calendar-week', label: '7-Day Planner & Goals' };
       delete TAB_DISPLAY_META['official-contacts'];
@@ -5348,7 +5445,7 @@ export function setupDedicatedTabsAndMoveSections() {
         }
       };
 
-      insertNavLiAfter('batchhub', 'fa-solid fa-people-group', 'Batch Monitor & Comms', 'livetests');
+      insertNavLiAfter('batchhub', 'fa-solid fa-people-group', 'Batch Monitor and communication', 'livetests');
       insertNavLiAfter('weak-vault', 'fa-solid fa-vault', 'My Weak Outlines Vault', 'words');
       insertNavLiAfter('cbt-revision', 'fa-solid fa-bookmark', 'Saved MCQs & Logbook', 'cbttest');
 
@@ -5497,7 +5594,7 @@ export function setupDedicatedTabsAndMoveSections() {
                 <i class="fa-solid fa-people-group"></i> Batch Workspace
               </div>
               <div class="rp-batchhub-title-row">
-                <h3 class="rp-batchhub-title">Batch Monitor &amp; Communication</h3>
+                <h3 class="rp-batchhub-title">Batch Monitor and communication</h3>
                 <span id="batchhub-topbar-role-badge" class="rp-batchhub-role-meta"></span>
               </div>
               <div id="batchhub-topbar-monitor-meta" class="rp-batchhub-meta-line">

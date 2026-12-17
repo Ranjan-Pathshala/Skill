@@ -5,7 +5,7 @@ import {
   showToast,
   showLoader
 } from './apiAndCore.js';
-import { escapeHtml, rpSanitizeUrl, formatLocalDate } from '../utils/formatting.ts';
+import { escapeHtml, formatHumanReadableDate, rpSanitizeUrl, formatLocalDate } from '../utils/formatting.ts';
 import { formatInr, sanitizePdfText } from '../utils/portalStats.ts';
 import {
   computeBookCouponDiscount,
@@ -164,12 +164,16 @@ export function normalizeBookRecord(raw = {}) {
     }
   }
 
+  const cleanedDesc = String(raw.description || raw.Description || '')
+    .replace(/please\s+rate\s+the\s+book\s*[★☆⭐\s]*/gi, '')
+    .trim();
+
   return {
     bookId: String(raw.bookId || raw.id || raw.BookID || '').trim(),
     title: String(raw.title || raw.Title || 'Untitled Book').trim(),
     author: String(raw.author || raw.Author || 'Ranjan Pathshala').trim(),
     category: String(raw.category || raw.Category || 'Shorthand & Skill').trim(),
-    description: String(raw.description || raw.Description || '').trim(),
+    description: cleanedDesc,
     coverUrl: rawCov === '-' ? '' : rawCov,
     formatType,
     physicalPrice,
@@ -181,6 +185,8 @@ export function normalizeBookRecord(raw = {}) {
     virtualValidityDays: virtualValidityMode === 'DAYS' ? virtualValidityDays : 0,
     virtualValidityDate: virtualValidityMode === 'DATE' ? virtualValidityDate : '',
     stockQty,
+    avgRating: Math.max(0, Math.min(5, Number(raw.avgRating ?? raw.AvgRating ?? 0) || 0)),
+    reviewCount: Math.max(0, parseInt(String(raw.reviewCount ?? raw.ReviewCount ?? 0), 10) || 0),
     isActive: activeFlag
   };
 }
@@ -192,7 +198,7 @@ export function formatBookVirtualValidityLabel(book) {
     return `${b.virtualValidityDays} Days Access After Purchase`;
   }
   if (b.virtualValidityMode === 'DATE' && b.virtualValidityDate) {
-    return `Valid Till ${b.virtualValidityDate}`;
+    return `Valid Till ${formatHumanReadableDate(b.virtualValidityDate) || b.virtualValidityDate}`;
   }
   return 'Lifetime-Unlocked';
 }
@@ -567,7 +573,15 @@ export function renderBookStoreGrid() {
       : (noFormatPurchasable ? 'Unavailable' : 'Buy Book');
     const isWishlisted = wishlistSet.has(b.bookId);
     const revCache = _bookReviewsCacheMap[b.bookId];
-    const avgRatingText = revCache && revCache.count > 0 ? `${revCache.avg.toFixed(1)} (${revCache.count})` : 'Reviews';
+    const revCount = (revCache && typeof revCache.count === 'number')
+      ? revCache.count
+      : (Number(b.reviewCount || 0) || 0);
+    const revAvg = (revCache && typeof revCache.avg === 'number')
+      ? revCache.avg
+      : (Number(b.avgRating || 0) || 0);
+    const avgRatingText = revCount > 0 && revAvg > 0
+      ? `${revAvg.toFixed(1)} · Reviews (${revCount})`
+      : `Reviews (${revCount})`;
     const hasSamplePreview = hasVirtual && b.virtualFileUrl && b.virtualFileUrl !== '-';
     const safeBid = escapeHtml(b.bookId);
     const comboSavingsPct = (b.formatType === 'both' && canBuyPhysical && canBuyVirtual && b.physicalPrice > 0 && b.virtualPrice > 0)
@@ -589,7 +603,7 @@ export function renderBookStoreGrid() {
         <div class="rp-book-meta-row">
           <span class="rp-book-cat-label">${escapeHtml(b.category)}</span>
           <button type="button" onclick="openBookReviewsModal('${safeBid}')" class="rp-book-review-btn" title="Read or write book reviews">
-            <i class="fa-solid fa-star"></i> ${escapeHtml(avgRatingText)}
+            <i class="${revCount > 0 ? 'fa-solid' : 'fa-regular'} fa-star"></i> ${escapeHtml(avgRatingText)}
           </button>
         </div>
         <h3 class="rp-book-title">${escapeHtml(b.title)}</h3>
@@ -629,8 +643,8 @@ export function renderBookStoreGrid() {
               <i class="fa-solid fa-file-arrow-down"></i> PDF
             </button>` : ''}
           ${(!unlockedVirtual || hasPhysical) ? `
-            <button type="button" class="btn btn-primary btn-sm" style="flex:1;" ${buyDisabled ? 'disabled' : ''} onclick="openBookCheckoutModal('${safeBid}')">
-              <i class="fa-solid fa-cart-shopping"></i> ${escapeHtml(buyLabel)}
+            <button type="button" class="btn ${buyDisabled ? 'btn-secondary rp-book-unavailable-btn' : 'btn-primary'} btn-sm" style="flex:1;" ${buyDisabled ? 'disabled aria-disabled="true"' : ''} onclick="openBookCheckoutModal('${safeBid}')">
+              <i class="fa-solid ${buyDisabled ? 'fa-ban' : 'fa-cart-shopping'}"></i> ${escapeHtml(buyLabel)}
             </button>` : ''}
         </div>
       </article>`;
@@ -672,6 +686,10 @@ export function renderMyBookOrdersList() {
     const refundSt = String(o.refundStatus || o.RefundStatus || '').trim();
     const canRequestRefund = !refundSt && sLow !== 'rejected' && sLow !== 'refunded' && sLow !== 'cancelled';
 
+    const formattedValidityReason = (validityState && validityState.reason)
+      ? String(validityState.reason).replace(/\b(\d{4}-\d{2}-\d{2})\b/g, (m) => formatHumanReadableDate(m) || m)
+      : '';
+
     return `
       <div class="rp-book-order-card">
         <div class="rp-book-order-main">
@@ -680,7 +698,7 @@ export function renderMyBookOrdersList() {
             <span class="rp-book-status-tag" style="background: ${statusColor}18; color: ${statusColor};">${escapeHtml(status)}</span>
             ${couponCode && couponCode !== '-' ? `<span class="rp-book-meta-tag is-teal"><i class="fa-solid fa-ticket"></i> ${escapeHtml(couponCode)}${discountAmt > 0 ? ` (-₹${discountAmt})` : ''}</span>` : ''}
             ${refundSt ? `<span class="rp-book-meta-tag is-amber"><i class="fa-solid fa-rotate-left"></i> Refund: ${escapeHtml(refundSt)}</span>` : ''}
-            ${isDigitalFmt && validityState.reason ? `<span class="rp-book-meta-tag ${validityState.isValid ? 'is-blue' : 'is-red'}"><i class="fa-solid ${validityState.isValid ? 'fa-clock' : 'fa-calendar-xmark'}"></i> ${escapeHtml(validityState.reason)}</span>` : ''}
+            ${isDigitalFmt && formattedValidityReason ? `<span class="rp-book-meta-tag ${validityState.isValid ? 'is-blue' : 'is-red'}"><i class="fa-solid ${validityState.isValid ? 'fa-clock' : 'fa-calendar-xmark'}"></i> ${escapeHtml(formattedValidityReason)}</span>` : ''}
           </div>
           <div class="rp-book-order-specs mono-num">
             <span>Order: <strong>${escapeHtml(oid)}</strong></span>

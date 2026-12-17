@@ -44,9 +44,12 @@ test('Fix 2: Help Desk / Feedback page copy, icons, attachment support, contact 
   );
   assert.ok(feedbackHtml.includes('id="fb-attachment-input"'), 'Feedback form must include optional file/screenshot attachment input');
 
-  // Verify emojis are removed from Help Desk template & contact/ticket renderers
-  ['🛠️', '✍️', '💬', '⚖️', '📚', '🟢', '🟡', '🔴', '✅', '⏳', '🎖️', '👑', '🛡️', '📋'].forEach((em) => {
-    assert.ok(!feedbackHtml.includes(em), `feedback.html must not contain emoji ${em}`);
+  // Verify category and priority dropdown options retain emojis while status/role chips stay Font Awesome vector icons
+  ['🛠️', '✍️', '💬', '⚖️', '📚', '🟢', '🟡', '🔴'].forEach((em) => {
+    assert.ok(feedbackHtml.includes(em), `feedback.html select options must retain emoji ${em}`);
+  });
+  ['✅', '⏳', '🎖️', '👑', '🛡️', '📋'].forEach((em) => {
+    assert.ok(!feedbackHtml.includes(em), `feedback.html headings/status chips must not contain emoji ${em}`);
   });
 
   // Notification badge capped at 9+

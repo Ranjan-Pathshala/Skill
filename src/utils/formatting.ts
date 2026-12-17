@@ -56,6 +56,21 @@ export function formatLocalDate(dateInput: unknown): string {
   return getLocalDateString(d);
 }
 
+const SHORT_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+export function formatHumanReadableDate(dateInput: unknown): string {
+  const ymd = formatLocalDate(dateInput);
+  if (!ymd) return '';
+  const m = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return ymd;
+  const year = m[1];
+  const monthIdx = Number(m[2]) - 1;
+  const day = Number(m[3]);
+  const mon = SHORT_MONTH_NAMES[monthIdx];
+  if (!mon || !Number.isFinite(day) || day < 1 || day > 31) return ymd;
+  return `${day} ${mon} ${year}`;
+}
+
 /**
  * Normalizes a media clip Start/End time value into a clean "MM:SS" or "HH:MM:SS" string.
  * Recovers values that Google Sheets auto-serialized into 1899-12-29/1899-12-30 Date strings

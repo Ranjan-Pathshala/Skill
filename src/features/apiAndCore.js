@@ -543,16 +543,20 @@ export function applyAppTheme(theme) {
       ['theme-toggle-icon', 'header-theme-toggle-icon', 'auth-theme-toggle-icon', 'header-public-theme-icon'].forEach(id => {
         const icon = document.getElementById(id);
         if (icon) {
-          icon.className = normalized === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
-          icon.style.color = normalized === 'dark' ? '#fbbf24' : 'var(--primary)';
+          icon.className = normalized === 'dark' ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
+          icon.style.color = normalized === 'dark' ? '#fbbf24' : '#d97706';
         }
       });
       ['theme-toggle-label', 'header-theme-toggle-label'].forEach(id => {
         const label = document.getElementById(id);
         if (label) {
-          label.innerText = normalized === 'dark' ? 'Light Mode' : 'Dark Mode';
+          label.innerText = normalized === 'dark' ? 'Dark Theme' : 'Light Theme';
         }
       });
+      const menuThemeBtn = document.getElementById('menu-theme-toggle-btn');
+      if (menuThemeBtn) {
+        menuThemeBtn.setAttribute('aria-checked', normalized === 'dark' ? 'true' : 'false');
+      }
       ['auth-theme-toggle-label', 'header-public-theme-label'].forEach(id => {
         const label = document.getElementById(id);
         if (label) {
@@ -581,16 +585,20 @@ export function initAppTheme() {
 
 export function syncPublicHeaderThemeToggle(themeName) {
       const isDark = themeName === 'dark';
-      ['header-public-theme-icon', 'auth-theme-toggle-icon', 'theme-toggle-icon'].forEach(id => {
+      ['header-public-theme-icon', 'auth-theme-toggle-icon'].forEach(id => {
         const iconEl = document.getElementById(id);
         if (iconEl) iconEl.className = isDark ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
       });
+      const menuIconEl = document.getElementById('theme-toggle-icon');
+      if (menuIconEl) menuIconEl.className = isDark ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
       ['header-public-theme-label', 'auth-theme-toggle-label'].forEach(id => {
         const labelEl = document.getElementById(id);
         if (labelEl) labelEl.textContent = isDark ? 'Light' : 'Dark';
       });
       const menuLabel = document.getElementById('theme-toggle-label');
-      if (menuLabel) menuLabel.textContent = isDark ? 'Light Mode' : 'Dark Mode';
+      if (menuLabel) menuLabel.textContent = isDark ? 'Dark Theme' : 'Light Theme';
+      const menuThemeBtn = document.getElementById('menu-theme-toggle-btn');
+      if (menuThemeBtn) menuThemeBtn.setAttribute('aria-checked', isDark ? 'true' : 'false');
       const statusPill = document.getElementById('menu-theme-status-pill');
       if (statusPill) statusPill.textContent = isDark ? 'Dark' : 'Light';
     }
@@ -2450,6 +2458,7 @@ export function renderGlobalWatermark() {
 
 export let activeBgSyncCount = 0;
 let _bgSyncWatchdogTimer = null;
+let _bgSyncDoneHideTimer = null;
 
 window.isPortalDataLoading = false;
 
@@ -2458,14 +2467,22 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
       const pill = document.getElementById('bg-sync-status-pill');
       const txt = document.getElementById('bg-sync-status-text');
       if (active) {
+        if (_bgSyncDoneHideTimer) {
+          clearTimeout(_bgSyncDoneHideTimer);
+          _bgSyncDoneHideTimer = null;
+        }
         activeBgSyncCount = Math.min(25, activeBgSyncCount + 1);
         window.isPortalDataLoading = true;
         if (txt) txt.innerText = labelText;
+        if (pill) {
+          const iconEl = pill.querySelector('i');
+          if (iconEl) iconEl.className = 'fa-solid fa-arrows-rotate fa-spin';
+          pill.style.display = portalState.currentUser ? 'inline-flex' : 'none';
+        }
         if (bar) {
           bar.style.opacity = '1';
           bar.style.width = '72%';
         }
-        if (pill) pill.style.display = portalState.currentUser ? 'inline-flex' : 'none';
         if (_bgSyncWatchdogTimer) clearTimeout(_bgSyncWatchdogTimer);
         _bgSyncWatchdogTimer = setTimeout(() => {
           _bgSyncWatchdogTimer = null;
@@ -2490,7 +2507,22 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
               }
             }, 280);
           }
-          if (pill) pill.style.display = 'none';
+          if (pill) {
+            if (!forceReset && portalState.currentUser && pill.style.display !== 'none') {
+              const iconEl = pill.querySelector('i');
+              if (iconEl) iconEl.className = 'fa-solid fa-circle-check';
+              if (txt) txt.innerText = 'All data loaded';
+              if (_bgSyncDoneHideTimer) clearTimeout(_bgSyncDoneHideTimer);
+              _bgSyncDoneHideTimer = setTimeout(() => {
+                _bgSyncDoneHideTimer = null;
+                if (activeBgSyncCount === 0 && pill) {
+                  pill.style.display = 'none';
+                }
+              }, 1600);
+            } else {
+              pill.style.display = 'none';
+            }
+          }
         }
       }
       if (typeof refreshVisibleDataLoadFooters === 'function') {
@@ -3566,6 +3598,10 @@ export function resetMaterialSessionLocksAndSyncState() {
       _lastDashboardSyncOkTs = 0;
       activeBgSyncCount = 0;
       window.isPortalDataLoading = false;
+      if (_bgSyncDoneHideTimer) {
+        clearTimeout(_bgSyncDoneHideTimer);
+        _bgSyncDoneHideTimer = null;
+      }
       window._rpLiveTestLaunchInProgress = false;
       window.isCbtExamActive = false;
       const bar = document.getElementById('top-sync-progress-bar');
@@ -4298,8 +4334,13 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           reviewBookRefund: 'Updating refund decision…'
         };
         showLoader(true, false, friendlyApiLabels[action] || 'Working on your request…', false);
-      } else if (didShowBgSync) {
+      } else if (didShowBgSync && !payload._quietPrefetch) {
         setBackgroundSyncIndicator(true, 'Syncing portal data...');
+      }
+      const isQuietPrefetchCall = Boolean(payload && payload._quietPrefetch);
+      if (payload && '_quietPrefetch' in payload) {
+        payload = { ...payload };
+        delete payload._quietPrefetch;
       }
 
       const requestSessionToken = (portalState.currentUser && (portalState.currentUser.sessionToken || portalState.currentUser.token)) ? String(portalState.currentUser.sessionToken || portalState.currentUser.token) : '';
@@ -4884,7 +4925,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         } finally {
           if (!willRetry) {
             if (!useSilent) showLoader(false);
-            else if (didShowBgSync) setBackgroundSyncIndicator(false);
+            else if (didShowBgSync && !isQuietPrefetchCall) setBackgroundSyncIndicator(false);
           }
           if (canShortCache) {
             const curEntry = _inFlightReadRequests.get(cacheKey);

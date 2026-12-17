@@ -130,16 +130,16 @@
             </div>
 
             <div style="display: flex; gap: 6px; width: 100%;">
-              <button type="button" id="menu-theme-toggle-btn" class="rp-menu-theme-btn" style="flex: 1;" onclick="toggleAppTheme()" title="Switch Light / Dark Mode" aria-label="Switch Light or Dark Mode">
+              <button type="button" id="menu-theme-toggle-btn" class="rp-menu-theme-btn" style="flex: 1;" onclick="toggleAppTheme()" role="switch" aria-checked="false" title="Switch Light / Dark Theme" aria-label="Switch Light or Dark Theme">
                 <span class="rp-menu-theme-left">
-                  <i id="theme-toggle-icon" class="fa-solid fa-moon" aria-hidden="true"></i>
-                  <span id="theme-toggle-label">Dark Mode</span>
+                  <i id="theme-toggle-icon" class="fa-solid fa-sun" aria-hidden="true"></i>
+                  <span id="theme-toggle-label">Light Theme</span>
                 </span>
-                <span class="rp-menu-theme-pill" id="menu-theme-status-pill">Light</span>
-              </button>
-              <button type="button" id="menu-logout-btn" class="btn btn-danger btn-sm" style="padding: 8px 11px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;" onclick="executeLogout()" title="Sign Out">
-                <i class="fa-solid fa-right-from-bracket"></i>
-                <span>Exit</span>
+                <span class="rp-theme-switch-track" id="menu-theme-switch-track" aria-hidden="true">
+                  <i class="fa-solid fa-sun rp-theme-track-ico is-sun"></i>
+                  <i class="fa-solid fa-moon rp-theme-track-ico is-moon"></i>
+                  <span class="rp-theme-switch-thumb"></span>
+                </span>
               </button>
             </div>
           </div>
@@ -150,7 +150,7 @@
           <li class="nav-category-divider"><i class="fa-solid fa-compass"></i> 1. Overview &amp; Community</li>
           <li><button type="button" class="nav-tab-btn active" data-tab="dashboard" onclick="navigateTo('dashboard', true, true)"><i class="fa-solid fa-house rp-nav-ico"></i><span>Dashboard</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="livetests" onclick="navigateTo('livetests', true, true)"><i class="fa-solid fa-tower-broadcast rp-nav-ico"></i><span>Live Tests &amp; Contests</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="batchhub" onclick="navigateTo('batchhub', true, true)"><i class="fa-solid fa-people-group rp-nav-ico"></i><span>Batch Monitor &amp; Comms</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="batchhub" onclick="navigateTo('batchhub', true, true)"><i class="fa-solid fa-people-group rp-nav-ico"></i><span>Batch Monitor and communication</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="batch-leaderboard" onclick="navigateTo('batch-leaderboard', true, true)"><i class="fa-solid fa-trophy rp-nav-ico"></i><span>Batch Leaderboard</span></button></li>
 
           <li class="nav-category-divider"><i class="fa-solid fa-microphone-lines"></i> 2. Stenography Studio</li>
@@ -172,7 +172,7 @@
 
           <li class="nav-category-divider"><i class="fa-solid fa-book-open-reader"></i> 5. Library &amp; Support</li>
           <li><button type="button" class="nav-tab-btn" data-tab="videocourse" onclick="navigateTo('videocourse', true, true)"><i class="fa-solid fa-clapperboard rp-nav-ico"></i><span>Video Courses</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="pdf" onclick="navigateTo('pdf', true, true)"><i class="fa-solid fa-file-pdf rp-nav-ico"></i><span>Editorial &amp; PDF Library</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="pdf" onclick="navigateTo('pdf', true, true)"><i class="fa-solid fa-file-pdf rp-nav-ico"></i><span>PDF Library</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="books" onclick="navigateTo('books', true, true)"><i class="fa-solid fa-book-bookmark rp-nav-ico"></i><span>RP Book Store</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="feedback" onclick="navigateTo('feedback', true, true)"><i class="fa-solid fa-headset rp-nav-ico"></i><span>Help Desk &amp; Contacts</span></button></li>
 
@@ -180,11 +180,15 @@
           <li id="admin-nav-item" style="display: none;"><button type="button" class="nav-tab-btn" data-tab="admin" onclick="navigateTo('admin', true, true)"><i class="fa-solid fa-shield-halved rp-nav-ico"></i><span>Admin Control Center</span></button></li>
         </div>
 
-        <!-- Install App utility inside Workspace Menu Drawer -->
+        <!-- Bottom Utility Bar inside Workspace Menu Drawer -->
         <li id="menu-bottom-utility-bar" style="margin-top: auto; padding-top: 10px; margin-bottom: 6px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; width: 100%; flex-shrink: 0;">
           <button type="button" id="pwa-install-btn" class="pwa-install-btn" style="width: 100%; justify-content: center; min-height: 36px; font-size: 11.5px; font-weight: 800;" onclick="triggerPwaInstall()" title="Install RP Skill Portal as a Desktop / Mobile App">
             <i class="fa-solid fa-download"></i>
             <span>Install App</span>
+          </button>
+          <button type="button" id="menu-logout-btn" class="rp-menu-logout-outline-btn" onclick="executeLogout()" title="Log Out of RP Skill Portal">
+            <i class="fa-solid fa-right-from-bracket"></i>
+            <span>Log Out</span>
           </button>
         </li>
       </ul>

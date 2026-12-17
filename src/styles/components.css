@@ -3032,44 +3032,38 @@ body,
   min-width: 32px;
   min-height: 32px;
   padding: 0;
-  border: 1.5px solid rgba(255, 255, 255, 0.45);
-  border-radius: 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  color: #ffffff;
-  background: linear-gradient(135deg, #6366f1 0%, #ec4899 52%, #f59e0b 100%);
-  background-size: 180% 180%;
-  background-position: 0% 50%;
-  box-shadow: 0 4px 12px rgba(236, 72, 153, 0.34), 0 1px 3px rgba(99, 102, 241, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, background-position 0.35s ease, filter 0.2s ease;
+  color: var(--primary, #2563eb);
+  background: var(--surface-subtle, #f1f5f9);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
   overflow: hidden;
   flex-shrink: 0;
 }
 
 .rp-nav-collapse-btn::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0) 58%);
-  pointer-events: none;
+  display: none;
 }
 
 .rp-nav-collapse-btn i {
   position: relative;
   z-index: 1;
-  font-size: 13.5px;
-  color: #ffffff;
-  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.28));
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  font-size: 13px;
+  color: inherit;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .rp-nav-collapse-btn:hover {
-  background-position: 100% 50%;
-  transform: translateY(-1px) scale(1.06);
-  box-shadow: 0 6px 16px rgba(236, 72, 153, 0.45), 0 2px 6px rgba(245, 158, 11, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  filter: saturate(1.1);
+  background: rgba(37, 99, 235, 0.12);
+  border-color: rgba(37, 99, 235, 0.45);
+  color: #1d4ed8;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.16);
 }
 
 .rp-nav-collapse-btn:hover i {
@@ -3077,13 +3071,26 @@ body,
 }
 
 .rp-nav-collapse-btn:active {
-  transform: translateY(0) scale(0.95);
-  box-shadow: 0 2px 6px rgba(99, 102, 241, 0.32), inset 0 1px 2px rgba(15, 23, 42, 0.2);
+  transform: scale(0.94);
 }
 
 .rp-nav-collapse-btn:focus-visible {
-  outline: 2px solid #ec4899;
+  outline: 2px solid var(--primary, #2563eb);
   outline-offset: 2px;
+}
+
+[data-theme="dark"] .rp-nav-collapse-btn,
+body.dark-mode .rp-nav-collapse-btn {
+  background: rgba(30, 41, 59, 0.92);
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #93c5fd;
+}
+
+[data-theme="dark"] .rp-nav-collapse-btn:hover,
+body.dark-mode .rp-nav-collapse-btn:hover {
+  background: rgba(37, 99, 235, 0.24);
+  border-color: rgba(96, 165, 250, 0.55);
+  color: #dbeafe;
 }
 
 #header-notification-bell-btn.rp-notif-bell-btn {

@@ -1062,7 +1062,7 @@ export const SPECIAL_COURSE_MODULES: readonly SpecialCourseModuleDef[] = [
   { key: 'typingtest', label: 'Skill Typing Test', shortLabel: 'Skill Typing' },
   { key: 'cbttest', label: 'CBT Mock Exam Portal', shortLabel: 'CBT Mock Exam' },
   { key: 'videocourse', label: 'Video Courses', shortLabel: 'Video Courses' },
-  { key: 'pdf', label: 'Editorial & PDF Library', shortLabel: 'Editorial & PDF' },
+  { key: 'pdf', label: 'PDF Library', shortLabel: 'PDF Library' },
 ] as const;
 
 export const SPECIAL_COURSE_MODULE_KEYS: readonly string[] = SPECIAL_COURSE_MODULES.map((m) => m.key);

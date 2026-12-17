@@ -7,12 +7,12 @@
 import { portalState } from '../core/state.ts';
 import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, releaseMaterialOpenLock, resolveOrHydrateMaterialRecord, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { sortMaterialsLatestFirst } from './authAndNavigation.js';
-import { countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, getThumbnailUrl, streamRenderCardsToContainer } from './dashboardAndProfile.js';
+import { countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, enhanceScrollableSubtabStrip, getThumbnailUrl, streamRenderCardsToContainer } from './dashboardAndProfile.js';
 import { configureActiveTestModalChrome, extractYouTubeVideoId, openLearningStudioSetupScreen, triggerExamHallKeyClick } from './mediaAndDictation.js';
 import { probeYouTubeVideoDuration } from './adminPanel.js';
 import { checkMaterialAccessPermissions, preparePassageForInitialWordsRule, startTestTimer, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { buildProtectedMediaProxyUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
-import { escapeHtml, rpSanitizeUrl } from '../utils/formatting.ts';
+import { escapeHtml, formatHumanReadableDate, rpSanitizeUrl } from '../utils/formatting.ts';
 import { parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 
 const populateEphemeralPresetRulesDropdown = (...args) => (typeof window.populateEphemeralPresetRulesDropdown === 'function' ? window.populateEphemeralPresetRulesDropdown(...args) : undefined);
@@ -40,6 +40,7 @@ export function renderVideoCourseView() {
           if (!sName || sName === '-') return;
           const active = String(portalState.currentSubtabFilter.videocourse) === sName ? 'active' : '';
           const subCount = allVids.filter(v => String(v.Subtab || v.subtab || '').trim().toLowerCase() === sName.toLowerCase()).length;
+          if (subCount === 0 && !active) return;
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = `subtab-btn ${active}`;
@@ -47,6 +48,7 @@ export function renderVideoCourseView() {
           btn.onclick = () => filterVideoCourseBySubtab(sName, btn);
           subtabContainer.appendChild(btn);
         });
+        enhanceScrollableSubtabStrip(subtabContainer);
       }
       renderVideoCourseList(portalState.currentSubtabFilter.videocourse || 'ALL');
     }
@@ -58,6 +60,15 @@ export function filterVideoCourseBySubtab(subtab, btn) {
         btn.classList.add('active');
       }
       renderVideoCourseList(subtab);
+    }
+
+export function formatStudentCourseAccessLabel(accessLevel, perms) {
+      const acc = String(accessLevel || 'public').toLowerCase().trim();
+      if (acc === 'public' || acc === 'free') return 'Free';
+      if (acc === 'admin' || acc === 'superadmin') return 'Faculty Only';
+      if (perms && perms.canView) return 'Enrolled';
+      if (acc === 'batch' || (perms && perms.targetBatch)) return 'Batch Access';
+      return 'Members Only';
     }
 
 export function renderVideoCourseList(subtab = 'ALL') {
@@ -85,9 +96,20 @@ export function renderVideoCourseList(subtab = 'ALL') {
         );
       }
 
+      container.classList.toggle('is-few-items', list.length > 0 && list.length < 3);
+
       if (list.length === 0) {
         container.innerHTML = '';
-        container.appendChild(createInlineDataLoadStatusEl(true));
+        if (window.isPortalDataLoading) {
+          container.appendChild(createInlineDataLoadStatusEl(true, true, container.id));
+        } else {
+          container.innerHTML = `
+            <div style="grid-column: 1 / -1; text-align: center; padding: 34px 16px; border: 1px dashed var(--border); border-radius: 12px; color: var(--text-muted); background: var(--surface);">
+              <i class="fa-solid fa-clapperboard" style="font-size: 26px; opacity: 0.45; margin-bottom: 8px; display: block;"></i>
+              <strong style="color: var(--secondary); font-size: 14px;">No video courses available yet</strong>
+              <div style="font-size: 12px; margin-top: 4px;">Check back soon or try another category filter.</div>
+            </div>`;
+        }
         return;
       }
 
@@ -208,13 +230,15 @@ export function renderVideoCourseList(subtab = 'ALL') {
             .replace(/\u2028/g, '\\u2028')
             .replace(/\u2029/g, '\\u2029')
         );
-        const vcBatchLabel = vcPerms.targetBatch ? ` • 🎯 ${escapeHtml(vcPerms.targetBatch)}` : '';
+        const vcBatchLabel = vcPerms.targetBatch ? ` • ${escapeHtml(vcPerms.targetBatch)}` : '';
         const vcBatchSafe = escJsAttr(vcPerms.targetBatch || '');
         const safeSubtabHtml = escapeHtml(subtabLabel);
         const safeTitleHtml = escapeHtml(displayTitle);
         const safeDurationHtml = escapeHtml(effectiveDurationLabel);
         const safeMediumHtml = escapeHtml(item.Medium || 'Bilingual');
-        const safeAccessHtml = escapeHtml(vcAccess.toUpperCase());
+        const safeAccessHtml = escapeHtml(formatStudentCourseAccessLabel(vcAccess, vcPerms));
+        const vcDateStr = formatHumanReadableDate(item.CreatedAt || item.createdAt || item.UploadedDate || item.PostedDate || '');
+        const vcDateHtml = vcDateStr ? ` • ${escapeHtml(vcDateStr)}` : '';
         const safeRoleLabelHtml = escapeHtml(vcPerms.requiredRoleLabel || '');
         const safeRoleLabelJs = escJsAttr(vcPerms.requiredRoleLabel || '');
         const safeTitleOnClick = escJsAttr(displayTitle);
@@ -254,7 +278,7 @@ export function renderVideoCourseList(subtab = 'ALL') {
 
         return `
           <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 6px; border-top: 3px solid var(--primary); min-width: 0;">
-            <div style="min-width: 0;">
+            <div class="rp-mat-card-body">
               <div class="rp-thumb-frame" style="${vcPerms.canView ? '' : 'cursor:pointer; position:relative;'}" ${vcPerms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"`}>
                 <img src="${escapeHtml(thumbUrl)}" loading="lazy" class="card-thumb" style="${vcPerms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" onerror="this.onerror=null;this.src='${DEFAULT_LOGO_URL}'">
                 ${vcPerms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeRoleLabelHtml}</span></div>`}
@@ -267,11 +291,14 @@ export function renderVideoCourseList(subtab = 'ALL') {
                   <i class="fa-regular fa-clock"></i> ${safeDurationHtml}
                 </span>
               </div>
-              <h4 style="margin: 0 0 4px 0; font-size: 13px; line-height: 1.32; font-weight: 800; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
+              <h4 class="rp-mat-card-title">
                 #${idx + 1}: ${safeTitleHtml}
               </h4>
-              <p style="margin: 0; font-size: 10.5px; color: var(--text-muted); line-height: 1.35;">
-                ${safeMediumHtml} • <strong>${safeAccessHtml}</strong>${vcBatchLabel}
+              <p class="rp-mat-card-meta">
+                <span>${safeMediumHtml}</span>
+                <span>•</span>
+                <span class="rp-mat-access-tag"><i class="fa-solid fa-circle-check"></i> ${safeAccessHtml}</span>
+                <span>${vcBatchLabel}${vcDateHtml}</span>
               </p>
             </div>
             <div class="rp-vc-actions-row">
@@ -289,6 +316,25 @@ export function renderVideoCourseList(subtab = 'ALL') {
           </div>
         `;
       });
+
+      // Add a balanced placeholder card when only 1 course is shown so desktop rows feel intentional
+      if (list.length === 1) {
+        const existingPlaceholder = container.querySelector('.rp-vc-coming-soon-card');
+        if (!existingPlaceholder) {
+          const placeholder = document.createElement('div');
+          placeholder.className = 'card rp-vc-coming-soon-card';
+          placeholder.innerHTML = `
+            <div style="width: 42px; height: 42px; border-radius: 12px; background: rgba(37,99,235,0.1); color: var(--primary); display: inline-flex; align-items: center; justify-content: center; font-size: 18px; margin-bottom: 8px;">
+              <i class="fa-solid fa-chalkboard-user"></i>
+            </div>
+            <strong style="font-size: 13.5px; color: var(--secondary);">More classes coming soon</strong>
+            <p style="margin: 4px 0 0 0; font-size: 12px; color: var(--text-muted); max-width: 240px;">New recorded lectures and live dictation sessions will appear here as they are published.</p>
+          `;
+          const statusNode = container.querySelector('.inline-data-load-status');
+          if (statusNode) container.insertBefore(placeholder, statusNode);
+          else container.appendChild(placeholder);
+        }
+      }
     }
 
 export let activeLearningLessonIdx = 0;

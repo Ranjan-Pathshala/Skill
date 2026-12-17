@@ -8,7 +8,7 @@ import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { buildComparisonHeatmapHtml, countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI, renderDashboardUI, streamRenderCardsToContainer, updateTypingWizardStepPills } from './dashboardAndProfile.js';
 import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, acquireMaterialOpenLock, apiCall, filterRecordsForCurrentUser, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, releaseMaterialOpenLock, renderGlobalWatermark, resolveOrHydrateMaterialRecord, saveFastPortalCache, showToast } from './apiAndCore.js';
-import { escapeHtml, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
+import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { configureActiveTestModalChrome, getActiveEvaluationRules, openPdfModal, stopExamHallSynth, triggerRuleReadingTimeBeforeTest } from './mediaAndDictation.js';
 import { checkAndTriggerHighScoreNotification, getEffectiveAdminRawPermissionsString, pushAdminRealtimeNotification, userHasBatchAssigned } from './adminPanel.js';
@@ -2832,6 +2832,35 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
     };
   }
 
+function getStudentMaterialAccessLabel(accessLevel, perms) {
+    const acc = String(accessLevel || 'public').toLowerCase().trim();
+    if (acc === 'public' || acc === 'free') return 'Free';
+    if (acc === 'admin' || acc === 'superadmin') return 'Faculty Only';
+    if (perms && perms.canView) return 'Enrolled';
+    if (acc === 'batch' || (perms && perms.targetBatch)) return 'Batch Access';
+    return 'Members Only';
+  }
+
+function getMaterialCategoryTint(categoryLabel, materialType) {
+    const palettes = [
+      { bg: 'linear-gradient(135deg, rgba(37, 99, 235, 0.10), rgba(59, 130, 246, 0.04))', border: 'rgba(37, 99, 235, 0.22)', accent: '#1d4ed8', icon: 'fa-file-pdf' },
+      { bg: 'linear-gradient(135deg, rgba(13, 148, 136, 0.10), rgba(20, 184, 166, 0.04))', border: 'rgba(13, 148, 136, 0.22)', accent: '#0f766e', icon: 'fa-newspaper' },
+      { bg: 'linear-gradient(135deg, rgba(124, 58, 237, 0.10), rgba(139, 92, 246, 0.04))', border: 'rgba(124, 58, 237, 0.22)', accent: '#6d28d9', icon: 'fa-book-open' },
+      { bg: 'linear-gradient(135deg, rgba(217, 119, 6, 0.10), rgba(245, 158, 11, 0.04))', border: 'rgba(217, 119, 6, 0.22)', accent: '#b45309', icon: 'fa-scale-balanced' },
+      { bg: 'linear-gradient(135deg, rgba(225, 29, 72, 0.09), rgba(244, 63, 94, 0.04))', border: 'rgba(225, 29, 72, 0.20)', accent: '#be123c', icon: 'fa-file-lines' }
+    ];
+    const seed = String(categoryLabel || materialType || 'General').trim().toLowerCase();
+    let hash = 0;
+    for (let i = 0; i < seed.length; i++) {
+      hash = ((hash * 31) + seed.charCodeAt(i)) >>> 0;
+    }
+    const base = palettes[hash % palettes.length];
+    if (materialType === 'audio') {
+      return { ...base, icon: 'fa-headphones', kindHint: 'Audio Dictation' };
+    }
+    return { ...base, kindHint: 'Study PDF' };
+  }
+
 export function renderMaterialsList(type, filterSubtab) {
     const grid = document.getElementById(`${type}-grid`);
     if (!grid) return;
@@ -2878,6 +2907,12 @@ export function renderMaterialsList(type, filterSubtab) {
       card.style.position = 'relative';
 
       const defaultThumb = getThumbnailUrl(item);
+      const isFallbackLogoThumb = !defaultThumb || defaultThumb === DEFAULT_LOGO_URL || /(?:^|\/)logo\.png(?:$|[?#])/i.test(String(defaultThumb));
+      const categoryLabel = String(item.Subtab || item.Category || 'General').trim() || 'General';
+      const tint = getMaterialCategoryTint(categoryLabel, materialType);
+      const studentAccessLabel = getStudentMaterialAccessLabel(accessLevel, perms);
+      const rawDate = item.ExamDate || item.CreatedAt || item.createdAt || item.UploadedDate || item.uploadedDate || '';
+      const formattedDate = formatHumanReadableDate(rawDate);
       const displayTitle = String(item.Title ?? item.Name ?? item.Word ?? '-');
       const safeTitleHtml = escapeHtml(displayTitle);
       const safeTitle = escJsAttr(displayTitle);
@@ -2894,39 +2929,51 @@ export function renderMaterialsList(type, filterSubtab) {
       const safeAccess = escJsAttr(accessLevel);
       const safeRoleHtml = escapeHtml(perms.requiredRoleLabel || '');
       const safeRoleJs = escJsAttr(perms.requiredRoleLabel || '');
+      const safeThumbUrl = escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(defaultThumb, 'image') : defaultThumb);
+      const safeLogoUrl = escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(DEFAULT_LOGO_URL, 'image') : DEFAULT_LOGO_URL);
 
       let actionButtonsHtml = '';
       let thumbHtml = '';
 
       if (canView) {
-        thumbHtml = `
-          <div class="rp-thumb-frame" style="background: #fff !important;">
-            <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(defaultThumb, 'image') : defaultThumb)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
-          </div>
-        `;
-        
+        if (isFallbackLogoThumb) {
+          thumbHtml = `
+            <div class="rp-thumb-frame rp-thumb-fallback-branded" style="--rp-cat-bg:${tint.bg}; --rp-cat-border:${tint.border}; --rp-cat-accent:${tint.accent};">
+              <span class="rp-thumb-cat-chip"><i class="fa-solid ${tint.icon}" aria-hidden="true"></i> ${escapeHtml(categoryLabel)}</span>
+              <span class="rp-thumb-kind-hint">${escapeHtml(tint.kindHint)}</span>
+              <img src="${safeLogoUrl}" alt="" aria-hidden="true" loading="lazy" decoding="async" class="rp-thumb-watermark-logo">
+            </div>
+          `;
+        } else {
+          thumbHtml = `
+            <div class="rp-thumb-frame" style="background: #fff !important;">
+              <img src="${safeThumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+            </div>
+          `;
+        }
+
         const isMatSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(item, normalizedTargetType || materialType);
         if (materialType === 'audio') {
           actionButtonsHtml = `
-            <div style="margin-top:6px; display:flex; gap:5px; position:relative; z-index:1;">
-              <button class="btn btn-primary btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:11px; padding:5px 8px;" onclick="startAudioDictationTestById('${safeItemId}')">
+            <div class="rp-mat-card-actions">
+              <button type="button" class="btn btn-primary btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:11px; padding:6px 10px;" onclick="startAudioDictationTestById('${safeItemId}')">
                 <i class="fa-solid fa-headphones"></i> Dictation &amp; Transcribe
               </button>
-              ${canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Audio" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', 'audio', { materialId: '${safeItemId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
+              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:6px 10px;" title="Download Audio" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', 'audio', { materialId: '${safeItemId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
             </div>
           `;
         } else {
           actionButtonsHtml = `
-            <div style="margin-top:6px; display:flex; gap:5px; position:relative; z-index:1;">
-              <button type="button" class="btn btn-primary btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:11px; padding:5px 8px;" onclick="viewItem('${safeType}', '${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeItemId}')"><i class="fa-solid fa-eye"></i> View</button>
-              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeType}', { materialId: '${safeItemId}' })"><i class="fa-solid fa-download"></i></button>` : `<span style="font-size:9.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; padding:0 4px;" title="View Only — Download Disabled"><i class="fa-solid fa-ban" style="margin-right:2px;"></i> View Only</span>`}
+            <div class="rp-mat-card-actions">
+              <button type="button" class="btn btn-primary btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:11px; padding:6px 10px;" onclick="viewItem('${safeType}', '${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeItemId}')"><i class="fa-solid fa-eye"></i> View</button>
+              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:6px 10px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeType}', { materialId: '${safeItemId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
             </div>
           `;
         }
       } else {
         thumbHtml = `
           <div class="rp-thumb-frame" style="cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
-            <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(defaultThumb, 'image') : defaultThumb)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="filter: blur(6px); opacity: 0.7;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+            <img src="${safeThumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="filter: blur(6px); opacity: 0.7;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
             <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.3);">
               <span style="color: #fff; font-weight: 700; font-size: 10.5px; background: rgba(239,68,68,0.88); padding: 3px 8px; border-radius: 6px; display: flex; align-items: center; gap: 4px;">
                 <i class="fa-solid fa-lock"></i> ${safeRoleHtml}
@@ -2935,8 +2982,8 @@ export function renderMaterialsList(type, filterSubtab) {
           </div>
         `;
         actionButtonsHtml = `
-          <div style="margin-top:6px; position:relative; z-index:1;">
-            <button class="btn btn-secondary btn-sm" style="width:100%; font-size:11px; padding:5px 8px; background: var(--border); color: var(--text-muted); cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
+          <div class="rp-mat-card-actions">
+            <button type="button" class="btn btn-secondary btn-sm" style="width:100%; font-size:11px; padding:6px 10px; background: var(--border); color: var(--text-muted); cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
               <i class="fa-solid fa-lock"></i> Locked
             </button>
           </div>
@@ -2950,15 +2997,26 @@ export function renderMaterialsList(type, filterSubtab) {
           : ((!(/^https?:\/\//i.test(String(item.ContentOrUrl || '').trim()))) ? (item.ContentOrUrl || '') : '');
         const audioMasterWordsCount = countMasterPassageWords(audioMasterText);
         const audioMasterStrokesCount = countMasterPassageStrokes(audioMasterText);
-        audioMasterWordsBadgeHtml = `<span class="subtab-badge" style="position:relative; z-index:1; margin-top:2px; font-size:10px; padding:2px 7px; background:rgba(37,99,235,0.12); color:var(--primary); font-weight:800;">📝 ${audioMasterWordsCount} W • ⌨️ ${audioMasterStrokesCount} Strokes</span>`;
+        audioMasterWordsBadgeHtml = `<span class="subtab-badge" style="position:relative; z-index:1; margin-top:2px; font-size:10px; padding:2px 7px; background:rgba(37,99,235,0.12); color:var(--primary); font-weight:800;"><i class="fa-solid fa-keyboard" style="margin-right:4px;"></i>${audioMasterWordsCount} W · ${audioMasterStrokesCount} Strokes</span>`;
       }
 
-      const batchMetaStr = perms.targetBatch ? ` • 🎯 ${escapeHtml(perms.targetBatch)}` : '';
+      const accessIcon = studentAccessLabel === 'Free' ? 'fa-circle-check' : (perms.targetBatch || studentAccessLabel === 'Enrolled' ? 'fa-user-check' : 'fa-lock');
+      const batchMetaHtml = perms.targetBatch ? `<span>&middot;</span><span><i class="fa-solid fa-layer-group" style="margin-right:3px;"></i>${escapeHtml(perms.targetBatch)}</span>` : '';
+      const dateMetaHtml = formattedDate ? `<span>&middot;</span><span class="mono-num">${escapeHtml(formattedDate)}</span>` : '';
+
       card.innerHTML = `
-        ${thumbHtml}
-        <strong style="position:relative; z-index:1; font-size:13px; line-height:1.32; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; color:var(--secondary);">${safeTitleHtml}</strong>
-        <span class="subtab-badge" style="position:relative; z-index:1; font-size:10px; padding:2px 7px;">📂 ${escapeHtml(item.Subtab || item.Category || 'General')} • 🔒 ${escapeHtml(accessLevel.toUpperCase())}${batchMetaStr}</span>
-        ${audioMasterWordsBadgeHtml}
+        <div class="rp-mat-card-body">
+          ${thumbHtml}
+          <strong class="rp-mat-card-title">${safeTitleHtml}</strong>
+          <div class="rp-mat-card-meta">
+            <span><i class="fa-solid fa-folder-open" style="margin-right:3px; opacity:0.75;"></i>${escapeHtml(categoryLabel)}</span>
+            <span>&middot;</span>
+            <span class="rp-mat-access-tag"><i class="fa-solid ${accessIcon}"></i> ${escapeHtml(studentAccessLabel)}</span>
+            ${batchMetaHtml}
+            ${dateMetaHtml}
+          </div>
+          ${audioMasterWordsBadgeHtml}
+        </div>
         ${actionButtonsHtml}
       `;
       return card;

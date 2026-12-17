@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const read = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
 
-test('Help Desk labels use consistent Font Awesome vector icons while native select options remain emoji-free', () => {
+test('Help Desk labels use consistent Font Awesome vector icons while native select options restore helpful emojis', () => {
   const feedbackHtml = read('src/templates/views/feedback.html');
   assert.ok(
     feedbackHtml.includes('<label for="fb-category"') && feedbackHtml.includes('fa-layer-group'),

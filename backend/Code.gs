@@ -4589,7 +4589,7 @@ function invalidateSheetCache(sheetName, scopedUserId) {
       if (sheetName === 'SETTINGS' || sheetName === 'USERS' || sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE') {
         cache.remove('RP_PUBLIC_STATS_V1_' + ssTag);
       }
-      if (sheetName === 'BOOKS' || sheetName === 'BOOK_COUPONS') {
+      if (sheetName === 'BOOKS' || sheetName === 'BOOK_COUPONS' || sheetName === 'BOOK_REVIEWS') {
         cacheRemoveChunked(cache, 'RP_BOOKS_CATALOG_V1_' + ssTag);
       }
       if (sheetName === 'MATERIALS' || sheetName === 'SUBTABS' || sheetName === 'CBT_QUESTIONS' || sheetName === 'INSTITUTE_BATCHES' || sheetName === 'SETTINGS') {
@@ -24268,9 +24268,24 @@ function handleGetBooks(payload) {
       }
     } catch (_bkCacheErr) {}
   }
-  preloadCachedSheetsBatch_(['BOOKS', 'BOOK_COUPONS']);
+  preloadCachedSheetsBatch_(['BOOKS', 'BOOK_COUPONS', 'BOOK_REVIEWS']);
   var rows = [];
   try { rows = getSheetData('BOOKS') || []; } catch (_bErr) { rows = []; }
+  var reviewStatsMap = {};
+  try {
+    var reviewRows = getSheetData('BOOK_REVIEWS') || [];
+    for (var ri = 0; ri < reviewRows.length; ri++) {
+      var revRow = reviewRows[ri] || {};
+      var revBid = String(revRow.BookID || '').trim();
+      if (!revBid) continue;
+      var revRating = Math.max(1, Math.min(5, Number(revRow.Rating || 5) || 5));
+      if (!reviewStatsMap[revBid]) {
+        reviewStatsMap[revBid] = { sum: 0, count: 0 };
+      }
+      reviewStatsMap[revBid].sum += revRating;
+      reviewStatsMap[revBid].count += 1;
+    }
+  } catch (_revStatsErr) { reviewStatsMap = {}; }
   var books = [];
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i] || {};
@@ -24297,6 +24312,9 @@ function handleGetBooks(payload) {
       var parsedBookYmd = normalizeSheetDateYmd_(rawValDateCell);
       if (/^\d{4}-\d{2}-\d{2}$/.test(parsedBookYmd)) virtualValidityDate = parsedBookYmd;
     }
+    var revStat = reviewStatsMap[bid] || { sum: 0, count: 0 };
+    var revCount = revStat.count || 0;
+    var revAvg = revCount > 0 ? Math.round((revStat.sum / revCount) * 10) / 10 : 0;
     books.push({
       id: bid,
       bookId: bid,
@@ -24316,6 +24334,8 @@ function handleGetBooks(payload) {
       virtualValidityDays: virtualValidityDays,
       virtualValidityDate: virtualValidityDate,
       stockQty: Math.max(0, parseInt(r.StockQty || 0, 10) || 0),
+      avgRating: revAvg,
+      reviewCount: revCount,
       active: isActive,
       isActive: isActive ? 'YES' : 'NO',
       createdAt: String(r.CreatedAt || ''),

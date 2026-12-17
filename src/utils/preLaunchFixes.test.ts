@@ -394,7 +394,7 @@ test('Deep bug fixes & performance pass: safe Sheet string coercion, safe JSON.p
   const lbStart = codeGs.indexOf('function handleGetBatchLeaderboard(payload)');
   assert.ok(codeGs.slice(lbStart, lbStart + 900).includes('preloadCachedSheetsBatch_(['), 'handleGetBatchLeaderboard must batch-preload sheets');
   const booksStart = codeGs.indexOf('function handleGetBooks(payload)');
-  assert.ok(codeGs.slice(booksStart, booksStart + 1400).includes("preloadCachedSheetsBatch_(['BOOKS', 'BOOK_COUPONS'])"), 'handleGetBooks must batch-preload BOOKS and BOOK_COUPONS');
+  assert.ok(codeGs.slice(booksStart, booksStart + 1400).includes("preloadCachedSheetsBatch_(['BOOKS', 'BOOK_COUPONS'"), 'handleGetBooks must batch-preload BOOKS and BOOK_COUPONS');
 
   // 6. Express GAS proxy does not flush getPublicStats on every logActivity and scopes student book/wishlist/OTP mutations
   assert.ok(!serverTs.includes("action === 'logActivity' || action === 'verifyMfaOtp'"), 'logActivity must not evict getPublicStats cache on every page view');
