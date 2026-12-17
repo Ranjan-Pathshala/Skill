@@ -311,18 +311,18 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         border: none !important;
       }
 
-@media (max-width: 1023px) {
+@media (max-width: 768px) {
         #cbt-active-interface:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
         body.cbt-exam-fullscreen-lock #cbt-active-interface:not(.rp-cbt-palette-hidden) .cbt-palette-aside {
-          position: fixed !important;
+          position: absolute !important;
           top: 0 !important;
           right: 0 !important;
-          bottom: env(safe-area-inset-bottom, 0px) !important;
+          bottom: 0 !important;
           width: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
           max-width: 84vw !important;
           flex: none !important;
-          height: auto !important;
-          z-index: 99999 !important;
+          height: 100% !important;
+          z-index: 45 !important;
           background: var(--surface) !important;
           box-shadow: -12px 0 36px rgba(15, 23, 42, 0.38) !important;
           border-left: 1px solid var(--border) !important;
@@ -420,18 +420,20 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         right: 0 !important;
         left: auto !important;
       }
-@media (max-width: 1023px) {
+@media (max-width: 768px) {
         #cbt-active-interface:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow {
-          position: fixed !important;
+          position: absolute !important;
+          top: 50% !important;
           right: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
           left: auto !important;
-          z-index: 100002;
+          z-index: 50 !important;
         }
         #cbt-active-interface.rp-cbt-palette-hidden .rp-cbt-palette-edge-arrow {
-          position: fixed !important;
+          position: absolute !important;
+          top: 50% !important;
           right: 0 !important;
           left: auto !important;
-          z-index: 100002;
+          z-index: 50 !important;
         }
       }
 
@@ -505,7 +507,7 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
 .rp-typing-equal-split {
         display: grid !important;
         grid-template-columns: minmax(0, 1fr) !important;
-        grid-template-rows: minmax(0, var(--rp-exam-split-pct, 50%)) minmax(0, calc(100% - var(--rp-exam-split-pct, 50%))) !important;
+        grid-template-rows: minmax(0, calc(var(--rp-exam-split-pct, 50%) - 4px)) minmax(0, calc(100% - var(--rp-exam-split-pct, 50%) - 4px)) !important;
         gap: 8px !important;
         width: 100% !important;
         max-width: 1320px !important;
@@ -517,7 +519,7 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
       }
 
 .rp-typing-equal-split.rp-typing-split-side {
-        grid-template-columns: minmax(0, var(--rp-exam-split-pct, 50%)) minmax(0, calc(100% - var(--rp-exam-split-pct, 50%))) !important;
+        grid-template-columns: minmax(0, calc(var(--rp-exam-split-pct, 50%) - 4px)) minmax(0, calc(100% - var(--rp-exam-split-pct, 50%) - 4px)) !important;
         grid-template-rows: minmax(0, 1fr) !important;
       }
 
@@ -993,14 +995,25 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
     #typing-step-4-passage-cards > .card,
     #dedicated-livetests-grid > .card,
     #buy-plans-catalog-grid > .card {
-      padding: 10px 11px !important;
+      padding: 12px 14px !important;
       border-radius: 10px !important;
       justify-content: space-between !important;
-      gap: 6px !important;
+      gap: 8px !important;
       margin-bottom: 0 !important;
       min-width: 0 !important;
       width: 100% !important;
       max-width: none !important;
+    }
+
+    @media (min-width: 769px) {
+      #cbttest-grid.rp-single-card-grid {
+        grid-template-columns: minmax(min(100%, 360px), 520px) !important;
+        justify-content: center !important;
+      }
+      #cbttest-grid > .card {
+        padding: 15px 16px !important;
+        gap: 10px !important;
+      }
     }
 
     .rp-vc-actions-row {
@@ -1390,14 +1403,23 @@ body.reading-time-fullscreen-lock header,
   #learning-target-display,
   #learning-passage-display {
     font-size: var(--master-passage-font-size, var(--test-active-font-size, 16px)) !important;
-    line-height: 1.72 !important;
+    line-height: 1.68 !important;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
     transition: font-size 0.14s ease;
   }
 
   #transcribe-input,
   #active-test-modal #test-user-input {
     font-size: var(--user-passage-font-size, var(--test-active-font-size, 16px)) !important;
+    line-height: 1.68 !important;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
     transition: font-size 0.14s ease;
+  }
+
+  /* Keep active typing & reading panes crisp without distracting fullscreen watermark over text */
+  #active-test-modal > .modal-content > .global-watermark-layer {
+    display: none !important;
+    opacity: 0 !important;
   }
 
 /* 6. Interactive Touch-Typing Studio True Fullscreen (No Cut-off, Full Scrollable Viewport) */
@@ -1853,9 +1875,10 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
 
 #cbt-active-interface.rp-cbt-theme-ssc .rp-cbt-ssc-left-brand {
   display: flex !important;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding-right: 8px;
   flex-shrink: 0;
 }
 
@@ -2256,16 +2279,26 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
   #cbt-active-interface.rp-cbt-theme-ssc #cbt-section-tabs {
     padding: 3px 10px !important;
   }
-  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .cbt-palette-aside {
-    width: 236px !important;
-    max-width: 236px !important;
-    flex: 0 0 236px !important;
+  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
+  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-tcs:not(.rp-cbt-palette-hidden) .cbt-palette-aside {
+    position: relative !important;
+    top: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    width: 242px !important;
+    min-width: 242px !important;
+    max-width: 242px !important;
+    flex: 0 0 242px !important;
+    height: 100% !important;
     padding: 8px 9px !important;
+    z-index: 2 !important;
   }
-  #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow {
-    right: 236px !important;
+  #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow,
+  #cbt-active-interface.rp-cbt-theme-tcs:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow {
+    right: 242px !important;
   }
-  #cbt-active-interface.rp-cbt-theme-ssc.rp-cbt-palette-hidden .rp-cbt-palette-edge-arrow {
+  #cbt-active-interface.rp-cbt-theme-ssc.rp-cbt-palette-hidden .rp-cbt-palette-edge-arrow,
+  #cbt-active-interface.rp-cbt-theme-tcs.rp-cbt-palette-hidden .rp-cbt-palette-edge-arrow {
     right: 0 !important;
     left: auto !important;
   }
@@ -3095,32 +3128,33 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
   100% { transform: translateX(250%); }
 }
 
-/* Final Unified Mobile CBT Palette & Edge-Arrow Flush Alignment (0px Gap in SSC & TCS) */
-@media (max-width: 1023px) {
+/* Final Unified Mobile CBT Palette & Responsive In-Flow Flex Layout (SSC & TCS) */
+@media (max-width: 768px) {
   #cbt-active-interface:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
   #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
   #cbt-active-interface.rp-cbt-theme-tcs:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
   body.cbt-exam-fullscreen-lock #cbt-active-interface:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
   body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
   body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-tcs:not(.rp-cbt-palette-hidden) .cbt-palette-aside {
-    position: fixed !important;
+    position: absolute !important;
     top: 0 !important;
     right: 0 !important;
-    bottom: env(safe-area-inset-bottom, 0px) !important;
+    bottom: 0 !important;
     width: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
     min-width: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
     max-width: 84vw !important;
     flex: none !important;
-    height: auto !important;
-    z-index: 99999 !important;
+    height: 100% !important;
+    z-index: 45 !important;
   }
   #cbt-active-interface:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow,
   #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow,
   #cbt-active-interface.rp-cbt-theme-tcs:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow {
-    position: fixed !important;
+    position: absolute !important;
+    top: 50% !important;
     right: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
     left: auto !important;
-    z-index: 100002 !important;
+    z-index: 50 !important;
   }
   #cbt-active-interface.rp-cbt-palette-hidden .cbt-palette-aside,
   #cbt-active-interface #cbt-palette-aside.is-collapsed,
@@ -3129,11 +3163,27 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
   }
 }
 
-/* Guarantee Laptop/Desktop (>=1024px) keeps Question Palette visible until user explicitly hides it */
-@media (min-width: 1024px) {
-  #cbt-active-interface:not(.rp-cbt-palette-hidden) .cbt-palette-aside:not(.is-collapsed) {
+/* Guarantee Tablet/Laptop/Desktop (>=769px) keeps Question Palette cleanly in-flow with flex-shrinking main stage */
+@media (min-width: 769px) {
+  body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-main-split {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+  }
+  body.cbt-exam-fullscreen-lock #cbt-active-interface:not(.rp-cbt-palette-hidden) .cbt-question-stage {
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    padding-right: 28px !important;
+  }
+  #cbt-active-interface:not(.rp-cbt-palette-hidden) .cbt-palette-aside:not(.is-collapsed),
+  body.cbt-exam-fullscreen-lock #cbt-active-interface:not(.rp-cbt-palette-hidden) .cbt-palette-aside:not(.is-collapsed) {
     display: flex !important;
     position: relative !important;
+    top: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    height: 100% !important;
+    z-index: 2 !important;
     visibility: visible !important;
     opacity: 1 !important;
   }

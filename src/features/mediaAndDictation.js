@@ -10,7 +10,7 @@ import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, apiCall, getEvaluationRulesF
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, startCbtMockTest } from './cbtArena.js';
 import { PAD_ANNOTATIONS_KEY, getEffectiveAdminRawPermissionsString, getInstituteBatchesList, getUserAssignedBatch, getUserMonitorBatchesList, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
-import { escapeHtml, formatLiveTestCountdown, getLocalDateString, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
+import { escapeHtml, formatHumanReadableDate, formatLiveTestCountdown, getLocalDateString, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { checkMaterialAccessPermissions, getUniversalUrl, handleTypingInputProgress, isElementVisibleInDom, preparePassageForInitialWordsRule, renderMaterialsList, renderPitmanList, renderWords, startPitmanTest, startTestTimer, startTypingExam, toggleMobileExamFocusMode, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, renderVideoCourseList, updateLearningDisplayAndKeyHighlight, updateLearningStudioCompleteRules } from './videoAndTutor.js';
 import { countMasterPassageStrokes, countMasterPassageWords, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
@@ -11968,12 +11968,16 @@ export function configureActiveTestModalChrome(mode) {
       const exitBtn = document.getElementById('test-header-exit-btn');
       const footerPauseBtn = document.getElementById('test-pause-btn');
       const timerWrap = document.getElementById('test-timer-pill-wrap');
+      const liveHeaderWrap = document.getElementById('test-header-live-progress');
       const inlineWords = document.getElementById('test-header-inline-words');
+      const inlineWpm = document.getElementById('test-header-inline-wpm');
+      const inlineWpmSep = document.getElementById('test-header-inline-wpm-sep');
       const toolsToggleBtn = document.getElementById('test-tools-drawer-toggle-btn');
       const headerFsBtn = document.getElementById('test-header-fullscreen-btn');
       const statusBar = document.getElementById('live-typing-status-bar');
       const footerBar = document.getElementById('active-test-footer-bar');
       const hallSoundStatusWrap = document.getElementById('live-status-hall-sound-wrap');
+      const hallOptionsWrap = document.getElementById('status-bar-hall-options-wrap');
       const hallChk = document.getElementById('status-bar-hall-sound-chk');
       const readingBanner = document.getElementById('mandatory-reading-phase-banner');
       const hardWordsDrawer = document.getElementById('modal-hard-words-glossary-box');
@@ -11999,6 +12003,7 @@ export function configureActiveTestModalChrome(mode) {
         document.body.classList.remove('reading-time-fullscreen-lock');
         if (zoomWrap) zoomWrap.style.display = 'none';
         if (timerWrap) timerWrap.style.display = 'none';
+        if (liveHeaderWrap) liveHeaderWrap.style.display = 'none';
         if (inlineWords) inlineWords.style.display = 'none';
         if (toolsToggleBtn) toolsToggleBtn.style.display = 'none';
         if (headerFsBtn) headerFsBtn.style.display = 'inline-flex';
@@ -12025,7 +12030,8 @@ export function configureActiveTestModalChrome(mode) {
         if (exitBtn) exitBtn.style.display = 'inline-flex';
       } else {
         // Active Transcription / Pitman / Typing / Learning Test Started:
-        // Keep available words/strokes, typed words, layout controls & Exit Fullscreen cleanly inside the collapsible Tools bar
+        const rulesNow = window.currentExamRules || {};
+        const allowLiveWpm = !(rulesNow.showLiveWpm === false || rulesNow.hideLiveWpm === true || rulesNow.liveWpmMode === 'off' || isLiveLocked);
         if (zoomWrap) zoomWrap.style.display = (isDictationRoom || isSplitTypingMode) ? 'none' : 'inline-flex';
         if (exitBtn) exitBtn.style.display = 'none';
         if (headerFsBtn) headerFsBtn.style.display = 'inline-flex';
@@ -12036,13 +12042,18 @@ export function configureActiveTestModalChrome(mode) {
         }
         const wordsStatWrap = document.getElementById('live-stat-words-wrap');
         const strokesStatWrap = document.getElementById('live-stat-strokes-wrap');
+        const wpmStatWrap = document.getElementById('live-stat-wpm-wrap');
         const bsStatWrap = document.getElementById('live-stat-bs-wrap');
         if (availWrap) availWrap.style.display = 'inline-flex';
         if (wordsStatWrap) wordsStatWrap.style.display = 'inline';
         if (strokesStatWrap) strokesStatWrap.style.display = 'inline';
+        if (wpmStatWrap) wpmStatWrap.style.display = allowLiveWpm ? 'inline' : 'none';
         if (bsStatWrap) bsStatWrap.style.display = 'inline';
         if (timerWrap) timerWrap.style.display = 'inline-flex';
-        if (inlineWords) inlineWords.style.display = 'none';
+        if (liveHeaderWrap) liveHeaderWrap.style.display = 'inline-flex';
+        if (inlineWords) inlineWords.style.display = 'inline';
+        if (inlineWpm) inlineWpm.style.display = allowLiveWpm ? 'inline' : 'none';
+        if (inlineWpmSep) inlineWpmSep.style.display = allowLiveWpm ? 'inline' : 'none';
         if (toolsToggleBtn) toolsToggleBtn.style.display = 'inline-flex';
         if (layoutToggleBtn) layoutToggleBtn.style.display = allowSplitControls ? 'inline-flex' : 'none';
         if (splitRatioWrap) splitRatioWrap.style.display = allowSplitControls ? 'inline-flex' : 'none';
@@ -12057,6 +12068,9 @@ export function configureActiveTestModalChrome(mode) {
         }
         if (hallChk) {
           hallChk.checked = Boolean(portalState.isExamHallSoundActive);
+        }
+        if (hallOptionsWrap) {
+          hallOptionsWrap.style.display = portalState.isExamHallSoundActive ? 'inline-flex' : 'none';
         }
         const statusProfSel = document.getElementById('status-bar-hall-profile-select');
         if (statusProfSel) {
@@ -12081,6 +12095,10 @@ export function toggleExamHallSoundFromStatusBar(checked) {
       document.querySelectorAll('.exam-hall-sound-chk').forEach(el => {
         el.checked = portalState.isExamHallSoundActive;
       });
+      const hallOptionsWrap = document.getElementById('status-bar-hall-options-wrap');
+      if (hallOptionsWrap) {
+        hallOptionsWrap.style.display = portalState.isExamHallSoundActive ? 'inline-flex' : 'none';
+      }
       if (portalState.isExamHallSoundActive) {
         if (typeof startExamHallSynth === 'function') {
           startExamHallSynth();
@@ -12177,8 +12195,19 @@ export function openLearningStudioPracticeScreen() {
       const setupScreen = document.getElementById('learning-studio-screen-setup');
       const practiceScreen = document.getElementById('learning-studio-screen-practice');
       const customInp = document.getElementById('learning-custom-text-input');
-      if (customInp && customInp.value.trim()) {
-        window.currentLearningTargetText = customInp.value.replace(/\s+/g, ' ').trim();
+      const normalizedCustom = customInp ? customInp.value.replace(/\s+/g, ' ').trim() : '';
+      if (normalizedCustom) {
+        if (window.currentLearningTargetText !== normalizedCustom) {
+          portalState.learningStartTime = null;
+          portalState.learningBackspaces = 0;
+          if (portalState.learningTimerInterval) {
+            clearInterval(portalState.learningTimerInterval);
+            portalState.learningTimerInterval = null;
+          }
+          const userInp = document.getElementById('learning-user-input');
+          if (userInp) userInp.value = '';
+        }
+        window.currentLearningTargetText = normalizedCustom;
       }
       if (!window.currentLearningTargetText || !window.currentLearningTargetText.trim()) {
         const select = document.getElementById('learning-drill-select');
@@ -12186,7 +12215,7 @@ export function openLearningStudioPracticeScreen() {
         if (preferred) loadLearningLesson(preferred);
       }
       if (!window.currentLearningTargetText || !window.currentLearningTargetText.trim()) {
-        showToast('⚠️ No touch-typing lesson uploaded yet. Paste your own practice text or select an uploaded lesson first.');
+        showToast('⚠️ No touch-typing lesson selected yet. Paste your own practice text or choose a lesson first.');
         return;
       }
       if (typeof window.requestExamNativeFullscreen === 'function') {
@@ -12220,20 +12249,25 @@ export function openLearningStudioPracticeScreen() {
       window.__lastLearningKeystrokeTs = 0;
       renderLearningKeyboard();
       updateLearningStudioCompleteRules();
-      const input = document.getElementById('learning-user-input');
-      if (input) {
-        setTimeout(() => {
-          try {
-            input.focus({ preventScroll: true });
-          } catch (_fErr) {
-            try { input.focus(); } catch (_f2) {}
-          }
-          const splitEl = document.getElementById('learning-studio-workspace-split');
-          if (splitEl && typeof splitEl.scrollIntoView === 'function') {
-            try { splitEl.scrollIntoView({ block: 'nearest', behavior: 'instant' }); } catch (_sErr) {}
-          }
-        }, 90);
-      }
+      const focusLearningBox = () => {
+        const inp = document.getElementById('learning-user-input');
+        if (!inp || !document.body.classList.contains('rp-learning-practice-active')) return;
+        try {
+          inp.focus({ preventScroll: true });
+        } catch (_fErr) {
+          try { inp.focus(); } catch (_f2) {}
+        }
+      };
+      focusLearningBox();
+      setTimeout(() => {
+        focusLearningBox();
+        const splitEl = document.getElementById('learning-studio-workspace-split');
+        if (splitEl && typeof splitEl.scrollIntoView === 'function') {
+          try { splitEl.scrollIntoView({ block: 'nearest', behavior: 'instant' }); } catch (_sErr) {}
+        }
+      }, 90);
+      setTimeout(focusLearningBox, 240);
+      setTimeout(focusLearningBox, 420);
     }
 
 export function openLearningStudioSetupScreen() {

@@ -159,7 +159,8 @@ export function diagnoseGasNonJsonResponse(rawBody: string, status = 502): strin
 
   if (
     lower.includes('script function not found: dopost') ||
-    body.includes('スクリプト関数が見つかりません: doPost')
+    body.includes('スクリプト関数が見つかりません: doPost') ||
+    lower.includes('dopost')
   ) {
     return 'Google Apps Script Web App is missing doPost(). Paste backend/Code.gs into Extensions -> Apps Script, save, and create a NEW deployment (Web app -> Execute as: Me -> Who has access: Anyone), then update APPS_SCRIPT_URL.';
   }

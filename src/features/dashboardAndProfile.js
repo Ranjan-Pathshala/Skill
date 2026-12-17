@@ -3384,8 +3384,7 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
             statusEl.style.display = 'inline-flex';
             statusEl.className = 'inline-data-load-status loading';
             statusEl.innerHTML = `<span class="mini-spin"></span> <span>Loading...</span>`;
-          } else if (isPdfGrid) {
-            // Hide footer once all PDFs are loaded
+          } else if (container.id !== 'videocourse-grid') {
             statusEl.style.display = 'none';
             statusEl.dataset.endOfList = 'true';
             _suppressDuplicateStreamFooterNear(container);
@@ -5765,10 +5764,10 @@ export function setupDedicatedTabsAndMoveSections() {
                 <p style="margin:0; font-size:12.5px; color:var(--text-muted);">Review questions you starred, answered wrongly, or left unanswered in CBT Mock Exams. Click any option to self-test and mark questions Mastered.</p>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-secondary btn-sm" style="color:var(--danger);" onclick="if(typeof window.clearCbtRevisionNotebookList==='function') window.clearCbtRevisionNotebookList();">
+                <button type="button" id="btn-cbt-rev-clear-list" class="btn btn-secondary btn-sm" style="color:var(--danger);" onclick="if(typeof window.clearCbtRevisionNotebookList==='function') window.clearCbtRevisionNotebookList();">
                   <i class="fa-solid fa-trash-can"></i> Clear List
                 </button>
-                <button type="button" class="btn btn-primary btn-sm" style="background:#e11d48; border:none; font-weight:800;" onclick="launchCustomCbtMistakeMiniQuiz(15)">
+                <button type="button" id="btn-cbt-rev-practice-quiz" class="btn btn-primary btn-sm" style="background:#e11d48; border:none; font-weight:800;" onclick="launchCustomCbtMistakeMiniQuiz(15)">
                   <i class="fa-solid fa-bolt"></i> Practice Wrong Answers Quiz
                 </button>
               </div>
@@ -5801,9 +5800,9 @@ export function setupDedicatedTabsAndMoveSections() {
                   Saved Bookmarks (0)
                 </button>
               </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                <input type="text" id="cbt-rev-search-input" class="form-control" placeholder="Search question or topic..." oninput="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; width:210px;">
-                <select id="cbt-rev-srs-filter" class="form-control" onchange="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; width:155px;">
+              <div style="display:flex; gap:8px; flex-wrap:nowrap; align-items:center; flex:1 1 260px; max-width:440px;">
+                <input type="text" id="cbt-rev-search-input" class="form-control" placeholder="Search question or topic..." oninput="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; flex:1 1 0%; min-width:0;">
+                <select id="cbt-rev-srs-filter" class="form-control" onchange="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; width:145px; flex:0 0 auto;">
                   <option value="ALL">All Statuses</option>
                   <option value="NEEDS_REVIEW">Needs Review</option>
                   <option value="MASTERED">Mastered</option>

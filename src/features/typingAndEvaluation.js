@@ -10,7 +10,7 @@ import { buildComparisonHeatmapHtml, countMasterPassageStrokes, countMasterPassa
 import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, acquireMaterialOpenLock, apiCall, filterRecordsForCurrentUser, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, releaseMaterialOpenLock, renderGlobalWatermark, resolveOrHydrateMaterialRecord, saveFastPortalCache, showToast } from './apiAndCore.js';
 import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
-import { configureActiveTestModalChrome, getActiveEvaluationRules, openPdfModal, stopExamHallSynth, triggerRuleReadingTimeBeforeTest } from './mediaAndDictation.js';
+import { configureActiveTestModalChrome, getActiveEvaluationRules, getScheduledLiveTestsList, openPdfModal, stopExamHallSynth, triggerRuleReadingTimeBeforeTest } from './mediaAndDictation.js';
 import { checkAndTriggerHighScoreNotification, getEffectiveAdminRawPermissionsString, pushAdminRealtimeNotification, userHasBatchAssigned } from './adminPanel.js';
 import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralRuleModalDefaults } from './videoAndTutor.js';
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
@@ -19,7 +19,7 @@ import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialC
 import { areHomophones, buildEvaluationTokens, computeStenoAlignmentDpAsync, computeStenoAlignmentDpFlat, computeTypingLookaheadBound, extractTokenPunctuation, findOptimalReachedRefCount, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isSingularPluralPairFast, isSpellingMistake, isStrictAudioDictationReport, normalizePunctRuleMode, resolveMasterPassageEvaluationPolicy, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 import { cleanPdfAsciiText, computeTypingHighlightSegments, hasUnsupportedPdfScript, shouldFetchHistoryDetail, shouldRecordProctoringViolation, shouldTryDirectCorsBeforeGasRelay } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
-import { computeBatchAndAllIndiaPercentile, computeTopMistakeAndAccuracySummary, extractPureDurationLabel, formatCleanSubmissionTimestamp, formatSingleSubmissionDateTime, formatTypingPassageOptionLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
+import { computeBatchAndAllIndiaPercentile, computeSkillTypingMinGrossStrokes, computeTopMistakeAndAccuracySummary, extractPureDurationLabel, formatCleanSubmissionTimestamp, formatSingleSubmissionDateTime, formatTypingPassageOptionLabel, formatTypingWizardDateLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
 import { aggregateMinuteTelemetryCheckpoints, computeCompletionRateSummary, computeDualTimeSpeedSummary } from '../utils/portalStats.ts';
 import { hasPdfMagic, stampTopWatermarkOnImageBytes, stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 import { createSmoothSubmissionProgressController } from '../utils/submissionProgress.ts';
@@ -296,24 +296,66 @@ export function mergeHistoryTranscriptsPreservingCache(incomingList, existingLis
   return merged;
 }
 
+function _syncTypingMediumQuickPills(selectedMedium = '') {
+      const selLow = String(selectedMedium || '').toLowerCase().trim();
+      document.querySelectorAll('#typing-medium-quick-pills button[data-medium]').forEach((btn) => {
+        const isMatch = selLow && String(btn.dataset.medium || '').toLowerCase() === selLow;
+        btn.classList.toggle('btn-primary', Boolean(isMatch));
+        btn.classList.toggle('btn-secondary', !isMatch);
+      });
+    }
+
+function _setTypingWizardCentreBadge(stepOrText, isReady = false) {
+      const badge = document.getElementById('typing-centre-available-badge');
+      if (!badge) return;
+      if (isReady) {
+        badge.style.background = 'rgba(16,185,129,0.12)';
+        badge.style.color = '#059669';
+        badge.style.borderColor = 'rgba(16,185,129,0.28)';
+        badge.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${escapeHtml(stepOrText)}`;
+      } else {
+        badge.style.background = 'rgba(37,99,235,0.1)';
+        badge.style.color = 'var(--primary)';
+        badge.style.borderColor = 'rgba(37,99,235,0.24)';
+        badge.innerHTML = `<i class="fa-solid fa-list-check"></i> ${escapeHtml(stepOrText)}`;
+      }
+    }
+
+export function selectTypingMediumQuick(medium) {
+      const mediumSelect = document.getElementById('typing-select-medium');
+      if (mediumSelect) {
+        mediumSelect.value = medium;
+      }
+      onTypingMediumSelected();
+    }
+window.selectTypingMediumQuick = selectTypingMediumQuick;
+
 export function filterTypingWizardPassagesDropdown() {
       const searchEl = document.getElementById('typing-passage-quick-search');
       const query = searchEl ? searchEl.value.toLowerCase().trim() : '';
       const passageSelect = document.getElementById('typing-select-passage');
       const list = Array.isArray(portalState.currentTypingPassagesCache) ? portalState.currentTypingPassagesCache : [];
+      let visibleCount = 0;
       if (passageSelect) {
-        passageSelect.innerHTML = '<option value="" disabled selected>-- Select Exam Material --</option>';
+        passageSelect.innerHTML = '<option value="" disabled selected>-- Select Passage Material --</option>';
         list.forEach((item, index) => {
           const titleStr = String(item.Title || '').toLowerCase();
           const diffStr = String(item.Difficulty || 'Medium').toLowerCase();
           if (query && !titleStr.includes(query) && !diffStr.includes(query)) return;
+          visibleCount++;
           const opt = document.createElement('option');
           opt.value = index;
+          const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
           const passageWordsCount = countMasterPassageWords(item.ContentOrUrl);
           const passageStrokesCount = countMasterPassageStrokes(item.ContentOrUrl);
-          opt.innerText = formatTypingPassageOptionLabel(item.Title, passageWordsCount, passageStrokesCount, item.Difficulty || 'Medium');
+          const lockPrefix = perms.canView ? '' : `🔒 [Locked: ${perms.requiredRoleLabel}] `;
+          opt.innerText = formatTypingPassageOptionLabel(item.Title, passageWordsCount, passageStrokesCount, item.Difficulty || 'Medium', lockPrefix);
           passageSelect.appendChild(opt);
         });
+      }
+      const countPill = document.getElementById('typing-passage-count-pill');
+      if (countPill) {
+        countPill.innerText = `${visibleCount} ${visibleCount === 1 ? 'Passage' : 'Passages'}`;
       }
       const legacyStep4Cards = document.getElementById('typing-step-4-passage-cards');
       if (legacyStep4Cards) legacyStep4Cards.remove();
@@ -333,14 +375,26 @@ export async function initTypingTestWizard() {
       });
       const previewBox = document.getElementById('typing-passage-preview-box');
       if (previewBox) previewBox.style.display = 'none';
-      
+      const hindiBar = document.getElementById('typing-centre-hindi-keymap-bar');
+      if (hindiBar) hindiBar.style.display = 'none';
+
       const mediumSelect = document.getElementById('typing-select-medium');
       if (mediumSelect) mediumSelect.selectedIndex = 0;
+      _syncTypingMediumQuickPills('');
+      const searchEl = document.getElementById('typing-passage-quick-search');
+      if (searchEl) searchEl.value = '';
+      const countPill = document.getElementById('typing-passage-count-pill');
+      if (countPill) countPill.innerText = '0 Passages';
+      const dateLbl = document.getElementById('typing-date-picker-label');
+      if (dateLbl) {
+        dateLbl.innerHTML = `<i class="fa-regular fa-calendar" style="color: var(--primary); margin-right: 6px;"></i> Choose Date from Calendar...`;
+      }
 
       portalState.selectedTypingMedium = null;
       portalState.selectedTypingExam = null;
       portalState.selectedTypingDate = null;
       portalState.selectedTypingPassage = null;
+      _setTypingWizardCentreBadge('Step 1 of 5', false);
       updateTypingWizardStepPills(1);
     }
 
@@ -348,13 +402,14 @@ export function onTypingMediumSelected() {
       const mediumSelect = document.getElementById('typing-select-medium');
       portalState.selectedTypingMedium = mediumSelect ? mediumSelect.value : '';
       if (!portalState.selectedTypingMedium) return;
+      _syncTypingMediumQuickPills(portalState.selectedTypingMedium);
 
       const hindiBar = document.getElementById('typing-centre-hindi-keymap-bar');
       if (hindiBar) {
         hindiBar.style.display = portalState.selectedTypingMedium.toLowerCase() === 'hindi' ? 'block' : 'none';
       }
 
-      // 👉 Requirement #1 & #2: Only show saved Admin Typing Evaluation Rules; if none exist, show "No evaluation rule is there"
+      // Only show saved Admin Typing Evaluation Rules; if none exist, show "No evaluation rule is there"
       const examSelect = document.getElementById('typing-select-exam');
       const uniqueNamesSet = new Set();
 
@@ -372,7 +427,7 @@ export function onTypingMediumSelected() {
         if (mergedExamNames.length === 0) {
           examSelect.innerHTML = '<option value="" disabled selected>No evaluation rule is there</option>';
         } else {
-          examSelect.innerHTML = '<option value="" disabled selected>-- Select Exam Name / Evaluation Rule --</option>';
+          examSelect.innerHTML = '<option value="" disabled selected>-- Select Exam Rule --</option>';
           mergedExamNames.forEach(name => {
             const opt = document.createElement('option');
             opt.value = name;
@@ -390,6 +445,7 @@ export function onTypingMediumSelected() {
       });
       const resetBtn = document.getElementById('typing-reset-wizard-btn');
       if (resetBtn) resetBtn.style.display = 'inline-flex';
+      _setTypingWizardCentreBadge('Step 2 of 5', false);
       updateTypingWizardStepPills(2);
     
   try { portalHooks.emit('afterTypingMediumSelected'); } catch (_hk) {}
@@ -438,7 +494,8 @@ export function renderTypingDateCalendarPopover() {
       }
 
       const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-      const firstDayOfMonth = new Date(_typingCalYear, _typingCalMonth, 1).getDay();
+      // Monday-first week layout (Mo = 0 ... Su = 6)
+      const firstDayOfMonth = (new Date(_typingCalYear, _typingCalMonth, 1).getDay() + 6) % 7;
       const daysInMonth = new Date(_typingCalYear, _typingCalMonth + 1, 0).getDate();
       const isAtMaxMonth = (_typingCalYear === maxYear && _typingCalMonth === maxMonth);
 
@@ -454,6 +511,7 @@ export function renderTypingDateCalendarPopover() {
       }
       for (let day = 1; day <= daysInMonth; day++) {
         const dKey = `${_typingCalYear}-${String(_typingCalMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const readableDKey = formatTypingWizardDateLabel(dKey);
         const count = dateCountMap.get(dKey) || 0;
         const isFuture = dKey > todayStr;
         const isSelectable = !isFuture && count > 0;
@@ -474,7 +532,7 @@ export function renderTypingDateCalendarPopover() {
           const badgeBg = isSelected ? 'rgba(255,255,255,0.22)' : '#059669';
           const badgeTxt = '#ffffff';
           cells.push(`
-            <button type="button" onclick="selectTypingCalendarDate('${dKey}')" title="${count} uploaded ${count === 1 ? 'material' : 'materials'} on ${dKey}" style="padding:5px 2px; border-radius:8px; border:1.5px solid ${border}; background:${bg}; color:${txtColor}; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; min-height:42px; transition:transform 0.12s ease;">
+            <button type="button" onclick="selectTypingCalendarDate('${dKey}')" title="${count} uploaded ${count === 1 ? 'material' : 'materials'} on ${readableDKey}" style="padding:5px 2px; border-radius:8px; border:1.5px solid ${border}; background:${bg}; color:${txtColor}; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; min-height:42px; transition:transform 0.12s ease;">
               <span class="mono-num" style="font-size:12px; font-weight:800; line-height:1;">${day}</span>
               <span class="mono-num" style="font-size:9.5px; font-weight:800; padding:1px 5px; border-radius:999px; background:${badgeBg}; color:${badgeTxt}; line-height:1.2;">${count}</span>
             </button>
@@ -496,7 +554,7 @@ export function renderTypingDateCalendarPopover() {
           </button>
         </div>
         <div style="display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:4px; margin-bottom:6px; text-align:center; font-size:10px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">
-          <div>Su</div><div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div>
+          <div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div><div>Su</div>
         </div>
         <div style="display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:5px;">
           ${cells.join('')}
@@ -547,7 +605,7 @@ export function selectTypingCalendarDate(dateStr) {
       if (dateInput) dateInput.value = dateStr;
       const lbl = document.getElementById('typing-date-picker-label');
       if (lbl) {
-        lbl.innerHTML = `<i class="fa-solid fa-calendar-check" style="color:#059669; margin-right:6px;"></i> ${escapeHtml(dateStr)}`;
+        lbl.innerHTML = `<i class="fa-solid fa-calendar-check" style="color:#059669; margin-right:6px;"></i> ${escapeHtml(formatTypingWizardDateLabel(dateStr))}`;
       }
       const pop = document.getElementById('typing-date-calendar-popover');
       if (pop) pop.style.display = 'none';
@@ -588,6 +646,7 @@ export function onTypingExamSelected() {
       const tStep5 = document.getElementById('typing-step-5');
       if (tStep5) tStep5.style.display = 'none';
       toggleTypingDateCalendarPopover(true);
+      _setTypingWizardCentreBadge('Step 3 of 5', false);
       updateTypingWizardStepPills(3);
     }
 
@@ -610,6 +669,9 @@ export function onTypingDateSelected() {
       portalState.selectedTypingDate = chosenDate;
       if (!portalState.selectedTypingDate) return;
 
+      const quickSearch = document.getElementById('typing-passage-quick-search');
+      if (quickSearch) quickSearch.value = '';
+
       const passageSelect = document.getElementById('typing-select-passage');
       
       const typingItems = portalState.materialsData.filter(m => {
@@ -631,21 +693,29 @@ export function onTypingDateSelected() {
         return isTypingTest && matchesMedium && itemDate === portalState.selectedTypingDate && matchesSubtab;
       });
 
-      // 👉 Requirement #11: Sort latest uploaded passages on top
+      // Sort latest uploaded passages on top
       const sortedTypingItems = sortMaterialsLatestFirst(typingItems);
       portalState.currentTypingPassagesCache = sortedTypingItems;
 
+      const countPill = document.getElementById('typing-passage-count-pill');
+      if (countPill) {
+        const cnt = sortedTypingItems.length;
+        countPill.innerText = `${cnt} ${cnt === 1 ? 'Passage' : 'Passages'}`;
+      }
+
+      let singleAutoSelectAllowed = false;
       if (passageSelect) {
-        passageSelect.innerHTML = '<option value="" disabled selected>-- Select Exam Material --</option>';
+        passageSelect.innerHTML = '<option value="" disabled selected>-- Select Passage Material --</option>';
         
         if (sortedTypingItems.length === 0) {
-          passageSelect.innerHTML = '<option value="" disabled selected>-- No passages found for this date & exam --</option>';
-          showToast('No exam materials found for the selected date and exam subtab.');
+          passageSelect.innerHTML = '<option value="" disabled selected>-- No passages found for this date & rule --</option>';
+          showToast('No exam materials found for the selected date and exam rule.');
         } else {
           sortedTypingItems.forEach((item, index) => {
             const opt = document.createElement('option');
             opt.value = index;
             const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
+            if (sortedTypingItems.length === 1 && perms.canView) singleAutoSelectAllowed = true;
             const passageWordsCount = countMasterPassageWords(item.ContentOrUrl);
             const passageStrokesCount = countMasterPassageStrokes(item.ContentOrUrl);
             const lockPrefix = perms.canView ? '' : `🔒 [Locked: ${perms.requiredRoleLabel}] `;
@@ -663,7 +733,13 @@ export function onTypingDateSelected() {
       if (tStep4El) tStep4El.style.display = 'block';
       const tStep5El = document.getElementById('typing-step-5');
       if (tStep5El) tStep5El.style.display = 'none';
+      _setTypingWizardCentreBadge('Step 4 of 5', false);
       updateTypingWizardStepPills(4);
+
+      if (singleAutoSelectAllowed && passageSelect) {
+        passageSelect.value = '0';
+        onTypingPassageSelected();
+      }
     }
 
 export function onTypingPassageSelected() {
@@ -701,58 +777,109 @@ export function onTypingPassageSelected() {
         });
         if (matchedRuleKey) rules = portalState.allEvaluationRules[matchedRuleKey];
       }
+      const step5Badge = document.getElementById('typing-step5-status-badge');
+      const manualBox = document.getElementById('typing-manual-limit-box');
+      const launchBtn = document.getElementById('typing-launch-exam-btn');
       if (!rules || Object.keys(rules).length === 0) {
         const summaryDiv = document.getElementById('typing-rules-summary');
         if (summaryDiv) {
-          summaryDiv.innerHTML = `<div style="padding:14px; border-radius:8px; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.3); color:#dc2626; font-weight:800; text-align:center;"><i class="fa-solid fa-triangle-exclamation"></i> No evaluation rule is there</div>`;
+          summaryDiv.innerHTML = `<div style="padding:14px; border-radius:8px; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.3); color:#dc2626; font-weight:800; text-align:center;"><i class="fa-solid fa-triangle-exclamation"></i> No evaluation rule is configured for this exam.</div>`;
         }
+        if (step5Badge) {
+          step5Badge.innerText = 'Rule Missing';
+          step5Badge.style.background = 'rgba(239,68,68,0.14)';
+          step5Badge.style.color = '#dc2626';
+        }
+        if (manualBox) manualBox.style.display = 'none';
+        if (launchBtn) launchBtn.style.display = 'none';
+        _setTypingWizardCentreBadge('Rule Missing', false);
         const step5 = document.getElementById('typing-step-5');
-        if (step5) step5.style.display = 'block';
+        if (step5) step5.style.display = 'flex';
         updateTypingWizardStepPills(5);
         return;
       }
+
+      if (step5Badge) {
+        step5Badge.innerText = 'Ready to Start';
+        step5Badge.style.background = 'rgba(16,185,129,0.14)';
+        step5Badge.style.color = '#059669';
+      }
+      if (manualBox) manualBox.style.display = 'flex';
+      if (launchBtn) launchBtn.style.display = 'inline-flex';
+      _setTypingWizardCentreBadge('Ready to Start', true);
       
       const text = portalState.selectedTypingPassage.ContentOrUrl || '';
       const totalWords = text.split(/\s+/).filter(Boolean).length;
       const totalDuration = parseInt(rules.timeLimit) || 10;
       const bsLabel = rules.backspaceMode === 'until_space'
-        ? 'ONLY UNTIL SPACEBAR (CURRENT WORD)'
-        : (rules.backspaceMode === 'limited' ? `LIMITED (Max ${rules.backspaceLimit ?? 15})` : (rules.backspaceMode || 'on').toUpperCase());
+        ? 'Current Word Only'
+        : (rules.backspaceMode === 'limited' ? `Limited (${rules.backspaceLimit ?? 15})` : ((rules.backspaceMode || 'on') === 'off' ? 'Blocked' : 'Allowed (Unlimited)'));
       const is5StrokeRule = rules.wordCountRule === '5stroke';
       const initWordsLabel = (rules.initialWordsMode === 'custom' && parseInt(rules.initialWords) > 0)
         ? (is5StrokeRule
-            ? `First ${rules.initialWords} Strokes (With Complete Passage Option)`
-            : `First ${rules.initialWords} Words (With Complete Passage Option)`)
-        : `All Complete Passage (${totalWords} Words / ${text.length} Total Strokes)`;
+            ? `First ${rules.initialWords} Strokes`
+            : `First ${rules.initialWords} Words`)
+        : `Complete Passage (${totalWords} W / ${text.length} Str)`;
       const punctModeLabel = getPunctRuleModeLabel(rules.punctRuleMode, false);
+      const minGrossSummary = computeSkillTypingMinGrossStrokes(text.length, rules, totalDuration);
+      const cleanPassageTitle = String(portalState.selectedTypingPassage.Title || '').replace(/^Master\s+Passage:\s*/i, '').trim();
+      const readableDate = formatTypingWizardDateLabel(portalState.selectedTypingPassage.ExamDate || portalState.selectedTypingDate || '');
+
+      const cpRaw = String(rules.copyPasteMode || (rules.copyPasteRestricted === true ? 'no' : 'yes')).toLowerCase();
+      const cpLabel = cpRaw === 'no'
+        ? 'Blocked'
+        : (cpRaw === 'copy_only' ? 'Copy Only (Paste Blocked)' : (cpRaw === 'paste_only' ? 'Paste Only (Copy Blocked)' : 'Allowed'));
+      const fkLabel = String(rules.funcKeysMode || 'yes').toLowerCase() === 'no' ? 'Blocked' : 'Allowed';
 
       const previewBox = document.getElementById('typing-passage-preview-box');
       if (previewBox) previewBox.style.display = 'none';
 
-      // Requirement #6: Show COMPLETE Evaluation Rule set by Admin
+      // Group Step 5 Summary into 3 clean mini-cards
       const summaryDiv = document.getElementById('typing-rules-summary');
       if (summaryDiv) {
         summaryDiv.innerHTML = `
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 14px; font-size: 12.5px;">
-            <div><strong>Language Medium:</strong> ${escapeHtml(portalState.selectedTypingPassage.Medium || 'English')}</div>
-            <div><strong>Selected Exam Rule:</strong> <span style="color:var(--primary); font-weight:800;">${escapeHtml(rules.examDisplayName || portalState.selectedTypingExam || 'General Typing')}</span></div>
-            <div><strong>Passage Title:</strong> ${escapeHtml(portalState.selectedTypingPassage.Title || '')}</div>
-            <div><strong>Exam Date:</strong> ${escapeHtml((portalState.selectedTypingPassage.ExamDate || portalState.selectedTypingDate || '').substring(0, 10))}</div>
-            <div><strong>Passage Length:</strong> ${totalWords} Words • ${text.length} Total Strokes</div>
-            <div><strong>Time Limit:</strong> ${totalDuration} Minutes | <strong>Min Submit Lock:</strong> ${rules.minTimeSeconds || 0}s</div>
-            <div><strong>Total Marks:</strong> ${rules.totalMarks ?? 100} | <strong>Passing Cutoff:</strong> ${rules.passingAccuracy ?? rules.passingMarks ?? 85}% (${rules.passingMarks ?? 85} Marks)</div>
-            <div><strong>Min Gross Strokes Required:</strong> ${Math.round((text.length * (rules.minGrossStrokePct || 80)) / 100)} (${rules.minGrossStrokePct || 80}%)</div>
-            <div><strong>Word Counting Formula:</strong> <span style="color:#059669; font-weight:800;">${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'}</span></div>
-            <div><strong>Ignored Error %:</strong> ${rules.ignoreErrorPct ?? 5}% | <strong>Penalty Multiplier:</strong> ${rules.penaltyValue ?? 1.0}x</div>
-            <div><strong>Wrong Word Deduction:</strong> -${rules.deductWrong ?? 1.0} | <strong>Omission Deduction:</strong> -${rules.deductOmission ?? 1.0}</div>
-            <div><strong>Extra Word Deduction:</strong> -${rules.deductExtraWord ?? 0.5} | <strong>Verb Form Error:</strong> -${rules.deductVerbForm ?? 0.5}</div>
-            <div><strong>Punctuation Deduction:</strong> -${rules.deductPunctuation ?? 0.5} (${punctModeLabel})</div>
-            <div><strong>Capitalization Error:</strong> -${rules.deductCapital ?? 0.25} | <strong>Para Change Error:</strong> -${rules.deductParaNotChanged ?? 1.0} (Ignore: ${(rules.ignoreParagraphChange || 'yes').toUpperCase()})</div>
-            <div><strong>Backspace Rule:</strong> ${bsLabel}</div>
-            <div><strong>Highlight / Auto-Scroll:</strong> Highlight ${(rules.highlightMode || 'on').toUpperCase()} • Scroll ${(rules.autoScrollMode || 'on').toUpperCase()}</div>
-            <div><strong>Copy-Paste / Function Keys Lock:</strong> Copy-Paste Blocked: ${(rules.copyPasteMode || 'yes').toUpperCase()} • Func Keys Blocked: ${(rules.funcKeysMode || 'yes').toUpperCase()}</div>
-            <div><strong>Repeat Passage / Text Size:</strong> Repeat: ${(rules.repeatPassage || 'yes').toUpperCase()} • Font: ${rules.defaultTextSize || 15}px</div>
-            <div style="grid-column: 1 / -1;"><strong>Initial Words / Strokes Shown:</strong> ${initWordsLabel}</div>
+          <div style="display: flex; flex-direction: column; gap: 10px;">
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: var(--primary); margin-bottom: 6px;">
+                <i class="fa-solid fa-file-lines"></i> Passage &amp; Timing
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 5px 12px; font-size: 12px;">
+                <div><strong>Rule:</strong> <span style="color:var(--primary); font-weight:800;">${escapeHtml(rules.examDisplayName || portalState.selectedTypingExam || 'General Typing')}</span></div>
+                <div><strong>Medium:</strong> ${escapeHtml(portalState.selectedTypingPassage.Medium || 'English')}</div>
+                <div style="grid-column: 1 / -1;"><strong>Passage:</strong> ${escapeHtml(cleanPassageTitle)}</div>
+                <div><strong>Date:</strong> ${escapeHtml(readableDate)}</div>
+                <div><strong>Length:</strong> ${totalWords} Words • ${text.length} Strokes</div>
+                <div><strong>Duration:</strong> ${totalDuration} Mins (Lock: ${rules.minTimeSeconds || 0}s)</div>
+                <div><strong>Initial View:</strong> ${initWordsLabel}</div>
+              </div>
+            </div>
+
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #059669; margin-bottom: 6px;">
+                <i class="fa-solid fa-scale-balanced"></i> Scoring &amp; Passing Criteria
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 5px 12px; font-size: 12px;">
+                <div><strong>Word Formula:</strong> <span style="color:#059669; font-weight:800;">${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'}</span></div>
+                <div><strong>Passing Cutoff:</strong> ${rules.passingAccuracy ?? rules.passingMarks ?? 85}% (${rules.totalMarks ?? 100} Marks)</div>
+                <div><strong>Min Gross Strokes:</strong> ${escapeHtml(minGrossSummary.label)}</div>
+                <div><strong>Grace / Penalty:</strong> ${rules.ignoreErrorPct ?? 5}% Ignored • ${rules.penaltyValue ?? 1.0}x</div>
+                <div style="grid-column: 1 / -1;"><strong>Deductions:</strong> Wrong -${rules.deductWrong ?? 1.0} • Omission -${rules.deductOmission ?? 1.0} • Extra -${rules.deductExtraWord ?? 0.5} • Verb -${rules.deductVerbForm ?? 0.5} • Punct -${rules.deductPunctuation ?? 0.5} (${punctModeLabel}) • Caps -${rules.deductCapital ?? 0.25} • Para -${rules.deductParaNotChanged ?? 1.0} (${(rules.ignoreParagraphChange || 'yes') === 'yes' ? 'Ignored' : 'Checked'})</div>
+              </div>
+            </div>
+
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #6d28d9; margin-bottom: 6px;">
+                <i class="fa-solid fa-keyboard"></i> Keyboard &amp; Display Policies
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 5px 12px; font-size: 12px;">
+                <div><strong>Backspace:</strong> ${bsLabel}</div>
+                <div><strong>Copy-Paste:</strong> ${cpLabel}</div>
+                <div><strong>Function Keys:</strong> ${fkLabel}</div>
+                <div><strong>Highlight / Scroll:</strong> ${(rules.highlightMode || 'on').toUpperCase()} • ${(rules.autoScrollMode || 'on').toUpperCase()}</div>
+                <div><strong>Repeat Passage:</strong> ${(rules.repeatPassage || 'yes') === 'yes' ? 'Enabled' : 'Disabled'}</div>
+                <div><strong>Text Size:</strong> ${rules.defaultTextSize || 16}px</div>
+              </div>
+            </div>
           </div>
         `;
       }
@@ -769,10 +896,10 @@ export function onTypingPassageSelected() {
         const minAllowed = Math.min(Math.max(1, maxAvailable), ruleInitFloor > 0 ? ruleInitFloor : 10);
         const lblSpan = manualLbl.querySelector('span:first-child');
         if (lblSpan) {
-          lblSpan.innerHTML = `<i class="fa-solid fa-sliders" style="color: var(--primary);"></i> Enter Manual Target ${unitName} (Per Rule: ${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'})`;
+          lblSpan.innerHTML = `<i class="fa-solid fa-sliders" style="color: var(--primary);"></i> Custom Target ${unitName} (Optional)`;
         }
         if (manualHint) {
-          manualHint.innerText = `Min limit: ${minAllowed} · Max available: ${maxAvailable} ${unitName} (blank = default)`;
+          manualHint.innerText = `${minAllowed} – ${maxAvailable} ${unitName} (blank = default)`;
         }
         manualInp.value = '';
         manualInp.min = String(minAllowed);
@@ -780,12 +907,12 @@ export function onTypingPassageSelected() {
         manualInp.dataset.minAllowed = String(minAllowed);
         manualInp.dataset.maxAvailable = String(maxAvailable);
         manualInp.dataset.unitName = unitName;
-        manualInp.placeholder = `Enter desired ${unitName.toLowerCase()} (${minAllowed} – ${maxAvailable}) or leave blank`;
+        manualInp.placeholder = `Enter ${unitName.toLowerCase()} (${minAllowed} – ${maxAvailable}) or leave blank`;
       }
 
       const step5 = document.getElementById('typing-step-5');
       if (step5) {
-        step5.style.display = 'block';
+        step5.style.display = 'flex';
         step5.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
       updateTypingWizardStepPills(5);
@@ -1402,7 +1529,8 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
       window.isCountUpTimerMode = false;
       window.currentExamRules = rules;
       window.isBackspaceAllowed = (rules.backspaceMode !== 'off');
-      window.isCopyPasteBlocked = rules.copyPasteRestricted !== false;
+      const _cpStartMode = String(rules.copyPasteMode || (rules.copyPasteRestricted === true ? 'no' : 'yes')).toLowerCase();
+      window.isCopyPasteBlocked = (_cpStartMode === 'no');
       window.showingCompletePassageOverride = false;
       // Preload & cache active test snapshot locally so the test completes reliably even offline
       try {
@@ -1446,10 +1574,10 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
       portalState.isTestPaused = false;
       portalState.isTypingTimerStarted = false;
 
-      portalState.currentPassageFontSize = rules.defaultTextSize || 15;
+      portalState.currentPassageFontSize = parseInt(rules.defaultTextSize, 10) || 16;
 
       const titleElem = document.getElementById('test-modal-title');
-      if (titleElem) titleElem.innerText = `${portalState.currentExamName}${cleanExamDate ? ' (' + cleanExamDate + ')' : ''}`;
+      if (titleElem) titleElem.innerText = `${portalState.currentExamName}${cleanExamDate ? ' (' + formatTypingWizardDateLabel(cleanExamDate) + ')' : ''}`;
       const timerEl = document.getElementById('test-timer');
       if (timerEl) {
         const initSec = Math.max(1, Math.round(portalState.testDurationMinutes * 60));
@@ -1486,7 +1614,7 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
                   </div>
                 </div>
               </div>
-              <div id="test-material-passage-text" style="flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; font-size: ${portalState.currentPassageFontSize}px; line-height: 1.65; white-space: pre-wrap; font-family: 'Segoe UI', monospace; padding-right: 4px;">${escapeHtml(portalState.currentReferenceText)}</div>
+              <div id="test-material-passage-text" style="flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; font-size: ${portalState.currentPassageFontSize}px; line-height: 1.68; white-space: pre-wrap; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; padding-right: 4px;">${escapeHtml(portalState.currentReferenceText)}</div>
             </div>
 
             <div class="rp-typing-input-pane">
@@ -1515,7 +1643,7 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
                         data-gramm_editor="false"
                         data-enable-grammarly="false"
                         inputmode="text"
-                        style="width: 100%; font-family: 'Segoe UI', monospace; border-radius: var(--radius); box-shadow: inset 0 1px 3px var(--shadow);" 
+                        style="width: 100%; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; line-height: 1.68; border-radius: var(--radius); box-shadow: inset 0 1px 3px var(--shadow);" 
                         placeholder="Start typing the master passage here (Timer starts on first keypress)..." 
                         oninput="handleTypingInputProgress()" 
                         onkeydown="handleTestKeyDown(event)" 
@@ -1527,7 +1655,7 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
         `;
       }
 
-      const initTypingFontSize = parseInt(rules.defaultTextSize, 10) || 15;
+      const initTypingFontSize = parseInt(rules.defaultTextSize, 10) || 16;
       portalState.currentTestFontSize = initTypingFontSize;
       portalState.currentPassageFontSize = initTypingFontSize;
       portalState.currentMasterFontSize = initTypingFontSize;
@@ -1654,8 +1782,26 @@ export function updateLiveTypingStatusBar(statusText = 'Typing...') {
 
       const wEl = document.getElementById('live-stat-words');
       if (wEl) wEl.innerText = `${Math.round(words)}${is5Stroke ? ' (5-Stroke)' : ' (1-Space)'}`;
+      const refStrLive = String(portalState.currentReferenceText || '').trim();
+      const targetWordsLive = refStrLive
+        ? (is5Stroke ? Math.max(1, Math.round(refStrLive.length / 5)) : refStrLive.split(/\s+/).filter(Boolean).length)
+        : 0;
       const headerWordsEl = document.getElementById('test-header-inline-words');
-      if (headerWordsEl) headerWordsEl.innerText = `${Math.round(words)}w`;
+      if (headerWordsEl) {
+        headerWordsEl.innerText = targetWordsLive > 0
+          ? `${Math.round(words)} / ${targetWordsLive} W`
+          : `${Math.round(words)} W`;
+      }
+      const allowLiveWpm = !(rules.showLiveWpm === false || rules.hideLiveWpm === true || rules.liveWpmMode === 'off' || Boolean(window.activeScheduledLiveTestObj));
+      const headerWpmEl = document.getElementById('test-header-inline-wpm');
+      const headerWpmSep = document.getElementById('test-header-inline-wpm-sep');
+      const wpmWrapEl = document.getElementById('live-stat-wpm-wrap');
+      if (headerWpmEl) {
+        headerWpmEl.innerText = `${liveWpm} WPM`;
+        headerWpmEl.style.display = allowLiveWpm ? 'inline' : 'none';
+      }
+      if (headerWpmSep) headerWpmSep.style.display = allowLiveWpm ? 'inline' : 'none';
+      if (wpmWrapEl) wpmWrapEl.style.display = allowLiveWpm ? 'inline' : 'none';
       const sEl = document.getElementById('live-stat-strokes');
       if (sEl) sEl.innerText = strokes;
       const wpmEl = document.getElementById('live-stat-wpm');
@@ -7903,6 +8049,11 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
       rightLabel: 'Correct Punctuated Token'
     }
   ];
+
+  const correctList = Array.isArray(details.correctWords) ? details.correctWords : [];
+  const multiMistakeList = (Array.isArray(details.multiMistakeWords) ? details.multiMistakeWords : [])
+    .filter((mm) => Array.isArray(mm && mm.skippedLabels) && mm.skippedLabels.length > 0);
+  const totalMistakeItems = sections.reduce((acc, s) => acc + s.items.filter((it) => !it.isSecondaryOnly).length, 0);
 
   const nonZeroSections = sections.filter(sec => sec.items.length > 0);
   const zeroSections = sections.filter(sec => sec.items.length === 0);

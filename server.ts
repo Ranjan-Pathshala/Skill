@@ -2134,23 +2134,14 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
 
     const primaryRes = await postToGas(gasUrl);
     if (!primaryRes.isJson && gasUrl !== SERVER_DEFAULT_APPS_SCRIPT_URL) {
-      const lowerBody = primaryRes.text.toLowerCase();
-      const isBrokenDeployment =
-        primaryRes.status === 404 ||
-        lowerBody.includes('script function not found: dopost') ||
-        primaryRes.text.includes('スクリプト関数が見つかりません: doPost') ||
-        lowerBody.includes('sorry, unable to open the file') ||
-        lowerBody.includes('servicelogin');
-      if (isBrokenDeployment) {
-        try {
-          const fallbackRes = await postToGas(SERVER_DEFAULT_APPS_SCRIPT_URL);
-          if (fallbackRes.isJson) {
-            serverEnvGasEndpointBroken = true;
-            return fallbackRes;
-          }
-        } catch {
-          // Keep primary diagnostic response if fallback also fails
+      try {
+        const fallbackRes = await postToGas(SERVER_DEFAULT_APPS_SCRIPT_URL);
+        if (fallbackRes.isJson) {
+          serverEnvGasEndpointBroken = true;
+          return fallbackRes;
         }
+      } catch {
+        // Keep primary diagnostic response if fallback also fails
       }
     }
     return primaryRes;
@@ -2464,24 +2455,15 @@ async function startServer(): Promise<void> {
         let finalRes = resObj;
         let resolvedUrl = gasUrl;
         if (!finalRes.isJson && gasUrl !== SERVER_DEFAULT_APPS_SCRIPT_URL) {
-          const lowerBody = finalRes.text.toLowerCase();
-          if (
-            finalRes.status === 404 ||
-            lowerBody.includes('script function not found: dopost') ||
-            finalRes.text.includes('スクリプト関数が見つかりません: doPost') ||
-            lowerBody.includes('sorry, unable to open the file') ||
-            lowerBody.includes('servicelogin')
-          ) {
-            try {
-              const fbRes = await fetchWarmOnce(SERVER_DEFAULT_APPS_SCRIPT_URL);
-              if (fbRes.isJson) {
-                serverEnvGasEndpointBroken = true;
-                finalRes = fbRes;
-                resolvedUrl = SERVER_DEFAULT_APPS_SCRIPT_URL;
-              }
-            } catch {
-              // keep initial response
+          try {
+            const fbRes = await fetchWarmOnce(SERVER_DEFAULT_APPS_SCRIPT_URL);
+            if (fbRes.isJson) {
+              serverEnvGasEndpointBroken = true;
+              finalRes = fbRes;
+              resolvedUrl = SERVER_DEFAULT_APPS_SCRIPT_URL;
             }
+          } catch {
+            // keep initial response
           }
         }
         if (finalRes.ok && finalRes.isJson) {
@@ -2693,25 +2675,37 @@ async function startServer(): Promise<void> {
   const forwardGasActionSafe = async (action: string, payload: Record<string, unknown>): Promise<Record<string, unknown> | null> => {
     const gasUrl = resolveGasEndpoint();
     if (!gasUrl) return null;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 14000);
-    try {
-      const resp = await fetch(gasUrl, {
-        method: 'POST',
-        redirect: 'follow',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8', Accept: 'application/json' },
-        body: JSON.stringify({ action, payload }),
-        signal: controller.signal,
-      });
-      const text = await resp.text();
-      clearTimeout(timer);
-      const trimmed = text.trim();
-      if (!trimmed.startsWith('{')) return null;
-      return JSON.parse(trimmed) as Record<string, unknown>;
-    } catch {
-      clearTimeout(timer);
-      return null;
+    const attemptUrl = async (targetUrl: string): Promise<Record<string, unknown> | null> => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 14000);
+      try {
+        const resp = await fetch(targetUrl, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8', Accept: 'application/json' },
+          body: JSON.stringify({ action, payload }),
+          signal: controller.signal,
+        });
+        const text = await resp.text();
+        clearTimeout(timer);
+        const trimmed = text.trim();
+        if (!trimmed.startsWith('{')) return null;
+        return JSON.parse(trimmed) as Record<string, unknown>;
+      } catch {
+        clearTimeout(timer);
+        return null;
+      }
+    };
+    const primary = await attemptUrl(gasUrl);
+    if (primary) return primary;
+    if (gasUrl !== SERVER_DEFAULT_APPS_SCRIPT_URL) {
+      const fb = await attemptUrl(SERVER_DEFAULT_APPS_SCRIPT_URL);
+      if (fb) {
+        serverEnvGasEndpointBroken = true;
+        return fb;
+      }
     }
+    return null;
   };
 
   const verifySessionWithGas = async (userId: string, sessionToken: string): Promise<{ valid: boolean; role: string }> => {

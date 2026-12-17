@@ -153,7 +153,11 @@
           </span>
         </div>
         <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-          <span id="test-header-inline-words" class="mono-num" style="display: none !important;" aria-hidden="true">0w</span>
+          <div id="test-header-live-progress" style="display: none; align-items: center; gap: 6px; background: var(--background); border: 1px solid var(--border); padding: 2px 9px; border-radius: 14px; font-size: 11px; font-weight: 800; color: var(--secondary); white-space: nowrap;">
+            <span id="test-header-inline-words" class="mono-num" style="color: var(--primary);">0 / 0 W</span>
+            <span id="test-header-inline-wpm-sep" style="color: var(--border); display: none;">|</span>
+            <span id="test-header-inline-wpm" class="mono-num" style="color: #059669; display: none;">0 WPM</span>
+          </div>
           <div id="test-timer-pill-wrap" style="background: linear-gradient(135deg, #eff6ff, #dbeafe); border: 1px solid #93c5fd; padding: 2px 8px; border-radius: 14px; font-weight: 800; font-size: 11.5px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">
             <i class="fa-regular fa-clock" id="test-timer-icon" style="color: var(--primary); font-size: 11px;"></i>
             <span id="test-timer" class="mono-num" style="color: var(--primary); font-weight: 900; font-size: 12px;">--:--</span>
@@ -174,8 +178,8 @@
       </div>
 
       <!-- COLLAPSIBLE COMPACT TEST TOOLS & LIVE STATUS BAR (Typed Words, Zoom, Hall Noise & Exit Fullscreen) -->
-      <div id="live-typing-status-bar" class="rp-exam-tools-drawer" style="background: var(--status-bar-bg); border-bottom: 1px solid var(--status-bar-border); padding: 4px 10px; display: none; align-items: center; justify-content: space-between; flex-wrap: nowrap; overflow-x: auto; gap: 8px; font-size: 11px; font-weight: 700; color: var(--status-bar-text); flex-shrink: 0; white-space: nowrap;">
-        <div style="display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; flex-shrink: 0;">
+      <div id="live-typing-status-bar" class="rp-exam-tools-drawer" style="background: var(--status-bar-bg); border-bottom: 1px solid var(--status-bar-border); padding: 5px 10px; display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; row-gap: 5px; column-gap: 8px; font-size: 11px; font-weight: 700; color: var(--status-bar-text); flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <span id="live-typing-indicator" style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 14px; background: #dbeafe; color: #1d4ed8; font-size: 10.5px;">
             <i class="fa-solid fa-circle" style="font-size: 6px;"></i> Ready
           </span>
@@ -205,17 +209,19 @@
               <i class="fa-solid fa-volume-high"></i> Hall Noise
               <input type="checkbox" id="status-bar-hall-sound-chk" class="exam-hall-sound-chk" style="cursor: pointer; width: 13px; height: 13px; margin: 0;" onchange="toggleExamHallSoundFromStatusBar(this.checked)">
             </label>
-            <select id="status-bar-hall-profile-select" class="exam-hall-profile-select" onchange="changeExamHallNoiseProfile(this.value)" title="Exam Hall Noise Profile" style="margin: 0; padding: 1px 5px; font-size: 10px; font-weight: 700; border-radius: 999px; border: 1px solid rgba(37,99,235,0.3); background: var(--surface); color: var(--secondary); cursor: pointer;">
-              <option value="full_mix">Full Hall</option>
-              <option value="keys_only">Keyboards</option>
-              <option value="fan_hum">Fan &amp; AC</option>
-              <option value="cough_rustle">Footsteps</option>
-            </select>
-            <select id="status-bar-hall-vol-select" class="exam-hall-vol-select" onchange="changeExamHallNoiseVolume(this.value)" title="Hall Noise Volume" style="margin: 0; padding: 1px 4px; font-size: 10px; font-weight: 700; border-radius: 999px; border: 1px solid rgba(37,99,235,0.3); background: var(--surface); color: var(--secondary); cursor: pointer;">
-              <option value="30">Low</option>
-              <option value="60" selected>Med</option>
-              <option value="95">High</option>
-            </select>
+            <span id="status-bar-hall-options-wrap" style="display: none; align-items: center; gap: 4px;">
+              <select id="status-bar-hall-profile-select" class="exam-hall-profile-select" onchange="changeExamHallNoiseProfile(this.value)" title="Exam Hall Noise Profile" style="margin: 0; padding: 1px 5px; font-size: 10px; font-weight: 700; border-radius: 999px; border: 1px solid rgba(37,99,235,0.3); background: var(--surface); color: var(--secondary); cursor: pointer;">
+                <option value="full_mix">Full Hall</option>
+                <option value="keys_only">Keyboards</option>
+                <option value="fan_hum">Fan &amp; AC</option>
+                <option value="cough_rustle">Footsteps</option>
+              </select>
+              <select id="status-bar-hall-vol-select" class="exam-hall-vol-select" onchange="changeExamHallNoiseVolume(this.value)" title="Hall Noise Volume" style="margin: 0; padding: 1px 4px; font-size: 10px; font-weight: 700; border-radius: 999px; border: 1px solid rgba(37,99,235,0.3); background: var(--surface); color: var(--secondary); cursor: pointer;">
+                <option value="30">Low</option>
+                <option value="60" selected>Med</option>
+                <option value="95">High</option>
+              </select>
+            </span>
           </div>
         </div>
       </div>
@@ -277,13 +283,13 @@
       </div>
 
 <!-- Single Authoritative Footer Controls for Active Test -->
-      <div id="active-test-footer-bar" style="background: var(--surface); border-top: 1px solid var(--border); padding: 8px 14px max(10px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; z-index: 120; flex-shrink: 0; width: 100%; box-sizing: border-box;">
-        <div id="test-min-time-lock-badge" style="display: none; flex: 1.2; min-width: 110px; padding: 7px 12px; border-radius: 12px; font-weight: 800; font-size: 12px; background: rgba(245, 158, 11, 0.16); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.45); text-align: center; align-items: center; justify-content: center; gap: 6px;">
+      <div id="active-test-footer-bar" style="background: var(--surface); border-top: 1px solid var(--border); padding: 5px 12px max(6px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; z-index: 120; flex-shrink: 0; width: 100%; box-sizing: border-box;">
+        <div id="test-min-time-lock-badge" style="display: none; flex: 0 1 auto; min-width: 110px; padding: 5px 12px; border-radius: 10px; font-weight: 800; font-size: 11.5px; background: rgba(245, 158, 11, 0.16); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.45); text-align: center; align-items: center; justify-content: center; gap: 6px; margin-right: auto;">
           <i class="fa-solid fa-hourglass-half"></i> Unlocks in <span id="test-min-time-countdown">0</span>s
         </div>
-        <button type="button" id="test-submit-btn" class="btn btn-primary" style="padding: 8px 16px; border-radius: 12px; font-weight: 800; flex: 1.3; min-height: 38px; font-size: 13px;" onclick="submitStenoTest(event)"><i class="fa-solid fa-circle-check"></i> Submit Test</button>
-        <button type="button" id="test-pause-btn" class="btn btn-secondary" style="padding: 8px 14px; border-radius: 12px; font-weight: 800; flex: 1; min-height: 38px; font-size: 13px;" onclick="togglePauseStenoTest()"><i class="fa-solid fa-pause"></i> Pause</button>
-        <button type="button" id="test-cancel-bottom-btn" class="btn btn-danger" style="padding: 8px 14px; border-radius: 12px; font-weight: 800; flex: 0.85; min-height: 38px; font-size: 13px;" onclick="cancelStenoTest()"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>
+        <button type="button" id="test-pause-btn" class="btn btn-secondary" style="padding: 5px 14px; border-radius: 10px; font-weight: 800; flex: 0 1 auto; min-height: 32px; font-size: 12px;" onclick="togglePauseStenoTest()"><i class="fa-solid fa-pause"></i> Pause</button>
+        <button type="button" id="test-cancel-bottom-btn" class="btn btn-danger" style="padding: 5px 14px; border-radius: 10px; font-weight: 800; flex: 0 1 auto; min-height: 32px; font-size: 12px;" onclick="cancelStenoTest()"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>
+        <button type="button" id="test-submit-btn" class="btn btn-primary" style="padding: 5px 18px; border-radius: 10px; font-weight: 800; flex: 0 1 auto; min-height: 32px; font-size: 12.5px;" onclick="submitStenoTest(event)"><i class="fa-solid fa-circle-check"></i> Submit Test</button>
       </div>
 
     </div>

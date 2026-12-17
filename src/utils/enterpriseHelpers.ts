@@ -815,3 +815,67 @@ export function computeLeaderboardDualSpeeds(record: Record<string, unknown> | n
     timeAllottedLabel: formatDurationClock(timeAllottedSeconds),
   };
 }
+
+/**
+ * Formats an ISO/YYYY-MM-DD typing exam date into clean human style (e.g., "17 Dec 2026").
+ */
+export function formatTypingWizardDateLabel(rawDate: unknown): string {
+  const s = String(rawDate ?? '').trim();
+  if (!s || s === '-') return '-';
+  const match = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  if (match) {
+    const year = parseInt(match[1], 10);
+    const monthIdx = parseInt(match[2], 10) - 1;
+    const day = parseInt(match[3], 10);
+    if (monthIdx >= 0 && monthIdx < 12 && day >= 1 && day <= 31) {
+      return `${day} ${months[monthIdx]} ${year}`;
+    }
+  }
+  const dt = new Date(s);
+  if (!Number.isNaN(dt.getTime())) {
+    return `${dt.getDate()} ${months[dt.getMonth()]} ${dt.getFullYear()}`;
+  }
+  return s.substring(0, 10);
+}
+
+/**
+ * Computes Minimum Gross Strokes Required accurately without wrongly substituting 80% when 0% is saved.
+ * Uses rule minGrossStrokePct when > 0, or targetWpm * durationMinutes * 5 when configured, else 0 (None).
+ */
+export function computeSkillTypingMinGrossStrokes(
+  passageCharCount: number,
+  rules: Record<string, unknown> | null | undefined,
+  durationMinutes = 10
+): { requiredStrokes: number; label: string; isActive: boolean } {
+  const r = rules || {};
+  const chars = Math.max(0, Number(passageCharCount) || 0);
+  const dur = Math.max(0, Number(durationMinutes || r.timeLimit || 0) || 0);
+  const rawPct = r.minGrossStrokePct;
+  const hasExplicitPct = rawPct !== undefined && rawPct !== null && String(rawPct).trim() !== '';
+  const pct = hasExplicitPct ? Math.max(0, Number(rawPct) || 0) : 0;
+  const targetWpm = Math.max(0, Number(r.targetWpm ?? r.speedTargetWpm ?? 0) || 0);
+
+  if (pct > 0) {
+    const required = Math.round((chars * pct) / 100);
+    return {
+      requiredStrokes: required,
+      label: `${required} (${pct}%)`,
+      isActive: true,
+    };
+  }
+  if (targetWpm > 0 && dur > 0) {
+    const required = Math.round(targetWpm * dur * 5);
+    return {
+      requiredStrokes: required,
+      label: `${required} (${targetWpm} WPM × ${dur}m × 5)`,
+      isActive: true,
+    };
+  }
+  return {
+    requiredStrokes: 0,
+    label: 'None (0%)',
+    isActive: false,
+  };
+}
+

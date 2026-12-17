@@ -7,48 +7,46 @@
               <i class="fa-solid fa-graduation-cap" style="color: var(--primary);"></i> Touch-Typing Studio
             </h3>
             <p style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">
-              Select <strong>Section 1</strong> for Interactive Finger Guide or <strong>Section 2</strong> for Uploaded Learning Passages. Click the selected tab again to unselect it.
+              Choose <strong>Finger Guide</strong> for guided key drills or <strong>Uploaded Passages</strong> for timed rule practice.
             </p>
           </div>
           <div class="subtab-bar" id="learning-view-section-tabs" style="margin-bottom: 0; border-bottom: none; padding: 0; width: auto;">
             <button type="button" id="learning-tab-btn-studio" class="subtab-btn" data-learn-sec="studio" onclick="switchLearningTypingSection('studio', this)">
-              <i class="fa-solid fa-keyboard"></i> 1. Touch-Typing Studio &amp; Finger Guide
+              <i class="fa-solid fa-keyboard"></i> 1. Finger Guide
             </button>
             <button type="button" id="learning-tab-btn-passages" class="subtab-btn" data-learn-sec="passages" onclick="switchLearningTypingSection('passages', this)">
-              <i class="fa-solid fa-sliders"></i> 2. Uploaded Learning Passages
+              <i class="fa-solid fa-sliders"></i> 2. Uploaded Passages
             </button>
           </div>
         </div>
       </div>
 
       <!-- Initial Unselected State Prompt for Learning Typing -->
-      <div id="learning-no-tab-selected-prompt" class="card" style="text-align: center; padding: 36px 24px; border: 2px dashed rgba(37,99,235,0.3); background: linear-gradient(135deg, rgba(37,99,235,0.04), rgba(16,185,129,0.04)); margin-bottom: 16px;">
-        <div style="width: 56px; height: 56px; border-radius: 16px; background: rgba(37,99,235,0.12); color: var(--primary); display: inline-flex; align-items: center; justify-content: center; font-size: 26px; margin-bottom: 12px;">
+      <div id="learning-no-tab-selected-prompt" class="card" style="text-align: center; padding: 32px 24px; border: 2px dashed rgba(37,99,235,0.3); background: linear-gradient(135deg, rgba(37,99,235,0.04), rgba(16,185,129,0.04)); margin-bottom: 16px;">
+        <div style="width: 52px; height: 52px; border-radius: 14px; background: rgba(37,99,235,0.12); color: var(--primary); display: inline-flex; align-items: center; justify-content: center; font-size: 24px; margin-bottom: 10px;">
           <i class="fa-solid fa-keyboard"></i>
         </div>
-        <h4 style="margin: 0 0 6px 0; font-size: 17px; font-weight: 800; color: var(--secondary);">Select a Practice Section Above to Begin</h4>
-        <p style="margin: 0 auto; max-width: 580px; font-size: 13px; color: var(--text-muted); line-height: 1.55;">
-          No section is pre-selected initially. Use the tabs above to open <strong>1. Touch-Typing Studio &amp; Finger Guide</strong> for ergonomic key drills, or <strong>2. Uploaded Learning Passages</strong> for custom rule practice. Click an active tab again at any time to unselect it.
+        <h4 style="margin: 0 0 6px 0; font-size: 16.5px; font-weight: 800; color: var(--secondary);">Choose a Practice Mode Above</h4>
+        <p style="margin: 0 auto; max-width: 520px; font-size: 12.5px; color: var(--text-muted); line-height: 1.55;">
+          Open <strong>1. Finger Guide</strong> for interactive keystroke placement drills, or <strong>2. Uploaded Passages</strong> for custom timed exercises.
         </p>
       </div>
 
-      <!-- SECTION 1: Interactive Touch-Typing Studio & Finger Guide (Two-Screen Architecture: Screen 1 Setup & Rules -> Screen 2 Active Practice & Finger Guide) -->
+      <!-- SECTION 1: Interactive Touch-Typing & Finger Guide -->
       <div id="learning-section-studio-card" class="card" style="display: none; flex-direction: column; gap: 16px; margin-bottom: 18px; border-top: 4px solid var(--primary);">
 
-        <!-- =========================================================================
-             SCREEN 1: EVALUATION RULE, DRILL SELECTION & STUDIO CONFIGURATION SCREEN
-             ========================================================================= -->
-        <div id="learning-studio-screen-setup" style="display: flex; flex-direction: column; gap: 16px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
+        <!-- SCREEN 1: SETUP & RULES -->
+        <div id="learning-studio-screen-setup" style="display: flex; flex-direction: column; gap: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
             <div>
-              <div style="display: inline-flex; align-items: center; gap: 6px; background: rgba(79,70,229,0.12); color: var(--primary); padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; margin-bottom: 6px;">
-                <i class="fa-solid fa-sliders"></i> STEP 1 OF 2 • EVALUATION RULE &amp; DRILL SETUP SCREEN
+              <div style="display: inline-flex; align-items: center; gap: 6px; background: rgba(79,70,229,0.12); color: var(--primary); padding: 3px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 800; margin-bottom: 5px;">
+                <i class="fa-solid fa-sliders"></i> STEP 1 OF 2 • SETUP
               </div>
-              <h3 style="margin: 0; font-size: 18px; font-weight: 900; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
-                <i class="fa-solid fa-hands-clapping" style="color: var(--primary);"></i> Interactive Touch-Typing Studio — Configure Rules &amp; Choose Drill
+              <h3 style="margin: 0; font-size: 17.5px; font-weight: 900; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
+                <i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Touch-Typing Drill Setup
               </h3>
-              <p style="margin: 4px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
-                Select your target drill passage and customize evaluation rules, backspace limits, word/stroke formula, and voice guide before entering the clean Beginner Exam &amp; Finger Guide screen.
+              <p style="margin: 3px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
+                Pick a drill or paste your own text, check active defaults below, and start typing.
               </p>
             </div>
           </div>
@@ -57,32 +55,37 @@
           <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;">
             <div>
               <label for="learning-drill-select" style="font-size: 12.5px; font-weight: 800; color: var(--secondary); display: block; margin-bottom: 6px;">
-                <i class="fa-solid fa-book-open-reader" style="color: var(--primary);"></i> 1. Choose Ergonomic Key Drill or Uploaded Lesson:
+                <i class="fa-solid fa-book-open-reader" style="color: var(--primary);"></i> 1. Choose Key Drill or Lesson:
               </label>
               <select id="learning-drill-select" class="form-control" style="width: 100%; font-weight: 700; margin: 0; font-size: 13px;" onchange="loadLearningLesson(this.value)">
               </select>
             </div>
             <div style="border-top: 1px dashed var(--border); padding-top: 10px;">
               <label for="learning-custom-text-input" style="font-size: 12px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 5px;">
-                Or Paste Your Own Practice Text (Optional):
+                Or Paste Custom Text (Optional — applied automatically on Start):
               </label>
               <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch;">
-                <textarea id="learning-custom-text-input" class="form-control" rows="2" style="flex: 1 1 200px; min-width: 0; width: 100%; font-size: 12.5px; margin: 0;" placeholder="Paste or type any custom passage here, then click Load Custom Text..."></textarea>
+                <textarea id="learning-custom-text-input" class="form-control" rows="2" style="flex: 1 1 200px; min-width: 0; width: 100%; font-size: 12.5px; margin: 0;" placeholder="Paste or type custom text here (auto-applied when you click Start)..."></textarea>
                 <button type="button" class="btn btn-secondary btn-sm" style="white-space: nowrap; font-weight: 700;" onclick="applyCustomTextToLearningStudio()">
-                  <i class="fa-solid fa-check"></i> Load Custom Text
+                  <i class="fa-solid fa-check"></i> Apply Now
                 </button>
               </div>
             </div>
           </div>
 
-          <!-- Evaluation Rule & Ergonomic Studio Controls Grid (Collapsed until user clicks Evaluation Rule button) -->
+          <!-- Evaluation Rule & Studio Controls Grid -->
           <div id="learning-studio-complete-rules-bar" style="background: var(--background); border: 1.5px solid var(--border); border-radius: 14px; padding: 14px 16px;">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-              <div style="font-size: 12.5px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 6px;">
-                <i class="fa-solid fa-scale-balanced" style="color: var(--primary);"></i> 2. Evaluation Rules, Backspace Mode, Layout &amp; Voice Guide
+              <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0;">
+                <div style="font-size: 12.5px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 6px;">
+                  <i class="fa-solid fa-scale-balanced" style="color: var(--primary);"></i> 2. Practice Rules &amp; Voice Guide
+                </div>
+                <div id="learning-studio-defaults-summary" style="font-size: 11.5px; font-weight: 700; color: var(--primary);">
+                  Backspace: ON · Highlight: ON · Scroll: ON · 5-Stroke · Voice: OFF
+                </div>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11.5px; font-weight: 800; border-color: var(--primary); color: var(--primary);" onclick="const g=document.getElementById('learning-studio-eval-rules-collapse-grid'); if(g){ const show = g.style.display==='none'; g.style.display = show ? 'grid' : 'none'; this.innerHTML = show ? '🔼 Hide Complete Evaluation Rules' : '⚖️ View / Configure Evaluation Rules'; }">
-                ⚖️ View / Configure Evaluation Rules
+              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11.5px; font-weight: 800; border-color: var(--primary); color: var(--primary);" onclick="const g=document.getElementById('learning-studio-eval-rules-collapse-grid'); if(g){ const show = g.style.display==='none'; g.style.display = show ? 'grid' : 'none'; this.innerHTML = show ? '🔼 Hide Options' : '⚖️ Customize Rules'; }">
+                ⚖️ Customize Rules
               </button>
             </div>
             <div id="learning-studio-eval-rules-collapse-grid" style="display: none; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border);">
@@ -183,37 +186,35 @@
           </div>
 
           <div style="display: flex; justify-content: flex-end; align-items: center; gap: 10px;">
-            <button type="button" class="btn btn-primary" style="padding: 11px 24px; font-size: 14px; font-weight: 900; border-radius: 12px;" onclick="openLearningStudioPracticeScreen()">
-              <i class="fa-solid fa-keyboard"></i> Enter Active Touch-Typing &amp; Finger Guide Screen &rarr;
+            <button type="button" class="btn btn-primary" style="padding: 10px 22px; font-size: 14px; font-weight: 900; border-radius: 10px;" onclick="openLearningStudioPracticeScreen()">
+              <i class="fa-solid fa-keyboard"></i> Start Typing Drill &rarr;
             </button>
           </div>
         </div>
 
-        <!-- =========================================================================
-             SCREEN 2: ACTIVE BEGINNER TOUCH-TYPING PRACTICE & FINGER GUIDE SCREEN
-             ========================================================================= -->
+        <!-- SCREEN 2: ACTIVE TOUCH-TYPING PRACTICE & FINGER GUIDE SCREEN -->
         <div id="learning-studio-screen-practice" style="display: none; flex-direction: column; gap: 14px; min-width: 0; width: 100%; box-sizing: border-box;">
           <!-- Practice Screen Top Bar -->
           <div class="rp-learning-practice-topbar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: var(--background); padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border); min-width: 0;">
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="openLearningStudioSetupScreen()" style="font-weight: 800;">
-                <i class="fa-solid fa-arrow-left"></i> Back to Rule &amp; Drill Setup
+                <i class="fa-solid fa-arrow-left"></i> Back to Setup
               </button>
-              <span class="rp-learning-practice-title" style="font-size: 13px; font-weight: 900; color: var(--secondary);">
-                <i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Active Beginner Touch-Typing &amp; Finger Guide Screen
+              <span class="rp-learning-practice-title" style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
+                <i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Touch-Typing Drill
               </span>
             </div>
             <div class="rp-learning-practice-actions" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-              <button type="button" class="btn btn-sm btn-secondary" onclick="speakLearningStudioCurrentWordAndStroke('word')" title="Speak Current Target Word">
-                <i class="fa-solid fa-volume-high"></i> Speak Word
+              <button type="button" id="learn-btn-speak-word" class="btn btn-sm btn-secondary" onclick="window.toggleLearningStudioSpeechButton && window.toggleLearningStudioSpeechButton('word')" title="Toggle Auto-Speak Words ON/OFF">
+                <i class="fa-solid fa-volume-high"></i> Speak Word: OFF
               </button>
-              <button type="button" class="btn btn-sm btn-secondary" onclick="speakLearningStudioCurrentWordAndStroke('stroke')" title="Speak Current Target Keystroke">
-                <i class="fa-solid fa-microphone-lines"></i> Speak Stroke
+              <button type="button" id="learn-btn-speak-stroke" class="btn btn-sm btn-secondary" onclick="window.toggleLearningStudioSpeechButton && window.toggleLearningStudioSpeechButton('stroke')" title="Toggle Auto-Speak Strokes ON/OFF">
+                <i class="fa-solid fa-microphone-lines"></i> Speak Stroke: OFF
               </button>
               <button type="button" class="btn btn-secondary btn-sm" onclick="resetLearningLesson()">
                 <i class="fa-solid fa-rotate-right"></i> Restart Drill
               </button>
-              <button type="button" class="btn btn-success btn-sm" style="font-weight: 800;" onclick="submitLearningStudioPracticeResult()">
+              <button type="button" id="learn-submit-result-btn" class="btn btn-success btn-sm" disabled style="font-weight: 800; opacity: 0.5; cursor: not-allowed;" onclick="submitLearningStudioPracticeResult()">
                 <i class="fa-solid fa-floppy-disk"></i> Submit &amp; Save Result
               </button>
               <button type="button" class="btn btn-sm rp-exit-fs-btn" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)">
@@ -226,23 +227,26 @@
           <div class="rp-learning-telemetry-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; min-width: 0;">
             <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;">
               <div>
-                <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Speed</div>
+                <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Speed (WPM)</div>
                 <div id="learn-wpm" class="mono-num" style="font-size: 18px; font-weight: 900; color: var(--primary);">0</div>
-                <div id="learn-words-strokes-sub" style="font-size: 10px; font-weight: 700; color: var(--text-muted);">(0 WPM • 0 CPM)</div>
+                <div id="learn-words-strokes-sub" style="font-size: 10px; font-weight: 700; color: var(--text-muted);">(0 Strokes/m)</div>
               </div>
-              <span style="font-size: 10px; font-weight: 800; color: var(--primary); background: rgba(79,70,229,0.1); padding: 2px 6px; border-radius: 6px;">WPM</span>
+              <i class="fa-solid fa-gauge-high" style="color: var(--primary); font-size: 16px; opacity: 0.75;"></i>
             </div>
             <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;">
               <div>
                 <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Accuracy</div>
-                <div id="learn-accuracy" class="mono-num" style="font-size: 18px; font-weight: 900; color: #16a34a;">100%</div>
+                <div id="learn-accuracy" class="mono-num" style="font-size: 18px; font-weight: 900; color: #16a34a;">—</div>
               </div>
               <i class="fa-solid fa-bullseye" style="color: #16a34a; font-size: 16px; opacity: 0.75;"></i>
             </div>
             <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;">
               <div>
                 <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Words &amp; Strokes</div>
-                <div id="learn-strokes" class="mono-num" style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">0 / 0 W • 0 / 0 Str</div>
+                <div id="learn-strokes" class="mono-num" style="font-size: 12px; font-weight: 800; color: var(--secondary); line-height: 1.35;">
+                  <div>Words: 0 / 0</div>
+                  <div>Strokes: 0 / 0</div>
+                </div>
               </div>
               <i class="fa-solid fa-keyboard" style="color: var(--primary); font-size: 15px; opacity: 0.75;"></i>
             </div>
@@ -271,7 +275,7 @@
 
           <!-- Row 2: Focused Target Drill Stream + Typing Input Box -->
           <div id="learning-studio-workspace-split" style="display: flex; flex-direction: column; gap: 10px; min-width: 0; width: 100%;">
-            <div id="learning-target-display" class="mono-num" style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box; background: var(--background); border: 2px solid var(--primary); border-radius: 12px; padding: 14px 16px; font-size: clamp(15px, 3.6vw, 20px); line-height: 1.7; letter-spacing: 0.4px; min-height: 82px; max-height: 175px; overflow-y: auto; user-select: none; word-break: break-word; box-shadow: inset 0 2px 6px rgba(15,23,42,0.04);">
+            <div id="learning-target-display" class="mono-num" onclick="document.getElementById('learning-user-input')?.focus()" style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box; background: var(--background); border: 2px solid var(--primary); border-radius: 12px; padding: 14px 16px; font-size: clamp(15px, 3.6vw, 20px); line-height: 1.7; letter-spacing: 0.4px; min-height: 82px; max-height: 175px; overflow-y: auto; user-select: none; word-break: break-word; box-shadow: inset 0 2px 6px rgba(15,23,42,0.04); cursor: text;">
             </div>
             <div style="width: 100%; height: 5px; background: var(--border); border-radius: 999px; overflow: hidden;">
               <div id="learning-progress-bar-fill" style="width: 0%; height: 100%; background: linear-gradient(90deg, var(--primary), #10b981); transition: width 0.15s ease;"></div>
@@ -290,16 +294,16 @@
                       data-enable-grammarly="false"
                       inputmode="text"
                       style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box; font-size: clamp(14.5px, 3.4vw, 18px); line-height: 1.55; padding: 11px 14px; border-radius: 10px; border: 1.5px solid var(--border); margin: 0; resize: vertical;"
-                      placeholder="Click here and type the characters above..."
+                      placeholder="Start typing the highlighted characters above..."
                       oninput="handleLearningTypingInput()"
                       onkeydown="handleLearningKeyDown(event)"></textarea>
           </div>
 
-          <!-- Row 3: Visual QWERTY Key Deck & Finger Guide (Necessary during beginner practice) -->
+          <!-- Row 3: Visual QWERTY Key Deck & Finger Guide -->
           <div class="rp-learning-keyboard-card" style="background: var(--background); padding: 12px; border-radius: 12px; border: 1px solid var(--border); min-width: 0; width: 100%; box-sizing: border-box; overflow: hidden;">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
               <span style="font-size: 12px; font-weight: 800; color: var(--secondary);">
-                <i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Live Ergonomic Key &amp; Finger Placement Guide: <strong id="learn-finger-hint" style="color: var(--primary);">Select an uploaded lesson or paste custom text to begin</strong>
+                <i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Finger Placement Guide: <strong id="learn-finger-hint" style="color: var(--primary);">Select a lesson or paste custom text to begin</strong>
               </span>
               <div style="display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; font-weight: 700;">
                 <span style="color: #ec4899;">● Pinky</span>
@@ -314,11 +318,11 @@
             <!-- Keystroke Rhythm & Latency Heatmap -->
             <div id="keystroke-rhythm-heatmap-card" style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border);">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
-                <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-fire-flame-curved" style="color: #f59e0b;"></i> Live Keystroke Rhythm &amp; Latency Heatmap (ms per key)</span>
+                <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-fire-flame-curved" style="color: #f59e0b;"></i> Live Keystroke Rhythm &amp; Latency Heatmap</span>
                 <div style="display: flex; align-items: center; gap: 8px; font-size: 10.5px; font-weight: 700;">
-                  <span style="color: #10b981;">● Fast (&lt;140ms)</span>
-                  <span style="color: #f59e0b;">● Steady (140–260ms)</span>
-                  <span style="color: #ef4444;">● Hesitation (&gt;260ms)</span>
+                  <span style="color: #10b981;">● Fast (&lt;160ms)</span>
+                  <span style="color: #f59e0b;">● Steady (160–280ms)</span>
+                  <span style="color: #ef4444;">● Slow (&gt;280ms)</span>
                   <button type="button" onclick="resetKeystrokeRhythmHeatmap()" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 10px;">Reset Heatmap</button>
                 </div>
               </div>
@@ -328,29 +332,35 @@
         </div>
       </div>
 
-      <!-- SECTION 2: Uploaded Learning Typing Passages (One-Time Custom Rule Practice) -->
-      <div id="learning-section-passages-card" class="card" style="display: none; padding: 16px; border-top: 4px solid #10b981; box-shadow: 0 8px 24px var(--shadow);">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 14px;">
+      <!-- SECTION 2: Uploaded Learning Passages (Timed & Custom Rule Practice) -->
+      <div id="learning-section-passages-card" class="card" style="display: none; flex-direction: column; gap: 12px; padding: 16px; border-top: 4px solid #10b981; box-shadow: 0 8px 24px var(--shadow);">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 12px;">
           <div style="display: flex; align-items: center; gap: 10px;">
-            <div style="width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, #10b981, #059669); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 17px; box-shadow: 0 4px 10px rgba(16,185,129,0.25);">
+            <div style="width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, #10b981, #059669); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 16px; box-shadow: 0 4px 10px rgba(16,185,129,0.25); flex-shrink: 0;">
               <i class="fa-solid fa-sliders"></i>
             </div>
             <div>
-              <span style="font-size: 10px; font-weight: 800; color: #059669; text-transform: uppercase; letter-spacing: 0.6px;">Section 02 • Complete Custom Evaluation Rule Passages</span>
-              <h4 style="margin: 1px 0 0 0; color: var(--secondary); font-size: 15.5px; font-weight: 800;">
-                Uploaded Learning Typing Passages (Complete Custom Evaluation Rule Practice)
+              <h4 style="margin: 0; color: var(--secondary); font-size: 16px; font-weight: 800;">
+                Uploaded Learning Passages
               </h4>
-              <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">
-                Practice any uploaded exercise with complete custom evaluation rules (Timer Mode, Word Calculation, Backspace, Highlight, Auto-Scroll, Punctuation &amp; Deductions).
+              <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">
+                Practice uploaded exercises in Finger Guide or Timed Test mode with custom rules.
               </p>
             </div>
           </div>
-          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <span id="learning-passages-count-badge" style="font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: rgba(16,185,129,0.12); color: #059669;">0 Passages</span>
-            <input type="text" id="learning-passages-search-input" class="form-control" placeholder="🔍 Search passages..." oninput="renderLearningUploadedExercisesGrid()" style="max-width: 210px; min-height: 34px; padding: 5px 10px; font-size: 12px;">
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex: 1 1 320px; justify-content: flex-end;">
+            <span id="learning-passages-count-badge" style="font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: rgba(16,185,129,0.12); color: #059669; white-space: nowrap;">0 Passages</span>
+            <input type="text" id="learning-passages-search-input" class="form-control" placeholder="Search passages..." oninput="renderLearningUploadedExercisesGrid()" style="flex: 1 1 170px; max-width: 240px; min-width: 130px; min-height: 34px; padding: 5px 10px; font-size: 12px; margin: 0;">
+            <select id="learning-passages-lang-filter" class="form-control" onchange="window.__activeLearningPassagesSubtab = this.value; renderLearningUploadedExercisesGrid()" style="width: 145px; min-height: 34px; padding: 5px 8px; font-size: 12px; font-weight: 700; margin: 0;">
+              <option value="ALL">All Languages</option>
+            </select>
+            <select id="learning-passages-sort-select" class="form-control" onchange="renderLearningUploadedExercisesGrid()" style="width: 140px; min-height: 34px; padding: 5px 8px; font-size: 12px; font-weight: 700; margin: 0;">
+              <option value="asc" selected>Sort: 1 → N</option>
+              <option value="latest">Sort: Latest First</option>
+            </select>
           </div>
         </div>
-        <div class="subtab-bar" id="learning-passages-subtabs" style="margin-bottom: 12px;"></div>
+        <div class="subtab-bar" id="learning-passages-subtabs" style="margin-bottom: 4px;"></div>
         <div id="learning-uploaded-exercises-grid" class="grid-cards"></div>
       </div>
     </section>

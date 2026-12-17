@@ -2493,7 +2493,7 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
           if (activeBgSyncCount > 0) {
             setBackgroundSyncIndicator(false, '', true);
           }
-        }, 8000);
+        }, 5000);
       } else {
         activeBgSyncCount = forceReset ? 0 : Math.max(0, activeBgSyncCount - 1);
         if (activeBgSyncCount === 0) {
@@ -2509,7 +2509,7 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
                 bar.style.opacity = '0';
                 bar.style.width = '0%';
               }
-            }, 220);
+            }, 200);
           }
           if (pill) {
             if (!forceReset && portalState.currentUser && pill.style.display !== 'none') {
@@ -2522,7 +2522,7 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
                 if (activeBgSyncCount === 0 && pill) {
                   pill.style.display = 'none';
                 }
-              }, 900);
+              }, 220);
             } else {
               pill.style.display = 'none';
             }
@@ -4183,7 +4183,7 @@ if (typeof window !== 'undefined' && !window._rpPendingSubBeaconWired) {
   window.addEventListener('pagehide', () => {
     try {
       if (!navigator || typeof navigator.sendBeacon !== 'function') return;
-      const pendingList = getPendingSubmissionQueue().filter(p => p && p.action === 'saveTestHistory' && p.payload);
+      const pendingList = getFailedTestSubmissionQueue().filter(p => p && p.action === 'saveTestHistory' && p.payload);
       if (!pendingList.length) return;
       const isStaticDeploy = isKnownStaticHost();
       const standaloneUrl = (typeof resolveStandaloneBackendUrl === 'function' ? resolveStandaloneBackendUrl() : '') || String(DEFAULT_APPS_SCRIPT_URL || '').trim();
@@ -4711,29 +4711,38 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                   }
                 } catch (_defErr) {}
               }
-              if (!parsedJson && primaryEndpoint === '/api/gas-proxy' && standaloneUrl) {
+              const isProxyHttpNetworkFailure = Boolean(
+                primaryEndpoint === '/api/gas-proxy' &&
+                replyObj &&
+                !replyObj.ok &&
+                parsedJson &&
+                parsedJson.networkError === true
+              );
+              if ((!parsedJson || isProxyHttpNetworkFailure) && primaryEndpoint === '/api/gas-proxy' && (standaloneUrl || defaultGasUrl)) {
                 const proxyReply = replyObj;
                 if (
-                  proxyReply.status === 404 ||
-                  proxyReply.status === 405 ||
-                  proxyReply.status === 401 ||
-                  proxyReply.status === 403 ||
-                  String(proxyReply.contentType || '').toLowerCase().includes('text/html')
+                  proxyReply && (
+                    proxyReply.status === 404 ||
+                    proxyReply.status === 405 ||
+                    proxyReply.status === 401 ||
+                    proxyReply.status === 403 ||
+                    String(proxyReply.contentType || '').toLowerCase().includes('text/html')
+                  )
                 ) {
                   window._rpGasProxyUnavailable = true;
                   window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
                 }
                 try {
-                  const standaloneReply = await runStandaloneGasFallback(standaloneUrl);
+                  const standaloneReply = await runStandaloneGasFallback(standaloneUrl || defaultGasUrl);
                   const standaloneParsed = standaloneReply ? parseJsonSafe(standaloneReply.rawText) : null;
                   if (standaloneParsed) {
                     replyObj = standaloneReply;
                     parsedJson = standaloneParsed;
-                  } else if (proxyReply.status === 404 || proxyReply.status === 405 || proxyReply.status === 401 || proxyReply.status === 403) {
+                  } else if (proxyReply && (proxyReply.status === 404 || proxyReply.status === 405 || proxyReply.status === 401 || proxyReply.status === 403)) {
                     replyObj = standaloneReply;
                   }
                 } catch (standaloneErr) {
-                  if (proxyReply.status === 404 || proxyReply.status === 405 || proxyReply.status === 401 || proxyReply.status === 403) {
+                  if (proxyReply && (proxyReply.status === 404 || proxyReply.status === 405 || proxyReply.status === 401 || proxyReply.status === 403)) {
                     directErr = standaloneErr;
                     replyObj = null;
                   }
@@ -7004,28 +7013,13 @@ function _hasExistingInlineDoneBannerForAnchor(anchorId) {
 window.renderStaticStreamDoneFooter = function (anchorId, count, labelSingular, onStreamRefresh) {
     const footer = getOrCreateStreamFooterEl(anchorId, anchorId);
     if (!footer) return;
-    const n = Number(count) || 0;
-    if (n <= 0) {
+    if (typeof onStreamRefresh !== 'function' || (Number(count) || 0) <= 0) {
       footer.style.display = 'none';
       footer.innerHTML = '';
       return;
     }
-    // Prevent duplicate "All Material Loaded" banners when card grid already renders an inline done footer
-    if (_hasExistingInlineDoneBannerForAnchor(anchorId) && typeof onStreamRefresh !== 'function') {
-      footer.style.display = 'none';
-      footer.innerHTML = '';
-      return;
-    }
-    footer.style.display = 'flex';
-    footer.className = 'rp-stream-status-footer is-done';
-    footer.innerHTML = `
-      <span class="rp-stream-status-text"><i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>All Material Loaded</span></span>
-      ${typeof onStreamRefresh === 'function' ? `<button type="button" class="btn btn-secondary btn-sm rp-stream-retry-btn" style="padding:3px 9px; font-size:11px; min-height:26px;"><i class="fa-solid fa-arrows-rotate"></i> Refresh</button>` : ''}
-    `;
-    if (typeof onStreamRefresh === 'function') {
-      const btn = footer.querySelector('.rp-stream-retry-btn');
-      if (btn) btn.onclick = () => onStreamRefresh();
-    }
+    footer.style.display = 'none';
+    footer.innerHTML = '';
   };
 
 window.streamCollectionOneByOne = async function (opts) {
@@ -7060,22 +7054,10 @@ window.streamCollectionOneByOne = async function (opts) {
         </span>
       `;
     };
-    const setFooterDone = (loadedCount) => {
+    const setFooterDone = (_loadedCount) => {
       if (!footer || _activeStreamTokens[key] !== token) return;
-      const n = Number(loadedCount) || 0;
-      if (n <= 0 || anchorId === 'test-history-container' || _hasExistingInlineDoneBannerForAnchor(anchorId)) {
-        footer.style.display = 'none';
-        footer.innerHTML = '';
-        return;
-      }
-      footer.style.display = 'flex';
-      footer.className = 'rp-stream-status-footer is-done';
-      footer.innerHTML = `
-        <span class="rp-stream-status-text">
-          <i class="fa-solid fa-circle-check" style="color:var(--success);"></i>
-          <span>All Material Loaded</span>
-        </span>
-      `;
+      footer.style.display = 'none';
+      footer.innerHTML = '';
     };
     const setFooterError = (msg, resumeOffset) => {
       if (!footer || _activeStreamTokens[key] !== token) return;

@@ -486,49 +486,71 @@ export function renderLearningUploadedExercisesGrid() {
 
       const searchEl = document.getElementById('learning-passages-search-input') || document.getElementById('learning-uploaded-search-input');
       const q = searchEl ? searchEl.value.toLowerCase().trim() : '';
+      const sortOrder = document.getElementById('learning-passages-sort-select')?.value || 'asc';
+      const langSelect = document.getElementById('learning-passages-lang-filter');
+
+      if (!window.isPortalDataLoading) {
+        const syncToast = document.getElementById('bg-sync-status-pill');
+        if (syncToast) syncToast.style.display = 'none';
+      }
 
       // Strictly exclude Touch-Typing Studio drills so Section 2 only shows Uploaded Learning Passages
-      const allExercises = sortMaterialsLatestFirst(
-        (portalState.materialsData || []).filter(m => {
-          if (String(m.Type || '').toLowerCase() !== 'learningtyping') return false;
-          return !isTouchTypingStudioMaterial(m);
-        })
-      );
+      const rawExercises = (portalState.materialsData || []).filter(m => {
+        if (String(m.Type || '').toLowerCase() !== 'learningtyping') return false;
+        return !isTouchTypingStudioMaterial(m);
+      });
+      const latestSorted = sortMaterialsLatestFirst(rawExercises);
+      const allExercises = sortOrder === 'latest'
+        ? latestSorted
+        : [...latestSorted].sort((a, b) => {
+            const titleA = String(a?.Title || '').trim();
+            const titleB = String(b?.Title || '').trim();
+            return titleA.localeCompare(titleB, undefined, { numeric: true, sensitivity: 'base' });
+          });
 
       // Build subtabs strictly from REAL Admin-created learningtyping subtabs that actually have uploaded passages
       const subtabBar = document.getElementById('learning-passages-subtabs');
-      if (subtabBar) {
-        const rawAdminSubtabs = (portalState.adminData && Array.isArray(portalState.adminData.subtabs) && portalState.adminData.subtabs.length > 0)
-          ? portalState.adminData.subtabs
-          : (portalState.subtabsData || []);
-        const allowedAdminLearningSubtabs = new Map();
-        rawAdminSubtabs.forEach(stb => {
-          if (!stb || String(stb.Type || '').toLowerCase().trim() !== 'learningtyping') return;
-          const cleanName = String(stb.SubtabName || '').trim();
-          const low = cleanName.toLowerCase();
-          if (!cleanName || cleanName === '-' || low === 'all' || low === 'uploaded learning passages' || _isTenFingerOrStudioLabel(cleanName)) return;
-          if (!allowedAdminLearningSubtabs.has(low)) {
-            allowedAdminLearningSubtabs.set(low, cleanName);
-          }
-        });
-
-        const subtabMap = new Map();
-        allExercises.forEach(ex => {
-          const stName = String(ex.Subtab || ex.subtab || '').trim();
-          const stLower = stName.toLowerCase();
-          if (!stName || stName === '-' || stLower === 'all' || stLower === 'uploaded learning passages' || _isTenFingerOrStudioLabel(stName)) {
-            return;
-          }
-          // Only render subtab pills that were genuinely created in Admin Panel
-          if (allowedAdminLearningSubtabs.has(stLower) && !subtabMap.has(stLower)) {
-            subtabMap.set(stLower, allowedAdminLearningSubtabs.get(stLower));
-          }
-        });
-        const subtabList = ['ALL', ...Array.from(subtabMap.values())];
-        if (!window.__activeLearningPassagesSubtab || !subtabList.includes(window.__activeLearningPassagesSubtab)) {
-          window.__activeLearningPassagesSubtab = 'ALL';
+      const rawAdminSubtabs = (portalState.adminData && Array.isArray(portalState.adminData.subtabs) && portalState.adminData.subtabs.length > 0)
+        ? portalState.adminData.subtabs
+        : (portalState.subtabsData || []);
+      const allowedAdminLearningSubtabs = new Map();
+      rawAdminSubtabs.forEach(stb => {
+        if (!stb || String(stb.Type || '').toLowerCase().trim() !== 'learningtyping') return;
+        const cleanName = String(stb.SubtabName || '').trim();
+        const low = cleanName.toLowerCase();
+        if (!cleanName || cleanName === '-' || low === 'all' || low === 'uploaded learning passages' || _isTenFingerOrStudioLabel(cleanName)) return;
+        if (!allowedAdminLearningSubtabs.has(low)) {
+          allowedAdminLearningSubtabs.set(low, cleanName);
         }
-        const activeSt = window.__activeLearningPassagesSubtab;
+      });
+
+      const subtabMap = new Map();
+      allExercises.forEach(ex => {
+        const stName = String(ex.Subtab || ex.subtab || '').trim();
+        const stLower = stName.toLowerCase();
+        if (!stName || stName === '-' || stLower === 'all' || stLower === 'uploaded learning passages' || _isTenFingerOrStudioLabel(stName)) {
+          return;
+        }
+        if (allowedAdminLearningSubtabs.has(stLower) && !subtabMap.has(stLower)) {
+          subtabMap.set(stLower, allowedAdminLearningSubtabs.get(stLower));
+        }
+      });
+      const subtabList = ['ALL', ...Array.from(subtabMap.values())];
+      if (!window.__activeLearningPassagesSubtab || !subtabList.includes(window.__activeLearningPassagesSubtab)) {
+        window.__activeLearningPassagesSubtab = 'ALL';
+      }
+      const activeSt = window.__activeLearningPassagesSubtab;
+
+      if (langSelect) {
+        langSelect.innerHTML = `<option value="ALL">All Categories (${allExercises.length})</option>` +
+          subtabList.slice(1).map(stName => {
+            const cCount = allExercises.filter(ex => String(ex.Subtab || ex.subtab || '').trim().toLowerCase() === stName.toLowerCase()).length;
+            return `<option value="${escapeHtml(stName)}" ${activeSt === stName ? 'selected' : ''}>${escapeHtml(stName)} (${cCount})</option>`;
+          }).join('');
+        langSelect.value = activeSt;
+      }
+
+      if (subtabBar) {
         subtabBar.innerHTML = '';
         if (subtabList.length > 1) {
           subtabBar.style.display = 'flex';
@@ -573,7 +595,14 @@ export function renderLearningUploadedExercisesGrid() {
 
       if (exercises.length === 0) {
         grid.innerHTML = '';
-        grid.appendChild(createInlineDataLoadStatusEl(true));
+        if (window.isPortalDataLoading) {
+          grid.appendChild(createInlineDataLoadStatusEl(true));
+        } else {
+          grid.innerHTML = `<div class="card" style="grid-column: 1 / -1; text-align: center; padding: 28px 20px; border: 1.5px dashed var(--border); background: var(--background);">
+            <div style="font-size: 14px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">No matching learning passages found</div>
+            <div style="font-size: 12px; color: var(--text-muted);">${q ? 'Try another search keyword or switch category filter.' : 'Uploaded learning passages will appear here once published.'}</div>
+          </div>`;
+        }
         return;
       }
 
@@ -582,37 +611,40 @@ export function renderLearningUploadedExercisesGrid() {
         const wordsCount = countMasterPassageWords(text);
         const strokesCount = countMasterPassageStrokes(text);
         const subtabLabel = String(ex.Subtab || ex.subtab || 'General').trim() || 'General';
+        const mediumStr = String(ex.Medium || '').trim();
+        const subAlreadyIncludesMedium = mediumStr && subtabLabel.toLowerCase().includes(mediumStr.toLowerCase());
+        const categoryMeta = subAlreadyIncludesMedium || !mediumStr
+          ? subtabLabel
+          : `${subtabLabel} · ${mediumStr}`;
         const rawThumb = getThumbnailUrl(ex);
         const safeRawThumb = rpSanitizeUrl(rawThumb);
         const thumbUrl = (safeRawThumb && (safeRawThumb.startsWith('http') || safeRawThumb.startsWith('/') || safeRawThumb.startsWith('data:'))) ? safeRawThumb : DEFAULT_LOGO_URL;
         const rawExId = String(ex.ID || ex.id || '');
         const safeExIdJs = rawExId.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         const safeExIdAttr = escapeHtml(safeExIdJs);
-        const isExSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(ex, 'learningtyping');
         return `
-          <div class="card" style="display:flex; flex-direction:column; justify-content:space-between; gap:6px; border-left: 3px solid #10b981;">
-            <div>
-              <div class="rp-thumb-frame">
+          <div class="card" style="display:flex; flex-direction:column; justify-content:space-between; gap:8px; padding:12px 14px; border-left: 3px solid #10b981;">
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <div class="rp-thumb-frame" style="margin-bottom:0;">
                 <img src="${escapeHtml(thumbUrl)}" class="card-thumb" alt="Learning Typing Thumbnail" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
-                <span style="position:absolute; top:4px; left:4px; background:rgba(15,23,42,0.85); color:#fff; padding:2px 6px; border-radius:999px; font-size:9.5px; font-weight:800;">
-                  #${idx + 1} • ${escapeHtml(ex.Medium || 'EN')}
-                </span>
-                <span style="position:absolute; bottom:4px; right:4px; background:rgba(16,185,129,0.92); color:#fff; padding:2px 6px; border-radius:999px; font-size:9.5px; font-weight:800;">
-                  ${wordsCount}W • ${strokesCount}S
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
+                <span class="subtab-badge" style="font-size:10px; padding:2px 7px; margin:0; display:inline-flex; align-items:center; gap:4px;">#${idx + 1} · ${escapeHtml(categoryMeta)}</span>
+                <span style="background:rgba(16,185,129,0.14); color:#059669; border:1px solid rgba(16,185,129,0.35); padding:2px 7px; border-radius:999px; font-size:10px; font-weight:800;">
+                  ${wordsCount}W · ${strokesCount}S
                 </span>
               </div>
-              <span class="subtab-badge" style="font-size:10px; padding:2px 7px; margin-bottom:4px; display:inline-block;">📂 ${escapeHtml(subtabLabel)}</span>
-              <h4 style="margin:0 0 3px 0; font-size:13px; line-height:1.32; font-weight:800; color:var(--secondary); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(ex.Title || 'Practice Exercise')}</h4>
-              <p style="margin:0; font-size:11px; color:var(--text-muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">
+              <h4 style="margin:0; font-size:13.5px; line-height:1.34; font-weight:800; color:var(--secondary); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(ex.Title || 'Practice Exercise')}</h4>
+              <p style="margin:0; font-size:11px; color:var(--text-muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.4;">
                 ${escapeHtml(text)}
               </p>
             </div>
-            <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; align-items:stretch;">
+            <div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap; align-items:stretch;">
               <button type="button" class="btn btn-secondary btn-sm" style="flex:1 1 110px; min-width:0; font-size:11.5px; padding:6px 10px; white-space:nowrap; justify-content:center;" onclick="loadLearningLesson('custom_${safeExIdAttr}'); window._activeLearningSectionMode='none'; switchLearningTypingSection('studio', document.getElementById('learning-tab-btn-studio'));">
-                <i class="fa-solid fa-keyboard"></i> Studio
+                <i class="fa-solid fa-keyboard"></i> Finger Guide
               </button>
-              <button type="button" class="btn btn-primary btn-sm" style="flex:1 1 120px; min-width:0; font-size:11.5px; padding:6px 10px; white-space:nowrap; justify-content:center;" onclick="openLearningEphemeralRuleModal('${safeExIdAttr}')">
-                <i class="fa-solid fa-sliders"></i> Custom Test
+              <button type="button" class="btn btn-primary btn-sm" style="flex:1 1 115px; min-width:0; font-size:11.5px; padding:6px 10px; white-space:nowrap; justify-content:center;" onclick="openLearningEphemeralRuleModal('${safeExIdAttr}')">
+                <i class="fa-solid fa-stopwatch"></i> Timed Test
               </button>
             </div>
           </div>
@@ -988,7 +1020,7 @@ export function launchLearningEphemeralExercise() {
                 </div>
               </div>
             </div>
-            <div id="test-material-passage-text" style="font-size: ${fontSize}px; line-height: 1.68; user-select: none; white-space: pre-wrap;">${escapeHtml(portalState.currentReferenceText)}</div>
+            <div id="test-material-passage-text" style="font-size: ${fontSize}px; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; line-height: 1.68; user-select: none; white-space: pre-wrap;">${escapeHtml(portalState.currentReferenceText)}</div>
           </div>
           <div class="rp-typing-input-pane" style="border-top: 3px solid var(--primary);">
             <div class="rp-typing-pane-head" style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:4px; font-size:11.5px; font-weight:800; color:var(--secondary); flex-shrink:0;">
@@ -1004,7 +1036,7 @@ export function launchLearningEphemeralExercise() {
                 </div>
               </div>
             </div>
-            <textarea id="test-user-input" class="form-control rp-exam-no-assist" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" writingsuggestions="false" translate="no" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" inputmode="text" style="font-family: 'Segoe UI', monospace; font-size: ${fontSize}px;" placeholder="Start typing the learning exercise here..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)" onpaste="handleTestPaste(event)" oncopy="handleTestCopy(event)" oncut="handleTestCut(event)"></textarea>
+            <textarea id="test-user-input" class="form-control rp-exam-no-assist" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" writingsuggestions="false" translate="no" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" inputmode="text" style="font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; line-height: 1.68; font-size: ${fontSize}px;" placeholder="Start typing the learning exercise here..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)" onpaste="handleTestPaste(event)" oncopy="handleTestCopy(event)" oncut="handleTestCut(event)"></textarea>
           </div>
         </div>
       `;
@@ -1070,11 +1102,11 @@ export function renderLearningKeyboard() {
       const kb = document.getElementById('learning-visual-keyboard');
       if (!kb) return;
       const rows = [
-        ['1','2','3','4','5','6','7','8','9','0','-','='],
-        ['Q','W','E','R','T','Y','U','I','O','P','[',']'],
-        ['A','S','D','F','G','H','J','K','L',';',"'"],
-        ['Z','X','C','V','B','N','M',',','.','/'],
-        ['SPACE']
+        { keys: ['1','2','3','4','5','6','7','8','9','0','-','='], stagger: '0px' },
+        { keys: ['Q','W','E','R','T','Y','U','I','O','P','[',']'], stagger: 'clamp(10px, 2.2vw, 22px)' },
+        { keys: ['A','S','D','F','G','H','J','K','L',';',"'"], stagger: 'clamp(18px, 3.6vw, 34px)' },
+        { keys: ['Z','X','C','V','B','N','M',',','.','/'], stagger: 'clamp(28px, 5.4vw, 54px)' },
+        { keys: ['SPACE'], stagger: '0px' }
       ];
       const getFingerColor = (k) => {
         if (k === 'SPACE') return '#10b981';
@@ -1084,16 +1116,16 @@ export function renderLearningKeyboard() {
         if (f.includes('Middle')) return '#3b82f6';
         return '#8b5cf6';
       };
-      kb.innerHTML = rows.map(r => `
-        <div class="rp-vkb-row" style="display: flex; gap: clamp(2px, 0.75vw, 5px); justify-content: center; flex-wrap: nowrap; width: 100%; max-width: 660px; box-sizing: border-box;">
-          ${r.map(k => {
+      kb.innerHTML = rows.map(rowObj => `
+        <div class="rp-vkb-row" style="display: flex; gap: clamp(2px, 0.75vw, 5px); justify-content: ${rowObj.keys.length === 1 ? 'center' : 'flex-start'}; padding-left: ${rowObj.stagger}; flex-wrap: nowrap; width: 100%; max-width: 680px; box-sizing: border-box;">
+          ${rowObj.keys.map(k => {
             const isSpace = k === 'SPACE';
             const isHomeKey = ['F', 'J'].includes(k);
             const accent = getFingerColor(k);
             const domId = getVisualKeyDomId(k);
-            return `<div id="${domId}" class="rp-vkb-key ${isSpace ? 'rp-vkb-space' : ''}" style="${isSpace ? 'flex: 0 1 56%; min-width: clamp(88px, 32vw, 220px); max-width: 240px;' : 'flex: 1 1 0; min-width: 0; max-width: 48px;'} height: clamp(22px, min(5.4vw, 5.2vh), 36px); padding: 0 1px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); border-bottom: 3px solid ${accent}; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: clamp(9px, 2.5vw, 12px); color: var(--secondary); box-shadow: 0 2px 4px rgba(15,23,42,0.06); transition: transform 0.1s ease, background 0.1s ease; position: relative; box-sizing: border-box; overflow: hidden;">
+            return `<div id="${domId}" class="rp-vkb-key ${isSpace ? 'rp-vkb-space' : ''}${isHomeKey ? ' rp-vkb-home-bump' : ''}" style="${isSpace ? 'flex: 0 1 52%; min-width: clamp(88px, 32vw, 220px); max-width: 240px;' : 'flex: 1 1 0; min-width: 0; max-width: 48px;'} height: clamp(24px, min(5.6vw, 5.4vh), 38px); padding: 0 1px; border-radius: 6px; background: var(--surface); border: ${isHomeKey ? `1.5px solid ${accent}` : '1px solid var(--border)'}; border-bottom: 3px solid ${accent}; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: clamp(9px, 2.5vw, 12px); color: var(--secondary); box-shadow: 0 2px 4px rgba(15,23,42,0.06); transition: transform 0.1s ease, background 0.1s ease; position: relative; box-sizing: border-box; overflow: hidden;">
               <span>${isSpace ? 'SPACEBAR' : escapeHtml(k)}</span>
-              ${isHomeKey ? `<span style="width:10px; height:2px; background:${accent}; border-radius:2px; position:absolute; bottom:2px;"></span>` : ''}
+              ${isHomeKey ? `<span title="Home Row Tactile Bump" style="width:14px; height:3px; background:${accent}; border-radius:999px; position:absolute; bottom:2px; box-shadow:0 1px 2px rgba(0,0,0,0.2);"></span>` : ''}
             </div>`;
           }).join('')}
         </div>
@@ -1128,16 +1160,25 @@ export function loadLearningLesson(val) {
       if (statusBadge) statusBadge.innerText = 'READY';
 
       const wpmEl = document.getElementById('learn-wpm') || document.getElementById('learning-live-wpm');
+      const subWpmEl = document.getElementById('learn-words-strokes-sub');
       const accEl = document.getElementById('learn-accuracy') || document.getElementById('learning-live-acc');
       const strEl = document.getElementById('learn-strokes') || document.getElementById('learning-live-strokes');
       const bsEl = document.getElementById('learn-backspaces') || document.getElementById('learning-live-bs');
       const progBar = document.getElementById('learning-progress-bar-fill');
+      const submitBtn = document.getElementById('learn-submit-result-btn');
 
+      const totalW = window.currentLearningTargetText ? window.currentLearningTargetText.split(/\s+/).filter(Boolean).length : 0;
       if (wpmEl) wpmEl.innerText = '0';
-      if (accEl) accEl.innerText = '100%';
-      if (strEl) strEl.innerText = `0 / ${window.currentLearningTargetText.length}`;
+      if (subWpmEl) subWpmEl.innerText = '(0 Strokes/m)';
+      if (accEl) accEl.innerText = '—';
+      if (strEl) strEl.innerHTML = `<div>Words: 0 / ${totalW}</div><div>Strokes: 0 / ${window.currentLearningTargetText.length}</div>`;
       if (bsEl) bsEl.innerText = '0';
       if (progBar) progBar.style.width = '0%';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.style.opacity = '0.5';
+        submitBtn.style.cursor = 'not-allowed';
+      }
 
       refreshLearningStudioAvailableTotals();
       updateLearningDisplayAndKeyHighlight();
@@ -1217,6 +1258,55 @@ export function speakStudioCurrentStrokeNow() {
       speakStudioTextUtterance(spokenChar, 1.08);
     }
 
+export function syncLearningStudioSpeechButtonsAndSummary() {
+      const bsVal = document.getElementById('learning-backspace-select')?.value || 'on';
+      const hlVal = document.getElementById('learning-studio-highlight-select')?.value || 'on';
+      const scrollVal = document.getElementById('learning-studio-autoscroll-select')?.value || 'on';
+      const wordRule = document.getElementById('learning-studio-wordrule-select')?.value || '5stroke';
+      const speechMode = document.getElementById('learning-studio-speech-mode-select')?.value || 'off';
+
+      const bsLabel = bsVal === 'on' ? 'ON' : (bsVal === 'off' ? 'OFF' : (bsVal === 'until_space' ? 'Current Word' : 'Limited'));
+      const voiceLabel = speechMode === 'off' ? 'OFF' : (speechMode === 'words' ? 'Words' : (speechMode === 'strokes' ? 'Strokes' : 'Words + Strokes'));
+      const sumEl = document.getElementById('learning-studio-defaults-summary');
+      if (sumEl) {
+        sumEl.textContent = `Backspace: ${bsLabel} · Highlight: ${hlVal.toUpperCase()} · Scroll: ${scrollVal.toUpperCase()} · ${wordRule === '1word' ? '1-Word' : '5-Stroke'} · Voice: ${voiceLabel}`;
+      }
+
+      const wordActive = speechMode === 'words' || speechMode === 'both';
+      const strokeActive = speechMode === 'strokes' || speechMode === 'both';
+      const btnWord = document.getElementById('learn-btn-speak-word');
+      const btnStroke = document.getElementById('learn-btn-speak-stroke');
+      if (btnWord) {
+        btnWord.innerHTML = `<i class="fa-solid fa-volume-high"></i> Speak Word: ${wordActive ? 'ON' : 'OFF'}`;
+        btnWord.style.background = wordActive ? 'rgba(16,185,129,0.16)' : '';
+        btnWord.style.borderColor = wordActive ? '#10b981' : '';
+        btnWord.style.color = wordActive ? '#059669' : '';
+        btnWord.style.fontWeight = wordActive ? '800' : '';
+      }
+      if (btnStroke) {
+        btnStroke.innerHTML = `<i class="fa-solid fa-microphone-lines"></i> Speak Stroke: ${strokeActive ? 'ON' : 'OFF'}`;
+        btnStroke.style.background = strokeActive ? 'rgba(16,185,129,0.16)' : '';
+        btnStroke.style.borderColor = strokeActive ? '#10b981' : '';
+        btnStroke.style.color = strokeActive ? '#059669' : '';
+        btnStroke.style.fontWeight = strokeActive ? '800' : '';
+      }
+    }
+
+window.toggleLearningStudioSpeechButton = function(kind) {
+      const sel = document.getElementById('learning-studio-speech-mode-select');
+      const cur = sel ? sel.value : 'off';
+      let wordOn = cur === 'words' || cur === 'both';
+      let strokeOn = cur === 'strokes' || cur === 'both';
+      if (kind === 'word') wordOn = !wordOn;
+      else strokeOn = !strokeOn;
+      const nextVal = (wordOn && strokeOn) ? 'both' : (wordOn ? 'words' : (strokeOn ? 'strokes' : 'off'));
+      if (sel) sel.value = nextVal;
+      syncLearningStudioSpeechButtonsAndSummary();
+      if ((kind === 'word' && wordOn) || (kind === 'stroke' && strokeOn)) {
+        speakLearningStudioCurrentWordAndStroke(kind);
+      }
+    };
+
 export function updateLearningStudioCompleteRules() {
       const bsSelect = document.getElementById('learning-backspace-select');
       const customBsInput = document.getElementById('learning-studio-bs-limit-input') || document.getElementById('learning-backspace-custom-limit');
@@ -1227,6 +1317,7 @@ export function updateLearningStudioCompleteRules() {
       if (layoutSelect) {
         applyLearningStudioLayoutPosition(layoutSelect.value);
       }
+      syncLearningStudioSpeechButtonsAndSummary();
       updateLearningDisplayAndKeyHighlight();
     }
 
@@ -1370,7 +1461,7 @@ export function updateLearningDisplayAndKeyHighlight() {
       const totalWords = target.trim() ? target.trim().split(/\s+/).length : 0;
       const typedWords = typed.trim() ? typed.trim().split(/\s+/).length : 0;
       const strEl = document.getElementById('learn-strokes') || document.getElementById('learning-live-strokes');
-      if (strEl) strEl.innerText = `${typedWords} / ${totalWords} W • ${typed.length} / ${target.length} Str`;
+      if (strEl) strEl.innerHTML = `<div>Words: ${typedWords} / ${totalWords}</div><div>Strokes: ${typed.length} / ${target.length}</div>`;
 
       return { correctChars, typedLen: typed.length, targetLen: target.length, typedWords, totalWords };
     }
@@ -1434,11 +1525,18 @@ export function handleLearningTypingInput() {
       const subWpmEl = document.getElementById('learn-words-strokes-sub');
       const accEl = document.getElementById('learn-accuracy') || document.getElementById('learning-live-acc');
       const strEl = document.getElementById('learn-strokes') || document.getElementById('learning-live-strokes');
+      const submitBtn = document.getElementById('learn-submit-result-btn');
 
-      if (wpmEl) wpmEl.innerText = wpm;
-      if (subWpmEl) subWpmEl.innerText = `(${wpmBySpace} WPM • ${cpm} Strokes/m)`;
-      if (accEl) accEl.innerText = `${acc}%`;
-      if (strEl) strEl.innerText = `${stats.typedWords} / ${stats.totalWords} W • ${stats.typedLen} / ${stats.targetLen} Str`;
+      if (wpmEl) wpmEl.innerText = stats.typedLen > 0 ? wpm : 0;
+      if (subWpmEl) subWpmEl.innerText = `(${cpm} Strokes/m)`;
+      if (accEl) accEl.innerText = stats.typedLen > 0 ? `${acc}%` : '—';
+      if (strEl) strEl.innerHTML = `<div>Words: ${stats.typedWords} / ${stats.totalWords}</div><div>Strokes: ${stats.typedLen} / ${stats.targetLen}</div>`;
+      if (submitBtn) {
+        const hasTyped = stats.typedLen > 0;
+        submitBtn.disabled = !hasTyped;
+        submitBtn.style.opacity = hasTyped ? '1' : '0.5';
+        submitBtn.style.cursor = hasTyped ? 'pointer' : 'not-allowed';
+      }
 
       // 👉 REQUIREMENT #6: Trigger Studio Voice Speech for Words, Strokes, or Both
       const speechMode = (document.getElementById('learning-studio-speech-mode-select') || document.getElementById('learning-speech-mode-select'))?.value || 'off';
@@ -1846,11 +1944,11 @@ window.renderKeystrokeRhythmHeatmap = function() {
       let bg = 'rgba(16,185,129,0.14)';
       let border = 'rgba(16,185,129,0.4)';
       let col = '#059669';
-      if (avgMs > 260) {
+      if (avgMs > 280) {
         bg = 'rgba(239,68,68,0.14)';
         border = 'rgba(239,68,68,0.4)';
         col = '#dc2626';
-      } else if (avgMs >= 140) {
+      } else if (avgMs >= 160) {
         bg = 'rgba(245,158,11,0.15)';
         border = 'rgba(245,158,11,0.4)';
         col = '#d97706';

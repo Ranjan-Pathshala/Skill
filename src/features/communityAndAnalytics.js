@@ -4580,33 +4580,54 @@ window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSub
       const typingInputEl = document.getElementById('test-user-input');
       const canSubmitDirectly = cbtOpen || Boolean(typingInputEl && !typingInputEl.disabled);
 
-      const subText = customSubtitle || 'Choose how you want to proceed: stay in your exam, save & pause your progress (resumable on any device), exit without submitting, or submit now.';
+      let attemptSummaryHtml = '';
+      if (cbtOpen && portalState.activeCbtTest && Array.isArray(portalState.activeCbtTest.questions)) {
+        const totalCbtQ = portalState.activeCbtTest.questions.length;
+        const respMap = window.cbtUserResponses || {};
+        const ansCbtQ = Object.keys(respMap).filter(k => respMap[k] !== undefined && respMap[k] !== null && respMap[k] !== '').length;
+        attemptSummaryHtml = `
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; border-radius:10px; background:var(--background,#f8fafc); border:1px solid var(--border,#e2e8f0); margin-bottom:14px; font-size:12.5px; font-weight:700;">
+            <span style="color:var(--text-muted);"><i class="fa-solid fa-clipboard-check" style="color:var(--primary); margin-right:5px;"></i> Current Progress</span>
+            <span class="mono-num" style="color:var(--secondary); font-weight:900;">${ansCbtQ} of ${totalCbtQ} answered</span>
+          </div>
+        `;
+      } else if (typingInputEl && !typingInputEl.disabled) {
+        const typedWords = String(typingInputEl.value || '').trim().split(/\s+/).filter(Boolean).length;
+        attemptSummaryHtml = `
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; border-radius:10px; background:var(--background,#f8fafc); border:1px solid var(--border,#e2e8f0); margin-bottom:14px; font-size:12.5px; font-weight:700;">
+            <span style="color:var(--text-muted);"><i class="fa-solid fa-keyboard" style="color:var(--primary); margin-right:5px;"></i> Current Progress</span>
+            <span class="mono-num" style="color:var(--secondary); font-weight:900;">${typedWords} word${typedWords === 1 ? '' : 's'} typed</span>
+          </div>
+        `;
+      }
+
+      const subText = customSubtitle || 'Resume where you left off or pause your progress to continue later.';
       overlay.innerHTML = `
-        <div style="width:100%; max-width:460px; background:var(--surface,#fff); color:var(--text,#0f172a); border:1px solid var(--border,#e2e8f0); border-radius:20px; padding:24px; box-shadow:0 24px 56px rgba(15,23,42,0.38); position:relative; overflow:hidden;">
+        <div style="width:100%; max-width:440px; background:var(--surface,#fff); color:var(--text,#0f172a); border:1px solid var(--border,#e2e8f0); border-radius:20px; padding:22px; box-shadow:0 24px 56px rgba(15,23,42,0.38); position:relative; overflow:hidden;">
           <div style="position:absolute; top:0; left:0; right:0; height:4px; background:linear-gradient(90deg,#f59e0b,#ef4444,#4f46e5,#10b981);"></div>
           <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
-            <div style="width:44px; height:44px; border-radius:14px; background:rgba(245,158,11,0.14); color:#d97706; display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0;">
+            <div style="width:42px; height:42px; border-radius:12px; background:rgba(245,158,11,0.14); color:#d97706; display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0;">
               <i class="fa-solid fa-shield-halved"></i>
             </div>
             <div>
               <h3 style="margin:0; font-size:17px; font-weight:900; color:var(--secondary);">Active Exam Options</h3>
-              <div style="font-size:12px; font-weight:700; color:var(--text-muted);">Choose whether to continue, pause for later, exit, or submit</div>
+              <div style="font-size:12px; font-weight:600; color:var(--text-muted); margin-top:2px;">${window.escapeHtml(subText)}</div>
             </div>
           </div>
-          <p style="margin:0 0 16px; font-size:13.5px; line-height:1.55; color:var(--text-muted);">${window.escapeHtml(subText)}</p>
-          <div style="display:flex; flex-direction:column; gap:9px;">
-            <div style="display:flex; gap:9px; flex-wrap:wrap;">
-              <button type="button" id="rp-exit-guard-stay-btn" class="btn btn-primary" style="flex:1; min-width:140px; justify-content:center; font-weight:800;">
-                <i class="fa-solid fa-play"></i> Stay in Test
-              </button>
-              <button type="button" id="rp-exit-guard-save-btn" class="btn btn-secondary" style="flex:1; min-width:155px; justify-content:center; font-weight:800; border-color:#10b981; color:#059669;">
-                <i class="fa-solid fa-cloud-arrow-up"></i> Pause &amp; Save Draft
+          ${attemptSummaryHtml}
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <button type="button" id="rp-exit-guard-stay-btn" class="btn btn-primary" style="width:100%; justify-content:center; padding:11px 16px; font-size:14px; font-weight:800;">
+              <i class="fa-solid fa-play"></i> Stay in Test
+            </button>
+            <button type="button" id="rp-exit-guard-save-btn" class="btn btn-secondary" style="width:100%; justify-content:center; padding:9px 14px; font-size:13px; font-weight:700; border-color:#10b981; color:#059669;">
+              <i class="fa-solid fa-cloud-arrow-up"></i> Pause &amp; Save Draft
+            </button>
+            <div style="border-top:1px solid var(--border,#e2e8f0); margin-top:4px; padding-top:10px; display:flex; flex-direction:column; gap:7px;">
+              ${canSubmitDirectly ? `<button type="button" id="rp-exit-guard-submit-btn" class="btn btn-secondary" style="width:100%; justify-content:center; padding:7px 12px; font-size:12px; font-weight:700; border-color:rgba(16,185,129,0.45); color:#059669; background:rgba(16,185,129,0.06);"><i class="fa-solid fa-paper-plane"></i> Submit Test Now</button>` : ''}
+              <button type="button" id="rp-exit-guard-discard-btn" class="btn btn-secondary" style="width:100%; justify-content:center; padding:7px 12px; font-size:12px; font-weight:700; border-color:rgba(220,38,38,0.35); color:#dc2626; background:transparent;">
+                <i class="fa-solid fa-right-from-bracket"></i> Exit Without Submitting (Discard)
               </button>
             </div>
-            ${canSubmitDirectly ? `<button type="button" id="rp-exit-guard-submit-btn" class="btn btn-success" style="width:100%; justify-content:center; font-weight:800;"><i class="fa-solid fa-paper-plane"></i> Submit Test Now</button>` : ''}
-            <button type="button" id="rp-exit-guard-discard-btn" class="btn btn-secondary" style="width:100%; justify-content:center; font-weight:800; border-color:rgba(220,38,38,0.45); color:#dc2626; background:rgba(220,38,38,0.06);">
-              <i class="fa-solid fa-right-from-bracket"></i> Exit Without Submitting (Discard)
-            </button>
           </div>
         </div>
       `;

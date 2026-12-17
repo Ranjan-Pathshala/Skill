@@ -277,30 +277,125 @@ export function applyCbtSectionArrangementToQuestions(rawQuestions, ruleCfg) {
         };
       });
 
-      if (groups.length === 0) return cloned;
-
-      cloned.forEach((q, idx) => {
-        const qSecLower = String(q.originalSection || '').toLowerCase().trim();
-        for (const grp of groups) {
-          const rStart = parseInt(grp.qRangeStart) || 0;
-          const rEnd = parseInt(grp.qRangeEnd) || 0;
+      if (groups.length > 0) {
+        const lastGrpIdx = groups.length - 1;
+        cloned.forEach((q, idx) => {
+          const qSecLower = String(q.originalSection || '').toLowerCase().trim();
           const qNum = idx + 1;
-          const s1 = String(grp.sec1 || '').toLowerCase().trim();
-          const s2 = String(grp.sec2 || '').toLowerCase().trim();
-          const disp = String(grp.displayName || (grp.sec1 && grp.sec2 ? `${grp.sec1} + ${grp.sec2}` : (grp.sec1 || grp.sec2 || 'Combined Section'))).trim();
+          for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+            const grp = groups[gIdx];
+            const rStart = parseInt(grp.qRangeStart) || 0;
+            const rawREnd = parseInt(grp.qRangeEnd) || 0;
+            const isLastGroupUncapped = (gIdx === lastGrpIdx && rStart > 0 && rawREnd >= rStart && rawREnd < totalQs && !groups.some((other, oi) => oi !== gIdx && (parseInt(other.qRangeStart) || 0) > rawREnd));
+            const rEnd = isLastGroupUncapped ? totalQs : rawREnd;
+            const s1 = String(grp.sec1 || '').toLowerCase().trim();
+            const s2 = String(grp.sec2 || '').toLowerCase().trim();
+            const disp = String(grp.displayName || (grp.sec1 && grp.sec2 ? `${grp.sec1} + ${grp.sec2}` : (grp.sec1 || grp.sec2 || 'Combined Section'))).trim();
 
-          const matchesByName = (s1 && (qSecLower === s1 || qSecLower.includes(s1) || s1.includes(qSecLower))) ||
-                                (s2 && (qSecLower === s2 || qSecLower.includes(s2) || s2.includes(qSecLower)));
-          const matchesByRange = (!s2 && rStart > 0 && rEnd >= rStart && qNum >= rStart && qNum <= rEnd);
+            const matchesByName = (s1 && (qSecLower === s1 || qSecLower.includes(s1) || s1.includes(qSecLower))) ||
+                                  (s2 && (qSecLower === s2 || qSecLower.includes(s2) || s2.includes(qSecLower)));
+            const matchesByRange = (!s2 && rStart > 0 && rEnd >= rStart && qNum >= rStart && qNum <= rEnd);
 
-          if (matchesByName || matchesByRange) {
-            q.section = disp;
-            q._groupTimeMinutes = isNoSecTiming ? 0 : (parseInt(grp.timeMinutes) || defaultSecTime);
-            break;
+            if (matchesByName || matchesByRange) {
+              q.section = disp;
+              q._groupTimeMinutes = isNoSecTiming ? 0 : (parseInt(grp.timeMinutes) || defaultSecTime);
+              break;
+            }
           }
+        });
+      }
+
+      // Normalize any explicit "(Qstart–Qend)" label inside section titles to match the true question indices in that section
+      const secMinMax = new Map();
+      cloned.forEach((q, idx) => {
+        const key = String(q.section || 'General').trim() || 'General';
+        const qNum = idx + 1;
+        const prev = secMinMax.get(key);
+        if (!prev) secMinMax.set(key, { min: qNum, max: qNum });
+        else {
+          if (qNum < prev.min) prev.min = qNum;
+          if (qNum > prev.max) prev.max = qNum;
         }
       });
+      cloned.forEach((q) => {
+        const secTitle = String(q.section || '').trim();
+        const bounds = secMinMax.get(secTitle);
+        if (bounds && /\(Q\s*\d+\s*[–-]\s*Q?\s*\d+\)/i.test(secTitle)) {
+          q.section = secTitle.replace(/\(Q\s*\d+\s*[–-]\s*Q?\s*\d+\)/i, `(Q${bounds.min}–Q${bounds.max})`);
+        }
+      });
+
       return cloned;
+    }
+
+export function getCbtResolvedTimerAndSectionsMeta(testObj) {
+      const t = testObj || {};
+      const qs = Array.isArray(t.questions) ? t.questions : [];
+      const secOrder = [];
+      const secMap = new Map();
+      const defaultPerSec = Number(t.cbtPerSectionTiming || t.cbtDefaultSectionTime || 0) || 0;
+      const isSectional = t.cbtTimerMode === 'sectional';
+
+      qs.forEach((q, idx) => {
+        const name = String(q?.section || 'General').trim() || 'General';
+        const qNum = idx + 1;
+        if (!secMap.has(name)) {
+          secMap.set(name, {
+            name,
+            count: 0,
+            startQ: qNum,
+            endQ: qNum,
+            timeMinutes: isSectional ? (Number(q?._groupTimeMinutes) > 0 ? Number(q._groupTimeMinutes) : defaultPerSec) : 0
+          });
+          secOrder.push(name);
+        }
+        const entry = secMap.get(name);
+        entry.count++;
+        entry.endQ = qNum;
+        if (isSectional && !(entry.timeMinutes > 0) && Number(q?._groupTimeMinutes) > 0) {
+          entry.timeMinutes = Number(q._groupTimeMinutes);
+        }
+      });
+
+      const sections = secOrder.map((name) => secMap.get(name));
+      const sumSectionMins = isSectional ? sections.reduce((acc, s) => acc + (Number(s.timeMinutes) || 0), 0) : 0;
+      const rawRuleMins = Number(t.durationMinutes || getCbtDurationFromEvaluationRules(t.examCategory, t.cbtEvalRuleKey) || 0) || 0;
+      const totalMinutes = (isSectional && sumSectionMins > 0) ? sumSectionMins : rawRuleMins;
+
+      if (!isSectional && sections.length > 0 && totalMinutes > 0) {
+        const totalQsSafe = Math.max(1, qs.length);
+        sections.forEach((s) => {
+          if (!(s.timeMinutes > 0)) {
+            s.timeMinutes = Math.max(1, Math.round((s.count / totalQsSafe) * totalMinutes));
+          }
+        });
+      }
+
+      const uniqueTimes = [...new Set(sections.map(s => Number(s.timeMinutes) || 0).filter(v => v > 0))];
+      let cardTimerLabel = '';
+      if (isSectional) {
+        if (sections.length > 0 && uniqueTimes.length === 1 && totalMinutes > 0) {
+          cardTimerLabel = `${totalMinutes} Mins (${sections.length}×${uniqueTimes[0]}m)`;
+        } else if (totalMinutes > 0) {
+          const perPart = sections.map(s => `${Number(s.timeMinutes) || 0}m`).filter(Boolean);
+          cardTimerLabel = perPart.length > 1 && perPart.length <= 4
+            ? `${totalMinutes} Mins (${perPart.join('+')})`
+            : `${totalMinutes} Mins (Sectional)`;
+        } else if (defaultPerSec > 0) {
+          cardTimerLabel = `${defaultPerSec}m / Sec`;
+        } else {
+          cardTimerLabel = 'Sectional Timer';
+        }
+      } else {
+        cardTimerLabel = totalMinutes > 0 ? `${totalMinutes} Mins` : 'Timer Not Set';
+      }
+
+      return {
+        isSectional,
+        totalMinutes,
+        sections,
+        cardTimerLabel
+      };
     }
 
 export function getAllAvailableCbtTests() {
@@ -496,31 +591,39 @@ export function renderCbtTestCatalog() {
       }
 
       if (tests.length === 0) {
+        container.classList.remove('rp-single-card-grid');
         container.innerHTML = '';
-        container.appendChild(createInlineDataLoadStatusEl(true));
+        if (window.isPortalDataLoading) {
+          container.appendChild(createInlineDataLoadStatusEl(true));
+        } else {
+          container.innerHTML = `<div class="card" style="grid-column: 1 / -1; text-align: center; padding: 28px 20px; border: 1.5px dashed var(--border); background: var(--background);">
+            <div style="font-size: 14px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">No matching CBT mock exams found</div>
+            <div style="font-size: 12px; color: var(--text-muted);">${query ? 'Try a different search keyword or switch category filter.' : 'New CBT mock exams will appear here once published.'}</div>
+          </div>`;
+        }
         return;
       }
 
+      container.classList.toggle('rp-single-card-grid', tests.length === 1);
+
       // 👉 REQUIREMENT #5, #7 & #9: Progressive Card-by-Card Rendering for CBT Exam Catalog with Thumbnail Banner, Marking, Passing Marks, Timer Mode, Scheduled Window, and Combined Sections
       streamRenderCardsToContainer(container, tests, (t) => {
-        const evalDuration = t.durationMinutes || getCbtDurationFromEvaluationRules(t.examCategory);
+        const timerMeta = getCbtResolvedTimerAndSectionsMeta(t);
         const hasRule = Boolean(t.hasValidRule);
         const isSyncingRules = !hasRule && Boolean(_cbtRulesFetchInFlight || !window._rpCbtRulesInitialFetchDone);
         const timerBadge = isSyncingRules
           ? '⏳ Syncing CBT Rule…'
           : (!hasRule
             ? '⏱️ Rule Not Configured'
-            : (t.cbtTimerMode === 'sectional'
-              ? `⏱️ Sectional Timer (${t.cbtDefaultSectionTime}m/Sec)`
-              : `⏱️ Full Timer (${evalDuration} Mins)`));
-        const uniqueSections = [...new Set((t.questions || []).map(q => q.section))];
+            : `⏱️ ${timerMeta.cardTimerLabel}`);
+        const uniqueSections = timerMeta.sections.map(s => s.name);
         const nowMs = Date.now();
         const startMs = t.scheduledStartTime ? new Date(t.scheduledStartTime).getTime() : 0;
         const endMs = t.scheduledEndTime ? new Date(t.scheduledEndTime).getTime() : 0;
         const isLockedWindow = startMs > nowMs;
         const isWindowClosed = endMs > 0 && nowMs > endMs;
         const windowBanner = (startMs > 0 || endMs > 0)
-          ? `<div style="font-size:11px; font-weight:800; padding:4px 8px; border-radius:6px; background:${isLockedWindow ? 'rgba(245,158,11,0.12)' : (isWindowClosed ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)')}; color:${isLockedWindow ? '#d97706' : (isWindowClosed ? '#059669' : '#dc2626')}; margin-top:6px;">
+          ? `<div style="font-size:11px; font-weight:800; padding:5px 9px; border-radius:6px; background:${isLockedWindow ? 'rgba(245,158,11,0.12)' : (isWindowClosed ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)')}; color:${isLockedWindow ? '#d97706' : (isWindowClosed ? '#059669' : '#dc2626')}; margin-top:6px;">
                <i class="fa-solid fa-calendar-clock"></i> ${isLockedWindow ? '🔒 Scheduled Window Unlocks: ' + new Date(startMs).toLocaleString() : (isWindowClosed ? '🏆 Window Closed — Unified All-India Rank List Published' : '🔴 LIVE ALL-INDIA / BATCH WINDOW OPEN NOW')}
              </div>`
           : '';
@@ -537,26 +640,26 @@ export function renderCbtTestCatalog() {
         const mcqBadgeStr = qCountKnown > 0 ? `${qCountKnown} MCQs` : (t.remoteQuestionsUrl ? 'Cloud JSON' : (t.Locked ? 'Protected MCQs' : '0 MCQs'));
         const mcqMetaStr = qCountKnown > 0 ? `${qCountKnown} Qs${uniqueSections.length > 0 ? ` (${uniqueSections.length} Sec)` : ''}` : (t.remoteQuestionsUrl ? 'Loads on Start' : (t.Locked ? 'Protected Exam' : 'Check Questions JSON'));
         return `
-        <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 6px; border-top: 3px solid #0284c7; overflow: hidden;">
-          <div>
-            <div class="rp-thumb-frame" style="${cbtPerms.canView ? '' : 'cursor:pointer; position:relative;'}" ${cbtPerms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeCbtRoleJs}')"`}>
+        <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 14px 16px; border-top: 3px solid #0284c7; overflow: hidden;">
+          <div style="display: flex; flex-direction: column; gap: 6px;">
+            <div class="rp-thumb-frame" style="${cbtPerms.canView ? '' : 'cursor:pointer; position:relative;'} margin-bottom: 2px;" ${cbtPerms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeCbtRoleJs}')"`}>
               <img src="${escapeHtml(rpSanitizeUrl(resolvedThumb) || DEFAULT_LOGO_URL)}" class="card-thumb" style="${cbtPerms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" alt="${safeCbtTitleHtml}" loading="lazy" onerror="this.onerror=null;this.src='${DEFAULT_LOGO_URL}';">
               ${cbtPerms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeCbtRoleHtml}</span></div>`}
-              <span style="position: absolute; top: 4px; left: 4px; background: rgba(15,23,42,0.85); color: #38bdf8; border: 1px solid rgba(56,189,248,0.4); padding: 2px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 800;">
+              <span style="position: absolute; top: 6px; left: 6px; background: rgba(15,23,42,0.85); color: #38bdf8; border: 1px solid rgba(56,189,248,0.4); padding: 2px 8px; border-radius: 999px; font-size: 9.5px; font-weight: 800;">
                 🖥️ ${safeCbtCatHtml}
               </span>
-              <span style="position: absolute; bottom: 4px; right: 4px; background: rgba(15,23,42,0.85); color: #fff; padding: 2px 6px; border-radius: 6px; font-size: 9.5px; font-weight: 800;">
+              <span style="position: absolute; bottom: 6px; right: 6px; background: rgba(15,23,42,0.85); color: #fff; padding: 2px 7px; border-radius: 6px; font-size: 9.5px; font-weight: 800;">
                 ${escapeHtml(mcqBadgeStr)}
               </span>
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; flex-wrap: wrap; gap: 3px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
               ${cbtPerms.targetBatch ? `<span style="background: rgba(2,132,199,0.12); color: #0284c7; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 800;">${safeCbtBatchHtml}</span>` : '<span></span>'}
-              <span style="font-size: 10px; color: ${hasRule ? '#16a34a' : (isSyncingRules ? '#0284c7' : '#dc2626')}; font-weight: 800;">
+              <span style="font-size: 10.5px; color: ${hasRule ? '#16a34a' : (isSyncingRules ? '#0284c7' : '#dc2626')}; font-weight: 800;">
                 ${hasRule ? `+${escapeHtml(t.positiveMarks)} / -${escapeHtml(t.negativeMarks)} • Pass: ${escapeHtml(t.passingMarks)}` : (isSyncingRules ? '⏳ Fetching CBT Rule…' : '⚠️ No CBT Evaluation Rule')}
               </span>
             </div>
-            <h4 style="margin: 0 0 4px 0; font-size: 13px; line-height: 1.32; font-weight: 800; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeCbtTitleHtml}</h4>
-            <div style="display: flex; gap: 8px; font-size: 10.5px; color: var(--text-muted); font-weight: 600; flex-wrap: wrap;">
+            <h4 style="margin: 0; font-size: 14px; line-height: 1.35; font-weight: 800; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeCbtTitleHtml}</h4>
+            <div style="display: flex; gap: 10px; font-size: 11px; color: var(--text-muted); font-weight: 600; flex-wrap: wrap; align-items: center;">
               <span><i class="fa-solid fa-list-ol"></i> ${escapeHtml(mcqMetaStr)}</span>
               <span style="color: var(--primary); font-weight: 800;">${escapeHtml(timerBadge)}</span>
               <span><i class="fa-solid fa-language"></i> EN ⇄ HI</span>
@@ -566,11 +669,11 @@ export function renderCbtTestCatalog() {
           ${cbtPerms.canView
             ? (() => {
                 const isCbtHydrating = Boolean(window.isPortalDataLoading) && !Boolean(t.Locked) && (!Array.isArray(t.questions) || t.questions.length === 0) && !t.remoteQuestionsUrl;
-                return `<button class="btn btn-primary btn-sm" ${isCbtHydrating ? 'data-rp-syncing="1"' : ''} style="width: 100%; font-size: 11px; padding: 5px 8px; margin-top: 4px;" onclick="startCbtMockTest('${escapeHtml(String(t.id || ''))}')">
+                return `<button class="btn btn-primary btn-sm" ${isCbtHydrating ? 'data-rp-syncing="1"' : ''} style="width: 100%; font-size: 12px; padding: 8px 12px; margin-top: 4px; font-weight: 800;" onclick="startCbtMockTest('${escapeHtml(String(t.id || ''))}')">
                   ${isCbtHydrating ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-desktop"></i> Start CBT Exam'}
                 </button>`;
               })()
-            : `<button class="btn btn-secondary btn-sm" style="width: 100%; font-size: 11px; padding: 5px 8px; margin-top: 4px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeCbtRoleJs}')">
+            : `<button class="btn btn-secondary btn-sm" style="width: 100%; font-size: 12px; padding: 8px 12px; margin-top: 4px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeCbtRoleJs}')">
                 <i class="fa-solid fa-lock"></i> Locked (${safeCbtRoleHtml})
               </button>`}
         </div>
@@ -737,14 +840,24 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
       if (overlay) overlay.remove();
 
       const totalQ = Array.isArray(found.questions) ? found.questions.length : 0;
-      const mins = Number(found.durationMinutes || 0);
+      const timerMeta = getCbtResolvedTimerAndSectionsMeta(found);
+      const mins = Number(timerMeta.totalMinutes || found.durationMinutes || 0);
       const posMarks = (found.positiveMarks !== undefined && found.positiveMarks !== null) ? found.positiveMarks : null;
       const negMarks = (found.negativeMarks !== undefined && found.negativeMarks !== null) ? found.negativeMarks : null;
       const marksLabel = (posMarks !== null && negMarks !== null) ? `+${posMarks}/-${negMarks}` : 'Rule Not Set';
       const durationLabel = mins > 0 ? `${mins}m` : 'Not Set';
-      const sections = [...new Set((found.questions || []).map(q => q.section || 'General'))];
+      const sections = timerMeta.sections.map(s => s.name);
       const isSectionalLock = isCbtStrictSectionalLockActive(found, sections);
       const isLiveCbtDirect = Boolean(window.activeScheduledLiveTestObj);
+      const sectionsBreakdownHtml = timerMeta.sections.length > 0
+        ? timerMeta.sections.map((s) => {
+            const hasRangeInTitle = /\(Q\s*\d+\s*[–-]\s*Q?\s*\d+\)/i.test(s.name);
+            const rangePart = hasRangeInTitle ? '' : `Q${s.startQ}–Q${s.endQ}`;
+            const timePart = (timerMeta.isSectional && s.timeMinutes > 0) ? `${s.timeMinutes}m` : '';
+            const metaSuffix = [rangePart, timePart].filter(Boolean).join(' · ');
+            return `<span style="display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:7px; background:var(--surface); border:1px solid var(--border); font-size:11.5px; font-weight:700; color:var(--secondary);">${escapeHtml(s.name)}${metaSuffix ? ` <span style="color:var(--primary); font-weight:800;">(${escapeHtml(metaSuffix)})</span>` : ''}</span>`;
+          }).join('')
+        : '<span style="color:var(--text-muted); font-size:12px;">General Section</span>';
 
       overlay = document.createElement('div');
       overlay.id = 'rp-cbt-ssc-instructions-overlay';
@@ -814,36 +927,39 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
         <div style="background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:16px; width:100%; max-width:760px; max-height:92dvh; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,0.38);">
           <div style="background:linear-gradient(135deg, #1e1b4b 0%, #312e81 55%, #0f766e 100%); color:#fff; padding:16px 20px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
             <div>
-              <div style="font-size:10.5px; font-weight:800; letter-spacing:0.7px; text-transform:uppercase; color:#a5f3fc;">SSC / Commission Computer-Based Test</div>
+              <div style="font-size:10.5px; font-weight:800; letter-spacing:0.7px; text-transform:uppercase; color:#a5f3fc;">Computer-Based Mock Test</div>
               <h3 style="margin:3px 0 0 0; font-size:16.5px; font-weight:800; color:#fff;">${escapeHtml(found.title || 'CBT Examination')} — General Instructions</h3>
             </div>
             <button type="button" id="rp-cbt-inst-close-btn" style="background:rgba(255,255,255,0.18); color:#fff; border:none; width:32px; height:32px; border-radius:8px; cursor:pointer; font-size:15px; font-weight:800;">✕</button>
           </div>
           <div style="padding:18px 20px; overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:14px; font-size:13px; line-height:1.6;">
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px;">
+            <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px;">
               <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:9px 12px;"><div style="font-size:10.5px; color:var(--text-muted); font-weight:700;">Total Questions</div><strong style="font-size:15px; color:var(--primary);">${totalQ} MCQs</strong></div>
-              <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:9px 12px;"><div style="font-size:10.5px; color:var(--text-muted); font-weight:700;">Duration</div><strong style="font-size:15px; color:var(--secondary);">${mins} Minutes</strong></div>
+              <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:9px 12px;"><div style="font-size:10.5px; color:var(--text-muted); font-weight:700;">Total Duration</div><strong style="font-size:15px; color:var(--secondary);">${mins} Minutes</strong></div>
               <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:9px 12px;"><div style="font-size:10.5px; color:var(--text-muted); font-weight:700;">Marking Scheme</div><strong style="font-size:14px; color:#059669;">+${posMarks}</strong> / <strong style="color:#dc2626;">-${negMarks}</strong></div>
-              <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:9px 12px;"><div style="font-size:10.5px; color:var(--text-muted); font-weight:700;">Sections (${sections.length})</div><strong style="font-size:12.5px; color:var(--secondary);">${escapeHtml(sections.slice(0, 3).join(', '))}${sections.length > 3 ? ' +' + (sections.length - 3) : ''}</strong></div>
+              <div style="grid-column: 1 / -1; background:var(--background); border:1px solid var(--border); border-radius:10px; padding:10px 12px;">
+                <div style="font-size:10.5px; color:var(--text-muted); font-weight:700; margin-bottom:6px;">Sections (${sections.length})${timerMeta.isSectional ? ' — Per-Section Time Allocation' : ''}</div>
+                <div style="display:flex; flex-wrap:wrap; gap:6px;">${sectionsBreakdownHtml}</div>
+              </div>
             </div>
 
             <div style="background:var(--background); border:1px solid var(--border); border-radius:12px; padding:12px 14px;">
-              <strong style="display:block; margin-bottom:6px; color:var(--secondary);"><i class="fa-solid fa-list-check" style="color:var(--primary);"></i> Please read the SSC Examination Guidelines carefully:</strong>
+              <strong style="display:block; margin-bottom:6px; color:var(--secondary);"><i class="fa-solid fa-list-check" style="color:var(--primary);"></i> Please read the Examination Guidelines carefully:</strong>
               <ol style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:5px; color:var(--text);">
-                <li>The clock is set at the server. The countdown timer in the top-right corner displays remaining time. When the timer reaches zero, the exam auto-submits.</li>
+                <li>The countdown timer in the top-right corner displays remaining time. When the timer reaches zero, the exam submits automatically.</li>
                 <li>Each correct answer awards <strong>+${posMarks} mark(s)</strong> and each wrong answer deducts <strong>-${negMarks} mark(s)</strong>. Unattempted questions carry <strong>0</strong> marks.</li>
-                <li>Use <strong>Save &amp; Next</strong> to save your response and move ahead, <strong>Clear</strong> to deselect an option, and <strong>Review</strong> to revisit a question later.</li>
-                ${isSectionalLock ? '<li><strong>Sectional Lock Active:</strong> Sections are timed individually. You can complete a section early using the <strong>Submit Section →</strong> button to proceed to the next section.</li>' : ''}
-                <li>You can switch the language of any individual question anytime during the exam using the <strong>EN⇄हिं</strong> button.</li>
+                <li>Use <strong>Save &amp; Next</strong> to save your response and move ahead, <strong>Clear Response</strong> to deselect an option, and <strong>Mark for Review</strong> to revisit a question later.</li>
+                ${isSectionalLock ? '<li><strong>Sectional Lock Active:</strong> Sections are timed individually. Use <strong>Submit Section</strong> when finished to unlock the next section.</li>' : ''}
+                <li>You can switch the language of any individual question anytime during the exam using the <strong>EN ⇄</strong> button.</li>
               </ol>
             </div>
 
             <div style="background:var(--background); border:1px solid var(--border); border-radius:12px; padding:10px 14px;">
               <strong style="display:block; margin-bottom:7px; font-size:12px; color:var(--secondary);">Question Palette Colour Legend:</strong>
               <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:7px; font-size:12px; font-weight:700;">
-                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:18px; height:18px; border-radius:4px; background:#94a3b8; display:inline-block;"></span> Not Visited</span>
-                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:18px; height:18px; border-radius:4px; background:#ef4444; display:inline-block;"></span> Not Answered</span>
-                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:18px; height:18px; border-radius:4px; background:#10b981; display:inline-block;"></span> Answered</span>
+                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:18px; height:18px; border-radius:4px; background:#cbd5e1; border:1px solid #94a3b8; display:inline-block;"></span> Not Visited</span>
+                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:18px; height:18px; border-radius:4px; background:#dc2626; display:inline-block;"></span> Not Answered</span>
+                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:18px; height:18px; border-radius:4px; background:#16a34a; display:inline-block;"></span> Answered</span>
                 <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:18px; height:18px; border-radius:50%; background:#7c3aed; display:inline-block;"></span> Marked for Review</span>
               </div>
             </div>
@@ -868,7 +984,7 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
               </div>
               <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:12.5px; font-weight:700; color:var(--secondary); margin:0;">
                 <input type="checkbox" id="rp-cbt-inst-confirm-chk" style="width:17px; height:17px; margin-top:2px; flex-shrink:0; cursor:pointer;">
-                <span>I have read and understood all the instructions. All computer hardware allotted to me is in proper working condition, and I agree to abide by the examination rules.</span>
+                <span>I have read and understood all the instructions and agree to abide by the examination rules.</span>
               </label>
             </div>
           </div>
@@ -1320,10 +1436,21 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         const candSub = document.getElementById('cbt-header-candidate-subtitle');
         if (candSub) {
           const uName = (portalState.currentUser && (portalState.currentUser.name || portalState.currentUser.fullName)) || 'Candidate';
-          const uRoll = (portalState.currentUser && (portalState.currentUser.studentId || portalState.currentUser.uid || portalState.currentUser.email)) || 'CBT';
+          const rawRoll = (portalState.currentUser && (
+            portalState.currentUser.rollNo ||
+            portalState.currentUser.studentId ||
+            portalState.currentUser.userId ||
+            portalState.currentUser.UserID ||
+            portalState.currentUser.uid
+          )) || '';
+          const cleanRoll = (rawRoll && !String(rawRoll).includes('@')) ? String(rawRoll).trim() : '';
           candSub.textContent = cleanMode === 'tcs'
             ? `Candidate: ${uName}`
-            : `Roll No : ${uRoll}  [${uName}]`;
+            : (cleanRoll ? `Roll No: ${cleanRoll} · ${uName}` : `Candidate: ${uName}`);
+        }
+        const toolsHelpersWrap = document.getElementById('cbt-tools-practice-helpers');
+        if (toolsHelpersWrap) {
+          toolsHelpersWrap.style.display = cleanMode === 'ssc' ? 'none' : 'inline-flex';
         }
         const timerPrefix = document.getElementById('cbt-timer-label-prefix');
         if (timerPrefix) {
@@ -1348,14 +1475,15 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       window.showCbtOverallSummaryToast = function() {
         if (!portalState.activeCbtTest) return;
         const total = portalState.activeCbtTest.questions.length;
-        let ans = 0, rev = 0, notAns = 0;
+        let ans = 0, rev = 0, notAns = 0, notVis = 0;
         for (let i = 0; i < total; i++) {
           const st = cbtQuestionStatus[i] || 'not_visited';
           if (st === 'answered') ans++;
           else if (st === 'review' || st === 'answered_review') rev++;
-          else notAns++;
+          else if (st === 'not_answered') notAns++;
+          else notVis++;
         }
-        showToast(`📊 Overall Summary — Answered: ${ans}/${total} | Not Answered: ${notAns} | Marked for Review: ${rev}`);
+        showToast(`📊 Overall Summary — Answered: ${ans}/${total} | Not Answered: ${notAns} | Not Visited: ${notVis} | Review: ${rev}`);
       };
       window.toggleCbtQuestionSplitView = function() {
         // Split L/R is configured per question from Admin Panel only
@@ -1733,11 +1861,7 @@ export function renderCbtQuestion() {
         : activeCbtLang;
       const isTcsModeNow = window._rpActiveCbtInterfaceTheme === 'tcs';
       if (tcsLangLbl) {
-        if (isTcsModeNow) {
-          tcsLangLbl.innerText = effectiveQLang === 'HI' ? 'हिं⇄EN' : 'EN⇄हिं';
-        } else {
-          tcsLangLbl.innerText = effectiveQLang === 'HI' ? 'English Version' : 'Hindi Version';
-        }
+        tcsLangLbl.innerText = effectiveQLang === 'HI' ? 'हिंदी ⇄ EN' : 'EN ⇄ हिंदी';
       }
 
       const normSec = String(q.section || '').trim().toLowerCase();
@@ -3088,7 +3212,7 @@ window.openCbtQuestionLayoutManagerModal = function() {
       });
     };
 
-window.__cbtNotebookMode = 'bookmarks';
+window.__cbtNotebookMode = 'all';
 
 window.classifyCbtQuestionSubTopic = function(qObj) {
         if (!qObj) return 'General Aptitude';
@@ -3995,7 +4119,7 @@ window.renderCbtPalette = function() {
     if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
 
     let countAns = 0, countNotAns = 0, countNotVis = 0, countRev = 0;
-    let secAns = 0, secNotAns = 0, secRev = 0;
+    let secAns = 0, secNotAns = 0, secNotVis = 0, secRev = 0;
     const sections = getCbtOrderedSections(portalState.activeCbtTest);
     const curSec = String(portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General').trim() || 'General';
     const strictLock = isCbtStrictSectionalLockActive(portalState.activeCbtTest, sections);
@@ -4016,9 +4140,9 @@ window.renderCbtPalette = function() {
       const qSec = String(qObj.section || 'General').trim() || 'General';
       const isCurSec = qSec.toLowerCase() === curSec.toLowerCase();
 
-      let bg = isTcsTheme ? '#ffffff' : '#1d4ed8';
-      let txtCol = isTcsTheme ? '#1e293b' : '#ffffff';
-      let borderStyle = isTcsTheme ? '1px solid #cbd5e1' : '1px solid #1e40af';
+      let bg = isTcsTheme ? '#ffffff' : '#cbd5e1';
+      let txtCol = '#1e293b';
+      let borderStyle = isTcsTheme ? '1px solid #cbd5e1' : '1px solid #94a3b8';
       let shapeClass = 'rp-pal-not-visited';
       if (st === 'answered') {
         bg = '#16a34a'; txtCol = '#ffffff'; borderStyle = 'none'; shapeClass = 'rp-pal-answered';
@@ -4030,7 +4154,7 @@ window.renderCbtPalette = function() {
         bg = '#7c3aed'; txtCol = '#ffffff'; borderStyle = 'none'; shapeClass = st === 'answered_review' ? 'rp-pal-ans-review' : 'rp-pal-review';
         countRev++; if (isCurSec) secRev++;
       } else {
-        countNotVis++; if (isCurSec) secNotAns++;
+        countNotVis++; if (isCurSec) secNotVis++;
       }
 
       // In strict sectional lock mode, only expose the active section's questions in the palette (locked sections stay inaccessible until submitted)
@@ -4068,10 +4192,12 @@ window.renderCbtPalette = function() {
     const sscAnAns = document.getElementById('cbt-ssc-an-ans');
     const sscAnNotAns = document.getElementById('cbt-ssc-an-notans');
     const sscAnRev = document.getElementById('cbt-ssc-an-rev');
+    const sscAnNotVis = document.getElementById('cbt-ssc-an-notvis');
     if (sscAnTitle) sscAnTitle.innerText = `${partCode} Analysis`;
     if (sscAnAns) sscAnAns.innerText = secAns;
     if (sscAnNotAns) sscAnNotAns.innerText = secNotAns;
     if (sscAnRev) sscAnRev.innerText = secRev;
+    if (sscAnNotVis) sscAnNotVis.innerText = secNotVis;
     window.syncCbtSubmitButtonsState();
   };
 
@@ -4375,6 +4501,23 @@ window.renderDedicatedCbtRevisionTab = function() {
 
     if (!window.__selectedCbtRevisionKeys) window.__selectedCbtRevisionKeys = new Set();
 
+    const clearBtn = document.getElementById('btn-cbt-rev-clear-list');
+    const quizBtn = document.getElementById('btn-cbt-rev-practice-quiz');
+    if (clearBtn) {
+      clearBtn.disabled = rawItems.length === 0;
+      clearBtn.style.opacity = rawItems.length === 0 ? '0.5' : '1';
+      clearBtn.style.cursor = rawItems.length === 0 ? 'not-allowed' : 'pointer';
+    }
+    if (quizBtn) {
+      quizBtn.disabled = totalAll === 0;
+      quizBtn.style.opacity = totalAll === 0 ? '0.5' : '1';
+      quizBtn.style.cursor = totalAll === 0 ? 'not-allowed' : 'pointer';
+    }
+    if (!window.isPortalDataLoading) {
+      const syncToast = document.getElementById('bg-sync-status-pill');
+      if (syncToast) syncToast.style.display = 'none';
+    }
+
     if (rawItems.length === 0) {
       window.__lastFilteredCbtRevisionKeys = [];
       window.__selectedCbtRevisionKeys.clear();
@@ -4382,7 +4525,9 @@ window.renderDedicatedCbtRevisionTab = function() {
         ? 'No unanswered CBT questions logged yet. Any question you leave unanswered in a CBT Mock Exam will appear here automatically.'
         : (mode === 'flashcards'
             ? 'No wrong answers logged yet. Take a CBT Mock Exam and any wrong question will appear here automatically.'
-            : 'No saved questions here yet. Take a CBT Mock Exam (wrong & unanswered questions auto-save) or click "Add Custom MCQ" above.');
+            : (mode === 'bookmarks'
+                ? 'No saved bookmarks yet. Click Bookmark during any CBT Mock Exam to save questions for quick revision.'
+                : 'No saved questions here yet. Take a CBT Mock Exam and any wrong, unanswered, or bookmarked questions will appear here automatically.'));
       inlineList.innerHTML = `<div style="padding:28px; text-align:center; color:var(--text-muted); border:1px dashed var(--border); border-radius:12px; font-size:12.5px;">${escapeHtml(emptyMsg)}</div>`;
       if (typeof window.syncCbtRevisionBulkBar === 'function') window.syncCbtRevisionBulkBar();
       return;
@@ -4532,14 +4677,16 @@ window.checkRevisionMcqOption = function(cardDomId, chosenIdx, correctIdx, src, 
   };
 
 window.syncCbtRevisionBulkBar = function() {
+    const bulkBar = document.getElementById('cbt-rev-bulk-bar');
     const countEl = document.getElementById('cbt-rev-selected-count');
     const delBtn = document.getElementById('btn-cbt-rev-delete-selected');
     const selAllChk = document.getElementById('cbt-rev-select-all-chk');
     const visible = Array.isArray(window.__lastFilteredCbtRevisionKeys) ? window.__lastFilteredCbtRevisionKeys : [];
     const selSet = window.__selectedCbtRevisionKeys || new Set();
     const count = selSet.size;
+    if (bulkBar) bulkBar.style.display = visible.length > 0 ? 'flex' : 'none';
     if (countEl) countEl.textContent = `${count} selected`;
-    if (delBtn) delBtn.disabled = count === 0;
+    if (delBtn) delBtn.disabled = count === 0 || visible.length === 0;
     if (selAllChk) {
       const allChecked = visible.length > 0 && visible.every(k => selSet.has(k));
       selAllChk.checked = allChecked;

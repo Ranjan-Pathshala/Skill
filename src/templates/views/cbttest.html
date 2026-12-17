@@ -8,8 +8,8 @@
               </h3>
               <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Attempt bilingual SSC Stenographer, CGL, CHSL &amp; Computer Knowledge mock tests with negative marking and All-India Rank analytics.</p>
             </div>
-            <div style="min-width: min(100%, 300px); flex: 1; max-width: 420px;">
-              <input type="text" id="cbttest-search-input" class="form-control" placeholder="🔍 Search SSC Steno, CGL, CHSL, Computer CBT Mock Tests..." oninput="renderCbtTestCatalog()" style="width: 100%;">
+            <div style="min-width: min(100%, 260px); flex: 1 1 280px; max-width: 440px;">
+              <input type="text" id="cbttest-search-input" class="form-control" placeholder="Search mock exams..." oninput="renderCbtTestCatalog()" style="width: 100%;">
             </div>
           </div>
           <!-- CBT Smart Revision Toolbar: My Saved MCQs Notebook, Spaced-Repetition Flashcards & Custom 15-Q Mistake Mini-Quiz Builder -->
@@ -134,6 +134,10 @@
                 <option value="hi">Hindi / हिंदी</option>
               </select>
             </div>
+            <div id="cbt-tools-practice-helpers" style="display: inline-flex; align-items: center; gap: 5px;">
+              <button type="button" id="cbt-conf-btn-sure" class="btn btn-sm btn-secondary" onclick="setCbtQuestionConfidence('sure')" style="background: rgba(16,185,129,0.14); color: #a7f3d0; border: 1px solid rgba(16,185,129,0.4); font-size: 10.5px; padding: 2px 8px; min-height: 24px;" title="Mark 100% Sure Shot">✅ Sure</button>
+              <button type="button" id="cbt-conf-btn-guess" class="btn btn-sm btn-secondary" onclick="setCbtQuestionConfidence('guess')" style="background: rgba(245,158,11,0.14); color: #fde68a; border: 1px solid rgba(245,158,11,0.4); font-size: 10.5px; padding: 2px 8px; min-height: 24px;" title="Mark 50-50 Guess">🤔 50-50</button>
+            </div>
             <button type="button" class="btn btn-sm rp-exit-fs-btn" onclick="togglePortalFullscreen()" style="padding: 2px 10px; min-height: 24px; font-size: 10.5px; white-space: nowrap;" title="Exit / Toggle Fullscreen (F11)"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label">Exit Fullscreen</span></button>
           </div>
         </div>
@@ -159,11 +163,9 @@
                   <span id="cbt-neg-marks-badge" style="color: var(--danger); background: rgba(239,68,68,0.12); padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 800;">-0.25</span>
                 </div>
                 <button type="button" id="cbt-tcs-ion-q-lang-btn" class="btn btn-sm btn-secondary rp-cbt-qlang-btn" onclick="toggleSingleCbtQuestionLanguage()" style="padding: 2px 7px; min-height: 24px; font-size: 10.5px; font-weight: 800; border-color: #0284c7; color: #0284c7;" title="Switch This Question Language (English ⇄ हिंदी)">
-                  <i class="fa-solid fa-language rp-cbt-qlang-icon"></i> <span id="cbt-tcs-ion-q-lang-label">Hindi Version</span>
+                  <i class="fa-solid fa-language rp-cbt-qlang-icon"></i> <span id="cbt-tcs-ion-q-lang-label">EN ⇄ हिंदी</span>
                 </button>
                 <button type="button" id="cbt-bookmark-question-btn" class="btn btn-sm btn-secondary" onclick="toggleCbtCurrentQuestionBookmark()" style="font-size: 10.5px; padding: 2px 7px; min-height: 24px; border-color: #6366f1; color: #4f46e5;" title="Bookmark MCQ"><i class="fa-regular fa-bookmark" id="cbt-bookmark-question-icon"></i> <span id="cbt-bookmark-question-btn-text" class="rp-mobile-hide-label">Save</span></button>
-                <button type="button" id="cbt-conf-btn-sure" class="btn btn-sm btn-secondary" onclick="setCbtQuestionConfidence('sure')" style="font-size: 10.5px; padding: 2px 7px; min-height: 24px;" title="Mark 100% Sure Shot">✅ Sure</button>
-                <button type="button" id="cbt-conf-btn-guess" class="btn btn-sm btn-secondary" onclick="setCbtQuestionConfidence('guess')" style="font-size: 10.5px; padding: 2px 7px; min-height: 24px;" title="Mark 50-50 Guess">🤔 50-50</button>
               </div>
             </div>
 
@@ -248,6 +250,10 @@
                 <div class="rp-cbt-ssc-an-row">
                   <span>Mark for Review</span>
                   <strong id="cbt-ssc-an-rev" class="rp-cbt-ssc-an-val">0</strong>
+                </div>
+                <div class="rp-cbt-ssc-an-row">
+                  <span>Not Visited</span>
+                  <strong id="cbt-ssc-an-notvis" class="rp-cbt-ssc-an-val">0</strong>
                 </div>
               </div>
 
