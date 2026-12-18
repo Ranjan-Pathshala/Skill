@@ -81,7 +81,7 @@
             <span>Welcome Back, <span id="dash-user-name" class="rp-dash-hero-name-accent">Candidate</span></span>
           </h2>
           <p class="rp-dash-hero-desc">
-            Website For <strong> Stenographer Tests, Typing Test & All - India CBT Mock Examinations</strong>. Track Real - Time WPM Velocity, Transcription Precision, And Batch Standing.
+            Practice <strong>stenography dictations, typing tests, and All-India CBT mock exams</strong>. Track real-time WPM speed, transcription accuracy, and batch standings.
           </p>
         </div>
         <div class="rp-dash-hero-dock">
@@ -125,7 +125,7 @@
 
           <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('pitman', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('pitman', true, true);}">
             <div>
-              <span class="rp-stat-label">Pitman Exercises </span>
+              <span class="rp-stat-label">Pitman Exercises</span>
               <h2 id="stat-pitman-uploaded" class="rp-stat-val mono-num">0</h2>
             </div>
             <div class="stat-icon" style="background: rgba(245,158,11,0.12); color: #d97706;"><i class="fa-solid fa-book-open-reader"></i></div>
@@ -141,7 +141,7 @@
 
           <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('typingtest', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('typingtest', true, true);}">
             <div>
-              <span class="rp-stat-label"> Typing Tests</span>
+              <span class="rp-stat-label">Typing Tests</span>
               <h2 id="stat-typing-uploaded" class="rp-stat-val mono-num">0</h2>
             </div>
             <div class="stat-icon" style="background: rgba(139,92,246,0.1); color: #7c3aed;"><i class="fa-solid fa-keyboard"></i></div>
@@ -149,7 +149,7 @@
 
           <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('learningtyping', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('learningtyping', true, true);}">
             <div>
-              <span class="rp-stat-label">Touch-Typing Test </span>
+              <span class="rp-stat-label">Touch-Typing Test</span>
               <h2 id="stat-learning-uploaded" class="rp-stat-val mono-num">0</h2>
             </div>
             <div class="stat-icon" style="background: rgba(20,184,166,0.12); color: #0d9488;"><i class="fa-solid fa-graduation-cap"></i></div>
@@ -157,7 +157,7 @@
 
           <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('cbttest', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('cbttest', true, true);}">
             <div>
-              <span class="rp-stat-label"> CBT Exams</span>
+              <span class="rp-stat-label">CBT Exams</span>
               <h2 id="stat-cbt-uploaded" class="rp-stat-val mono-num">0</h2>
             </div>
             <div class="stat-icon" style="background: rgba(236,72,153,0.1); color: #db2777;"><i class="fa-solid fa-desktop"></i></div>
@@ -265,7 +265,7 @@
                 <i class="fa-solid fa-chevron-down" style="font-size: 10px; color: var(--text-muted); flex-shrink: 0;"></i>
               </button>
               <div id="homework-count-below-date" style="font-size: 11px; font-weight: 700; color: var(--primary); display: inline-flex; align-items: center; gap: 5px; padding-right: 2px;">
-                <span id="homework-count-badge" class="subtab-badge" style="margin: 0; font-size: 10.5px; padding: 2px 8px;">0 Homework Uploaded</span>
+                <span id="homework-count-badge" class="subtab-badge" style="margin: 0; font-size: 10.5px; padding: 2px 8px;">0 Homework Tasks</span>
               </div>
               <div id="homework-calendar-popover" role="dialog" aria-label="Homework dates calendar" style="display: none; position: fixed; z-index: 4500; width: 274px; max-width: calc(100vw - 24px); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 14px 36px rgba(15, 23, 42, 0.24); padding: 10px; box-sizing: border-box;"></div>
             </div>
@@ -282,7 +282,7 @@
             </div>
             <div id="announcement-list" class="watermark-text-container" style="display: flex; flex-direction: column; gap: 10px;"></div>
           </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px;">
+          <div id="announcement-pagination-controls" style="display: none; justify-content: space-between; align-items: center; margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px;">
             <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAnnouncements(-1)"><i class="fa-solid fa-chevron-left"></i> Prev</button>
             <div id="announcement-dots" style="display: flex; gap: 4px; align-items: center;"></div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAnnouncements(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
@@ -353,9 +353,6 @@
                 <span id="batch-private-queries-count-badge" class="rp-batchhub-count-chip">0</span>
               </button>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11.5px; font-weight: 700;" onclick="pollRealtimeBatchDiscussionMessages(true)">
-              <i class="fa-solid fa-rotate"></i> Refresh Feed
-            </button>
           </div>
 
           <div id="batch-comms-channel-banner" class="rp-batchhub-channel-banner"></div>
@@ -430,7 +427,7 @@
             </button>
           </div>
         </div>
-        <div id="batchhub-shorthand-pads-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 12px;">
+        <div id="batchhub-shorthand-pads-list" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 14px;">
           <div style="grid-column: 1 / -1; text-align: center; padding: 18px; color: var(--text-muted); font-size: 12.5px; border: 1px dashed var(--border); border-radius: 10px;">
             Click <strong>Load Submissions</strong> or upload a shorthand pad photo from the Dictation Room to inspect handwritten shorthand notes here.
           </div>

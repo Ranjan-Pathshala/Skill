@@ -120,11 +120,11 @@ function renderIncludedBooksBadgesHtml(rawBooks) {
     const isBoth = item.formatType === 'both';
     const isPhys = item.formatType === 'physical';
     const icon = isBoth ? 'fa-book-open' : (isPhys ? 'fa-box' : 'fa-file-pdf');
-    const fmtText = isBoth ? 'Virtual eBook + Physical Copy' : (isPhys ? 'Physical Copy' : 'Virtual eBook');
+    const fmtText = isBoth ? 'Virtual + Physical' : (isPhys ? 'Physical Copy' : 'Virtual eBook');
     const borderCol = isBoth ? 'rgba(79,70,229,0.35)' : (isPhys ? 'rgba(217,119,6,0.35)' : 'rgba(13,148,136,0.35)');
     const bgCol = isBoth ? 'rgba(79,70,229,0.08)' : (isPhys ? 'rgba(245,158,11,0.08)' : 'rgba(13,148,136,0.08)');
     const txtCol = isBoth ? '#4f46e5' : (isPhys ? '#b45309' : '#0f766e');
-    return `<span class="rp-plan-course-tag" style="border-color:${borderCol}; background:${bgCol}; color:${txtCol};"><i class="fa-solid ${icon}" style="font-size:10px;"></i> ${escapeHtml(label)} <strong>(${fmtText})</strong></span>`;
+    return `<span class="rp-plan-book-tag" style="border:1px solid ${borderCol}; background:${bgCol}; color:${txtCol};"><i class="fa-solid ${icon}" style="font-size:10px; flex-shrink:0;"></i> <span>${escapeHtml(label)}</span> <span class="rp-plan-book-fmt">${fmtText}</span></span>`;
   }).join('');
   return `<div class="rp-plan-courses-block" style="margin-top:7px;">
     <div style="font-size:11px; font-weight:800; color:var(--text-muted);">
@@ -312,12 +312,13 @@ export function resolveEffectiveBatchPlanValidity(batchName, plan) {
     if (cycle === 'Till Batch Validity') {
       const info = computeBatchValidityPlanInfo(batchName);
       if (info.validityDate) {
+        const prettyDate = formatHumanReadableDate(info.validityDate) || info.validityDate;
         return {
           isTillBatchValidity: true,
           cycle,
           validityDate: info.validityDate,
           days: info.days,
-          displayText: `Valid till ${info.validityDate} (${info.days}d)`
+          displayText: `Valid till ${prettyDate} (${info.days}d)`
         };
       }
       return {
@@ -335,6 +336,33 @@ export function resolveEffectiveBatchPlanValidity(batchName, plan) {
       days: fallbackDays,
       displayText: `${fallbackDays} days validity`
     };
+  }
+
+function formatCleanPlanCopy(rawText) {
+    const s = String(rawText || '').trim();
+    if (!s) return '';
+    return s
+      .replace(/\bMonth Access Plan\b/gi, 'Monthly Access Plan')
+      .replace(/\b([0-9]+)\s*Month Access Plan\b/gi, '$1-Month Access Plan');
+  }
+
+function computeCycleSavingsPercent(opt, allOptions) {
+    if (!opt || !Array.isArray(allOptions) || allOptions.length < 2) return 0;
+    const amt = Number(opt.amount || 0);
+    const days = Number(opt.validityDays || 0);
+    if (amt <= 0 || days <= 0) return 0;
+    const paidOpts = allOptions.filter((o) => Number(o && o.amount || 0) > 0 && Number(o && o.validityDays || 0) > 0);
+    if (paidOpts.length < 2) return 0;
+    let baseOpt = paidOpts[0];
+    paidOpts.forEach((o) => {
+      if (Number(o.validityDays) < Number(baseOpt.validityDays)) baseOpt = o;
+    });
+    if (!baseOpt || days <= Number(baseOpt.validityDays)) return 0;
+    const baseRatePerDay = Number(baseOpt.amount) / Number(baseOpt.validityDays);
+    const curRatePerDay = amt / days;
+    if (baseRatePerDay <= 0 || curRatePerDay >= baseRatePerDay) return 0;
+    const pct = Math.round((1 - (curRatePerDay / baseRatePerDay)) * 100);
+    return pct >= 5 && pct <= 90 ? pct : 0;
   }
 
 export function normalizeIncludedBatchesArray(raw) {
@@ -632,8 +660,51 @@ export function getResolvedFeeConfig() {
       memberFeeAmount: memberPlans[0] ? memberPlans[0].amount : Math.max(0, Number(raw.memberFee || raw.memberFeeAmount || 0) || 0),
       memberValidityDays: memberPlans[0] ? memberPlans[0].validityDays : Math.max(1, Number(raw.memberValidityDays || 365) || 365),
       memberPlanTitle: memberPlans[0] ? memberPlans[0].name : String(raw.memberPlanTitle || 'Member All-Access Pass').trim(),
-      memberPlanDescription: memberPlans[0] ? memberPlans[0].description : String(raw.memberDescription || '').trim()
+      memberPlanDescription: memberPlans[0] ? memberPlans[0].description : String(raw.memberDescription || '').trim(),
+      gstRegistered: Boolean(raw.gstRegistered || raw.gstEnabled || String(raw.gstin || raw.gstNumber || '').trim()),
+      gstin: String(raw.gstin || raw.gstNumber || '').trim(),
+      businessAddress: String(raw.businessAddress || raw.registeredAddress || raw.instituteAddress || '').trim()
     };
+  }
+
+function resolveFormattedReceiptValidUntil(rec) {
+    if (!rec || typeof rec !== 'object') return '-';
+    const cu = typeof portalState.currentUser !== 'undefined' ? portalState.currentUser : null;
+    const isMem = String(rec.FeeType || '').toLowerCase().includes('member');
+    const isPlaceholder = (val) => {
+      const s = String(val || '').trim().toLowerCase();
+      return !s || s === '-' || s === 'active' || s === 'active (assigned)' || s === 'assigned';
+    };
+    let raw = String(rec.ValidityUntil || rec.ValidUntil || '').trim();
+    if (isPlaceholder(raw)) {
+      const userVal = cu ? (isMem ? (cu.membershipValidUntil || cu.MembershipValidUntil) : (cu.enrollmentValidUntil || cu.EnrollmentValidUntil)) : '';
+      if (!isPlaceholder(userVal)) {
+        raw = String(userVal).trim();
+      }
+    }
+    if (isPlaceholder(raw) && !isMem && rec.Batch) {
+      const batchVal = getBatchValidityYmdForFee(rec.Batch);
+      if (batchVal) raw = batchVal;
+    }
+    if (isPlaceholder(raw)) {
+      const baseTs = rec.Timestamp || rec.PaymentDate || '';
+      const parsedBase = baseTs ? new Date(baseTs) : null;
+      const days = Math.max(0, Number(rec.ValidityDays || 0) || 0);
+      if (parsedBase && !Number.isNaN(parsedBase.getTime()) && days > 0) {
+        const exp = new Date(parsedBase.getTime() + days * 86400000);
+        raw = `${exp.getFullYear()}-${String(exp.getMonth() + 1).padStart(2, '0')}-${String(exp.getDate()).padStart(2, '0')}`;
+      }
+    }
+    if (isPlaceholder(raw)) return '-';
+    return formatReadableFeeDate(raw);
+  }
+
+function resolveReceiptGstContext(rec) {
+    const cfg = getResolvedFeeConfig();
+    const gstin = String(rec?.GSTIN || rec?.gstin || cfg.gstin || '').trim();
+    const businessAddress = String(rec?.BusinessAddress || rec?.businessAddress || cfg.businessAddress || '').trim();
+    const isGstRegistered = Boolean((cfg.gstRegistered && gstin) || (rec && (rec.GSTIN || rec.gstin)));
+    return { isGstRegistered, gstin, businessAddress };
   }
 
 const RP_COUPON_USAGE_STORAGE_KEY = 'rp_coupon_usage_counts_v1';
@@ -1158,14 +1229,20 @@ window.selectMemberPlanChip = function (memberIdx, optIdx) {
     const fullPlanName = opts.length > 1 ? `${mp.name} — ${opt.label}` : mp.name;
 
     const priceEl = card.querySelector('.rp-member-active-price');
+    const saveEl = card.querySelector('.rp-member-active-save');
     const daysEl = card.querySelector('.rp-member-active-days');
     const noteEl = card.querySelector('.rp-member-active-note');
     const instBadgeEl = card.querySelector('.rp-member-inst-badge');
     const payBtn = card.querySelector('.rp-member-pay-cta');
+    const savePct = computeCycleSavingsPercent(opt, opts);
 
     if (priceEl) priceEl.textContent = isZeroFreePlan ? '₹0 (Free)' : ('₹' + amt.toLocaleString('en-IN'));
-    if (daysEl) daysEl.textContent = `${opt.label || opt.cycle} · ${days} days validity`;
-    if (noteEl) noteEl.textContent = opt.note || mp.description || '';
+    if (saveEl) {
+      saveEl.style.display = savePct > 0 ? 'inline-flex' : 'none';
+      saveEl.textContent = savePct > 0 ? `Save ${savePct}%` : '';
+    }
+    if (daysEl) daysEl.textContent = `${formatCleanPlanCopy(opt.label || opt.cycle)} · ${days} days validity`;
+    if (noteEl) noteEl.textContent = formatCleanPlanCopy(opt.note || mp.description || '');
     if (instBadgeEl) {
       instBadgeEl.style.display = (opt.allowInstallments && !isZeroFreePlan) ? 'inline-flex' : 'none';
     }
@@ -1216,14 +1293,18 @@ window.selectBatchPlanChip = function (batchIdx, planIdx) {
     const coursesWrapEl = card.querySelector('.rp-batch-courses-wrap');
     const booksWrapEl = card.querySelector('.rp-batch-books-wrap');
     const payBtn = card.querySelector('.rp-batch-pay-cta');
+    const isClosedCard = card.classList.contains('is-enrollment-closed');
     const isZeroFreePlan = amt <= 0;
-    if (priceEl) priceEl.textContent = isZeroFreePlan ? '₹0 (Free)' : ('₹' + amt.toLocaleString('en-IN'));
-    if (daysEl) daysEl.textContent = validDate
-      ? `${planName} · Valid till ${validDate} (${days}d)`
-      : `${planName} · ${days} days validity`;
-    if (noteEl && note) noteEl.textContent = note;
+    const prettyValidDate = validDate ? formatReadableFeeDate(validDate) : '';
+    if (priceEl && !isClosedCard) priceEl.textContent = isZeroFreePlan ? '₹0 (Free)' : ('₹' + amt.toLocaleString('en-IN'));
+    if (daysEl) daysEl.textContent = prettyValidDate && prettyValidDate !== '-'
+      ? `${formatCleanPlanCopy(planName)} · Valid till ${prettyValidDate} (${days}d)`
+      : `${formatCleanPlanCopy(planName)} · ${days} days validity`;
+    if (noteEl && note && !isClosedCard && !/^only\s+offline\s+class$/i.test(note.trim())) {
+      noteEl.textContent = formatCleanPlanCopy(note);
+    }
     if (instBadgeEl) {
-      instBadgeEl.style.display = allowInst && amt > 0 ? 'inline-flex' : 'none';
+      instBadgeEl.style.display = allowInst && amt > 0 && !isClosedCard ? 'inline-flex' : 'none';
     }
     if (coursesWrapEl || booksWrapEl) {
       const cfg = getResolvedFeeConfig();
@@ -1386,12 +1467,16 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       ? formatScopeSummary(cu.memberAccessScope, cu.memberIncludedBatches, cu.memberIncludeUpcoming)
       : '';
 
-    const activeCouponsCount = (cfg.coupons || []).filter((c) => {
+    const activeCoupons = (cfg.coupons || []).filter((c) => {
       if (!c.active) return false;
       if (c.validUntil && Date.now() > new Date(c.validUntil + 'T23:59:59').getTime()) return false;
       if (c.maxUses > 0 && c.usedCount >= c.maxUses) return false;
       return true;
-    }).length;
+    });
+    const activeCouponsCount = activeCoupons.length;
+    const formattedMemValid = cu.membershipValidUntil ? formatReadableFeeDate(cu.membershipValidUntil) : '';
+    const formattedMemExpired = memValidIsoBanner ? formatReadableFeeDate(memValidIsoBanner) : '';
+    const formattedEnrollValid = cu.enrollmentValidUntil ? formatReadableFeeDate(cu.enrollmentValidUntil) : '';
 
     const mergedUserReceipts = _getMergedUserFeeReceiptsForCurrentUser();
     const pendingRequestsCount = mergedUserReceipts.filter(r => normalizeFeeStatusDisplay(r.Status) === 'Pending').length;
@@ -1401,13 +1486,13 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
           <div style="flex:1; min-width:min(100%, 220px);">
             ${isActiveMember
-              ? `<div style="font-size:13.5px; font-weight:800; color:#059669;"><i class="fa-solid fa-crown"></i> Active Member: ${escapeHtml(cu.membershipPlan || 'Member Pass')}${cu.membershipValidUntil ? ` · Valid till ${escapeHtml(cu.membershipValidUntil)}` : ''}</div>
-                 <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Included Batches Scope: <strong style="color:var(--secondary);">${escapeHtml(memberScopeText)}</strong></div>`
+              ? `<div style="font-size:13.5px; font-weight:800; color:#059669;"><i class="fa-solid fa-crown"></i> Active Member: ${escapeHtml(cu.membershipPlan || 'Member Pass')}${formattedMemValid && formattedMemValid !== '-' ? ` · Valid till ${escapeHtml(formattedMemValid)}` : ''}</div>
+                 <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Included Batches Scope: <strong style="color:var(--secondary);">${escapeHtml(memberScopeText)}</strong>${activeCouponsCount > 0 ? ` · <button type="button" class="rp-promo-count-badge" onclick="window.toggleBuyPlansPromoDrawer()"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</button>` : ''}</div>`
               : (isMemberExpiredBanner
-                  ? `<div style="font-size:13.5px; font-weight:800; color:#dc2626;"><i class="fa-solid fa-triangle-exclamation"></i> Member Plan Expired (${escapeHtml(cu.membershipPlan || 'Member Pass')} · ended ${escapeHtml(memValidIsoBanner)})</div>
-                     <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Renew below to restore Member access. Permanent Free Batch <strong>RP-Trail (₹0)</strong> remains active.${cu.enrollmentValidUntil ? ` Active Batch Valid till ${escapeHtml(cu.enrollmentValidUntil)}.` : ''}</div>`
-                  : `<div style="font-size:13.5px; font-weight:800; color:var(--secondary);">Your Current Batches: <span style="color:var(--primary);">${escapeHtml(userBatches.join(', '))}</span>${cu.enrollmentValidUntil ? ` · Valid till ${escapeHtml(cu.enrollmentValidUntil)}` : ''}</div>
-                     <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Permanent Free Batch <strong>RP-Trail (₹0)</strong> always stays active alongside any paid batch or membership.${activeCouponsCount > 0 ? ` · <strong style="color:#059669;"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</strong>` : ''}</div>`)}
+                  ? `<div style="font-size:13.5px; font-weight:800; color:#dc2626;"><i class="fa-solid fa-triangle-exclamation"></i> Member Plan Expired (${escapeHtml(cu.membershipPlan || 'Member Pass')} · ended ${escapeHtml(formattedMemExpired || memValidIsoBanner)})</div>
+                     <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Renew below to restore Member access. Permanent Free Batch <strong>RP-Trail (₹0)</strong> remains active.${formattedEnrollValid && formattedEnrollValid !== '-' ? ` Active Batch Valid till ${escapeHtml(formattedEnrollValid)}.` : ''}${activeCouponsCount > 0 ? ` · <button type="button" class="rp-promo-count-badge" onclick="window.toggleBuyPlansPromoDrawer()"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</button>` : ''}</div>`
+                  : `<div style="font-size:13.5px; font-weight:800; color:var(--secondary);">Your Current Batches: <span style="color:var(--primary);">${escapeHtml(userBatches.join(', '))}</span>${formattedEnrollValid && formattedEnrollValid !== '-' ? ` · Valid till ${escapeHtml(formattedEnrollValid)}` : ''}</div>
+                     <div style="font-size:12px; color:var(--text-muted); margin-top:3px; display:flex; align-items:center; flex-wrap:wrap; gap:6px;"><span>Permanent Free Tier <strong>RP-Trail (₹0)</strong> always stays active alongside any paid batch or membership.</span>${activeCouponsCount > 0 ? `<button type="button" class="rp-promo-count-badge" onclick="window.toggleBuyPlansPromoDrawer()"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</button>` : ''}</div>`)}
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             ${pendingRequestsCount > 0 ? `
@@ -1420,6 +1505,28 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             </button>
           </div>
         </div>
+        ${activeCouponsCount > 0 ? `
+          <div id="rp-buy-plans-promo-drawer" style="display:none; margin-top:12px; padding-top:12px; border-top:1px dashed var(--border);">
+            <div style="font-size:11.5px; font-weight:800; color:var(--secondary); margin-bottom:8px;"><i class="fa-solid fa-ticket" style="color:#059669;"></i> Active Promo Coupons (Click Copy and apply at checkout)</div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap:8px;">
+              ${activeCoupons.map((cp) => {
+                const safeCode = escapeHtml(cp.code).replace(/'/g, "\\'");
+                const discText = cp.discountType === 'PERCENT' ? `${cp.value}% OFF` : `₹${Number(cp.value || 0).toLocaleString('en-IN')} OFF`;
+                const scopeText = cp.appliesTo === 'MEMBER' ? 'Member Plans' : (cp.appliesTo === 'BATCH' ? (cp.targetBatches?.length ? cp.targetBatches.join(', ') : 'Batch Plans') : 'All Paid Plans');
+                const expText = cp.validUntil ? `Valid till ${formatReadableFeeDate(cp.validUntil)}` : 'No expiry';
+                return `
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 11px; border-radius:9px; background:rgba(16,185,129,0.06); border:1px dashed rgba(16,185,129,0.35);">
+                    <div style="min-width:0;">
+                      <div class="mono-num" style="font-size:12.5px; font-weight:900; color:#047857;">${escapeHtml(cp.code)} <span style="font-weight:700; color:var(--secondary);">· ${escapeHtml(discText)}</span></div>
+                      <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${escapeHtml(scopeText)} · ${escapeHtml(expText)}</div>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:11px; white-space:nowrap;" onclick="if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText('${safeCode}').catch(()=>{}); showToast('Copied coupon code ${safeCode}', 'success');">Copy</button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
       </div>
     `;
 
@@ -1437,12 +1544,41 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       { accent: '#1e40af', gradient: 'linear-gradient(90deg, #1e40af 0%, #0284c7 100%)' }
     ];
 
+    const totalMemberCount = (cfg.memberPlans || []).length;
+    const freeTierCardHtml = `
+      <div class="rp-plan-card is-free-tier" data-plan-category="free" data-plan-title="rp-trail rp-trial permanent free tier starter" data-min-price="0" data-sort-order="${totalMemberCount + allBatchNames.length}">
+        <div class="rp-plan-card-body">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="rp-plan-type-badge" style="color:#047857; background:rgba(16,185,129,0.1); border-color:rgba(16,185,129,0.28);"><i class="fa-solid fa-seedling"></i> Free Tier</span>
+            <span style="font-size:11px; font-weight:800; color:#059669;"><i class="fa-solid fa-circle-check"></i> Active Always</span>
+          </div>
+          <div style="font-size:16.5px; font-weight:900; color:var(--secondary); line-height:1.25;">RP-Trail (Free Forever)</div>
+          <div class="rp-plan-included-batches-box">
+            <div><strong>Included Tier:</strong> <span style="color:var(--secondary); font-weight:700;">RP-Trail Free Starter</span></div>
+            <div style="margin-top:4px; font-size:11.5px; color:var(--text-muted); line-height:1.45;">
+              Includes public Audio Dictations, Pitman Lessons, Skill Typing &amp; CBT Trial tests (1 free attempt on public test pool).
+            </div>
+          </div>
+        </div>
+        <div class="rp-plan-card-footer">
+          <div>
+            <div class="mono-num rp-plan-price-highlight" style="color:#059669;">₹0</div>
+            <div style="font-size:11.5px; color:var(--text-muted); font-weight:700; margin-top:2px;">Permanent Validity</div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" style="border-radius:9px; font-weight:800;" onclick="window.openEnrolledBatchWorkspace('RP-Trail', 'audio')">
+            <i class="fa-solid fa-play"></i> Start Practice
+          </button>
+        </div>
+      </div>
+    `;
+
     // Merged Member Main Plan Cards (with attached Monthly / Quarterly / Annual billing cycle selector + explicit Included Batches)
     const memberCardsHtml = (cfg.memberPlans || []).map((mp, mIdx) => {
       const opts = Array.isArray(mp.billingOptions) && mp.billingOptions.length > 0
         ? mp.billingOptions
         : [{ id: 'mo-1', cycle: 'Annual', label: 'Standard', amount: mp.amount || 0, validityDays: mp.validityDays || 365, note: '', allowInstallments: false, firstInstallmentPercent: 50 }];
       const firstOpt = opts[0];
+      const firstSavePct = computeCycleSavingsPercent(firstOpt, opts);
       const minOptPrice = Math.min(...opts.map((o) => Math.max(0, Number(o.amount || 0))));
       const batchInfo = resolvePlanIncludedBatches(mp, allBatchNames);
       const tierTheme = memberTierThemes[mIdx % memberTierThemes.length];
@@ -1452,21 +1588,24 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       const safeCycle = escapeHtml(firstOpt.cycle || firstOpt.label).replace(/'/g, "\\'");
       const safeScope = escapeHtml(mp.accessScope || 'ALL_PAST_CURRENT_UPCOMING').replace(/'/g, "\\'");
       const safeIncBatches = escapeHtml(mp.includedBatches || '').replace(/'/g, "\\'");
+      const cleanFirstNote = formatCleanPlanCopy(firstOpt.note || mp.description || '');
       return `
         <div class="rp-plan-card is-member-tier" data-plan-category="member" data-buy-member-card="${mIdx}" data-plan-title="${escapeHtml(String(mp.name || '').toLowerCase())}" data-min-price="${minOptPrice}" data-sort-order="${mIdx}" style="--plan-accent:${tierTheme.accent}; --plan-gradient:${tierTheme.gradient};">
-          <div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+          <div class="rp-plan-card-body">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
               <span class="rp-plan-type-badge"><i class="fa-solid fa-crown"></i> Member Plan</span>
               <span style="font-size:11px; font-weight:700; color:var(--primary);">${opts.length} Billing Option${opts.length === 1 ? '' : 's'}</span>
             </div>
             <div style="font-size:16.5px; font-weight:900; color:var(--secondary); line-height:1.25;">${escapeHtml(mp.name)}</div>
             ${opts.length > 1 ? `
-              <div class="rp-plan-chip-selector" style="margin-top:9px;">
-                ${opts.map((o, oIdx) => `
+              <div class="rp-plan-chip-selector" style="margin-top:2px;">
+                ${opts.map((o, oIdx) => {
+                  const chipSave = computeCycleSavingsPercent(o, opts);
+                  return `
                   <button type="button" class="rp-plan-chip-btn ${oIdx === 0 ? 'is-selected' : ''}" data-opt-idx="${oIdx}" onclick="window.selectMemberPlanChip(${mIdx}, ${oIdx})">
-                    ${escapeHtml(o.label || o.cycle)} · ${Number(o.amount || 0) > 0 ? '₹' + Number(o.amount || 0).toLocaleString('en-IN') : '₹0'}
-                  </button>
-                `).join('')}
+                    ${escapeHtml(formatCleanPlanCopy(o.label || o.cycle))} · ${Number(o.amount || 0) > 0 ? '₹' + Number(o.amount || 0).toLocaleString('en-IN') : '₹0'}${chipSave > 0 ? `<span class="rp-cycle-save-pill">Save ${chipSave}%</span>` : ''}
+                  </button>`;
+                }).join('')}
               </div>
             ` : ''}
             <div class="rp-plan-included-batches-box">
@@ -1475,24 +1614,27 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
               ${renderSpecialCoursesBadgesHtml(mp.allowedModules)}
               ${renderIncludedBooksBadgesHtml(mp.includedBooks)}
             </div>
-            <div class="rp-member-inst-badge" style="display:${firstOpt.allowInstallments && firstOpt.amount > 0 ? 'inline-flex' : 'none'}; align-items:center; gap:5px; margin-top:7px; font-size:11px; font-weight:700; color:#0369a1;">
+            <div class="rp-member-inst-badge" style="display:${firstOpt.allowInstallments && firstOpt.amount > 0 ? 'inline-flex' : 'none'}; align-items:center; gap:5px; font-size:11px; font-weight:700; color:#0369a1;">
               <i class="fa-solid fa-layer-group"></i> 2-Part Split Installments Available
             </div>
-            <p class="rp-member-active-note" style="margin:8px 0 0 0; font-size:12px; color:var(--text-muted); line-height:1.45;">${escapeHtml(firstOpt.note || mp.description || '')}</p>
+            ${cleanFirstNote ? `<p class="rp-member-active-note" style="margin:0; font-size:12px; color:var(--text-muted); line-height:1.45;">${escapeHtml(cleanFirstNote)}</p>` : ''}
             ${(() => {
               const pendingMemberReq = window.getPendingFeeRequestForTarget('member', 'ALL_BATCHES', mp.name);
               if (!pendingMemberReq) return '';
               return `
-                <div style="margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.4); font-size:11.5px; color:var(--secondary); font-weight:700;">
+                <div style="padding:8px 10px; border-radius:9px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.4); font-size:11.5px; color:var(--secondary); font-weight:700;">
                   <i class="fa-solid fa-hourglass-half" style="color:#d97706;"></i> Approval Pending${pendingMemberReq.ReceiptNo ? ` · Ref #${escapeHtml(pendingMemberReq.ReceiptNo)}` : ''}. Duplicate request is disabled until reviewed.
                 </div>
               `;
             })()}
           </div>
-          <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:10px; padding-top:12px; margin-top:12px; border-top:1px dashed rgba(124,58,237,0.25); flex-wrap:wrap;">
+          <div class="rp-plan-card-footer">
             <div>
-              <div class="mono-num rp-member-active-price rp-plan-price-highlight">${Number(firstOpt.amount || 0) > 0 ? '₹' + Number(firstOpt.amount || 0).toLocaleString('en-IN') : '₹0 (Free)'}</div>
-              <div class="rp-member-active-days" style="font-size:11.5px; color:var(--text-muted); font-weight:700; margin-top:2px;">${escapeHtml(firstOpt.label || firstOpt.cycle)} · ${firstOpt.validityDays} days validity</div>
+              <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                <div class="mono-num rp-member-active-price rp-plan-price-highlight">${Number(firstOpt.amount || 0) > 0 ? '₹' + Number(firstOpt.amount || 0).toLocaleString('en-IN') : '₹0 (Free)'}</div>
+                <span class="rp-cycle-save-pill rp-member-active-save" style="display:${firstSavePct > 0 ? 'inline-flex' : 'none'}; margin-left:0;">${firstSavePct > 0 ? `Save ${firstSavePct}%` : ''}</span>
+              </div>
+              <div class="rp-member-active-days" style="font-size:11.5px; color:var(--text-muted); font-weight:700; margin-top:2px;">${escapeHtml(formatCleanPlanCopy(firstOpt.label || firstOpt.cycle))} · ${firstOpt.validityDays} days validity</div>
             </div>
             ${window.getPendingFeeRequestForTarget('member', 'ALL_BATCHES', mp.name)
               ? `<button type="button" class="btn btn-secondary btn-sm rp-member-pay-cta" data-pending-blocked="1" disabled style="opacity:0.85; cursor:not-allowed; font-weight:800; color:#d97706; border-color:rgba(245,158,11,0.45);"><i class="fa-solid fa-hourglass-half"></i> Request Pending</button>`
@@ -1503,8 +1645,6 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         </div>
       `;
     }).join('');
-
-    const totalMemberCount = (cfg.memberPlans || []).length;
 
     // Merged Individual Batch Multi-Plan Cards (with Monthly / Quarterly / Annual cycle selector, Special Courses & Enrollment Status)
     const batchCardsHtml = allBatchNames.map((bName, bIdx) => {
@@ -1521,6 +1661,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       const admState = getBatchAdmissionStateClient(bName);
       const isEnrollmentClosed = admState.isClosed;
       const closeDate = admState.admissionCloseDate;
+      const prettyCloseDate = closeDate ? formatReadableFeeDate(closeDate) : '';
       const balInfo = installmentMap[bName];
       const hasPendingBalance = Boolean(balInfo && balInfo.remainingBalance > 0);
       const pendingBatchReq = window.getPendingFeeRequestForTarget('batch', bName);
@@ -1529,16 +1670,21 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       const safeFirstCycle = escapeHtml(String(firstPlan.cycle || firstPlan.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
       const safeBalPlan = escapeHtml(String((balInfo && balInfo.planName) || firstPlan.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
       const theme = batchColorThemes[bIdx % batchColorThemes.length];
+      const rawNote = String(firstPlan.note || '').trim();
+      const isVagueOfflineNote = /^only\s+offline\s+class$/i.test(rawNote);
+      const cleanedNote = isEnrollmentClosed || isVagueOfflineNote
+        ? ''
+        : formatCleanPlanCopy(rawNote || 'Dedicated batch study material, dictations & tests + permanent RP-Trail free access.');
 
       return `
         <div class="rp-plan-card ${alreadyEnrolled ? 'is-enrolled' : ''} ${pendingBatchReq ? 'is-pending-request' : ''} ${isEnrollmentClosed ? 'is-enrollment-closed' : ''}" data-plan-category="batch" data-buy-batch-card="${bIdx}" data-batch-name="${escapeHtml(bName)}" data-plan-title="${escapeHtml(String(bName || '').toLowerCase())}" data-min-price="${minBatchPrice}" data-sort-order="${totalMemberCount + bIdx}" style="--plan-accent:${theme.accent}; --plan-border:${isEnrollmentClosed ? 'rgba(220, 38, 38, 0.45)' : (pendingBatchReq ? 'rgba(245, 158, 11, 0.55)' : (alreadyEnrolled ? 'rgba(16, 185, 129, 0.5)' : theme.border))}; --plan-gradient:${theme.gradient}; --plan-bg:${theme.bg};">
-          <div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+          <div class="rp-plan-card-body">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
               <span class="rp-plan-type-badge"><i class="fa-solid ${theme.icon}"></i> Batch Plan</span>
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 ${isEnrollmentClosed
-                  ? `<span style="font-size:10.5px; font-weight:800; color:#dc2626; background:rgba(220,38,38,0.12); padding:2px 8px; border-radius:6px; border:1px solid rgba(220,38,38,0.3);"><i class="fa-solid fa-lock"></i> ${admState.reason === 'date' && closeDate ? `Closed on ${escapeHtml(closeDate)}` : 'Enrollment Closed'}</span>`
-                  : (closeDate ? `<span style="font-size:10.5px; font-weight:800; color:#b45309; background:rgba(245,158,11,0.12); padding:2px 8px; border-radius:6px; border:1px solid rgba(245,158,11,0.3);"><i class="fa-regular fa-calendar-xmark"></i> Adm Closes: ${escapeHtml(closeDate)}</span>` : '')}
+                  ? `<span style="font-size:10.5px; font-weight:800; color:#dc2626; background:rgba(220,38,38,0.12); padding:2px 8px; border-radius:6px; border:1px solid rgba(220,38,38,0.3);"><i class="fa-solid fa-lock"></i> ${admState.reason === 'date' && prettyCloseDate && prettyCloseDate !== '-' ? `Closed on ${escapeHtml(prettyCloseDate)}` : 'Enrollment Closed'}</span>`
+                  : (prettyCloseDate && prettyCloseDate !== '-' ? `<span style="font-size:10.5px; font-weight:800; color:#b45309; background:rgba(245,158,11,0.12); padding:2px 8px; border-radius:6px; border:1px solid rgba(245,158,11,0.3);"><i class="fa-regular fa-calendar-xmark"></i> Adm Closes: ${escapeHtml(prettyCloseDate)}</span>` : '')}
                 ${pendingBatchReq
                   ? '<span style="font-size:11px; font-weight:800; color:#d97706;"><i class="fa-solid fa-hourglass-half"></i> Approval Pending</span>'
                   : (alreadyEnrolled
@@ -1547,13 +1693,14 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
               </div>
             </div>
             <div style="font-size:16.5px; font-weight:900; color:var(--secondary); line-height:1.25;">${escapeHtml(bName)}</div>
-            ${plans.length > 1 ? `
-              <div class="rp-plan-chip-selector" style="margin-top:9px;">
+            ${!isEnrollmentClosed && plans.length > 1 ? `
+              <div class="rp-plan-chip-selector" style="margin-top:2px;">
                 ${plans.map((pl, pIdx) => {
                   const effPl = resolveEffectiveBatchPlanValidity(bName, pl);
+                  const chipSave = computeCycleSavingsPercent(pl, plans);
                   return `
                   <button type="button" class="rp-plan-chip-btn ${pIdx === 0 ? 'is-selected' : ''}" data-plan-idx="${pIdx}" data-amt="${pl.amount}" data-days="${effPl.days}" data-valid-date="${escapeHtml(effPl.validityDate)}" data-plan-name="${escapeHtml(pl.name)}" data-cycle="${escapeHtml(pl.cycle || pl.name)}" data-note="${escapeHtml(pl.note || '')}" data-inst="${pl.allowInstallments ? '1' : '0'}" data-inst-pct="${pl.firstInstallmentPercent || 50}" onclick="window.selectBatchPlanChip(${bIdx}, ${pIdx})">
-                    ${escapeHtml(pl.name)} · ${Number(pl.amount || 0) > 0 ? '₹' + Number(pl.amount || 0).toLocaleString('en-IN') : '₹0'}
+                    ${escapeHtml(formatCleanPlanCopy(pl.name))} · ${Number(pl.amount || 0) > 0 ? '₹' + Number(pl.amount || 0).toLocaleString('en-IN') : '₹0'}${chipSave > 0 ? `<span class="rp-cycle-save-pill">Save ${chipSave}%</span>` : ''}
                   </button>`;
                 }).join('')}
               </div>
@@ -1563,32 +1710,32 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
               <div class="rp-batch-courses-wrap">${renderSpecialCoursesBadgesHtml(batchAllowedMods)}</div>
               <div class="rp-batch-books-wrap">${renderIncludedBooksBadgesHtml(firstPlan.includedBooks)}</div>
             </div>
-            <div class="rp-batch-inst-badge" style="display:${firstPlan.allowInstallments && firstPlan.amount > 0 && !isEnrollmentClosed ? 'inline-flex' : 'none'}; align-items:center; gap:5px; margin-top:7px; font-size:11px; font-weight:700; color:#0284c7;">
+            <div class="rp-batch-inst-badge" style="display:${firstPlan.allowInstallments && firstPlan.amount > 0 && !isEnrollmentClosed ? 'inline-flex' : 'none'}; align-items:center; gap:5px; font-size:11px; font-weight:700; color:#0284c7;">
               <i class="fa-solid fa-layer-group"></i> 2-Part Split Installments Available
             </div>
             ${isEnrollmentClosed ? `
-              <div style="margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(220,38,38,0.09); border:1px solid rgba(220,38,38,0.32); font-size:11.5px; color:#b91c1c; font-weight:700; line-height:1.45;">
-                <i class="fa-solid fa-ban"></i> ${admState.reason === 'date' && closeDate ? `Admissions for <strong>${escapeHtml(bName)}</strong> closed after <strong>${escapeHtml(closeDate)}</strong>.` : `New admissions for <strong>${escapeHtml(bName)}</strong> are currently closed by Admin.`}${alreadyEnrolled ? ' Your existing access remains active.' : ''}
+              <div style="padding:8px 10px; border-radius:9px; background:rgba(220,38,38,0.09); border:1px solid rgba(220,38,38,0.32); font-size:11.5px; color:#b91c1c; font-weight:700; line-height:1.45;">
+                <i class="fa-solid fa-ban"></i> ${admState.reason === 'date' && prettyCloseDate && prettyCloseDate !== '-' ? `Admissions for <strong>${escapeHtml(bName)}</strong> closed after <strong>${escapeHtml(prettyCloseDate)}</strong>.` : `New admissions for <strong>${escapeHtml(bName)}</strong> are currently closed by Admin.`}${alreadyEnrolled ? ' Your existing access remains active.' : ''}
               </div>
             ` : ''}
             ${pendingBatchReq ? `
-              <div style="margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.42); font-size:11.5px; color:var(--secondary); font-weight:700; line-height:1.45;">
+              <div style="padding:8px 10px; border-radius:9px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.42); font-size:11.5px; color:var(--secondary); font-weight:700; line-height:1.45;">
                 <i class="fa-solid fa-clock" style="color:#d97706;"></i> Purchase Request Already Pending${pendingBatchReq.ReceiptNo ? ` (Ref: <strong>${escapeHtml(pendingBatchReq.ReceiptNo)}</strong>)` : ''}. You cannot apply again for this batch while approval is pending.
               </div>
             ` : ''}
             ${hasPendingBalance && !pendingBatchReq ? `
-              <div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.36); font-size:11.5px; color:var(--secondary);">
+              <div style="padding:8px 10px; border-radius:8px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.36); font-size:11.5px; color:var(--secondary);">
                 <strong>Installment Balance Due:</strong> Paid ₹${Number(balInfo.totalPaid || 0).toLocaleString('en-IN')} of ₹${Number(balInfo.totalPlanFee || 0).toLocaleString('en-IN')} · <strong class="mono-num">Balance ₹${Number(balInfo.remainingBalance || 0).toLocaleString('en-IN')}</strong>
               </div>
             ` : ''}
-            <div class="rp-batch-active-note" style="font-size:12px; color:var(--text-muted); margin-top:8px; line-height:1.45;">
-              ${escapeHtml(firstPlan.note || 'Dedicated batch study material, dictations & tests + permanent RP-Trail free access.')}
-            </div>
+            ${cleanedNote ? `<div class="rp-batch-active-note" style="font-size:12px; color:var(--text-muted); line-height:1.45;">${escapeHtml(cleanedNote)}</div>` : ''}
           </div>
-          <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:8px; padding-top:12px; margin-top:12px; border-top:1px dashed var(--plan-border, var(--border)); flex-wrap:wrap;">
+          <div class="rp-plan-card-footer">
             <div>
-              <div class="mono-num rp-batch-active-price rp-plan-price-highlight">${plans.length > 0 ? (Number(firstPlan.amount || 0) > 0 ? '₹' + Number(firstPlan.amount || 0).toLocaleString('en-IN') : '₹0 (Free)') : 'Contact Admin'}</div>
-              <div class="rp-batch-active-days" style="font-size:11.5px; color:var(--text-muted); font-weight:700; margin-top:2px;">${escapeHtml(firstPlan.name)} · ${escapeHtml(firstEffVal.displayText)}</div>
+              ${isEnrollmentClosed
+                ? `<div style="font-size:13px; font-weight:800; color:#dc2626;">Admissions Closed</div>`
+                : `<div class="mono-num rp-batch-active-price rp-plan-price-highlight">${plans.length > 0 ? (Number(firstPlan.amount || 0) > 0 ? '₹' + Number(firstPlan.amount || 0).toLocaleString('en-IN') : '₹0 (Free)') : 'Contact Admin'}</div>`}
+              <div class="rp-batch-active-days" style="font-size:11.5px; color:var(--text-muted); font-weight:700; margin-top:2px;">${escapeHtml(formatCleanPlanCopy(firstPlan.name))} · ${escapeHtml(firstEffVal.displayText)}</div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               ${pendingBatchReq
@@ -1608,8 +1755,15 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
     }).join('');
 
     const totalBatchCount = allBatchNames.length;
-    const hasAnyPlans = (totalMemberCount + totalBatchCount) > 0;
+    const totalShownCardsCount = 1 + totalMemberCount + totalBatchCount;
+    const hasAnyPlans = totalShownCardsCount > 0;
     let activeCategoryFilter = 'all';
+
+    window.toggleBuyPlansPromoDrawer = function () {
+      const drawer = document.getElementById('rp-buy-plans-promo-drawer');
+      if (!drawer) return;
+      drawer.style.display = drawer.style.display === 'none' ? 'block' : 'none';
+    };
 
     window.filterMergedBuyPlansGrid = function (category) {
       const container = document.getElementById('rp-merged-plans-hub-container');
@@ -1675,7 +1829,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         modulesSet: new Set(SPECIAL_COURSE_MODULE_KEYS),
         actionHtml: '<span style="font-size:11px; font-weight:700; color:#059669;"><i class="fa-solid fa-circle-check"></i> Active Free Tier</span>'
       },
-      ...(cfg.memberPlans || []).map((mp, mIdx) => {
+      ...(cfg.memberPlans || []).map((mp) => {
         const opts = Array.isArray(mp.billingOptions) && mp.billingOptions.length > 0
           ? mp.billingOptions
           : [{ cycle: 'Annual', label: 'Standard', amount: mp.amount || 0, validityDays: mp.validityDays || 365, allowInstallments: false, firstInstallmentPercent: 50 }];
@@ -1690,9 +1844,10 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         const safeCycle = escapeHtml(firstOpt.cycle || firstOpt.label).replace(/'/g, "\\'");
         const safeScope = escapeHtml(mp.accessScope || 'ALL_PAST_CURRENT_UPCOMING').replace(/'/g, "\\'");
         const safeIncBatches = escapeHtml(mp.includedBatches || '').replace(/'/g, "\\'");
-        const cyclesHtml = opts.map((o) =>
-          `<div class="tabular-nums">${escapeHtml(o.label || o.cycle)}: <strong>${Number(o.amount || 0) > 0 ? '₹' + Number(o.amount || 0).toLocaleString('en-IN') : '₹0'}</strong> <span style="color:var(--text-muted);">(${o.validityDays}d)</span></div>`
-        ).join('');
+        const cyclesHtml = opts.map((o) => {
+          const savePct = computeCycleSavingsPercent(o, opts);
+          return `<div class="tabular-nums">${escapeHtml(formatCleanPlanCopy(o.label || o.cycle))}: <strong>${Number(o.amount || 0) > 0 ? '₹' + Number(o.amount || 0).toLocaleString('en-IN') : '₹0'}</strong> <span style="color:var(--text-muted);">(${o.validityDays}d)</span>${savePct > 0 ? ` <span class="rp-cycle-save-pill">Save ${savePct}%</span>` : ''}</div>`;
+        }).join('');
         const anyInst = opts.some((o) => o.allowInstallments && o.amount > 0);
         const actionHtml = pendingMemberReq
           ? '<span style="font-size:11px; font-weight:700; color:#d97706;"><i class="fa-solid fa-hourglass-half"></i> Pending</span>'
@@ -1729,22 +1884,26 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         const admState = getBatchAdmissionStateClient(bName);
         const isEnrollmentClosed = admState.isClosed;
         const closeDate = admState.admissionCloseDate;
+        const prettyCloseDate = closeDate ? formatReadableFeeDate(closeDate) : '';
         const pendingBatchReq = window.getPendingFeeRequestForTarget('batch', bName);
         const safeB = escapeHtml(String(bName).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         const safeFirstPlan = escapeHtml(String(firstPlan.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         const safeFirstCycle = escapeHtml(String(firstPlan.cycle || firstPlan.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-        const cyclesHtml = plans.length > 0
-          ? plans.map((pl) => {
-              const effPl = resolveEffectiveBatchPlanValidity(bName, pl);
-              const valLabel = effPl.validityDate ? `till ${effPl.validityDate} · ${effPl.days}d` : `${effPl.days}d`;
-              return `<div class="tabular-nums">${escapeHtml(pl.name)}: <strong>${Number(pl.amount || 0) > 0 ? '₹' + Number(pl.amount || 0).toLocaleString('en-IN') : '₹0'}</strong> <span style="color:var(--text-muted);">(${valLabel})</span></div>`;
-            }).join('')
-          : '<span style="color:var(--text-muted);">Contact Admin</span>';
-        const anyInst = plans.some((p) => p.allowInstallments && p.amount > 0);
+        const cyclesHtml = isEnrollmentClosed
+          ? '<span style="color:#dc2626; font-weight:700;">Admissions Closed</span>'
+          : (plans.length > 0
+              ? plans.map((pl) => {
+                  const effPl = resolveEffectiveBatchPlanValidity(bName, pl);
+                  const prettyDate = effPl.validityDate ? formatReadableFeeDate(effPl.validityDate) : '';
+                  const valLabel = prettyDate && prettyDate !== '-' ? `till ${prettyDate} · ${effPl.days}d` : `${effPl.days}d`;
+                  return `<div class="tabular-nums">${escapeHtml(formatCleanPlanCopy(pl.name))}: <strong>${Number(pl.amount || 0) > 0 ? '₹' + Number(pl.amount || 0).toLocaleString('en-IN') : '₹0'}</strong> <span style="color:var(--text-muted);">(${valLabel})</span></div>`;
+                }).join('')
+              : '<span style="color:var(--text-muted);">Contact Admin</span>');
+        const anyInst = !isEnrollmentClosed && plans.some((p) => p.allowInstallments && p.amount > 0);
         const admissionHtml = isEnrollmentClosed
-          ? `<span style="color:#dc2626; font-weight:700;"><i class="fa-solid fa-lock"></i> ${admState.reason === 'date' && closeDate ? `Closed (${escapeHtml(closeDate)})` : 'Closed'}</span>`
-          : (closeDate
-              ? `<span style="color:#b45309; font-weight:700;">Closes ${escapeHtml(closeDate)}</span>`
+          ? `<span style="color:#dc2626; font-weight:700;"><i class="fa-solid fa-lock"></i> ${admState.reason === 'date' && prettyCloseDate && prettyCloseDate !== '-' ? `Closed (${escapeHtml(prettyCloseDate)})` : 'Closed'}</span>`
+          : (prettyCloseDate && prettyCloseDate !== '-'
+              ? `<span style="color:#b45309; font-weight:700;">Closes ${escapeHtml(prettyCloseDate)}</span>`
               : '<span style="color:#059669; font-weight:700;">Open</span>');
         let actionHtml = '<span style="font-size:11px; color:var(--text-muted);">Not Priced</span>';
         if (pendingBatchReq) {
@@ -1755,15 +1914,16 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
           actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${Math.max(0, Number(firstPlan.amount || 0))}, '${safeB} — ${safeFirstPlan}', ${firstEffVal.days}, '${safeFirstPlan}', 'buy-plans-upi-checkout-panel', { allowInstallments: ${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstPlan.firstInstallmentPercent || 50}, billingCycle: '${safeFirstCycle}' })">${firstPlan.amount > 0 ? (alreadyEnrolled ? 'Renew' : 'Buy Batch') : 'Request Free'}</button>`;
         }
         const unionBooks = normalizePlanIncludedBooks(plans.length > 0 ? plans.flatMap((p) => p.includedBooks || []) : firstPlan.includedBooks);
+        const prettyFirstValid = firstEffVal.validityDate ? formatReadableFeeDate(firstEffVal.validityDate) : '';
         return {
           kind: 'batch',
           title: bName,
           categoryLabel: 'Dedicated Batch',
           cyclesHtml,
           validityText: plans.length > 0
-            ? (firstEffVal.validityDate ? `Till ${firstEffVal.validityDate} (${firstEffVal.days}d)` : `${firstEffVal.days}${plans.length > 1 ? '+' : ''} Days`)
+            ? (prettyFirstValid && prettyFirstValid !== '-' ? `Till ${prettyFirstValid} (${firstEffVal.days}d)` : `${firstEffVal.days}${plans.length > 1 ? '+' : ''} Days`)
             : '-',
-          installmentsText: anyInst ? '2-Part Split Available' : 'Full Payment',
+          installmentsText: isEnrollmentClosed ? 'Admissions Closed' : (anyInst ? '2-Part Split Available' : 'Full Payment'),
           admissionHtml,
           batchesText: `${bName} + RP-Trail (Free)`,
           coursesSummaryText: `${unionMods.length} of ${SPECIAL_COURSE_MODULE_KEYS.length} Courses`,
@@ -1786,13 +1946,13 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             <p style="margin:2px 0 0 0; font-size:12px; color:var(--text-muted);">Compare Free Tier, Member Tiers, and Dedicated Batches across pricing, unlocked sections, and section-scoped test reattempts.</p>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:11px; font-weight:700; color:var(--primary); background:rgba(37,99,235,0.08); border:1px solid rgba(37,99,235,0.2); border-radius:999px; padding:3px 9px; display:inline-flex; align-items:center; gap:5px;">
+            <span id="rp-plan-compare-scroll-hint" style="font-size:11px; font-weight:700; color:var(--primary); background:rgba(37,99,235,0.08); border:1px solid rgba(37,99,235,0.2); border-radius:999px; padding:3px 9px; display:none; align-items:center; gap:5px;">
               <i class="fa-solid fa-arrows-left-right"></i> Scroll / Swipe Left-Right
             </span>
             <span class="tabular-nums" style="font-size:11.5px; font-weight:700; color:var(--text-muted);">${compareCols.length} Plans Compared</span>
           </div>
         </div>
-        <div class="rp-plan-compare-scroll">
+        <div class="rp-plan-compare-scroll" id="rp-plan-compare-scroll-box">
           <table class="rp-plan-compare-table">
             <thead>
               <tr>
@@ -1884,13 +2044,16 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
           </div>
           <div class="rp-merged-plans-filter-bar" role="tablist" aria-label="Filter plans">
             <button type="button" class="rp-merged-plan-filter-btn is-active" data-filter="all" onclick="window.filterMergedBuyPlansGrid('all')">
-              All (${totalMemberCount + totalBatchCount})
+              All (${totalShownCardsCount})
             </button>
             <button type="button" class="rp-merged-plan-filter-btn" data-filter="member" onclick="window.filterMergedBuyPlansGrid('member')">
               <i class="fa-solid fa-crown"></i> Member (${totalMemberCount})
             </button>
             <button type="button" class="rp-merged-plan-filter-btn" data-filter="batch" onclick="window.filterMergedBuyPlansGrid('batch')">
               <i class="fa-solid fa-graduation-cap"></i> Batches (${totalBatchCount})
+            </button>
+            <button type="button" class="rp-merged-plan-filter-btn" data-filter="free" onclick="window.filterMergedBuyPlansGrid('free')">
+              <i class="fa-solid fa-seedling"></i> Free (1)
             </button>
           </div>
         </div>
@@ -1908,12 +2071,13 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
                   <option value="price-desc">Price: High to Low</option>
                   <option value="title-asc">Name: A to Z</option>
                 </select>
-                <span id="rp-merged-plans-visible-count" class="tabular-nums rp-buy-plans-count">${totalMemberCount + totalBatchCount} Plans Shown</span>
+                <span id="rp-merged-plans-visible-count" class="tabular-nums rp-buy-plans-count">${totalShownCardsCount} Plans Shown</span>
               </div>
             </div>
             <div class="rp-merged-plans-grid">
               ${memberCardsHtml}
               ${batchCardsHtml}
+              ${freeTierCardHtml}
             </div>
             <div id="rp-merged-plans-empty-state" style="display:none; padding:22px; border-radius:12px; border:1px dashed var(--border); background:var(--background); text-align:center; font-size:13px; color:var(--text-muted); margin-top:10px;">
               No matching plans found. Clear your search or switch to <strong>All</strong> to view all published plans.
@@ -1933,6 +2097,22 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       ${mergedPlansShowcaseHtml}
       <div id="buy-plans-upi-checkout-panel" class="card" style="display:none; border:2px solid var(--primary); margin-bottom:18px;"></div>
     `;
+
+    const syncCompareScrollHint = () => {
+      const box = document.getElementById('rp-plan-compare-scroll-box');
+      const hint = document.getElementById('rp-plan-compare-scroll-hint');
+      if (!box || !hint) return;
+      const needsScroll = (box.scrollWidth - box.clientWidth) > 4;
+      hint.style.display = needsScroll ? 'inline-flex' : 'none';
+    };
+    window.syncPlanCompareScrollHint = syncCompareScrollHint;
+    requestAnimationFrame(() => syncCompareScrollHint());
+    if (!window._rpCompareHintResizeBound) {
+      window._rpCompareHintResizeBound = true;
+      window.addEventListener('resize', () => {
+        if (typeof window.syncPlanCompareScrollHint === 'function') window.syncPlanCompareScrollHint();
+      });
+    }
   };
 
 window.setStudentFeeHistoryFilter = function (filterVal) {
@@ -2038,9 +2218,9 @@ export function renderStudentFeeHistoryRowsOnly() {
             <div class="rp-fee-kpi-sub">${totalBalDue > 0 ? openBalances.length + ' active balance(s)' : 'All installments cleared'}</div>
           </div>
           <div class="rp-fee-kpi-card" style="--fee-accent: #4f46e5;">
-            <div class="rp-fee-kpi-label">Total Ledger Records</div>
+            <div class="rp-fee-kpi-label">Total Receipts</div>
             <div class="rp-fee-kpi-val mono-num">${rows.length}</div>
-            <div class="rp-fee-kpi-sub">Click approved receipt to print</div>
+            <div class="rp-fee-kpi-sub">Click Receipt to print or download PDF</div>
           </div>
         </div>
       `;
@@ -2069,7 +2249,7 @@ export function renderStudentFeeHistoryRowsOnly() {
     });
 
     if (filtered.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:24px 16px; color:var(--text-muted); font-size:13px;"><i class="fa-solid fa-receipt" style="opacity:0.45; margin-right:6px;"></i>No matching fee transactions found${q ? ' for "' + escapeHtml(_studentHistorySearch) + '"' : ''}.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:24px 16px; color:var(--text-muted); font-size:13px;"><i class="fa-solid fa-receipt" style="opacity:0.45; margin-right:6px;"></i>No matching fee transactions found${q ? ' for "' + escapeHtml(_studentHistorySearch) + '"' : ''}.</td></tr>`;
       return;
     }
 
@@ -2082,40 +2262,46 @@ export function renderStudentFeeHistoryRowsOnly() {
       const amt = getEffectiveFeeAmountPaid(r);
       const totalFee = Number(r.TotalPlanFee || 0) || 0;
       const remBal = getEffectiveFeeRemainingBalance(r);
-      const instLabel = String(r.InstallmentLabel || r.InstallmentNo || 'Full Payment').trim();
+      const rawInstLabel = String(r.InstallmentLabel || r.InstallmentNo || '').trim();
       const couponCode = String(r.CouponCode || '').trim();
       const discAmt = Number(r.DiscountAmount || 0) || 0;
+      const showInstPill = Boolean(rawInstLabel && rawInstLabel !== '-' && !(couponCode && /coupon|₹0|zero/i.test(rawInstLabel)));
       const utr = r.UTR || '-';
+      const rawPayMode = String(r.PaymentMode || '').trim();
+      const payModeClean = (amt === 0 && couponCode && couponCode !== '-')
+        ? 'Coupon Grant'
+        : (/100%\s*coupon|zero\s*fee|₹0/i.test(rawPayMode) ? 'Free Grant' : (rawPayMode || 'UPI'));
       const payDate = formatReadableFeeDate(r.Timestamp || r.PaymentDate || '-');
-      const validTill = r.ValidityUntil || r.ValidUntil || '-';
-      const remarks = cleanFeeRemarksForDisplay(r.Remarks);
+      const validTill = resolveFormattedReceiptValidUntil(r);
+      const rawRemarks = cleanFeeRemarksForDisplay(r.Remarks);
+      const remarks = (couponCode && /coupon|free|₹0/i.test(rawRemarks)) ? '' : rawRemarks;
       const normSt = normalizeFeeStatusDisplay(r.Status);
 
       return `
         <tr>
-          <td class="mono-num" style="font-weight:700; white-space:nowrap;">${escapeHtml(receiptNo)}</td>
           <td>
             <div style="font-weight:800; color:var(--secondary);">${escapeHtml(planTitle)}</div>
             <div style="font-size:11px; color:var(--text-muted);">${isMem ? 'Member Fee' : 'Batch Fee'} · ${escapeHtml(batchSub)}</div>
-            <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:3px;">
-              ${instLabel && instLabel !== '-' ? `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:4px; background:rgba(37,99,235,0.09); color:var(--primary);">${escapeHtml(instLabel)}</span>` : ''}
-              ${couponCode && couponCode !== '-' ? `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:4px; background:rgba(16,185,129,0.12); color:#047857;"><i class="fa-solid fa-tag"></i> ${escapeHtml(couponCode)}${discAmt > 0 ? ' (-₹' + discAmt.toLocaleString('en-IN') + ')' : ''}</span>` : ''}
-            </div>
+            <div class="mono-num" style="font-size:10.5px; font-weight:700; color:var(--text-muted); margin-top:2px;">Receipt #${escapeHtml(receiptNo)}</div>
+            ${(showInstPill || (couponCode && couponCode !== '-')) ? `
+              <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:4px;">
+                ${showInstPill ? `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:4px; background:rgba(37,99,235,0.09); color:var(--primary);">${escapeHtml(rawInstLabel)}</span>` : ''}
+                ${couponCode && couponCode !== '-' ? `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:4px; background:rgba(16,185,129,0.12); color:#047857;"><i class="fa-solid fa-tag"></i> ${escapeHtml(couponCode)}${discAmt > 0 ? ' (-₹' + discAmt.toLocaleString('en-IN') + ')' : ''}</span>` : ''}
+              </div>
+            ` : ''}
           </td>
-          <td class="mono-num">
+          <td class="mono-num" style="white-space:nowrap;">
             <div style="font-weight:900; color:var(--secondary);">₹${amt.toLocaleString('en-IN')}</div>
             ${remBal > 0
               ? `<div style="font-size:10.5px; font-weight:700; color:#b45309;">Bal Due: ₹${remBal.toLocaleString('en-IN')}</div>`
-              : (amt === 0
-                  ? `<div style="font-size:10.5px; color:#047857; font-weight:700;">₹0 (Coupon / Grant)</div>`
-                  : (totalFee > 0 ? `<div style="font-size:10.5px; color:#047857; font-weight:700;">Paid in Full</div>` : ''))}
+              : (amt > 0 && totalFee > 0 ? `<div style="font-size:10.5px; color:#047857; font-weight:700;">Paid in Full</div>` : '')}
           </td>
-          <td class="mono-num"><strong>${escapeHtml(utr)}</strong><div style="font-size:10.5px; color:var(--text-muted);">${escapeHtml(r.PaymentMode || 'UPI')}</div></td>
+          <td class="mono-num"><strong>${escapeHtml(utr)}</strong><div style="font-size:10.5px; color:var(--text-muted);">${escapeHtml(payModeClean)}</div></td>
           <td>${renderFeeStatusBadgeHtml(r.Status)}</td>
           <td class="mono-num" style="font-size:11.5px; color:var(--text-muted); white-space:nowrap;">${escapeHtml(payDate)}</td>
-          <td style="font-size:11.5px;">
+          <td style="font-size:11.5px; white-space:nowrap;">
             <div class="mono-num" style="font-weight:700; color:var(--secondary);">${escapeHtml(validTill)}</div>
-            ${remarks ? `<div style="font-size:11px; color:var(--text-muted);">${escapeHtml(remarks)}</div>` : ''}
+            ${remarks ? `<div style="font-size:11px; color:var(--text-muted); white-space:normal;">${escapeHtml(remarks)}</div>` : ''}
           </td>
           <td>
             ${normSt === 'Approved'
@@ -2134,12 +2320,13 @@ export async function downloadFeeReceiptGstInvoicePdf(receiptNo) {
     return;
   }
   const amtPaid = Math.max(0, Number(getEffectiveFeeAmountPaid(rec)) || 0);
-  const gst = computeGstInvoiceBreakdown(amtPaid, 'fee_receipt');
-  const taxableVal = Number.isFinite(Number(gst?.taxableValue)) ? Number(gst.taxableValue) : amtPaid;
-  const cgstVal = Number.isFinite(Number(gst?.cgstAmount)) ? Number(gst.cgstAmount) : 0;
-  const sgstVal = Number.isFinite(Number(gst?.sgstAmount)) ? Number(gst.sgstAmount) : 0;
-  const totalTaxVal = Number.isFinite(Number(gst?.totalTax)) ? Number(gst.totalTax) : (cgstVal + sgstVal);
-  const grandTotalVal = Number.isFinite(Number(gst?.grandTotal)) ? Number(gst.grandTotal) : amtPaid;
+  const { isGstRegistered, gstin, businessAddress } = resolveReceiptGstContext(rec);
+  const gst = isGstRegistered ? computeGstInvoiceBreakdown(amtPaid, 'fee_receipt') : null;
+  const taxableVal = gst && Number.isFinite(Number(gst.taxableValue)) ? Number(gst.taxableValue) : amtPaid;
+  const cgstVal = gst && Number.isFinite(Number(gst.cgstAmount)) ? Number(gst.cgstAmount) : 0;
+  const sgstVal = gst && Number.isFinite(Number(gst.sgstAmount)) ? Number(gst.sgstAmount) : 0;
+  const totalTaxVal = gst && Number.isFinite(Number(gst.totalTax)) ? Number(gst.totalTax) : (cgstVal + sgstVal);
+  const grandTotalVal = gst && Number.isFinite(Number(gst.grandTotal)) ? Number(gst.grandTotal) : amtPaid;
 
   const rid = sanitizePdfText(rec.ReceiptNo || rec.ReceiptID || receiptNo || 'FEE', 'FEE');
   const isMem = String(rec.FeeType || '').toLowerCase().includes('member');
@@ -2148,10 +2335,13 @@ export async function downloadFeeReceiptGstInvoicePdf(receiptNo) {
   const studentName = sanitizePdfText(rec.StudentName || rec.UserName || rec.Name || portalState.currentUser?.name || 'Student', 'Student');
   const studentId = sanitizePdfText(rec.UserID || portalState.currentUser?.userId || '-', '-');
   const utrRef = sanitizePdfText(rec.UTR || (amtPaid === 0 ? 'FREE-ZERO-FEE' : '-'), '-');
-  const payMode = sanitizePdfText(rec.PaymentMode || (amtPaid === 0 ? 'Coupon / Free Grant' : 'UPI / Online'), 'UPI / Online');
-  const validUntil = sanitizePdfText(rec.ValidityUntil || rec.ValidUntil || '-', '-');
+  const payMode = sanitizePdfText(rec.PaymentMode || (amtPaid === 0 ? 'Coupon Grant' : 'UPI / Online'), 'UPI / Online');
+  const validUntil = sanitizePdfText(resolveFormattedReceiptValidUntil(rec), '-');
   const couponCode = sanitizePdfText(rec.CouponCode || '', '');
   const discAmt = Math.max(0, Number(rec.DiscountAmount || 0) || 0);
+  const rawTotalPlanFee = Math.max(0, Number(rec.TotalPlanFee || 0) || 0);
+  const origFeeVal = rawTotalPlanFee > 0 ? Math.max(rawTotalPlanFee, amtPaid + discAmt) : (amtPaid + discAmt);
+  const remBalVal = getEffectiveFeeRemainingBalance(rec);
   const receiptDateStr = sanitizePdfText(formatReadableFeeDate(rec.Timestamp || rec.PaymentDate || new Date()), new Date().toISOString().slice(0, 10));
   const statusStr = sanitizePdfText(normalizeFeeStatusDisplay(rec.Status), 'Approved');
 
@@ -2170,78 +2360,111 @@ export async function downloadFeeReceiptGstInvoicePdf(receiptNo) {
     const { jsPDF } = await import('jspdf');
     const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
     pdf.setFillColor(15, 23, 42);
-    pdf.rect(0, 0, 210, 34, 'F');
+    pdf.rect(0, 0, 210, isGstRegistered ? 38 : 34, 'F');
     pdf.setTextColor(255, 255, 255);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(16);
     safePdfText(pdf, 'RP SKILL | RANJAN PATHSHALA', 14, 14);
     pdf.setFontSize(10);
     pdf.setFont('helvetica', 'normal');
-    safePdfText(pdf, 'OFFICIAL FEE RECEIPT & TAX INVOICE (SAC 999293)', 14, 22);
+    safePdfText(
+      pdf,
+      isGstRegistered ? 'OFFICIAL FEE RECEIPT & TAX INVOICE (SAC 999293)' : 'OFFICIAL FEE PAYMENT RECEIPT',
+      14,
+      22
+    );
+    if (isGstRegistered && gstin) {
+      pdf.setFontSize(8.5);
+      safePdfText(pdf, `GSTIN: ${sanitizePdfText(gstin)}${businessAddress ? ` | ${sanitizePdfText(businessAddress).slice(0, 58)}` : ''}`, 14, 29);
+      pdf.setFontSize(10);
+    }
     safePdfText(pdf, `Receipt No: ${rid}`, 136, 14);
     safePdfText(pdf, `Date: ${receiptDateStr}`, 136, 22);
 
     pdf.setTextColor(15, 23, 42);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(11);
-    safePdfText(pdf, 'Student & Enrollment Details:', 14, 46);
+    safePdfText(pdf, 'Student & Enrollment Details:', 14, 48);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(10);
-    safePdfText(pdf, `Student Name: ${studentName}`, 14, 53);
-    safePdfText(pdf, `Student ID: ${studentId}`, 14, 59);
-    safePdfText(pdf, `Plan / Course: ${planDesc}`, 14, 65);
-    safePdfText(pdf, `Batch / Scope: ${batchLine}`, 14, 71);
-    safePdfText(pdf, `UTR / Ref: ${utrRef} (${payMode})`, 122, 53);
-    safePdfText(pdf, `Valid Until: ${validUntil}`, 122, 59);
-    safePdfText(pdf, `Status: ${statusStr}`, 122, 65);
+    safePdfText(pdf, `Student Name: ${studentName}`, 14, 55);
+    safePdfText(pdf, `Student ID: ${studentId}`, 14, 61);
+    safePdfText(pdf, `Plan / Course: ${planDesc}`, 14, 67);
+    safePdfText(pdf, `Batch / Scope: ${batchLine}`, 14, 73);
+    safePdfText(pdf, `UTR / Ref: ${utrRef} (${payMode})`, 122, 55);
+    safePdfText(pdf, `Valid Until: ${validUntil}`, 122, 61);
+    safePdfText(pdf, `Status: ${statusStr}`, 122, 67);
 
-    let y = 84;
+    let y = 86;
     pdf.setFillColor(241, 245, 249);
     pdf.rect(14, y, 182, 9, 'F');
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(9.5);
-    safePdfText(pdf, 'Course / Fee Description', 17, y + 6);
-    safePdfText(pdf, 'SAC', 112, y + 6);
-    safePdfText(pdf, 'GST (18%)', 136, y + 6);
-    safePdfText(pdf, 'Taxable (INR)', 166, y + 6);
-    y += 14;
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(10);
-    safePdfText(pdf, planDesc.slice(0, 48), 17, y);
-    safePdfText(pdf, sanitizePdfText(gst?.hsnSac || '999293', '999293'), 112, y);
-    safePdfText(pdf, `Rs. ${totalTaxVal.toFixed(2)}`, 136, y);
-    safePdfText(pdf, `Rs. ${taxableVal.toFixed(2)}`, 166, y);
+    if (isGstRegistered) {
+      safePdfText(pdf, 'Course / Fee Description', 17, y + 6);
+      safePdfText(pdf, 'SAC', 112, y + 6);
+      safePdfText(pdf, 'GST (18%)', 136, y + 6);
+      safePdfText(pdf, 'Taxable (INR)', 166, y + 6);
+      y += 14;
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(10);
+      safePdfText(pdf, planDesc.slice(0, 48), 17, y);
+      safePdfText(pdf, sanitizePdfText(gst?.hsnSac || '999293', '999293'), 112, y);
+      safePdfText(pdf, `Rs. ${totalTaxVal.toFixed(2)}`, 136, y);
+      safePdfText(pdf, `Rs. ${taxableVal.toFixed(2)}`, 166, y);
+    } else {
+      safePdfText(pdf, 'Description', 17, y + 6);
+      safePdfText(pdf, 'Amount (INR)', 166, y + 6);
+      y += 14;
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(10);
+      safePdfText(pdf, planDesc.slice(0, 62), 17, y);
+      safePdfText(pdf, `Rs. ${origFeeVal.toFixed(2)}`, 166, y);
+    }
 
     if (discAmt > 0) {
       y += 8;
       pdf.setTextColor(4, 120, 87);
-      safePdfText(pdf, `Coupon Applied${couponCode && couponCode !== '-' ? ` (${couponCode})` : ''}: - Rs. ${discAmt.toFixed(2)}`, 17, y);
+      safePdfText(pdf, `Promo Coupon Discount${couponCode && couponCode !== '-' ? ` (${couponCode})` : ''}`, 17, y);
+      safePdfText(pdf, `- Rs. ${discAmt.toFixed(2)}`, 166, y);
       pdf.setTextColor(15, 23, 42);
     }
 
     y += 12;
     pdf.setDrawColor(203, 213, 225);
     pdf.line(14, y, 196, y);
-    y += 9;
-    safePdfText(pdf, `Taxable Value: Rs. ${taxableVal.toFixed(2)}`, 128, y);
-    y += 6;
-    safePdfText(pdf, `CGST (9%): Rs. ${cgstVal.toFixed(2)}`, 128, y);
-    y += 6;
-    safePdfText(pdf, `SGST (9%): Rs. ${sgstVal.toFixed(2)}`, 128, y);
+    if (isGstRegistered) {
+      y += 9;
+      safePdfText(pdf, `Taxable Value: Rs. ${taxableVal.toFixed(2)}`, 128, y);
+      y += 6;
+      safePdfText(pdf, `CGST (9%): Rs. ${cgstVal.toFixed(2)}`, 128, y);
+      y += 6;
+      safePdfText(pdf, `SGST (9%): Rs. ${sgstVal.toFixed(2)}`, 128, y);
+    }
     y += 8;
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(12);
-    safePdfText(pdf, `TOTAL PAID: Rs. ${grandTotalVal.toFixed(2)}`, 128, y);
-    y += 16;
-    pdf.setFontSize(9);
+    safePdfText(pdf, `AMOUNT PAID: Rs. ${grandTotalVal.toFixed(2)}`, 128, y);
+    y += 7;
+    pdf.setFontSize(9.5);
     pdf.setFont('helvetica', 'normal');
+    safePdfText(pdf, `Remaining Balance: ${remBalVal > 0 ? 'Rs. ' + remBalVal.toFixed(2) : 'Rs. 0 (Paid in Full)'}`, 128, y);
+    y += 14;
+    pdf.setFontSize(9);
     pdf.setTextColor(100, 116, 139);
-    safePdfText(pdf, 'Educational Training Services (SAC 999293). Computer-generated official fee GST invoice.', 14, y);
-    pdf.save(`RP_Fee_GST_Invoice_${rid.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
-    showToast('Official Fee GST Tax Invoice PDF downloaded!', 'success');
+    safePdfText(
+      pdf,
+      isGstRegistered
+        ? 'Educational Training Services (SAC 999293). Computer-generated official GST invoice.'
+        : 'Computer-generated official fee payment receipt issued by RP Skill | Ranjan Pathshala.',
+      14,
+      y
+    );
+    pdf.save(isGstRegistered ? `RP_Fee_GST_Invoice_${rid.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf` : `RP_Fee_Receipt_${rid.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
+    showToast(isGstRegistered ? 'Official Fee GST Tax Invoice PDF downloaded!' : 'Official Fee Receipt PDF downloaded!', 'success');
   } catch (err) {
-    console.error('Fee Receipt GST Invoice PDF error:', err);
-    showToast('Could not generate Fee GST Invoice PDF.', 'error');
+    console.error('Fee Receipt PDF error:', err);
+    showToast('Could not generate Fee Receipt PDF.', 'error');
   }
 }
 window.downloadFeeReceiptGstInvoicePdf = downloadFeeReceiptGstInvoicePdf;
@@ -2279,13 +2502,12 @@ window.renderFeePaymentHistorySubtab = async function (mountId = 'buy-plans-hist
           <table class="data-table">
             <thead>
               <tr>
-                <th>Receipt No</th>
                 <th>Plan / Batch</th>
-                <th>Amount / Balance</th>
+                <th>Amount</th>
                 <th>UTR / Ref</th>
                 <th>Status</th>
                 <th>Payment Date</th>
-                <th>Valid Until / Remarks</th>
+                <th>Valid Until</th>
                 <th>Receipt</th>
               </tr>
             </thead>
@@ -2366,7 +2588,8 @@ export function buildPrintableFeeReceiptMarkup(rec) {
     const isMem = String(rec.FeeType || '').toLowerCase().includes('member');
     const planName = rec.PlanName || (isMem ? 'Member All-Access Pass' : (rec.Batch || 'Batch Fee'));
     const batchLabel = isMem ? 'Member Tier All-Access' : (rec.Batch || '-');
-    const instLabel = String(rec.InstallmentLabel || rec.InstallmentNo || 'Full Payment').trim();
+    const rawInstLabel = String(rec.InstallmentLabel || rec.InstallmentNo || '').trim();
+    const cleanInstLabel = (!rawInstLabel || /coupon|₹0|zero/i.test(rawInstLabel)) ? 'Full Payment' : rawInstLabel;
     const amountPaid = getEffectiveFeeAmountPaid(rec);
     const discAmt = Math.max(0, Number(rec.DiscountAmount || 0) || 0);
     const rawTotalPlanFee = Math.max(0, Number(rec.TotalPlanFee || 0) || 0);
@@ -2375,19 +2598,29 @@ export function buildPrintableFeeReceiptMarkup(rec) {
     const couponCode = String(rec.CouponCode || '').trim();
     const isZeroPaid = amountPaid === 0;
     const utr = rec.UTR || (isZeroPaid ? 'FREE-ZERO-FEE' : '-');
-    const payMode = rec.PaymentMode || (isZeroPaid ? (couponCode ? '100% Coupon (₹0 Paid)' : 'Free Batch (₹0 Fee)') : 'UPI / QR');
+    const rawPayMode = String(rec.PaymentMode || '').trim();
+    const payMode = (isZeroPaid && couponCode)
+      ? 'Coupon Grant'
+      : (/100%\s*coupon|zero\s*fee|₹0/i.test(rawPayMode) ? (isZeroPaid ? 'Free Grant' : 'UPI / Online') : (rawPayMode || 'UPI / QR'));
     const payDate = formatReadableFeeDate(rec.Timestamp || rec.PaymentDate || '-');
-    const validUntil = rec.ValidityUntil || rec.ValidUntil || '-';
+    const validUntil = resolveFormattedReceiptValidUntil(rec);
     const reviewedBy = rec.ReviewedBy && rec.ReviewedBy !== '-' ? rec.ReviewedBy : 'Institute Accounts Desk';
     const statusLabel = normalizeFeeStatusDisplay(rec.Status);
+    const { isGstRegistered, gstin, businessAddress } = resolveReceiptGstContext(rec);
+    const gst = isGstRegistered ? computeGstInvoiceBreakdown(amountPaid, 'fee_receipt') : null;
 
     return `
       <div class="rp-receipt-sheet">
         <div class="rp-receipt-header">
           <div>
-            <div style="font-size:11px; font-weight:800; letter-spacing:0.1em; text-transform:uppercase; color:#2563eb;">OFFICIAL FEE RECEIPT</div>
+            <div style="font-size:11px; font-weight:800; letter-spacing:0.1em; text-transform:uppercase; color:#2563eb;">${isGstRegistered ? 'OFFICIAL GST RECEIPT' : 'FEE PAYMENT RECEIPT'}</div>
             <h2 style="margin:3px 0 2px 0; font-size:21px; font-weight:900; color:#0f172a;">RP Skill | Ranjan Pathshala</h2>
             <div style="font-size:12px; color:#475569;">Stenography, Typing &amp; Skill Excellence Portal</div>
+            ${isGstRegistered && (gstin || businessAddress) ? `
+              <div style="font-size:11px; color:#475569; margin-top:4px;">
+                ${gstin ? `<strong>GSTIN:</strong> <span class="mono-num">${escapeHtml(gstin)}</span>` : ''}${gstin && businessAddress ? ' · ' : ''}${businessAddress ? escapeHtml(businessAddress) : ''}
+              </div>
+            ` : ''}
           </div>
           <div style="text-align:right;">
             <div style="display:inline-block; padding:4px 10px; border-radius:6px; background:#ecfdf5; border:1px solid #10b981; color:#047857; font-size:11px; font-weight:900; letter-spacing:0.06em;">
@@ -2416,30 +2649,30 @@ export function buildPrintableFeeReceiptMarkup(rec) {
           <thead>
             <tr>
               <th>Description</th>
-              <th style="text-align:right;">Amount (INR)</th>
+              <th style="text-align:right; white-space:nowrap;">Amount (INR)</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td>
                 <strong>${escapeHtml(planName)}</strong>
-                <div style="font-size:11.5px; color:#64748b;">${escapeHtml(batchLabel)} · ${escapeHtml(instLabel)}</div>
+                <div style="font-size:11.5px; color:#64748b;">${escapeHtml(batchLabel)} · ${escapeHtml(cleanInstLabel)}</div>
               </td>
-              <td class="mono-num" style="text-align:right; font-weight:700;">₹${originalPlanFee.toLocaleString('en-IN')}</td>
+              <td class="mono-num" style="text-align:right; font-weight:700; white-space:nowrap;">₹${originalPlanFee.toLocaleString('en-IN')}</td>
             </tr>
             ${discAmt > 0 ? `
               <tr>
                 <td style="color:#047857;">Promo Coupon Discount ${couponCode && couponCode !== '-' ? `(<strong>${escapeHtml(couponCode)}</strong>)` : ''}</td>
-                <td class="mono-num" style="text-align:right; font-weight:700; color:#047857;">- ₹${discAmt.toLocaleString('en-IN')}</td>
+                <td class="mono-num" style="text-align:right; font-weight:700; color:#047857; white-space:nowrap;">- ₹${discAmt.toLocaleString('en-IN')}</td>
               </tr>
             ` : ''}
             <tr class="rp-receipt-total-row">
-              <td><strong>Amount Paid (${escapeHtml(instLabel)})${isZeroPaid ? ' · <span style="color:#047857; font-size:11.5px;">Zero Fee / 100% Discount</span>' : ''}</strong></td>
-              <td class="mono-num" style="text-align:right; font-size:17px; font-weight:900; color:#0f172a;">₹${amountPaid.toLocaleString('en-IN')}</td>
+              <td><strong>Amount Paid</strong></td>
+              <td class="mono-num" style="text-align:right; font-size:17px; font-weight:900; color:#0f172a; white-space:nowrap;">₹${amountPaid.toLocaleString('en-IN')}</td>
             </tr>
             <tr>
-              <td style="font-size:12px; color:#475569;">Remaining Balance Due</td>
-              <td class="mono-num" style="text-align:right; font-weight:800; color:${remBal > 0 ? '#b45309' : '#047857'};">${remBal > 0 ? '₹' + remBal.toLocaleString('en-IN') : '₹0 (Paid in Full)'}</td>
+              <td style="font-size:12px; color:#475569;">Remaining Balance</td>
+              <td class="mono-num" style="text-align:right; font-weight:800; white-space:nowrap; color:${remBal > 0 ? '#b45309' : '#047857'};">${remBal > 0 ? '₹' + remBal.toLocaleString('en-IN') : '₹0 (Paid in Full)'}</td>
             </tr>
           </tbody>
         </table>
@@ -2450,17 +2683,14 @@ export function buildPrintableFeeReceiptMarkup(rec) {
           <div><span style="color:#64748b;">Verified By:</span> <strong style="color:#0f172a;">${escapeHtml(reviewedBy)}</strong></div>
         </div>
 
-        ${(() => {
-          const gst = computeGstInvoiceBreakdown(amountPaid, 'fee_receipt');
-          return `
-            <div class="rp-receipt-gst-strip">
-              <div><span style="color:#475569;">SAC:</span> <strong class="mono-num">${escapeHtml(gst.hsnSac)}</strong> <span style="color:#64748b;">(${gst.gstRatePercent}% GST Incl.)</span></div>
-              <div><span style="color:#475569;">Taxable:</span> <strong class="mono-num">₹${formatInr(gst?.taxableValue, 2)}</strong></div>
-              <div><span style="color:#475569;">CGST (9%):</span> <strong class="mono-num">₹${formatInr(gst?.cgstAmount, 2)}</strong></div>
-              <div><span style="color:#475569;">SGST (9%):</span> <strong class="mono-num">₹${formatInr(gst?.sgstAmount, 2)}</strong></div>
-            </div>
-          `;
-        })()}
+        ${isGstRegistered && gst ? `
+          <div class="rp-receipt-gst-strip">
+            <div><span style="color:#475569;">SAC:</span> <strong class="mono-num">${escapeHtml(gst.hsnSac)}</strong> <span style="color:#64748b;">(${gst.gstRatePercent}% GST Incl.)</span></div>
+            <div><span style="color:#475569;">Taxable:</span> <strong class="mono-num">₹${formatInr(gst?.taxableValue, 2)}</strong></div>
+            <div><span style="color:#475569;">CGST (9%):</span> <strong class="mono-num">₹${formatInr(gst?.cgstAmount, 2)}</strong></div>
+            <div><span style="color:#475569;">SGST (9%):</span> <strong class="mono-num">₹${formatInr(gst?.sgstAmount, 2)}</strong></div>
+          </div>
+        ` : ''}
 
         <div class="rp-receipt-footer">
           <div>
@@ -2514,7 +2744,7 @@ window.downloadCurrentFeeReceiptHtml = function () {
 
 window.downloadCurrentFeeReceiptGstPdf = function () {
     if (!_activePrintableReceiptRecord) {
-      safeNotify('Please open a receipt first to download the GST Invoice PDF.');
+      safeNotify('Please open a receipt first to download the PDF receipt.');
       return;
     }
     const rec = _activePrintableReceiptRecord;
@@ -2524,6 +2754,23 @@ window.downloadCurrentFeeReceiptGstPdf = function () {
       return;
     }
     downloadFeeReceiptGstInvoicePdf(rid);
+  };
+
+window.openEnrolledBatchWorkspace = function (batchName, targetTab = 'batchhub', actionToast = '') {
+    const cleanBatch = String(batchName || '').trim();
+    if (cleanBatch) {
+      window.currentDashboardMonitoredBatch = cleanBatch;
+      const sel = document.getElementById('dashboard-batch-monitor-select');
+      if (sel && Array.from(sel.options || []).some((o) => o.value === cleanBatch)) {
+        sel.value = cleanBatch;
+      }
+    }
+    if (actionToast) {
+      showToast(actionToast, 'info');
+    }
+    if (typeof navigateTo === 'function') {
+      navigateTo(targetTab, true, true);
+    }
   };
 
 window.renderProfileFeesSection = async function (forceRefresh = false) {
@@ -2547,6 +2794,7 @@ window.renderProfileFeesSection = async function (forceRefresh = false) {
       }
     }
 
+    const cfg = getResolvedFeeConfig();
     const myReceipts = mergeManualZeroInvoicesForUser(
       (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts)) ? portalState.globalData.userFeeReceipts : [],
       cu
@@ -2558,6 +2806,7 @@ window.renderProfileFeesSection = async function (forceRefresh = false) {
     const installmentMap = typeof computeStudentBatchInstallmentLedger === 'function'
       ? computeStudentBatchInstallmentLedger(cu.userId)
       : {};
+    const activeMonitoredBatch = String(window.currentDashboardMonitoredBatch || userBatches[0] || '').trim();
 
     const cardGradients = [
       'linear-gradient(135deg, #10b981, #0d9488)',
@@ -2566,6 +2815,11 @@ window.renderProfileFeesSection = async function (forceRefresh = false) {
       'linear-gradient(135deg, #f59e0b, #ea580c)',
       'linear-gradient(135deg, #0284c7, #2563eb)'
     ];
+
+    const isPlaceholderValidity = (val) => {
+      const s = String(val || '').trim().toLowerCase();
+      return !s || s === '-' || s === 'active' || s === 'active (assigned)' || s === 'assigned';
+    };
 
     const enrolledCardsHtml = userBatches.map((batchName, idx) => {
       const bStr = String(batchName || '').trim();
@@ -2578,7 +2832,27 @@ window.renderProfileFeesSection = async function (forceRefresh = false) {
         normalizeFeeStatusDisplay(r.Status) === 'Approved' &&
         String(r.Batch || '').toLowerCase() === bStr.toLowerCase()
       );
-      const validTill = latestApproved?.ValidUntil || (isActiveMember ? cu.membershipValidUntil : cu.enrollmentValidUntil) || '';
+      const batchPlansList = (cfg.batchPlans && cfg.batchPlans[bStr]) ? cfg.batchPlans[bStr] : [];
+      const matchedBatchPlan = latestApproved?.PlanName
+        ? batchPlansList.find((p) => String(p.name || '').trim().toLowerCase() === String(latestApproved.PlanName).trim().toLowerCase()) || batchPlansList[0]
+        : batchPlansList[0];
+
+      const receiptValidRaw = latestApproved?.ValidityUntil || latestApproved?.ValidUntil || '';
+      const batchMetaValid = !isFreeTrail ? getBatchValidityYmdForFee(bStr) : '';
+      const profileValidRaw = isActiveMember ? cu.membershipValidUntil : cu.enrollmentValidUntil;
+      const resolvedValidRaw = !isPlaceholderValidity(receiptValidRaw)
+        ? receiptValidRaw
+        : (!isPlaceholderValidity(batchMetaValid)
+            ? batchMetaValid
+            : (!isPlaceholderValidity(profileValidRaw) ? profileValidRaw : ''));
+      const formattedValidTill = resolvedValidRaw ? formatReadableFeeDate(resolvedValidRaw) : '';
+
+      const courseScopeText = isFreeTrail
+        ? 'Public Trial Pool (Audio, Pitman, Typing, CBT)'
+        : (isActiveMember
+            ? (formatScopeSummary(cu.memberAccessScope, cu.memberIncludedBatches, cu.memberIncludeUpcoming) || 'All Special Courses')
+            : formatSpecialCoursesSummaryText(matchedBatchPlan?.allowedModules));
+
       const statusText = isFreeTrail
         ? 'Permanent Free Access'
         : hasBalanceDue
@@ -2587,27 +2861,40 @@ window.renderProfileFeesSection = async function (forceRefresh = false) {
       const statusColor = hasBalanceDue ? '#d97706' : '#059669';
       const initials = bStr.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'BT';
       const safeBalPlan = escapeHtml((balInfo && balInfo.planName) || 'Standard Plan').replace(/'/g, "\\'");
+      const isCurrentActiveBatch = activeMonitoredBatch.toLowerCase() === bStr.toLowerCase();
 
       return `
         <div class="rp-enrolled-card" style="--ec-grad: ${grad};">
           <div class="rp-enrolled-card-top">
             <span class="rp-enrolled-badge-icon">${escapeHtml(initials)}</span>
             <div style="min-width: 0; flex: 1;">
-              <div style="font-size: 15px; font-weight: 800; color: var(--secondary); line-height: 1.25;">${escapeHtml(bStr)}</div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <div style="font-size: 15px; font-weight: 800; color: var(--secondary); line-height: 1.25;">${escapeHtml(bStr)}</div>
+                ${isCurrentActiveBatch && userBatches.length > 1
+                  ? '<span style="font-size:10.5px; font-weight:800; color:#047857; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.28); border-radius:6px; padding:2px 7px;">Active Batch</span>'
+                  : ''}
+              </div>
               <div style="font-size: 12px; font-weight: 700; color: ${statusColor}; margin-top: 3px;">${escapeHtml(statusText)}</div>
             </div>
           </div>
           <div class="rp-enrolled-meta">
             <span>${isFreeTrail ? 'Starter Trial Tier' : escapeHtml(latestApproved?.PlanName || (isActiveMember ? (cu.membershipPlan || 'Member Access') : 'Enrolled Batch'))}</span>
             <span aria-hidden="true">&middot;</span>
-            <span>${isFreeTrail ? 'Lifetime Validity' : (validTill ? `Valid till ${escapeHtml(validTill)}` : 'Active Access')}</span>
+            <span>${isFreeTrail ? 'Lifetime Validity' : (formattedValidTill && formattedValidTill !== '-' ? `Valid till ${escapeHtml(formattedValidTill)}` : 'Active Access')}</span>
             ${latestApproved && Number(latestApproved.AmountPaid || 0) > 0 ? `<span aria-hidden="true">&middot;</span><span>Paid ₹${Number(latestApproved.AmountPaid).toLocaleString('en-IN')}</span>` : ''}
+          </div>
+          <div style="font-size:11.5px; color:var(--text-muted); background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:6px 9px; line-height:1.4;">
+            <strong style="color:var(--secondary);">Course Scope:</strong> ${escapeHtml(courseScopeText)}
           </div>
           <div class="rp-enrolled-actions">
             ${hasBalanceDue
               ? `<button type="button" class="btn btn-sm btn-warning" style="background:linear-gradient(135deg,#f59e0b,#ea580c); color:#fff; border:none; border-radius:10px; font-weight:700;" onclick="if(typeof window.switchProfileSubtab==='function') window.switchProfileSubtab('buy-plans'); setTimeout(()=>window.openStudentUpiFeeCheckout('batch', '${safeB}', ${balInfo.totalPlanFee}, '${safeB} — Installment 2 / Balance', ${balInfo.validityDays}, '${safeBalPlan}', 'buy-plans-upi-checkout-panel', { mode: 'balance', remainingBalance: ${balInfo.remainingBalance}, priorPaid: ${balInfo.totalPaid}, totalPlanFee: ${balInfo.totalPlanFee} }), 120);"><i class="fa-solid fa-wallet"></i> Pay Balance ₹${Number(balInfo.remainingBalance).toLocaleString('en-IN')}</button>`
-              : `<button type="button" class="btn btn-primary btn-sm" style="border-radius:10px;" onclick="navigateTo('dashboard', true, true)"><i class="fa-solid fa-arrow-right"></i> Open Dashboard</button>`
-            }
+              : (isFreeTrail
+                  ? `<button type="button" class="btn btn-primary btn-sm" style="border-radius:10px;" onclick="window.openEnrolledBatchWorkspace('${safeB}', 'audio')"><i class="fa-solid fa-headphones"></i> Start Free Practice</button>`
+                  : `<button type="button" class="btn btn-primary btn-sm" style="border-radius:10px;" onclick="window.openEnrolledBatchWorkspace('${safeB}', 'batchhub')"><i class="fa-solid fa-book-open"></i> View Courses</button>`)}
+            ${!isFreeTrail && userBatches.length > 1 && !isCurrentActiveBatch
+              ? `<button type="button" class="btn btn-secondary btn-sm" style="border-radius:10px;" onclick="window.currentDashboardMonitoredBatch='${safeB}'; if(typeof window.switchDashboardMonitoredBatch==='function') window.switchDashboardMonitoredBatch('${safeB}'); window.renderProfileFeesSection(false); showToast('Switched active batch to ${safeB}.', 'success');"><i class="fa-solid fa-repeat"></i> Switch Active Batch</button>`
+              : ''}
             ${!isFreeTrail
               ? `<button type="button" class="btn btn-secondary btn-sm" style="border-radius:10px;" onclick="if(typeof window.switchProfileSubtab==='function') window.switchProfileSubtab('buy-plans');"><i class="fa-solid fa-rotate"></i> Renew / Upgrade</button>`
               : `<button type="button" class="btn btn-secondary btn-sm" style="border-radius:10px;" onclick="if(typeof window.switchProfileSubtab==='function') window.switchProfileSubtab('buy-plans');"><i class="fa-solid fa-bag-shopping"></i> Explore Paid Batches</button>`

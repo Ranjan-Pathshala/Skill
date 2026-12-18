@@ -879,3 +879,142 @@ export function computeSkillTypingMinGrossStrokes(
   };
 }
 
+/**
+ * Generates evenly distributed milestone quick-jump numbers across large dictionaries
+ * (e.g. for 8904 entries: [1, 1000, 2500, 5000, 7500, 8904]).
+ */
+export function computeWordsQuickJumpIntervals(totalWordsCount: number): number[] {
+  const total = Math.max(0, Math.floor(Number(totalWordsCount) || 0));
+  if (total <= 25) return [];
+
+  const result: number[] = [1];
+  if (total >= 4000) {
+    const cleanMilestones = [1000, 2500, 5000, 7500, 10000, 12500, 15000, 20000, 25000];
+    const eligible = cleanMilestones.filter((m) => m > 1 && m < total * 0.94);
+    if (eligible.length <= 4) {
+      result.push(...eligible);
+    } else {
+      for (let slot = 0; slot < 4; slot++) {
+        const pickIdx = Math.min(eligible.length - 1, Math.round((slot / 3) * (eligible.length - 1)));
+        const val = eligible[pickIdx];
+        if (!result.includes(val)) result.push(val);
+      }
+    }
+  } else {
+    const stepUnit = total >= 1000 ? 100 : (total >= 200 ? 50 : 25);
+    for (const frac of [0.25, 0.5, 0.75]) {
+      const snapped = Math.round((total * frac) / stepUnit) * stepUnit;
+      if (snapped > 1 && snapped < total && !result.includes(snapped)) {
+        result.push(snapped);
+      }
+    }
+  }
+
+  if (!result.includes(total)) result.push(total);
+  return result.sort((a, b) => a - b);
+}
+
+export const WEAK_VAULT_STOPWORDS = new Set<string>([
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'being', 'both', 'but', 'by',
+  'can', 'could', 'did', 'do', 'does', 'done', 'during', 'each', 'either', 'for',
+  'from', 'had', 'has', 'have', 'having', 'he', 'her', 'here', 'hers', 'him', 'his',
+  'how', 'i', 'if', 'in', 'into', 'is', 'it', 'its', 'just', 'like', 'many', 'may',
+  'me', 'might', 'more', 'most', 'must', 'my', 'neither', 'no', 'nor', 'not', 'now',
+  'of', 'off', 'on', 'one', 'only', 'or', 'other', 'our', 'ours', 'out', 'over',
+  'part', 'same', 'say', 'shall', 'she', 'should', 'since', 'so', 'some', 'such',
+  'than', 'that', 'the', 'their', 'theirs', 'them', 'then', 'there', 'these', 'they',
+  'this', 'those', 'though', 'through', 'to', 'too', 'two', 'under', 'until', 'up',
+  'upon', 'us', 'use', 'very', 'was', 'way', 'we', 'well', 'were', 'what', 'when',
+  'where', 'which', 'while', 'who', 'whom', 'whose', 'why', 'will', 'with', 'within',
+  'without', 'would', 'you', 'your', 'yours',
+]);
+
+export function isCommonWeakVaultWord(rawWord: unknown): boolean {
+  const cleaned = String(rawWord ?? '')
+    .toLowerCase()
+    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')
+    .trim();
+  if (!cleaned) return true;
+  if (cleaned.length <= 1) return true;
+  return WEAK_VAULT_STOPWORDS.has(cleaned);
+}
+
+/**
+ * Removes duplicate category prefixes like "Audio Test · Audio Dictation: X" -> "Audio Dictation: X"
+ * or "Pitman Test · Pitman Book: Y" -> "Pitman Book: Y".
+ */
+export function stripRedundantWeakSourcePrefix(rawCategory: unknown, sourceType = ''): string {
+  let s = String(rawCategory ?? '').replace(/\s+/g, ' ').trim();
+  const srcFallback = sourceType === 'pitman'
+    ? 'Pitman Shorthand'
+    : (sourceType === 'typing' ? 'Typing Test' : 'Audio Dictation');
+  if (!s) return srcFallback;
+
+  const outerPrefixMatch = s.match(/^(?:audio|pitman|typing|learning)\s+(?:test|dictation|shorthand)\s*[·:\-–]\s*(.+)$/i);
+  if (outerPrefixMatch && outerPrefixMatch[1]) {
+    const inner = outerPrefixMatch[1].trim();
+    if (/^(?:audio|dictation|pitman|typing|skill\s+typing|learning|shorthand|steno|mastery)/i.test(inner)) {
+      s = inner;
+    }
+  }
+
+  // Also collapse identical repeated prefix before colon ("Pitman Book: Pitman Book: ..." -> single)
+  s = s.replace(/^(Pitman Book|Audio Dictation|Skill Typing|Typing Test)\s*:\s*\1\s*:\s*/i, '$1: ');
+  return s || srcFallback;
+}
+
+export function buildMasteryDrillPassage(
+  rawWords: string[],
+  options: { excludeCommonWords?: boolean; minSentences?: number } = {}
+): { focusWords: string[]; skippedCommonWords: number; passage: string } {
+  const excludeCommon = options.excludeCommonWords !== false;
+  const minSentences = Math.max(4, Math.min(12, Number(options.minSentences) || 8));
+
+  const seen = new Set<string>();
+  const allUnique: string[] = [];
+  for (const rw of rawWords || []) {
+    const w = String(rw || '').trim();
+    if (!w || w.length < 2) continue;
+    const k = w.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    allUnique.push(w);
+  }
+
+  if (allUnique.length === 0) {
+    return { focusWords: [], skippedCommonWords: 0, passage: '' };
+  }
+
+  const nonCommon = excludeCommon ? allUnique.filter((w) => !isCommonWeakVaultWord(w)) : allUnique;
+  const focusWords = nonCommon.length > 0 ? nonCommon : allUnique;
+  const skippedCommonWords = excludeCommon ? Math.max(0, allUnique.length - nonCommon.length) : 0;
+
+  const pick = (idx: number) => focusWords[idx % focusWords.length];
+  const lineCount = Math.max(minSentences, Math.min(10, focusWords.length * 2));
+  const templates = [
+    (a: string, b: string, c: string) => `Ensure accurate strokes for "${a}", "${b}", and "${c}" while maintaining a steady pace.`,
+    (a: string, b: string, c: string) => `The parliamentary note referenced ${a} alongside ${b} before finalizing ${c}.`,
+    (a: string, b: string, c: string) => `Practice distinct consonant outlines: ${a} / ${b} / ${c} / ${a} / ${b}.`,
+    (a: string, b: string, c: string) => `In administrative drafting, clear distinction between ${a} and ${b} prevents confusion over ${c}.`,
+    (a: string, b: string, c: string) => `Dictation drill sequence: ${a}, ${b}, ${c} — check vowel placement carefully.`,
+    (a: string, b: string, c: string) => `Members reviewed matters concerning ${a}, ${b}, and ${c} during the committee briefing.`,
+    (a: string, b: string, c: string) => `Transcribe ${a} without hesitation, followed smoothly by ${b} and ${c}.`,
+    (a: string, b: string, c: string) => `Final outline verification: ${a}, ${b}, ${c}, with clean spacing and punctuation.`,
+  ];
+
+  const sentences: string[] = [];
+  for (let i = 0; i < lineCount; i++) {
+    const w1 = pick(i);
+    const w2 = pick(i + 1);
+    const w3 = pick(i + 2);
+    const fn = templates[i % templates.length];
+    sentences.push(fn(w1, w2, w3));
+  }
+
+  return {
+    focusWords,
+    skippedCommonWords,
+    passage: sentences.join(' '),
+  };
+}
+

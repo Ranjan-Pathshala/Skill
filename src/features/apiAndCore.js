@@ -2522,7 +2522,7 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
                 if (activeBgSyncCount === 0 && pill) {
                   pill.style.display = 'none';
                 }
-              }, 220);
+              }, 160);
             } else {
               pill.style.display = 'none';
             }
@@ -2669,9 +2669,9 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
               const actEl = document.getElementById('footer-active-users');
               const usrEl = document.getElementById('footer-total-users');
               const visEl = document.getElementById('footer-total-visits');
-              if (actEl) actEl.textContent = String(resolvedDashStats.activeUsers);
-              if (usrEl) usrEl.textContent = String(resolvedDashStats.totalUsers);
-              if (visEl) visEl.textContent = String(resolvedDashStats.totalVisits);
+              if (actEl) actEl.textContent = Number(resolvedDashStats.activeUsers || 0).toLocaleString('en-US');
+              if (usrEl) usrEl.textContent = Number(resolvedDashStats.totalUsers || 0).toLocaleString('en-US');
+              if (visEl) visEl.textContent = Number(resolvedDashStats.totalVisits || 0).toLocaleString('en-US');
             }
             if (dashRes.mandatoryMobileVerification !== undefined) {
               window._rpMandatoryMobileVerification = Boolean(dashRes.mandatoryMobileVerification);
@@ -3153,9 +3153,9 @@ export async function fetchPublicFooterStats(force = false, cacheHydrateOnly = f
               portalState.globalData.activeUsers = hydrated.activeUsers;
               portalState.globalData.totalUsers = hydrated.totalUsers;
               portalState.globalData.totalVisits = hydrated.totalVisits;
-              if (activeElement) activeElement.textContent = String(hydrated.activeUsers);
-              if (userElement) userElement.textContent = String(hydrated.totalUsers);
-              if (visitElement) visitElement.textContent = String(hydrated.totalVisits);
+              if (activeElement) activeElement.textContent = Number(hydrated.activeUsers || 0).toLocaleString('en-US');
+              if (userElement) userElement.textContent = Number(hydrated.totalUsers || 0).toLocaleString('en-US');
+              if (visitElement) visitElement.textContent = Number(hydrated.totalVisits || 0).toLocaleString('en-US');
             }
           }
         } catch (e) {}
@@ -4310,6 +4310,12 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         delete payload._quietBackground;
       }
       const didShowBgSync = Boolean(useSilent && portalState.currentUser && !ALWAYS_SILENT_ACTIONS[action] && !quietBackground);
+      const isQuietPrefetchCall = Boolean(payload && payload._quietPrefetch);
+      if (payload && '_quietPrefetch' in payload) {
+        payload = { ...payload };
+        delete payload._quietPrefetch;
+      }
+      let bgSyncIncremented = false;
       if (!useSilent) {
         const friendlyApiLabels = {
           login: 'Signing you in…',
@@ -4350,13 +4356,9 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           reviewBookRefund: 'Updating refund decision…'
         };
         showLoader(true, false, friendlyApiLabels[action] || 'Working on your request…', false);
-      } else if (didShowBgSync && !payload._quietPrefetch) {
+      } else if (didShowBgSync && !isQuietPrefetchCall) {
         setBackgroundSyncIndicator(true, 'Syncing portal data...');
-      }
-      const isQuietPrefetchCall = Boolean(payload && payload._quietPrefetch);
-      if (payload && '_quietPrefetch' in payload) {
-        payload = { ...payload };
-        delete payload._quietPrefetch;
+        bgSyncIncremented = true;
       }
 
       const requestSessionToken = (portalState.currentUser && (portalState.currentUser.sessionToken || portalState.currentUser.token)) ? String(portalState.currentUser.sessionToken || portalState.currentUser.token) : '';
@@ -4869,7 +4871,10 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           if (isServerBusyReply && retries > 0) {
             willRetry = true;
             if (!useSilent) showLoader(false);
-            else if (action !== 'logActivity' && action !== 'getStreamRecord') setBackgroundSyncIndicator(false);
+            else if (bgSyncIncremented) {
+              setBackgroundSyncIndicator(false);
+              bgSyncIncremented = false;
+            }
             await new Promise(resolve => setTimeout(resolve, delay));
             return _coreApiCall(action, payload, useSilent, retries - 1, Math.round(delay * 1.4), skipQueue);
           }
@@ -4915,7 +4920,10 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           if (shouldRetry) {
             willRetry = true;
             if (!useSilent) showLoader(false);
-            else if (action !== 'logActivity' && action !== 'verifySessionToken' && action !== 'getStreamRecord') setBackgroundSyncIndicator(false);
+            else if (bgSyncIncremented) {
+              setBackgroundSyncIndicator(false);
+              bgSyncIncremented = false;
+            }
             await new Promise(resolve => setTimeout(resolve, delay));
             return _coreApiCall(action, payload, useSilent, retries - 1, Math.round(delay * 1.4), skipQueue);
           }
@@ -4950,7 +4958,10 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         } finally {
           if (!willRetry) {
             if (!useSilent) showLoader(false);
-            else if (didShowBgSync && !isQuietPrefetchCall) setBackgroundSyncIndicator(false);
+            else if (bgSyncIncremented) {
+              setBackgroundSyncIndicator(false);
+              bgSyncIncremented = false;
+            }
           }
           if (canShortCache) {
             const curEntry = _inFlightReadRequests.get(cacheKey);

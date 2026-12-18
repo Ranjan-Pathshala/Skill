@@ -608,13 +608,17 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       /* Compact modal header & live telemetry strip */
       #active-test-modal .modal-header {
         padding: 5px 8px !important;
-        gap: 4px !important;
+        gap: 5px !important;
         min-height: 40px !important;
+        flex-wrap: wrap !important;
         flex-shrink: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
       }
       #active-test-modal #test-modal-title {
         font-size: 12px !important;
-        max-width: 125px !important;
+        max-width: 100% !important;
         display: inline-block !important;
         overflow: hidden !important;
         text-overflow: ellipsis !important;
@@ -626,14 +630,14 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
         padding: 3px 8px !important;
       }
       #active-test-modal #live-typing-status-bar {
-        padding: 3px 8px !important;
+        padding: 4px 8px !important;
         font-size: 10.5px !important;
-        gap: 8px !important;
-        flex-wrap: nowrap !important;
-        overflow-x: auto !important;
-        white-space: nowrap !important;
+        row-gap: 4px !important;
+        column-gap: 8px !important;
+        flex-wrap: wrap !important;
+        overflow-x: hidden !important;
+        white-space: normal !important;
         flex-shrink: 0 !important;
-        -webkit-overflow-scrolling: touch;
       }
 
       /* Maximize vertical space and readability for non-typing/non-pitman active tests; typing & pitman use dedicated full-viewport splits */
@@ -674,19 +678,19 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
         border-radius: 10px !important;
       }
       #active-test-modal #active-test-footer-bar {
-        padding: 4px 8px !important;
+        padding: 5px 10px !important;
         gap: 6px !important;
         flex-shrink: 0 !important;
-        flex-wrap: nowrap !important;
-        justify-content: space-between !important;
+        flex-wrap: wrap !important;
+        justify-content: flex-end !important;
       }
       #active-test-modal #active-test-footer-bar .btn {
-        padding: 6px 10px !important;
+        padding: 4px 12px !important;
         font-size: 11.5px !important;
         line-height: 1.2 !important;
-        min-height: 30px !important;
+        min-height: 29px !important;
         height: auto !important;
-        flex: 1 1 0% !important;
+        flex: 0 1 auto !important;
         width: auto !important;
         min-width: 0 !important;
         white-space: nowrap !important;
@@ -2260,9 +2264,10 @@ input[type="search"]::-ms-reveal {
 
 .rp-merged-plans-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-  gap: 13px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
   min-width: 0;
+  align-items: stretch;
 }
 
 .rp-plan-card {
@@ -2274,9 +2279,64 @@ input[type="search"]::-ms-reveal {
   background: var(--surface);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 10px;
   box-shadow: 0 4px 14px -10px rgba(15, 23, 42, 0.14);
   transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.rp-plan-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rp-plan-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
+  padding-top: 12px;
+  margin-top: auto;
+  border-top: 1px dashed var(--plan-border, var(--border));
+  flex-wrap: wrap;
+}
+.rp-plan-card.is-free-tier {
+  --plan-accent: #059669;
+  --plan-border: rgba(16, 185, 129, 0.34);
+  --plan-gradient: linear-gradient(90deg, #10b981, #0d9488);
+}
+.rp-promo-count-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #047857;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  cursor: pointer;
+  transition: background 140ms ease, transform 140ms ease;
+}
+.rp-promo-count-badge:hover {
+  background: rgba(16, 185, 129, 0.2);
+  transform: translateY(-1px);
+}
+.rp-cycle-save-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  background: rgba(16, 185, 129, 0.16);
+  color: #047857;
+  margin-left: 4px;
+  letter-spacing: 0.01em;
+}
+.rp-plan-chip-btn.is-selected .rp-cycle-save-pill {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
 }
 
 .rp-plan-card::before {
@@ -2599,6 +2659,31 @@ input[type="search"]::-ms-reveal {
   background: rgba(37, 99, 235, 0.08);
   border: 1px solid rgba(37, 99, 235, 0.2);
   color: var(--secondary);
+}
+
+.rp-plan-book-tag {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.rp-plan-book-fmt {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid currentColor;
+  white-space: nowrap;
 }
 
 .rp-plan-course-summary-line {

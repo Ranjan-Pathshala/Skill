@@ -13,7 +13,7 @@
                 <i class="fa-solid fa-book-open"></i> Outlines Dictionary
               </button>
               <button type="button" class="rp-segmented-btn" id="words-subtab-btn-replies" data-wsub="replies" onclick="if(typeof window.switchWordsSubtab==='function') window.switchWordsSubtab('replies')">
-                <i class="fa-solid fa-reply-all"></i> Asked Outlines &amp; Replies <span id="words-outline-req-count-badge" style="font-weight: 800; margin-left: 4px; color: #0d9488;">(0)</span>
+                <i class="fa-solid fa-reply-all"></i> Asked Outlines &amp; Replies <span id="words-outline-req-count-badge" style="font-weight: 800; margin-left: 4px; color: inherit; opacity: 0.92;">(0)</span>
               </button>
             </div>
           </div>
@@ -66,21 +66,18 @@
       <div id="words-subpanel-replies" style="display: none;">
         <div class="card" style="padding: 16px 18px; margin-bottom: 14px;">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 12px;">
-            <div style="flex: 1; min-width: min(100%, 220px);">
+            <div style="flex: 1; min-width: min(100%, 240px);">
               <h4 style="margin: 0 0 4px 0; font-size: 15px; font-weight: 800; color: var(--secondary);">
-                <i class="fa-solid fa-file-pen" style="color: #0d9488;"></i> Ask For A Shorthand Outline &amp; Replies
+                <i class="fa-solid fa-file-pen" style="color: #0d9488;"></i> Request a Shorthand Outline &amp; Replies
               </h4>
-              <p style="margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.5;">
-                Submit Any Difficult Word Here. Your Request Goes to the <strong>Outline Replies Desk</strong> Where  Responsible Person Address The Concern & Posts The Stroke and publish It To The Dictionary.
+              <p style="margin: 0; font-size: 12.5px; color: var(--text-muted); line-height: 1.55;">
+                Submit a difficult word here. Our faculty will review your request, post the shorthand outline, and add it to the dictionary.
               </p>
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-              <input type="text" id="words-tab-outline-request-input" class="form-control" placeholder="Type Word To Request..." style="min-width: min(100%, 200px); width: min(100%, 240px); min-height: 36px; padding: 6px 10px; font-size: 12.5px; margin: 0;">
+              <input type="text" id="words-tab-outline-request-input" class="form-control" placeholder="Type a word to request..." style="min-width: min(100%, 210px); width: min(100%, 250px); min-height: 36px; padding: 6px 10px; font-size: 12.5px; margin: 0;">
               <button type="button" class="btn btn-primary btn-sm" style="background: #0d9488; border-color: #0d9488; font-weight: 700; min-height: 36px;" onclick="window.checkAndSubmitWordOutlineRequest(document.getElementById('words-tab-outline-request-input')?.value, 'words-tab')">
-                <i class="fa-solid fa-paper-plane"></i> Ask Outline
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm" style="min-height: 36px;" onclick="window.loadAndRenderOutlineRequestsTracker(false)">
-                <i class="fa-solid fa-rotate"></i> Refresh 
+                <i class="fa-solid fa-paper-plane"></i> Request Outline
               </button>
             </div>
           </div>
@@ -90,12 +87,15 @@
               <div style="font-size: 13px; font-weight: 800; color: var(--secondary);" id="words-outline-tracker-heading">
                 Asked Outlines &amp; Replies
               </div>
-              <div style="display: flex; gap: 6px; align-items: center;">
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
                 <select id="words-outline-reply-filter" class="form-control" style="width: auto; min-height: 32px; font-size: 12px; margin: 0;" onchange="if(typeof window.renderOutlineRepliesFiltered==='function') window.renderOutlineRepliesFiltered()">
                   <option value="all">All Requests</option>
                   <option value="pending">Pending Reply</option>
                   <option value="answered">Answered</option>
                 </select>
+                <button type="button" class="btn btn-secondary btn-sm" style="min-height: 32px;" onclick="window.loadAndRenderOutlineRequestsTracker(false)">
+                  <i class="fa-solid fa-rotate"></i> Refresh
+                </button>
               </div>
             </div>
             <div id="words-outline-requests-list" style="display: flex; flex-direction: column; gap: 10px;"></div>

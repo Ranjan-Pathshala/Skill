@@ -10,12 +10,12 @@ import { onDomReady, scheduleFrameTasks } from '../core/domReady.ts';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, closeAllDeviceNavMenu, ensureHelpDeskFeedbackFormVisible, getMaintenanceConfig, getUserCustomPreferences, getWorkingTabsUnderMaintenance, isUserEmailAlreadyVerified, markUserEmailVerified, markUserMobileVerified, navigateTo, openAllDeviceNavMenu, renderAuthView, renderNotificationCenterUI, sortMaterialsLatestFirst, startUserEngagementSessionTracker, switchAuthTab, syncUnverifiedEmailPortalLockUI, syncVerifiedBadgesAcrossPortal, toggleNotificationCenterDrawer, updateActiveTabHeaderBadge } from './authAndNavigation.js';
 import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
 import { DEFAULT_LOGO_URL, SITE_NAME, _inFlightDashboardSyncPromise, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, closeAllOpenPortalModalsOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, rpWithActionLock, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
-import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
+import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { initLearningTypingTutor, renderVideoCourseView, seedRichDemoDataIfNeeded } from './videoAndTutor.js';
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
 import { buildAlphabetBar, checkMaterialAccessPermissions, getUniversalUrl, initTypingTestWizard, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { renderCbtTestCatalog } from './cbtArena.js';
-import { classifyUniversalResourceUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
+import { classifyExternalPortalLinkLabel, classifyUniversalResourceUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { resolveAuthoritativeFooterStats, resolveHomeworkDateSelection } from '../utils/portalStats.ts';
 import { ensureChartJs, ensureD3 } from '../utils/lazyScripts.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
@@ -84,7 +84,7 @@ export function setupAuthenticatedUI() {
       }
       const dashDateEl = document.getElementById('dash-current-date');
       if (dashDateEl) {
-        dashDateEl.innerText = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+        dashDateEl.innerText = formatHumanReadableDate(new Date());
       }
 
       const isAdminOrSuper = (roleStr === 'admin' || roleStr === 'superadmin');
@@ -177,6 +177,34 @@ export function applyParentInputsLockState(isDifferent) {
       }
     }
 
+let _initialParentDetailsState = {
+      isDifferent: false,
+      name: '',
+      mobile: '',
+      email: ''
+    };
+
+export function updateParentDetailsSaveButtonState() {
+      const btn = document.getElementById('prof-parent-save-btn');
+      if (!btn) return;
+      const chk = document.getElementById('prof-parent-different-chk');
+      const isDifferent = Boolean(chk && chk.checked);
+      const pn = String(document.getElementById('prof-parent-name')?.value || '').trim();
+      const pm = String(document.getElementById('prof-parent-mobile')?.value || '').replace(/\D/g, '').slice(-10);
+      const pe = String(document.getElementById('prof-parent-email')?.value || '').trim().toLowerCase();
+
+      const modeChanged = isDifferent !== Boolean(_initialParentDetailsState.isDifferent);
+      const valuesChanged = isDifferent && (
+        pn !== _initialParentDetailsState.name ||
+        pm !== _initialParentDetailsState.mobile ||
+        pe !== _initialParentDetailsState.email
+      );
+      const hasValidDifferentPayload = !isDifferent || Boolean(pn || pm || pe);
+      const canSave = (modeChanged || valuesChanged) && hasValidDifferentPayload;
+      btn.disabled = !canSave;
+    }
+window.updateParentDetailsSaveButtonState = updateParentDetailsSaveButtonState;
+
 export function toggleParentDetailsDifferentMode(isDifferent) {
       const u = portalState.currentUser || {};
       const chk = document.getElementById('prof-parent-different-chk');
@@ -192,17 +220,16 @@ export function toggleParentDetailsDifferentMode(isDifferent) {
 
       applyParentInputsLockState(diffFlag);
       if (!diffFlag) {
-        // Mirror student details immediately
         if (pn) pn.value = stuName;
         if (pm) pm.value = stuMobile;
         if (pe) pe.value = stuEmail;
       } else {
-        // Clear mirrored student values so user can enter distinct parent details cleanly
         if (pn && pn.value.trim().toLowerCase() === stuName.toLowerCase()) pn.value = '';
         if (pm && pm.value.replace(/\D/g, '').slice(-10) === stuMobile) pm.value = '';
         if (pe && pe.value.trim().toLowerCase() === stuEmail) pe.value = '';
         if (pn) pn.focus();
       }
+      updateParentDetailsSaveButtonState();
     }
 window.toggleParentDetailsDifferentMode = toggleParentDetailsDifferentMode;
 
@@ -213,11 +240,19 @@ export function syncProfileParentDetailsInputs() {
       const pn = document.getElementById('prof-parent-name');
       const pm = document.getElementById('prof-parent-mobile');
       const pe = document.getElementById('prof-parent-email');
-      if (chk) chk.checked = Boolean(resolved.isDifferent);
+      const isDiff = Boolean(resolved.isDifferent);
+      if (chk) chk.checked = isDiff;
       if (pn) pn.value = resolved.parentName || '';
       if (pm) pm.value = resolved.parentMobile || '';
       if (pe) pe.value = resolved.parentEmail || '';
-      applyParentInputsLockState(Boolean(resolved.isDifferent));
+      _initialParentDetailsState = {
+        isDifferent: isDiff,
+        name: isDiff ? String(resolved.parentName || '').trim() : '',
+        mobile: isDiff ? String(resolved.parentMobile || '').replace(/\D/g, '').slice(-10) : '',
+        email: isDiff ? String(resolved.parentEmail || '').trim().toLowerCase() : ''
+      };
+      applyParentInputsLockState(isDiff);
+      updateParentDetailsSaveButtonState();
     }
 
 export async function saveParentDetailsFromProfile() {
@@ -410,10 +445,12 @@ export function cancelProfileUpdateOtpStep() {
         const emailInput = document.getElementById('prof-email');
         const mobileInput = document.getElementById('prof-mobile');
         const passwordInput = document.getElementById('prof-password');
+        const passwordConfirmInput = document.getElementById('prof-password-confirm');
         if (nameInput) nameInput.value = portalState.currentUser.name || '';
         if (emailInput) emailInput.value = portalState.currentUser.email || '';
         if (mobileInput) mobileInput.value = portalState.currentUser.mobile || '';
         if (passwordInput) passwordInput.value = '';
+        if (passwordConfirmInput) passwordConfirmInput.value = '';
       }
     }
 
@@ -424,15 +461,30 @@ export async function saveProfileChanges() {
       const emailInput = document.getElementById('prof-email');
       const mobileInput = document.getElementById('prof-mobile');
       const passwordInput = document.getElementById('prof-password');
+      const passwordConfirmInput = document.getElementById('prof-password-confirm');
 
       const name = (nameInput ? nameInput.value : '').trim();
       const email = (emailInput ? emailInput.value : '').trim().toLowerCase();
       const mobile = (mobileInput ? mobileInput.value : '').trim().replace(/\D/g, '').slice(-10);
       const password = passwordInput ? passwordInput.value : '';
+      const confirmPassword = passwordConfirmInput ? passwordConfirmInput.value : '';
 
       if (!name || !email || mobile.length !== 10) {
         showToast('⚠️ Name, valid Email, and 10-digit Mobile Number are required.');
         return;
+      }
+
+      if (password || confirmPassword) {
+        if (password.length < 4) {
+          showToast('⚠️ New password must be at least 4 characters.');
+          passwordInput?.focus();
+          return;
+        }
+        if (password !== confirmPassword) {
+          showToast('⚠️ New Password and Confirm New Password do not match.');
+          passwordConfirmInput?.focus();
+          return;
+        }
       }
 
       const targetOtpEmail = email || portalState.currentUser.email || '';
@@ -1015,15 +1067,19 @@ export function renderDashboardUI() {
         ? myHist.length
         : ((portalState.globalData.stats && portalState.globalData.stats.totalTestsGiven) ? portalState.globalData.stats.totalTestsGiven : rawHist.length);
 
-      if (document.getElementById('stat-pdfs')) document.getElementById('stat-pdfs').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalPdfs) || pdfCount || 0;
-      if (document.getElementById('stat-words')) document.getElementById('stat-words').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalWords) || wordCount || 0;
-      if (document.getElementById('stat-audios')) document.getElementById('stat-audios').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalAudios) || audioCount || 0;
-      if (document.getElementById('stat-typing-uploaded')) document.getElementById('stat-typing-uploaded').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalTypingTests !== undefined) ? portalState.globalData.stats.totalTypingTests : typingCount;
-      if (document.getElementById('stat-learning-uploaded')) document.getElementById('stat-learning-uploaded').innerText = learningUploadedCount;
-      if (document.getElementById('stat-pitman-uploaded')) document.getElementById('stat-pitman-uploaded').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalPitmanBooks !== undefined) ? portalState.globalData.stats.totalPitmanBooks : pitmanCount;
-      if (document.getElementById('stat-videocourses')) document.getElementById('stat-videocourses').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalVideoCourses !== undefined) ? portalState.globalData.stats.totalVideoCourses : videoCourseCount;
-      if (document.getElementById('stat-cbt-uploaded')) document.getElementById('stat-cbt-uploaded').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalCbtTests !== undefined && portalState.globalData.stats.totalCbtTests > 0) ? portalState.globalData.stats.totalCbtTests : cbtCount;
-      if (document.getElementById('stat-total-tests-given')) document.getElementById('stat-total-tests-given').innerText = totalTestsGivenCount;
+      const fmtStatNum = (val) => {
+        const n = Number(val);
+        return Number.isFinite(n) ? n.toLocaleString('en-US') : String(val ?? 0);
+      };
+      if (document.getElementById('stat-pdfs')) document.getElementById('stat-pdfs').innerText = fmtStatNum((portalState.globalData.stats && portalState.globalData.stats.totalPdfs) || pdfCount || 0);
+      if (document.getElementById('stat-words')) document.getElementById('stat-words').innerText = fmtStatNum((portalState.globalData.stats && portalState.globalData.stats.totalWords) || wordCount || 0);
+      if (document.getElementById('stat-audios')) document.getElementById('stat-audios').innerText = fmtStatNum((portalState.globalData.stats && portalState.globalData.stats.totalAudios) || audioCount || 0);
+      if (document.getElementById('stat-typing-uploaded')) document.getElementById('stat-typing-uploaded').innerText = fmtStatNum((portalState.globalData.stats && portalState.globalData.stats.totalTypingTests !== undefined) ? portalState.globalData.stats.totalTypingTests : typingCount);
+      if (document.getElementById('stat-learning-uploaded')) document.getElementById('stat-learning-uploaded').innerText = fmtStatNum(learningUploadedCount);
+      if (document.getElementById('stat-pitman-uploaded')) document.getElementById('stat-pitman-uploaded').innerText = fmtStatNum((portalState.globalData.stats && portalState.globalData.stats.totalPitmanBooks !== undefined) ? portalState.globalData.stats.totalPitmanBooks : pitmanCount);
+      if (document.getElementById('stat-videocourses')) document.getElementById('stat-videocourses').innerText = fmtStatNum((portalState.globalData.stats && portalState.globalData.stats.totalVideoCourses !== undefined) ? portalState.globalData.stats.totalVideoCourses : videoCourseCount);
+      if (document.getElementById('stat-cbt-uploaded')) document.getElementById('stat-cbt-uploaded').innerText = fmtStatNum((portalState.globalData.stats && portalState.globalData.stats.totalCbtTests !== undefined && portalState.globalData.stats.totalCbtTests > 0) ? portalState.globalData.stats.totalCbtTests : cbtCount);
+      if (document.getElementById('stat-total-tests-given')) document.getElementById('stat-total-tests-given').innerText = fmtStatNum(totalTestsGivenCount);
       if (typeof window.getScheduledLiveTestsList === 'function') {
         const ltRaw = window.getScheduledLiveTestsList() || [];
         const ltNow = Date.now();
@@ -1044,9 +1100,9 @@ export function renderDashboardUI() {
         const totLtEl = document.getElementById('stat-total-live-tests');
         const upLtEl = document.getElementById('stat-upcoming-live-tests');
         const nowLtEl = document.getElementById('stat-live-now-tests');
-        if (totLtEl) totLtEl.innerText = String(ltEligible.length);
-        if (upLtEl) upLtEl.innerText = String(ltUpcoming);
-        if (nowLtEl) nowLtEl.innerText = String(ltLiveNow);
+        if (totLtEl) totLtEl.innerText = fmtStatNum(ltEligible.length);
+        if (upLtEl) upLtEl.innerText = fmtStatNum(ltUpcoming);
+        if (nowLtEl) nowLtEl.innerText = fmtStatNum(ltLiveNow);
       }
 
       const resolvedFooter = resolveAuthoritativeFooterStats({
@@ -1054,8 +1110,8 @@ export function renderDashboardUI() {
         topLevelState: portalState.globalData,
         hasAuthoritativeServerStats: Boolean(portalState.globalData?._authoritativeServerStats)
       });
-      if (document.getElementById('footer-total-users')) document.getElementById('footer-total-users').innerText = resolvedFooter.totalUsers;
-      if (document.getElementById('footer-total-visits')) document.getElementById('footer-total-visits').innerText = resolvedFooter.totalVisits;
+      if (document.getElementById('footer-total-users')) document.getElementById('footer-total-users').innerText = fmtStatNum(resolvedFooter.totalUsers);
+      if (document.getElementById('footer-total-visits')) document.getElementById('footer-total-visits').innerText = fmtStatNum(resolvedFooter.totalVisits);
 
       // Critical above-the-fold UI renders immediately
       renderPromoBanner();
@@ -1439,6 +1495,7 @@ export function renderDashboardCustomBanner() {
           return `
             <div class="rp-dash-carousel-slide">
               <div class="rp-dash-carousel-img-stage">
+                <div class="rp-dash-carousel-blur-bg" style="background-image:url('${escapeHtml(resolvedImg)}')" aria-hidden="true"></div>
                 <img src="${escapeHtml(resolvedImg)}" alt="${escapeHtml(s.title || ('Banner ' + (idx + 1)))}" data-img-src="${escapeHtml(resolvedImg)}" data-img-title="${safeBannerImgTitle}" onclick="openEmbeddedImageModal(this.dataset.imgSrc, this.dataset.imgTitle)" onerror="this.style.opacity='0.2'">
               </div>
               ${showCaption ? `
@@ -1453,6 +1510,7 @@ export function renderDashboardCustomBanner() {
             </div>
           `;
         }
+        const formattedCfgTargetDate = (scheduleType === 'specific_date' && cfg.targetDate) ? (formatHumanReadableDate(cfg.targetDate) || cfg.targetDate) : '';
         return `
           <div class="rp-dash-carousel-slide" style="background:linear-gradient(135deg, rgba(37,99,235,0.10), rgba(99,102,241,0.10)); padding:14px 18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; min-height:88px;">
             <div style="flex:1; min-width:min(100%, 200px);">
@@ -1460,7 +1518,7 @@ export function renderDashboardCustomBanner() {
               ${s.text ? `<div style="font-size:12.5px; color:var(--text-muted); line-height:1.45;">${escapeHtml(s.text)}</div>` : ''}
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
-              ${scheduleType === 'specific_date' && cfg.targetDate ? `<span style="font-size:11px; font-weight:800; color:var(--primary);">📅 ${escapeHtml(cfg.targetDate)}</span>` : ''}
+              ${formattedCfgTargetDate ? `<span style="font-size:11px; font-weight:800; color:var(--primary);">📅 ${escapeHtml(formattedCfgTargetDate)}</span>` : ''}
               ${ctaHtml}
             </div>
           </div>
@@ -1787,6 +1845,9 @@ export function renderUserDashboardLeaderboards() {
         const myRankBadge = myIdx !== -1 ? `Your Rank: #${myIdx + 1}/${catPool.length}` : `${catPool.length} Ranked`;
 
         if (!topEntry) {
+          const emptyClaimCta = /\b(test|exam)\s*$/i.test(cd.label)
+            ? `Submit a ${cd.label} to claim #1 →`
+            : `Submit a ${cd.label} test to claim #1 →`;
           return `
             <div class="rp-topper-card is-empty" onclick="openTodayCompleteLeaderboardModal('${cd.key}')" style="flex: 0 0 255px; min-width: 245px; cursor: pointer; background: var(--surface); border: 1px dashed var(--border); border-top: 3px solid ${cd.color}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; scroll-snap-align: start;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
@@ -1794,7 +1855,7 @@ export function renderUserDashboardLeaderboards() {
                 <span style="font-size: 10px; font-weight: 700; color: var(--text-muted);">${tfLabel}</span>
               </div>
               <div style="font-size: 13px; font-weight: 700; color: var(--text-muted); padding: 6px 0;">No ${cd.label} rank yet</div>
-              <div style="font-size: 11px; color: var(--primary); font-weight: 700;">Submit a ${cd.label} test to claim #1 →</div>
+              <div style="font-size: 11px; color: var(--primary); font-weight: 700;">${emptyClaimCta}</div>
             </div>
           `;
         }
@@ -1839,11 +1900,26 @@ export function renderUserDashboardLeaderboards() {
               <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px;" onclick="scrollToppersCarouselBy(275)" title="Scroll Right"><i class="fa-solid fa-chevron-right"></i></button>
             </div>
           </div>
-          <div id="toppers-autoscroll-track" style="display: flex; gap: 12px; overflow-x: auto; scroll-behavior: smooth; scroll-snap-type: x mandatory; padding: 4px 2px 10px 2px; -webkit-overflow-scrolling: touch;">
-            ${categoryTopperCardsHtml}
+          <div class="rp-toppers-scroll-wrap">
+            <div id="toppers-autoscroll-track" style="display: flex; gap: 12px; overflow-x: auto; scroll-behavior: smooth; scroll-snap-type: x mandatory; padding: 4px 28px 10px 2px; -webkit-overflow-scrolling: touch;">
+              ${categoryTopperCardsHtml}
+            </div>
+            <div id="toppers-scroll-right-fade" class="rp-toppers-right-fade" aria-hidden="true"></div>
           </div>
         </div>
       `;
+
+      const toppersTrackEl = document.getElementById('toppers-autoscroll-track');
+      const toppersFadeEl = document.getElementById('toppers-scroll-right-fade');
+      if (toppersTrackEl && toppersFadeEl) {
+        const syncToppersFade = () => {
+          const hasOverflow = toppersTrackEl.scrollWidth > toppersTrackEl.clientWidth + 6;
+          const atEnd = toppersTrackEl.scrollLeft + toppersTrackEl.clientWidth >= toppersTrackEl.scrollWidth - 8;
+          toppersFadeEl.classList.toggle('is-hidden', !hasOverflow || atEnd);
+        };
+        toppersTrackEl.addEventListener('scroll', syncToppersFade, { passive: true });
+        requestAnimationFrame(syncToppersFade);
+      }
 
       startToppersCarouselAutoScroll();
     }
@@ -3090,9 +3166,10 @@ export function formatTextWithUrlButtons(text, contextTitle = 'Attached Study Ma
             const safeJsUrl = safeUrl.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const kind = classifyUniversalResourceUrl(safeUrl, safeTitleText);
             if (kind === 'external') {
+              const extLabel = classifyExternalPortalLinkLabel(safeUrl, safeTitleText) || 'Open Official Link';
               out += `<br><span style="display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0;">
                 <a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none;">
-                  <i class="fa-solid fa-up-right-from-square"></i> Open Official Link
+                  <i class="fa-solid fa-up-right-from-square"></i> ${esc(extLabel)}
                 </a>
               </span>`;
             } else if (kind === 'audio') {
@@ -3162,7 +3239,11 @@ export function refreshVisibleDataLoadFooters() {
           const cardCount = Array.from(parent.children).filter(
             (ch) => !ch.classList.contains('inline-data-load-status') && !ch.classList.contains('rp-stream-status-footer') && !ch.classList.contains('rp-vc-coming-soon-card')
           ).length;
-          if (!window.isPortalDataLoading && (parentId === 'pdf-grid' || parentId === 'test-history-container' || (cardCount === 0 && node.dataset.endOfList === 'true'))) {
+          if (!window.isPortalDataLoading && parentId !== 'videocourse-grid') {
+            node.remove();
+            return;
+          }
+          if (!window.isPortalDataLoading && cardCount === 0 && node.dataset.endOfList === 'true') {
             node.remove();
             return;
           }
@@ -3304,7 +3385,7 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
         const existingStatus = allStatuses[allStatuses.length - 1] || null;
         allStatuses.slice(0, -1).forEach((dup) => dup.remove());
         if (existingStatus && !window.isPortalDataLoading) {
-          if (isPdfGrid) {
+          if (container.id !== 'videocourse-grid') {
             existingStatus.remove();
           } else {
             delete existingStatus.dataset.cardStreaming;
@@ -3502,6 +3583,10 @@ export function renderAnnouncements() {
       const start = (window.announcementPage - 1) * itemsPerPage;
       const paged = items.slice(start, start + itemsPerPage);
 
+      const annPagBar = document.getElementById('announcement-pagination-controls');
+      if (annPagBar) {
+        annPagBar.style.display = totalPages > 1 ? 'flex' : 'none';
+      }
       if (dotsContainer) {
         dotsContainer.innerHTML = '';
         for (let p = 1; p <= totalPages; p++) {
@@ -3530,7 +3615,7 @@ export function renderAnnouncements() {
         
         let dateOnly = '';
         if (rawDate) {
-          dateOnly = formatLocalDate(rawDate) || String(rawDate).split('T')[0];
+          dateOnly = formatHumanReadableDate(rawDate) || formatLocalDate(rawDate) || String(rawDate).split('T')[0];
         }
 
         const formattedContent = formatTextWithUrlButtons(content, title || 'Official Notice');
@@ -3572,12 +3657,8 @@ let _hwCalOutsideClickBound = false;
 let _hwUserSelectedDate = false;
 
 function _formatHomeworkDateLabel(isoDateStr) {
-  const s = String(isoDateStr || '').trim();
-  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!m) return s || 'Select Date';
-  const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  if (isNaN(dt.getTime())) return s;
-  return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  const formatted = formatHumanReadableDate(isoDateStr);
+  return formatted || String(isoDateStr || '').trim() || 'Select Date';
 }
 
 function _buildHomeworkDateBuckets() {
@@ -3815,7 +3896,7 @@ export function renderHomework() {
 
   const filteredItems = dateMap[targetDate] || [];
   if (hwCountBadge) {
-    hwCountBadge.textContent = `${filteredItems.length} ${filteredItems.length === 1 ? 'Homework' : 'Homeworks'} Uploaded`;
+    hwCountBadge.textContent = `${filteredItems.length} ${filteredItems.length === 1 ? 'Homework Task' : 'Homework Tasks'}`;
   }
 
   if (filteredItems.length === 0) {
@@ -3856,16 +3937,19 @@ export function renderHomework() {
       const batchBadge = hwBatch && hwBatch !== 'ALL_BATCHES'
         ? `<span style="background: rgba(139,92,246,0.15); color: #6d28d9; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; margin-left: 6px;"><i class="fa-solid fa-users-rectangle"></i> ${escapeHtml(hwBatch)}</span>`
         : `<span style="background: rgba(16,185,129,0.12); color: #059669; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; margin-left: 6px;">All Batches</span>`;
+      const rawDetails = String(hw.Details || '').trim();
+      const hasDetails = Boolean(rawDetails && rawDetails !== '-' && rawDetails !== '—' && rawDetails.toUpperCase() !== 'N/A');
       return `
       <div style="${idx > 0 ? 'margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px;' : ''}">
         <strong style="color:var(--secondary); font-size: 14px;">${escapeHtml(hw.Title || '')}${batchBadge}</strong>
-        <p style="margin-top: 4px;">${formatTextWithUrlButtons(hw.Details || '', hw.Title || 'Daily Homework')}</p>
+        ${hasDetails ? `<p style="margin-top: 4px;">${formatTextWithUrlButtons(rawDetails, hw.Title || 'Daily Homework')}</p>` : ''}
       </div>`;
     }).join('');
 
+    const formattedDueDate = formatHumanReadableDate(dateKey) || dateKey;
     card.innerHTML = `
       <div style="font-size:12px; font-weight:800; color:var(--primary); margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
-        <i class="fa-solid fa-calendar-day"></i> DUE DATE: ${escapeHtml(dateKey)} (${dayHomeworks.length} Task${dayHomeworks.length > 1 ? 's' : ''})
+        <i class="fa-solid fa-calendar-day"></i> DUE DATE: ${escapeHtml(formattedDueDate)} (${dayHomeworks.length} Task${dayHomeworks.length > 1 ? 's' : ''})
       </div>
       ${hwContentHtml}
     `;
@@ -4343,27 +4427,74 @@ export function renderSubtabs(type) {
   container.innerHTML = '';
 
   const normType = String(type || '').toLowerCase().trim();
-  const typeMats = (Array.isArray(portalState.materialsData) ? portalState.materialsData : []).filter(m =>
-    String(m.Type || m.type || '').toLowerCase().trim() === normType
-  );
+  const isAdminViewer = Boolean(portalState.currentUser && String(portalState.currentUser.Role || '').toLowerCase() === 'admin');
+  const getAudioTextForCheck = (m) => (m.ThumbnailUrl && m.ThumbnailUrl !== '-' && !/^https?:\/\//i.test(String(m.ThumbnailUrl).trim()))
+    ? m.ThumbnailUrl
+    : ((!(/^https?:\/\//i.test(String(m.ContentOrUrl || '').trim()))) ? (m.ContentOrUrl || '') : '');
+
+  const isVisibleCatalogMaterial = (m) => {
+    if (!m) return false;
+    const mType = String(m.Type || m.type || '').toLowerCase().trim();
+    if (mType !== normType) return false;
+    if (normType === 'audio' && !isAdminViewer) {
+      const acc = String(m.AccessLevel || 'public').toLowerCase().trim();
+      if (acc === 'admin' || acc === 'admin_only' || acc === 'superadmin' || acc === 'superadmin_only') return false;
+      const txt = getAudioTextForCheck(m);
+      const wCount = countMasterPassageWords(txt);
+      const sCount = countMasterPassageStrokes(txt);
+      const hydrated = (typeof window.isMaterialPayloadHydrated === 'function')
+        ? window.isMaterialPayloadHydrated(m, 'audio')
+        : Boolean(txt && String(txt).trim() !== '-');
+      if (wCount === 0 && sCount === 0 && (hydrated || !window.isPortalDataLoading)) return false;
+    }
+    return true;
+  };
+
+  const resolveCategoryName = (m) => {
+    const rawSub = String(m.Subtab || m.subtab || '').trim();
+    if (rawSub && rawSub !== '-') return rawSub;
+    const rawCat = String(m.Category || m.category || '').trim();
+    if (rawCat && rawCat !== '-') return rawCat;
+    return 'General';
+  };
+
+  const typeMats = (Array.isArray(portalState.materialsData) ? portalState.materialsData : []).filter(isVisibleCatalogMaterial);
   const countBySub = {};
+  const labelByLower = {};
   typeMats.forEach(m => {
-    const sKey = String(m.Subtab || m.subtab || '').trim().toLowerCase();
-    if (sKey) countBySub[sKey] = (countBySub[sKey] || 0) + 1;
+    const resolvedName = resolveCategoryName(m);
+    const sKey = resolvedName.toLowerCase();
+    countBySub[sKey] = (countBySub[sKey] || 0) + 1;
+    if (!labelByLower[sKey]) labelByLower[sKey] = resolvedName;
   });
 
   const matchingSubtabs = (Array.isArray(portalState.subtabsData) ? portalState.subtabsData : []).filter(stb =>
     !stb.Type || String(stb.Type).toLowerCase().trim() === normType
   );
+  const seenLower = new Set();
+  const orderedSubtabs = [];
+  matchingSubtabs.forEach(stb => {
+    const subName = String(stb.SubtabName || '').trim();
+    if (!subName || subName === '-') return;
+    const low = subName.toLowerCase();
+    if (seenLower.has(low)) return;
+    seenLower.add(low);
+    orderedSubtabs.push({ SubtabName: subName });
+  });
+  Object.keys(countBySub).forEach(low => {
+    if (!seenLower.has(low) && countBySub[low] > 0) {
+      seenLower.add(low);
+      orderedSubtabs.push({ SubtabName: labelByLower[low] || low });
+    }
+  });
 
   const savedRaw = String((portalState.currentSubtabFilter && portalState.currentSubtabFilter[type]) || 'ALL').trim();
   const matchedSaved = (savedRaw && savedRaw.toUpperCase() !== 'ALL')
-    ? matchingSubtabs.find(stb => String(stb.SubtabName || '').trim().toLowerCase() === savedRaw.toLowerCase())
+    ? orderedSubtabs.find(stb => String(stb.SubtabName || '').trim().toLowerCase() === savedRaw.toLowerCase())
     : null;
-  // Preserve user-selected subtab during streaming/background data loads instead of shifting back to ALL
   const activeFilter = matchedSaved
     ? matchedSaved.SubtabName
-    : ((savedRaw && savedRaw.toUpperCase() !== 'ALL' && matchingSubtabs.length === 0) ? savedRaw : 'ALL');
+    : ((savedRaw && savedRaw.toUpperCase() !== 'ALL' && orderedSubtabs.length === 0) ? savedRaw : 'ALL');
   if (portalState.currentSubtabFilter) {
     portalState.currentSubtabFilter[type] = activeFilter;
   }
@@ -4381,12 +4512,11 @@ export function renderSubtabs(type) {
   };
   container.appendChild(allBtn);
 
-  matchingSubtabs.forEach(stb => {
+  orderedSubtabs.forEach(stb => {
     const subName = String(stb.SubtabName || '').trim();
     if (!subName || subName === '-') return;
     const isSel = activeFilter !== 'ALL' && subName.toLowerCase() === String(activeFilter).trim().toLowerCase();
     const subCount = countBySub[subName.toLowerCase()] || 0;
-    // Hide empty category tabs like "Modern Magazine (0)" unless currently selected
     if (subCount === 0 && !isSel) return;
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -5409,7 +5539,7 @@ export function setupDedicatedTabsAndMoveSections() {
     }
     if (typeof TAB_DISPLAY_META !== 'undefined' && TAB_DISPLAY_META) {
       TAB_DISPLAY_META['weak-vault'] = { icon: 'fa-solid fa-vault', label: 'My Weak Outlines Vault' };
-      TAB_DISPLAY_META['batchhub'] = { icon: 'fa-solid fa-people-group', label: 'Batch Monitor and communication' };
+      TAB_DISPLAY_META['batchhub'] = { icon: 'fa-solid fa-people-group', label: 'Batch Monitor & Communication' };
       TAB_DISPLAY_META['cbt-revision'] = { icon: 'fa-solid fa-bookmark', label: 'Saved MCQs & Logbook' };
       TAB_DISPLAY_META['planner-goals'] = { icon: 'fa-solid fa-calendar-week', label: 'Study Planner & Daily Goals' };
       delete TAB_DISPLAY_META['official-contacts'];
@@ -5440,7 +5570,7 @@ export function setupDedicatedTabsAndMoveSections() {
         }
       };
 
-      insertNavLiAfter('batchhub', 'fa-solid fa-people-group', 'Batch Monitor and communication', 'livetests');
+      insertNavLiAfter('batchhub', 'fa-solid fa-people-group', 'Batch Monitor & Communication', 'livetests');
       insertNavLiAfter('weak-vault', 'fa-solid fa-vault', 'My Weak Outlines Vault', 'words');
       insertNavLiAfter('cbt-revision', 'fa-solid fa-bookmark', 'Saved MCQs & Logbook', 'cbttest');
 
@@ -5487,8 +5617,8 @@ export function setupDedicatedTabsAndMoveSections() {
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
               <div>
                 <div style="font-size:11.5px; font-weight:700; color:#be123c; margin-bottom:3px;">Shorthand Recovery Workspace</div>
-                <h3 style="margin:0 0 4px 0; font-size:19px; font-weight:800; color:var(--secondary);">My Weak Outlines </h3>
-                <p style="margin:0; font-size:12.5px; color:var(--text-muted); max-width:680px;"> All Missed Or Misspelled Words From Your Dictation &amp; Typing Tests Are Saved Here Automatically.</p>
+                <h3 style="margin:0 0 4px 0; font-size:19px; font-weight:800; color:var(--secondary);">My Weak Outlines</h3>
+                <p style="margin:0; font-size:12.5px; color:var(--text-muted); max-width:680px;">Missed or misspelled words from your dictation and typing tests are saved here automatically.</p>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button type="button" class="btn btn-primary btn-sm" style="background:#e11d48; border:none; font-weight:800;" onclick="if(typeof launchWeakOutlinesCustomDrill==='function') launchWeakOutlinesCustomDrill();">
@@ -5513,11 +5643,11 @@ export function setupDedicatedTabsAndMoveSections() {
                 <div id="weak-vault-kpi-pending" style="font-size:22px; font-weight:900; color:#e11d48; font-variant-numeric:tabular-nums;">0</div>
               </div>
               <div style="padding:10px 14px; border-radius:10px; background:rgba(217,119,6,0.07); border:1px solid rgba(217,119,6,0.25);">
-                <div style="font-size:11px; font-weight:700; color:#b45309;">Highest Mistake Words</div>
+                <div style="font-size:11px; font-weight:700; color:#b45309;">Most Missed Word</div>
                 <div id="weak-vault-kpi-highest" style="font-size:15px; font-weight:900; color:#d97706; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px;">0</div>
               </div>
               <div style="padding:10px 14px; border-radius:10px; background:rgba(37,99,235,0.06); border:1px solid rgba(37,99,235,0.22);">
-                <div style="font-size:11px; font-weight:700; color:var(--primary);">Accurate Words</div>
+                <div style="font-size:11px; font-weight:700; color:var(--primary);">Correct Repetitions</div>
                 <div id="weak-vault-kpi-accurate" style="font-size:22px; font-weight:900; color:var(--primary); font-variant-numeric:tabular-nums;">0</div>
               </div>
               <div style="padding:10px 14px; border-radius:10px; background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.22);">
@@ -5545,12 +5675,18 @@ export function setupDedicatedTabsAndMoveSections() {
             </div>
 
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding-bottom:10px; border-bottom:1px solid var(--border);">
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
                 <button type="button" id="weak-vault-filter-all" class="btn btn-primary btn-sm" onclick="window.setWeakVaultFilterMode('all')">All</button>
                 <button type="button" id="weak-vault-filter-pending" class="btn btn-secondary btn-sm" onclick="window.setWeakVaultFilterMode('pending')">Needs Practice</button>
                 <button type="button" id="weak-vault-filter-mastered" class="btn btn-secondary btn-sm" onclick="window.setWeakVaultFilterMode('mastered')">Mastered</button>
               </div>
-              <input type="text" id="weak-vault-search-input" class="form-control" placeholder="Search Saved Words..." oninput="window.filterWeakOutlinesVaultUI()" style="width:240px; max-width:100%; min-height:36px; font-size:12.5px; margin:0;">
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; margin:0; white-space:nowrap;" title="Exclude common filler words like 'the', 'and', 'of' from the focus list">
+                  <input type="checkbox" id="weak-vault-hide-stopwords-chk" checked style="width:15px; height:15px; accent-color:var(--primary); cursor:pointer;" onchange="if(typeof window.toggleWeakVaultHideCommonWords==='function') window.toggleWeakVaultHideCommonWords(this.checked)">
+                  <span>Hide Common Words</span>
+                </label>
+                <input type="text" id="weak-vault-search-input" class="form-control" placeholder="Search saved words..." oninput="window.filterWeakOutlinesVaultUI()" style="width:220px; max-width:100%; min-height:36px; font-size:12.5px; margin:0;">
+              </div>
             </div>
 
             <div id="weak-vault-bulk-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; border-radius:9px; background:var(--background); border:1px solid var(--border);">
@@ -5589,7 +5725,7 @@ export function setupDedicatedTabsAndMoveSections() {
                 <i class="fa-solid fa-people-group"></i> Batch Workspace
               </div>
               <div class="rp-batchhub-title-row">
-                <h3 class="rp-batchhub-title">Batch Monitor and communication</h3>
+                <h3 class="rp-batchhub-title">Batch Monitor &amp; Communication</h3>
                 <span id="batchhub-topbar-role-badge" class="rp-batchhub-role-meta"></span>
               </div>
               <div id="batchhub-topbar-monitor-meta" class="rp-batchhub-meta-line">

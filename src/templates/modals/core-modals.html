@@ -8,7 +8,7 @@
       </div>
       <div class="rp-outline-viewer-controls" style="display: flex; align-items: center; gap: 5px; flex: 0 1 auto; overflow-x: auto; max-width: 100%; padding: 2px 0; -webkit-overflow-scrolling: touch; scrollbar-width: none;">
         <button type="button" id="embedded-image-prev-btn" class="rp-viewer-ico-btn" onclick="window.navigateEmbeddedImageModal && window.navigateEmbeddedImageModal(-1)" title="Previous Entitled Outline (Scroll Up / Left)" aria-label="Previous Image" style="display: none; flex-shrink: 0;"><i class="fa-solid fa-chevron-left"></i></button>
-        <span id="embedded-image-nav-counter" class="mono-num" style="display: none; font-size: 11px; font-weight: 800; padding: 3px 7px; border-radius: 6px; background: var(--surface-subtle); border: 1px solid var(--border); color: var(--secondary); white-space: nowrap; flex-shrink: 0;">1 / 1</span>
+        <button type="button" id="embedded-image-nav-counter" class="mono-num" onclick="window.toggleEmbeddedImageJumpPopover && window.toggleEmbeddedImageJumpPopover()" title="Click to jump directly to an outline number" aria-label="Jump to outline number" style="display: none; font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 6px; background: var(--surface-subtle); border: 1px solid var(--border); color: var(--secondary); white-space: nowrap; flex-shrink: 0; cursor: pointer;">1 / 1</button>
         <button type="button" id="embedded-image-next-btn" class="rp-viewer-ico-btn" onclick="window.navigateEmbeddedImageModal && window.navigateEmbeddedImageModal(1)" title="Next Entitled Outline (Scroll Down / Right)" aria-label="Next Image" style="display: none; flex-shrink: 0;"><i class="fa-solid fa-chevron-right"></i></button>
         <button type="button" class="rp-viewer-ico-btn" onclick="adjustCustomImageZoom(-0.25)" title="Zoom Out (-)" aria-label="Zoom Out" style="flex-shrink: 0;"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
         <span id="embedded-image-zoom-badge" class="mono-num" style="font-size: 11px; font-weight: 800; padding: 3px 7px; border-radius: 6px; background: rgba(37,99,235,0.14); color: var(--primary); min-width: 44px; text-align: center; flex-shrink: 0;">100%</span>
@@ -18,20 +18,27 @@
         <button type="button" class="rp-viewer-ico-btn" onclick="resetCustomImageZoom()" title="Reset 100%" aria-label="Reset Zoom" style="flex-shrink: 0;"><i class="fa-solid fa-arrows-rotate"></i></button>
         <button type="button" id="embedded-image-download-btn" class="rp-viewer-ico-btn" onclick="window.downloadActiveEmbeddedImage && window.downloadActiveEmbeddedImage()" title="Download Image" aria-label="Download Image" style="color: var(--success); flex-shrink: 0;"><i class="fa-solid fa-download"></i></button>
         <button type="button" class="btn btn-sm rp-exit-fs-btn" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" aria-label="Exit Fullscreen" style="border-radius: 14px; padding: 4px 10px; min-height: 32px; font-size: 11px; white-space: nowrap; flex-shrink: 0;"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label rp-mobile-hide-label">Exit Fullscreen</span></button>
-        <button type="button" class="rp-viewer-ico-btn rp-hide-bar-btn" onclick="window.toggleCompactViewerChrome('embedded-image', true)" title="Hide Top Bar (Maximize View)" aria-label="Hide Top Bar" style="width: auto; border-radius: 10px; padding: 0 9px; gap: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; flex-shrink: 0;"><i class="fa-solid fa-eye-slash"></i> <span class="rp-hide-bar-label">Hide Bar</span></button>
+        <button type="button" class="rp-viewer-ico-btn rp-hide-bar-btn" onclick="window.toggleCompactViewerChrome('embedded-image', true)" title="Hide Top Bar (Maximize View)" aria-label="Hide Top Bar" style="width: auto; border-radius: 10px; padding: 0 10px; gap: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; flex-shrink: 0;"><i class="fa-solid fa-eye-slash"></i> <span class="rp-hide-bar-label">Hide Bar</span></button>
         <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeEmbeddedImageModal()" title="Close Viewer" aria-label="Close" style="flex-shrink: 0;"><i class="fa-solid fa-xmark"></i></button>
       </div>
     </div>
+    <div id="embedded-image-jump-popover" style="display: none; align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; background: var(--surface); border-bottom: 1px solid var(--border); z-index: 26; flex-shrink: 0;">
+      <label for="embedded-image-jump-input" style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">Jump to Entry #:</label>
+      <input type="number" id="embedded-image-jump-input" class="form-control mono-num" min="1" placeholder="1" style="width: 96px; min-height: 30px; padding: 3px 8px; font-size: 12px; margin: 0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.jumpToEmbeddedImageByNumber && window.jumpToEmbeddedImageByNumber(this.value);} else if(event.key==='Escape'){window.toggleEmbeddedImageJumpPopover && window.toggleEmbeddedImageJumpPopover(false);}">
+      <button type="button" class="btn btn-primary btn-sm" style="min-height: 30px; padding: 3px 10px; font-size: 11.5px;" onclick="window.jumpToEmbeddedImageByNumber && window.jumpToEmbeddedImageByNumber(document.getElementById('embedded-image-jump-input')?.value)">Go</button>
+      <button type="button" class="btn btn-secondary btn-sm" style="min-height: 30px; padding: 3px 8px; font-size: 11px;" onclick="window.toggleEmbeddedImageJumpPopover && window.toggleEmbeddedImageJumpPopover(false)">Cancel</button>
+    </div>
     <div id="embedded-image-restore-pill" class="rp-viewer-restore-pill" style="display: none;">
-      <button type="button" class="rp-viewer-ico-btn" onclick="window.toggleCompactViewerChrome('embedded-image', false)" title="Show Controls"><i class="fa-solid fa-eye"></i></button>
+      <button type="button" class="rp-viewer-ico-btn" style="width: auto; padding: 0 9px; gap: 5px; font-size: 11px; font-weight: 700;" onclick="window.toggleCompactViewerChrome('embedded-image', false)" title="Show Controls"><i class="fa-solid fa-sliders"></i> <span>Show Bar</span></button>
       <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeEmbeddedImageModal()" title="Close"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body" id="embedded-image-scroll-stage" style="flex: 1; min-height: 0; display: block; text-align: center; background: var(--background); position: relative; overflow: auto; overscroll-behavior: contain; padding: 6px; cursor: grab;">
       <div id="zoomable-image-wrapper" style="display: inline-block; width: 100%; min-width: 100%; position: relative; z-index: 5; text-align: center;">
-        <img id="embedded-modal-img" src="" alt="Embedded study material preview" draggable="false" referrerPolicy="no-referrer" oncontextmenu="return false;" style="width: auto; max-width: 98%; max-height: calc(100% - 8px); object-fit: contain; display: inline-block; margin: 0 auto; box-shadow: 0 4px 18px rgba(0,0,0,0.18); background: #fff; border-radius: 4px; transition: width 0.15s ease;" onerror="if(window.rpHandleImageError){window.rpHandleImageError(this,true);}else{this.onerror=null;this.src='./logo.png';}">
+        <span id="embedded-image-frame" style="position: relative; display: inline-block; max-width: 100%; overflow: hidden; border-radius: 4px;">
+          <img id="embedded-modal-img" src="" alt="Embedded study material preview" draggable="false" referrerPolicy="no-referrer" oncontextmenu="return false;" style="width: auto; max-width: 100%; max-height: calc(100vh - 76px); object-fit: contain; display: block; margin: 0 auto; box-shadow: 0 4px 18px rgba(0,0,0,0.18); background: #fff; border-radius: 4px; transition: width 0.15s ease;" onerror="if(window.rpHandleImageError){window.rpHandleImageError(this,true);}else{this.onerror=null;this.src='./logo.png';}">
+          <div class="global-watermark-layer" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.06; z-index: 10; pointer-events: none; color: var(--secondary); overflow: hidden;"></div>
+        </span>
       </div>
-      <!-- Watermark Layer positioned ON TOP of the image with pointer-events: none -->
-      <div class="global-watermark-layer" style="position: fixed; inset: 0; width: 100%; height: 100%; opacity: 0.14; z-index: 10; pointer-events: none; color: var(--secondary);"></div>
     </div>
   </div>
 </div>
@@ -110,7 +117,7 @@
       </div>
 
       <!-- Compact Single-Row Search, Filter & Sort Bar -->
-      <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; background: var(--background); border: 1px solid var(--border); border-radius: 10px; flex-shrink: 0;">
+      <div id="transcribe-rule-toolbar" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; background: var(--background); border: 1px solid var(--border); border-radius: 10px; flex-shrink: 0;">
         <div style="position: relative; flex: 1; min-width: 170px;">
           <i class="fa-solid fa-magnifying-glass" style="position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 11px; pointer-events: none;"></i>
           <input type="text" id="transcribe-rule-search-input" class="form-control" placeholder="Search exam rule, minutes, or accuracy..." style="padding: 5px 26px 5px 27px; font-size: 12px; min-height: 30px; margin: 0;" autocomplete="off">
@@ -134,38 +141,38 @@
 
       <!-- Hidden select preserved for backward compatibility -->
       <select id="transcribe-exam-dropdown" class="form-control" style="display: none;" onchange="previewSelectedTranscribeExamRule()"></select>
-      <!-- Expandable Rule Preview Bar (Unclamped when expanded so all 12 parameters remain visible) -->
-      <div id="transcribe-exam-rule-preview" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 12px; flex-shrink: 0; gap: 6px 10px;"></div>
-      <!-- Spacious Flex-1 Scrollable Rule Cards Grid -->
-      <div id="transcribe-exam-cards-grid" class="eval-rule-cards-grid rp-interactive-card-grid" style="flex: 1 0 auto; min-height: 200px; overflow-y: auto; overscroll-behavior: contain; padding: 2px; align-content: start;"></div>
+      <!-- Spacious Rule Cards Grid -->
+      <div id="transcribe-exam-cards-grid" class="eval-rule-cards-grid rp-interactive-card-grid" style="flex: 0 0 auto; max-height: 38vh; overflow-y: auto; overscroll-behavior: contain; padding: 2px; align-content: start;"></div>
+      <!-- Automatic Selected Rule Full Parameter Summary Panel below cards -->
+      <div id="transcribe-exam-rule-preview" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; font-size: 12px; flex-shrink: 0; gap: 6px 10px;"></div>
     </div>
   </div>
 
 <!-- Active Test / Audio / Pitman / Typing Exam Modal -->
   <div class="modal-backdrop" id="active-test-modal" style="display: none; background: rgba(0,0,0,0.95); z-index: 5000; position: fixed; inset: 0; width: 100%; height: 100%;">
     <div class="modal-content watermark-text-container" style="max-width: 100%; width: 100%; height: 100%; max-height: 100%; border-radius: 0; display: flex; flex-direction: column; background: var(--background); overflow: hidden; position: relative; box-sizing: border-box;">
-      <div class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.085; z-index: 30; pointer-events: none;"></div>
+      <div class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.015; z-index: 30; pointer-events: none;"></div>
       
-<div class="modal-header" id="active-test-modal-header" style="background: var(--surface); color: var(--secondary); border-bottom: 1px solid var(--border); padding: 4px 10px; min-height: 38px; display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 6px; flex-shrink: 0;">
-        <div style="display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0;">
+<div class="modal-header" id="active-test-modal-header" style="background: var(--surface); color: var(--secondary); border-bottom: 1px solid var(--border); padding: 4px 10px; min-height: 38px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; flex-shrink: 0; width: 100%; max-width: 100%; box-sizing: border-box;">
+        <div style="display: flex; align-items: center; gap: 6px; flex: 1 1 140px; min-width: 0;">
           <span style="font-size: 12.5px; font-weight: 800; color: var(--primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; min-width: 0;">
             <i class="fa-solid fa-feather"></i> <span id="test-modal-title">RP Skill Exam Studio</span>
           </span>
         </div>
-        <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+        <div id="active-test-header-right-controls" style="display: flex; align-items: center; gap: 6px; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; min-width: 0;">
           <div id="test-header-live-progress" style="display: none; align-items: center; gap: 6px; background: var(--background); border: 1px solid var(--border); padding: 2px 9px; border-radius: 14px; font-size: 11px; font-weight: 800; color: var(--secondary); white-space: nowrap;">
             <span id="test-header-inline-words" class="mono-num" style="color: var(--primary);">0 / 0 W</span>
             <span id="test-header-inline-wpm-sep" style="color: var(--border); display: none;">|</span>
             <span id="test-header-inline-wpm" class="mono-num" style="color: #059669; display: none;">0 WPM</span>
           </div>
-          <div id="test-timer-pill-wrap" style="background: linear-gradient(135deg, #eff6ff, #dbeafe); border: 1px solid #93c5fd; padding: 2px 8px; border-radius: 14px; font-weight: 800; font-size: 11.5px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">
-            <i class="fa-regular fa-clock" id="test-timer-icon" style="color: var(--primary); font-size: 11px;"></i>
-            <span id="test-timer" class="mono-num" style="color: var(--primary); font-weight: 900; font-size: 12px;">--:--</span>
+          <div id="test-timer-pill-wrap" style="background: #0f172a; border: 1px solid #3b82f6; padding: 3px 10px; border-radius: 14px; font-weight: 800; font-size: 11.5px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.18);">
+            <i class="fa-regular fa-clock" id="test-timer-icon" style="color: #60a5fa; font-size: 11px;"></i>
+            <span id="test-timer" class="mono-num" style="color: #f8fafc; font-weight: 900; font-size: 12px;">--:--</span>
           </div>
           <button type="button" id="test-split-layout-toggle-btn" class="btn btn-sm btn-secondary" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 8px; min-height: 26px; display: none; align-items: center; gap: 4px; white-space: nowrap;" onclick="toggleTypingSplitLayoutMode()" title="Switch Split View: Material Top/Bottom vs Left/Right"><i class="fa-solid fa-table-columns"></i> <span id="test-split-layout-toggle-label">Top / Bottom</span></button>
           <button type="button" id="test-header-fullscreen-btn" class="btn btn-sm rp-exit-fs-btn" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 10px; min-height: 26px; display: none; align-items: center; gap: 4px; white-space: nowrap;" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label rp-mobile-hide-label">Exit Fullscreen</span></button>
           <button type="button" id="test-tools-drawer-toggle-btn" class="btn btn-sm btn-secondary" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 9px; min-height: 26px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;" onclick="window.toggleActiveTestToolsBar()" title="Show / Hide Typed Words, Zoom, Hall Noise &amp; Fullscreen"><i class="fa-solid fa-sliders"></i> <span>Tools</span></button>
-          <button type="button" id="test-header-exit-btn" class="btn btn-sm btn-danger" style="display: none; border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 9px; min-height: 26px; white-space: nowrap;" onclick="cancelStenoTest()" title="Exit Dictation Room"><i class="fa-solid fa-xmark"></i> <span class="rp-mobile-hide-label">Exit</span></button>
+          <button type="button" id="test-header-exit-btn" class="btn btn-sm btn-danger" style="display: none; border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 10px; min-height: 26px; white-space: nowrap;" onclick="cancelStenoTest()" title="Back to Audio Dictation Studio"><i class="fa-solid fa-arrow-left"></i> <span class="rp-mobile-hide-label">Back to Studio</span></button>
         </div>
       </div>
 
@@ -194,10 +201,10 @@
           <span id="live-stat-available-wrap" style="display: inline-flex; align-items: center; gap: 4px; background: rgba(37,99,235,0.1); border: 1px solid rgba(37,99,235,0.28); padding: 2px 8px; border-radius: 999px; color: var(--primary); font-size: 10.5px; font-weight: 800;">
             Available: <strong id="live-stat-total-words" class="mono-num">0</strong> W • <strong id="live-stat-total-strokes" class="mono-num">0</strong> Str
           </span>
-          <span id="live-stat-words-wrap">Typed Words: <strong id="live-stat-words" style="color: var(--primary);">0 (1-Space)</strong></span>
+          <span id="live-stat-words-wrap">Words: <strong id="live-stat-words" style="color: var(--primary);">0</strong></span>
           <span id="live-stat-strokes-wrap">Strokes: <strong id="live-stat-strokes" style="color: var(--secondary);">0</strong></span>
           <span id="live-stat-wpm-wrap" style="display: none;">Speed: <strong id="live-stat-wpm" style="color: #10b981;">0 WPM</strong></span>
-          <span id="live-stat-bs-wrap">BS: <strong id="live-stat-backspaces" style="color: #ef4444;">0 / Unlimited</strong></span>
+          <span id="live-stat-bs-wrap">BS: <strong id="live-stat-backspaces" style="color: #ef4444;">0 / Unlim</strong></span>
           <div id="test-split-ratio-wrap" style="display: none; align-items: center; gap: 5px; background: var(--surface); border: 1px solid var(--border); padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: var(--secondary);">
             <i class="fa-solid fa-arrows-left-right" style="color: var(--primary);"></i>
             <span>Split:</span>
@@ -235,11 +242,13 @@
             <i class="fa-solid fa-book-open-reader"></i> Official Commission Reading Time Phase
           </div>
 
+          <div id="mandatory-reading-exercise-title" style="display: none; margin: 0 auto 8px auto; max-width: 560px; font-size: 13.5px; font-weight: 800; color: #f8fafc; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); padding: 5px 14px; border-radius: 10px;"></div>
+
           <h2 id="mandatory-reading-exam-heading" style="margin: 0 0 10px 0; font-size: clamp(18px, 3vw, 28px); font-weight: 900; color: #ffffff; letter-spacing: -0.4px;">
             Read Back Your Shorthand Outlines Carefully
           </h2>
           <p id="mandatory-reading-rule-label" style="margin: 0 auto clamp(12px, 2.4vh, 24px) auto; max-width: 540px; font-size: 13px; line-height: 1.55; color: #cbd5e1; font-weight: 500;">
-            Auto-fetched from selected Evaluation Rule. Review your shorthand notebook outlines before the transcription timer begins.
+            Review your shorthand notebook outlines before the transcription timer begins.
           </p>
 
           <!-- Animated Circular Progress Ring + Glowing Countdown Clock -->
@@ -261,10 +270,16 @@
             </div>
           </div>
 
-          <div style="display: flex; justify-content: center; gap: 14px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-primary" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border: none; padding: 13px 26px; font-size: 14.5px; font-weight: 900; border-radius: 14px; box-shadow: 0 12px 28px rgba(16, 185, 129, 0.35); cursor: pointer;" onclick="skipMandatoryReadingPhaseAndUnlock()">
+          <div style="display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <button type="button" id="mandatory-reading-back-btn" class="btn btn-secondary" style="background: rgba(255, 255, 255, 0.1); color: #e2e8f0; border: 1px solid rgba(255, 255, 255, 0.24); padding: 12px 20px; font-size: 13.5px; font-weight: 700; border-radius: 14px; cursor: pointer;" onclick="window.backToDictationRoomFromReadingPhase && window.backToDictationRoomFromReadingPhase()">
+              &larr; Back to Dictation Room
+            </button>
+            <button type="button" id="mandatory-reading-skip-btn" class="btn btn-primary" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border: none; padding: 13px 26px; font-size: 14.5px; font-weight: 900; border-radius: 14px; box-shadow: 0 12px 28px rgba(16, 185, 129, 0.35); cursor: pointer;" onclick="skipMandatoryReadingPhaseAndUnlock()">
               <i class="fa-solid fa-forward-fast"></i> Skip Reading Time &amp; Start Test Now
             </button>
+            <span id="mandatory-reading-strict-note" style="display: none; align-items: center; gap: 7px; padding: 10px 18px; border-radius: 12px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: #fde68a; font-size: 13px; font-weight: 700;">
+              <i class="fa-solid fa-lock"></i> Official reading time active — transcription begins automatically when timer ends
+            </span>
           </div>
         </div>
       </div>
@@ -284,12 +299,12 @@
 
 <!-- Single Authoritative Footer Controls for Active Test -->
       <div id="active-test-footer-bar" style="background: var(--surface); border-top: 1px solid var(--border); padding: 5px 12px max(6px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; z-index: 120; flex-shrink: 0; width: 100%; box-sizing: border-box;">
-        <div id="test-min-time-lock-badge" style="display: none; flex: 0 1 auto; min-width: 110px; padding: 5px 12px; border-radius: 10px; font-weight: 800; font-size: 11.5px; background: rgba(245, 158, 11, 0.16); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.45); text-align: center; align-items: center; justify-content: center; gap: 6px; margin-right: auto;">
+        <div id="test-min-time-lock-badge" style="display: none; flex: 0 1 auto; min-width: 110px; padding: 4px 10px; border-radius: 9px; font-weight: 800; font-size: 11px; background: rgba(245, 158, 11, 0.16); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.45); text-align: center; align-items: center; justify-content: center; gap: 6px; margin-right: auto;">
           <i class="fa-solid fa-hourglass-half"></i> Unlocks in <span id="test-min-time-countdown">0</span>s
         </div>
-        <button type="button" id="test-pause-btn" class="btn btn-secondary" style="padding: 5px 14px; border-radius: 10px; font-weight: 800; flex: 0 1 auto; min-height: 32px; font-size: 12px;" onclick="togglePauseStenoTest()"><i class="fa-solid fa-pause"></i> Pause</button>
-        <button type="button" id="test-cancel-bottom-btn" class="btn btn-danger" style="padding: 5px 14px; border-radius: 10px; font-weight: 800; flex: 0 1 auto; min-height: 32px; font-size: 12px;" onclick="cancelStenoTest()"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>
-        <button type="button" id="test-submit-btn" class="btn btn-primary" style="padding: 5px 18px; border-radius: 10px; font-weight: 800; flex: 0 1 auto; min-height: 32px; font-size: 12.5px;" onclick="submitStenoTest(event)"><i class="fa-solid fa-circle-check"></i> Submit Test</button>
+        <button type="button" id="test-pause-btn" class="btn btn-secondary" style="padding: 4px 12px; border-radius: 9px; font-weight: 700; flex: 0 1 auto; min-height: 29px; font-size: 11.5px;" onclick="togglePauseStenoTest()"><i class="fa-solid fa-pause"></i> Pause</button>
+        <button type="button" id="test-cancel-bottom-btn" class="btn btn-danger" style="padding: 4px 12px; border-radius: 9px; font-weight: 700; flex: 0 1 auto; min-height: 29px; font-size: 11.5px;" onclick="cancelStenoTest()"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>
+        <button type="button" id="test-submit-btn" class="btn btn-primary" style="padding: 4px 14px; border-radius: 9px; font-weight: 800; flex: 0 1 auto; min-height: 29px; font-size: 12px;" onclick="submitStenoTest(event)"><i class="fa-solid fa-circle-check"></i> Submit Test</button>
       </div>
 
     </div>
@@ -346,7 +361,7 @@
 
   <!-- 👉 NEW: NON-BLOCKING TOP SYNC PROGRESS BAR & PILL FOR INSTANT TAB SWITCHING UX -->
   <div id="top-sync-progress-bar" style="position: fixed; top: 0; left: 0; width: 0%; height: 3px; background: linear-gradient(90deg, #4f46e5, #06b6d4, #10b981); z-index: 99999; transition: width 0.35s ease, opacity 0.3s ease; opacity: 0; pointer-events: none;"></div>
-  <div id="bg-sync-status-pill" style="position: fixed; bottom: 16px; right: 16px; background: rgba(15, 23, 42, 0.92); color: #f8fafc; padding: 7px 14px; border-radius: 999px; font-size: 11px; font-weight: 700; display: none; align-items: center; gap: 8px; z-index: 9999; box-shadow: 0 6px 20px rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.12); pointer-events: none;">
+  <div id="bg-sync-status-pill" style="position: fixed; bottom: 58px; right: 16px; background: rgba(15, 23, 42, 0.92); color: #f8fafc; padding: 7px 14px; border-radius: 999px; font-size: 11px; font-weight: 700; display: none; align-items: center; gap: 8px; z-index: 9999; box-shadow: 0 6px 20px rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.12); pointer-events: none;">
     <i class="fa-solid fa-rotate fa-spin" style="color: #38bdf8;"></i>
     <span id="bg-sync-status-text">Syncing latest data in background...</span>
   </div>

@@ -19,7 +19,7 @@ import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialC
 import { areHomophones, buildEvaluationTokens, computeStenoAlignmentDpAsync, computeStenoAlignmentDpFlat, computeTypingLookaheadBound, extractTokenPunctuation, findOptimalReachedRefCount, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isSingularPluralPairFast, isSpellingMistake, isStrictAudioDictationReport, normalizePunctRuleMode, resolveMasterPassageEvaluationPolicy, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 import { cleanPdfAsciiText, computeTypingHighlightSegments, hasUnsupportedPdfScript, shouldFetchHistoryDetail, shouldRecordProctoringViolation, shouldTryDirectCorsBeforeGasRelay } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
-import { computeBatchAndAllIndiaPercentile, computeSkillTypingMinGrossStrokes, computeTopMistakeAndAccuracySummary, extractPureDurationLabel, formatCleanSubmissionTimestamp, formatSingleSubmissionDateTime, formatTypingPassageOptionLabel, formatTypingWizardDateLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
+import { computeBatchAndAllIndiaPercentile, computeSkillTypingMinGrossStrokes, computeTopMistakeAndAccuracySummary, computeWordsQuickJumpIntervals, extractPureDurationLabel, formatCleanSubmissionTimestamp, formatSingleSubmissionDateTime, formatTypingPassageOptionLabel, formatTypingWizardDateLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors, stripRedundantWeakSourcePrefix } from '../utils/enterpriseHelpers.ts';
 import { aggregateMinuteTelemetryCheckpoints, computeCompletionRateSummary, computeDualTimeSpeedSummary } from '../utils/portalStats.ts';
 import { hasPdfMagic, stampTopWatermarkOnImageBytes, stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 import { createSmoothSubmissionProgressController } from '../utils/submissionProgress.ts';
@@ -1781,7 +1781,7 @@ export function updateLiveTypingStatusBar(statusText = 'Typing...') {
       }
 
       const wEl = document.getElementById('live-stat-words');
-      if (wEl) wEl.innerText = `${Math.round(words)}${is5Stroke ? ' (5-Stroke)' : ' (1-Space)'}`;
+      if (wEl) wEl.innerText = `${Math.round(words)}`;
       const refStrLive = String(portalState.currentReferenceText || '').trim();
       const targetWordsLive = refStrLive
         ? (is5Stroke ? Math.max(1, Math.round(refStrLive.length / 5)) : refStrLive.split(/\s+/).filter(Boolean).length)
@@ -1810,15 +1810,15 @@ export function updateLiveTypingStatusBar(statusText = 'Typing...') {
       const bsEl = document.getElementById('live-stat-backspaces');
       if (bsEl) {
         if (rules.backspaceMode === 'off') {
-          bsEl.innerText = `${portalState.testBackspaces} (BLOCKED)`;
+          bsEl.innerText = `${portalState.testBackspaces} (Blocked)`;
         } else if (rules.backspaceMode === 'until_space') {
-          bsEl.innerText = `${portalState.testBackspaces} (Until Spacebar Only)`;
+          bsEl.innerText = `${portalState.testBackspaces} (Word Only)`;
         } else if (rules.backspaceMode === 'limited') {
           const lim = parseInt(rules.backspaceLimit) || 15;
           const rem = Math.max(0, lim - portalState.testBackspaces);
           bsEl.innerText = `${portalState.testBackspaces} / ${lim} (${rem} left)`;
         } else {
-          bsEl.innerText = `${portalState.testBackspaces} / Unlimited`;
+          bsEl.innerText = `${portalState.testBackspaces} / Unlim`;
         }
       }
       refreshActiveTestAvailableTotals();
@@ -1901,30 +1901,36 @@ export function handleTestKeyDown(event) {
   }
 }
 
-export function adjustTestPhotoZoom(amount) {
-      const curZoom = Number.isFinite(Number(portalState.testPhotoZoom)) && Number(portalState.testPhotoZoom) > 0
-        ? Number(portalState.testPhotoZoom)
-        : 1;
-      portalState.testPhotoZoom = Math.max(0.5, Math.min(4.0, +(curZoom + Number(amount || 0)).toFixed(2)));
+export function setTestPhotoZoomPercent(zoomFactor) {
+      const safeZoom = Math.max(0.5, Math.min(4.0, +(Number(zoomFactor) || 1).toFixed(2)));
+      portalState.testPhotoZoom = safeZoom;
       const wrapper = document.getElementById('test-photo-zoom-wrapper');
       const img = document.getElementById('test-pitman-img');
       const badge = document.getElementById('pitman-photo-zoom-badge');
-      const pct = Math.round(portalState.testPhotoZoom * 100);
+      const pct = Math.round(safeZoom * 100);
       if (wrapper) {
         wrapper.style.transform = 'none';
-        wrapper.style.width = portalState.testPhotoZoom > 1 ? `${pct}%` : '100%';
-        wrapper.style.minWidth = portalState.testPhotoZoom > 1 ? `${pct}%` : '100%';
+        wrapper.style.width = safeZoom > 1 ? `${pct}%` : '100%';
+        wrapper.style.minWidth = safeZoom > 1 ? `${pct}%` : '100%';
       }
       if (img) {
-        img.style.width = portalState.testPhotoZoom > 1 ? '100%' : `${pct}%`;
+        img.style.width = safeZoom > 1 ? '100%' : `${pct}%`;
         img.style.height = 'auto';
-        img.style.maxWidth = portalState.testPhotoZoom > 1 ? 'none' : '100%';
+        img.style.maxWidth = safeZoom > 1 ? 'none' : '100%';
         img.style.maxHeight = 'none';
       }
       if (badge) badge.innerText = `${pct}%`;
     }
+window.setTestPhotoZoomPercent = setTestPhotoZoomPercent;
 
-export function resetTestPhotoZoom() {
+export function adjustTestPhotoZoom(amount) {
+      const curZoom = Number.isFinite(Number(portalState.testPhotoZoom)) && Number(portalState.testPhotoZoom) > 0
+        ? Number(portalState.testPhotoZoom)
+        : 1;
+      setTestPhotoZoomPercent(curZoom + Number(amount || 0));
+    }
+
+export function resetTestPhotoZoom(opts = {}) {
       portalState.testPhotoZoom = 1;
       const wrapper = document.getElementById('test-photo-zoom-wrapper');
       const img = document.getElementById('test-pitman-img');
@@ -1946,8 +1952,10 @@ export function resetTestPhotoZoom() {
         stage.scrollTop = 0;
         stage.scrollLeft = 0;
       }
-      if (badge) badge.innerText = '100% Fit';
-      showToast('Pitman Outline Photo fitted to screen.');
+      if (badge) badge.innerText = 'Fit Width';
+      if (!opts || opts.silent !== true) {
+        showToast('Pitman plate fitted to width.');
+      }
     }
 
 export function handleTypingInputProgress() {
@@ -2080,6 +2088,7 @@ export function renderPitmanList(filterSubtab = 'ALL') {
       }
 
       items = sortMaterialsLatestFirst(items);
+      grid.classList.toggle('rp-single-card-grid', items.length === 1);
 
       streamRenderCardsToContainer(grid, items, (item) => {
         const card = document.createElement('div');
@@ -2102,7 +2111,7 @@ export function renderPitmanList(filterSubtab = 'ALL') {
         const pitmanWordsCount = countMasterPassageWords(item.ContentOrUrl);
         const pitmanStrokesCount = countMasterPassageStrokes(item.ContentOrUrl);
         const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
-        const batchBadgeStr = perms.targetBatch ? ` • 🎯 ${escapeHtml(perms.targetBatch)}` : '';
+        const batchBadgeStr = perms.targetBatch ? ` • ${escapeHtml(perms.targetBatch)}` : '';
         const safeRoleLabelHtml = escapeHtml(perms.requiredRoleLabel || '');
         const safeRoleLabelJs = String(perms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
         const pitmanMatId = escapeHtml(String(item.ID || item.id || ''));
@@ -2115,14 +2124,14 @@ export function renderPitmanList(filterSubtab = 'ALL') {
             <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="${perms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
             ${perms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeRoleLabelHtml}</span></div>`}
           </div>
-          <strong style="margin: 2px 0; color: var(--secondary); font-size: 13px; line-height: 1.32; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeTitleHtml}</strong>
-          <span class="subtab-badge" style="font-size: 10px; padding: 2px 7px;">📂 ${safeSubtabHtml} • 🔒 ${escapeHtml(String(item.AccessLevel || 'public').toUpperCase())}${batchBadgeStr}</span>
-          <span class="subtab-badge" style="margin-top: 2px; font-size: 10px; padding: 2px 7px; background: rgba(16, 185, 129, 0.12); color: #059669; font-weight: 800;">📝 ${pitmanWordsCount} W • ⌨️ ${pitmanStrokesCount} Strokes</span>
-          <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top: 6px; width: 100%;">
+          <strong style="margin: 2px 0; color: var(--secondary); font-size: 13.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeTitleHtml}</strong>
+          <span class="subtab-badge" style="font-size: 10.5px; padding: 2px 8px;">${safeSubtabHtml}${batchBadgeStr}</span>
+          <span class="subtab-badge" style="margin-top: 2px; font-size: 10.5px; padding: 2px 8px; background: rgba(16, 185, 129, 0.12); color: #059669; font-weight: 800;">${pitmanWordsCount} W · ${pitmanStrokesCount} Strokes</span>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top: 6px; width: 100%;">
             ${perms.canView
-              ? `<button class="btn btn-primary btn-sm" ${isPitmanSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick='startPitmanTestById("${pitmanMatId}")'><i class="fa-solid fa-headphones"></i> Transcribe</button>
-                 ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Material" aria-label="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(String(item.AccessLevel || 'public').toLowerCase())}', '${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', 'image', { materialId: '${escapeHtml(String(item.ID || item.id || '')).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' })"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg></button>` : ''}`
-              : `<button class="btn btn-secondary btn-sm" style="flex: 1; width: 100%; font-size: 11px; padding: 5px 8px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
+              ? `<button class="btn btn-primary btn-sm" ${isPitmanSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11.5px; padding: 6px 10px;" onclick='startPitmanTestById("${pitmanMatId}")'><i class="fa-solid fa-book-open"></i> Transcribe</button>
+                 ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11.5px; padding: 6px 10px;" title="Download Shorthand Plate" aria-label="Download Shorthand Plate" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(String(item.AccessLevel || 'public').toLowerCase())}', '${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', 'image', { materialId: '${escapeHtml(String(item.ID || item.id || '')).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' })"><i class="fa-solid fa-download"></i></button>` : ''}`
+              : `<button class="btn btn-secondary btn-sm" style="flex: 1; width: 100%; font-size: 11.5px; padding: 6px 10px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
           </div>
         `;
         return card;
@@ -2231,9 +2240,11 @@ export async function startPitmanTest(item, overrideRuleKey) {
       window.isCopyPasteBlocked = rules.copyPasteRestricted !== false;
 
       // 👉 Requirement #5: Keep Exam Title (Rule Name) distinct from Passage Title (Material Title)
-      window.currentActiveExamRuleTitle = rules.examDisplayName || portalState.activeTestSubtabKey || 'Pitman Shorthand Test';
-      window.currentActivePassageTitle = String(item.Title || 'Pitman Exercise');
-      portalState.currentExamName = `Pitman Test: ${window.currentActiveExamRuleTitle}`;
+      window.currentActiveExamRuleTitle = rules.examDisplayName || portalState.activeTestSubtabKey || 'Pitman Shorthand';
+      window.currentActivePassageTitle = String(item.Title || item.title || 'Pitman Exercise').trim();
+      portalState.currentExamName = window.currentActivePassageTitle.toLowerCase().includes('pitman')
+        ? window.currentActivePassageTitle
+        : `Pitman Book: ${window.currentActivePassageTitle}`;
       const pitmanRuleMins = Math.max(1, parseFloat(rules.timeLimit) || 15);
       portalState.testDurationMinutes = pitmanRuleMins;
       if (window.activeScheduledLiveTestEndTime && Date.now() < window.activeScheduledLiveTestEndTime) {
@@ -2299,16 +2310,17 @@ export async function startPitmanTest(item, overrideRuleKey) {
             <div class="rp-pitman-plate-head">
               <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
                 <strong style="color: var(--secondary); font-size: 12px; white-space: nowrap;"><i class="fa-solid fa-image" style="color: var(--primary);"></i> Plate</strong>
-                <span id="pitman-photo-zoom-badge" class="mono-num" style="font-size: 10.5px; font-weight: 800; color: var(--primary);">100%</span>
+                <span id="pitman-photo-zoom-badge" class="mono-num" style="font-size: 10.5px; font-weight: 800; color: var(--primary);">Fit Width</span>
               </div>
-              <div style="display: flex; gap: 3px; align-items: center; flex-shrink: 0;">
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 7px; font-size: 11px; min-height: 22px;" onclick="adjustTestPhotoZoom(-0.2)" title="Zoom Out Shorthand Plate">-</button>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 7px; font-size: 11px; min-height: 22px;" onclick="adjustTestPhotoZoom(0.2)" title="Zoom In Shorthand Plate">+</button>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 7px; font-size: 10.5px; min-height: 22px;" onclick="resetTestPhotoZoom()" title="Fit Plate to Stage">Fit</button>
+              <div style="display: flex; gap: 4px; align-items: center; flex-shrink: 0;">
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 9px; font-size: 11px; min-height: 26px; font-weight: 800;" onclick="adjustTestPhotoZoom(-0.2)" title="Zoom Out Shorthand Plate">-</button>
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 9px; font-size: 11px; min-height: 26px; font-weight: 700;" onclick="window.setTestPhotoZoomPercent && window.setTestPhotoZoomPercent(1)" title="Reset Zoom to 100%">100%</button>
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 9px; font-size: 11px; min-height: 26px; font-weight: 800;" onclick="adjustTestPhotoZoom(0.2)" title="Zoom In Shorthand Plate">+</button>
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 9px; font-size: 11px; min-height: 26px; font-weight: 700;" onclick="resetTestPhotoZoom()" title="Fit Plate Width to Pane">Fit</button>
               </div>
             </div>
             <div id="test-photo-stage">
-              <div class="global-watermark-layer" style="opacity: 0.16; z-index: 2; pointer-events: none;"></div>
+              <div class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.02; z-index: 2; pointer-events: none;"></div>
               <div id="test-photo-zoom-wrapper">
                 <img id="test-pitman-img" src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(pitmanThumbUrl, 'image') : pitmanThumbUrl)}" referrerpolicy="no-referrer" alt="Pitman Shorthand Plate" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
               </div>
@@ -2323,7 +2335,7 @@ export async function startPitmanTest(item, overrideRuleKey) {
                     autocapitalize="off" 
                     autocomplete="off" 
                     style="font-family: 'Segoe UI', monospace;" 
-                    placeholder="Type Pitman outline transcription here (${rules.examDisplayName || portalState.activeTestSubtabKey} · ${portalState.testDurationMinutes}m)..." 
+                    placeholder="Type your shorthand transcription here..." 
                     oninput="handleTypingInputProgress()"
                     onkeydown="handleTestKeyDown(event)" 
                     onpaste="handleTestPaste(event)" 
@@ -2342,6 +2354,7 @@ export async function startPitmanTest(item, overrideRuleKey) {
       const pitmanStageEl = document.getElementById('test-photo-stage');
       if (pitmanInputEl) pitmanInputEl.style.setProperty('font-size', initPitmanFontSize + 'px', 'important');
       enableActiveExamScrollbarOnlyMode([pitmanStageEl, pitmanInputEl]);
+      resetTestPhotoZoom({ silent: true });
       const fontSizeBadge = document.getElementById('test-header-font-size-badge');
       if (fontSizeBadge) fontSizeBadge.textContent = initPitmanFontSize + 'px';
       let savedPitmanLayout = '';
@@ -2357,7 +2370,7 @@ export async function startPitmanTest(item, overrideRuleKey) {
         pitmanModalEl.style.display = 'flex';
       }
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
-      updateLiveTypingStatusBar('Ready to Type');
+      updateLiveTypingStatusBar('Ready');
       if (typeof renderGlobalWatermark === 'function') {
         renderGlobalWatermark();
       }
@@ -2365,11 +2378,11 @@ export async function startPitmanTest(item, overrideRuleKey) {
         portalState.isTypingTimerStarted = true;
         portalState.testStartTime = Date.now();
         startTestTimer(portalState.testDurationMinutes * 60);
-        updateLiveTypingStatusBar('Countdown Active - Pitman Transcription');
+        updateLiveTypingStatusBar('Live');
         const inputEl = document.getElementById('test-user-input');
         if (inputEl) {
           inputEl.disabled = false;
-          inputEl.placeholder = 'Type Pitman outline transcription here (Timer is active under the selected Pitman evaluation rule)...';
+          inputEl.placeholder = 'Type your shorthand transcription here...';
           inputEl.focus();
         }
       });
@@ -2541,17 +2554,10 @@ export function renderWords(debounced = false, preserveWindow = false) {
     }
     const quickChipsHost = document.getElementById('words-quick-jump-chips');
     if (quickChipsHost) {
-      if (totalWordsCount <= 25) {
+      const candidates = computeWordsQuickJumpIntervals(totalWordsCount);
+      if (candidates.length === 0) {
         quickChipsHost.innerHTML = '';
       } else {
-        const candidates = [1];
-        const stepCandidates = totalWordsCount >= 1000
-          ? [100, 250, 500, 1000, 1500, 2000, 3000, 5000]
-          : (totalWordsCount >= 250 ? [50, 100, 200, 300, 500, 750] : [25, 50, 100, 150, 200]);
-        stepCandidates.forEach((n) => {
-          if (n > 1 && n < totalWordsCount && candidates.length < 6) candidates.push(n);
-        });
-        if (!candidates.includes(totalWordsCount)) candidates.push(totalWordsCount);
         const curWinStart = (window._rpWordsWindowStartIndex || 0) + 1;
         quickChipsHost.innerHTML = candidates.map((n) => {
           const isCur = Math.abs(curWinStart - n) <= 2;
@@ -2655,11 +2661,11 @@ export function renderWords(debounced = false, preserveWindow = false) {
           </div>
         `;
         actionBtnHtml = `
-          <div style="display:flex; gap:5px; margin-top:6px; position:relative; z-index:1;">
+          <div style="display:flex; gap:6px; margin-top:auto; padding-top:4px; position:relative; z-index:1;">
             <button type="button" class="btn btn-primary btn-sm" ${isWordSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index}, materialId: '${safeWordMatId}' })">
               <i class="fa-solid fa-magnifying-glass-plus"></i> Inspect
             </button>
-            ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Outline Image" aria-label="Download Outline Image" onclick="downloadItem('${safeFullUrlForJs}', '${safeTitle}', '${accessLevel}', '${safeWordBatch}', 'image', { materialId: '${safeWordMatId}' })"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg></button>` : ''}
+            ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 9px;" title="Download Outline Image" aria-label="Download Outline Image" onclick="downloadItem('${safeFullUrlForJs}', '${safeTitle}', '${accessLevel}', '${safeWordBatch}', 'image', { materialId: '${safeWordMatId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
           </div>
         `;
       } else {
@@ -2674,7 +2680,7 @@ export function renderWords(debounced = false, preserveWindow = false) {
           </div>
         `;
         actionBtnHtml = `
-          <button type="button" class="btn btn-secondary btn-sm" style="width: 100%; margin-top: 6px; font-size: 11px; padding: 5px 8px; position: relative; z-index: 1;" onclick="showToast('Access Denied: Restricted to ${perms.requiredRoleLabel.replace(/'/g, "\\'")}')">
+          <button type="button" class="btn btn-secondary btn-sm" style="width: 100%; margin-top: auto; padding: 5px 8px; font-size: 11px; position: relative; z-index: 1;" onclick="showToast('Access Denied: Restricted to ${perms.requiredRoleLabel.replace(/'/g, "\\'")}')">
             <i class="fa-solid fa-lock"></i> Locked
           </button>
         `;
@@ -2682,12 +2688,11 @@ export function renderWords(debounced = false, preserveWindow = false) {
 
       card.innerHTML = `
         ${thumbHtml}
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:2px; position:relative; z-index:1;">
-          <span class="mono-num" style="font-size: 10px; font-weight: 800; color: var(--primary);">Sl. No. ${serialNo}</span>
-          ${canView ? `<span style="font-size: 9.5px; font-weight: 800; color: #059669;"><i class="fa-solid fa-lock-open"></i> Unlocked</span>` : `<span style="font-size: 9.5px; font-weight: 800; color: #dc2626;"><i class="fa-solid fa-lock"></i> Locked</span>`}
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:2px; position:relative; z-index:1;">
+          <span class="mono-num" style="font-size: 10.5px; font-weight: 800; color: var(--primary);">#${serialNo}</span>
+          <span class="subtab-badge" style="font-size: 9.5px; padding: 1px 6px;">${escapeHtml(w.Category || 'General')}</span>
         </div>
-        <strong style="font-size: 13px; margin-bottom: 2px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; position: relative; z-index: 1; color: var(--secondary);">${safeTitle}</strong>
-        <span class="subtab-badge" style="position:relative; z-index:1; font-size: 10px; padding: 2px 7px;">📁 ${escapeHtml(w.Category || 'General')}</span>
+        <strong style="font-size: 13px; margin-bottom: 4px; line-height: 1.32; min-height: 34px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; position: relative; z-index: 1; color: var(--secondary);">${safeTitle}</strong>
         ${actionBtnHtml}
       `;
       return card;
@@ -3012,14 +3017,39 @@ export function renderMaterialsList(type, filterSubtab) {
     if (!grid) return;
 
     const normalizedTargetType = String(type || '').toLowerCase().trim();
+    const isAdminViewer = Boolean(portalState.currentUser && String(portalState.currentUser.Role || '').toLowerCase() === 'admin');
+    const resolveMatCategory = (m) => {
+      const rawSub = String(m.Subtab || m.subtab || '').trim();
+      if (rawSub && rawSub !== '-') return rawSub;
+      const rawCat = String(m.Category || m.category || '').trim();
+      if (rawCat && rawCat !== '-') return rawCat;
+      return 'General';
+    };
+    const extractAudioTranscriptText = (m) => (m.ThumbnailUrl && m.ThumbnailUrl !== '-' && !/^https?:\/\//i.test(String(m.ThumbnailUrl).trim()))
+      ? m.ThumbnailUrl
+      : ((!(/^https?:\/\//i.test(String(m.ContentOrUrl || '').trim()))) ? (m.ContentOrUrl || '') : '');
+
     let items = (portalState.materialsData || []).filter(m => isMaterialTypeMatch(m.Type || m.type, normalizedTargetType));
+
+    if (normalizedTargetType === 'audio' && !isAdminViewer) {
+      items = items.filter(m => {
+        const acc = String(m.AccessLevel || 'public').toLowerCase().trim();
+        if (acc === 'admin' || acc === 'admin_only' || acc === 'superadmin' || acc === 'superadmin_only') return false;
+        const txt = extractAudioTranscriptText(m);
+        const wCount = countMasterPassageWords(txt);
+        const sCount = countMasterPassageStrokes(txt);
+        const hydrated = isMaterialPayloadHydrated(m, 'audio');
+        if (wCount === 0 && sCount === 0 && (hydrated || !window.isPortalDataLoading)) return false;
+        return true;
+      });
+    }
 
     const searchInput = document.getElementById(`${type}-search-input`);
     const searchQuery = searchInput ? searchInput.value.toLowerCase().trim() : '';
 
     if (filterSubtab && filterSubtab !== 'ALL' && !searchQuery) {
       const normalizedFilterSubtab = String(filterSubtab).toLowerCase().trim();
-      items = items.filter(m => String(m.Subtab ?? '').toLowerCase().trim() === normalizedFilterSubtab);
+      items = items.filter(m => resolveMatCategory(m).toLowerCase() === normalizedFilterSubtab);
     }
 
     if (searchQuery) {
@@ -3030,7 +3060,12 @@ export function renderMaterialsList(type, filterSubtab) {
       );
     }
 
-    items = sortMaterialsLatestFirst(items);
+    const audioSortVal = normalizedTargetType === 'audio' ? (document.getElementById('audio-sort-select')?.value || 'newest') : 'newest';
+    if (audioSortVal === 'asc') {
+      items = [...items].sort((a, b) => String(a.Title ?? a.Name ?? '').localeCompare(String(b.Title ?? b.Name ?? ''), undefined, { numeric: true, sensitivity: 'base' }));
+    } else {
+      items = sortMaterialsLatestFirst(items);
+    }
 
     streamRenderCardsToContainer(grid, items, (item) => {
       const accessLevel = String(item.AccessLevel || 'public').toLowerCase();
@@ -3054,7 +3089,7 @@ export function renderMaterialsList(type, filterSubtab) {
 
       const defaultThumb = getThumbnailUrl(item);
       const isFallbackLogoThumb = !defaultThumb || defaultThumb === DEFAULT_LOGO_URL || /(?:^|\/)logo\.png(?:$|[?#])/i.test(String(defaultThumb));
-      const categoryLabel = String(item.Subtab || item.Category || 'General').trim() || 'General';
+      const categoryLabel = resolveMatCategory(item);
       const tint = getMaterialCategoryTint(categoryLabel, materialType);
       const studentAccessLabel = getStudentMaterialAccessLabel(accessLevel, perms);
       const rawDate = item.ExamDate || item.CreatedAt || item.createdAt || item.UploadedDate || item.uploadedDate || '';
@@ -3078,6 +3113,16 @@ export function renderMaterialsList(type, filterSubtab) {
       const safeThumbUrl = escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(defaultThumb, 'image') : defaultThumb);
       const safeLogoUrl = escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(DEFAULT_LOGO_URL, 'image') : DEFAULT_LOGO_URL);
 
+      const audioMasterText = materialType === 'audio' ? extractAudioTranscriptText(item) : '';
+      const audioMasterWordsCount = materialType === 'audio' ? countMasterPassageWords(audioMasterText) : 0;
+      const audioMasterStrokesCount = materialType === 'audio' ? countMasterPassageStrokes(audioMasterText) : 0;
+      const isPendingAudioDraft = materialType === 'audio' && audioMasterWordsCount === 0 && audioMasterStrokesCount === 0;
+
+      const isPdfTarget = materialType === 'pdf' || /\.pdf(\?|$|#)/i.test(rawMaterialUrl) || (item.AttachedPdfUrl && item.AttachedPdfUrl !== '-' && !item.VoiceUrl && !item.AudioUrl);
+      const downloadTooltip = materialType === 'audio'
+        ? (isPdfTarget ? 'Download Script PDF' : 'Download MP3 Audio')
+        : 'Download PDF';
+
       let actionButtonsHtml = '';
       let thumbHtml = '';
 
@@ -3086,7 +3131,7 @@ export function renderMaterialsList(type, filterSubtab) {
           thumbHtml = `
             <div class="rp-thumb-frame rp-thumb-fallback-branded" style="--rp-cat-bg:${tint.bg}; --rp-cat-border:${tint.border}; --rp-cat-accent:${tint.accent};">
               <span class="rp-thumb-cat-chip"><i class="fa-solid ${tint.icon}" aria-hidden="true"></i> ${escapeHtml(categoryLabel)}</span>
-              <span class="rp-thumb-kind-hint">${escapeHtml(tint.kindHint)}</span>
+              ${materialType === 'audio' ? '' : `<span class="rp-thumb-kind-hint">${escapeHtml(tint.kindHint)}</span>`}
               <img src="${safeLogoUrl}" alt="" aria-hidden="true" loading="lazy" decoding="async" class="rp-thumb-watermark-logo">
             </div>
           `;
@@ -3102,17 +3147,19 @@ export function renderMaterialsList(type, filterSubtab) {
         if (materialType === 'audio') {
           actionButtonsHtml = `
             <div class="rp-mat-card-actions">
-              <button type="button" class="btn btn-primary btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:11px; padding:6px 10px;" onclick="startAudioDictationTestById('${safeItemId}')">
-                <i class="fa-solid fa-headphones"></i> Dictation &amp; Transcribe
-              </button>
-              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:6px 10px;" title="Download Audio" aria-label="Download Audio" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', 'audio', { materialId: '${safeItemId}' })"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg></button>` : ''}
+              ${isPendingAudioDraft
+                ? `<button type="button" class="btn btn-secondary btn-sm" disabled style="flex:1; font-size:11px; padding:6px 10px; opacity:0.72; cursor:not-allowed;" title="Transcript is being prepared"><i class="fa-regular fa-clock"></i> Transcript Pending</button>`
+                : `<button type="button" class="btn btn-primary btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:11px; padding:6px 10px;" onclick="startAudioDictationTestById('${safeItemId}')">
+                    <i class="fa-solid fa-headphones"></i> Dictation &amp; Transcribe
+                  </button>`}
+              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:12px; padding:6px 11px; min-width:34px;" title="${downloadTooltip}" aria-label="${downloadTooltip}" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', 'audio', { materialId: '${safeItemId}' })"><i class="fa-solid fa-download" aria-hidden="true"></i></button>` : ''}
             </div>
           `;
         } else {
           actionButtonsHtml = `
             <div class="rp-mat-card-actions">
               <button type="button" class="btn btn-primary btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:11px; padding:6px 10px;" onclick="viewItem('${safeType}', '${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeItemId}')"><i class="fa-solid fa-eye"></i> View</button>
-              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:6px 10px;" title="Download Material" aria-label="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeType}', { materialId: '${safeItemId}' })"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg></button>` : ''}
+              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:12px; padding:6px 11px; min-width:34px;" title="${downloadTooltip}" aria-label="${downloadTooltip}" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeType}', { materialId: '${safeItemId}' })"><i class="fa-solid fa-download" aria-hidden="true"></i></button>` : ''}
             </div>
           `;
         }
@@ -3138,25 +3185,22 @@ export function renderMaterialsList(type, filterSubtab) {
 
       let audioMasterWordsBadgeHtml = '';
       if (materialType === 'audio') {
-        const audioMasterText = (item.ThumbnailUrl && item.ThumbnailUrl !== '-' && !/^https?:\/\//i.test(String(item.ThumbnailUrl).trim()))
-          ? item.ThumbnailUrl
-          : ((!(/^https?:\/\//i.test(String(item.ContentOrUrl || '').trim()))) ? (item.ContentOrUrl || '') : '');
-        const audioMasterWordsCount = countMasterPassageWords(audioMasterText);
-        const audioMasterStrokesCount = countMasterPassageStrokes(audioMasterText);
         audioMasterWordsBadgeHtml = `<span class="subtab-badge" style="position:relative; z-index:1; margin-top:2px; font-size:10px; padding:2px 7px; background:rgba(37,99,235,0.12); color:var(--primary); font-weight:800;"><i class="fa-solid fa-keyboard" style="margin-right:4px;"></i>${audioMasterWordsCount} W · ${audioMasterStrokesCount} Strokes</span>`;
       }
 
       const accessIcon = studentAccessLabel === 'Free' ? 'fa-circle-check' : (perms.targetBatch || studentAccessLabel === 'Enrolled' ? 'fa-user-check' : 'fa-lock');
       const batchMetaHtml = perms.targetBatch ? `<span>&middot;</span><span><i class="fa-solid fa-layer-group" style="margin-right:3px;"></i>${escapeHtml(perms.targetBatch)}</span>` : '';
-      const dateMetaHtml = formattedDate ? `<span>&middot;</span><span class="mono-num">${escapeHtml(formattedDate)}</span>` : '';
+      const dateMetaHtml = formattedDate ? `${(materialType === 'audio' && !isFallbackLogoThumb) || materialType !== 'audio' ? '<span>&middot;</span>' : '<span>&middot;</span>'}<span class="mono-num">${escapeHtml(formattedDate)}</span>` : '';
+      const categoryMetaHtml = (materialType === 'audio' && isFallbackLogoThumb)
+        ? ''
+        : `<span><i class="fa-solid fa-folder-open" style="margin-right:3px; opacity:0.75;"></i>${escapeHtml(categoryLabel)}</span><span>&middot;</span>`;
 
       card.innerHTML = `
         <div class="rp-mat-card-body">
           ${thumbHtml}
           <strong class="rp-mat-card-title">${safeTitleHtml}</strong>
           <div class="rp-mat-card-meta">
-            <span><i class="fa-solid fa-folder-open" style="margin-right:3px; opacity:0.75;"></i>${escapeHtml(categoryLabel)}</span>
-            <span>&middot;</span>
+            ${categoryMetaHtml}
             <span class="rp-mat-access-tag"><i class="fa-solid ${accessIcon}"></i> ${escapeHtml(studentAccessLabel)}</span>
             ${batchMetaHtml}
             ${dateMetaHtml}
@@ -4282,13 +4326,20 @@ export function updateVisualTimerDisplayAndProgressBar(secondsLeft, totalSeconds
       const progressWrap = document.getElementById('test-timer-visual-progress-wrap');
       const progressFill = document.getElementById('test-timer-visual-progress-fill');
       const pillWrap = document.getElementById('test-timer-pill-wrap');
+      const iconElem = document.getElementById('test-timer-icon');
 
       if (isCountUpMode) {
         const mins = Math.floor(secondsLeft / 60);
         const secs = secondsLeft % 60;
         if (timerElem) {
-          timerElem.innerText = `⏱️ ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} (User Time)`;
-          timerElem.style.color = '#fbbf24';
+          timerElem.innerText = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} (User Time)`;
+          timerElem.style.color = '#f8fafc';
+        }
+        if (iconElem) iconElem.style.color = '#38bdf8';
+        if (pillWrap) {
+          pillWrap.style.background = '#0f172a';
+          pillWrap.style.borderColor = '#38bdf8';
+          pillWrap.style.animation = 'none';
         }
         if (progressFill) {
           progressFill.style.width = '100%';
@@ -4308,11 +4359,21 @@ export function updateVisualTimerDisplayAndProgressBar(secondsLeft, totalSeconds
       if (timerElem) {
         timerElem.innerText = formattedTime;
         if (safeLeft <= 60) {
-          timerElem.style.color = '#fecaca';
+          timerElem.style.color = '#ffffff';
         } else if (safeLeft <= 120) {
-          timerElem.style.color = '#fde68a';
+          timerElem.style.color = '#fffbeb';
         } else {
-          timerElem.style.color = '#fbbf24';
+          timerElem.style.color = '#f8fafc';
+        }
+      }
+
+      if (iconElem) {
+        if (safeLeft <= 60) {
+          iconElem.style.color = '#fecaca';
+        } else if (safeLeft <= 120) {
+          iconElem.style.color = '#fde68a';
+        } else {
+          iconElem.style.color = '#60a5fa';
         }
       }
 
@@ -4330,16 +4391,16 @@ export function updateVisualTimerDisplayAndProgressBar(secondsLeft, totalSeconds
 
       if (pillWrap) {
         if (safeLeft <= 60 && safeLeft > 0) {
-          pillWrap.style.background = 'rgba(220, 38, 38, 0.35)';
+          pillWrap.style.background = '#991b1b';
           pillWrap.style.borderColor = '#ef4444';
           pillWrap.style.animation = 'visualPulse 0.85s infinite alternate';
         } else if (safeLeft <= 120 && safeLeft > 60) {
-          pillWrap.style.background = 'rgba(245, 158, 11, 0.25)';
+          pillWrap.style.background = '#92400e';
           pillWrap.style.borderColor = '#f59e0b';
           pillWrap.style.animation = 'none';
         } else {
-          pillWrap.style.background = 'rgba(15, 23, 42, 0.55)';
-          pillWrap.style.borderColor = 'rgba(251, 191, 36, 0.45)';
+          pillWrap.style.background = '#0f172a';
+          pillWrap.style.borderColor = '#3b82f6';
           pillWrap.style.animation = 'none';
         }
       }
@@ -4904,7 +4965,7 @@ export async function submitStenoTest(event) {
 
   const detectedMistakeWordsInTest = [];
 
-  const applySingleHighestMistakeToCounters = (candidates, expectedWordClean = '', typedWordClean = '') => {
+  const applySingleHighestMistakeToCounters = (candidates, expectedWordClean = '', typedWordClean = '', isUnreached = false) => {
     const chosen = pickHighestWordMistake(candidates);
     if (!chosen) return;
     if (chosen.type === 'spelling') {
@@ -4934,7 +4995,7 @@ export async function submitStenoTest(event) {
     } else if (chosen.type === 'left') {
       wordLeftCount++;
       if (expectedWordClean && expectedWordClean.length >= 2) {
-        detectedMistakeWordsInTest.push({ word: expectedWordClean, typed: '(Omitted)', type: 'left' });
+        detectedMistakeWordsInTest.push({ word: expectedWordClean, typed: '(Omitted)', type: 'left', unreached: Boolean(isUnreached) });
       }
     } else if (chosen.type === 'punct_extra') punctuationExtraCount++;
     else if (chosen.type === 'punct_left') punctuationLeftCount++;
@@ -5029,7 +5090,7 @@ export async function submitStenoTest(event) {
         if (refTokens[i - 1].punct) {
           wordMistakes.push({ type: 'punct_left', deduct: deductPunctuation });
         }
-        applySingleHighestMistakeToCounters(wordMistakes, refTokens[i - 1].cleanRaw, '');
+        applySingleHighestMistakeToCounters(wordMistakes, refTokens[i - 1].cleanRaw, '', !seenAnyUserToken);
       }
       i--;
     } else {
@@ -5477,7 +5538,7 @@ export async function submitStenoTest(event) {
     referenceText,
     weakSourceType,
     examName: portalState.currentExamName || '',
-    missed: detectedMistakeWordsInTest.slice(),
+    missed: detectedMistakeWordsInTest.filter((mk) => !mk.unreached).slice(),
     correct: matchedCorrectWordsInTest.slice()
   };
   if (weakSourceType === 'audio') {
@@ -5631,9 +5692,10 @@ export async function submitStenoTest(event) {
         const sourcePrefix = _deferredWeakVaultData.weakSourceType === 'pitman'
           ? 'Pitman Test'
           : (_deferredWeakVaultData.weakSourceType === 'audio' ? 'Audio Test' : 'Typing Test');
-        const sourceLabel = _deferredWeakVaultData.examName
+        const rawSourceLabel = _deferredWeakVaultData.examName
           ? `${sourcePrefix} · ${_deferredWeakVaultData.examName}`
           : sourcePrefix;
+        const sourceLabel = stripRedundantWeakSourcePrefix(rawSourceLabel, _deferredWeakVaultData.weakSourceType);
         const autoCaptured = (_deferredWeakVaultData.missed || []).map((mk) => ({
           word: mk.word,
           typed: mk.typed === '(Omitted)' ? 'Omitted' : (mk.typed || 'Omitted'),

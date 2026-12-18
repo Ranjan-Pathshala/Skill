@@ -4294,9 +4294,22 @@
       line-height: 1.25 !important;
     }
 
-    /* Keep explicit single-line compact exam/reader chrome crisp */
+    /* Keep explicit compact exam/reader chrome crisp without horizontal clipping */
+    #active-test-modal,
+    #active-test-modal > .modal-content,
+    #active-test-modal #test-main-body-container,
+    #active-test-modal #test-user-input {
+      max-width: 100% !important;
+      box-sizing: border-box !important;
+      overflow-x: hidden !important;
+    }
     #active-test-modal .modal-header,
-    #active-test-modal #active-test-footer-bar,
+    #active-test-modal #active-test-footer-bar {
+      flex-wrap: wrap !important;
+      max-width: 100% !important;
+      width: 100% !important;
+      box-sizing: border-box !important;
+    }
     #pdf-modal .modal-header {
       flex-wrap: nowrap !important;
     }
@@ -5049,7 +5062,7 @@
   @media (min-width: 769px) {
     #active-test-modal #active-test-footer-bar,
     .rp-cbt-bottom-bar {
-      padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)) !important;
+      padding: 5px 12px max(6px, env(safe-area-inset-bottom, 0px)) !important;
     }
   }
 
@@ -5993,6 +6006,46 @@ body.dark-mode .rp-perm-status-chip.is-prompt {
   background: rgba(245, 158, 11, 0.22);
   color: #fcd34d;
 }
+.rp-perm-grid-2x2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 640px) {
+  .rp-perm-grid-2x2 {
+    grid-template-columns: 1fr;
+  }
+}
+.rp-perm-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--background);
+  border: 1px solid var(--border);
+}
+.rp-perm-action-btn {
+  padding: 3px 10px !important;
+  font-size: 11px !important;
+  white-space: nowrap;
+}
+.rp-perm-action-btn.is-enabled,
+.rp-perm-action-btn:disabled {
+  background: var(--surface-subtle, rgba(16, 185, 129, 0.08)) !important;
+  color: #047857 !important;
+  border-color: rgba(16, 185, 129, 0.25) !important;
+  opacity: 0.78;
+  cursor: default;
+  box-shadow: none !important;
+}
+[data-theme="dark"] .rp-perm-action-btn.is-enabled,
+body.dark-mode .rp-perm-action-btn.is-enabled {
+  background: rgba(16, 185, 129, 0.14) !important;
+  color: #6ee7b7 !important;
+  border-color: rgba(16, 185, 129, 0.28) !important;
+}
 
 /* 10. Reduced Motion Compliance */
 @media (prefers-reduced-motion: reduce) {
@@ -6087,8 +6140,7 @@ body.dark-mode .rp-perm-status-chip.is-prompt {
   background: var(--surface);
 }
 
-.table-responsive table.data-table,
-.rp-fee-table-wrap table.data-table {
+.table-responsive table.data-table {
   width: 100%;
   min-width: 780px;
   border-collapse: collapse;
@@ -6097,9 +6149,24 @@ body.dark-mode .rp-perm-status-chip.is-prompt {
   color: var(--text);
 }
 
+.rp-fee-table-wrap table.data-table {
+  width: 100%;
+  min-width: 0;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  text-align: left;
+  color: var(--text);
+}
+
+@media (max-width: 767px) {
+  .rp-fee-table-wrap table.data-table {
+    min-width: 640px;
+  }
+}
+
 .table-responsive table.data-table thead th,
 .rp-fee-table-wrap table.data-table thead th {
-  padding: 11px 13px;
+  padding: 10px 10px;
   font-size: 11px;
   font-weight: 800;
   text-transform: uppercase;
@@ -6120,7 +6187,7 @@ body.dark-mode .rp-fee-table-wrap table.data-table thead th {
 
 .table-responsive table.data-table tbody td,
 .rp-fee-table-wrap table.data-table tbody td {
-  padding: 12px 13px;
+  padding: 10px 10px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
   line-height: 1.45;
@@ -7642,6 +7709,17 @@ body.dark-mode .rp-book-format-option.is-selected {
   font-weight: 800;
   color: var(--secondary);
 }
+.rp-dictation-adv-box summary::-webkit-details-marker {
+  display: none;
+}
+.rp-dictation-adv-box[open] .rp-adv-chevron {
+  transform: rotate(180deg);
+}
+#shorthand-pad-dropzone:hover,
+#shorthand-pad-dropzone.is-dragover {
+  border-color: var(--primary) !important;
+  background: rgba(37, 99, 235, 0.06) !important;
+}
 /* Live Exam Mode: Clean Full-Width Single-Column Layout (Zero Empty Ghost Columns!) */
 .rp-dictation-studio-shell.is-live-exam-mode .rp-dictation-cockpit-grid,
 .rp-dictation-studio-shell.is-live-exam-mode .rp-dictation-optional-bar {
@@ -9144,8 +9222,8 @@ body.dark-mode textarea::placeholder {
 
 [data-theme="dark"] #test-timer-pill-wrap,
 body.dark-mode #test-timer-pill-wrap {
-  background: linear-gradient(135deg, rgba(30, 58, 138, 0.45), rgba(37, 99, 235, 0.28)) !important;
-  border-color: rgba(96, 165, 250, 0.45) !important;
+  background: #0f172a;
+  border-color: #3b82f6;
 }
 
 [data-theme="dark"] #live-typing-indicator,

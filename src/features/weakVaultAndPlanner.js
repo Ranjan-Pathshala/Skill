@@ -17,6 +17,7 @@ import {
 } from '../utils/weakVaultClassifier.ts';
 import { shouldResetWeakVaultSyncedKeys } from '../utils/loadingStability.ts';
 import { isKnownStaticHost } from '../core/config.ts';
+import { buildMasteryDrillPassage, isCommonWeakVaultWord, stripRedundantWeakSourcePrefix } from '../utils/enterpriseHelpers.ts';
 
 const getActiveViewName = () => (typeof window.currentActiveViewName === 'string' && window.currentActiveViewName ? window.currentActiveViewName : (portalState.activeTab || ''));
 
@@ -416,10 +417,7 @@ window.extractAccurateWeakWordsFromDiff = function(refText, typedText) {
 
         if (refTokens.length === 0) return { missed: [], correct: [] };
         if (typTokens.length === 0) {
-            return {
-                missed: refTokens.map(w => ({ word: w, typed: 'Omitted' })),
-                correct: []
-            };
+            return { missed: [], correct: [] };
         }
 
         const refLow = refTokens.map(w => w.toLowerCase());
@@ -434,7 +432,7 @@ window.extractAccurateWeakWordsFromDiff = function(refText, typedText) {
             const tn = tEnd - tStart;
             if (rn <= 0) return;
             if (tn <= 0) {
-                for (let i = rStart; i < rEnd; i++) pairs.push({ rIdx: i, tIdx: -1, matched: false });
+                for (let i = rStart; i < rEnd; i++) pairs.push({ rIdx: i, tIdx: -1, matched: false, unreachedBurst: true });
                 return;
             }
             const stride = tn + 1;
@@ -477,10 +475,17 @@ window.extractAccurateWeakWordsFromDiff = function(refText, typedText) {
                             break;
                         }
                     }
-                    // Pair words within the SAME local gap only (prevents shifted unrelated words!)
+                    // Ignore large skipped paragraph gaps (> 5 words with no typed alignment) so unreached/skipped text never pollutes Weak Vault
+                    const isLargeSkippedBurst = rGap.length > 5 && tGap.length === 0;
+                    const isGrosslyMisalignedGap = rGap.length > 8 && Math.abs(rGap.length - tGap.length) > 6;
                     for (let g = 0; g < rGap.length; g++) {
                         const mappedT = g < tGap.length ? tGap[g] : -1;
-                        pairs.push({ rIdx: rGap[g], tIdx: mappedT, matched: false });
+                        pairs.push({
+                            rIdx: rGap[g],
+                            tIdx: mappedT,
+                            matched: false,
+                            unreachedBurst: isLargeSkippedBurst || (isGrosslyMisalignedGap && mappedT < 0)
+                        });
                     }
                 }
             }
@@ -501,14 +506,23 @@ window.extractAccurateWeakWordsFromDiff = function(refText, typedText) {
             }
         }
 
+        // Determine student's furthest reached passage token so unreached trailing omissions are never stored
+        let lastReachedPairIdx = -1;
+        for (let pi = pairs.length - 1; pi >= 0; pi--) {
+            if (pairs[pi].matched || pairs[pi].tIdx >= 0) {
+                lastReachedPairIdx = pi;
+                break;
+            }
+        }
+
         const missed = [];
         const correct = [];
-        pairs.forEach(p => {
+        pairs.forEach((p, idx) => {
             const w = refTokens[p.rIdx];
             if (!w || w.length < 2) return;
             if (p.matched) {
                 correct.push(w);
-            } else {
+            } else if (idx <= lastReachedPairIdx && !p.unreachedBurst) {
                 const candidateTyped = (p.tIdx >= 0 && typTokens[p.tIdx]) ? typTokens[p.tIdx] : '';
                 const isRealSub = candidateTyped && candidateTyped.toLowerCase() !== w.toLowerCase();
                 missed.push({
@@ -609,7 +623,7 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
                 if (!_isGenericWeakTypedLabel(incomingTyped) || _isGenericWeakTypedLabel(existing.typed)) {
                     existing.typed = incomingTyped;
                 }
-                existing.category = item.category || sourceLabel || existing.category;
+                existing.category = stripRedundantWeakSourcePrefix(item.category || sourceLabel || existing.category, srcTag);
                 existing.sourceType = srcTag;
                 existing.sourceTypes = [srcTag];
                 existing.lastSeen = item.lastSeen || todayStr;
@@ -623,7 +637,7 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
                 const created = {
                     word: cleanWord,
                     typed: incomingTyped,
-                    category: item.category || sourceLabel || (srcTag === 'pitman' ? 'Pitman Shorthand' : (srcTag === 'typing' ? 'Typing Test' : 'Audio Dictation')),
+                    category: stripRedundantWeakSourcePrefix(item.category || sourceLabel || (srcTag === 'pitman' ? 'Pitman Shorthand' : (srcTag === 'typing' ? 'Typing Test' : 'Audio Dictation')), srcTag),
                     sourceType: srcTag,
                     sourceTypes: [srcTag],
                     count: 1,
@@ -1325,12 +1339,14 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
         const streamFiltered = _weeklyTrendActiveStream === 'all'
             ? arr
             : arr.filter(item => item.sources.includes(_weeklyTrendActiveStream));
-        const unmastered = streamFiltered.filter(x => !x.mastered);
-        const baseCandidates = unmastered.length > 0 ? unmastered : streamFiltered;
+        const withoutStopwords = streamFiltered.filter(x => !isCommonWeakVaultWord(x.word));
+        const cleanStream = withoutStopwords.length > 0 ? withoutStopwords : streamFiltered;
+        const unmastered = cleanStream.filter(x => !x.mastered);
+        const baseCandidates = unmastered.length > 0 ? unmastered : cleanStream;
         const recent = baseCandidates.filter(x => x.within7);
         const pool = recent.length > 0 ? recent : baseCandidates;
         pool.sort((a, b) => (b.count - a.count) || ((b.userCount || 0) - (a.userCount || 0)) || ((b.tsMs || 0) - (a.tsMs || 0)));
-        return { pool, allStream: streamFiltered, usedFallback: recent.length === 0 && pool.length > 0 };
+        return { pool, allStream: cleanStream, usedFallback: recent.length === 0 && pool.length > 0 };
     };
 
     const myStats = filterByStream(Array.from(myMergedMap.values()));
@@ -1341,7 +1357,7 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
         const myTot = myStats.pool.reduce((s, x) => s + x.count, 0);
         const allWordsCount = overallStats.pool.length;
         const windowLabel = (myStats.usedFallback || overallStats.usedFallback) ? '7d + All-Time' : 'Last 7d';
-        syncBadge.innerHTML = `<i class="fa-solid fa-user-check"></i> Mine: ${myTot} (${myStats.pool.length}w) · Overall: ${allWordsCount}w · ${windowLabel}`;
+        syncBadge.innerHTML = `<i class="fa-solid fa-user-check"></i> Mine: ${myTot} (${myStats.pool.length} words) · Overall: ${allWordsCount} words · ${windowLabel}`;
     }
 
     const buildRowsHtml = (list, isOverallCol) => {
@@ -1356,8 +1372,9 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
             const primarySrc = item.sources[0] || 'typing';
             const srcClass = primarySrc === 'pitman' ? 'is-pitman' : (primarySrc === 'typing' ? 'is-typing' : 'is-audio');
             const srcLabel = primarySrc === 'pitman' ? 'Pitman' : (primarySrc === 'typing' ? 'Typing' : 'Audio');
+            const stuCnt = Math.max(1, Number(item.userCount || 1));
             const usersTag = isOverallCol
-                ? `<span class="rp-trend-users-tag mono-num" title="Reported across students">${item.userCount || 1}u</span>`
+                ? `<span class="rp-trend-users-tag mono-num" title="Missed by ${stuCnt} student${stuCnt === 1 ? '' : 's'}">${stuCnt} ${stuCnt === 1 ? 'student' : 'students'}</span>`
                 : '';
             const fixBtnHtml = isOverallCol
                 ? ''
@@ -1678,7 +1695,7 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                 keysChanged = true;
 
                 const sourcePrefix = isPitman ? 'Pitman Test' : (isTyping ? 'Typing Test' : 'Audio Test');
-                const sourceLabel = examName ? `${sourcePrefix} · ${examName}` : sourcePrefix;
+                const sourceLabel = stripRedundantWeakSourcePrefix(examName ? `${sourcePrefix} · ${examName}` : sourcePrefix, srcTag);
                 const dateLabel = String(rec.date || rec.Date || '').slice(0, 12) || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
                 const parsedRecMs = parseWeakVaultFlexibleTimestampMs(rec.timestamp || rec.Timestamp || rec.date || rec.Date) || Date.now();
                 const parsedRecIso = new Date(parsedRecMs).toISOString();
@@ -2225,6 +2242,12 @@ window.checkPitmanInspectorPracticeInput = function(inputEl) {
 
 window.__weakVaultFilterMode = window.__weakVaultFilterMode || 'all';
 window.__weakVaultSourceTab = window.__weakVaultSourceTab || 'all';
+if (window.__weakVaultHideCommonWords === undefined) window.__weakVaultHideCommonWords = true;
+
+window.toggleWeakVaultHideCommonWords = function(checked) {
+        window.__weakVaultHideCommonWords = Boolean(checked);
+        window.renderDashboardWeakOutlinesVault(true);
+    };
 
 window.setWeakVaultSourceTab = function(srcTab) {
         window.__weakVaultSourceTab = (srcTab === 'audio' || srcTab === 'pitman' || srcTab === 'typing') ? srcTab : 'all';
@@ -2249,6 +2272,11 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
         const activeSrc = window.__weakVaultSourceTab || 'all';
         const q = String(document.getElementById('weak-vault-search-input')?.value || '').toLowerCase().trim();
         const mode = window.__weakVaultFilterMode || 'all';
+        const hideCommonWords = window.__weakVaultHideCommonWords !== false;
+        const hideChk = document.getElementById('weak-vault-hide-stopwords-chk');
+        if (hideChk && hideChk.checked !== hideCommonWords) {
+            hideChk.checked = hideCommonWords;
+        }
 
         const srcCounts = { all: vault.length, audio: 0, pitman: 0, typing: 0 };
         let totalPendingBadge = 0;
@@ -2256,6 +2284,7 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
         let pendingCount = 0;
         let masteredCount = 0;
         let accurateWordsTotal = 0;
+        let hiddenCommonCount = 0;
         let highestMistakeItem = null;
         let highestMistakeCount = 0;
         const validKeys = new Set();
@@ -2293,6 +2322,10 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
 
             if (mode === 'pending' && item.mastered) continue;
             if (mode === 'mastered' && !item.mastered) continue;
+            if (hideCommonWords && isCommonWeakVaultWord(item.word)) {
+                hiddenCommonCount++;
+                continue;
+            }
             if (q) {
                 const hay = `${item.word || ''} ${item.category || ''} ${item.typed || ''}`.toLowerCase();
                 if (!hay.includes(q)) continue;
@@ -2361,7 +2394,11 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                 window.syncWeakVaultBulkBar();
             } else if (filteredRows.length === 0) {
                 window.__lastFilteredWeakVaultWords = [];
-                inlineListEl.innerHTML = `<div style="padding:20px; text-align:center; font-size:12.5px; color:var(--text-muted); border:1px dashed var(--border); border-radius:10px;">No saved words match this filter or search query.</div>`;
+                if (hideCommonWords && hiddenCommonCount > 0 && !q) {
+                    inlineListEl.innerHTML = `<div style="padding:20px; text-align:center; font-size:12.5px; color:var(--text-muted); border:1px dashed var(--border); border-radius:10px;">All ${hiddenCommonCount} saved word${hiddenCommonCount === 1 ? '' : 's'} here are common filler words (hidden). <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="window.toggleWeakVaultHideCommonWords(false)">Show Common Words</button></div>`;
+                } else {
+                    inlineListEl.innerHTML = `<div style="padding:20px; text-align:center; font-size:12.5px; color:var(--text-muted); border:1px dashed var(--border); border-radius:10px;">No saved words match this filter or search query.</div>`;
+                }
                 window.syncWeakVaultBulkBar();
             } else {
                 if (window.__selectedWeakVaultWords) {
@@ -2405,6 +2442,7 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                           : '');
                     const srcColor = itemSrc === 'pitman' ? '#7c3aed' : (itemSrc === 'typing' ? '#059669' : '#0284c7');
                     const srcText = itemSrc === 'pitman' ? 'Pitman' : (itemSrc === 'typing' ? 'Typing' : 'Audio');
+                    const cleanCategoryLabel = stripRedundantWeakSourcePrefix(item.category || srcText, itemSrc);
 
                     return `
                         <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 12px; border-radius:10px; background:${isChecked ? 'rgba(37,99,235,0.06)' : 'var(--background)'}; border:1px solid ${isChecked ? 'var(--primary)' : (item.mastered ? 'rgba(16,185,129,0.4)' : 'var(--border)')}; transition:border-color 0.15s ease, background 0.15s ease;">
@@ -2424,17 +2462,17 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                                         <span>&middot;</span>
                                         <span>Total: ${totalTimes}x</span>
                                         <span>&middot;</span>
-                                        <span>${window.escapeHtml(item.category || srcText)}${item.typed ? ' (' + window.escapeHtml(item.typed) + ')' : ''}</span>
+                                        <span>${window.escapeHtml(cleanCategoryLabel)}${item.typed ? ' (' + window.escapeHtml(item.typed) + ')' : ''}</span>
                                     </div>
                                 </div>
                             </div>
                             <div style="display:flex; align-items:center; gap:6px; flex-shrink:0; flex-wrap:wrap; justify-content:flex-end;">
                                 ${wordActionBtnHtml}
-                                <button type="button" class="btn btn-sm ${item.mastered ? 'btn-success' : 'btn-secondary'}" style="padding:4px 8px; font-size:11px;" onclick="toggleWeakOutlineMastered('${safeJs}', '${itemSrc}')" title="${item.mastered ? 'Mark Needs Practice' : 'Mark Mastered'}">
+                                <button type="button" class="btn btn-sm ${item.mastered ? 'btn-success' : 'btn-secondary'}" style="padding:4px 8px; font-size:11px;" onclick="toggleWeakOutlineMastered('${safeJs}', '${itemSrc}')" title="${item.mastered ? 'Mark as Needs Practice' : 'Mark as Mastered'}" aria-label="${item.mastered ? 'Mark as Needs Practice' : 'Mark as Mastered'}">
                                     <i class="fa-solid ${item.mastered ? 'fa-rotate-left' : 'fa-check'}"></i>
                                 </button>
-                                <button type="button" class="btn btn-sm btn-danger" style="padding:4px 8px; font-size:11px;" onclick="deleteWeakOutlineWord('${safeJs}', false, '${itemSrc}')" title="Delete word">
-                                    <i class="fa-solid fa-trash"></i>
+                                <button type="button" class="btn btn-sm rp-vault-row-delete-btn" style="padding:4px 8px; font-size:11px;" onclick="deleteWeakOutlineWord('${safeJs}', false, '${itemSrc}')" title="Remove word from vault" aria-label="Remove word from vault">
+                                    <i class="fa-solid fa-trash-can"></i>
                                 </button>
                             </div>
                         </div>
@@ -2529,6 +2567,13 @@ window.clearMasteredWeakOutlines = function() {
         if (typeof showToast === 'function') showToast('Cleared mastered words from Weak Outlines Vault.');
     };
 
+if (window.__weakDrillHideCommonWords === undefined) window.__weakDrillHideCommonWords = true;
+
+window.toggleWeakDrillCommonWords = function() {
+        window.__weakDrillHideCommonWords = !(window.__weakDrillHideCommonWords !== false);
+        window.launchWeakOutlinesCustomDrill();
+    };
+
 window.launchWeakOutlinesCustomDrill = function() {
         window.closeWeakOutlinesVaultModal();
         if (typeof window.requestExamNativeFullscreen === 'function') {
@@ -2538,20 +2583,16 @@ window.launchWeakOutlinesCustomDrill = function() {
         const seededVault = window.seedWeakVaultFromHistoryOrMaterials();
         const scoped = activeSrc === 'all' ? seededVault : seededVault.filter(v => window.classifyWeakWordSources(v).includes(activeSrc));
         const unmastered = scoped.filter(v => !v.mastered);
-        const words = (unmastered.length > 0 ? unmastered : scoped).map(v => v.word);
-        if (words.length === 0) {
+        const rawWords = (unmastered.length > 0 ? unmastered : scoped).map(v => v.word);
+        if (rawWords.length === 0) {
             if (typeof showToast === 'function') showToast('Add at least 1 weak word to this tab (or finish a test) before starting a Weak Words Drill.');
             return;
         }
 
-        const drillSentences = [];
-        for (let i = 0; i < 12; i++) {
-            const w1 = words[i % words.length];
-            const w2 = words[(i + 1) % words.length];
-            const w3 = words[(i + 2) % words.length];
-            drillSentences.push(`The ${w1} and ${w2} were carefully examined under ${w3} during the official session.`);
-        }
-        const passage = drillSentences.join(' ');
+        const hideCommon = window.__weakDrillHideCommonWords !== false;
+        const drillPlan = buildMasteryDrillPassage(rawWords, { excludeCommonWords: hideCommon, minSentences: 6 });
+        const words = drillPlan.focusWords;
+        const passage = drillPlan.passage;
 
         if (typeof window.captureOriginTabForModal === 'function') window.captureOriginTabForModal('weak-vault');
         else window.lastOriginTabBeforeTest = portalState.activeTab || 'weak-vault';
@@ -2582,7 +2623,14 @@ window.launchWeakOutlinesCustomDrill = function() {
         configureActiveTestModalChrome('learning_exercise');
 
         const escDrill = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const focusSetLower = new Set(words.map(w => String(w || '').toLowerCase()));
+        const highlightedPassageHtml = passage
+            .split(/(\b[A-Za-z0-9'-]+\b)/)
+            .map(tok => (focusSetLower.has(tok.toLowerCase()) ? `<span class="rp-drill-focus-word">${escDrill(tok)}</span>` : escDrill(tok)))
+            .join('');
+
         const initDrillFont = parseInt(portalState.currentPassageFontSize, 10) || 17;
+        const sharedDrillFontFamily = "'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif";
         portalState.currentTestFontSize = initDrillFont;
         portalState.currentMasterFontSize = initDrillFont;
         portalState.currentUserFontSize = initDrillFont;
@@ -2590,12 +2638,15 @@ window.launchWeakOutlinesCustomDrill = function() {
         const mainBody = document.getElementById('test-main-body-container');
         if (mainBody) {
             mainBody.innerHTML = `
-                <div class="rp-typing-equal-split">
+                <div class="rp-typing-equal-split rp-drill-compact-split">
                     <div id="test-reference-display">
                         <div class="rp-typing-pane-head" style="background: rgba(225,29,72,0.08); border-bottom: 1px solid rgba(225,29,72,0.22); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; color: var(--secondary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; flex-shrink: 0;">
                             <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><i class="fas fa-bolt" style="color: #e11d48; margin-right: 4px;"></i> Focus: <strong style="color: var(--primary);">${escDrill(words.slice(0, 8).join(', '))}</strong></span>
                             <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap;">
                                 <span class="mono-num" style="font-size: 11px; color: var(--text-muted);">${words.length} target word${words.length === 1 ? '' : 's'}</span>
+                                <button type="button" class="btn btn-sm btn-secondary" onclick="window.toggleWeakDrillCommonWords()" style="padding: 2px 8px; font-size: 10.5px; font-weight: 700;" title="Toggle excluding common words like 'the', 'and', 'of'">
+                                    <i class="fa-solid fa-filter"></i> ${hideCommon ? 'Common Words Hidden' : 'Showing All Words'}
+                                </button>
                                 <div class="rp-pane-font-ctrl" title="Adjust Master Passage Font Size Only">
                                     <span class="rp-pane-font-label">Master</span>
                                     <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(-2)" aria-label="Decrease master passage text size">A-</button>
@@ -2605,7 +2656,7 @@ window.launchWeakOutlinesCustomDrill = function() {
                                 </div>
                             </div>
                         </div>
-                        <div id="test-material-passage-text" style="flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); padding: 14px 16px; border-radius: 10px; font-size: ${initDrillFont}px; line-height: 1.7; user-select: none; white-space: pre-wrap;">${escDrill(passage)}</div>
+                        <div id="test-material-passage-text" style="flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); padding: 12px 16px; border-radius: 10px; font-family: ${sharedDrillFontFamily}; font-size: ${initDrillFont}px; line-height: 1.65; user-select: none; white-space: pre-wrap;">${highlightedPassageHtml}</div>
                     </div>
                     <div class="rp-typing-input-pane">
                         <div class="rp-typing-pane-head" style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px; flex-wrap: wrap;">
@@ -2621,7 +2672,7 @@ window.launchWeakOutlinesCustomDrill = function() {
                                 </div>
                             </div>
                         </div>
-                        <textarea id="test-user-input" class="form-control" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" style="flex: 1; font-family: 'Segoe UI', monospace; font-size: ${initDrillFont}px; padding: 14px;" placeholder="Start typing the Weak Outlines Mastery Drill here (Timer starts on your first keystroke)..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)"></textarea>
+                        <textarea id="test-user-input" class="form-control" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" style="flex: 1; font-family: ${sharedDrillFontFamily}; font-size: ${initDrillFont}px; line-height: 1.65; padding: 12px 14px;" placeholder="Start typing the mastery drill here..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)"></textarea>
                     </div>
                 </div>
             `;
@@ -2634,7 +2685,7 @@ window.launchWeakOutlinesCustomDrill = function() {
                 window.enterImmersiveFullscreenLock('active-test-modal');
             }
         }
-        updateLiveTypingStatusBar('Ready - Weak Outlines Mastery Drill');
+        updateLiveTypingStatusBar('Ready');
         startTestTimer(0);
         const inputBox = document.getElementById('test-user-input');
         if (inputBox) setTimeout(() => inputBox.focus(), 60);

@@ -401,6 +401,12 @@ export function classifyUniversalResourceUrl(rawInput: string, titleHint = ''): 
     return 'image';
   }
   if (
+    /^(https?:\/\/)?(t\.me|telegram\.me|telegram\.dog)\//i.test(raw) ||
+    /youtube\.com\/(channel\/|c\/|user\/|@)/i.test(low)
+  ) {
+    return 'external';
+  }
+  if (
     /youtube\.com\/|youtu\.be\/|vimeo\.com\//i.test(low) ||
     /\.(mp4|webm|mkv|mov|avi|m4v|m3u8|ogv)(\?.*)?$/i.test(low) ||
     /[?&](kind|type)=video\b/i.test(low)
@@ -425,3 +431,18 @@ export function classifyUniversalResourceUrl(rawInput: string, titleHint = ''): 
   return 'external';
 }
 
+export function classifyExternalPortalLinkLabel(rawInput: string, titleHint = ''): string {
+  const raw = String(rawInput || '').trim();
+  const low = raw.toLowerCase();
+  const titleLow = String(titleHint || '').toLowerCase();
+  if (/(^|\/\/)(t\.me|telegram\.me|telegram\.dog)\//i.test(low)) {
+    if (/\/joinchat\/|\/\+/.test(low) || /\b(group|discussion|chat|doubt)\b/.test(titleLow)) {
+      return 'Join Telegram Group';
+    }
+    return 'Join Telegram Channel';
+  }
+  if (/^https?:\/\//i.test(low)) {
+    return 'Visit Website';
+  }
+  return 'Open Official Link';
+}

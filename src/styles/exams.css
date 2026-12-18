@@ -5,6 +5,9 @@
       position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 999; color: var(--secondary);
       display: flex; flex-wrap: wrap; justify-content: space-around; align-content: space-around; opacity: 0.03; overflow: hidden;
     }
+    body.immersive-fullscreen-lock #global-watermark-layer {
+      opacity: 0.012 !important;
+    }
 
 /* Fullscreen Lock Mode for Live CBT Exam — Hides All Menus & Fits 100% of Visible Browser Viewport Above Taskbar */
       body.cbt-exam-fullscreen-lock,
@@ -523,6 +526,32 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         grid-template-rows: minmax(0, 1fr) !important;
       }
 
+.rp-typing-equal-split.rp-drill-compact-split {
+        grid-template-rows: minmax(120px, 34%) minmax(0, 1fr) !important;
+      }
+
+.rp-drill-focus-word {
+        background: rgba(225, 29, 72, 0.1);
+        color: #be123c;
+        border-bottom: 1.5px solid rgba(225, 29, 72, 0.45);
+        border-radius: 3px;
+        padding: 0 2px;
+        font-weight: 700;
+      }
+
+.rp-vault-row-delete-btn {
+        background: transparent !important;
+        border: 1px solid var(--border) !important;
+        color: var(--text-muted) !important;
+        transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease !important;
+      }
+
+.rp-vault-row-delete-btn:hover {
+        color: #e11d48 !important;
+        border-color: rgba(225, 29, 72, 0.45) !important;
+        background: rgba(225, 29, 72, 0.08) !important;
+      }
+
 .rp-typing-equal-split > #test-reference-display,
 .rp-typing-equal-split > .rp-typing-input-pane {
         height: 100% !important;
@@ -574,7 +603,7 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         bottom: auto !important;
         flex-shrink: 0 !important;
         z-index: 60 !important;
-        padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)) !important;
+        padding: 5px 12px max(6px, env(safe-area-inset-bottom, 0px)) !important;
       }
 
 @media (max-width: 768px) and (orientation: portrait) {
@@ -1006,7 +1035,8 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
     }
 
     @media (min-width: 769px) {
-      #cbttest-grid.rp-single-card-grid {
+      #cbttest-grid.rp-single-card-grid,
+      #pitman-grid.rp-single-card-grid {
         grid-template-columns: minmax(min(100%, 360px), 520px) !important;
         justify-content: center !important;
       }
@@ -1014,6 +1044,11 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
         padding: 15px 16px !important;
         gap: 10px !important;
       }
+    }
+    #words-grid > .card {
+      height: 100% !important;
+      display: flex !important;
+      flex-direction: column !important;
     }
 
     .rp-vc-actions-row {
@@ -1289,10 +1324,11 @@ body.reading-time-fullscreen-lock header,
       #active-test-modal #live-typing-status-bar {
         padding: 4px 8px !important;
         font-size: 11px !important;
-        gap: 6px !important;
-        flex-wrap: nowrap !important;
-        overflow-x: auto !important;
-        white-space: nowrap !important;
+        row-gap: 4px !important;
+        column-gap: 8px !important;
+        flex-wrap: wrap !important;
+        overflow-x: hidden !important;
+        white-space: normal !important;
       }
       #active-test-modal #live-typing-indicator,
       #active-test-modal #live-exam-rule-badge {
@@ -1317,19 +1353,20 @@ body.reading-time-fullscreen-lock header,
         font-size: var(--test-active-font-size, 15px);
       }
       #active-test-modal #active-test-footer-bar {
-        padding: 4px 8px max(4px, env(safe-area-inset-bottom, 0px)) !important;
+        padding: 5px 10px max(6px, env(safe-area-inset-bottom, 0px)) !important;
         gap: 6px !important;
-        flex-wrap: nowrap !important;
+        flex-wrap: wrap !important;
+        justify-content: flex-end !important;
         box-shadow: 0 -2px 8px rgba(0,0,0,0.08) !important;
       }
       #active-test-modal #active-test-footer-bar .btn {
-        padding: 6px 10px !important;
+        padding: 4px 12px !important;
         font-size: 11.5px !important;
-        min-height: 30px !important;
+        min-height: 29px !important;
         height: auto !important;
         line-height: 1.2 !important;
         min-width: 0 !important;
-        flex: 1 1 0% !important;
+        flex: 0 1 auto !important;
         width: auto !important;
         border-radius: 9px !important;
         white-space: nowrap !important;

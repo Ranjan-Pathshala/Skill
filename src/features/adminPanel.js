@@ -3394,8 +3394,8 @@ export function renderDashboardBatchMonitoringHub() {
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
               <div>
                 <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Active Resolution Rate</div>
-                <div style="font-size: 19px; font-weight: 900; color: #059669; margin-top: 2px;" class="mono-num">${activeResolutionRate}%</div>
-                <div style="font-size: 11px; color: var(--text-muted);">Monitor: ${window.escapeHtml(monitorDisplayName)}</div>
+                <div style="font-size: 19px; font-weight: 900; color: ${totalQueriesCount > 0 ? '#059669' : 'var(--text-muted)'}; margin-top: 2px;" class="mono-num">${totalQueriesCount > 0 ? activeResolutionRate + '%' : '—'}</div>
+                <div style="font-size: 11px; color: var(--text-muted);">${totalQueriesCount > 0 ? ('Monitor: ' + window.escapeHtml(monitorDisplayName)) : 'No queries yet'}</div>
               </div>
             </div>
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
@@ -3521,15 +3521,16 @@ export function renderDashboardBatchMonitoringHub() {
         }
       }
 
+      const atRiskStudents = studentRows.filter(s => s.testsCount >= 3 && s.avgAcc < 90);
+      const atRiskUidSet = new Set(atRiskStudents.map(st => st.userId));
       const radarEl = document.getElementById('batch-at-risk-early-warning-radar');
       if (radarEl) {
-        const atRiskStudents = studentRows.filter(s => s.testsCount >= 3 && s.avgAcc < 90);
         if (isMonitorForActiveBatch && atRiskStudents.length > 0) {
           radarEl.style.display = 'block';
           radarEl.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
               <div style="font-size:11.5px; font-weight:800; color:var(--danger); display:flex; align-items:center; gap:6px;">
-                <i class="fa-solid fa-triangle-exclamation"></i> At-Risk Students (${atRiskStudents.length} with &lt;90% Rolling Accuracy)
+                <i class="fa-solid fa-triangle-exclamation"></i> At-Risk Students (${atRiskStudents.length} with &lt;90% Rolling Accuracy across 3+ tests)
               </div>
             </div>
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap:8px;">
@@ -3637,18 +3638,25 @@ export function renderDashboardBatchMonitoringHub() {
               : (stu.isMonitor ? 'background: rgba(245, 158, 11, 0.08);' : '');
             const safeUid = stu.userId.replace(/'/g, "\\'");
             const safeUname = stu.name.replace(/'/g, "\\'");
+            const rawStuRole = String(stu.role || '').trim();
+            const normalizedStudentRole = (!rawStuRole || rawStuRole.toLowerCase() === 'user') ? 'Student' : rawStuRole;
+            const displayRoleLabel = stu.isMonitor
+              ? ((activeMonitorsList.find(m => String(m.userId || '').trim().toLowerCase() === String(stu.userId || '').trim().toLowerCase())?.monitorType) || 'Batch Monitor')
+              : normalizedStudentRole;
+            const isAtRiskStu = isMonitorForActiveBatch && atRiskUidSet.has(stu.userId);
             return `
               <tr style="border-bottom: 1px solid var(--border); ${rowBg}">
                 <td style="padding: 7px 10px; font-weight: 800; color: var(--secondary);">
                   <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                     <span>${isMonitorForActiveBatch ? `#${idx + 1} ` : ''}${window.escapeHtml(stu.name)}${stu.userId === uid ? ' (You)' : ''}</span>
-                    <span style="font-size: 10.5px; color: var(--text-muted);">(${window.escapeHtml(stu.userId)})</span>
-                    ${stu.emailVerified ? `<span style="background:rgba(16,185,129,0.15); color:#059669; border:1px solid rgba(16,185,129,0.4); font-size:9px; font-weight:900; padding:1px 6px; border-radius:999px;" title="Verified Email Account"><i class="fa-solid fa-circle-check"></i> Verified</span>` : ''}
-                    ${stu.isMonitor ? `<span style="background:#f59e0b; color:#fff; font-size:9.5px; font-weight:900; padding:1px 6px; border-radius:999px;">🎖️ MONITOR</span>` : ''}
-                    ${isMonitorForActiveBatch && stu.needsAutoNudgeHighlight ? `<span style="background:#dc2626; color:#fff; font-size:9px; font-weight:900; padding:1px 6px; border-radius:999px;"><i class="fa-solid fa-clock"></i> &lt;4h TO DEADLINE</span>` : ''}
+                    <span style="font-size: 10.5px; color: var(--text-muted); white-space: nowrap;">(${window.escapeHtml(stu.userId)})</span>
+                    ${stu.emailVerified ? `<span style="display:inline-flex; align-items:center; gap:3px; white-space:nowrap; background:rgba(16,185,129,0.15); color:#059669; border:1px solid rgba(16,185,129,0.4); font-size:9px; font-weight:900; padding:1px 6px; border-radius:999px;" title="Verified Email Account"><i class="fa-solid fa-circle-check"></i> Verified</span>` : ''}
+                    ${stu.isMonitor ? `<span style="display:inline-flex; align-items:center; gap:3px; white-space:nowrap; background:#f59e0b; color:#fff; font-size:9.5px; font-weight:900; padding:1px 6px; border-radius:999px;">&#127894; MONITOR</span>` : ''}
+                    ${isAtRiskStu ? `<span style="display:inline-flex; align-items:center; gap:3px; white-space:nowrap; background:rgba(220,38,38,0.12); color:#dc2626; border:1px solid rgba(220,38,38,0.3); font-size:9px; font-weight:900; padding:1px 6px; border-radius:999px;">At-Risk (&lt;90%)</span>` : ''}
+                    ${isMonitorForActiveBatch && stu.needsAutoNudgeHighlight ? `<span style="display:inline-flex; align-items:center; gap:3px; white-space:nowrap; background:#dc2626; color:#fff; font-size:9px; font-weight:900; padding:1px 6px; border-radius:999px;"><i class="fa-solid fa-clock"></i> &lt;4h TO DEADLINE</span>` : ''}
                   </div>
                 </td>
-                <td style="padding: 7px 10px; font-size: 11px; font-weight: 700; color: var(--text-muted);">${window.escapeHtml(stu.isMonitor ? ((activeMonitorsList.find(m => String(m.userId || '').trim().toLowerCase() === String(stu.userId || '').trim().toLowerCase())?.monitorType) || 'Batch Monitor') : stu.role)}</td>
+                <td style="padding: 7px 10px; font-size: 11px; font-weight: 700; color: var(--text-muted);">${window.escapeHtml(displayRoleLabel)}</td>
                 <td style="padding: 7px 10px; font-weight: 800;">${stu.testsCount}</td>
                 <td style="padding: 7px 10px; font-weight: 800; color: var(--primary);">${stu.avgWpm} WPM</td>
                 <td style="padding: 7px 10px; font-weight: 800; color: #0284c7;">${stu.bestWpm} WPM</td>
@@ -3656,7 +3664,9 @@ export function renderDashboardBatchMonitoringHub() {
                 <td style="padding: 7px 10px;">
                   <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                     ${!latestTargetDirective
-                      ? `<span style="background:rgba(100,116,139,0.12); color:var(--text-muted); font-weight:700; font-size:10.5px; padding:2px 8px; border-radius:999px;">No Active Target</span>`
+                      ? (isMonitorForActiveBatch
+                        ? `<button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 9px; font-size: 10.5px; font-weight: 800; border-radius: 999px; color: #0f766e; border-color: rgba(13,148,136,0.38); background: rgba(13,148,136,0.08);" onclick="switchBatchMonitoringHubTab('comms'); switchBatchCommsChannel('directives'); const ts = document.getElementById('batch-comms-msg-tag'); if (ts) ts.value = 'target'; const mi = document.getElementById('batch-comms-msg-input'); if (mi) { mi.scrollIntoView({ behavior: 'smooth', block: 'center' }); mi.focus(); }">Set Target</button>`
+                        : `<span style="color: var(--text-muted); font-size: 11px;">—</span>`)
                       : (stu.completedDailyTarget
                         ? `<span style="background:rgba(16,185,129,0.14); color:#059669; font-weight:800; font-size:10.5px; padding:2px 8px; border-radius:999px;"><i class="fa-solid fa-circle-check"></i> Target Done</span>`
                         : `<span style="background:rgba(239,68,68,0.14); color:#dc2626; font-weight:800; font-size:10.5px; padding:2px 8px; border-radius:999px;"><i class="fa-solid fa-triangle-exclamation"></i> Target Pending (${deadlineWindowInfo.remainingLabel})</span>`)
@@ -3708,14 +3718,6 @@ export function renderDashboardBatchMonitoringHub() {
                 ` : ''}
                 ${formatBatchDiscussionTargetPillsHtml(latestDirective)}
               </div>
-              <div class="rp-instructor-banner-actions">
-                <button type="button" class="btn btn-sm btn-secondary rp-instructor-act-directives" onclick="switchBatchMonitoringHubTab('comms'); switchBatchCommsChannel('directives');">
-                  <i class="fa-solid fa-bullhorn"></i> Directives (${directiveMsgs.length})
-                </button>
-                <button type="button" class="btn btn-sm btn-secondary rp-instructor-act-queries" onclick="switchBatchMonitoringHubTab('comms'); switchBatchCommsChannel('private_queries');">
-                  <i class="fa-solid fa-user-shield"></i> Private Queries (${visiblePrivateQueries.length})
-                </button>
-              </div>
             </div>
           `;
         } else {
@@ -3726,6 +3728,11 @@ export function renderDashboardBatchMonitoringHub() {
       const feedEl = document.getElementById('batch-monitoring-comms-feed');
       if (!feedEl) return;
 
+      const latestBannerDirectiveId = directiveMsgs[0] && directiveMsgs[0].id !== undefined ? String(directiveMsgs[0].id) : '';
+      const feedDirectives = latestBannerDirectiveId
+        ? directiveMsgs.filter(m => String(m.id || '') !== latestBannerDirectiveId)
+        : (directiveMsgs.length > 0 ? directiveMsgs.slice(1) : []);
+
       if (activeChannel === 'directives') {
         if (directiveMsgs.length === 0) {
           feedEl.innerHTML = `
@@ -3735,8 +3742,14 @@ export function renderDashboardBatchMonitoringHub() {
               ${!isMonitorForActiveBatch ? `<div style="margin-top:8px;"><button type="button" class="btn btn-sm btn-secondary" style="font-size:11.5px; color:#7c3aed; border-color:#7c3aed;" onclick="switchBatchCommsChannel('private_queries')"><i class="fa-solid fa-user-shield"></i> Have a question? Send a Private Query to your Batch Monitor</button></div>` : ''}
             </div>
           `;
+        } else if (feedDirectives.length === 0) {
+          feedEl.innerHTML = `
+            <div class="rp-batch-msg-card" style="text-align: center; padding: 14px; color: var(--text-muted); font-size: 12px; border: 1px dashed var(--border); border-radius: 10px;">
+              Latest directive is featured in the official banner above.${isMonitorForActiveBatch ? ' Post additional directives below.' : ''}
+            </div>
+          `;
         } else {
-          feedEl.innerHTML = directiveMsgs.map(m => {
+          feedEl.innerHTML = feedDirectives.map(m => {
             const canDelete = isMonitorForActiveBatch || String(m.authorId || '') === uid;
             const timeStr = m.timestamp ? new Date(m.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
             return `

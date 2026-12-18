@@ -1883,7 +1883,7 @@ window.checkAndSubmitWordOutlineRequest = async function(optionalWord, sourceCon
 window.loadAndRenderOutlineRequestsTracker = async function(toggleVisibility = false, forceOpen = false) {
     const box = document.getElementById('words-outline-requests-tracker-box');
     const listEl = document.getElementById('words-outline-requests-list');
-    const countBadge = document.getElementById('words-outline-requests-count-badge');
+    const countBadge = document.getElementById('words-outline-req-count-badge') || document.getElementById('words-outline-requests-count-badge');
     if (box) {
       if (forceOpen) {
         box.style.display = 'block';
@@ -1899,7 +1899,7 @@ window.loadAndRenderOutlineRequestsTracker = async function(toggleVisibility = f
     const res = await apiCall('getOutlineRequests', {}, true);
     const items = (res && res.success && Array.isArray(res.requests)) ? res.requests : [];
     const canAnswer = Boolean(res && res.canAnswer) || (typeof window.canCurrentUserCreateBatchPoll === 'function' && window.canCurrentUserCreateBatchPoll());
-    if (countBadge) countBadge.textContent = String(items.length);
+    if (countBadge) countBadge.textContent = `(${items.length})`;
 
     if (!listEl) return;
     if (items.length === 0) {
@@ -4403,9 +4403,9 @@ window.syncFooterActiveAndTotalUsers = function() {
       recentlyActiveFromList,
       hasAuthoritativeServerStats: Boolean(portalState.globalData?._authoritativeServerStats)
     });
-    if (activeEl) activeEl.textContent = String(resolved.activeUsers);
-    if (totalEl) totalEl.textContent = String(resolved.totalUsers);
-    if (visitsEl) visitsEl.textContent = String(resolved.totalVisits);
+    if (activeEl) activeEl.textContent = Number(resolved.activeUsers || 0).toLocaleString('en-US');
+    if (totalEl) totalEl.textContent = Number(resolved.totalUsers || 0).toLocaleString('en-US');
+    if (visitsEl) visitsEl.textContent = Number(resolved.totalVisits || 0).toLocaleString('en-US');
   };
 
 
@@ -5614,14 +5614,19 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
         entry.lastTestTs = ts;
         entry.lastTestDate = String(rawDate);
       }
+      const isFlaggedAttempt = Boolean(
+        submittedWpm >= 245 || (dual.timeUsedSeconds > 0 && dual.timeUsedSeconds <= 30 && allottedWpm >= 20)
+      );
       entry.tests.push({
         exerciseName,
         ruleName,
         netWpm: Number(allottedWpm.toFixed(1)),
         allottedWpm: Number(allottedWpm.toFixed(1)),
         submittedWpm: Number(submittedWpm.toFixed(1)),
+        timeUsedSeconds: dual.timeUsedSeconds,
         timeUsedLabel: dual.timeUsedLabel,
         timeAllottedLabel: dual.timeAllottedLabel,
+        isFlaggedAttempt,
         accuracy: Number(acc.toFixed(1)),
         dateStr: rawDate ? String(rawDate).split('T')[0] : '',
         ts
@@ -5749,12 +5754,17 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
       const normTests = Array.isArray(r.tests)
         ? r.tests.map((t) => {
             const d = computeLeaderboardDualSpeeds(t);
+            const tAllot = Number((t.allottedWpm ?? t.netWpm ?? d.allottedSpeed ?? 0));
+            const tSub = Number((t.submittedWpm ?? d.submittedSpeed ?? t.netWpm ?? 0));
+            const tUsedSec = Number(t.timeUsedSeconds ?? d.timeUsedSeconds ?? 0);
             return {
               ...t,
               exerciseName: t.exerciseName || d.exerciseName,
               ruleName: t.ruleName || d.ruleName,
-              allottedWpm: Number((t.allottedWpm ?? t.netWpm ?? d.allottedSpeed ?? 0)),
-              submittedWpm: Number((t.submittedWpm ?? d.submittedSpeed ?? t.netWpm ?? 0)),
+              allottedWpm: tAllot,
+              submittedWpm: tSub,
+              timeUsedSeconds: tUsedSec,
+              isFlaggedAttempt: Boolean(t.isFlaggedAttempt || tSub >= 245 || (tUsedSec > 0 && tUsedSec <= 30 && tAllot >= 20)),
               timeUsedLabel: t.timeUsedLabel || d.timeUsedLabel,
               timeAllottedLabel: t.timeAllottedLabel || d.timeAllottedLabel,
               accuracy: Number(t.accuracy ?? 0)
@@ -5895,7 +5905,7 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
         </div>
         <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;">
           <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Batch Avg Net WPM</div>
-          <div style="font-size: 22px; font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums; margin-top: 2px;">${batchAvgWpm}</div>
+          <div style="font-size: 22px; font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums; margin-top: 2px;">${batchAvgWpm} <span style="font-size: 12.5px; font-weight: 700;">WPM</span></div>
         </div>
         <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;">
           <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Batch Avg Accuracy</div>
@@ -5933,70 +5943,79 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
       return;
     }
 
-    // Standings Table — Exercise Name + Dual Speed (Submitted-Time WPM & Allotted-Time WPM) clearly displayed
+    // Standings Table — Allotted-Time Net WPM as primary metric with expandable test history
+    const showBatchCol = effectiveBatch === 'ALL';
+    const renderLeaderboardTestCard = (t, ti) => {
+      const tSub = Number(t.submittedWpm ?? t.netWpm ?? 0).toFixed(1);
+      const tAllot = Number(t.allottedWpm ?? t.netWpm ?? 0).toFixed(1);
+      const usedLbl = t.timeUsedLabel && t.timeUsedLabel !== '—' ? t.timeUsedLabel : '';
+      const allotLbl = t.timeAllottedLabel && t.timeAllottedLabel !== '—' ? t.timeAllottedLabel : '';
+      return `
+        <div style="display:flex; flex-direction:column; gap:3px; background:var(--background); border:1px solid ${t.isFlaggedAttempt ? 'rgba(217,119,6,0.4)' : 'var(--border)'}; border-radius:8px; padding:6px 9px; font-size:11.5px;">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px;">
+            <div style="min-width:0; flex:1;">
+              <span style="font-weight:800; color:var(--secondary);">${ti + 1}. ${escapeHtml(t.exerciseName || 'Practice Exercise')}</span>
+              <span style="display:inline-block; margin-left:5px; font-size:10px; font-weight:700; color:#4f46e5; background:rgba(79,70,229,0.1); padding:1px 6px; border-radius:5px;">${escapeHtml(t.ruleName || 'Standard Rule')}</span>
+              ${t.isFlaggedAttempt ? `<span style="display:inline-block; margin-left:5px; background:rgba(217,119,6,0.14); color:#b45309; border:1px solid rgba(217,119,6,0.35); font-size:9.5px; font-weight:800; padding:1px 6px; border-radius:999px;" title="Ultra-short or speed-capped attempt">&#9888;&#65039; Short / Capped</span>` : ''}
+            </div>
+            <span class="mono-num" style="font-size:11px; font-weight:800; color:#059669; white-space:nowrap;">${t.accuracy ?? 0}% Acc</span>
+          </div>
+          <div class="mono-num" style="display:flex; flex-wrap:wrap; gap:10px; font-size:10.8px; color:var(--text-muted);">
+            <span style="color:#4f46e5; font-weight:700;">Allotted Net: <strong>${tAllot} WPM</strong>${allotLbl ? ` (${escapeHtml(allotLbl)})` : ''}</span>
+            <span style="color:#0284c7; font-weight:700;">Submitted Speed: <strong>${tSub} WPM</strong>${usedLbl ? ` (${escapeHtml(usedLbl)})` : ''}</span>
+          </div>
+        </div>
+      `;
+    };
+
     tableMount.innerHTML = `
       <div class="table-container">
-      <table class="data-table rp-leaderboard-table" style="width: 100%; min-width: 880px; border-collapse: collapse; font-size: 12.5px;">
+      <table class="data-table rp-leaderboard-table" style="width: 100%; min-width: ${showBatchCol ? '820px' : '740px'}; border-collapse: collapse; font-size: 12.5px;">
         <thead>
           <tr>
             <th style="text-align: left; padding: 10px 12px;">Rank</th>
             <th style="text-align: left; padding: 10px 12px;">Student</th>
-            <th style="text-align: left; padding: 10px 12px;">Batch</th>
+            ${showBatchCol ? '<th style="text-align: left; padding: 10px 12px;">Batch</th>' : ''}
             <th style="text-align: right; padding: 10px 12px;">Tests (${daysWindow}d)</th>
-            <th style="text-align: right; padding: 10px 12px;" title="Speed calculated according to actual user submitted time">Submitted-Time Speed</th>
-            <th style="text-align: right; padding: 10px 12px;" title="Speed calculated according to total time allotted">Allotted-Time Speed</th>
+            <th style="text-align: right; padding: 10px 12px;" title="Primary ranking speed calculated over allotted duration">Allotted-Time Net WPM &#9662;</th>
             <th style="text-align: right; padding: 10px 12px;">Avg Accuracy</th>
             <th style="text-align: left; padding: 10px 12px; min-width: 300px;">Exercise Name &amp; Test Breakdown</th>
           </tr>
         </thead>
         <tbody>
-          ${visibleRows.map((r) => {
+          ${visibleRows.map((r, rowIdx) => {
             const isMe = cuId && String(r.userId) === cuId;
             const testsArr = Array.isArray(r.tests) ? r.tests : [];
-            const avgSubSpd = Number(r.avgSubmittedWpm ?? r.avgWpm ?? 0).toFixed(1);
             const avgAllotSpd = Number(r.avgAllottedWpm ?? r.avgWpm ?? 0).toFixed(1);
-            const medalStr = r.rank === 1 ? '🥇 #1' : (r.rank === 2 ? '🥈 #2' : (r.rank === 3 ? '🥉 #3' : `#${r.rank}`));
+            const avgSubSpd = Number(r.avgSubmittedWpm ?? r.avgWpm ?? 0).toFixed(1);
+            const hasAnyFlagged = testsArr.some(t => Boolean(t.isFlaggedAttempt));
+            const medalStr = r.rank === 1 ? '&#129351; #1' : (r.rank === 2 ? '&#129352; #2' : (r.rank === 3 ? '&#129353; #3' : `#${r.rank}`));
+            const previewTests = testsArr.slice(0, 2);
+            const extraTests = testsArr.slice(2);
             const testsListHtml = testsArr.length > 0
-              ? `<div style="display:flex; flex-direction:column; gap:6px; max-height:185px; overflow-y:auto; padding-right:4px;">
-                  ${testsArr.map((t, ti) => {
-                    const tSub = Number(t.submittedWpm ?? t.netWpm ?? 0).toFixed(1);
-                    const tAllot = Number(t.allottedWpm ?? t.netWpm ?? 0).toFixed(1);
-                    const usedLbl = t.timeUsedLabel && t.timeUsedLabel !== '—' ? t.timeUsedLabel : '';
-                    const allotLbl = t.timeAllottedLabel && t.timeAllottedLabel !== '—' ? t.timeAllottedLabel : '';
-                    return `
-                      <div style="display:flex; flex-direction:column; gap:3px; background:var(--background); border:1px solid var(--border); border-radius:8px; padding:6px 9px; font-size:11.5px;">
-                        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px;">
-                          <div style="min-width:0; flex:1;">
-                            <span style="font-weight:800; color:var(--secondary);">${ti + 1}. ${escapeHtml(t.exerciseName || 'Practice Exercise')}</span>
-                            <span style="display:inline-block; margin-left:5px; font-size:10px; font-weight:700; color:#4f46e5; background:rgba(79,70,229,0.1); padding:1px 6px; border-radius:5px;">${escapeHtml(t.ruleName || 'Standard Rule')}</span>
-                          </div>
-                          <span class="mono-num" style="font-size:11px; font-weight:800; color:#059669; white-space:nowrap;">${t.accuracy ?? 0}% Acc</span>
-                        </div>
-                        <div class="mono-num" style="display:flex; flex-wrap:wrap; gap:10px; font-size:10.8px; color:var(--text-muted);">
-                          <span style="color:#0284c7; font-weight:700;">Submitted Time: <strong>${tSub} WPM</strong>${usedLbl ? ` (${escapeHtml(usedLbl)})` : ''}</span>
-                          <span style="color:#4f46e5; font-weight:700;">Allotted Time: <strong>${tAllot} WPM</strong>${allotLbl ? ` (${escapeHtml(allotLbl)})` : ''}</span>
-                        </div>
-                      </div>
-                    `;
-                  }).join('')}
+              ? `<div style="display:flex; flex-direction:column; gap:6px;">
+                  ${previewTests.map((t, ti) => renderLeaderboardTestCard(t, ti)).join('')}
+                  ${extraTests.length > 0 ? `
+                    <div id="lb-extra-tests-${rowIdx}" style="display:none; flex-direction:column; gap:6px;">
+                      ${extraTests.map((t, ti) => renderLeaderboardTestCard(t, ti + 2)).join('')}
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" style="align-self:flex-start; font-size:11px; padding:3px 10px; margin-top:2px; font-weight:700;" onclick="const el=document.getElementById('lb-extra-tests-${rowIdx}'); if(!el) return; const isOpen=el.style.display!=='none'; el.style.display=isOpen?'none':'flex'; this.textContent=isOpen?'View all ${testsArr.length} tests \\u25BE':'Show fewer \\u25B4';">View all ${testsArr.length} tests &#9662;</button>
+                  ` : ''}
                 </div>`
               : `<span style="font-size:11.5px; color:var(--text-muted);">${r.testsCount} test${r.testsCount === 1 ? '' : 's'} recorded</span>`;
             return `
               <tr style="${isMe ? 'background: rgba(37, 99, 235, 0.08); font-weight: 700;' : ''}">
                 <td style="padding: 10px 12px; font-variant-numeric: tabular-nums; font-weight: 800; color: ${r.rank <= 3 ? '#d97706' : 'var(--secondary)'}; vertical-align:top; white-space:nowrap;">${medalStr}</td>
-                <td style="padding: 10px 12px; vertical-align:top;">
-                  <div style="font-weight: 700; color: var(--secondary);">${escapeHtml(r.name)}${isMe ? ' <span style="color: var(--primary); font-size: 11px;">(You)</span>' : ''}</div>
-                  <div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(r.userId)}</div>
+                <td style="padding: 10px 12px; vertical-align:top; min-width: 150px;">
+                  <div style="font-weight: 700; color: var(--secondary); white-space: nowrap;">${escapeHtml(r.name)}${isMe ? ' <span style="color: var(--primary); font-size: 11px;">(You)</span>' : ''}</div>
+                  <div style="font-size: 11px; color: var(--text-muted); white-space: nowrap;">${escapeHtml(r.userId)}</div>
                 </td>
-                <td style="padding: 10px 12px; color: var(--text-muted); vertical-align:top;">${escapeHtml(r.batch)}</td>
+                ${showBatchCol ? `<td style="padding: 10px 12px; color: var(--text-muted); vertical-align:top; white-space: nowrap;">${escapeHtml(r.batch)}</td>` : ''}
                 <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; vertical-align:top;">${r.testsCount}</td>
-                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; vertical-align:top;">
-                  <div style="font-weight: 800; color: #0284c7;">${avgSubSpd} WPM</div>
-                  <div style="font-size: 10.5px; color: var(--text-muted);">User Time</div>
-                </td>
-                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; vertical-align:top;">
+                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; vertical-align:top; white-space: nowrap;">
                   <div style="font-weight: 800; color: var(--primary);">${avgAllotSpd} WPM</div>
-                  <div style="font-size: 10.5px; color: var(--text-muted);">Best: ${r.bestWpm}</div>
+                  <div style="font-size: 10.5px; color: var(--text-muted);">Best: ${r.bestWpm} · Sub: ${avgSubSpd}</div>
+                  ${hasAnyFlagged ? `<div style="margin-top:2px;"><span style="background:rgba(217,119,6,0.14); color:#b45309; border:1px solid rgba(217,119,6,0.35); font-size:9px; font-weight:800; padding:1px 5px; border-radius:999px;">&#9888;&#65039; Short / Capped</span></div>` : ''}
                 </td>
                 <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; color: #059669; vertical-align:top;">${r.avgAcc}%</td>
                 <td style="padding: 10px 12px; vertical-align:top;">${testsListHtml}</td>
@@ -6352,22 +6371,47 @@ window.handleUnifiedAttendanceCalendarKeydown = function (ev, currentDay, daysIn
      BROWSER & DEVICE PERMISSIONS AUDIT & ONE-CLICK REQUEST HELPER (ITEM #24)
      ═══════════════════════════════════════════════════════════════════════════ */
   window.refreshPortalDevicePermissionsStatus = async function() {
+    const btnMap = {
+      'rp-perm-status-notif': 'rp-perm-btn-notif',
+      'rp-perm-status-mic': 'rp-perm-btn-mic',
+      'rp-perm-status-cam': 'rp-perm-btn-cam',
+      'rp-perm-status-clip': 'rp-perm-btn-clip'
+    };
     const paintBadge = (id, state) => {
       const el = document.getElementById(id);
-      if (!el) return;
+      const btn = btnMap[id] ? document.getElementById(btnMap[id]) : null;
       const s = String(state || 'prompt').toLowerCase();
-      if (s === 'granted') {
-        el.textContent = 'Allowed';
-        el.className = 'rp-perm-status-chip is-granted';
-      } else if (s === 'denied') {
-        el.textContent = 'Blocked';
-        el.className = 'rp-perm-status-chip is-denied';
-      } else if (s === 'unsupported') {
-        el.textContent = 'Unsupported';
-        el.className = 'rp-perm-status-chip is-muted';
-      } else {
-        el.textContent = 'Ask / Pending';
-        el.className = 'rp-perm-status-chip is-prompt';
+      if (el) {
+        if (s === 'granted') {
+          el.textContent = 'Allowed';
+          el.className = 'rp-perm-status-chip is-granted';
+        } else if (s === 'denied') {
+          el.textContent = 'Blocked';
+          el.className = 'rp-perm-status-chip is-denied';
+        } else if (s === 'unsupported') {
+          el.textContent = 'Unsupported';
+          el.className = 'rp-perm-status-chip is-muted';
+        } else {
+          el.textContent = 'Ask / Pending';
+          el.className = 'rp-perm-status-chip is-prompt';
+        }
+      }
+      if (btn) {
+        if (s === 'granted') {
+          btn.disabled = true;
+          btn.classList.add('is-enabled');
+          btn.innerHTML = 'Enabled <i class="fa-solid fa-check"></i>';
+          btn.setAttribute('aria-label', 'Permission already enabled');
+        } else if (s === 'unsupported') {
+          btn.disabled = true;
+          btn.classList.remove('is-enabled');
+          btn.textContent = 'Unavailable';
+        } else {
+          btn.disabled = false;
+          btn.classList.remove('is-enabled');
+          btn.textContent = 'Enable';
+          btn.removeAttribute('aria-label');
+        }
       }
     };
 

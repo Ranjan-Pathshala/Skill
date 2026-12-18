@@ -24,7 +24,7 @@ test('Sidebar menu refactor: switch theme toggle, Log Out at bottom, neutral col
   assert.ok(shellHtml.includes('id="menu-bottom-utility-bar"') && shellHtml.includes('<span>Log Out</span>'));
   assert.ok(shellHtml.includes('rp-menu-logout-outline-btn'));
   assert.ok(!shellHtml.includes('<span>Exit</span>'));
-  assert.ok(shellHtml.includes('<span>Batch Monitor and communication</span>'));
+  assert.ok(shellHtml.includes('<span>Batch Monitor &amp; Communication</span>'));
 
   const collapseIdx = compCss.indexOf('.rp-nav-collapse-btn');
   const collapseSnippet = compCss.slice(collapseIdx, collapseIdx + 900);
@@ -83,7 +83,7 @@ test('Cross-page consistency: sidebar, TAB_DISPLAY_META, permissions, and view t
   const booksHtml = read('src/templates/views/books.html');
 
   [
-    'Batch Monitor and communication',
+    'Batch Monitor &amp; Communication',
     'Video Courses',
     'PDF Library',
     'RP Book Store',
@@ -92,7 +92,7 @@ test('Cross-page consistency: sidebar, TAB_DISPLAY_META, permissions, and view t
     assert.ok(shellHtml.includes(htmlLabel), `Sidebar missing unified label ${htmlLabel}`);
   });
 
-  assert.ok(authJs.includes("label: 'Batch Monitor and communication'"));
+  assert.ok(authJs.includes("label: 'Batch Monitor & Communication'"));
   assert.ok(authJs.includes("label: 'PDF Library'"));
   assert.ok(authJs.includes("label: 'Video Courses'"));
   assert.ok(authJs.includes("label: 'Help Desk & Contacts'"));

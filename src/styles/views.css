@@ -315,8 +315,9 @@ body.dark-mode #profile-popup label,
 
 .rp-dash-carousel-img-stage {
       width: 100%;
-      max-height: 205px;
-      background: linear-gradient(135deg, var(--surface-subtle, var(--background)) 0%, var(--surface) 100%);
+      min-height: 140px;
+      max-height: 220px;
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -324,19 +325,58 @@ body.dark-mode #profile-popup label,
       position: relative;
     }
 
+.rp-dash-carousel-blur-bg {
+      position: absolute;
+      inset: -18px;
+      background-position: center;
+      background-size: cover;
+      background-repeat: no-repeat;
+      filter: blur(22px) saturate(1.25) brightness(0.75);
+      transform: scale(1.12);
+      opacity: 0.72;
+      pointer-events: none;
+      z-index: 0;
+    }
+
 .rp-dash-carousel-slide img {
+      position: relative;
+      z-index: 1;
       width: 100%;
       height: auto;
-      max-height: 205px;
+      max-height: 220px;
       object-fit: contain;
       display: block;
       margin: 0 auto;
       cursor: pointer;
+      filter: drop-shadow(0 6px 18px rgba(15, 23, 42, 0.28));
       transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
 .rp-dash-carousel:hover .rp-dash-carousel-slide img {
       transform: scale(1.012);
+    }
+
+.rp-toppers-scroll-wrap {
+      position: relative;
+      width: 100%;
+    }
+
+.rp-toppers-right-fade {
+      position: absolute;
+      top: 4px;
+      right: 0;
+      bottom: 10px;
+      width: 52px;
+      pointer-events: none;
+      background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, var(--surface, #ffffff) 90%);
+      opacity: 1;
+      transition: opacity 0.2s ease;
+      z-index: 3;
+      border-radius: 0 12px 12px 0;
+    }
+
+.rp-toppers-right-fade.is-hidden {
+      opacity: 0;
     }
 
 .rp-dash-carousel-caption {

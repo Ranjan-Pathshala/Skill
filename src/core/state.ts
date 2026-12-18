@@ -200,12 +200,18 @@ export const portalState: PortalState = {
  */
 export function bindStateToWindow(): void {
   if (typeof window === 'undefined') return;
+  try {
+    (window as unknown as Record<string, unknown>).portalState = portalState;
+  } catch {
+    // Ignore non-writable
+  }
   const props: Array<[string, keyof PortalState]> = [
     ['currentUser', 'currentUser'],
     ['activeTab', 'activeTab'],
     ['globalData', 'globalData'],
     ['materialsData', 'materialsData'],
     ['subtabsData', 'subtabsData'],
+    ['currentSubtabFilter', 'currentSubtabFilter'],
     ['adminData', 'adminData'],
     ['allTestHistoryList', 'allTestHistoryList'],
     ['userTestHistory', 'allTestHistoryList'],
