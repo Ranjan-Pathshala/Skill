@@ -1313,8 +1313,6 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
 
         const isStudentAttendanceAccount = (u) => {
             if (!u || typeof u !== 'object') return false;
-            const role = String(u.Role || u.role || 'user').toLowerCase().trim();
-            if (role === 'admin' || role === 'superadmin' || role === 'monitor' || role === 'batch_monitor') return false;
             const status = String(u.Status || u.status || '').toLowerCase().trim();
             if (status === 'blocked' || status === 'disabled' || status === 'deleted') return false;
             if (u.Blocked === true || String(u.Blocked || u.blocked || '').toLowerCase().trim() === 'true') return false;

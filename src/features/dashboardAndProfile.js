@@ -4031,7 +4031,7 @@ export function renderVideoReferences() {
             <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" class="card-thumb" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
           </div>
           <strong style="color:var(--secondary); font-size:12.5px; margin: 4px 0; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${escapeHtml(vid.Title || '')}</strong>
-          <div style="margin-top:auto; display:flex; gap:6px; align-items:center; width:100%;">
+          <div class="rp-mat-card-actions" style="margin-top:auto; display:flex; gap:6px; align-items:center; width:100%;">
             <button type="button" class="btn btn-primary btn-sm" ${isVidSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; min-width:0; font-size: 11px; padding: 5px 8px;" onclick="openReferenceVideoModal('${safeUrl}', '${safeTitle}', '${safeAttachedPdf}', '${safeMatId}')">${isVidSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-play"></i> Watch'}</button>
             ${vidPerms.canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px; flex-shrink:0;" title="Download Video" aria-label="Download Video" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${safeBatch}', 'video', { materialId: '${safeMatId}' })"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg></button>` : ''}
           </div>
@@ -4427,27 +4427,10 @@ export function renderSubtabs(type) {
   container.innerHTML = '';
 
   const normType = String(type || '').toLowerCase().trim();
-  const isAdminViewer = Boolean(portalState.currentUser && String(portalState.currentUser.Role || '').toLowerCase() === 'admin');
-  const getAudioTextForCheck = (m) => (m.ThumbnailUrl && m.ThumbnailUrl !== '-' && !/^https?:\/\//i.test(String(m.ThumbnailUrl).trim()))
-    ? m.ThumbnailUrl
-    : ((!(/^https?:\/\//i.test(String(m.ContentOrUrl || '').trim()))) ? (m.ContentOrUrl || '') : '');
-
   const isVisibleCatalogMaterial = (m) => {
     if (!m) return false;
     const mType = String(m.Type || m.type || '').toLowerCase().trim();
-    if (mType !== normType) return false;
-    if (normType === 'audio' && !isAdminViewer) {
-      const acc = String(m.AccessLevel || 'public').toLowerCase().trim();
-      if (acc === 'admin' || acc === 'admin_only' || acc === 'superadmin' || acc === 'superadmin_only') return false;
-      const txt = getAudioTextForCheck(m);
-      const wCount = countMasterPassageWords(txt);
-      const sCount = countMasterPassageStrokes(txt);
-      const hydrated = (typeof window.isMaterialPayloadHydrated === 'function')
-        ? window.isMaterialPayloadHydrated(m, 'audio')
-        : Boolean(txt && String(txt).trim() !== '-');
-      if (wCount === 0 && sCount === 0 && (hydrated || !window.isPortalDataLoading)) return false;
-    }
-    return true;
+    return mType === normType;
   };
 
   const resolveCategoryName = (m) => {

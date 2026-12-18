@@ -1034,7 +1034,7 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       max-width: none !important;
     }
 
-    @media (min-width: 769px) {
+    @media (min-width: 1025px) {
       #cbttest-grid.rp-single-card-grid,
       #pitman-grid.rp-single-card-grid {
         grid-template-columns: minmax(min(100%, 360px), 520px) !important;
@@ -1060,19 +1060,23 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       width: 100%;
     }
     .rp-vc-actions-row .btn {
-      white-space: nowrap !important;
+      white-space: normal !important;
       word-break: normal !important;
+      overflow-wrap: break-word !important;
+      line-height: 1.25 !important;
+      text-align: center !important;
       min-width: 0 !important;
       max-width: 100% !important;
     }
 
-    @media (max-width: 768px) {
+    @media (max-width: 768px) and (orientation: portrait) {
       .grid-cards:not([style*="grid-template-columns"]),
       .grid-cards.rp-cbt-scorecard-kpi-grid,
       .video-grid-cards,
       .eval-rule-cards-grid,
       #pdf-grid,
       #videocourse-grid,
+      #videocourse-grid.is-few-items,
       #audio-grid,
       #cbttest-grid,
       #typingtest-grid,
@@ -1080,13 +1084,139 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       #words-grid,
       #pitman-grid,
       #video-grid,
+      #books-catalog-grid,
       #typing-step-4-passage-cards,
-      #dedicated-livetests-grid,
-      #buy-plans-catalog-grid {
+      #dedicated-livetests-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 10px !important;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .grid-cards:not([style*="grid-template-columns"]),
+      .grid-cards.rp-cbt-scorecard-kpi-grid,
+      .video-grid-cards,
+      .eval-rule-cards-grid,
+      #pdf-grid,
+      #videocourse-grid,
+      #videocourse-grid.is-few-items,
+      #audio-grid,
+      #cbttest-grid,
+      #typingtest-grid,
+      #learning-uploaded-exercises-grid,
+      #words-grid,
+      #pitman-grid,
+      #video-grid,
+      #books-catalog-grid,
+      #typing-step-4-passage-cards,
+      #dedicated-livetests-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
         gap: 8px !important;
       }
 
+      #buy-plans-catalog-grid {
+        grid-template-columns: minmax(0, 1fr) !important;
+        gap: 12px !important;
+      }
+
+      .grid-cards > .card,
+      .video-grid-cards > .card,
+      #pdf-grid > .card,
+      #videocourse-grid > .card,
+      #audio-grid > .card,
+      #cbttest-grid > .card,
+      #typingtest-grid > .card,
+      #learning-uploaded-exercises-grid > .card,
+      #pitman-grid > .card,
+      #video-grid > .card,
+      #typing-step-4-passage-cards > .card,
+      #dedicated-livetests-grid > .card {
+        padding: 9px 10px !important;
+        gap: 6px !important;
+      }
+
+      #buy-plans-catalog-grid > .card {
+        padding: 12px !important;
+        gap: 8px !important;
+      }
+
+      #words-grid > .card {
+        padding: 8px 9px !important;
+        gap: 5px !important;
+      }
+
+      .grid-cards > .card h4,
+      .grid-cards > .card h5,
+      #videocourse-grid > .card h4,
+      #audio-grid > .card h4,
+      #typingtest-grid > .card h4,
+      #pitman-grid > .card h4,
+      #pdf-grid > .card h4,
+      #cbttest-grid > .card h4 {
+        font-size: 12.5px !important;
+        line-height: 1.3 !important;
+      }
+
+      .grid-cards > .card .btn,
+      #videocourse-grid > .card .btn,
+      #audio-grid > .card .btn,
+      #typingtest-grid > .card .btn,
+      #pitman-grid > .card .btn,
+      #pdf-grid > .card .btn,
+      #cbttest-grid > .card .btn,
+      #dedicated-livetests-grid > .card .btn,
+      #buy-plans-catalog-grid > .card .btn {
+        font-size: 11px !important;
+        padding: 6px 8px !important;
+        min-height: 32px !important;
+        min-width: 0 !important;
+        white-space: normal !important;
+        word-break: normal !important;
+        overflow-wrap: break-word !important;
+        line-height: 1.22 !important;
+        text-align: center !important;
+      }
+
+      #videocourse-grid .rp-vc-actions-row {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 5px !important;
+      }
+      #videocourse-grid .rp-vc-actions-row .rp-vc-btn-play {
+        flex: 1 1 100% !important;
+        width: 100% !important;
+      }
+      #videocourse-grid .rp-vc-actions-row .rp-vc-btn-audio,
+      #videocourse-grid .rp-vc-actions-row .rp-vc-btn-pdf,
+      #videocourse-grid .rp-vc-actions-row .rp-vc-btn-pdf-dl,
+      #videocourse-grid .rp-vc-actions-row .rp-vc-btn-dl {
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+      }
+    }
+
+    @media (max-width: 899px) and (orientation: landscape) {
+      .grid-cards:not([style*="grid-template-columns"]),
+      .grid-cards.rp-cbt-scorecard-kpi-grid,
+      .video-grid-cards,
+      .eval-rule-cards-grid,
+      #pdf-grid,
+      #videocourse-grid,
+      #videocourse-grid.is-few-items,
+      #audio-grid,
+      #cbttest-grid,
+      #typingtest-grid,
+      #learning-uploaded-exercises-grid,
+      #words-grid,
+      #pitman-grid,
+      #video-grid,
+      #books-catalog-grid,
+      #typing-step-4-passage-cards,
+      #dedicated-livetests-grid,
+      #buy-plans-catalog-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        gap: 9px !important;
+      }
       .grid-cards > .card,
       .video-grid-cards > .card,
       #pdf-grid > .card,
@@ -1098,52 +1228,46 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       #words-grid > .card,
       #pitman-grid > .card,
       #video-grid > .card,
-      #typing-step-4-passage-cards > .card,
-      #dedicated-livetests-grid > .card,
-      #buy-plans-catalog-grid > .card {
-        padding: 8px 8px !important;
-        gap: 4px !important;
-      }
-
-      .grid-cards > .card h4,
-      .grid-cards > .card h5,
-      #videocourse-grid > .card h4,
-      #audio-grid > .card h4,
-      #typingtest-grid > .card h4,
-      #pitman-grid > .card h4,
-      #pdf-grid > .card h4,
-      #cbttest-grid > .card h4 {
-        font-size: 12px !important;
-        line-height: 1.25 !important;
-      }
-
-      .grid-cards > .card .btn,
-      #videocourse-grid > .card .btn,
-      #audio-grid > .card .btn,
-      #typingtest-grid > .card .btn,
-      #pitman-grid > .card .btn,
-      #pdf-grid > .card .btn,
-      #cbttest-grid > .card .btn {
-        font-size: 10.5px !important;
-        padding: 5px 6px !important;
-        min-height: 28px !important;
-      }
-
-      #videocourse-grid .rp-vc-actions-row {
-        display: grid !important;
-        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        gap: 4px !important;
+      #dedicated-livetests-grid > .card {
+        padding: 9px 10px !important;
+        gap: 6px !important;
       }
       #videocourse-grid .rp-vc-actions-row .rp-vc-btn-play {
-        grid-column: 1 / -1 !important;
+        flex: 1 1 100% !important;
         width: 100% !important;
       }
       #videocourse-grid .rp-vc-actions-row .rp-vc-btn-audio,
       #videocourse-grid .rp-vc-actions-row .rp-vc-btn-pdf,
       #videocourse-grid .rp-vc-actions-row .rp-vc-btn-pdf-dl,
       #videocourse-grid .rp-vc-actions-row .rp-vc-btn-dl {
-        width: 100% !important;
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
       }
+    }
+
+    @media (min-width: 900px) and (max-width: 1180px) and (orientation: landscape) {
+      .grid-cards:not([style*="grid-template-columns"]),
+      .video-grid-cards,
+      .eval-rule-cards-grid,
+      #pdf-grid,
+      #videocourse-grid,
+      #videocourse-grid.is-few-items,
+      #audio-grid,
+      #cbttest-grid,
+      #typingtest-grid,
+      #learning-uploaded-exercises-grid,
+      #words-grid,
+      #pitman-grid,
+      #video-grid,
+      #books-catalog-grid,
+      #typing-step-4-passage-cards,
+      #dedicated-livetests-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        gap: 11px !important;
+      }
+    }
+
+    @media (max-width: 768px) {
 
       /* Compact Mobile Scorecard & Evaluation Summary (Item #16) */
       .rp-comparison-inner-shell {
@@ -2455,9 +2579,9 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
     font-size: 11.5px !important;
   }
   #cbt-active-interface.rp-cbt-theme-ssc .rp-cbt-top-header .btn {
-    padding: 2px 7px !important;
-    min-height: 24px !important;
-    font-size: 10.5px !important;
+    padding: 4px 8px !important;
+    min-height: 30px !important;
+    font-size: 11px !important;
   }
   #cbt-active-interface.rp-cbt-theme-ssc #cbt-header-tools-toggle-btn span {
     display: none !important;
@@ -2574,37 +2698,39 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
   }
   #cbt-active-interface.rp-cbt-theme-ssc #cbt-bottom-action-bar .rp-cbt-bar-secondary {
     display: flex !important;
-    flex-wrap: nowrap !important;
+    flex-wrap: wrap !important;
     gap: 6px !important;
     width: 100% !important;
   }
   #cbt-active-interface.rp-cbt-theme-ssc #cbt-bottom-action-bar .rp-cbt-bar-primary {
     display: flex !important;
-    flex-wrap: nowrap !important;
+    flex-wrap: wrap !important;
     gap: 6px !important;
     width: 100% !important;
   }
   #cbt-active-interface.rp-cbt-theme-ssc #cbt-bottom-action-bar .rp-cbt-bar-secondary .btn {
     flex: 1 1 0 !important;
-    min-width: 0 !important;
-    min-height: 34px !important;
-    padding: 5px 7px !important;
-    font-size: 11px !important;
+    min-width: 120px !important;
+    min-height: 36px !important;
+    padding: 6px 8px !important;
+    font-size: 11.5px !important;
     font-weight: 700 !important;
-    line-height: 1.15 !important;
-    white-space: nowrap !important;
+    line-height: 1.2 !important;
+    white-space: normal !important;
+    word-break: normal !important;
     border-radius: 8px !important;
     gap: 4px !important;
   }
   #cbt-active-interface.rp-cbt-theme-ssc #cbt-bottom-action-bar .rp-cbt-bar-primary .btn {
     flex: 1 1 0 !important;
-    min-width: 0 !important;
+    min-width: 110px !important;
     min-height: 38px !important;
     padding: 6px 10px !important;
     font-size: 12px !important;
     font-weight: 800 !important;
-    line-height: 1.15 !important;
-    white-space: nowrap !important;
+    line-height: 1.2 !important;
+    white-space: normal !important;
+    word-break: normal !important;
     border-radius: 8px !important;
     gap: 5px !important;
   }

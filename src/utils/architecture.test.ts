@@ -188,7 +188,7 @@ test('Turn 2 invariants: Help Desk has no search input, Dark Mode button lives i
   assert.ok(mediaJs.includes('computeNormalizedWordRangeTimeline'), 'mediaAndDictation.js must use unified computeNormalizedWordRangeTimeline');
 
   assert.ok(backendCode.includes('handleGetWeeklyErrorTrend'), 'Code__15__00061d90.gs must define handleGetWeeklyErrorTrend');
-  assert.ok(backendCode.includes('isStaffOrMonitorAcc'), 'Code__15__00061d90.gs must isolate staff/monitor personal error trends from overall student aggregation');
+  assert.ok(backendCode.includes('isStaffOrMonitorAcc'), 'Code__15__00061d90.gs must track isStaffOrMonitorAcc metadata cleanly');
 });
 
 test('Turn 3 invariants: single Submit/Pause/Exit controls, WPM surge pitch safety, full audio preload, and strict personal mistake isolation', () => {

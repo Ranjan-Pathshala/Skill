@@ -1049,7 +1049,6 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
 
     const absorbInto = (targetMap, item, fromServer = false, isOverall = false) => {
         if (!item || typeof item !== 'object') return;
-        if (isOverall && Boolean(item.isStaffOrMonitor)) return;
         const rawWord = String(item.word || '').trim();
         if (rawWord.length < 2) return;
         const key = rawWord.toLowerCase();
@@ -1193,9 +1192,8 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
         _weeklyTrendOverallEntries.forEach(item => absorbInto(overallMergedMap, item, true, true));
     }
 
-    // Client-side student cohort fallback: scan available non-staff student history transcripts asynchronously so login never stalls
-    const isStaffViewer = isCurrentUserStaffOrMonitor();
-    if (!isStaffViewer && myMergedMap.size > 0) {
+    // Client-side cohort fallback: include all active accounts (including admin, superadmin, monitor) asynchronously so login never stalls
+    if (myMergedMap.size > 0) {
         myMergedMap.forEach(item => {
             if (!item.mastered) {
                 absorbInto(overallMergedMap, {
@@ -1204,8 +1202,7 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
                     userCount: 1,
                     sources: item.sources,
                     lastMissedAtMs: item.tsMs,
-                    withinLast7Days: item.within7,
-                    isStaffOrMonitor: false
+                    withinLast7Days: item.within7
                 }, false, true);
             }
         });
@@ -1222,24 +1219,7 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
             window.__rpCachedWeeklyFallbackItems.forEach(item => absorbInto(overallMergedMap, item, false, true));
         } else if (studentHistPool.length > 0 && window.__rpWeeklyFallbackWorkerSig !== fallbackSig) {
             window.__rpWeeklyFallbackWorkerSig = fallbackSig;
-            const knownStaffIds = new Set(['admin', 'superadmin', 'guest', '-']);
-            if (isStaffViewer) {
-                if (myIdLow) knownStaffIds.add(myIdLow);
-                if (myEmailLow) knownStaffIds.add(myEmailLow);
-                if (currentUid) knownStaffIds.add(currentUid);
-            }
-            const adminUsersList = Array.isArray(portalState.adminData && portalState.adminData.users) ? portalState.adminData.users : [];
-            adminUsersList.forEach(u => {
-                if (!u || typeof u !== 'object') return;
-                const roleLow = String(u.Role || u.role || '').toLowerCase().trim();
-                const monBatch = String(u.MonitorBatch || u.monitorBatch || '').trim();
-                if (roleLow === 'admin' || roleLow === 'superadmin' || roleLow === 'monitor' || (monBatch && monBatch !== '-')) {
-                    const uId = String(u.UserID || u.userId || '').toLowerCase().trim();
-                    const uEm = String(u.Email || u.email || '').toLowerCase().trim();
-                    if (uId) knownStaffIds.add(uId);
-                    if (uEm) knownStaffIds.add(uEm);
-                }
-            });
+            const excludedSystemIds = new Set(['guest', 'system', 'system_trigger', '-']);
 
             const perStudentFallback = new Map();
             const seenHistIds = new Set();
@@ -1256,8 +1236,7 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
                     if (hid) seenHistIds.add(hid);
 
                     const rUid = String(rec.UserID || rec.userId || rec.StudentID || rec.studentId || '').toLowerCase().trim();
-                    const rRole = String(rec.Role || rec.role || '').toLowerCase().trim();
-                    if (!rUid || knownStaffIds.has(rUid) || rRole === 'admin' || rRole === 'superadmin' || rRole === 'monitor') continue;
+                    if (!rUid || excludedSystemIds.has(rUid)) continue;
 
                     const rawCbt = rec.isCbtExam ?? rec.IsCbtExam;
                     const examLow = String(rec.examName || rec.ExamName || rec.Title || '').toLowerCase();

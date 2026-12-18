@@ -814,37 +814,85 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       .eval-rule-cards-grid,
       #pdf-grid,
       #videocourse-grid,
+      #videocourse-grid.is-few-items,
       #audio-grid,
       #cbttest-grid,
+      #typingtest-grid,
       #learning-uploaded-exercises-grid,
       #words-grid,
       #pitman-grid,
       #video-grid,
-      #books-catalog-grid {
+      #books-catalog-grid,
+      #dedicated-livetests-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        gap: 8px !important;
+        gap: 10px !important;
       }
     }
 
-@media (max-width: 960px) and (orientation: landscape) {
+@media (max-width: 600px) {
       .grid-cards:not([style*="grid-template-columns"]),
       .video-grid-cards,
       .eval-rule-cards-grid,
       #pdf-grid,
       #videocourse-grid,
+      #videocourse-grid.is-few-items,
       #audio-grid,
       #cbttest-grid,
+      #typingtest-grid,
       #learning-uploaded-exercises-grid,
       #words-grid,
       #pitman-grid,
       #video-grid,
-      #books-catalog-grid {
-        grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)) !important;
-        gap: 10px !important;
+      #books-catalog-grid,
+      #dedicated-livetests-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 8px !important;
       }
     }
 
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; justify-content: flex-start; gap: 4px; position: relative; overflow: hidden; transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s; box-shadow: 0 2px 6px var(--shadow); }
+@media (max-width: 899px) and (orientation: landscape) {
+      .grid-cards:not([style*="grid-template-columns"]),
+      .video-grid-cards,
+      .eval-rule-cards-grid,
+      #pdf-grid,
+      #videocourse-grid,
+      #videocourse-grid.is-few-items,
+      #audio-grid,
+      #cbttest-grid,
+      #typingtest-grid,
+      #learning-uploaded-exercises-grid,
+      #words-grid,
+      #pitman-grid,
+      #video-grid,
+      #books-catalog-grid,
+      #dedicated-livetests-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        gap: 9px !important;
+      }
+    }
+
+@media (min-width: 900px) and (max-width: 1180px) and (orientation: landscape) {
+      .grid-cards:not([style*="grid-template-columns"]),
+      .video-grid-cards,
+      .eval-rule-cards-grid,
+      #pdf-grid,
+      #videocourse-grid,
+      #videocourse-grid.is-few-items,
+      #audio-grid,
+      #cbttest-grid,
+      #typingtest-grid,
+      #learning-uploaded-exercises-grid,
+      #words-grid,
+      #pitman-grid,
+      #video-grid,
+      #books-catalog-grid,
+      #dedicated-livetests-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        gap: 11px !important;
+      }
+    }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; justify-content: flex-start; gap: 4px; position: relative; min-width: 0; overflow-x: clip; overflow-y: visible; transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s; box-shadow: 0 2px 6px var(--shadow); }
 
 .card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px var(--shadow); border-color: rgba(37, 99, 235, 0.32); }
 
@@ -858,7 +906,7 @@ table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
     .rp-thumb-frame {
       position: relative !important;
       width: 100% !important;
-      height: 64px !important;
+      height: 74px !important;
       border-radius: 7px !important;
       overflow: hidden !important;
       background: var(--background) !important;
@@ -867,7 +915,7 @@ table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
       align-items: center !important;
       justify-content: center !important;
       margin: 0 0 4px 0 !important;
-      padding: 3px !important;
+      padding: 4px !important;
       box-sizing: border-box !important;
     }
 
@@ -875,7 +923,7 @@ table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
       width: 100% !important; 
       height: 100% !important; 
       max-width: 100% !important;
-      max-height: 58px !important;
+      max-height: 64px !important;
       object-fit: contain !important; 
       object-position: center !important;
       border-radius: 5px !important; 
@@ -889,7 +937,7 @@ table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
 .video-card .card-thumb { 
       width: 100% !important;
       height: 100% !important; 
-      max-height: 58px !important;
+      max-height: 64px !important;
       object-fit: contain !important; 
       object-position: center !important;
       background: transparent !important; 
@@ -3572,7 +3620,9 @@ body.dark-mode .rp-nav-collapse-btn:hover {
     min-width: 0;
     line-height: 1.25;
     white-space: normal;
-    word-break: break-word;
+    word-break: normal;
+    overflow-wrap: break-word;
+    writing-mode: horizontal-tb !important;
     text-align: center;
     gap: 5px;
   }
@@ -3582,7 +3632,7 @@ body.dark-mode .rp-nav-collapse-btn:hover {
   .subtab-bar .subtab-btn {
     padding: 6px 10px;
     font-size: 12px;
-    min-height: 32px;
+    min-height: 34px;
   }
 
   .card > div:has(> .btn),
@@ -3599,8 +3649,8 @@ body.dark-mode .rp-nav-collapse-btn:hover {
   table td .btn,
   table td a.btn {
     margin: 2px 2px !important;
-    padding: 4px 8px !important;
-    font-size: 11px !important;
+    padding: 5px 8px !important;
+    font-size: 11.5px !important;
     white-space: nowrap !important;
   }
 
@@ -3619,7 +3669,7 @@ body.dark-mode .rp-nav-collapse-btn:hover {
   #view-videocourse .card,
   #view-admin .card {
     max-width: 100%;
-    overflow-x: hidden;
+    min-width: 0;
   }
 
   /* Ensure Live Test thumbnails never clip or distort */
@@ -3641,14 +3691,15 @@ body.dark-mode .rp-nav-collapse-btn:hover {
   .rp-contact-actions-row a.btn {
     width: 100% !important;
     white-space: normal !important;
-    word-break: break-word !important;
-    padding: 7px 6px !important;
-    font-size: 11.5px !important;
+    word-break: normal !important;
+    overflow-wrap: break-word !important;
+    padding: 7px 8px !important;
+    font-size: 12px !important;
   }
 
   .rp-enrolled-actions .btn {
     flex: 1 1 calc(50% - 4px);
-    min-width: min(100%, 110px);
+    min-width: min(100%, 120px);
   }
 }
 

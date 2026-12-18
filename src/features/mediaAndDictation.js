@@ -8,7 +8,7 @@ import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, apiCall, getEvaluationRulesForTab, isMaterialPayloadHydrated, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, populateSavedRulesQuickDropdown, releaseMaterialOpenLock, renderGlobalWatermark, rpWithActionLock, resolveOrHydrateMaterialRecord, showToast } from './apiAndCore.js';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
-import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, startCbtMockTest } from './cbtArena.js';
+import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, getCbtResolvedTimerAndSectionsMeta, startCbtMockTest } from './cbtArena.js';
 import { PAD_ANNOTATIONS_KEY, getEffectiveAdminRawPermissionsString, getInstituteBatchesList, getUserAssignedBatch, getUserMonitorBatchesList, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
 import { escapeHtml, formatHumanReadableDate, formatLiveTestCountdown, getLocalDateString, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { checkMaterialAccessPermissions, getUniversalUrl, handleTypingInputProgress, isElementVisibleInDom, preparePassageForInitialWordsRule, renderMaterialsList, renderPitmanList, renderWords, startPitmanTest, startTestTimer, startTypingExam, toggleMobileExamFocusMode, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
@@ -1565,7 +1565,17 @@ export async function handleSaveScheduledLiveTest() {
         const sendBothImmediately = Boolean(document.getElementById('live-test-send-both-now')?.checked);
         let savedLiveTestId = editingId || '';
         const list = getScheduledLiveTestsList();
-        const durMins = Math.max(1, Math.round((new Date(endTime).getTime() - new Date(startTime).getTime()) / 60000));
+        const resolvedSaveMeta = _resolveLiveTestCardMeta({
+          category: cat,
+          type: cat,
+          combinedParts,
+          combinedTimingMode: combinedTimingModeVal,
+          combinedOverallMinutes: combinedOverallMinutesVal,
+          materialId: effectiveMatId,
+          evalRuleKey: effectiveRuleKey,
+          customOverrides
+        });
+        const durMins = Math.max(1, Math.round(Number(resolvedSaveMeta?.evalDuration || 0)) || (cat === 'cbttest' ? 30 : (cat === 'pitman' ? 15 : 10)));
         if (editingId) {
           const idx = list.findIndex(item => item.id === editingId);
           if (idx !== -1) {
@@ -1724,13 +1734,15 @@ export function renderAdminLiveTestsTable() {
         const batchLabel = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : lt.targetBatch;
         const catLabel = lt.category === 'pitman' ? 'PITMAN BOOK' : (lt.category === 'combined' ? `COMBINED (${(lt.combinedParts || []).length} STAGES)` : (lt.category || 'TEST').toUpperCase());
         const meta = _resolveLiveTestCardMeta(lt);
+        const compactDur = meta.evalDuration > 0 ? formatLiveExamDurationCompact(meta.evalDuration) : '';
+        const durSuffix = compactDur ? ` · ⏱️ ${compactDur} Exam` : '';
         const metricText = String(lt.category || '').toLowerCase() === 'cbttest'
-          ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT Set'} · ${meta.totalMarks || 100}M`
+          ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT Set'} · ${meta.totalMarks || 100}M${durSuffix}`
           : (String(lt.category || '').toLowerCase() === 'combined'
-            ? `${meta.evalDuration > 0 ? `${meta.evalDuration}m Total` : `${(lt.combinedParts || []).length} Sections`}${meta.wordCount > 0 ? ` · ${meta.wordCount.toLocaleString()} W` : ''}${meta.questionCount > 0 ? ` · ${meta.questionCount} Qs` : ''}`
-            : `${meta.wordCount.toLocaleString()} W · ${meta.strokeCount.toLocaleString()} Str`);
+            ? `${compactDur ? `${compactDur} Exam Total` : `${(lt.combinedParts || []).length} Sections`}${meta.wordCount > 0 ? ` · ${meta.wordCount.toLocaleString()} W` : ''}${meta.questionCount > 0 ? ` · ${meta.questionCount} Qs` : ''}`
+            : `${meta.wordCount.toLocaleString()} W · ${meta.strokeCount.toLocaleString()} Str${durSuffix}`);
         const combinedStagesHtml = (meta.combinedStagesMeta && meta.combinedStagesMeta.length > 0)
-          ? `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">${meta.combinedStagesMeta.map((st, idx) => `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:6px; background:var(--background); border:1px solid var(--border); color:var(--secondary);">${idx + 1}. ${escapeHtml(st.label)} (${escapeHtml(st.categoryLabel)}${st.durationMins > 0 ? ` · ${st.durationMins}m` : ''})</span>`).join('')}</div>
+          ? `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">${meta.combinedStagesMeta.map((st, idx) => `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:6px; background:var(--background); border:1px solid var(--border); color:var(--secondary);">${idx + 1}. ${escapeHtml(st.label)} (${escapeHtml(st.categoryLabel)}${st.durationMins > 0 ? ` · ${formatLiveExamDurationCompact(st.durationMins)}` : ''})</span>`).join('')}</div>
              <div style="font-size:10px; font-weight:800; color:#0f766e; margin-top:3px;"><i class="fa-solid ${meta.timingMode === 'strict_lock' ? 'fa-lock' : 'fa-lock-open'}"></i> ${escapeHtml(meta.timingModeLabel)}</div>`
           : '';
         html += `<tr>
@@ -2314,6 +2326,100 @@ export function setDedicatedLiveTestsStatusFilter(status, btnEl) {
       renderDedicatedLiveTestsTab();
     }
 
+export function formatLiveExamDurationText(totalMinutes) {
+      const minsRaw = Number(totalMinutes) || 0;
+      if (!Number.isFinite(minsRaw) || minsRaw <= 0) return '0 Mins';
+      const mins = Math.round(minsRaw * 10) / 10;
+      if (mins < 60) {
+        return `${mins} ${mins === 1 ? 'Min' : 'Mins'}`;
+      }
+      const hrs = Math.floor(mins / 60);
+      const remMins = Math.round((mins - hrs * 60) * 10) / 10;
+      const hrLabel = `${hrs} ${hrs === 1 ? 'Hr' : 'Hrs'}`;
+      if (remMins <= 0) {
+        return `${hrLabel} (${Math.round(mins)} Mins)`;
+      }
+      return `${hrLabel} ${remMins} ${remMins === 1 ? 'Min' : 'Mins'}`;
+    }
+
+export function formatLiveExamDurationCompact(totalMinutes) {
+      const minsRaw = Number(totalMinutes) || 0;
+      if (!Number.isFinite(minsRaw) || minsRaw <= 0) return '0m';
+      const mins = Math.round(minsRaw * 10) / 10;
+      if (mins < 60) return `${mins}m`;
+      const hrs = Math.floor(mins / 60);
+      const remMins = Math.round((mins - hrs * 60) * 10) / 10;
+      return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+    }
+
+function _resolveDurationFromStageOrTest(catKey, ruleObj, ovObj, ltObj, matObj) {
+      const cat = String(catKey || 'typingtest').toLowerCase().trim();
+      const rule = (ruleObj && typeof ruleObj === 'object') ? ruleObj : null;
+      const ov = (ovObj && typeof ovObj === 'object') ? ovObj : {};
+      const lt = (ltObj && typeof ltObj === 'object') ? ltObj : {};
+      const mat = (matObj && typeof matObj === 'object') ? matObj : null;
+
+      // Never read lt.durationMins here because legacy records store the live window (endTime - startTime, e.g., 2880m for 2 days) in DurationMins.
+      let writingMins = Number(
+        ov.timeLimit || ov.durationMinutes ||
+        lt.timeLimit || lt.durationMinutes ||
+        0
+      ) || 0;
+
+      if (cat === 'cbttest') {
+        try {
+          if (writingMins <= 0 && rule) {
+            if (rule.cbtTimerMode === 'sectional') {
+              const groups = Array.isArray(rule.cbtSectionGroups) ? rule.cbtSectionGroups : [];
+              const perSec = Number(rule.cbtDefaultSectionTime || rule.cbtPerSectionTiming || 0) || 0;
+              const sumGroups = groups.reduce((acc, g) => acc + (Number(g && g.timeMinutes) || perSec || 0), 0);
+              const nSec = Number(rule.cbtNumSections || groups.length || 0) || 0;
+              if (sumGroups > 0) writingMins = sumGroups;
+              else if (nSec > 0 && perSec > 0) writingMins = nSec * perSec;
+            }
+            if (writingMins <= 0) {
+              writingMins = Number(rule.timeLimit || rule.durationMinutes || 0) || 0;
+            }
+          }
+          if (writingMins <= 0 && mat && typeof getCbtResolvedTimerAndSectionsMeta === 'function') {
+            const cbtTimerMeta = getCbtResolvedTimerAndSectionsMeta(mat);
+            if (cbtTimerMeta && Number(cbtTimerMeta.totalMinutes) > 0) {
+              writingMins = Number(cbtTimerMeta.totalMinutes);
+            }
+          }
+          if (writingMins <= 0 && mat) {
+            writingMins = Number(mat.durationMinutes || mat.TimeLimit || 0) || 0;
+          }
+        } catch (_cbtDurErr) {}
+      } else if (writingMins <= 0) {
+        writingMins = Number(
+          (rule && (rule.timeLimit || rule.durationMinutes)) ||
+          (mat && (mat.durationMinutes || mat.TimeLimit)) ||
+          0
+        ) || 0;
+      }
+
+      if (writingMins <= 0) {
+        writingMins = cat === 'cbttest' ? 30 : (cat === 'pitman' ? 15 : 10);
+      }
+
+      let readingMins = 0;
+      if (cat === 'audio' || cat === 'pitman') {
+        const hasVal = (v) => v !== undefined && v !== null && String(v).trim() !== '' && !isNaN(Number(v));
+        const rawRead = hasVal(ov.readingTimeMinutes)
+          ? ov.readingTimeMinutes
+          : (hasVal(lt.readingTimeMinutes)
+            ? lt.readingTimeMinutes
+            : (rule && hasVal(rule.readingTimeMinutes)
+              ? rule.readingTimeMinutes
+              : (rule ? 2 : 0)));
+        readingMins = Math.max(0, Number(rawRead) || 0);
+      }
+
+      const totalMins = Math.max(0, Number((writingMins + readingMins).toFixed(1)));
+      return { writingDuration: writingMins, readingDuration: readingMins, totalDuration: totalMins };
+    }
+
 function _resolveLiveTestCardMeta(lt) {
       const cat = String((lt && lt.category) || 'typingtest').toLowerCase();
       const ov = (lt && lt.customOverrides) || {};
@@ -2335,13 +2441,15 @@ function _resolveLiveTestCardMeta(lt) {
           const pMat = pCat === 'cbttest'
             ? cbtList.find(m => String(m.ID || m.id) === String(part.materialId))
             : allMats.find(m => String(m.ID || m.id) === String(part.materialId));
-          const pRule = (part.evalRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[part.evalRuleKey])
-            ? portalState.allEvaluationRules[part.evalRuleKey]
+          const pRuleKey = resolveLiveTestEvaluationRuleKey({ evalRuleKey: part.evalRuleKey, category: pCat, materialId: part.materialId });
+          const pRule = (pRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[pRuleKey])
+            ? portalState.allEvaluationRules[pRuleKey]
             : null;
           const pRuleName = (pRule && (pRule.examDisplayName || pRule.examTitle)) || part.evalRuleKey || pMeta.label;
-          const pDur = Number((pRule && (pRule.timeLimit || pRule.durationMinutes)) || 0);
-          totalDurationSum += pDur;
           const pOv = (part.customOverrides && typeof part.customOverrides === 'object') ? part.customOverrides : {};
+          const pDurInfo = _resolveDurationFromStageOrTest(pCat, pRule, pOv, part, pMat);
+          const pDur = pDurInfo.totalDuration;
+          totalDurationSum += pDur;
           let pWords = 0;
           let pStrokes = 0;
           let pQuestions = 0;
@@ -2376,10 +2484,10 @@ function _resolveLiveTestCardMeta(lt) {
         });
         const timingMode = lt.combinedTimingMode || 'strict_lock';
         const effectiveDuration = (timingMode === 'overall_free' && lt.combinedOverallMinutes > 0)
-          ? lt.combinedOverallMinutes
+          ? Number(lt.combinedOverallMinutes)
           : totalDurationSum;
         const timingModeLabel = timingMode === 'overall_free'
-          ? `Overall Timer (${effectiveDuration || 20}m · Free Switch)`
+          ? `Overall Timer (${formatLiveExamDurationCompact(effectiveDuration || 20)} · Free Switch)`
           : (timingMode === 'per_stage_free' ? 'Per-Stage Timers · Free Section Switching' : 'Per-Stage Locked · Sequential');
         return {
           thumbUrl: './logo.png',
@@ -2390,6 +2498,8 @@ function _resolveLiveTestCardMeta(lt) {
           totalMarks: totalMarksSum || 100,
           evalRuleName: `${combinedStagesMeta.length} Combined Sections`,
           evalDuration: effectiveDuration,
+          writingDuration: effectiveDuration,
+          readingDuration: 0,
           rangeLabel: timingModeLabel,
           timingMode,
           timingModeLabel,
@@ -2405,7 +2515,8 @@ function _resolveLiveTestCardMeta(lt) {
       const ruleKey = resolveLiveTestEvaluationRuleKey(lt);
       const ruleObj = (ruleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[ruleKey]) ? portalState.allEvaluationRules[ruleKey] : null;
       const evalRuleName = (ruleObj && (ruleObj.examDisplayName || ruleObj.examTitle)) || (lt && lt.evalRuleKey) || 'No Rule Linked';
-      const evalDuration = (ruleObj && (ruleObj.timeLimit || ruleObj.durationMinutes)) || 0;
+      const durInfo = _resolveDurationFromStageOrTest(cat, ruleObj, ov, lt, foundMat);
+      const evalDuration = durInfo.totalDuration;
 
       let thumbUrl = '';
       if (cat === 'pitman') {
@@ -2465,7 +2576,23 @@ function _resolveLiveTestCardMeta(lt) {
       }
       const rangeLabel = rangeParts.join(' · ');
 
-      return { thumbUrl, isDefaultLogo, wordCount, strokeCount, questionCount, totalMarks, evalRuleName, evalDuration, rangeLabel, combinedStagesMeta: null, timingMode: '', timingModeLabel: '', isMaterialReady: _isLiveTestMaterialHydratedForCard(lt) };
+      return {
+        thumbUrl,
+        isDefaultLogo,
+        wordCount,
+        strokeCount,
+        questionCount,
+        totalMarks,
+        evalRuleName,
+        evalDuration,
+        writingDuration: durInfo.writingDuration,
+        readingDuration: durInfo.readingDuration,
+        rangeLabel,
+        combinedStagesMeta: null,
+        timingMode: '',
+        timingModeLabel: '',
+        isMaterialReady: _isLiveTestMaterialHydratedForCard(lt)
+      };
     }
 
 function _updateLiveTestCountdownsInPlace(rootEl, nowMs) {
@@ -2763,7 +2890,7 @@ function _buildLiveTestListStructuralSig(items, nowMs, extraPrefix = '') {
         const matReady = _isLiveTestMaterialHydratedForCard(lt) ? 1 : 0;
         const meta = _resolveLiveTestCardMeta(lt);
         const ovSig = lt.customOverrides ? `${lt.customOverrides.wordFrom || ''}-${lt.customOverrides.wordTo || ''}-${(lt.customOverrides.passageText || '').length}` : '';
-        return `${lt.id}:${phase}:${ann.announced ? 1 : 0}:${stInfo.attempted ? 1 : 0}:${stInfo.userRank}/${stInfo.totalParticipants}:${matReady}:${meta.wordCount || 0}:${meta.questionCount || 0}:${lt.category}:${lt.title}:${lt.targetBatch}:${lt.evalRuleKey || ''}:${lt.materialId || ''}:${ovSig}`;
+        return `${lt.id}:${phase}:${ann.announced ? 1 : 0}:${stInfo.attempted ? 1 : 0}:${stInfo.userRank}/${stInfo.totalParticipants}:${matReady}:${meta.wordCount || 0}:${meta.questionCount || 0}:${meta.evalDuration || 0}:${lt.category}:${lt.title}:${lt.targetBatch}:${lt.evalRuleKey || ''}:${lt.materialId || ''}:${ovSig}`;
       }).join('||');
     }
 
@@ -3035,9 +3162,7 @@ export function renderDedicatedLiveTestsTab() {
             actionHtml = `${reattemptBtnHtml}<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result on ${escapeHtml(announceState.publishTimeLabel)}</button>`;
           }
         } else if (isLive) {
-          const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
-          const leftLabel = formatLiveTestCountdown(secsLeft);
-          statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle" style="font-size:8px; margin-right:3px;"></i><span data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="LIVE • " data-lt-suffix="">LIVE • ${leftLabel}</span></span>`;
+          statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px; display:inline-flex; align-items:center; gap:4px;"><i class="fa-solid fa-circle" style="font-size:8px;"></i>LIVE NOW</span>`;
           actionHtml = isMetaStillLoading
             ? disabledLoadingLiveBtnHtml
             : `
@@ -3054,14 +3179,21 @@ export function renderDedicatedLiveTestsTab() {
         }
 
         const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
+        const durationBadgeTitle = (meta.readingDuration > 0 && meta.writingDuration > 0)
+          ? ` title="${escapeHtml(`${meta.readingDuration}m Reading + ${meta.writingDuration}m Transcription`)}"`
+          : '';
+        const durationChipHtml = meta.evalDuration > 0
+          ? `<span class="mono-num"${durationBadgeTitle} style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800;"><i class="fa-solid fa-hourglass-half"></i> Exam Duration: ${escapeHtml(formatLiveExamDurationText(meta.evalDuration))}</span>`
+          : '';
         const metricsHtml = catLow === 'cbttest'
           ? `
+            ${durationChipHtml}
             <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount > 0 ? `${meta.questionCount} Questions` : (isMetaStillLoading ? 'Syncing Questions…' : 'CBT MCQ Set')}</span>
-            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800;"><i class="fa-solid fa-award"></i> ${meta.totalMarks} Marks${meta.evalDuration > 0 ? ` · ${meta.evalDuration}m` : ''}</span>
+            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(2,132,199,0.1); color:#0284c7; font-size:11px; font-weight:800;"><i class="fa-solid fa-award"></i> ${meta.totalMarks} Marks</span>
           `
           : (catLow === 'combined'
             ? `
-              ${meta.evalDuration > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800;"><i class="fa-solid fa-clock"></i> ${meta.evalDuration} Mins</span>` : ''}
+              ${durationChipHtml}
               ${meta.wordCount > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words</span>` : ''}
               ${meta.questionCount > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount} Qs</span>` : ''}
               ${(meta.wordCount === 0 && meta.questionCount === 0 && isMetaStillLoading) ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.08); color:var(--text-muted); font-size:10.5px; font-weight:700;"><i class="fa-solid fa-spinner fa-spin"></i> Loading details…</span>` : ''}
@@ -3069,10 +3201,11 @@ export function renderDedicatedLiveTestsTab() {
             `
             : (meta.wordCount > 0 || meta.strokeCount > 0
               ? `
+                ${durationChipHtml}
                 <span class="mono-num" style="display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words · ${meta.strokeCount.toLocaleString()} Strokes</span>
               `
               : `
-                ${meta.evalDuration > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800;"><i class="fa-solid fa-clock"></i> ${meta.evalDuration} Mins</span>` : ''}
+                ${durationChipHtml}
                 ${isMetaStillLoading ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.08); color:var(--text-muted); font-size:10.5px; font-weight:700;"><i class="fa-solid fa-spinner fa-spin"></i> Loading passage info…</span>` : ''}
               `));
 
@@ -3082,7 +3215,7 @@ export function renderDedicatedLiveTestsTab() {
               ${meta.combinedStagesMeta.map((st, idx) => `
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:11.5px; flex-wrap:wrap;">
                   <span style="font-weight:700; color:var(--secondary);"><strong style="color:${st.color};">S${idx + 1}:</strong> ${escapeHtml(st.label)}</span>
-                  <span class="mono-num" style="font-size:10.5px; font-weight:700; color:#4f46e5;">${escapeHtml(st.ruleName)}${st.durationMins > 0 ? ` · ${st.durationMins}m` : ''}${st.category === 'cbttest' ? (st.questionCount > 0 ? ` · ${st.questionCount}Q` : '') : (st.wordCount > 0 ? ` · ${st.wordCount}W` : '')}</span>
+                  <span class="mono-num" style="font-size:10.5px; font-weight:700; color:#4f46e5;">${escapeHtml(st.ruleName)}${st.durationMins > 0 ? ` · ${formatLiveExamDurationCompact(st.durationMins)}` : ''}${st.category === 'cbttest' ? (st.questionCount > 0 ? ` · ${st.questionCount}Q` : '') : (st.wordCount > 0 ? ` · ${st.wordCount}W` : '')}</span>
                 </div>
               `).join('')}
             </div>`
@@ -3098,19 +3231,19 @@ export function renderDedicatedLiveTestsTab() {
           (!batchNorm || ruleNorm !== batchNorm)
         );
         const logoPlateStyle = meta.isDefaultLogo
-          ? 'width:auto; height:72px; max-width:82%; object-fit:contain; display:block; background:rgba(255,255,255,0.95); padding:7px 14px; border-radius:12px; box-shadow:0 4px 14px rgba(15,23,42,0.24);'
+          ? 'width:auto; height:52px; max-width:78%; object-fit:contain; display:block; background:rgba(255,255,255,0.95); padding:5px 11px; border-radius:10px; box-shadow:0 4px 14px rgba(15,23,42,0.24);'
           : 'width:100%; height:100%; object-fit:contain; display:block; border-radius:7px;';
         const scheduleWindowText = formatLiveTestScheduleWindow(sMs, eMs);
 
         return `
-          <div class="rp-lt-card" style="background:var(--surface); border:1px solid ${batchLocked ? 'var(--border)' : (attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'))}; border-top:3px solid ${batchLocked ? '#64748b' : (attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color))}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm);">
-            <div>
-              <div class="rp-live-thumb-box" style="position:relative; height:104px; width:100%; background:${catMeta.bg}; overflow:hidden; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:center; padding:6px; box-sizing:border-box; ${batchLocked ? 'cursor:pointer;' : ''}" ${batchLocked ? `onclick="showToast('🔒 Locked: Assigned to Batch: ${safeLockedBatchJs}')"` : ''}>
-                <img class="rp-lt-card-thumb" src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="${logoPlateStyle} ${batchLocked ? 'filter:blur(5px); opacity:0.65;' : ''}" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.background='rgba(255,255,255,0.95)'; this.style.padding='7px 14px'; this.style.borderRadius='12px'; this.style.width='auto'; this.style.height='72px';">
-                ${batchLocked ? `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.42);"><span style="color:#fff; font-weight:800; font-size:11px; background:rgba(220,38,38,0.92); padding:4px 10px; border-radius:6px;"><i class="fa-solid fa-lock"></i> Batch: ${escapeHtml(lt.targetBatch || 'Locked')}</span></div>` : ''}
-                <span style="position:absolute; top:6px; left:6px; background:rgba(15,23,42,0.82); color:#fff; font-size:10px; font-weight:800; padding:2px 7px; border-radius:6px; backdrop-filter:blur(4px);"><i class="fa-solid ${catMeta.icon}"></i> ${catMeta.label}</span>
+          <div class="rp-lt-card" style="background:var(--surface); border:1px solid ${batchLocked ? 'var(--border)' : (attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'))}; border-top:3px solid ${batchLocked ? '#64748b' : (attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color))}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm); min-width:0;">
+            <div style="min-width:0;">
+              <div class="rp-live-thumb-box" style="position:relative; height:98px; width:100%; background:${catMeta.bg}; overflow:hidden; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:center; padding:26px 8px 6px; box-sizing:border-box; ${batchLocked ? 'cursor:pointer;' : ''}" ${batchLocked ? `onclick="showToast('🔒 Locked: Assigned to Batch: ${safeLockedBatchJs}')"` : ''}>
+                <img class="rp-lt-card-thumb" src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="${logoPlateStyle} ${batchLocked ? 'filter:blur(5px); opacity:0.65;' : ''}" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.background='rgba(255,255,255,0.95)'; this.style.padding='5px 11px'; this.style.borderRadius='10px'; this.style.width='auto'; this.style.height='52px';">
+                ${batchLocked ? `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:26px 8px 6px; background:rgba(15,23,42,0.44);"><span style="color:#fff; font-weight:800; font-size:10px; line-height:1.25; text-align:center; max-width:100%; background:rgba(220,38,38,0.92); padding:4px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> Batch: ${escapeHtml(lt.targetBatch || 'Locked')}</span></div>` : ''}
+                <span class="rp-live-cat-pill" style="position:absolute; top:6px; left:6px; max-width:calc(100% - 12px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:rgba(15,23,42,0.84); color:#fff; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:6px; backdrop-filter:blur(4px); z-index:2;"><i class="fa-solid ${catMeta.icon}"></i> ${catMeta.label}</span>
               </div>
-              <div style="padding:13px 14px 10px;">
+              <div class="rp-lt-card-body" style="padding:11px 12px 9px; min-width:0;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
                   ${statusHtml}
                   <span style="font-size:11px; color:var(--text-muted); font-weight:700;"><i class="fa-solid fa-users"></i> ${escapeHtml(batchText)}</span>
@@ -3122,12 +3255,12 @@ export function renderDedicatedLiveTestsTab() {
                 </div>
                 ${combinedStagesDetailHtml}
                 <div style="font-size:11.5px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
-                  <i class="fa-regular fa-clock"></i> ${escapeHtml(scheduleWindowText)}
+                  <i class="fa-regular fa-calendar-days"></i> <span>Live Window: ${escapeHtml(scheduleWindowText)}</span>
                 </div>
                 ${attemptResultBannerHtml}
               </div>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--border); background:var(--background);">${actionHtml}</div>
+            <div class="rp-lt-card-actions" style="display:flex; gap:8px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--border); background:var(--background);">${actionHtml}</div>
           </div>
         `;
       })).join('');
@@ -3540,7 +3673,7 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
       questionCount: meta?.questionCount
     });
     const countdownText = isLive
-      ? `LIVE NOW · ${formatLiveTestCountdown(secsLeftInExam)} left`
+      ? `LIVE NOW`
       : `Starts in ${formatLiveTestCountdown(secsUntilStart)}`;
     const startClock = new Date(sMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const primaryBtn = isLive
@@ -3559,11 +3692,14 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
             <div class="rp-live-reminder-eyebrow">
               <span class="rp-live-reminder-status-tag">${isLive ? 'LIVE EXAM STARTED' : 'AUTO-REMINDER ALERT'}</span>
               <span class="rp-live-reminder-cat-tag">${safeCat}</span>
-              <span class="rp-live-reminder-timer mono-num" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="${isLive ? 'live' : 'upcoming'}" data-lt-target-ms="${isLive ? eMs : sMs}" data-lt-prefix="${isLive ? 'LIVE NOW · ' : 'Starts in '}" data-lt-suffix="${isLive ? ' left' : ''}">${countdownText}</span>
+              ${isLive
+                ? `<span class="rp-live-reminder-timer mono-num">${countdownText}</span>`
+                : `<span class="rp-live-reminder-timer mono-num" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="upcoming" data-lt-target-ms="${sMs}" data-lt-prefix="Starts in " data-lt-suffix="">${countdownText}</span>`}
             </div>
             <div class="rp-live-reminder-title">${safeTitle}</div>
             <div class="rp-live-reminder-meta">
               ${safeRule ? `<span><i class="fa-solid fa-scale-balanced"></i> ${safeRule}</span><span>&middot;</span>` : ''}
+              ${meta && meta.evalDuration > 0 ? `<span class="mono-num"><i class="fa-solid fa-hourglass-half"></i> Exam Duration: ${escapeHtml(formatLiveExamDurationText(meta.evalDuration))}</span><span>&middot;</span>` : ''}
               <span>Starts at ${escapeHtml(startClock)}</span>
             </div>
           </div>
@@ -3663,15 +3799,33 @@ function getLiveTestResultAnnouncementState(lt) {
 function resolveLiveTestEvaluationRuleKey(lt) {
       if (!lt) return '';
       const allRules = portalState.allEvaluationRules || {};
+      const ruleKeys = Object.keys(allRules).filter(k => k !== 'default' && k !== 'ephemeral_learning_once');
+      const cat = String(lt.category || lt.type || 'typingtest').toLowerCase().trim();
       const explicitKey = String(lt.evalRuleKey || '').trim();
-      if (explicitKey && allRules[explicitKey]) return explicitKey;
-      const cat = String(lt.category || 'typingtest').toLowerCase();
+      if (explicitKey) {
+        if (allRules[explicitKey]) return explicitKey;
+        const expLow = explicitKey.toLowerCase();
+        const ciKey = ruleKeys.find(k => k.toLowerCase() === expLow);
+        if (ciKey) return ciKey;
+        const dispMatchKey = ruleKeys.find((k) => {
+          const r = allRules[k] || {};
+          const disp = String(r.examDisplayName || r.examTitle || '').trim().toLowerCase();
+          return disp && disp === expLow;
+        });
+        if (dispMatchKey) return dispMatchKey;
+      }
+      if (cat === 'cbttest' && lt.materialId && typeof getAllAvailableCbtTests === 'function') {
+        try {
+          const cbtMat = getAllAvailableCbtTests().find(m => String(m.ID || m.id) === String(lt.materialId));
+          const matRuleKey = String(cbtMat?.cbtEvalRuleKey || cbtMat?.CbtEvalRule || cbtMat?.cbtEvalRule || '').trim();
+          if (matRuleKey && allRules[matRuleKey]) return matRuleKey;
+        } catch (_cbtRkErr) {}
+      }
       if (typeof window.getSectionEvaluationRuleKeys === 'function') {
         const secKeys = window.getSectionEvaluationRuleKeys(cat);
         if (secKeys && secKeys.length > 0) return secKeys[0];
       }
-      const fallbackKey = Object.keys(allRules).find((k) => {
-        if (k === 'default' || k === 'ephemeral_learning_once') return false;
+      const fallbackKey = ruleKeys.find((k) => {
         const r = allRules[k] || {};
         return String(r.tabType || '').toLowerCase() === cat || k.toLowerCase().startsWith(cat);
       });
@@ -3772,8 +3926,11 @@ export async function launchScheduledLiveTest(liveTestId) {
         if (ltCat === 'combined' && Array.isArray(lt.combinedParts) && lt.combinedParts.length >= 2) {
           const timingMode = lt.combinedTimingMode || 'strict_lock';
           const sumStageMins = lt.combinedParts.reduce((acc, part) => {
-            const r = (part.evalRuleKey && portalState.allEvaluationRules) ? portalState.allEvaluationRules[part.evalRuleKey] : null;
-            return acc + (Number(r?.timeLimit || r?.durationMinutes || 10) || 10);
+            const pCat = normalizeLiveTestCategoryKey(part.category || 'typingtest') || 'typingtest';
+            const rKey = resolveLiveTestEvaluationRuleKey({ evalRuleKey: part.evalRuleKey, category: pCat, materialId: part.materialId });
+            const r = (rKey && portalState.allEvaluationRules) ? portalState.allEvaluationRules[rKey] : null;
+            const pDur = _resolveDurationFromStageOrTest(pCat, r, part.customOverrides, part, null).totalDuration;
+            return acc + (pDur || 10);
           }, 0);
           const overallMins = (timingMode === 'overall_free')
             ? (lt.combinedOverallMinutes > 0 ? lt.combinedOverallMinutes : Math.max(5, sumStageMins))
@@ -14859,6 +15016,7 @@ export function openLiveBatchContestLobby(liveTestId) {
            </div>`
         : '';
 
+      const lobbyMeta = _resolveLiveTestCardMeta(lt);
       // Render the countdown lobby DOM ONCE (prevents 1-second full-modal rebuild flicker)
       modal.innerHTML = `
         <div class="modal-content rp-lobby-modal-card" style="max-width: 560px; width: 100%; border-radius: 18px; padding: 24px; background: var(--surface); border: 2px solid #f59e0b; text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,0.45); animation: none;">
@@ -14867,7 +15025,7 @@ export function openLiveBatchContestLobby(liveTestId) {
           </div>
           <h3 style="margin: 0 0 6px 0; color: var(--secondary); font-size: 18px; font-weight: 800;">${escapeHtml(lt.title || 'Live Test')}</h3>
           <p style="margin: 0 0 6px 0; font-size: 12.5px; color: var(--text-muted);">
-            Target Batch: <strong>${escapeHtml(lt.targetBatch || 'All-India Open')}</strong> • Category: <strong>${escapeHtml(friendlyLobbyCat)}</strong>
+            Target Batch: <strong>${escapeHtml(lt.targetBatch || 'All-India Open')}</strong> • Category: <strong>${escapeHtml(friendlyLobbyCat)}</strong>${lobbyMeta && lobbyMeta.evalDuration > 0 ? ` • Exam Duration: <strong>${escapeHtml(formatLiveExamDurationText(lobbyMeta.evalDuration))}</strong>` : ''}
           </p>
           <p style="margin: 0 0 14px 0; font-size: 12px; font-weight: 700; color: var(--primary);">
             <i class="fa-regular fa-calendar"></i> Scheduled Start: ${escapeHtml(exactStartStr)}

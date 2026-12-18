@@ -301,7 +301,6 @@ const STENO_ABBREVIATION_PHRASE_GROUPS: readonly (readonly string[])[] = [
   ['dgp', 'director general of police'],
   ['igp', 'inspector general of police'],
   ['dsp', 'deputy superintendent of police'],
-  ['rs', 'inr', 'rupee', 'rupees'],
   ['no', 'num', 'number'],
   ['nos', 'numbers'],
   ['etc', 'et cetera'],
@@ -605,6 +604,59 @@ const ORDINAL_WORDS: Record<string, number> = {
   hundredth: 100, thousandth: 1000,
 };
 
+const STENO_CURRENCY_SYMBOL_PREFIX_REGEX = /^(US\$|CA\$|AU\$|Rs\.?|INR|USD|GBP|EUR|JPY|Re\.?|[₹$£€¥])(?=\d)/i;
+
+const STENO_STANDALONE_CURRENCY_MAP: Record<string, string> = {
+  '₹': 'INR',
+  rs: 'INR',
+  inr: 'INR',
+  rupee: 'INR',
+  rupees: 'INR',
+  $: 'USD',
+  us$: 'USD',
+  usd: 'USD',
+  dollar: 'USD',
+  dollars: 'USD',
+  '£': 'GBP',
+  gbp: 'GBP',
+  pound: 'GBP',
+  pounds: 'GBP',
+  '€': 'EUR',
+  eur: 'EUR',
+  euro: 'EUR',
+  euros: 'EUR',
+  '¥': 'JPY',
+  jpy: 'JPY',
+  yen: 'JPY',
+};
+
+function normalizeCurrencyCodeFromToken(raw: string, allowStandaloneRe = false): string | null {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const unwrapped = s.replace(/^[(\[{"'“‘]+|[)\].,;:!?"'”’/-]+$/g, '').trim();
+  if (!unwrapped) return null;
+  const directSym = unwrapped.toLowerCase();
+  if (STENO_STANDALONE_CURRENCY_MAP[unwrapped]) return STENO_STANDALONE_CURRENCY_MAP[unwrapped];
+  if (STENO_STANDALONE_CURRENCY_MAP[directSym]) return STENO_STANDALONE_CURRENCY_MAP[directSym];
+  if (allowStandaloneRe && /^re\.?$/i.test(unwrapped)) return 'INR';
+  const cleanWord = cleanStenoLookupWord(unwrapped);
+  if (cleanWord && STENO_STANDALONE_CURRENCY_MAP[cleanWord]) {
+    return STENO_STANDALONE_CURRENCY_MAP[cleanWord];
+  }
+  if (allowStandaloneRe && cleanWord === 're') return 'INR';
+  return null;
+}
+
+function normalizeCurrencyPrefixCode(prefix: string): string {
+  const p = String(prefix || '').replace(/\./g, '').toUpperCase().trim();
+  if (p === '₹' || p === 'RS' || p === 'RE' || p === 'INR') return 'INR';
+  if (p === '$' || p === 'US$' || p === 'USD') return 'USD';
+  if (p === '£' || p === 'GBP') return 'GBP';
+  if (p === '€' || p === 'EUR') return 'EUR';
+  if (p === '¥' || p === 'JPY') return 'JPY';
+  return p || 'INR';
+}
+
 function cleanStenoLookupWord(raw: string): string {
   return String(raw || '')
     .toLowerCase()
@@ -614,9 +666,14 @@ function cleanStenoLookupWord(raw: string): string {
     .trim();
 }
 
-function parseNumericDigitsToken(raw: string): { value: string; isOrdinal: boolean; hasPercent: boolean } | null {
+function parseNumericDigitsToken(
+  raw: string,
+): { value: string; isOrdinal: boolean; hasPercent: boolean; hasDegree: boolean; hasRupeeSlash: boolean } | null {
   const trimmed = String(raw || '').trim();
-  const core = trimmed.replace(/^[(\[{"'“‘]+|[)\].,;:!?"'”’]+$/g, '');
+  const unwrapped = trimmed.replace(/^[(\[{"'“‘]+|[)\].,;:!?"'”’]+$/g, '');
+  const hasRupeeSlash = /\/-+$/.test(unwrapped);
+  // Strip optional trailing /- currency-slash notation ("500/-")
+  const core = unwrapped.replace(/\/-+$/, '');
   if (!core) return null;
   // e.g. "50%", "12.5%", "1,000%"
   const pctMatch = core.match(/^(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?%$/);
@@ -624,12 +681,20 @@ function parseNumericDigitsToken(raw: string): { value: string; isOrdinal: boole
     const intPart = pctMatch[1].replace(/,/g, '');
     const decPart = pctMatch[2] ? `.${pctMatch[2].replace(/0+$/, '')}` : '';
     const normNum = String(Number(intPart)) + (decPart === '.' ? '' : decPart);
-    return { value: normNum, isOrdinal: false, hasPercent: true };
+    return { value: normNum, isOrdinal: false, hasPercent: true, hasDegree: false, hasRupeeSlash: false };
+  }
+  // e.g. "45°", "98.6°"
+  const degMatch = core.match(/^(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?°$/);
+  if (degMatch) {
+    const intPart = degMatch[1].replace(/,/g, '');
+    const decPart = degMatch[2] ? `.${degMatch[2].replace(/0+$/, '')}` : '';
+    const normNum = String(Number(intPart)) + (decPart === '.' ? '' : decPart);
+    return { value: normNum, isOrdinal: false, hasPercent: false, hasDegree: true, hasRupeeSlash: false };
   }
   // e.g. "1st", "2nd", "3rd", "21st"
   const ordMatch = core.match(/^(\d+)(?:st|nd|rd|th)$/i);
   if (ordMatch) {
-    return { value: String(Number(ordMatch[1])), isOrdinal: true, hasPercent: false };
+    return { value: String(Number(ordMatch[1])), isOrdinal: true, hasPercent: false, hasDegree: false, hasRupeeSlash: false };
   }
   // e.g. "100", "1,00,000", "12.50"
   const numMatch = core.match(/^(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?$/);
@@ -637,7 +702,7 @@ function parseNumericDigitsToken(raw: string): { value: string; isOrdinal: boole
     const intPart = numMatch[1].replace(/,/g, '');
     const decPart = numMatch[2] ? `.${numMatch[2].replace(/0+$/, '')}` : '';
     const normNum = String(Number(intPart)) + (decPart === '.' ? '' : decPart);
-    return { value: normNum, isOrdinal: false, hasPercent: false };
+    return { value: normNum, isOrdinal: false, hasPercent: false, hasDegree: false, hasRupeeSlash };
   }
   return null;
 }
@@ -659,23 +724,24 @@ function isPureNumberWordPart(w: string): boolean {
  * - "two thousand twenty four" / "two thousand and twenty-four" -> 2024
  * - "five point five" -> 5.5
  * - "first" / "twenty-first" -> ordinal 1 / 21
- * - "25 lakh" / "5 hundred" (mixed digit + scale word) -> 2500000 / 500
+ * - "25 lakh" / "2.5 crore" / "5 hundred" (mixed digit + scale word) -> 2500000 / 25000000 / 500
  */
 function consumeNumberSequence(
   rawTokens: string[],
   startIdx: number,
-): { consumed: number; value: string; isOrdinal: boolean; hasPercent: boolean } | null {
+): { consumed: number; value: string; isOrdinal: boolean; hasPercent: boolean; hasDegree: boolean; hasRupeeSlash: boolean } | null {
   // Expand hyphenated words inside each token when evaluating number words
   const firstRaw = rawTokens[startIdx] || '';
   const firstDigit = parseNumericDigitsToken(firstRaw);
   if (firstDigit) {
-    // Check if followed by a scale word like "5 hundred", "2 lakh", "10 crore"
-    if (!firstDigit.isOrdinal && !firstDigit.hasPercent && startIdx + 1 < rawTokens.length) {
+    // Check if followed by a scale word like "5 hundred", "2.5 lakh", "10 crore"
+    if (!firstDigit.isOrdinal && !firstDigit.hasPercent && !firstDigit.hasDegree && startIdx + 1 < rawTokens.length) {
       const nextWord = cleanStenoLookupWord(rawTokens[startIdx + 1]);
       const scaleVal = NUMBER_SCALES[nextWord];
-      if (scaleVal && !firstDigit.value.includes('.')) {
-        const combinedVal = Number(firstDigit.value) * scaleVal;
-        return { consumed: 2, value: String(combinedVal), isOrdinal: false, hasPercent: false };
+      if (scaleVal) {
+        const scaled = Number(firstDigit.value) * scaleVal;
+        const combinedStr = Number.isInteger(scaled) ? String(scaled) : String(Number(scaled.toFixed(6)));
+        return { consumed: 2, value: combinedStr, isOrdinal: false, hasPercent: false, hasDegree: false, hasRupeeSlash: firstDigit.hasRupeeSlash };
       }
     }
     return { consumed: 1, ...firstDigit };
@@ -739,6 +805,18 @@ function consumeNumberSequence(
         if (decimalPart === '.') decimalPart = '';
         consumed = decIdx - startIdx;
         idx = decIdx;
+        if (idx < rawTokens.length && !/[.,;:!?)]$/.test(String(rawTokens[idx - 1] || '').trim())) {
+          const postDecWord = cleanStenoLookupWord(rawTokens[idx]);
+          const postDecScale = NUMBER_SCALES[postDecWord];
+          if (postDecScale) {
+            const combined = Number(String(total + current) + decimalPart) * postDecScale;
+            total = Number.isInteger(combined) ? combined : Number(combined.toFixed(6));
+            current = 0;
+            decimalPart = '';
+            idx++;
+            consumed = idx - startIdx;
+          }
+        }
         break;
       }
       break;
@@ -774,7 +852,7 @@ function consumeNumberSequence(
         }
         // Don't swallow separate adjacent small numbers like "five six"
         if (sawNumber && current > 0 && current < 20) {
-          return { consumed, value: String(total + current) + decimalPart, isOrdinal, hasPercent: false };
+          return { consumed, value: String(total + current) + decimalPart, isOrdinal, hasPercent: false, hasDegree: false, hasRupeeSlash: false };
         }
         current += unitVal;
         sawNumber = true;
@@ -792,7 +870,7 @@ function consumeNumberSequence(
           continue;
         }
         if (sawNumber && current > 0 && current < 100) {
-          return { consumed, value: String(total + current) + decimalPart, isOrdinal, hasPercent: false };
+          return { consumed, value: String(total + current) + decimalPart, isOrdinal, hasPercent: false, hasDegree: false, hasRupeeSlash: false };
         }
         current += tensVal;
         sawNumber = true;
@@ -823,6 +901,8 @@ function consumeNumberSequence(
     value: String(total + current) + decimalPart,
     isOrdinal,
     hasPercent: false,
+    hasDegree: false,
+    hasRupeeSlash: false,
   };
 }
 
@@ -831,12 +911,54 @@ function isPercentSequenceAt(rawTokens: string[], idx: number): number {
   const t1Raw = String(rawTokens[idx] || '').trim();
   const t1Clean = cleanStenoLookupWord(t1Raw);
   if (t1Raw === '%' || /^[(\[{"']*%(?:[)\].,;:!?"'”’]*)$/.test(t1Raw)) return 1;
-  if (t1Clean === 'percent') return 1;
+  if (t1Clean === 'percent' || t1Clean === 'per-cent') return 1;
   if (t1Clean === 'per' && idx + 1 < rawTokens.length) {
     const t2Clean = cleanStenoLookupWord(rawTokens[idx + 1]);
     if (t2Clean === 'cent') return 2;
   }
   return 0;
+}
+
+function isDegreeSequenceAt(rawTokens: string[], idx: number): boolean {
+  if (idx >= rawTokens.length) return false;
+  const raw = String(rawTokens[idx] || '').trim();
+  const unwrapped = raw.replace(/^[(\[{"'“‘]+|[)\].,;:!?"'”’]+$/g, '');
+  if (unwrapped === '°') return true;
+  const clean = cleanStenoLookupWord(raw);
+  return clean === 'degree' || clean === 'degrees';
+}
+
+function resolveStenoSymbolCanonicalAt(
+  rawTokens: string[],
+  idx: number,
+): { consumed: number; canonical: string; stripCharsRegex?: RegExp } | null {
+  if (idx >= rawTokens.length) return null;
+  const raw = String(rawTokens[idx] || '').trim();
+  const unwrapped = raw.replace(/^[(\[{"'“‘]+|[)\].,;:!?"'”’]+$/g, '');
+  const clean = cleanStenoLookupWord(raw);
+
+  if (unwrapped === '&' || clean === 'and') {
+    return { consumed: 1, canonical: '__SYM__and', stripCharsRegex: /&/g };
+  }
+  if (unwrapped === '@' || clean === 'at') {
+    return { consumed: 1, canonical: '__SYM__at', stripCharsRegex: /@/g };
+  }
+  if (unwrapped === '+' || clean === 'plus') {
+    return { consumed: 1, canonical: '__SYM__plus', stripCharsRegex: /\+/g };
+  }
+  if (unwrapped === '=' || clean === 'equals') {
+    return { consumed: 1, canonical: '__SYM__equals', stripCharsRegex: /=/g };
+  }
+  if (clean === 'equal' && idx + 1 < rawTokens.length && cleanStenoLookupWord(rawTokens[idx + 1]) === 'to' && !/[.,;:!?)]$/.test(raw)) {
+    return { consumed: 2, canonical: '__SYM__equals', stripCharsRegex: /=/g };
+  }
+  if (unwrapped === '°' || clean === 'degree' || clean === 'degrees') {
+    return { consumed: 1, canonical: '__SYM__degree', stripCharsRegex: /°/g };
+  }
+  if (unwrapped === '§' || clean === 'section') {
+    return { consumed: 1, canonical: '__SYM__section', stripCharsRegex: /§/g };
+  }
+  return null;
 }
 
 export interface StenoNormalizedToken {
@@ -858,13 +980,50 @@ export interface StenoNormalizedToken {
  *  - Normalizes abbreviations/short forms <-> long forms ("Govt." <-> "Government", "PM" <-> "Prime Minister", "Dr." <-> "Doctor")
  * When `enableStenoEquivalence` is FALSE (Typing Test), behaves identically to standard strict token parsing.
  */
+function expandStenoInlineSymbolTokens(tokens: string[]): string[] {
+  const expanded: string[] = [];
+  for (const rawTok of tokens) {
+    const tok = String(rawTok || '').trim();
+    if (!tok) continue;
+    // Preserve email addresses and URLs untouched
+    if (
+      /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?:[.,;:!?)"'”’]*)$/i.test(tok) ||
+      /^https?:\/\//i.test(tok) ||
+      /^www\./i.test(tok)
+    ) {
+      expanded.push(tok);
+      continue;
+    }
+
+    // Separate trailing attached currency symbols on numbers (e.g. "500$", "500₹,", "20€.") -> ["500", "$,"]
+    const trailingCurMatch = /^([(\[{"'“‘]*)(\d[\d,]*(?:\.\d+)?)(US\$|CA\$|AU\$|Rs\.?|INR|USD|GBP|EUR|JPY|[₹$£€¥])([)\].,;:!?"'”’]*)$/i.exec(tok);
+    if (trailingCurMatch) {
+      expanded.push(`${trailingCurMatch[1]}${trailingCurMatch[2]}`);
+      expanded.push(`${trailingCurMatch[3]}${trailingCurMatch[4]}`);
+      continue;
+    }
+
+    // Separate inline symbols (&, +, =, non-email @, §) when glued to adjacent words/numbers ("you&me" -> "you", "&", "me")
+    const splitStr = tok
+      .replace(/([A-Za-z0-9₹$£€¥%°§])([&+=@])/g, '$1 $2')
+      .replace(/([&+=@])([A-Za-z0-9₹$£€¥%°§])/g, '$1 $2')
+      .replace(/(§)([A-Za-z0-9])/g, '$1 $2');
+    const parts = splitStr.split(/\s+/).filter(Boolean);
+    for (const part of parts) {
+      expanded.push(part);
+    }
+  }
+  return expanded;
+}
+
 export function buildEvaluationTokens(
   text: string,
   punctMode: string,
   enableStenoEquivalence: boolean,
   getVerbRootFn?: (w: string) => string,
 ): StenoNormalizedToken[] {
-  const rawTokens = String(text || '').trim().split(/\s+/).filter(Boolean);
+  const whitespaceTokens = String(text || '').trim().split(/\s+/).filter(Boolean);
+  const rawTokens = enableStenoEquivalence ? expandStenoInlineSymbolTokens(whitespaceTokens) : whitespaceTokens;
   const out: StenoNormalizedToken[] = [];
 
   const makeStem = (lower: string): string => {
@@ -894,14 +1053,17 @@ export function buildEvaluationTokens(
   let idx = 0;
   while (idx < rawTokens.length) {
     if (enableStenoEquivalence) {
-      // 1. Check multi-word abbreviation phrases first (e.g. "prime minister", "Rt. Hon." -> "__ABBR__...")
+      // 1. Check multi-word abbreviation phrases first (e.g. "prime minister", "Rt. Hon.", "Goods & Services Tax" -> "__ABBR__...")
       let matchedMultiAbbr: { len: number; canonical: string } | null = null;
       for (const phrase of STENO_MULTI_ABBR_PHRASES) {
         if (idx + phrase.words.length > rawTokens.length) continue;
         let allMatch = true;
         for (let k = 0; k < phrase.words.length; k++) {
           const tokTrimmed = rawTokens[idx + k].trim();
-          if (cleanStenoLookupWord(tokTrimmed) !== phrase.words[k]) {
+          const tokClean = cleanStenoLookupWord(tokTrimmed);
+          const tokIsAmpersand = tokTrimmed.replace(/^[(\[{"'“‘]+|[)\].,;:!?"'”’]+$/g, '') === '&';
+          const wordMatches = tokClean === phrase.words[k] || (phrase.words[k] === 'and' && tokIsAmpersand);
+          if (!wordMatches) {
             allMatch = false;
             break;
           }
@@ -949,26 +1111,116 @@ export function buildEvaluationTokens(
         continue;
       }
 
-      // 2. Check number sequence (digits or words) + optional trailing "%" / "percent" / "per cent"
+      // 2. Check attached or prefix currency + number ("₹500", "Rs.500/-", "Rs. 500", "INR 500", "rupees five hundred", "$100", "US$50")
+      const curTokRaw = rawTokens[idx];
+      const leadOpenMatch = /^([(\[{"'“‘]*)(.*)$/.exec(curTokRaw);
+      const leadOpenPunct = leadOpenMatch ? leadOpenMatch[1] : '';
+      const tokAfterOpen = leadOpenMatch ? leadOpenMatch[2] : curTokRaw;
+      const attachedCurMatch = STENO_CURRENCY_SYMBOL_PREFIX_REGEX.exec(tokAfterOpen);
+      if (attachedCurMatch) {
+        const curCode = normalizeCurrencyPrefixCode(attachedCurMatch[1]);
+        const remainderNumTok = tokAfterOpen.slice(attachedCurMatch[1].length);
+        const synthSlice = [remainderNumTok, ...rawTokens.slice(idx + 1)];
+        const curNumSeq = consumeNumberSequence(synthSlice, 0);
+        if (curNumSeq && !curNumSeq.hasPercent && !curNumSeq.hasDegree && !curNumSeq.isOrdinal) {
+          const totalConsumed = curNumSeq.consumed;
+          const slice = rawTokens.slice(idx, idx + totalConsumed);
+          const joinedRaw = slice.join(' ');
+          const lastNumRaw = totalConsumed === 1 ? remainderNumTok : slice[slice.length - 1];
+          const boundaryPunctSource = leadOpenPunct + lastNumRaw
+            .replace(/\/-+([)\].,;:!?"'”’]*)$/, '$1')
+            .replace(/[A-Za-z0-9]+(?:[-,.'’][A-Za-z0-9]+)*/g, '');
+          const canonical = `__MONEY__${curCode}__${curNumSeq.value}`;
+          out.push({
+            raw: joinedRaw,
+            cleanRaw: joinedRaw,
+            word: canonical,
+            stem: canonical,
+            verbRoot: '',
+            punct: extractTokenPunctuation(boundaryPunctSource, punctMode),
+            isStandalonePunct: false,
+            isStenoEquivNormalized: true,
+          });
+          idx += totalConsumed;
+          continue;
+        }
+      }
+
+      const prefixCurCode = !/[.,;:!?)]$/.test(curTokRaw.replace(/^Rs\.$/i, 'Rs').replace(/^Re\.$/i, 'Re'))
+        ? normalizeCurrencyCodeFromToken(curTokRaw, true)
+        : null;
+      if (prefixCurCode && idx + 1 < rawTokens.length) {
+        const nextNumSeq = consumeNumberSequence(rawTokens, idx + 1);
+        const isValidRePrefix = !/^re\.?$/i.test(cleanStenoLookupWord(curTokRaw)) || nextNumSeq?.value === '1';
+        if (nextNumSeq && isValidRePrefix && !nextNumSeq.hasPercent && !nextNumSeq.hasDegree && !nextNumSeq.isOrdinal) {
+          const totalConsumed = 1 + nextNumSeq.consumed;
+          const slice = rawTokens.slice(idx, idx + totalConsumed);
+          const joinedRaw = slice.join(' ');
+          const lastRaw = slice[slice.length - 1];
+          const boundaryPunctSource = leadOpenPunct + lastRaw
+            .replace(/\/-+([)\].,;:!?"'”’]*)$/, '$1')
+            .replace(/[A-Za-z0-9]+(?:[-,.'’][A-Za-z0-9]+)*/g, '');
+          const canonical = `__MONEY__${prefixCurCode}__${nextNumSeq.value}`;
+          out.push({
+            raw: joinedRaw,
+            cleanRaw: joinedRaw,
+            word: canonical,
+            stem: canonical,
+            verbRoot: '',
+            punct: extractTokenPunctuation(boundaryPunctSource, punctMode),
+            isStandalonePunct: false,
+            isStenoEquivNormalized: true,
+          });
+          idx += totalConsumed;
+          continue;
+        }
+      }
+
+      // 3. Check number sequence (digits or words) + optional trailing "%"/"percent"/"per cent", "°"/"degree(s)", or postfix currency ("500 rupees", "five hundred dollars")
       const numSeq = consumeNumberSequence(rawTokens, idx);
       if (numSeq) {
         let totalConsumed = numSeq.consumed;
         let hasPct = numSeq.hasPercent;
-        if (!hasPct) {
+        let hasDeg = numSeq.hasDegree;
+        let postfixCurCode: string | null = null;
+        if (!hasPct && !hasDeg) {
           const pctConsumed = isPercentSequenceAt(rawTokens, idx + totalConsumed);
           if (pctConsumed > 0) {
             hasPct = true;
             totalConsumed += pctConsumed;
+          } else if (isDegreeSequenceAt(rawTokens, idx + totalConsumed)) {
+            hasDeg = true;
+            totalConsumed += 1;
+          } else if (!numSeq.isOrdinal && idx + totalConsumed < rawTokens.length) {
+            const lastNumBeforeCur = String(rawTokens[idx + totalConsumed - 1] || '').replace(/\/-+$/, '');
+            if (!/[.,;:!?)]$/.test(lastNumBeforeCur.trim())) {
+              const candCur = normalizeCurrencyCodeFromToken(rawTokens[idx + totalConsumed], numSeq.value === '1');
+              if (candCur) {
+                postfixCurCode = candCur;
+                totalConsumed += 1;
+              }
+            }
           }
         }
         const slice = rawTokens.slice(idx, idx + totalConsumed);
         const joinedRaw = slice.join(' ');
         const lastRaw = slice[slice.length - 1];
-        const boundaryPunctSource = lastRaw.replace(/[A-Za-z0-9]+(?:[-,.'’][A-Za-z0-9]+)*/g, '');
+        const boundaryPunctSource = postfixCurCode
+          ? (/[.,;:!?)]$/.test(lastRaw.replace(/^rs\.?$/i, 'rs')) ? lastRaw.slice(-1) : '')
+          : lastRaw
+            .replace(/\/-+([)\].,;:!?"'”’]*)$/, '$1')
+            .replace(/[₹$£€¥°]+/g, '')
+            .replace(/[A-Za-z0-9]+(?:[-,.'’][A-Za-z0-9]+)*/g, '');
         const punct = extractNonPercentPunct(boundaryPunctSource, hasPct);
         const canonical = hasPct
           ? `__NUMPCT__${numSeq.value}`
-          : (numSeq.isOrdinal ? `__ORD__${numSeq.value}` : `__NUM__${numSeq.value}`);
+          : (hasDeg
+            ? `__NUMDEG__${numSeq.value}`
+            : (postfixCurCode
+              ? `__MONEY__${postfixCurCode}__${numSeq.value}`
+              : (numSeq.hasRupeeSlash
+                ? `__MONEY__INR__${numSeq.value}`
+                : (numSeq.isOrdinal ? `__ORD__${numSeq.value}` : `__NUM__${numSeq.value}`))));
         out.push({
           raw: joinedRaw,
           cleanRaw: joinedRaw,
@@ -983,7 +1235,7 @@ export function buildEvaluationTokens(
         continue;
       }
 
-      // 3. Check standalone "%" / "percent" / "per cent"
+      // 4. Check standalone "%" / "percent" / "per cent"
       const standalonePct = isPercentSequenceAt(rawTokens, idx);
       if (standalonePct > 0) {
         const slice = rawTokens.slice(idx, idx + standalonePct);
@@ -1004,7 +1256,66 @@ export function buildEvaluationTokens(
         continue;
       }
 
-      // 4. Check dotted clock suffixes (a.m. / p.m.) without hijacking English verb "am" or "PM" (Prime Minister)
+      // 5. Check standalone currency symbol/word ("₹" <-> "Rs." <-> "INR" <-> "rupee"/"rupees", "$" <-> "USD" <-> "dollar(s)", etc.)
+      const standaloneCurCode = normalizeCurrencyCodeFromToken(rawTokens[idx], false);
+      if (standaloneCurCode && !(standaloneCurCode === 'GBP' && cleanStenoLookupWord(rawTokens[idx]) === 'pound')) {
+        const singleTokCur = rawTokens[idx];
+        const cleanCurSource = singleTokCur.replace(/[₹$£€¥]/g, '').replace(/^rs\.?$/i, '');
+        const curCanon = `__CUR__${standaloneCurCode}`;
+        out.push({
+          raw: singleTokCur,
+          cleanRaw: stripAllTokenPunctuation(singleTokCur) || singleTokCur,
+          word: curCanon,
+          stem: curCanon,
+          verbRoot: '',
+          punct: extractTokenPunctuation(cleanCurSource, punctMode),
+          isStandalonePunct: false,
+          isStenoEquivNormalized: true,
+        });
+        idx += 1;
+        continue;
+      }
+
+      // 6. Check "@<number>" or "@<currency>" without touching email addresses (e.g. "@500" -> "__SYM__at" + "__NUM__500", "@₹500" -> "__SYM__at" + "__MONEY__INR__500")
+      const atNumMatch = /^([(\[{"'“‘]*)@([₹$£€¥\d].*)$/.exec(rawTokens[idx]);
+      if (atNumMatch) {
+        const symRaw = `${atNumMatch[1]}@`;
+        out.push({
+          raw: symRaw,
+          cleanRaw: '@',
+          word: '__SYM__at',
+          stem: '__SYM__at',
+          verbRoot: '',
+          punct: extractTokenPunctuation(atNumMatch[1], punctMode),
+          isStandalonePunct: false,
+          isStenoEquivNormalized: true,
+        });
+        rawTokens[idx] = atNumMatch[2];
+        continue;
+      }
+
+      // 7. Check sign/symbol equivalences (& <-> and, @ <-> at, + <-> plus, = <-> equals/equal to, ° <-> degree/degrees, § <-> section)
+      const symMatch = resolveStenoSymbolCanonicalAt(rawTokens, idx);
+      if (symMatch) {
+        const slice = rawTokens.slice(idx, idx + symMatch.consumed);
+        const joinedRaw = slice.join(' ');
+        const lastRaw = slice[slice.length - 1];
+        const punctSrc = symMatch.stripCharsRegex ? lastRaw.replace(symMatch.stripCharsRegex, '') : lastRaw;
+        out.push({
+          raw: joinedRaw,
+          cleanRaw: stripAllTokenPunctuation(joinedRaw) || joinedRaw,
+          word: symMatch.canonical,
+          stem: symMatch.canonical,
+          verbRoot: '',
+          punct: extractTokenPunctuation(punctSrc, punctMode),
+          isStandalonePunct: false,
+          isStenoEquivNormalized: true,
+        });
+        idx += symMatch.consumed;
+        continue;
+      }
+
+      // 8. Check dotted clock suffixes (a.m. / p.m.) without hijacking English verb "am" or "PM" (Prime Minister)
       const singleTok = rawTokens[idx];
       const trailingOnly = singleTok.replace(/^[(\[{"'“‘]+/, '').replace(/[)\]”’"']+$/, '');
       const bareTimeToken = trailingOnly.replace(/[,;?!:]+$/, '').toLowerCase();
@@ -1026,11 +1337,11 @@ export function buildEvaluationTokens(
         continue;
       }
 
-      // 5. Check single-word abbreviation / long-form canonicalization (e.g. "govt." <-> "government", "hon." <-> "honourable")
+      // 9. Check single-word abbreviation / long-form canonicalization (e.g. "govt." <-> "government", "hon." <-> "honourable", "i.e." <-> "that is")
       const cleanedSingle = cleanStenoLookupWord(singleTok);
       const singleAbbrCanon = cleanedSingle ? STENO_SINGLE_ABBR_CANONICAL.get(cleanedSingle) : undefined;
       if (singleAbbrCanon) {
-        // Ignore abbreviation period (e.g. "Mr.", "Dr.", "Govt.", "Hon.", "Hon'ble.", "e.g.", "M.P.") while preserving real clause punctuation (e.g. "Hon.,", "e.g.,")
+        // Ignore abbreviation period (e.g. "Mr.", "Dr.", "Govt.", "Hon.", "Hon'ble.", "e.g.", "i.e.", "M.P.") while preserving real clause punctuation (e.g. "Hon.,", "e.g.,")
         const punct = extractAbbrClausePunct(singleTok);
         out.push({
           raw: singleTok,

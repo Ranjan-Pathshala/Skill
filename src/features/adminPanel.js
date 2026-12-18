@@ -5344,7 +5344,7 @@ export function renderAdminUsers() {
       };
       const safeEmailVer = (u) => {
         try {
-          const r = String(u?.Role || '').toLowerCase();
+          const r = String(u?.Role || u?.role || '').toLowerCase();
           if (r === 'superadmin') return true;
           if (u?.EmailVerified === true || u?.emailVerified === true) return true;
           if (typeof isUserEmailAlreadyVerified === 'function') return Boolean(isUserEmailAlreadyVerified(u));
@@ -5353,7 +5353,7 @@ export function renderAdminUsers() {
       };
       const safeMobVer = (u) => {
         try {
-          const r = String(u?.Role || '').toLowerCase();
+          const r = String(u?.Role || u?.role || '').toLowerCase();
           if (r === 'superadmin') return true;
           if (u?.MobileVerified === true || u?.mobileVerified === true) return true;
           if (typeof isUserMobileAlreadyVerified === 'function') return Boolean(isUserMobileAlreadyVerified(u));
@@ -5399,7 +5399,7 @@ export function renderAdminUsers() {
       let freeOnlyU = 0;
       for (let ui = 0; ui < allUsersRaw.length; ui++) {
         const u = allUsersRaw[ui];
-        const rLow = String(u.Role || '').toLowerCase();
+        const rLow = String(u.Role || u.role || '').toLowerCase();
         const sLow = String(u.Status || 'active').toLowerCase();
         if (rLow === 'superadmin') superU++;
         else if (rLow === 'admin') adminU++;
@@ -5480,7 +5480,7 @@ export function renderAdminUsers() {
             return false;
           }
         }
-        if (activeRoleLow && String(u.Role ?? '').toLowerCase() !== activeRoleLow) return false;
+        if (activeRoleLow && String(u.Role || u.role || '').toLowerCase() !== activeRoleLow) return false;
         if (activeStatus === 'unverified') {
           if (safeEmailVer(u) && safeMobVer(u)) return false;
         } else if (activeStatusLow && String(u.Status ?? 'active').toLowerCase() !== activeStatusLow) {
@@ -5540,7 +5540,7 @@ export function renderAdminUsers() {
           const safeNameAttr = uName.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
           const uEmail = String(u.Email ?? '-');
           const uMobile = String(u.Mobile ?? '-');
-          const uRole = String(u.Role || 'user').toLowerCase();
+          const uRole = String(u.Role || u.role || 'user').toLowerCase();
           const uStatus = String(u.Status || 'active').toLowerCase();
           const uPerms = String(u.AdminPermissions || u.adminPermissions || (uRole === 'superadmin' || uRole === 'admin' ? 'ALL' : '')).replace(/'/g, '');
           const uStudentPerms = String(u.StudentTabPermissions || u.studentTabPermissions || 'ALL').replace(/'/g, '');
@@ -6060,7 +6060,7 @@ export function openAdminEditUserModal(userId, focusPassword) {
         const mv = document.getElementById('admin-edit-user-mobile-ver');
 
         if (idIn) idIn.value = u.UserID || '';
-        if (subEl) subEl.textContent = `UserID: ${u.UserID || '-'} · Role: ${String(u.Role || 'user').toUpperCase()}`;
+        if (subEl) subEl.textContent = `UserID: ${u.UserID || '-'} · Role: ${String(u.Role || u.role || 'user').toUpperCase()}`;
         if (nameEl) nameEl.value = u.Name || '';
         if (emailEl) emailEl.value = u.Email || '';
         if (mobEl) mobEl.value = String(u.Mobile || '').replace(/[^0-9]/g, '').slice(-10);
@@ -6979,7 +6979,7 @@ export function paginateAdminUsers(direction) {
         );
       }
       if (activeRole !== 'ALL') {
-        users = users.filter(u => String(u.Role || '').toLowerCase() === activeRole.toLowerCase());
+        users = users.filter(u => String(u.Role || u.role || '').toLowerCase() === activeRole.toLowerCase());
       }
       if (activeStatus !== 'ALL') {
         users = users.filter(u => String(u.Status || '').toLowerCase() === activeStatus.toLowerCase());

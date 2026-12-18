@@ -237,8 +237,6 @@ export function renderVideoCourseList(subtab = 'ALL') {
         const safeDurationHtml = escapeHtml(effectiveDurationLabel);
         const safeMediumHtml = escapeHtml(item.Medium || 'Bilingual');
         const safeAccessHtml = escapeHtml(formatStudentCourseAccessLabel(vcAccess, vcPerms));
-        const vcDateStr = formatHumanReadableDate(item.CreatedAt || item.createdAt || item.UploadedDate || item.PostedDate || '');
-        const vcDateHtml = vcDateStr ? ` • ${escapeHtml(vcDateStr)}` : '';
         const safeRoleLabelHtml = escapeHtml(vcPerms.requiredRoleLabel || '');
         const safeRoleLabelJs = escJsAttr(vcPerms.requiredRoleLabel || '');
         const safeTitleOnClick = escJsAttr(displayTitle);
@@ -298,7 +296,7 @@ export function renderVideoCourseList(subtab = 'ALL') {
                 <span>${safeMediumHtml}</span>
                 <span>•</span>
                 <span class="rp-mat-access-tag"><i class="fa-solid fa-circle-check"></i> ${safeAccessHtml}</span>
-                <span>${vcBatchLabel}${vcDateHtml}</span>
+                <span>${vcBatchLabel}</span>
               </p>
             </div>
             <div class="rp-vc-actions-row">
@@ -606,10 +604,19 @@ export function renderLearningUploadedExercisesGrid() {
         return;
       }
 
-      streamRenderCardsToContainer(grid, exercises, (ex, idx) => {
+      const studioEntries = exercises.map((ex) => {
+        const accessLevel = String(ex.AccessLevel || ex.accessLevel || 'public').toLowerCase();
+        const perms = checkMaterialAccessPermissions(accessLevel, ex);
+        return { ex, accessLevel, perms };
+      });
+      studioEntries.sort((a, b) => (b.perms.canView ? 1 : 0) - (a.perms.canView ? 1 : 0));
+
+      streamRenderCardsToContainer(grid, studioEntries, (entry, idx) => {
+        const { ex, accessLevel, perms } = entry;
+        const canView = perms.canView;
         const text = String(ex.ContentOrUrl || '').trim();
-        const wordsCount = countMasterPassageWords(text);
-        const strokesCount = countMasterPassageStrokes(text);
+        const wordsCount = countMasterPassageWords(text) || Number(ex.WordCount ?? ex.wordCount ?? 0) || 0;
+        const strokesCount = countMasterPassageStrokes(text) || Number(ex.StrokeCount ?? ex.strokeCount ?? 0) || 0;
         const subtabLabel = String(ex.Subtab || ex.subtab || 'General').trim() || 'General';
         const mediumStr = String(ex.Medium || '').trim();
         const subAlreadyIncludesMedium = mediumStr && subtabLabel.toLowerCase().includes(mediumStr.toLowerCase());
@@ -622,11 +629,14 @@ export function renderLearningUploadedExercisesGrid() {
         const rawExId = String(ex.ID || ex.id || '');
         const safeExIdJs = rawExId.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         const safeExIdAttr = escapeHtml(safeExIdJs);
+        const safeRoleHtml = escapeHtml(perms.requiredRoleLabel || '');
+        const safeRoleJs = escapeHtml(String(perms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         return `
-          <div class="card" style="display:flex; flex-direction:column; justify-content:space-between; gap:8px; padding:12px 14px; border-left: 3px solid #10b981;">
+          <div class="card" style="display:flex; flex-direction:column; justify-content:space-between; gap:8px; padding:12px 14px; border-left: 3px solid ${canView ? '#10b981' : '#ef4444'};">
             <div style="display:flex; flex-direction:column; gap:6px;">
-              <div class="rp-thumb-frame" style="margin-bottom:0;">
-                <img src="${escapeHtml(thumbUrl)}" class="card-thumb" alt="Learning Typing Thumbnail" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+              <div class="rp-thumb-frame" style="${canView ? 'margin-bottom:0;' : 'margin-bottom:0; cursor:pointer; position:relative;'}" ${canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')"`}>
+                <img src="${escapeHtml(thumbUrl)}" class="card-thumb" alt="Learning Typing Thumbnail" loading="lazy" decoding="async" referrerpolicy="no-referrer" style="${canView ? '' : 'filter:blur(6px); opacity:0.65;'}" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+                ${canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeRoleHtml}</span></div>`}
               </div>
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
                 <span class="subtab-badge" style="font-size:10px; padding:2px 7px; margin:0; display:inline-flex; align-items:center; gap:4px;">#${idx + 1} · ${escapeHtml(categoryMeta)}</span>
@@ -635,17 +645,19 @@ export function renderLearningUploadedExercisesGrid() {
                 </span>
               </div>
               <h4 style="margin:0; font-size:13.5px; line-height:1.34; font-weight:800; color:var(--secondary); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(ex.Title || 'Practice Exercise')}</h4>
-              <p style="margin:0; font-size:11px; color:var(--text-muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.4;">
-                ${escapeHtml(text)}
-              </p>
+              ${text ? `<p style="margin:0; font-size:11px; color:var(--text-muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.4;">${escapeHtml(text)}</p>` : ''}
             </div>
-            <div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap; align-items:stretch;">
-              <button type="button" class="btn btn-secondary btn-sm" style="flex:1 1 110px; min-width:0; font-size:11.5px; padding:6px 10px; white-space:nowrap; justify-content:center;" onclick="loadLearningLesson('custom_${safeExIdAttr}'); window._activeLearningSectionMode='none'; switchLearningTypingSection('studio', document.getElementById('learning-tab-btn-studio'));">
-                <i class="fa-solid fa-keyboard"></i> Finger Guide
-              </button>
-              <button type="button" class="btn btn-primary btn-sm" style="flex:1 1 115px; min-width:0; font-size:11.5px; padding:6px 10px; white-space:nowrap; justify-content:center;" onclick="openLearningEphemeralRuleModal('${safeExIdAttr}')">
-                <i class="fa-solid fa-stopwatch"></i> Timed Test
-              </button>
+            <div class="rp-studio-actions-row" style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap; align-items:stretch;">
+              ${canView
+                ? `<button type="button" class="btn btn-secondary btn-sm" style="flex:1 1 92px; min-width:0; font-size:11px; padding:6px 8px; white-space:normal; line-height:1.25; text-align:center; justify-content:center;" onclick="loadLearningLesson('custom_${safeExIdAttr}'); window._activeLearningSectionMode='none'; switchLearningTypingSection('studio', document.getElementById('learning-tab-btn-studio'));">
+                    <i class="fa-solid fa-keyboard"></i> Finger Guide
+                  </button>
+                  <button type="button" class="btn btn-primary btn-sm" style="flex:1 1 92px; min-width:0; font-size:11px; padding:6px 8px; white-space:normal; line-height:1.25; text-align:center; justify-content:center;" onclick="openLearningEphemeralRuleModal('${safeExIdAttr}')">
+                    <i class="fa-solid fa-stopwatch"></i> Timed Test
+                  </button>`
+                : `<button type="button" class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:6px 8px; background:var(--border); color:var(--text-muted); justify-content:center;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
+                    <i class="fa-solid fa-lock"></i> Locked
+                  </button>`}
             </div>
           </div>
         `;

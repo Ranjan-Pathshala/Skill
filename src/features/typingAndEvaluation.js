@@ -716,8 +716,8 @@ export function onTypingDateSelected() {
             opt.value = index;
             const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
             if (sortedTypingItems.length === 1 && perms.canView) singleAutoSelectAllowed = true;
-            const passageWordsCount = countMasterPassageWords(item.ContentOrUrl);
-            const passageStrokesCount = countMasterPassageStrokes(item.ContentOrUrl);
+            const passageWordsCount = countMasterPassageWords(item.ContentOrUrl) || Number(item.WordCount ?? item.wordCount ?? 0) || 0;
+            const passageStrokesCount = countMasterPassageStrokes(item.ContentOrUrl) || Number(item.StrokeCount ?? item.strokeCount ?? 0) || 0;
             const lockPrefix = perms.canView ? '' : `🔒 [Locked: ${perms.requiredRoleLabel}] `;
             opt.innerText = formatTypingPassageOptionLabel(item.Title, passageWordsCount, passageStrokesCount, item.Difficulty || 'Medium', lockPrefix);
             passageSelect.appendChild(opt);
@@ -2108,8 +2108,8 @@ export function renderPitmanList(filterSubtab = 'ALL') {
         const safeTitleHtml = escapeHtml(displayTitle);
         const safeSubtabHtml = escapeHtml(subtabStr);
         const safeTitle = displayTitle.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-        const pitmanWordsCount = countMasterPassageWords(item.ContentOrUrl);
-        const pitmanStrokesCount = countMasterPassageStrokes(item.ContentOrUrl);
+        const pitmanWordsCount = countMasterPassageWords(item.ContentOrUrl) || Number(item.WordCount ?? item.wordCount ?? 0) || 0;
+        const pitmanStrokesCount = countMasterPassageStrokes(item.ContentOrUrl) || Number(item.StrokeCount ?? item.strokeCount ?? 0) || 0;
         const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
         const batchBadgeStr = perms.targetBatch ? ` • ${escapeHtml(perms.targetBatch)}` : '';
         const safeRoleLabelHtml = escapeHtml(perms.requiredRoleLabel || '');
@@ -2122,12 +2122,12 @@ export function renderPitmanList(filterSubtab = 'ALL') {
         card.innerHTML = `
           <div class="rp-thumb-frame" style="${perms.canView ? '' : 'cursor:pointer; position:relative;'}" ${perms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"`}>
             <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="${perms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
-            ${perms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeRoleLabelHtml}</span></div>`}
+            ${perms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:4px; background:rgba(15,23,42,0.42);"><span style="color:#fff; font-weight:700; font-size:10px; line-height:1.2; text-align:center; max-width:100%; white-space:normal; background:rgba(220,38,38,0.92); padding:3px 7px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeRoleLabelHtml}</span></div>`}
           </div>
-          <strong style="margin: 2px 0; color: var(--secondary); font-size: 13.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeTitleHtml}</strong>
+          <strong class="rp-mat-card-title" style="margin: 2px 0; color: var(--secondary); font-size: 13.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeTitleHtml}</strong>
           <span class="subtab-badge" style="font-size: 10.5px; padding: 2px 8px;">${safeSubtabHtml}${batchBadgeStr}</span>
           <span class="subtab-badge" style="margin-top: 2px; font-size: 10.5px; padding: 2px 8px; background: rgba(16, 185, 129, 0.12); color: #059669; font-weight: 800;">${pitmanWordsCount} W · ${pitmanStrokesCount} Strokes</span>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top: 6px; width: 100%;">
+          <div class="rp-mat-card-actions" style="display:flex; gap:6px; flex-wrap:wrap; margin-top: 6px; width: 100%;">
             ${perms.canView
               ? `<button class="btn btn-primary btn-sm" ${isPitmanSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11.5px; padding: 6px 10px;" onclick='startPitmanTestById("${pitmanMatId}")'><i class="fa-solid fa-book-open"></i> Transcribe</button>
                  ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11.5px; padding: 6px 10px;" title="Download Shorthand Plate" aria-label="Download Shorthand Plate" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(String(item.AccessLevel || 'public').toLowerCase())}', '${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', 'image', { materialId: '${escapeHtml(String(item.ID || item.id || '')).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' })"><i class="fa-solid fa-download"></i></button>` : ''}`
@@ -2661,7 +2661,7 @@ export function renderWords(debounced = false, preserveWindow = false) {
           </div>
         `;
         actionBtnHtml = `
-          <div style="display:flex; gap:6px; margin-top:auto; padding-top:4px; position:relative; z-index:1;">
+          <div class="rp-mat-card-actions" style="display:flex; gap:6px; margin-top:auto; padding-top:4px; position:relative; z-index:1;">
             <button type="button" class="btn btn-primary btn-sm" ${isWordSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index}, materialId: '${safeWordMatId}' })">
               <i class="fa-solid fa-magnifying-glass-plus"></i> Inspect
             </button>
@@ -2672,17 +2672,19 @@ export function renderWords(debounced = false, preserveWindow = false) {
         thumbHtml = `
           <div class="rp-thumb-frame" style="cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${perms.requiredRoleLabel.replace(/'/g, "\\'")}')">
             <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="filter: blur(6px); opacity: 0.7;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
-            <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.3);">
-              <span style="color: #fff; font-weight: 700; font-size: 10.5px; background: rgba(239,68,68,0.88); padding: 3px 8px; border-radius: 6px; display: flex; align-items: center; gap: 4px;">
+            <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; padding: 4px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.34);">
+              <span style="color: #fff; font-weight: 700; font-size: 10px; line-height: 1.2; text-align: center; max-width: 100%; white-space: normal; background: rgba(239,68,68,0.9); padding: 3px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;">
                 <i class="fa-solid fa-lock"></i> ${perms.requiredRoleLabel}
               </span>
             </div>
           </div>
         `;
         actionBtnHtml = `
-          <button type="button" class="btn btn-secondary btn-sm" style="width: 100%; margin-top: auto; padding: 5px 8px; font-size: 11px; position: relative; z-index: 1;" onclick="showToast('Access Denied: Restricted to ${perms.requiredRoleLabel.replace(/'/g, "\\'")}')">
-            <i class="fa-solid fa-lock"></i> Locked
-          </button>
+          <div class="rp-mat-card-actions" style="margin-top: auto;">
+            <button type="button" class="btn btn-secondary btn-sm" style="width: 100%; padding: 5px 8px; font-size: 11px; position: relative; z-index: 1;" onclick="showToast('Access Denied: Restricted to ${perms.requiredRoleLabel.replace(/'/g, "\\'")}')">
+              <i class="fa-solid fa-lock"></i> Locked
+            </button>
+          </div>
         `;
       }
 
@@ -3017,7 +3019,6 @@ export function renderMaterialsList(type, filterSubtab) {
     if (!grid) return;
 
     const normalizedTargetType = String(type || '').toLowerCase().trim();
-    const isAdminViewer = Boolean(portalState.currentUser && String(portalState.currentUser.Role || '').toLowerCase() === 'admin');
     const resolveMatCategory = (m) => {
       const rawSub = String(m.Subtab || m.subtab || '').trim();
       if (rawSub && rawSub !== '-') return rawSub;
@@ -3030,19 +3031,6 @@ export function renderMaterialsList(type, filterSubtab) {
       : ((!(/^https?:\/\//i.test(String(m.ContentOrUrl || '').trim()))) ? (m.ContentOrUrl || '') : '');
 
     let items = (portalState.materialsData || []).filter(m => isMaterialTypeMatch(m.Type || m.type, normalizedTargetType));
-
-    if (normalizedTargetType === 'audio' && !isAdminViewer) {
-      items = items.filter(m => {
-        const acc = String(m.AccessLevel || 'public').toLowerCase().trim();
-        if (acc === 'admin' || acc === 'admin_only' || acc === 'superadmin' || acc === 'superadmin_only') return false;
-        const txt = extractAudioTranscriptText(m);
-        const wCount = countMasterPassageWords(txt);
-        const sCount = countMasterPassageStrokes(txt);
-        const hydrated = isMaterialPayloadHydrated(m, 'audio');
-        if (wCount === 0 && sCount === 0 && (hydrated || !window.isPortalDataLoading)) return false;
-        return true;
-      });
-    }
 
     const searchInput = document.getElementById(`${type}-search-input`);
     const searchQuery = searchInput ? searchInput.value.toLowerCase().trim() : '';
@@ -3066,10 +3054,23 @@ export function renderMaterialsList(type, filterSubtab) {
     } else {
       items = sortMaterialsLatestFirst(items);
     }
+    // Always display EVERY card irrespective of locked/open, showing accessible items before locked ones
+    const permsByItem = new Map();
+    const getCachedPerms = (m) => {
+      if (!permsByItem.has(m)) {
+        permsByItem.set(m, checkMaterialAccessPermissions(String(m.AccessLevel || 'public').toLowerCase(), m));
+      }
+      return permsByItem.get(m);
+    };
+    items = [...items].sort((a, b) => {
+      const aOpen = getCachedPerms(a).canView ? 1 : 0;
+      const bOpen = getCachedPerms(b).canView ? 1 : 0;
+      return bOpen - aOpen;
+    });
 
     streamRenderCardsToContainer(grid, items, (item) => {
       const accessLevel = String(item.AccessLevel || 'public').toLowerCase();
-      const perms = checkMaterialAccessPermissions(accessLevel, item);
+      const perms = getCachedPerms(item);
       const canView = perms.canView;
       const canDownload = perms.canDownload;
       const escJsAttr = (val) => escapeHtml(String(val ?? '')
@@ -3092,8 +3093,6 @@ export function renderMaterialsList(type, filterSubtab) {
       const categoryLabel = resolveMatCategory(item);
       const tint = getMaterialCategoryTint(categoryLabel, materialType);
       const studentAccessLabel = getStudentMaterialAccessLabel(accessLevel, perms);
-      const rawDate = item.ExamDate || item.CreatedAt || item.createdAt || item.UploadedDate || item.uploadedDate || '';
-      const formattedDate = formatHumanReadableDate(rawDate);
       const displayTitle = String(item.Title ?? item.Name ?? item.Word ?? '-');
       const safeTitleHtml = escapeHtml(displayTitle);
       const safeTitle = escJsAttr(displayTitle);
@@ -3114,9 +3113,13 @@ export function renderMaterialsList(type, filterSubtab) {
       const safeLogoUrl = escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(DEFAULT_LOGO_URL, 'image') : DEFAULT_LOGO_URL);
 
       const audioMasterText = materialType === 'audio' ? extractAudioTranscriptText(item) : '';
-      const audioMasterWordsCount = materialType === 'audio' ? countMasterPassageWords(audioMasterText) : 0;
-      const audioMasterStrokesCount = materialType === 'audio' ? countMasterPassageStrokes(audioMasterText) : 0;
-      const isPendingAudioDraft = materialType === 'audio' && audioMasterWordsCount === 0 && audioMasterStrokesCount === 0;
+      const audioMasterWordsCount = materialType === 'audio'
+        ? (countMasterPassageWords(audioMasterText) || Number(item.WordCount ?? item.wordCount ?? 0) || 0)
+        : 0;
+      const audioMasterStrokesCount = materialType === 'audio'
+        ? (countMasterPassageStrokes(audioMasterText) || Number(item.StrokeCount ?? item.strokeCount ?? 0) || 0)
+        : 0;
+      const isPendingAudioDraft = materialType === 'audio' && canView && audioMasterWordsCount === 0 && audioMasterStrokesCount === 0;
 
       const isPdfTarget = materialType === 'pdf' || /\.pdf(\?|$|#)/i.test(rawMaterialUrl) || (item.AttachedPdfUrl && item.AttachedPdfUrl !== '-' && !item.VoiceUrl && !item.AudioUrl);
       const downloadTooltip = materialType === 'audio'
@@ -3167,8 +3170,8 @@ export function renderMaterialsList(type, filterSubtab) {
         thumbHtml = `
           <div class="rp-thumb-frame" style="cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
             <img src="${safeThumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="filter: blur(6px); opacity: 0.7;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
-            <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.3);">
-              <span style="color: #fff; font-weight: 700; font-size: 10.5px; background: rgba(239,68,68,0.88); padding: 3px 8px; border-radius: 6px; display: flex; align-items: center; gap: 4px;">
+            <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; padding: 4px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.34);">
+              <span style="color: #fff; font-weight: 700; font-size: 10px; line-height: 1.2; text-align: center; max-width: 100%; white-space: normal; background: rgba(239,68,68,0.9); padding: 3px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;">
                 <i class="fa-solid fa-lock"></i> ${safeRoleHtml}
               </span>
             </div>
@@ -3190,7 +3193,6 @@ export function renderMaterialsList(type, filterSubtab) {
 
       const accessIcon = studentAccessLabel === 'Free' ? 'fa-circle-check' : (perms.targetBatch || studentAccessLabel === 'Enrolled' ? 'fa-user-check' : 'fa-lock');
       const batchMetaHtml = perms.targetBatch ? `<span>&middot;</span><span><i class="fa-solid fa-layer-group" style="margin-right:3px;"></i>${escapeHtml(perms.targetBatch)}</span>` : '';
-      const dateMetaHtml = formattedDate ? `${(materialType === 'audio' && !isFallbackLogoThumb) || materialType !== 'audio' ? '<span>&middot;</span>' : '<span>&middot;</span>'}<span class="mono-num">${escapeHtml(formattedDate)}</span>` : '';
       const categoryMetaHtml = (materialType === 'audio' && isFallbackLogoThumb)
         ? ''
         : `<span><i class="fa-solid fa-folder-open" style="margin-right:3px; opacity:0.75;"></i>${escapeHtml(categoryLabel)}</span><span>&middot;</span>`;
@@ -3203,7 +3205,6 @@ export function renderMaterialsList(type, filterSubtab) {
             ${categoryMetaHtml}
             <span class="rp-mat-access-tag"><i class="fa-solid ${accessIcon}"></i> ${escapeHtml(studentAccessLabel)}</span>
             ${batchMetaHtml}
-            ${dateMetaHtml}
           </div>
           ${audioMasterWordsBadgeHtml}
         </div>

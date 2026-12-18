@@ -640,26 +640,28 @@ export function renderCbtTestCatalog() {
         const mcqBadgeStr = qCountKnown > 0 ? `${qCountKnown} MCQs` : (t.remoteQuestionsUrl ? 'Cloud JSON' : (t.Locked ? 'Protected MCQs' : '0 MCQs'));
         const mcqMetaStr = qCountKnown > 0 ? `${qCountKnown} Qs${uniqueSections.length > 0 ? ` (${uniqueSections.length} Sec)` : ''}` : (t.remoteQuestionsUrl ? 'Loads on Start' : (t.Locked ? 'Protected Exam' : 'Check Questions JSON'));
         return `
-        <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 14px 16px; border-top: 3px solid #0284c7; overflow: hidden;">
-          <div style="display: flex; flex-direction: column; gap: 6px;">
+        <div class="card rp-cbt-catalog-card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 8px; padding: 12px 13px; border-top: 3px solid #0284c7;">
+          <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
             <div class="rp-thumb-frame" style="${cbtPerms.canView ? '' : 'cursor:pointer; position:relative;'} margin-bottom: 2px;" ${cbtPerms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeCbtRoleJs}')"`}>
               <img src="${escapeHtml(rpSanitizeUrl(resolvedThumb) || DEFAULT_LOGO_URL)}" class="card-thumb" style="${cbtPerms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" alt="${safeCbtTitleHtml}" loading="lazy" onerror="this.onerror=null;this.src='${DEFAULT_LOGO_URL}';">
-              ${cbtPerms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeCbtRoleHtml}</span></div>`}
-              <span style="position: absolute; top: 6px; left: 6px; background: rgba(15,23,42,0.85); color: #38bdf8; border: 1px solid rgba(56,189,248,0.4); padding: 2px 8px; border-radius: 999px; font-size: 9.5px; font-weight: 800;">
+              ${cbtPerms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:4px; background:rgba(15,23,42,0.42);"><span style="color:#fff; font-weight:700; font-size:10px; line-height:1.2; text-align:center; max-width:100%; background:rgba(220,38,38,0.92); padding:3px 7px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeCbtRoleHtml}</span></div>`}
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
+              <span style="background: rgba(14,165,233,0.12); color: #0369a1; border: 1px solid rgba(14,165,233,0.28); padding: 2px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 800; max-width: 100%; overflow-wrap: break-word;">
                 🖥️ ${safeCbtCatHtml}
               </span>
-              <span style="position: absolute; bottom: 6px; right: 6px; background: rgba(15,23,42,0.85); color: #fff; padding: 2px 7px; border-radius: 6px; font-size: 9.5px; font-weight: 800;">
+              <span style="background: rgba(15,23,42,0.08); color: var(--secondary); padding: 2px 7px; border-radius: 6px; font-size: 9.5px; font-weight: 800;">
                 ${escapeHtml(mcqBadgeStr)}
               </span>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
-              ${cbtPerms.targetBatch ? `<span style="background: rgba(2,132,199,0.12); color: #0284c7; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 800;">${safeCbtBatchHtml}</span>` : '<span></span>'}
+              ${cbtPerms.targetBatch ? `<span style="background: rgba(2,132,199,0.12); color: #0284c7; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 800;">${safeCbtBatchHtml}</span>` : ''}
               <span style="font-size: 10.5px; color: ${hasRule ? '#16a34a' : (isSyncingRules ? '#0284c7' : '#dc2626')}; font-weight: 800;">
                 ${hasRule ? `+${escapeHtml(t.positiveMarks)} / -${escapeHtml(t.negativeMarks)} • Pass: ${escapeHtml(t.passingMarks)}` : (isSyncingRules ? '⏳ Fetching CBT Rule…' : '⚠️ No CBT Evaluation Rule')}
               </span>
             </div>
-            <h4 style="margin: 0; font-size: 14px; line-height: 1.35; font-weight: 800; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeCbtTitleHtml}</h4>
-            <div style="display: flex; gap: 10px; font-size: 11px; color: var(--text-muted); font-weight: 600; flex-wrap: wrap; align-items: center;">
+            <h4 class="rp-mat-card-title" style="margin: 0; font-size: 13.5px; line-height: 1.35; font-weight: 800; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeCbtTitleHtml}</h4>
+            <div style="display: flex; gap: 6px 10px; font-size: 11px; color: var(--text-muted); font-weight: 600; flex-wrap: wrap; align-items: center;">
               <span><i class="fa-solid fa-list-ol"></i> ${escapeHtml(mcqMetaStr)}</span>
               <span style="color: var(--primary); font-weight: 800;">${escapeHtml(timerBadge)}</span>
               <span><i class="fa-solid fa-language"></i> EN ⇄ HI</span>

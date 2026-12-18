@@ -472,9 +472,36 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   };
 
-  if (isKnownStaticHost()) {
+  const markGasProxyUnavailableForOrigin = (persistToSession = false) => {
     window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
     window._rpGasProxyUnavailable = true;
+    if (persistToSession) {
+      try {
+        const origin = String(window.location?.origin || '').trim();
+        if (origin) sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
+      } catch (_stErr) {}
+    }
+  };
+
+  const ensureGasPreconnectLinks = () => {
+    try {
+      if (typeof document === 'undefined' || !document.head || window._rpGasPreconnected) return;
+      window._rpGasPreconnected = true;
+      ['https://script.google.com', 'https://script.googleusercontent.com'].forEach((href) => {
+        if (!document.head.querySelector(`link[rel="preconnect"][href="${href}"]`)) {
+          const link = document.createElement('link');
+          link.rel = 'preconnect';
+          link.href = href;
+          link.crossOrigin = 'anonymous';
+          document.head.appendChild(link);
+        }
+      });
+    } catch (_pcErr) {}
+  };
+
+  if (isKnownStaticHost()) {
+    markGasProxyUnavailableForOrigin(true);
+    ensureGasPreconnectLinks();
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', swapBrokenProxyMediaForStaticHost, { once: true });
     } else {
@@ -482,13 +509,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   } else {
     // Non-blocking startup probe: auto-detect static hosts (including custom domains) & cookie-blocked embedded iframes
-    const isEmbeddedFrame = (() => {
-      try {
-        return typeof window !== 'undefined' && window.self !== window.top;
-      } catch (_e) {
-        return true;
-      }
-    })();
     window.__RP_MEDIA_PROXY_AVAILABLE__ = true;
     const warmBootCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const warmBootTimer = warmBootCtrl ? setTimeout(() => { try { warmBootCtrl.abort(); } catch (_a) {} }, 2500) : null;
@@ -497,15 +517,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       .then((r) => {
         if (warmBootTimer) clearTimeout(warmBootTimer);
         const ct = String(r.headers.get('content-type') || '').toLowerCase();
+        const isMissingStaticRoute = r.status === 404 || r.status === 405;
         const isProxyBlockedOrStatic =
-          r.status === 404 ||
-          r.status === 405 ||
+          isMissingStaticRoute ||
           r.status === 401 ||
           r.status === 403 ||
           !ct.includes('application/json');
         if (isProxyBlockedOrStatic) {
-          window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-          window._rpGasProxyUnavailable = true;
+          markGasProxyUnavailableForOrigin(isMissingStaticRoute);
+          ensureGasPreconnectLinks();
           swapBrokenProxyMediaForStaticHost();
           return null;
         }
@@ -3043,6 +3063,12 @@ export function warmGasProxyOnce() {
           if (r.status === 404 || r.status === 405 || r.status === 401 || r.status === 403 || !ct.includes('application/json')) {
             window._rpGasProxyUnavailable = true;
             window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+            if (r.status === 404 || r.status === 405) {
+              try {
+                const origin = String(window.location?.origin || '').trim();
+                if (origin) sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
+              } catch (_sErr) {}
+            }
             return null;
           }
           return r.ok ? r.json() : null;
@@ -4733,6 +4759,12 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                 ) {
                   window._rpGasProxyUnavailable = true;
                   window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+                  if (proxyReply.status === 404 || proxyReply.status === 405) {
+                    try {
+                      const origin = String(window.location?.origin || '').trim();
+                      if (origin) sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
+                    } catch (_sErr) {}
+                  }
                 }
                 try {
                   const standaloneReply = await runStandaloneGasFallback(standaloneUrl || defaultGasUrl);

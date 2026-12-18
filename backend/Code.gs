@@ -52,7 +52,7 @@ function setupAndRepairAllSheets() {
         var ssKey = DbConnectionManager.getSpreadsheetCacheTag();
         cache.put('RP_SHEETS_INIT_V46_' + ssKey, '1', 21600);
         cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V2_' + ssKey);
-        cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V2_' + ssKey);
+        cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V3_' + ssKey);
       }
     } catch (_cErr) {}
     SpreadsheetApp.flush();
@@ -1615,10 +1615,37 @@ function canCallerViewMaterial_(mat, ctx) {
 function redactLockedMaterialForCaller_(mat, ctx) {
   if (!mat || typeof mat !== 'object') return mat;
   if (canCallerViewMaterial_(mat, ctx)) return mat;
+  var tLow = String(mat.Type || '').toLowerCase().trim();
   var rawThumb = String(mat.ThumbnailUrl || '').trim();
   var thumbIsImageUrl = /^https?:\/\//i.test(rawThumb) || rawThumb.indexOf('data:image/') === 0;
   var rawAttachedPdf = String(mat.AttachedPdfUrl || '').trim();
   var hasAttachedPdf = Boolean(rawAttachedPdf && rawAttachedPdf !== '-');
+  var precomputedWords = Number(mat.WordCount || 0) || 0;
+  var precomputedStrokes = Number(mat.StrokeCount || 0) || 0;
+  var hasPassageContent = false;
+  if (tLow === 'typingtest' || tLow === 'pitman' || tLow === 'learningtyping' || tLow === 'audio') {
+    var passageText = '';
+    if (tLow === 'audio') {
+      if (rawThumb && rawThumb !== '-' && !/^https?:\/\//i.test(rawThumb) && rawThumb.indexOf('data:') !== 0 && rawThumb.indexOf('STREAM_REF:') !== 0) {
+        passageText = rawThumb;
+      } else {
+        var rawCuAudio = String(mat.ContentOrUrl || '').trim();
+        if (rawCuAudio && rawCuAudio !== '-' && !/^https?:\/\//i.test(rawCuAudio) && rawCuAudio.indexOf('data:') !== 0 && rawCuAudio.indexOf('STREAM_REF:') !== 0) {
+          passageText = rawCuAudio;
+        }
+      }
+    } else {
+      var rawCuText = String(mat.ContentOrUrl || '').trim();
+      if (rawCuText && rawCuText !== '-' && !/^https?:\/\//i.test(rawCuText) && rawCuText.indexOf('data:') !== 0 && rawCuText.indexOf('STREAM_REF:') !== 0 && rawCuText.indexOf('CBT_SHEET:') !== 0) {
+        passageText = rawCuText;
+      }
+    }
+    if (passageText) {
+      hasPassageContent = true;
+      if (!precomputedWords) precomputedWords = passageText.split(/\s+/).filter(Boolean).length;
+      if (!precomputedStrokes) precomputedStrokes = passageText.length;
+    }
+  }
   return {
     ID: mat.ID,
     Type: mat.Type,
@@ -1628,6 +1655,9 @@ function redactLockedMaterialForCaller_(mat, ctx) {
     ContentOrUrl: '',
     AttachedPdfUrl: '',
     HasAttachedPdf: hasAttachedPdf,
+    HasPassageContent: hasPassageContent,
+    WordCount: precomputedWords,
+    StrokeCount: precomputedStrokes,
     PdfDownloadable: 'No',
     ThumbnailUrl: thumbIsImageUrl ? rawThumb : '-',
     LogoUrl: mat.LogoUrl || '-',
@@ -4581,7 +4611,7 @@ function invalidateSheetCache(sheetName, scopedUserId) {
         cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V2_' + ssTag);
       }
       if (sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE' || sheetName === 'TEST_HISTORY' || sheetName === 'DAILY_GOALS') {
-        cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V2_' + ssTag);
+        cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V3_' + ssTag);
       }
       if (sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE') {
         cache.remove('RP_FAST_VISITS_V3_' + ssTag);
@@ -6009,12 +6039,24 @@ function handleLogin(payload, isInternalTrustedCall) {
         var displacedNote = (prevToken && prevToken !== '-' && prevToken !== payload.previousToken)
           ? ' | Single-Device: Displaced previous session'
           : '';
-        handleLogActivity({
-          userId: user.UserID,
-          userName: user.Name + ' (' + roleVal.toUpperCase() + ')',
-          activityType: 'LOGIN',
-          details: 'User logged in successfully (Email Verified: ' + (isEmailVerified ? 'YES' : 'NO') + ' | Batch: ' + effectiveBatch + displacedNote + ').' + deviceInfo
-        });
+        (function(uidCopy, unameCopy, roleCopy, detailsCopy, ipCopy) {
+          enqueuePostLockTask_(function() {
+            handleLogActivity({
+              userId: uidCopy,
+              userName: unameCopy,
+              userRole: roleCopy,
+              activityType: 'LOGIN',
+              details: detailsCopy,
+              _clientIp: ipCopy
+            });
+          });
+        })(
+          user.UserID,
+          user.Name + ' (' + roleVal.toUpperCase() + ')',
+          roleVal,
+          'User logged in successfully (Email Verified: ' + (isEmailVerified ? 'YES' : 'NO') + ' | Batch: ' + effectiveBatch + displacedNote + ').' + deviceInfo,
+          String(payload._clientIp || payload.ipAddress || payload.IPAddress || '')
+        );
       }
 
       userPrefs.emailVerified = isEmailVerified;
@@ -6137,12 +6179,22 @@ function handleLogin(payload, isInternalTrustedCall) {
   }
 
   if (!isSilentVerify) {
-    handleLogActivity({
-      userId: matchedUserForAlert ? matchedUserForAlert.UserID : 'UNAUTH',
-      userName: matchedUserForAlert ? (matchedUserForAlert.Name + ' (' + identifier + ')') : identifier,
-      activityType: 'SECURITY_VIOLATION',
-      details: 'Failed login attempt for identifier: ' + identifier + ' | Security Alert Email Sent: ' + (alertEmailSent ? 'YES' : 'NO')
-    });
+    (function(uidCopy, unameCopy, detailsCopy, ipCopy) {
+      enqueuePostLockTask_(function() {
+        handleLogActivity({
+          userId: uidCopy,
+          userName: unameCopy,
+          activityType: 'SECURITY_VIOLATION',
+          details: detailsCopy,
+          _clientIp: ipCopy
+        });
+      });
+    })(
+      matchedUserForAlert ? matchedUserForAlert.UserID : 'UNAUTH',
+      matchedUserForAlert ? (matchedUserForAlert.Name + ' (' + identifier + ')') : identifier,
+      'Failed login attempt for identifier: ' + identifier + ' | Security Alert Email Sent: ' + (alertEmailSent ? 'YES' : 'NO'),
+      String(payload._clientIp || payload.ipAddress || payload.IPAddress || '')
+    );
   }
 
   // Always return a uniform message without disclosing whether an account exists or exposing private email addresses
@@ -7247,8 +7299,6 @@ function handleGetDashboardData(payload) {
 
 function _isEligibleTrackedStudentRow_(uRow) {
   if (!uRow || typeof uRow !== 'object') return false;
-  var role = String(uRow.Role || uRow.role || 'user').toLowerCase().trim();
-  if (role === 'admin' || role === 'superadmin' || role === 'monitor' || role === 'batch_monitor') return false;
   var st = String(uRow.Status || uRow.status || '').toLowerCase().trim();
   if (st === 'blocked' || st === 'disabled' || st === 'deleted') return false;
   if (uRow.Blocked === true || String(uRow.Blocked || uRow.blocked || '').toLowerCase().trim() === 'true') return false;
@@ -8887,7 +8937,7 @@ function handleGetAdminData(payload) {
   var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
   var adminSnapKey = 'RP_ADMIN_DATA_SNAP_V2_' + ssTag;
   var sweepLockKey = 'RP_BATCH_EXPIRY_SWEEP_V2_' + ssTag;
-  var attMapKey = 'RP_ATTENDANCE_MAP_V2_' + ssTag;
+  var attMapKey = 'RP_ATTENDANCE_MAP_V3_' + ssTag;
   if (isDefaultAdminSnap) {
     try {
       var snapCache = CacheService.getScriptCache();
@@ -23180,7 +23230,7 @@ function handleGetWeeklyErrorTrend(payload) {
     try {
       overallCache = DbConnectionManager.getCache();
       if (overallCache) {
-        var cachedOvRaw = overallCache.get('RP_OVERALL_TOP_WORDS_V1');
+        var cachedOvRaw = overallCache.get('RP_OVERALL_TOP_WORDS_V2');
         if (cachedOvRaw) {
           var parsedOv = JSON.parse(cachedOvRaw);
           if (Array.isArray(parsedOv)) {
@@ -23197,8 +23247,7 @@ function handleGetWeeklyErrorTrend(payload) {
 
       var isExcludedStaffKey = function(rawId) {
         var low = String(rawId || '').toLowerCase().trim();
-        if (!low || low === '-' || low === 'guest' || low === 'admin' || low === 'superadmin') return true;
-        return Boolean(staffOrMonitorSet[low]);
+        return !low || low === '-' || low === 'guest' || low === 'system' || low === 'system_trigger';
       };
 
       var parseModernTimeMs = function(val, fallbackMs) {
@@ -23256,7 +23305,7 @@ function handleGetWeeklyErrorTrend(payload) {
         if (!userRec || !Array.isArray(userRec.entries) || userRec.entries.length === 0) continue;
         var recUidLow = String(userRec.userId || '').toLowerCase().trim() || keyOwnerLow;
         if (recUidLow !== keyOwnerLow) continue;
-        if (userRec.isStaffOrMonitor === true || isExcludedStaffKey(recUidLow)) continue;
+        if (isExcludedStaffKey(recUidLow)) continue;
         var recUpdatedMs = parseModernTimeMs(userRec.updatedAtMs, parseModernTimeMs(userRec.updatedAt, 0));
         for (var ei = 0; ei < userRec.entries.length; ei++) {
           var ent = userRec.entries[ei];
@@ -23407,7 +23456,7 @@ function handleGetWeeklyErrorTrend(payload) {
       });
       overallTopWords = overallTopWords.slice(0, 25);
       if (overallCache) {
-        try { overallCache.put('RP_OVERALL_TOP_WORDS_V1', JSON.stringify(overallTopWords), 600); } catch (_ovCachePutErr) {}
+        try { overallCache.put('RP_OVERALL_TOP_WORDS_V2', JSON.stringify(overallTopWords), 600); } catch (_ovCachePutErr) {}
       }
     } catch (_ovErr) {}
   }

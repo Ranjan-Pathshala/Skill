@@ -14,7 +14,7 @@ export function isKnownStaticHost(): boolean {
   if (typeof window === 'undefined' || !window.location) return false;
   if (window.location.protocol === 'file:') return true;
   const host = String(window.location.hostname || '').toLowerCase();
-  return (
+  const isHostedStatic = (
     host.endsWith('.github.io') ||
     host.endsWith('.gitlab.io') ||
     host.endsWith('.surge.sh') ||
@@ -26,6 +26,16 @@ export function isKnownStaticHost(): boolean {
     host.endsWith('.firebaseapp.com') ||
     host.endsWith('.vercel.app')
   );
+  if (isHostedStatic) return true;
+  try {
+    const win = window as unknown as { _rpGasProxyUnavailable?: boolean };
+    if (win._rpGasProxyUnavailable === true) return true;
+    const origin = String(window.location.origin || '').trim();
+    if (origin && typeof sessionStorage !== 'undefined' && sessionStorage.getItem('rp_gas_proxy_unavail_v1') === origin) {
+      return true;
+    }
+  } catch (_err) {}
+  return false;
 }
 
 export function resolveStandaloneBackendUrl(): string {
