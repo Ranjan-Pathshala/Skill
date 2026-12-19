@@ -814,41 +814,112 @@ function renderMostImprovedLeaderboardBanner() {
 // ===========================================================================
 // #24 BOOKS & BUY PLANS — BUNDLE COMPARISON & EMI / INSTALLMENT PREVIEW
 // ===========================================================================
-function buildBundleEmiCardHtml(prefix) {
+const BUNDLE_EMI_STORAGE_KEY = 'rp_book_bundle_emi_config_v1';
+
+const DEFAULT_BUNDLE_EMI_CONFIG = {
+  showOnBooks: true,
+  showOnPlans: true,
+  enableCalculator: true,
+  title: 'Bundle Comparison & EMI / Installment Preview',
+  subtitle: 'Compare formats and preview zero-surprise installment splits before checkout.',
+  defaultAmount: 2400,
+  installmentOptions: [2, 3, 4, 6],
+  defaultParts: 3,
+  note: '',
+  rows: [
+    { bundle: 'Virtual eBook Only', printed: '—', virtual: '✓ Instant', batch: '—', installments: 'Single Pay' },
+    { bundle: 'Physical + eBook Combo', printed: '✓ Delivered', virtual: '✓ Included', batch: '—', installments: 'Up to 2 Parts' },
+    { bundle: 'Full Batch + Book Bundle', printed: '✓ Delivered', virtual: '✓ Included', batch: '✓ Included', installments: '2–6 Installments' }
+  ]
+};
+
+export function getBookBundleEmiConfig() {
+  let saved = null;
+  if (typeof window !== 'undefined' && window.portalState?.globalData?.bookBundleEmiConfig) {
+    saved = window.portalState.globalData.bookBundleEmiConfig;
+  } else {
+    try {
+      const raw = localStorage.getItem(BUNDLE_EMI_STORAGE_KEY);
+      if (raw) saved = JSON.parse(raw);
+    } catch {}
+  }
+  if (!saved || typeof saved !== 'object') return { ...DEFAULT_BUNDLE_EMI_CONFIG, rows: DEFAULT_BUNDLE_EMI_CONFIG.rows.map((r) => ({ ...r })) };
+  const opts = Array.isArray(saved.installmentOptions)
+    ? saved.installmentOptions.map((n) => Math.max(1, Math.min(24, Math.round(Number(n) || 0)))).filter((n) => n >= 1)
+    : DEFAULT_BUNDLE_EMI_CONFIG.installmentOptions;
+  const installmentOptions = opts.length ? Array.from(new Set(opts)).sort((a, b) => a - b) : [2, 3, 4, 6];
+  const rawDefaultParts = Number(saved.defaultParts || installmentOptions[0] || 3);
+  const defaultParts = installmentOptions.includes(rawDefaultParts) ? rawDefaultParts : installmentOptions[0];
+  return {
+    showOnBooks: saved.showOnBooks !== false,
+    showOnPlans: saved.showOnPlans !== false,
+    enableCalculator: saved.enableCalculator !== false,
+    title: String(saved.title || DEFAULT_BUNDLE_EMI_CONFIG.title).trim() || DEFAULT_BUNDLE_EMI_CONFIG.title,
+    subtitle: saved.subtitle !== undefined ? String(saved.subtitle || '').trim() : DEFAULT_BUNDLE_EMI_CONFIG.subtitle,
+    defaultAmount: Math.max(100, Math.round(Number(saved.defaultAmount || DEFAULT_BUNDLE_EMI_CONFIG.defaultAmount))),
+    installmentOptions,
+    defaultParts,
+    note: String(saved.note || '').trim(),
+    rows: Array.isArray(saved.rows)
+      ? saved.rows.map((r) => ({
+          bundle: String(r?.bundle || '').trim(),
+          printed: String(r?.printed || '—').trim(),
+          virtual: String(r?.virtual || '—').trim(),
+          batch: String(r?.batch || '—').trim(),
+          installments: String(r?.installments || 'Single Pay').trim()
+        })).filter((r) => r.bundle)
+      : DEFAULT_BUNDLE_EMI_CONFIG.rows.map((r) => ({ ...r }))
+  };
+}
+window.getBookBundleEmiConfig = getBookBundleEmiConfig;
+
+function buildBundleEmiCardHtml(prefix, cfg) {
+  const c = cfg || getBookBundleEmiConfig();
+  const fmtCell = (val) => {
+    const safe = esc(val || '—');
+    return String(val || '').includes('✓')
+      ? `<td style="padding:6px; color:#059669; font-weight:700;">${safe}</td>`
+      : `<td style="padding:6px;">${safe}</td>`;
+  };
+  const rowsHtml = (c.rows || []).map((r, idx, arr) => `
+    <tr${idx < arr.length - 1 ? ' style="border-bottom:1px solid var(--border);"' : ''}>
+      <td style="padding:6px; font-weight:700;">${esc(r.bundle)}</td>
+      ${fmtCell(r.printed)}
+      ${fmtCell(r.virtual)}
+      ${fmtCell(r.batch)}
+      <td style="padding:6px;">${esc(r.installments)}</td>
+    </tr>
+  `).join('');
+  const defaultPer = Math.ceil(c.defaultAmount / Math.max(1, c.defaultParts));
+  const optionsHtml = c.installmentOptions.map((n) => `<option value="${n}"${n === c.defaultParts ? ' selected' : ''}>${n} ${n === 1 ? 'Payment' : 'Parts'}</option>`).join('');
   return `
     <div id="rp-bundle-emi-${prefix}" style="margin-top:16px; padding:16px; border-radius:12px; background:var(--surface); border:1px solid var(--border); font-size:12.5px;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid var(--border);">
         <div>
-          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Bundle Comparison &amp; EMI / Installment Preview</h5>
-          <div style="font-size:11.5px; color:var(--text-muted);">Compare formats and preview zero-surprise installment splits before checkout.</div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> ${esc(c.title)}</h5>
+          ${c.subtitle ? `<div style="font-size:11.5px; color:var(--text-muted);">${esc(c.subtitle)}</div>` : ''}
         </div>
       </div>
-      <div style="overflow-x:auto; margin-bottom:12px;">
+      ${rowsHtml ? `
+      <div style="overflow-x:auto; margin-bottom:${c.enableCalculator || c.note ? '12px' : '0'};">
         <table style="width:100%; border-collapse:collapse; font-size:12px;">
           <thead><tr style="border-bottom:1px solid var(--border); text-align:left;">
             <th style="padding:6px;">Bundle</th><th style="padding:6px;">Printed Book</th><th style="padding:6px;">Virtual eBook</th><th style="padding:6px;">Batch Access</th><th style="padding:6px;">Installments</th>
           </tr></thead>
-          <tbody>
-            <tr style="border-bottom:1px solid var(--border);"><td style="padding:6px; font-weight:700;">Virtual eBook Only</td><td style="padding:6px;">—</td><td style="padding:6px; color:#059669;">✓ Instant</td><td style="padding:6px;">—</td><td style="padding:6px;">Single Pay</td></tr>
-            <tr style="border-bottom:1px solid var(--border);"><td style="padding:6px; font-weight:700;">Physical + eBook Combo</td><td style="padding:6px; color:#059669;">✓ Delivered</td><td style="padding:6px; color:#059669;">✓ Included</td><td style="padding:6px;">—</td><td style="padding:6px;">Up to 2 Parts</td></tr>
-            <tr><td style="padding:6px; font-weight:700;">Full Batch + Book Bundle</td><td style="padding:6px; color:#059669;">✓ Delivered</td><td style="padding:6px; color:#059669;">✓ Included</td><td style="padding:6px; color:#059669;">✓ Included</td><td style="padding:6px;">2–6 Installments</td></tr>
-          </tbody>
+          <tbody>${rowsHtml}</tbody>
         </table>
-      </div>
+      </div>` : ''}
+      ${c.enableCalculator ? `
       <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);">
         <label style="margin:0; font-size:11px; font-weight:700;">Total Amount (₹)
-          <input type="number" id="rp-emi-amt-${prefix}" class="form-control" value="2400" min="100" style="width:120px; margin:3px 0 0; min-height:32px; font-size:12px;" oninput="window.rpCalcEmiPreview('${prefix}')">
+          <input type="number" id="rp-emi-amt-${prefix}" class="form-control" value="${c.defaultAmount}" min="100" style="width:120px; margin:3px 0 0; min-height:32px; font-size:12px;" oninput="window.rpCalcEmiPreview('${prefix}')">
         </label>
         <label style="margin:0; font-size:11px; font-weight:700;">Installments
-          <select id="rp-emi-parts-${prefix}" class="form-control" style="width:120px; margin:3px 0 0; min-height:32px; font-size:12px;" onchange="window.rpCalcEmiPreview('${prefix}')">
-            <option value="2">2 Parts</option>
-            <option value="3" selected>3 Parts</option>
-            <option value="4">4 Parts</option>
-            <option value="6">6 Parts</option>
-          </select>
+          <select id="rp-emi-parts-${prefix}" class="form-control" style="width:120px; margin:3px 0 0; min-height:32px; font-size:12px;" onchange="window.rpCalcEmiPreview('${prefix}')">${optionsHtml}</select>
         </label>
-        <div id="rp-emi-out-${prefix}" style="font-size:12.5px; font-weight:800; color:var(--primary); padding-bottom:6px;">₹800 / installment (3 equal payments)</div>
-      </div>
+        <div id="rp-emi-out-${prefix}" style="font-size:12.5px; font-weight:800; color:var(--primary); padding-bottom:6px;">₹${defaultPer.toLocaleString('en-IN')} / installment (${c.defaultParts} equal payments · Total ₹${c.defaultAmount.toLocaleString('en-IN')})</div>
+      </div>` : ''}
+      ${c.note ? `<div style="margin-top:8px; font-size:11.5px; color:var(--text-muted);">${esc(c.note)}</div>` : ''}
     </div>
   `;
 }
@@ -861,21 +932,35 @@ window.rpCalcEmiPreview = function (prefix) {
   if (out) out.textContent = `₹${per.toLocaleString('en-IN')} / installment (${parts} equal payments · Total ₹${amt.toLocaleString('en-IN')})`;
 };
 
-function mountBundleEmiCards() {
-  const booksView = document.getElementById('view-books');
-  if (booksView && !document.getElementById('rp-bundle-emi-books')) {
-    const shell = booksView.querySelector('.rp-books-shell-card') || booksView;
+function mountBundleEmiCards(forceRefresh = false) {
+  const cfg = getBookBundleEmiConfig();
+  const hasVisibleContent = (cfg.rows && cfg.rows.length > 0) || cfg.enableCalculator;
+
+  const syncTarget = (viewId, prefix, allowed, parentSelector) => {
+    const view = document.getElementById(viewId);
+    const existing = document.getElementById(`rp-bundle-emi-${prefix}`);
+    if (!view || !allowed || !hasVisibleContent) {
+      if (existing) existing.remove();
+      return;
+    }
+    if (existing && !forceRefresh) return;
+    const host = (parentSelector && view.querySelector(parentSelector)) || view;
     const wrap = document.createElement('div');
-    wrap.innerHTML = buildBundleEmiCardHtml('books');
-    shell.appendChild(wrap.firstElementChild);
-  }
-  const buyView = document.getElementById('view-buy-plans');
-  if (buyView && !document.getElementById('rp-bundle-emi-plans')) {
-    const wrap = document.createElement('div');
-    wrap.innerHTML = buildBundleEmiCardHtml('plans');
-    buyView.appendChild(wrap.firstElementChild);
-  }
+    wrap.innerHTML = buildBundleEmiCardHtml(prefix, cfg);
+    const nextEl = wrap.firstElementChild;
+    if (existing) {
+      existing.replaceWith(nextEl);
+    } else {
+      host.appendChild(nextEl);
+    }
+  };
+
+  syncTarget('view-books', 'books', cfg.showOnBooks, '.rp-books-shell-card');
+  syncTarget('view-buy-plans', 'plans', cfg.showOnPlans, null);
 }
+window.refreshBundleEmiCards = function () {
+  mountBundleEmiCards(true);
+};
 
 function mountLiveTestsCheckButton() {
   const header = document.querySelector('#view-livetests .card > div');

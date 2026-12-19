@@ -174,6 +174,19 @@ footer {
       box-sizing: border-box;
     }
 
+@media (max-width: 640px) {
+      footer {
+        flex-direction: column;
+        justify-content: center;
+        text-align: center;
+        padding: 12px 16px;
+        gap: 6px;
+      }
+      footer .footer-left {
+        justify-content: center;
+      }
+    }
+
 body.dark-mode .section-subtab-btn,
     [data-theme="dark"] .section-subtab-btn {
       background: #1e293b !important;
@@ -395,27 +408,14 @@ body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
     }
 
 @media (max-width: 680px) {
-      #embedded-image-top-bar,
-      #reader-modal-top-bar {
+      #embedded-image-top-bar {
         flex-wrap: wrap !important;
         padding: 5px 8px !important;
         row-gap: 5px !important;
       }
-      #embedded-image-top-bar > div:first-child,
-      #reader-modal-top-bar > #modal-title {
+      #embedded-image-top-bar > div:first-child {
         flex: 1 1 100% !important;
         max-width: 100% !important;
-      }
-      #reader-modal-top-bar > #reader-modal-inline-controls {
-        flex: 1 1 0% !important;
-        min-width: 0 !important;
-        overflow-x: auto !important;
-        max-width: 100% !important;
-        scrollbar-width: none;
-      }
-      #reader-modal-top-bar > #reader-modal-right-actions {
-        flex-shrink: 0 !important;
-        margin-left: auto !important;
       }
       #embedded-image-top-bar > div:last-child {
         overflow-x: auto !important;

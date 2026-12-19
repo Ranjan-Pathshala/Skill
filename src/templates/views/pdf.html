@@ -11,23 +11,23 @@
             <i class="fa-solid fa-sliders" aria-hidden="true"></i> <span>Filters</span> <span class="rp-filters-active-count" id="pdf-filters-active-count" style="display:none;">0</span> <i class="fa-solid fa-chevron-down rp-filters-chevron" aria-hidden="true"></i>
           </button>
         </div>
+        <div class="subtab-bar rp-sticky-subtabs" id="pdf-subtabs" style="margin-bottom: 0;"></div>
         <div id="pdf-mobile-active-chips" class="rp-mobile-active-chips" style="display:none;" aria-label="Active filters"></div>
         <div class="rp-catalog-filters-panel" id="pdf-filters-panel">
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <div class="rp-search-wrap" style="flex: 1; min-width: min(100%, 200px); max-width: 460px;">
+          <div class="rp-catalog-search-row" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div class="rp-search-wrap" style="flex: 1 1 220px; min-width: min(100%, 200px);">
               <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
               <input type="text" id="pdf-search-input" class="form-control rp-search-input" placeholder="Search PDFs..." oninput="activateAllSubtabs('pdf'); syncCatalogSearchClearBtn(this);" style="margin: 0;">
               <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
               <button type="button" class="rp-search-clear-btn" aria-label="Clear search" onclick="clearCatalogSearch('pdf-search-input', 'pdf')" hidden>&times;</button>
             </div>
-            <select id="pdf-sort-select" class="form-control" onchange="renderMaterialsList('pdf', (window.portalState && window.portalState.currentSubtabFilter && window.portalState.currentSubtabFilter.pdf) || 'ALL')" style="width: auto; min-width: 142px; margin: 0; font-size: 12px; font-weight: 700;" aria-label="Sort PDFs">
+            <select id="pdf-sort-select" class="form-control" onchange="renderMaterialsList('pdf', (window.portalState && window.portalState.currentSubtabFilter && window.portalState.currentSubtabFilter.pdf) || 'ALL')" style="width: auto; min-width: 146px; margin: 0; font-size: 12px; font-weight: 700;" aria-label="Sort PDFs">
               <option value="newest" selected>Sort: Newest</option>
               <option value="oldest">Sort: Oldest</option>
               <option value="title_asc">Sort: Title A–Z</option>
             </select>
           </div>
-          <div class="subtab-bar rp-sticky-subtabs" id="pdf-subtabs" style="margin-bottom: 0;"></div>
-          <div class="rp-enroll-filter-bar" id="pdf-enroll-filter-bar" role="group" aria-label="Filter PDFs by enrollment">
+          <div class="rp-enroll-filter-bar" id="pdf-enroll-filter-bar" role="group" aria-label="Filter PDFs by enrollment" style="padding-top: 8px; border-top: 1px solid var(--border);">
             <span class="rp-enroll-filter-label"><i class="fa-solid fa-filter"></i> Access:</span>
             <button type="button" class="rp-enroll-filter-pill active" data-enroll-tab="pdf" data-enroll-filter="ALL" onclick="setCatalogEnrollmentFilter('pdf', 'ALL', this)">All <span class="rp-ef-count"></span></button>
             <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="pdf" data-enroll-filter="ENROLLED" onclick="setCatalogEnrollmentFilter('pdf', 'ENROLLED', this)">Enrolled <span class="rp-ef-count"></span></button>

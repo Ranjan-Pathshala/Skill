@@ -33,10 +33,11 @@
             </div>
           </div>
 
+          <div class="subtab-bar rp-sticky-subtabs" id="cbttest-subtabs" style="margin-bottom: 0;"></div>
           <div id="cbttest-mobile-active-chips" class="rp-mobile-active-chips" style="display:none;" aria-label="Active filters"></div>
           <div class="rp-catalog-filters-panel" id="cbttest-filters-panel">
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <div class="rp-search-wrap" style="flex: 1; min-width: min(100%, 200px); max-width: 460px;">
+            <div class="rp-catalog-search-row" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <div class="rp-search-wrap" style="flex: 1 1 220px; min-width: min(100%, 200px);">
                 <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
                 <input type="text" id="cbttest-search-input" class="form-control rp-search-input" placeholder="Search mock exams..." oninput="renderCbtTestCatalog(); syncCatalogSearchClearBtn(this);" style="margin: 0;">
                 <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
@@ -50,8 +51,7 @@
                 <option value="longest">Sort: Most Qs</option>
               </select>
             </div>
-            <div class="subtab-bar rp-sticky-subtabs" id="cbttest-subtabs" style="margin-bottom: 0;"></div>
-            <div class="rp-enroll-filter-bar" id="cbttest-enroll-filter-bar" role="group" aria-label="Filter CBT exams by enrollment">
+            <div class="rp-enroll-filter-bar" id="cbttest-enroll-filter-bar" role="group" aria-label="Filter CBT exams by enrollment" style="padding-top: 8px; border-top: 1px solid var(--border);">
               <span class="rp-enroll-filter-label"><i class="fa-solid fa-filter"></i> Access:</span>
               <button type="button" class="rp-enroll-filter-pill active" data-enroll-tab="cbttest" data-enroll-filter="ALL" onclick="setCatalogEnrollmentFilter('cbttest', 'ALL', this)">All <span class="rp-ef-count"></span></button>
               <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="cbttest" data-enroll-filter="ENROLLED" onclick="setCatalogEnrollmentFilter('cbttest', 'ENROLLED', this)">Enrolled <span class="rp-ef-count"></span></button>

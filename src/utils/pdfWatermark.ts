@@ -308,18 +308,37 @@ async function renderWatermarkedPdfViaPdfJs(
       const maxEdge = Math.max(baseVp.width, baseVp.height, 1);
       const renderScale = Math.min(scaleCap, Math.max(0.9, 1350 / maxEdge));
       const vp = pg.getViewport({ scale: renderScale });
+      const bandPt = Math.max(18, Math.min(26, Math.round(Math.min(baseVp.width, baseVp.height) * 0.032)));
+      const bandPx = Math.max(22, Math.round(bandPt * renderScale));
 
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(vp.width));
-      canvas.height = Math.max(1, Math.round(vp.height));
+      canvas.height = Math.max(1, Math.round(vp.height) + bandPx);
       const ctx = canvas.getContext('2d');
       if (!ctx) return null;
 
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await pg.render({ canvasContext: ctx, viewport: vp }).promise;
 
-      drawCanvasTopWatermark(ctx, canvas.width, canvas.height, safeWm, Boolean(options.includeDiagonal));
+      // Render original PDF page shifted down below the dedicated top watermark band (0px overlap)
+      ctx.save();
+      ctx.translate(0, bandPx);
+      await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+      ctx.restore();
+
+      drawDedicatedTopWatermarkBand(ctx, canvas.width, bandPx, safeWm);
+      if (options.includeDiagonal) {
+        ctx.save();
+        ctx.translate(canvas.width / 2, bandPx + vp.height / 2);
+        ctx.rotate((-32 * Math.PI) / 180);
+        const diagPx = Math.max(18, Math.min(32, Math.round(canvas.width * 0.024)));
+        ctx.font = `700 ${diagPx}px Helvetica, Arial, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(100, 116, 139, 0.14)';
+        ctx.fillText(safeWm.slice(0, 72), 0, 0);
+        ctx.restore();
+      }
 
       const dataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
       canvas.width = 1;
@@ -331,12 +350,13 @@ async function renderWatermarkedPdfViaPdfJs(
       for (let i = 0; i < binStr.length; i += 1) jpgBytes[i] = binStr.charCodeAt(i);
 
       const embeddedImg = await (outDoc.embedJpg as (bytes: Uint8Array) => Promise<unknown>)(jpgBytes);
-      const outPage = (outDoc.addPage as (dims: [number, number]) => Record<string, unknown>)([baseVp.width, baseVp.height]);
+      const outHeightPt = baseVp.height + bandPt;
+      const outPage = (outDoc.addPage as (dims: [number, number]) => Record<string, unknown>)([baseVp.width, outHeightPt]);
       (outPage.drawImage as (img: unknown, opts: Record<string, unknown>) => void)(embeddedImg, {
         x: 0,
         y: 0,
         width: baseVp.width,
-        height: baseVp.height,
+        height: outHeightPt,
       });
     }
 
@@ -361,6 +381,38 @@ async function renderWatermarkedPdfViaPdfJs(
   }
 }
 
+function drawDedicatedTopWatermarkBand(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  bandHeight: number,
+  watermarkText: string,
+): void {
+  const safeWm = sanitizeWatermarkAscii(watermarkText);
+  const sideMargin = Math.max(10, Math.round(width * 0.02));
+  const maxTextW = Math.max(60, width - sideMargin * 2);
+
+  let fontPx = Math.max(10, Math.min(15, Math.round(bandHeight * 0.48)));
+  ctx.save();
+  // Clean dedicated outer margin band with subtle tint & crisp bottom divider rule
+  ctx.fillStyle = '#fef2f2';
+  ctx.fillRect(0, 0, width, bandHeight);
+  ctx.fillStyle = 'rgba(185, 28, 28, 0.35)';
+  ctx.fillRect(0, Math.max(0, bandHeight - 1), width, 1);
+
+  ctx.font = `700 ${fontPx}px Helvetica, Arial, sans-serif`;
+  const measured = ctx.measureText(safeWm).width;
+  if (measured > maxTextW) {
+    fontPx = Math.max(7.5, Math.floor(fontPx * (maxTextW / Math.max(1, measured)) * 10) / 10);
+    ctx.font = `700 ${fontPx}px Helvetica, Arial, sans-serif`;
+  }
+
+  ctx.fillStyle = 'rgba(185, 28, 28, 0.96)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(safeWm, width / 2, bandHeight / 2);
+  ctx.restore();
+}
+
 export function drawCanvasTopWatermark(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -369,35 +421,21 @@ export function drawCanvasTopWatermark(
   includeDiagonal = false,
 ): void {
   const safeWm = sanitizeWatermarkAscii(watermarkText);
-  const sideMargin = Math.max(8, Math.round(width * 0.015));
-  const topMargin = Math.max(4, Math.round(height * 0.006));
-  const maxTextW = Math.max(60, width - sideMargin * 2 - 20);
-
-  let fontPx = Math.max(10, Math.min(16, Math.round(width * 0.0135)));
-  ctx.save();
-  ctx.font = `700 ${fontPx}px Helvetica, Arial, sans-serif`;
-  let measured = ctx.measureText(safeWm).width;
-  if (measured > maxTextW) {
-    fontPx = Math.max(8, Math.floor(fontPx * (maxTextW / Math.max(1, measured))));
-    ctx.font = `700 ${fontPx}px Helvetica, Arial, sans-serif`;
-  }
-
-  // Translucent overlay only (no opaque background box) so written text underneath remains 100% readable
-  ctx.fillStyle = 'rgba(185, 28, 28, 0.32)';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  ctx.fillText(safeWm, width / 2, topMargin);
+  const bandHeight = Math.max(20, Math.min(34, Math.round(height * 0.032)));
+  drawDedicatedTopWatermarkBand(ctx, width, bandHeight, safeWm);
 
   if (includeDiagonal) {
+    ctx.save();
     ctx.translate(width / 2, height / 2);
     ctx.rotate((-32 * Math.PI) / 180);
     const diagPx = Math.max(18, Math.min(32, Math.round(width * 0.024)));
     ctx.font = `700 ${diagPx}px Helvetica, Arial, sans-serif`;
+    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(100, 116, 139, 0.14)';
     ctx.fillText(safeWm.slice(0, 72), 0, 0);
+    ctx.restore();
   }
-  ctx.restore();
 }
 
 /**
@@ -462,17 +500,147 @@ export async function stampTopWatermarkOnPdfBytes(
               ? ((page.getRotation as () => { angle?: number })()?.angle ?? 0)
               : 0;
 
-          const placement = computeTopWatermarkPlacement(box, rotAngle, baseTextWidth, baseFontSize);
+          const rot = normalizePdfRotation(rotAngle);
+          const isQuarterTurn = rot === 90 || rot === 270;
+          const visualWidth = isQuarterTurn ? box.height : box.width;
+          const visualHeight = isQuarterTurn ? box.width : box.height;
+          const bandH = Math.max(18, Math.min(26, Math.round(Math.min(visualWidth, visualHeight) * 0.032)));
 
-          // Transparent text-only top watermark (never draws opaque background rectangle over written PDF text)
+          // Expand visible page edge OUTWARD by bandH so written material is NEVER overlapped or hidden!
+          let mediaBox: PdfBox = box;
+          try {
+            if (typeof page.getMediaBox === 'function') {
+              const mb = normalizeBoxRect((page.getMediaBox as () => PdfBox)());
+              if (mb) mediaBox = mb;
+            }
+          } catch {
+            // keep box
+          }
+
+          let expCropX = box.x;
+          let expCropY = box.y;
+          let expCropW = box.width;
+          let expCropH = box.height;
+
+          let stripX = box.x;
+          let stripY = box.y + box.height;
+          let stripW = box.width;
+          let stripH = bandH;
+
+          let divStart = { x: box.x, y: box.y + box.height };
+          let divEnd = { x: box.x + box.width, y: box.y + box.height };
+
+          if (rot === 90) {
+            expCropX = box.x - bandH;
+            expCropW = box.width + bandH;
+            stripX = expCropX;
+            stripY = box.y;
+            stripW = bandH;
+            stripH = box.height;
+            divStart = { x: box.x, y: box.y };
+            divEnd = { x: box.x, y: box.y + box.height };
+          } else if (rot === 180) {
+            expCropY = box.y - bandH;
+            expCropH = box.height + bandH;
+            stripX = box.x;
+            stripY = expCropY;
+            stripW = box.width;
+            stripH = bandH;
+            divStart = { x: box.x, y: box.y };
+            divEnd = { x: box.x + box.width, y: box.y };
+          } else if (rot === 270) {
+            expCropW = box.width + bandH;
+            stripX = box.x + box.width;
+            stripY = box.y;
+            stripW = bandH;
+            stripH = box.height;
+            divStart = { x: box.x + box.width, y: box.y };
+            divEnd = { x: box.x + box.width, y: box.y + box.height };
+          } else {
+            expCropH = box.height + bandH;
+            stripX = box.x;
+            stripY = box.y + box.height;
+            stripW = box.width;
+            stripH = bandH;
+            divStart = { x: box.x, y: box.y + box.height };
+            divEnd = { x: box.x + box.width, y: box.y + box.height };
+          }
+
+          const newMbX = Math.min(mediaBox.x, expCropX);
+          const newMbY = Math.min(mediaBox.y, expCropY);
+          const newMbRight = Math.max(mediaBox.x + mediaBox.width, expCropX + expCropW);
+          const newMbTop = Math.max(mediaBox.y + mediaBox.height, expCropY + expCropH);
+
+          if (typeof page.setMediaBox === 'function') {
+            (page.setMediaBox as (x: number, y: number, w: number, h: number) => void)(
+              newMbX,
+              newMbY,
+              newMbRight - newMbX,
+              newMbTop - newMbY,
+            );
+          }
+          if (typeof page.setCropBox === 'function') {
+            (page.setCropBox as (x: number, y: number, w: number, h: number) => void)(
+              expCropX,
+              expCropY,
+              expCropW,
+              expCropH,
+            );
+          }
+
+          // Paint clean light tinted header strip + thin divider line strictly inside the newly added outer margin band
+          if (typeof page.drawRectangle === 'function') {
+            (page.drawRectangle as (opts: Record<string, unknown>) => void)({
+              x: stripX,
+              y: stripY,
+              width: stripW,
+              height: stripH,
+              color: rgb(0.996, 0.949, 0.949),
+              opacity: 1,
+              borderWidth: 0,
+            });
+          }
+          if (typeof page.drawLine === 'function') {
+            (page.drawLine as (opts: Record<string, unknown>) => void)({
+              start: divStart,
+              end: divEnd,
+              thickness: 0.65,
+              color: rgb(0.86, 0.15, 0.15),
+              opacity: 0.42,
+            });
+          }
+
+          const placement = computeTopWatermarkPlacement(
+            { x: expCropX, y: expCropY, width: expCropW, height: expCropH },
+            rotAngle,
+            baseTextWidth,
+            baseFontSize,
+          );
+          const wmFontSize = Math.max(6, Math.min(9.5, placement.fontSize));
+          const wmTextW = helveticaFont.widthOfTextAtSize(safeAsciiWm, wmFontSize);
+
+          let textX = box.x + Math.max(8, (box.width - wmTextW) / 2);
+          let textY = box.y + box.height + (bandH - wmFontSize) / 2 + wmFontSize * 0.12;
+          if (rot === 90) {
+            textX = box.x - bandH / 2 + wmFontSize * 0.32;
+            textY = box.y + Math.max(8, (box.height - wmTextW) / 2);
+          } else if (rot === 180) {
+            textX = box.x + Math.min(box.width - 8, (box.width + wmTextW) / 2);
+            textY = box.y - bandH / 2 + wmFontSize * 0.32;
+          } else if (rot === 270) {
+            textX = box.x + box.width + bandH / 2 - wmFontSize * 0.32;
+            textY = box.y + Math.min(box.height - 8, (box.height + wmTextW) / 2);
+          }
+
+          // Visible high-contrast crimson watermark strictly inside the dedicated outer top band
           (page.drawText as (text: string, opts: Record<string, unknown>) => void)(safeAsciiWm, {
-            x: placement.textX,
-            y: placement.textY,
-            size: Math.min(9.5, placement.fontSize),
+            x: textX,
+            y: textY,
+            size: wmFontSize,
             font: helveticaFont,
-            color: rgb(0.75, 0.12, 0.12),
-            opacity: 0.32,
-            rotate: placement.textRotateDeg ? degrees(placement.textRotateDeg) : undefined,
+            color: rgb(0.72, 0.11, 0.11),
+            opacity: 0.96,
+            rotate: rot ? degrees(rot) : undefined,
           });
 
           if (options.includeDiagonal) {
@@ -488,7 +656,7 @@ export async function stampTopWatermarkOnPdfBytes(
             });
           }
 
-          if (totalPages >= 30 && i > 0 && i % 25 === 0) {
+          if (totalPages >= 20 && i > 0 && i % 15 === 0) {
             options.onProgress?.(
               `Stamping top watermark (${i + 1}/${totalPages} pages)...`,
               Math.min(96, 88 + Math.round(((i + 1) / totalPages) * 8)),
@@ -558,14 +726,18 @@ export async function stampTopWatermarkOnImageBytes(
       return { bytes: rawBytes, mime: safeMime, watermarked: false };
     }
 
+    const bandPx = Math.max(24, Math.min(44, Math.round(Math.min(w, h) * 0.045)));
     const canvas = document.createElement('canvas');
     canvas.width = w;
-    canvas.height = h;
+    canvas.height = h + bandPx;
     const ctx = canvas.getContext('2d');
     if (!ctx) return { bytes: rawBytes, mime: safeMime, watermarked: false };
 
-    ctx.drawImage(img, 0, 0, w, h);
-    drawCanvasTopWatermark(ctx, w, h, watermarkText, false);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // Draw original image shifted down beneath the dedicated top watermark band (zero overlap)
+    ctx.drawImage(img, 0, bandPx, w, h);
+    drawDedicatedTopWatermarkBand(ctx, w, bandPx, watermarkText);
 
     const outMime = safeMime === 'image/jpeg' || safeMime === 'image/jpg' ? 'image/jpeg' : 'image/png';
     const outBlob = await new Promise<Blob | null>((resolve) =>

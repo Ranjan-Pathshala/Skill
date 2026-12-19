@@ -1559,6 +1559,25 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           window.syncCbtSubmitButtonsState();
         }
       };
+      if (!window._rpCbtPaletteOutsideTapBound) {
+        window._rpCbtPaletteOutsideTapBound = true;
+        document.addEventListener('pointerdown', (ev) => {
+          try {
+            if (window.innerWidth > 768) return;
+            const cbtIface = document.getElementById('cbt-active-interface');
+            const aside = document.getElementById('cbt-palette-aside');
+            if (!cbtIface || !aside || cbtIface.style.display === 'none') return;
+            if (cbtIface.classList.contains('rp-cbt-palette-hidden') || aside.classList.contains('is-collapsed') || aside.classList.contains('rp-mobile-palette-collapsed')) return;
+            const target = ev.target;
+            if (!target || !target.closest) return;
+            if (target.closest('#cbt-palette-aside') || target.closest('#cbt-palette-edge-arrow-btn') || target.closest('.rp-cbt-palette-toggle-btn')) return;
+            if (!target.closest('#cbt-active-interface')) return;
+            if (typeof window.toggleCbtPaletteDrawer === 'function') {
+              window.toggleCbtPaletteDrawer(false);
+            }
+          } catch (_e) {}
+        }, true);
+      }
       window.isCbtExamPaused = false;
       const syncCbtPauseUi = (pausedNow) => {
         const cbtIface = document.getElementById('cbt-active-interface');

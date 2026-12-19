@@ -1703,7 +1703,8 @@ export function switchAdminBooksSection(section = 'catalog', btnEl = null) {
     form: 'admin-books-sec-form',
     catalog: 'admin-books-sec-catalog',
     orders: 'admin-books-sec-orders',
-    coupons: 'admin-books-sec-coupons'
+    coupons: 'admin-books-sec-coupons',
+    'bundle-emi': 'admin-books-sec-bundle-emi'
   };
   Object.entries(secIds).forEach(([key, id]) => {
     const el = document.getElementById(id);
@@ -2147,6 +2148,7 @@ export async function renderAdminBooksManager(silentBackground = false) {
   toggleAdminBookFormatFields();
   updateAdminBookCoverPreview();
   onAdminBookCouponScopeChange();
+  loadAdminBookBundleEmiSettings();
   const totalEl = document.getElementById('admin-books-kpi-total');
   const activeEl = document.getElementById('admin-books-kpi-active');
   const pendingEl = document.getElementById('admin-books-kpi-pending-orders');
@@ -2197,6 +2199,164 @@ export async function renderAdminBooksManager(silentBackground = false) {
   renderAdminBookCouponBooksChecklist([]);
   renderAdminBookCouponsTable();
 }
+
+const BOOK_BUNDLE_EMI_STORAGE_KEY = 'rp_book_bundle_emi_config_v1';
+
+function getDefaultBookBundleEmiConfigLocal() {
+  return {
+    showOnBooks: true,
+    showOnPlans: true,
+    enableCalculator: true,
+    title: 'Bundle Comparison & EMI / Installment Preview',
+    subtitle: 'Compare formats and preview zero-surprise installment splits before checkout.',
+    defaultAmount: 2400,
+    installmentOptions: [2, 3, 4, 6],
+    defaultParts: 3,
+    note: '',
+    rows: [
+      { bundle: 'Virtual eBook Only', printed: '—', virtual: '✓ Instant', batch: '—', installments: 'Single Pay' },
+      { bundle: 'Physical + eBook Combo', printed: '✓ Delivered', virtual: '✓ Included', batch: '—', installments: 'Up to 2 Parts' },
+      { bundle: 'Full Batch + Book Bundle', printed: '✓ Delivered', virtual: '✓ Included', batch: '✓ Included', installments: '2–6 Installments' }
+    ]
+  };
+}
+
+function readAdminBookBundleEmiConfig() {
+  if (typeof window !== 'undefined' && typeof window.getBookBundleEmiConfig === 'function') {
+    return window.getBookBundleEmiConfig();
+  }
+  try {
+    const raw = localStorage.getItem(BOOK_BUNDLE_EMI_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return { ...getDefaultBookBundleEmiConfigLocal(), ...parsed };
+      }
+    }
+  } catch (_e) {}
+  return getDefaultBookBundleEmiConfigLocal();
+}
+
+function renderAdminBundleEmiRows(rows) {
+  const tbody = document.getElementById('admin-emi-bundle-rows-body');
+  if (!tbody) return;
+  const list = Array.isArray(rows) ? rows : [];
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:12px; color:var(--text-muted);">No bundle rows configured. Click "Add Bundle Row" to add one.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map((r) => `
+    <tr class="rp-admin-emi-row">
+      <td><input type="text" class="form-control" data-emi-col="bundle" value="${escapeHtml(r.bundle || '')}" placeholder="Bundle name" style="margin:0; min-height:34px; font-size:12px;"></td>
+      <td><input type="text" class="form-control" data-emi-col="printed" value="${escapeHtml(r.printed || '')}" placeholder="e.g. ✓ Delivered or —" style="margin:0; min-height:34px; font-size:12px;"></td>
+      <td><input type="text" class="form-control" data-emi-col="virtual" value="${escapeHtml(r.virtual || '')}" placeholder="e.g. ✓ Included or —" style="margin:0; min-height:34px; font-size:12px;"></td>
+      <td><input type="text" class="form-control" data-emi-col="batch" value="${escapeHtml(r.batch || '')}" placeholder="e.g. ✓ Included or —" style="margin:0; min-height:34px; font-size:12px;"></td>
+      <td><input type="text" class="form-control" data-emi-col="installments" value="${escapeHtml(r.installments || '')}" placeholder="e.g. Up to 3 Parts" style="margin:0; min-height:34px; font-size:12px;"></td>
+      <td style="text-align:center;"><button type="button" class="btn btn-secondary btn-sm" onclick="removeAdminBundleEmiRow(this)" title="Remove row" style="color:#dc2626; min-height:32px; padding:4px 8px;"><i class="fa-solid fa-trash-can"></i></button></td>
+    </tr>
+  `).join('');
+}
+
+function collectAdminBundleEmiRows() {
+  const rows = [];
+  document.querySelectorAll('#admin-emi-bundle-rows-body tr.rp-admin-emi-row').forEach((tr) => {
+    const getCol = (col) => String(tr.querySelector(`[data-emi-col="${col}"]`)?.value || '').trim();
+    const bundle = getCol('bundle');
+    if (!bundle) return;
+    rows.push({
+      bundle,
+      printed: getCol('printed') || '—',
+      virtual: getCol('virtual') || '—',
+      batch: getCol('batch') || '—',
+      installments: getCol('installments') || 'Single Pay'
+    });
+  });
+  return rows;
+}
+
+export function loadAdminBookBundleEmiSettings() {
+  const cfg = readAdminBookBundleEmiConfig();
+  const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = Boolean(val); };
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = String(val ?? ''); };
+  setChk('admin-emi-show-books', cfg.showOnBooks !== false);
+  setChk('admin-emi-show-plans', cfg.showOnPlans !== false);
+  setChk('admin-emi-enable-calc', cfg.enableCalculator !== false);
+  setVal('admin-emi-card-title', cfg.title || 'Bundle Comparison & EMI / Installment Preview');
+  setVal('admin-emi-card-subtitle', cfg.subtitle || '');
+  setVal('admin-emi-default-amount', cfg.defaultAmount || 2400);
+  setVal('admin-emi-installment-options', Array.isArray(cfg.installmentOptions) ? cfg.installmentOptions.join(', ') : '2, 3, 4, 6');
+  setVal('admin-emi-default-parts', cfg.defaultParts || 3);
+  setVal('admin-emi-note', cfg.note || '');
+  renderAdminBundleEmiRows(cfg.rows);
+}
+window.loadAdminBookBundleEmiSettings = loadAdminBookBundleEmiSettings;
+
+export function addAdminBundleEmiRow() {
+  const current = collectAdminBundleEmiRows();
+  current.push({ bundle: '', printed: '—', virtual: '✓ Included', batch: '—', installments: 'Single Pay' });
+  renderAdminBundleEmiRows(current);
+}
+window.addAdminBundleEmiRow = addAdminBundleEmiRow;
+
+export function removeAdminBundleEmiRow(btnEl) {
+  const tr = btnEl?.closest?.('tr.rp-admin-emi-row');
+  if (tr) tr.remove();
+  const tbody = document.getElementById('admin-emi-bundle-rows-body');
+  if (tbody && !tbody.querySelector('tr.rp-admin-emi-row')) {
+    renderAdminBundleEmiRows([]);
+  }
+}
+window.removeAdminBundleEmiRow = removeAdminBundleEmiRow;
+
+export function saveAdminBookBundleEmiSettings() {
+  const rawParts = String(document.getElementById('admin-emi-installment-options')?.value || '2, 3, 4, 6')
+    .split(',')
+    .map((s) => Math.max(1, Math.min(24, Math.round(Number(s.trim())))))
+    .filter((n) => Number.isFinite(n) && n >= 1);
+  const uniqueParts = Array.from(new Set(rawParts)).sort((a, b) => a - b);
+  const installmentOptions = uniqueParts.length ? uniqueParts : [2, 3, 4, 6];
+  const rawDefaultParts = Math.max(1, Math.min(24, Math.round(Number(document.getElementById('admin-emi-default-parts')?.value || 3))));
+  const defaultParts = installmentOptions.includes(rawDefaultParts) ? rawDefaultParts : installmentOptions[0];
+  const cfg = {
+    showOnBooks: Boolean(document.getElementById('admin-emi-show-books')?.checked),
+    showOnPlans: Boolean(document.getElementById('admin-emi-show-plans')?.checked),
+    enableCalculator: Boolean(document.getElementById('admin-emi-enable-calc')?.checked),
+    title: String(document.getElementById('admin-emi-card-title')?.value || '').trim() || 'Bundle Comparison & EMI / Installment Preview',
+    subtitle: String(document.getElementById('admin-emi-card-subtitle')?.value || '').trim(),
+    defaultAmount: Math.max(100, Math.round(Number(document.getElementById('admin-emi-default-amount')?.value || 2400))),
+    installmentOptions,
+    defaultParts,
+    note: String(document.getElementById('admin-emi-note')?.value || '').trim(),
+    rows: collectAdminBundleEmiRows()
+  };
+  try {
+    localStorage.setItem(BOOK_BUNDLE_EMI_STORAGE_KEY, JSON.stringify(cfg));
+  } catch (_e) {}
+  if (portalState.globalData) {
+    portalState.globalData.bookBundleEmiConfig = cfg;
+  }
+  if (typeof window.refreshBundleEmiCards === 'function') {
+    window.refreshBundleEmiCards();
+  }
+  showToast('Bundle Comparison & EMI settings saved!', 'success');
+}
+window.saveAdminBookBundleEmiSettings = saveAdminBookBundleEmiSettings;
+
+export function resetAdminBookBundleEmiSettings() {
+  const defaults = getDefaultBookBundleEmiConfigLocal();
+  try {
+    localStorage.removeItem(BOOK_BUNDLE_EMI_STORAGE_KEY);
+  } catch (_e) {}
+  if (portalState.globalData) {
+    portalState.globalData.bookBundleEmiConfig = defaults;
+  }
+  loadAdminBookBundleEmiSettings();
+  if (typeof window.refreshBundleEmiCards === 'function') {
+    window.refreshBundleEmiCards();
+  }
+  showToast('Bundle Comparison & EMI settings reset to defaults.', 'info');
+}
+window.resetAdminBookBundleEmiSettings = resetAdminBookBundleEmiSettings;
 
 export function editAdminBook(bookId) {
   const b = _adminBooksList.find((item) => item.bookId === String(bookId || '').trim());

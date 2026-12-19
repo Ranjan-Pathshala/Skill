@@ -184,6 +184,33 @@ let _initialParentDetailsState = {
       email: ''
     };
 
+let _initialProfileDetailsState = { name: '', email: '', mobile: '' };
+
+export function updateProfileSaveButtonState() {
+      const btn = document.getElementById('btn-prof-save-changes');
+      if (!btn) return;
+      const otpBox = document.getElementById('profile-update-otp-box');
+      if (otpBox && otpBox.style.display === 'block') {
+        btn.style.display = 'none';
+        return;
+      }
+      const nameVal = String(document.getElementById('prof-name')?.value || '').trim();
+      const emailVal = String(document.getElementById('prof-email')?.value || '').trim().toLowerCase();
+      const mobileVal = String(document.getElementById('prof-mobile')?.value || '').replace(/\D/g, '').slice(-10);
+      const pwVal = String(document.getElementById('prof-password')?.value || '');
+      const pwConfirmVal = String(document.getElementById('prof-password-confirm')?.value || '');
+      const isDirty = (
+        nameVal !== _initialProfileDetailsState.name ||
+        emailVal !== _initialProfileDetailsState.email ||
+        mobileVal !== _initialProfileDetailsState.mobile ||
+        pwVal.length > 0 ||
+        pwConfirmVal.length > 0
+      );
+      btn.style.display = isDirty ? 'inline-flex' : 'none';
+      btn.disabled = !isDirty;
+    }
+window.updateProfileSaveButtonState = updateProfileSaveButtonState;
+
 export function updateParentDetailsSaveButtonState() {
       const btn = document.getElementById('prof-parent-save-btn');
       if (!btn) return;
@@ -202,6 +229,7 @@ export function updateParentDetailsSaveButtonState() {
       const hasValidDifferentPayload = !isDifferent || Boolean(pn || pm || pe);
       const canSave = (modeChanged || valuesChanged) && hasValidDifferentPayload;
       btn.disabled = !canSave;
+      btn.style.display = canSave ? 'inline-flex' : 'none';
     }
 window.updateParentDetailsSaveButtonState = updateParentDetailsSaveButtonState;
 
@@ -363,15 +391,28 @@ export function syncProfileTabUI() {
       const nameInput = document.getElementById('prof-name');
       const emailInput = document.getElementById('prof-email');
       const mobileInput = document.getElementById('prof-mobile');
-      if (nameInput && !document.getElementById('profile-update-otp-box')?.style.display?.includes('block')) {
+      const isOtpOpen = Boolean(document.getElementById('profile-update-otp-box')?.style.display?.includes('block'));
+      if (nameInput && !isOtpOpen) {
         nameInput.value = portalState.currentUser.name || '';
       }
-      if (emailInput && !document.getElementById('profile-update-otp-box')?.style.display?.includes('block')) {
+      if (emailInput && !isOtpOpen) {
         emailInput.value = portalState.currentUser.email || '';
       }
-      if (mobileInput && !document.getElementById('profile-update-otp-box')?.style.display?.includes('block')) {
+      if (mobileInput && !isOtpOpen) {
         mobileInput.value = portalState.currentUser.mobile || '';
       }
+      if (!isOtpOpen) {
+        const pwIn = document.getElementById('prof-password');
+        const pwcIn = document.getElementById('prof-password-confirm');
+        if (pwIn) pwIn.value = '';
+        if (pwcIn) pwcIn.value = '';
+        _initialProfileDetailsState = {
+          name: String(portalState.currentUser.name || '').trim(),
+          email: String(portalState.currentUser.email || '').trim().toLowerCase(),
+          mobile: String(portalState.currentUser.mobile || '').replace(/\D/g, '').slice(-10)
+        };
+      }
+      updateProfileSaveButtonState();
       syncProfileParentDetailsInputs();
     }
 
@@ -439,7 +480,7 @@ export function cancelProfileUpdateOtpStep() {
       if (otpIn) otpIn.value = '';
       if (waOtpIn) waOtpIn.value = '';
       if (waFreeBox) waFreeBox.style.display = 'none';
-      if (saveBtn) saveBtn.style.display = 'inline-flex';
+      if (saveBtn) saveBtn.style.display = 'none';
       if (portalState.currentUser) {
         const nameInput = document.getElementById('prof-name');
         const emailInput = document.getElementById('prof-email');
@@ -451,7 +492,13 @@ export function cancelProfileUpdateOtpStep() {
         if (mobileInput) mobileInput.value = portalState.currentUser.mobile || '';
         if (passwordInput) passwordInput.value = '';
         if (passwordConfirmInput) passwordConfirmInput.value = '';
+        _initialProfileDetailsState = {
+          name: String(portalState.currentUser.name || '').trim(),
+          email: String(portalState.currentUser.email || '').trim().toLowerCase(),
+          mobile: String(portalState.currentUser.mobile || '').replace(/\D/g, '').slice(-10)
+        };
       }
+      updateProfileSaveButtonState();
     }
 
 export async function saveProfileChanges() {
@@ -1111,8 +1158,7 @@ export function renderDashboardUI() {
         hasAuthoritativeServerStats: Boolean(portalState.globalData?._authoritativeServerStats)
       });
       const footerWrap = document.getElementById('footer-traffic-counters');
-      const curRole = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase();
-      if (footerWrap) footerWrap.style.display = (curRole === 'admin' || curRole === 'superadmin') ? '' : 'none';
+      if (footerWrap) footerWrap.style.display = 'flex';
       const activeUsersDisplay = portalState.currentUser ? Math.max(1, Number(resolvedFooter.activeUsers || 0)) : Number(resolvedFooter.activeUsers || 0);
       if (document.getElementById('footer-active-users')) document.getElementById('footer-active-users').innerText = fmtStatNum(activeUsersDisplay);
       if (document.getElementById('footer-total-users')) document.getElementById('footer-total-users').innerText = fmtStatNum(resolvedFooter.totalUsers);
@@ -4616,25 +4662,59 @@ export function renderPitmanSubtabs() {
     }
 
 export function updateTypingWizardStepPills(activeStep = 1) {
+      const clampedStep = Math.max(1, Math.min(5, Number(activeStep) || 1));
       for (let i = 1; i <= 5; i++) {
         const pill = document.getElementById(`typing-pill-step-${i}`);
         if (!pill) continue;
-        if (i < activeStep) {
+        const badge = pill.querySelector('span');
+        const label = pill.querySelector('div');
+        if (i < clampedStep) {
           pill.style.background = 'rgba(16, 185, 129, 0.14)';
           pill.style.color = '#059669';
-          pill.style.border = '1px solid rgba(16, 185, 129, 0.35)';
+          pill.style.border = '1.5px solid rgba(16, 185, 129, 0.48)';
           pill.style.opacity = '1';
-        } else if (i === activeStep) {
-          pill.style.background = 'rgba(79, 70, 229, 0.14)';
+          if (badge) {
+            badge.style.background = '#10b981';
+            badge.style.color = '#ffffff';
+            badge.textContent = '✓';
+          }
+          if (label) {
+            label.style.color = '#059669';
+            label.style.fontWeight = '800';
+          }
+        } else if (i === clampedStep) {
+          pill.style.background = 'rgba(37, 99, 235, 0.12)';
           pill.style.color = 'var(--primary)';
-          pill.style.border = '1px solid rgba(79, 70, 229, 0.35)';
+          pill.style.border = '2px solid var(--primary)';
           pill.style.opacity = '1';
+          if (badge) {
+            badge.style.background = 'var(--primary)';
+            badge.style.color = '#ffffff';
+            badge.textContent = String(i);
+          }
+          if (label) {
+            label.style.color = 'var(--secondary)';
+            label.style.fontWeight = '800';
+          }
         } else {
-          pill.style.background = 'var(--surface)';
+          pill.style.background = 'var(--background)';
           pill.style.color = 'var(--text-muted)';
           pill.style.border = '1px solid var(--border)';
-          pill.style.opacity = '0.6';
+          pill.style.opacity = '0.68';
+          if (badge) {
+            badge.style.background = 'var(--border)';
+            badge.style.color = 'var(--text-muted)';
+            badge.textContent = String(i);
+          }
+          if (label) {
+            label.style.color = 'var(--text-muted)';
+            label.style.fontWeight = '700';
+          }
         }
+      }
+      const stepBadge = document.getElementById('typing-centre-available-badge');
+      if (stepBadge && /Step\s+\d+\s+of\s+5/i.test(stepBadge.textContent || '')) {
+        stepBadge.innerHTML = `<i class="fa-solid fa-list-check"></i> Step ${clampedStep} of 5`;
       }
     }
 
@@ -5088,10 +5168,10 @@ export function buildComparisonHeatmapHtml(snapshotObj) {
           }).join('');
 
       return `
-        <div id="comparison-rhythm-heatmap-card" style="background: linear-gradient(135deg, rgba(245,158,11,0.08) 0%, rgba(16,185,129,0.08) 100%); border: 1.5px solid rgba(245,158,11,0.35); border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <span style="font-size: 12.5px; font-weight: 800; color: var(--secondary); display: inline-flex; align-items: center; gap: 6px;">
+        <div id="comparison-rhythm-heatmap-card" style="background: linear-gradient(135deg, rgba(245,158,11,0.08) 0%, rgba(16,185,129,0.08) 100%); border: 1.5px solid rgba(245,158,11,0.35); border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;">
+              <span style="font-size: 12.5px; font-weight: 800; color: var(--secondary); display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere;">
                 <i class="fa-solid fa-fire-flame-curved" style="color: #f59e0b;"></i> Rhythm &amp; Finger-Latency Heatmap Analysis ${totalRecordedSamples > 0 ? `(${totalRecordedSamples} Measured Keystrokes)` : ''}
               </span>
               <span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(16,185,129,0.15); color: #059669;">🟢 Fast (&lt;160ms)</span>
@@ -5099,26 +5179,26 @@ export function buildComparisonHeatmapHtml(snapshotObj) {
               <span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(239,68,68,0.16); color: #dc2626;">🔴 Slow (&gt;280ms)</span>
             </div>
           </div>
-          <div id="comparison-heatmap-body-panel" style="display: flex; flex-direction: column; gap: 8px;">
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px; font-variant-numeric: tabular-nums;">
-              <div style="background: var(--surface); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 11.5px;">
+          <div id="comparison-heatmap-body-panel" style="display: flex; flex-direction: column; gap: 8px; min-width: 0;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 8px; font-variant-numeric: tabular-nums; min-width: 0;">
+              <div style="background: var(--surface); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere;">
                 <span style="color: var(--text-muted); font-weight: 700;">Avg Key Latency:</span>
                 <strong style="color: var(--primary); margin-left: 4px;">${avgLabel}</strong>
               </div>
-              <div style="background: var(--surface); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 11.5px;">
+              <div style="background: var(--surface); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere;">
                 <span style="color: var(--text-muted); font-weight: 700;">Rhythm Steadiness:</span>
                 <strong style="color: ${rhythmColor}; margin-left: 4px;">${rhythmLabel}</strong>
               </div>
-              <div style="background: var(--surface); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 11.5px;">
+              <div style="background: var(--surface); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere;">
                 <span style="color: var(--text-muted); font-weight: 700;">Slowest Keys:</span>
                 <strong style="color: #dc2626; margin-left: 4px;">${slowestText}</strong>
               </div>
-              <div style="background: var(--surface); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 11.5px;">
+              <div style="background: var(--surface); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere;">
                 <span style="color: var(--text-muted); font-weight: 700;">Fastest Keys:</span>
                 <strong style="color: #16a34a; margin-left: 4px;">${fastestText}</strong>
               </div>
             </div>
-            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; background: var(--surface); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);">
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; background: var(--surface); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); min-width: 0; max-width: 100%; box-sizing: border-box;">
               ${chipsHtml}
             </div>
           </div>

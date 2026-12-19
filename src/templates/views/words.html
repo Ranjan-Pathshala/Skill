@@ -7,43 +7,41 @@
             </h3>
             <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Browse shorthand outlines or open Asked Outlines &amp; Replies to request tough words and inspect faculty answers.</p>
           </div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <div class="rp-segmented-bar" id="words-subtab-bar" style="margin: 0;">
-              <button type="button" class="rp-segmented-btn active" id="words-subtab-btn-dict" data-wsub="dictionary" onclick="if(typeof window.switchWordsSubtab==='function') window.switchWordsSubtab('dictionary')">
-                <i class="fa-solid fa-book-open"></i> Outlines Dictionary
-              </button>
-              <button type="button" class="rp-segmented-btn" id="words-subtab-btn-replies" data-wsub="replies" onclick="if(typeof window.switchWordsSubtab==='function') window.switchWordsSubtab('replies')">
-                <i class="fa-solid fa-reply-all"></i> Asked Outlines &amp; Replies <span id="words-outline-req-count-badge" style="font-weight: 800; margin-left: 4px; color: inherit; opacity: 0.92;">(0)</span>
-              </button>
-            </div>
-            <button type="button" class="rp-mobile-filters-toggle-btn" id="words-filters-toggle-btn" aria-expanded="false" aria-controls="words-filters-panel" onclick="toggleCatalogFiltersDrawer('words', this)">
-              <i class="fa-solid fa-sliders" aria-hidden="true"></i> <span>Filters</span> <span class="rp-filters-active-count" id="words-filters-active-count" style="display:none;">0</span> <i class="fa-solid fa-chevron-down rp-filters-chevron" aria-hidden="true"></i>
-            </button>
-          </div>
+          <button type="button" class="rp-mobile-filters-toggle-btn" id="words-filters-toggle-btn" aria-expanded="false" aria-controls="words-filters-panel" onclick="toggleCatalogFiltersDrawer('words', this)">
+            <i class="fa-solid fa-sliders" aria-hidden="true"></i> <span>Filters</span> <span class="rp-filters-active-count" id="words-filters-active-count" style="display:none;">0</span> <i class="fa-solid fa-chevron-down rp-filters-chevron" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="rp-segmented-bar" id="words-subtab-bar" style="margin: 0; align-self: flex-start; max-width: 100%; overflow-x: auto;">
+          <button type="button" class="rp-segmented-btn active" id="words-subtab-btn-dict" data-wsub="dictionary" onclick="if(typeof window.switchWordsSubtab==='function') window.switchWordsSubtab('dictionary')">
+            <i class="fa-solid fa-book-open"></i> Outlines Dictionary
+          </button>
+          <button type="button" class="rp-segmented-btn" id="words-subtab-btn-replies" data-wsub="replies" onclick="if(typeof window.switchWordsSubtab==='function') window.switchWordsSubtab('replies')">
+            <i class="fa-solid fa-reply-all"></i> Asked Outlines &amp; Replies <span id="words-outline-req-count-badge" style="font-weight: 800; margin-left: 4px; color: inherit; opacity: 0.92;">(0)</span>
+          </button>
         </div>
 
         <!-- SUBTAB 1: DICTIONARY CONTROLS -->
         <div id="words-subpanel-dict-controls" style="display: flex; flex-direction: column; gap: 10px;">
+          <div class="alphabet-bar rp-sticky-subtabs" id="alphabet-bar" style="margin-bottom: 0;"></div>
           <div id="words-mobile-active-chips" class="rp-mobile-active-chips" style="display:none;" aria-label="Active filters"></div>
           <div class="rp-catalog-filters-panel" id="words-filters-panel">
-            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-              <select id="words-category-filter" class="form-control" onchange="renderWords()" style="max-width: 185px; margin: 0;">
-                <option value="ALL">All Categories</option>
-              </select>
-              <div class="rp-search-wrap" style="flex: 1; min-width: min(100%, 180px);">
+            <div class="rp-catalog-search-row" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+              <div class="rp-search-wrap" style="flex: 1 1 200px; min-width: min(100%, 180px);">
                 <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
                 <input type="text" id="words-search" class="form-control rp-search-input" placeholder="Search Word ..." oninput="activateAllSubtabs('word'); syncCatalogSearchClearBtn(this);" style="margin: 0;">
                 <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
                 <button type="button" class="rp-search-clear-btn" aria-label="Clear search" onclick="clearCatalogSearch('words-search', 'words')" hidden>&times;</button>
               </div>
-              <select id="words-sort-select" class="form-control" onchange="renderWords()" style="width: auto; min-width: 136px; margin: 0; font-size: 12px; font-weight: 700;" aria-label="Sort words">
+              <select id="words-category-filter" class="form-control" onchange="renderWords()" style="width: auto; min-width: 156px; max-width: 210px; margin: 0; font-size: 12px; font-weight: 700;">
+                <option value="ALL">All Categories</option>
+              </select>
+              <select id="words-sort-select" class="form-control" onchange="renderWords()" style="width: auto; min-width: 138px; margin: 0; font-size: 12px; font-weight: 700;" aria-label="Sort words">
                 <option value="default" selected>Sort: Default</option>
                 <option value="title_asc">Sort: A–Z</option>
                 <option value="oldest">Sort: Reverse</option>
               </select>
             </div>
-            <div class="alphabet-bar rp-sticky-subtabs" id="alphabet-bar" style="margin-bottom: 0;"></div>
-            <div class="rp-enroll-filter-bar" id="words-enroll-filter-bar" role="group" aria-label="Filter words by enrollment">
+            <div class="rp-enroll-filter-bar" id="words-enroll-filter-bar" role="group" aria-label="Filter words by enrollment" style="padding-top: 8px; border-top: 1px solid var(--border);">
               <span class="rp-enroll-filter-label"><i class="fa-solid fa-filter"></i> Access:</span>
               <button type="button" class="rp-enroll-filter-pill active" data-enroll-tab="words" data-enroll-filter="ALL" onclick="setCatalogEnrollmentFilter('words', 'ALL', this)">All <span class="rp-ef-count"></span></button>
               <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="words" data-enroll-filter="ENROLLED" onclick="setCatalogEnrollmentFilter('words', 'ENROLLED', this)">Enrolled <span class="rp-ef-count"></span></button>

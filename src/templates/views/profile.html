@@ -56,7 +56,7 @@
 
           <div class="form-group" style="margin: 0;">
             <label>Full Name <span class="required-star">*</span></label>
-            <input type="text" id="prof-name" class="form-control" required>
+            <input type="text" id="prof-name" class="form-control" required oninput="if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
           </div>
 
           <div class="form-group" style="margin: 0;">
@@ -64,7 +64,7 @@
               <span>Email ID <span class="required-star">*</span></span>
               <span id="prof-email-verified-badge" class="verified-pill-badge is-verified"><i class="fa-solid fa-circle-check"></i> Verified</span>
             </label>
-            <input type="email" id="prof-email" class="form-control" required oninput="this.value = this.value.toLowerCase()">
+            <input type="email" id="prof-email" class="form-control" required oninput="this.value = this.value.toLowerCase(); if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
           </div>
 
           <div class="form-group" style="margin: 0;">
@@ -72,7 +72,7 @@
               <span>Mobile No. (WhatsApp) <span class="required-star">*</span></span>
               <span id="prof-mobile-verified-badge" class="verified-pill-badge is-verified"><i class="fa-solid fa-circle-check"></i> Verified</span>
             </label>
-            <input type="text" id="prof-mobile" class="form-control" required maxlength="10" minlength="10" pattern="[0-9]{10}" title="Please enter exactly 10 digits" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 10)">
+            <input type="text" id="prof-mobile" class="form-control" required maxlength="10" minlength="10" pattern="[0-9]{10}" title="Please enter exactly 10 digits" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 10); if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
           </div>
 
           <div id="prof-unverified-quick-action" style="display: none; padding: 12px 14px; border-radius: 12px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.35); font-size: 12px;">
@@ -83,7 +83,7 @@
           <div class="form-group" style="margin: 0;">
             <label>New Password (leave blank to keep current)</label>
             <div style="position: relative; width: 100%;">
-              <input type="password" id="prof-password" class="form-control" minlength="4" placeholder="Enter new password (min 4 chars)" style="width: 100%; padding-right: 40px;">
+              <input type="password" id="prof-password" class="form-control" minlength="4" placeholder="Enter new password (min 4 chars)" style="width: 100%; padding-right: 40px;" oninput="if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
               <span onclick="togglePasswordVisibility('prof-password', document.getElementById('toggle-password-icon'))" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--text-muted); z-index: 5;">
                 <i class="fa-solid fa-eye" id="toggle-password-icon"></i>
               </span>
@@ -93,7 +93,7 @@
           <div class="form-group" style="margin: 0;">
             <label>Confirm New Password</label>
             <div style="position: relative; width: 100%;">
-              <input type="password" id="prof-password-confirm" class="form-control" minlength="4" placeholder="Re-enter new password" style="width: 100%; padding-right: 40px;">
+              <input type="password" id="prof-password-confirm" class="form-control" minlength="4" placeholder="Re-enter new password" style="width: 100%; padding-right: 40px;" oninput="if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
               <span onclick="togglePasswordVisibility('prof-password-confirm', document.getElementById('toggle-password-confirm-icon'))" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--text-muted); z-index: 5;">
                 <i class="fa-solid fa-eye" id="toggle-password-confirm-icon"></i>
               </span>
@@ -118,7 +118,7 @@
             </div>
           </div>
 
-          <button type="button" id="btn-prof-save-changes" class="btn btn-primary" style="width: 100%; margin-top: auto; border-radius: 12px; min-height: 42px; font-weight: 700;" onclick="saveProfileChanges()">
+          <button type="button" id="btn-prof-save-changes" class="btn btn-primary" style="display: none; width: 100%; margin-top: auto; border-radius: 12px; min-height: 42px; font-weight: 700;" onclick="saveProfileChanges()">
             <i class="fa-solid fa-floppy-disk"></i> Save Profile &amp; Password Changes
           </button>
         </div>
@@ -155,7 +155,7 @@
             </div>
           </div>
 
-          <button type="button" id="prof-parent-save-btn" class="btn btn-success" style="width: 100%; margin-top: auto; border-radius: 12px; min-height: 42px; font-weight: 700;" disabled onclick="saveParentDetailsFromProfile()">
+          <button type="button" id="prof-parent-save-btn" class="btn btn-success" style="display: none; width: 100%; margin-top: auto; border-radius: 12px; min-height: 42px; font-weight: 700;" disabled onclick="saveParentDetailsFromProfile()">
             <i class="fa-solid fa-floppy-disk"></i> Save Parent / Guardian Details
           </button>
         </div>

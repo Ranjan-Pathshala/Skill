@@ -4157,7 +4157,7 @@ function _updateDownloadProgressHud({ title = 'Study Material', stage = 'Prepari
       ? 'fa-circle-check'
       : (status === 'error' ? 'fa-triangle-exclamation' : iconByKind);
     const hasPct = typeof pct === 'number' && !isNaN(pct) && pct >= 0;
-    const clampedPct = hasPct ? Math.max(5, Math.min(100, Math.round(pct))) : 0;
+    const clampedPct = hasPct ? Math.max(0, Math.min(100, Math.round(pct))) : 0;
     const safeTitle = escapeHtml(String(title || 'Study Material').slice(0, 64));
     const safeStage = escapeHtml(String(stage || 'Downloading...'));
 
@@ -4196,6 +4196,7 @@ async function _readResponseBytesWithProgress(resp, onProgress, maxBytes = 0) {
     const chunks = [];
     let received = 0;
     let lastTick = 0;
+    let lastReportedPct = -1;
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -4207,8 +4208,11 @@ async function _readResponseBytesWithProgress(resp, onProgress, maxBytes = 0) {
         }
         chunks.push(value);
         const now = Date.now();
-        if (typeof onProgress === 'function' && (now - lastTick > 110 || (totalBytes > 0 && received >= totalBytes))) {
+        const curPct = totalBytes > 0 ? Math.min(100, Math.round((received / totalBytes) * 100)) : -1;
+        const pctChanged = curPct >= 0 && curPct !== lastReportedPct;
+        if (typeof onProgress === 'function' && (pctChanged || (totalBytes <= 0 && now - lastTick > 70) || (totalBytes > 0 && received >= totalBytes))) {
           lastTick = now;
+          if (curPct >= 0) lastReportedPct = curPct;
           onProgress(received, totalBytes);
         }
       }
@@ -4580,18 +4584,18 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                 return;
               }
               stopProgressTrickle();
-              let unknownChunkStep = Math.max(currentHudPct, 18);
+              let unknownChunkStep = Math.max(currentHudPct, 1);
               const readRes = await _readResponseBytesWithProgress(resp, (rec, tot) => {
                 bumpProxyWatchdog();
                 let pctVal;
                 if (tot > 0) {
-                  pctVal = Math.min(86, 15 + Math.round((rec / tot) * 71));
+                  pctVal = Math.max(1, Math.min(92, Math.round((rec / tot) * 92)));
                 } else {
-                  unknownChunkStep = Math.min(84, unknownChunkStep + 3);
+                  unknownChunkStep = Math.min(90, unknownChunkStep + 1);
                   pctVal = unknownChunkStep;
                 }
                 pushHud(
-                  tot > 0 ? `Downloading ${formatSizeMb(rec)} / ${formatSizeMb(tot)}` : `Downloading ${formatSizeMb(rec)}...`,
+                  tot > 0 ? `Downloading ${pctVal}% · ${formatSizeMb(rec)} / ${formatSizeMb(tot)}` : `Downloading ${formatSizeMb(rec)}...`,
                   pctVal,
                   'loading'
                 );
@@ -4655,12 +4659,12 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                   return 'STREAMED';
                 }
                 stopProgressTrickle();
-                let directStep = Math.max(currentHudPct, 30);
+                let directStep = Math.max(currentHudPct, 1);
                 const readRes = await _readResponseBytesWithProgress(directResp, (rec, tot) => {
                   bumpCorsWatchdog();
-                  const pctVal = tot > 0 ? Math.min(86, 25 + Math.round((rec / tot) * 61)) : (directStep = Math.min(84, directStep + 3));
+                  const pctVal = tot > 0 ? Math.max(1, Math.min(92, Math.round((rec / tot) * 92))) : (directStep = Math.min(90, directStep + 1));
                   pushHud(
-                    tot > 0 ? `Downloading ${formatSizeMb(rec)} / ${formatSizeMb(tot)}` : `Downloading ${formatSizeMb(rec)}...`,
+                    tot > 0 ? `Downloading ${pctVal}% · ${formatSizeMb(rec)} / ${formatSizeMb(tot)}` : `Downloading ${formatSizeMb(rec)}...`,
                     pctVal,
                     'loading'
                   );
@@ -4776,9 +4780,9 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         if (isActualPdfBytes) {
           const MAX_IN_PAGE_WATERMARK_PDF_BYTES = 35 * 1024 * 1024;
           if (downloadedBytes.byteLength > MAX_IN_PAGE_WATERMARK_PDF_BYTES) {
-            pushHud(`Finalizing large PDF (${formatSizeMb(downloadedBytes.byteLength)})...`, 95, 'loading', finalFileName);
+            pushHud(`Finalizing large PDF (${formatSizeMb(downloadedBytes.byteLength)})...`, 96, 'loading', finalFileName);
             _triggerBrowserBlobDownload(new Blob([downloadedBytes], { type: 'application/pdf' }), finalFileName);
-            pushHud(`Large PDF saved (${formatSizeMb(downloadedBytes.byteLength)})`, 100, 'done', finalFileName);
+            pushHud(`Large PDF saved (${formatSizeMb(downloadedBytes.byteLength)}) — open in viewer for per-page watermark`, 100, 'done', finalFileName);
             return;
           }
           if (pdfLibWarmPromise) await pdfLibWarmPromise;
@@ -7226,6 +7230,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     body.style.overflow = 'auto';
     body.style.overflowY = 'auto';
     body.style.overflowX = 'hidden';
+    body.style.alignItems = '';
+    body.style.justifyContent = '';
     body.style.overscrollBehavior = 'contain';
   }
   
@@ -7397,17 +7403,17 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       const showIntelBanner = Boolean(savedAnalytics || corrTimes.length > 0 || wrongTimes.length > 0 || calcSureCorrect || calcSureWrong || calcGuessCorrect || calcGuessWrong);
       body.scrollTop = 0;
       body.innerHTML = `
-        <div class="rp-comparison-inner-shell" style="display: flex; flex-direction: column; gap: 18px; padding: 20px 22px 40px; width: 100%; max-width: 1320px; margin: 0 auto; box-sizing: border-box; background: var(--background); color: var(--text);">
+        <div class="rp-comparison-inner-shell" style="display: flex; flex-direction: column; gap: 18px; padding: 20px 22px 40px; width: 100%; max-width: 1320px; min-width: 0; margin: 0 auto; box-sizing: border-box; overflow-x: hidden; background: var(--background); color: var(--text); isolation: isolate;">
           <div class="rp-sc-studio-hero">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; position: relative; z-index: 1;">
-              <div>
-                <div style="display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,0.16); font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">
+            <div class="rp-sc-studio-hero-top" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; position: relative; z-index: 1; min-width: 0; max-width: 100%;">
+              <div style="min-width: 0; max-width: 100%; flex: 1 1 min(100%, 240px);">
+                <div style="display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,0.16); font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere;">
                   <i class="fa-solid fa-computer"></i> RP Skill | Official CBT Examination Scorecard
                 </div>
-                <h3 style="margin: 0 0 6px; font-size: clamp(18px, 2.5vw, 25px); font-weight: 900; color: #ffffff; letter-spacing: -0.02em;">
+                <h3 style="margin: 0 0 6px; font-size: clamp(18px, 2.5vw, 25px); font-weight: 900; color: #ffffff; letter-spacing: -0.02em; overflow-wrap: anywhere; word-break: break-word;">
                   ${escapeHtml(examNameVal)}
                 </h3>
-                <div style="font-size: 13px; color: rgba(255,255,255,0.88); font-weight: 600; display: flex; flex-wrap: wrap; gap: 10px;">
+                <div style="font-size: 13px; color: rgba(255,255,255,0.88); font-weight: 600; display: flex; flex-wrap: wrap; gap: 6px 10px; overflow-wrap: anywhere;">
                   <span><i class="fa-solid fa-user-graduate"></i> ${escapeHtml(cbtCandidateName)}</span>
                   <span>•</span>
                   <span><i class="fa-solid fa-layer-group"></i> ${escapeHtml(cbtCandidateBatch)}</span>
@@ -7415,11 +7421,11 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
                   <span><i class="fa-solid fa-clock"></i> Submitted: ${escapeHtml(submittedTimeStr || '-')}</span>
                 </div>
               </div>
-              <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
-                <span style="padding: 8px 18px; border-radius: 999px; font-size: 13px; font-weight: 900; letter-spacing: 0.05em; background: ${cbtPass ? 'linear-gradient(135deg, #10b981, #059669)' : 'linear-gradient(135deg, #ef4444, #dc2626)'}; color: #ffffff; box-shadow: 0 8px 20px rgba(0,0,0,0.22);">
+              <div class="rp-sc-verdict-wrap" style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 0; max-width: 100%;">
+                <span style="padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 900; letter-spacing: 0.04em; background: ${cbtPass ? 'linear-gradient(135deg, #10b981, #059669)' : 'linear-gradient(135deg, #ef4444, #dc2626)'}; color: #ffffff; box-shadow: 0 8px 20px rgba(0,0,0,0.22); max-width: 100%; box-sizing: border-box; text-align: center;">
                   ${cbtPass ? '🏆 ' : '⚠️ '}${escapeHtml(status)} • ${Math.max(0, Math.round((Number(window._lastEvaluatedSheetExportData.marksObtained || 0) / Math.max(1, Number(window._lastEvaluatedSheetExportData.totalMarks || 1))) * 100))}%
                 </span>
-                <span style="font-size: 12px; color: rgba(255,255,255,0.86); font-weight: 700;">
+                <span style="font-size: 12px; color: rgba(255,255,255,0.86); font-weight: 700; overflow-wrap: anywhere;">
                   Category: ${escapeHtml(passageTitle)} • Duration: ${escapeHtml(timeDuration)}
                 </span>
               </div>
@@ -7428,19 +7434,19 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             <div class="rp-sc-kpi-row" style="position: relative; z-index: 1;">
               <div class="rp-sc-kpi-tile" style="background: rgba(255,255,255,0.14); border-color: rgba(255,255,255,0.22);">
                 <span class="rp-sc-kpi-label" style="color: rgba(255,255,255,0.8);">Marks Obtained</span>
-                <span class="rp-sc-kpi-val" style="color: #ffffff;">${escapeHtml(window._lastEvaluatedSheetExportData.marksObtained)} / ${escapeHtml(window._lastEvaluatedSheetExportData.totalMarks)}</span>
+                <span class="rp-sc-kpi-value" style="color: #ffffff;">${escapeHtml(window._lastEvaluatedSheetExportData.marksObtained)} / ${escapeHtml(window._lastEvaluatedSheetExportData.totalMarks)}</span>
               </div>
               <div class="rp-sc-kpi-tile" style="background: rgba(16,185,129,0.24); border-color: rgba(16,185,129,0.45);">
                 <span class="rp-sc-kpi-label" style="color: #d1fae5;">Correct Answers</span>
-                <span class="rp-sc-kpi-val" style="color: #ffffff;">${escapeHtml(cbtCorrect)} / ${escapeHtml(cbtTotalQ)}</span>
+                <span class="rp-sc-kpi-value" style="color: #ffffff;">${escapeHtml(cbtCorrect)} / ${escapeHtml(cbtTotalQ)}</span>
               </div>
               <div class="rp-sc-kpi-tile" style="background: rgba(239,68,68,0.24); border-color: rgba(239,68,68,0.45);">
                 <span class="rp-sc-kpi-label" style="color: #fee2e2;">Wrong Answers</span>
-                <span class="rp-sc-kpi-val" style="color: #ffffff;">${escapeHtml(cbtWrong)}</span>
+                <span class="rp-sc-kpi-value" style="color: #ffffff;">${escapeHtml(cbtWrong)}</span>
               </div>
               <div class="rp-sc-kpi-tile" style="background: rgba(148,163,184,0.24); border-color: rgba(255,255,255,0.25);">
                 <span class="rp-sc-kpi-label" style="color: #e2e8f0;">Skipped</span>
-                <span class="rp-sc-kpi-val" style="color: #ffffff;">${escapeHtml(cbtSkipped)}</span>
+                <span class="rp-sc-kpi-value" style="color: #ffffff;">${escapeHtml(cbtSkipped)}</span>
               </div>
             </div>
 
@@ -7455,11 +7461,11 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           </div>
 
           ${showIntelBanner ? `
-            <div style="background: linear-gradient(135deg, rgba(139,92,246,0.08) 0%, rgba(16,185,129,0.08) 100%); border: 1px solid rgba(139,92,246,0.3); border-radius: 12px; padding: 14px 18px;">
-              <h4 style="margin: 0 0 10px 0; font-size: 14px; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
+            <div style="background: linear-gradient(135deg, rgba(139,92,246,0.08) 0%, rgba(16,185,129,0.08) 100%); border: 1px solid rgba(139,92,246,0.3); border-radius: 12px; padding: 14px 18px; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden;">
+              <h4 style="margin: 0 0 10px 0; font-size: 14px; color: var(--secondary); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <i class="fa-solid fa-brain" style="color: #8b5cf6;"></i> Question-Wise Time Spent &amp; "Guessed vs. Sure" Intelligence Report
               </h4>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; font-size: 12.5px;">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px; font-size: 12.5px;">
                 <div style="background: var(--surface); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);">
                   <strong>✅ 100% Sure-Shot Accuracy:</strong><br>
                   <span style="color: #10b981; font-weight: 800;">${calcSureCorrect} Correct</span> / <span style="color: #ef4444; font-weight: 800;">${calcSureWrong} Wrong</span>
@@ -7518,8 +7524,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
                         <span style="color: var(--primary);">Q${qIdx + 1}. [${escapeHtml(qItem.section || 'General')}]</span>
                         <span style="color: ${borderColor}; display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px;">${statusLabel}${slowBadgeHtml}</span>
                       </div>
-                      <div style="font-size: 13.5px; font-weight: 700; color: var(--secondary); margin-bottom: 8px; white-space: pre-wrap;">${escapeHtml(qPromptText)}</div>
-                      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; font-size: 12px; margin-bottom: 8px;">
+                      <div style="font-size: 13.5px; font-weight: 700; color: var(--secondary); margin-bottom: 8px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;">${escapeHtml(qPromptText)}</div>
+                      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 6px; font-size: 12px; margin-bottom: 8px;">
                         ${(qItem.options || []).map((optText, oIdx) => {
                           const isRightOpt = oIdx === cAns;
                           const isUserOpt = !isUnanswered && oIdx === uChoice;
@@ -8524,12 +8530,12 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
 
     body.scrollTop = 0;
     body.innerHTML = `
-      <div class="rp-comparison-inner-shell" style="display: flex; flex-direction: column; gap: 18px; padding: 18px 22px 42px; width: 100%; max-width: 1380px; margin: 0 auto; box-sizing: border-box; background: var(--background); color: var(--text);">
+      <div class="rp-comparison-inner-shell" style="display: flex; flex-direction: column; gap: 18px; padding: 18px 22px 42px; width: 100%; max-width: 1380px; min-width: 0; margin: 0 auto; box-sizing: border-box; overflow-x: hidden; background: var(--background); color: var(--text); isolation: isolate;">
 
         <!-- 1. EXECUTIVE SCORECARD HERO BANNER -->
         <div class="rp-sc-studio-hero" style="margin-bottom: 0;">
           <div class="rp-sc-studio-hero-top" style="position: relative; z-index: 1;">
-            <div style="min-width: 0; flex: 1 1 320px;">
+            <div style="min-width: 0; max-width: 100%; flex: 1 1 min(100%, 240px);">
               <div class="rp-sc-studio-kicker">
                 RP Skill | Ranjan Pathshala · Evaluated Scorecard
               </div>
@@ -8544,8 +8550,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
                 <span><i class="fa-solid fa-clock"></i> Submitted: ${escapeHtml(submittedTimeStr)}</span>
               </div>
             </div>
-            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0;">
-              <div class="rp-sc-verdict-chip" style="background: ${scIsPassed ? 'linear-gradient(135deg, #10b981, #059669)' : 'linear-gradient(135deg, #ef4444, #dc2626)'}; color: #ffffff;">
+            <div class="rp-sc-verdict-wrap" style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 0; max-width: 100%; box-sizing: border-box;">
+              <div class="rp-sc-verdict-chip" style="background: ${scIsPassed ? 'linear-gradient(135deg, #10b981, #059669)' : 'linear-gradient(135deg, #ef4444, #dc2626)'}; color: #ffffff; max-width: 100%; box-sizing: border-box;">
                 <i class="fa-solid ${scIsPassed ? 'fa-trophy' : 'fa-triangle-exclamation'}"></i>
                 <span>${scIsPassed ? 'QUALIFIED / PASSED' : 'NEEDS IMPROVEMENT (' + escapeHtml(status) + ')'}</span>
               </div>
@@ -8674,7 +8680,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Accurate Chars (Strokes)</span><strong class="mono-num rp-sc-stat-v" style="color: #10b981;">${correctStrokesUser} / ${totalStrokesUser}</strong></div>
               <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluation Scope</span><strong class="rp-sc-stat-v">${compShouldExcludeUnreached ? 'Up to Last Reached' : (compHasExplicitWordLimit ? 'Target Limit' : 'Full Passage')}</strong></div>
             </div>
-            <div style="margin-top: 10px; padding: 9px 11px; border-radius: 9px; background: rgba(37,99,235,0.06); border: 1px solid rgba(37,99,235,0.2); font-size: 11px; line-height: 1.5; color: var(--text);">
+            <div style="margin-top: 10px; padding: 9px 11px; border-radius: 9px; background: rgba(37,99,235,0.06); border: 1px solid rgba(37,99,235,0.2); font-size: 11px; line-height: 1.5; color: var(--text); min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; word-break: break-word;">
               <strong style="color: var(--primary);">Scoring Formula:</strong>
               <span class="mono-num">${escapeHtml(scoringFormulaNote)}</span>
             </div>
@@ -8700,7 +8706,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             <div class="rp-sc-panel-head">
               <h4><i class="fa-solid fa-list-check" style="color: #dc2626;"></i> Category-Wise Mistake Breakdown</h4>
             </div>
-            <div class="rp-scorecard-breakdown-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;">
+            <div class="rp-scorecard-breakdown-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; min-width: 0; max-width: 100%;">
               <div class="rp-sc-err-tile${spellingWordsCount === 0 ? ' is-zero' : ''}" style="--err-accent: var(--danger);">
                 <div class="rp-sc-err-head"><span>Spelling</span><strong class="mono-num" style="color: var(--danger);">${spellingWordsCount}</strong></div>
                 <div class="rp-sc-err-meta">-${deductWrong}/word · -${spellingDeduction}</div>
@@ -8744,15 +8750,15 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
         ${topStats.highestMistakeWordsCount > 0 ? `
         <!-- DEDICATED SECTION: HIGHEST MISTAKE WORDS (ONLY WORDS WHERE LOWER MISTAKE WAS SKIPPED) -->
         <div id="highest-mistake-words-section-card" class="rp-sc-panel-card" style="border-left: 4px solid #d97706; padding: 12px 16px;">
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-            <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
-              <i class="fa-solid fa-repeat" style="color: #d97706; font-size: 15px;"></i>
-              <div>
-                <h4 style="margin: 0; font-size: 13.5px; font-weight: 800; color: var(--secondary);">Highest Mistake Words (Lower Mistake Skipped)</h4>
-                <div style="font-size: 11.5px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">Words with 2+ simultaneous mistakes where a lower mistake was skipped (${escapeHtml(topStats.topRepeatedMistakeWords)})</div>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-width: 0; max-width: 100%;">
+            <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 min(100%, 220px); max-width: 100%;">
+              <i class="fa-solid fa-repeat" style="color: #d97706; font-size: 15px; flex-shrink: 0;"></i>
+              <div style="min-width: 0; max-width: 100%;">
+                <h4 style="margin: 0; font-size: 13.5px; font-weight: 800; color: var(--secondary); overflow-wrap: anywhere;">Highest Mistake Words (Lower Mistake Skipped)</h4>
+                <div style="font-size: 11.5px; color: var(--text-muted); font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; word-break: break-word;">Words with 2+ simultaneous mistakes where a lower mistake was skipped (${escapeHtml(topStats.topRepeatedMistakeWords)})</div>
               </div>
             </div>
-            <div class="mono-num" style="font-size: 20px; font-weight: 900; color: #b45309; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(217, 119, 6, 0.34); padding: 4px 14px; border-radius: 8px; min-width: 52px; text-align: center;">
+            <div class="mono-num" style="font-size: 20px; font-weight: 900; color: #b45309; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(217, 119, 6, 0.34); padding: 4px 14px; border-radius: 8px; min-width: 52px; text-align: center; flex-shrink: 0;">
               ${topStats.highestMistakeWordsCount}
             </div>
           </div>
@@ -8831,7 +8837,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               </button>
             </div>
           </div>
-          <div id="post-dictation-outline-svg-card" style="flex: 0 1 260px; width: 100%; max-width: 260px; min-width: 0; height: 115px; background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px; box-shadow: inset 0 2px 6px rgba(0,0,0,0.04); box-sizing: border-box;">
+          <div id="post-dictation-outline-svg-card" style="flex: 1 1 min(100%, 240px); width: 100%; max-width: 280px; min-width: 0; height: 115px; background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px; box-shadow: inset 0 2px 6px rgba(0,0,0,0.04); box-sizing: border-box; overflow: hidden;">
             <svg viewBox="0 0 250 105" width="100%" height="100%">
               <line x1="15" y1="38" x2="235" y2="38" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4,4" />
               <line x1="15" y1="78" x2="235" y2="78" stroke="#94a3b8" stroke-width="2" />
@@ -9089,7 +9095,7 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
       : `${countedLen} Mistake${countedLen > 1 ? 's' : ''}`;
 
     return `
-      <div style="border: 1px solid ${isPdfMode ? '#cbd5e1' : 'var(--border)'}; border-top: 3px solid ${sec.color}; border-radius: 10px; padding: 10px 12px; background: ${isPdfMode ? '#ffffff' : 'var(--background)'};">
+      <div style="border: 1px solid ${isPdfMode ? '#cbd5e1' : 'var(--border)'}; border-top: 3px solid ${sec.color}; border-radius: 10px; padding: 10px 12px; background: ${isPdfMode ? '#ffffff' : 'var(--background)'}; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom: 8px; flex-wrap: wrap;">
           <strong style="font-size: 12.5px; color: ${isPdfMode ? sec.color : 'var(--secondary)'};">${sec.title}</strong>
           <span style="font-size: 11px; font-weight: 900; color: #fff; background: ${sec.color}; padding: 2px 9px; border-radius: 999px;">${badgeText}</span>
@@ -9113,7 +9119,7 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
 
   const multiMistakeSectionHtml = multiMistakeList.length > 0
     ? `
-      <div style="border: 1px solid ${isPdfMode ? '#f59e0b' : 'rgba(245,158,11,0.45)'}; border-top: 3px solid #d97706; border-radius: 10px; padding: 10px 12px; background: ${isPdfMode ? '#fffbeb' : 'rgba(245,158,11,0.06)'};">
+      <div style="border: 1px solid ${isPdfMode ? '#f59e0b' : 'rgba(245,158,11,0.45)'}; border-top: 3px solid #d97706; border-radius: 10px; padding: 10px 12px; background: ${isPdfMode ? '#fffbeb' : 'rgba(245,158,11,0.06)'}; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px;">
           <strong style="font-size: 12.5px; color: ${isPdfMode ? '#b45309' : '#f59e0b'};">⚖️ Highest-Mistake Words — Lower Mistake Skipped (${multiMistakeList.length} Word${multiMistakeList.length > 1 ? 's' : ''})</strong>
           <span style="font-size: 10.5px; font-weight: 800; color: ${isPdfMode ? '#92400e' : 'var(--text-muted)'};">Words where 2+ simultaneous mistakes occurred and the lower deduction was skipped</span>
@@ -9176,7 +9182,7 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
     `;
 
   return `
-    <div style="background: ${isPdfMode ? '#f8fafc' : 'var(--surface)'}; border: 1px solid ${isPdfMode ? '#94a3b8' : 'var(--border)'}; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
+    <div style="background: ${isPdfMode ? '#f8fafc' : 'var(--surface)'}; border: 1px solid ${isPdfMode ? '#94a3b8' : 'var(--border)'}; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden; isolation: isolate;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid ${isPdfMode ? '#cbd5e1' : 'var(--border)'}; padding-bottom: 10px;">
         <div>
           <strong style="font-size: 14px; color: ${isPdfMode ? '#1e3a8a' : 'var(--secondary)'};">
@@ -11516,6 +11522,11 @@ export function renderTypingStep2RuleCards() {
 
     const paintTypingCards = () => {
       const isFsOpen = step2.classList.contains('rp-eval-rule-fs-open');
+      const isBrowserOrPortalFs = Boolean(
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.body.classList.contains('immersive-fullscreen-lock')
+      );
       const q = typingRuleSearchQuery.trim().toLowerCase();
       const pinnedList = typeof window.getPinnedEvaluationRules === 'function' ? window.getPinnedEvaluationRules() : [];
       const filteredEntries = typingRuleEntries.filter(e => {
@@ -11533,6 +11544,7 @@ export function renderTypingStep2RuleCards() {
         return a.name.localeCompare(b.name);
       });
 
+      const showRuleDetailsNow = showTypingCompleteRuleDetails && !isBrowserOrPortalFs;
       mount.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; padding-bottom:${isFsOpen ? '10px' : '0'}; border-bottom:${isFsOpen ? '1px solid var(--border)' : 'none'};">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -11541,9 +11553,11 @@ export function renderTypingStep2RuleCards() {
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
             <input type="text" id="typing-rule-search-input" class="form-control" value="${escapeHtml(typingRuleSearchQuery)}" placeholder="Search typing rule..." style="width: 190px; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">
+            ${!isBrowserOrPortalFs ? `
             <button type="button" id="typing-step2-toggle-params-btn" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:800; border-color:var(--primary); color:var(--primary);" onclick="window.__toggleTypingStep2RuleDetails && window.__toggleTypingStep2RuleDetails()">
-              <i class="fa-solid ${showTypingCompleteRuleDetails ? 'fa-eye-slash' : 'fa-eye'}"></i> ${showTypingCompleteRuleDetails ? 'Hide Rule' : 'View Rule'}
+              <i class="fa-solid ${showRuleDetailsNow ? 'fa-eye-slash' : 'fa-eye'}"></i> ${showRuleDetailsNow ? 'Hide Rule' : 'View Rule'}
             </button>
+            ` : ''}
             ${isFsOpen ? `
               <button type="button" class="btn btn-sm rp-exit-fs-btn" style="font-size:11px; font-weight:700; border-radius:8px; padding:5px 10px;" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label">Exit Fullscreen</span></button>
               <button type="button" class="btn btn-sm btn-success" style="font-size:11.5px; font-weight:800;" onclick="if(typeof window.onTypingExamSelected==='function') window.onTypingExamSelected(); window.closeTypingStep2RuleFullscreen();"><i class="fa-solid fa-arrow-right"></i> Continue</button>
@@ -11586,7 +11600,7 @@ export function renderTypingStep2RuleCards() {
             `;
           }).join(''))}
         </div>
-        <div id="typing-step2-selected-rule-all-details" style="background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 14px; font-size:11.5px; display:${showTypingCompleteRuleDetails ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; margin-top:8px;">
+        <div id="typing-step2-selected-rule-all-details" style="background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 14px; font-size:11.5px; display:${showRuleDetailsNow ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; margin-top:8px;">
           ${selectedEntry ? buildCompleteRuleDetailsGridHtml(selectedEntry.key, selectedEntry.rule) : buildCompleteRuleDetailsGridHtml('', null)}
         </div>
       `;
@@ -11637,10 +11651,25 @@ export function renderTypingStep2RuleCards() {
       paintTypingCards();
     };
 
-    if (portalState.activeTab !== 'admin' && typeof window.openTypingStep2RuleFullscreen === 'function') {
-      window.openTypingStep2RuleFullscreen();
-    }
     paintTypingCards();
+    if (!window._rpTypingStep2FsListenerAttached) {
+      window._rpTypingStep2FsListenerAttached = true;
+      ['fullscreenchange', 'webkitfullscreenchange'].forEach((evName) => {
+        document.addEventListener(evName, () => {
+          if (portalState.activeTab !== 'admin') {
+            const el = document.getElementById('typing-step2-selected-rule-all-details');
+            const btn = document.getElementById('typing-step2-toggle-params-btn');
+            const inFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+            if (inFs) {
+              if (el) el.style.display = 'none';
+              if (btn) btn.style.display = 'none';
+            } else if (btn) {
+              btn.style.display = 'inline-flex';
+            }
+          }
+        });
+      });
+    }
   }
 
 
@@ -11731,9 +11760,9 @@ window.populateEphemeralPresetRulesDropdown = function() {
               const disp = r.examDisplayName || r.examTitle || k.replace(/^typingtest_/, '').replace(/_/g, ' ');
               const isSel = activeMode === 'preset' && k === currentKey;
               return `
-                <div class="eval-rule-select-card ${isSel ? 'selected' : ''}" data-eph-key="${escapeHtml(k)}">
+                <div class="eval-rule-select-card ${isSel ? 'selected' : ''}" data-eph-key="${escapeHtml(k)}" style="min-width:0; max-width:100%; overflow:hidden; box-sizing:border-box;">
                   <div style="font-size:10px; font-weight:800; color:var(--primary); text-transform:uppercase; margin-bottom:4px;">Typing Test Rule</div>
-                  <div style="font-weight:800; font-size:13px; color:var(--secondary); margin-bottom:6px;">${escapeHtml(disp)}</div>
+                  <div style="font-weight:800; font-size:13px; color:var(--secondary); margin-bottom:6px; overflow-wrap:anywhere; word-break:break-word; line-height:1.3;">${escapeHtml(disp)}</div>
                   <div style="display:flex; flex-wrap:wrap; gap:5px; font-size:11px; color:var(--text-muted);">
                     <span class="mono-num" style="background:var(--surface); padding:2px 6px; border-radius:6px; border:1px solid var(--border);">${r.timeLimit || 10}m</span>
                     <span class="mono-num" style="background:rgba(16,185,129,0.12); color:#059669; padding:2px 6px; border-radius:6px; font-weight:700;">${r.passingAccuracy ?? 90}% Acc</span>

@@ -162,7 +162,7 @@
           </span>
         </div>
         <div id="active-test-header-right-controls" style="display: flex; align-items: center; gap: 6px; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; min-width: 0;">
-          <div id="test-header-live-progress" style="display: none; align-items: center; gap: 6px; background: var(--background); border: 1px solid var(--border); padding: 2px 9px; border-radius: 14px; font-size: 11px; font-weight: 800; color: var(--secondary); white-space: nowrap;">
+          <div id="test-header-live-progress" style="display: inline-flex; align-items: center; gap: 6px; background: var(--background); border: 1px solid var(--border); padding: 3px 10px; border-radius: 14px; font-size: 11px; font-weight: 800; color: var(--secondary); white-space: nowrap;">
             <span id="test-header-inline-words" class="mono-num" style="color: var(--primary);">0 / 0 W</span>
             <span id="test-header-inline-chars-sep" style="color: var(--border);">|</span>
             <span id="test-header-inline-chars" class="mono-num" style="color: var(--secondary);">0 Chars</span>
@@ -302,13 +302,15 @@
       </div>
 
 <!-- Single Authoritative Footer Controls for Active Test -->
-      <div id="active-test-footer-bar" style="background: var(--surface); border-top: 1px solid var(--border); padding: 5px 12px max(6px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; z-index: 120; flex-shrink: 0; width: 100%; box-sizing: border-box;">
-        <div id="test-min-time-lock-badge" style="display: none; flex: 0 1 auto; min-width: 110px; padding: 4px 10px; border-radius: 9px; font-weight: 800; font-size: 11px; background: rgba(245, 158, 11, 0.16); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.45); text-align: center; align-items: center; justify-content: center; gap: 6px; margin-right: auto;">
+      <div id="active-test-footer-bar" style="background: var(--surface); border-top: 1px solid var(--border); padding: 7px 14px max(8px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; z-index: 120; flex-shrink: 0; width: 100%; box-sizing: border-box;">
+        <div id="active-test-footer-left-group" style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0;">
+          <button type="button" id="test-pause-btn" class="btn btn-secondary" style="padding: 6px 14px; border-radius: 9px; font-weight: 700; flex: 0 0 auto; min-height: 34px; font-size: 12px;" onclick="togglePauseStenoTest()"><i class="fa-solid fa-pause"></i> Pause</button>
+          <button type="button" id="test-cancel-bottom-btn" class="btn btn-danger" style="padding: 6px 14px; border-radius: 9px; font-weight: 700; flex: 0 0 auto; min-height: 34px; font-size: 12px;" onclick="cancelStenoTest()"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>
+        </div>
+        <div id="test-min-time-lock-badge" style="display: none; flex: 0 1 auto; min-width: 110px; padding: 4px 10px; border-radius: 9px; font-weight: 800; font-size: 11px; background: rgba(245, 158, 11, 0.16); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.45); text-align: center; align-items: center; justify-content: center; gap: 6px; margin: 0 auto;">
           <i class="fa-solid fa-hourglass-half"></i> Unlocks in <span id="test-min-time-countdown">0</span>s
         </div>
-        <button type="button" id="test-pause-btn" class="btn btn-secondary" style="padding: 4px 12px; border-radius: 9px; font-weight: 700; flex: 0 1 auto; min-height: 29px; font-size: 11.5px;" onclick="togglePauseStenoTest()"><i class="fa-solid fa-pause"></i> Pause</button>
-        <button type="button" id="test-cancel-bottom-btn" class="btn btn-danger" style="padding: 4px 12px; border-radius: 9px; font-weight: 700; flex: 0 1 auto; min-height: 29px; font-size: 11.5px;" onclick="cancelStenoTest()"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>
-        <button type="button" id="test-submit-btn" class="btn btn-primary" style="padding: 4px 14px; border-radius: 9px; font-weight: 800; flex: 0 1 auto; min-height: 29px; font-size: 12px;" onclick="submitStenoTest(event)"><i class="fa-solid fa-circle-check"></i> Submit Test</button>
+        <button type="button" id="test-submit-btn" class="btn btn-primary" style="padding: 6px 18px; border-radius: 9px; font-weight: 800; flex: 0 0 auto; min-height: 34px; font-size: 12.5px; margin-left: auto;" onclick="submitStenoTest(event)"><i class="fa-solid fa-circle-check"></i> Submit Test</button>
       </div>
 
     </div>
@@ -345,20 +347,20 @@
   </div>
 
   <!-- Full-Resolution Lightbox Viewer for Shorthand Pad Photos (Student / Monitor / Admin / Superadmin) -->
-  <div class="modal-backdrop" id="shorthand-pad-lightbox-modal" style="display: none; z-index: 99999; background: rgba(15,23,42,0.92); align-items: center; justify-content: center; padding: 16px;" onclick="if(event.target===this) closeShorthandPadLightbox()">
-    <div class="modal-content" style="max-width: 960px; width: 100%; max-height: 92vh; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); padding: 16px; display: flex; flex-direction: column; gap: 10px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 10px;">
-        <div id="shorthand-pad-lightbox-title" style="font-size: 14px; font-weight: 800; color: var(--secondary);">Shorthand Notebook Page Preview</div>
-        <div style="display: flex; gap: 6px; align-items: center;">
-          <button type="button" class="btn btn-sm btn-secondary" onclick="adjustShorthandPadLightboxZoom(-0.25)">-</button>
-          <span id="shorthand-pad-lightbox-zoom-label" class="mono-num" style="font-size: 11.5px; font-weight: 700;">100%</span>
-          <button type="button" class="btn btn-sm btn-secondary" onclick="adjustShorthandPadLightboxZoom(0.25)">+</button>
-          <button type="button" class="btn btn-sm btn-secondary" onclick="adjustShorthandPadLightboxZoom(0)">Reset</button>
+  <div class="modal-backdrop" id="shorthand-pad-lightbox-modal" style="display: none; z-index: 99999; background: rgba(15,23,42,0.94); align-items: center; justify-content: center; padding: 8px;" onclick="if(event.target===this) closeShorthandPadLightbox()">
+    <div class="modal-content" style="max-width: 1400px; width: 96vw; height: 94dvh; max-height: 94dvh; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-shrink: 0;">
+        <div id="shorthand-pad-lightbox-title" style="font-size: 14px; font-weight: 800; color: var(--secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis;">Shorthand Notebook Page Preview</div>
+        <div style="display: flex; gap: 6px; align-items: center; flex-shrink: 0;">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="adjustShorthandPadLightboxZoom(-0.25)" title="Zoom Out">-</button>
+          <span id="shorthand-pad-lightbox-zoom-label" class="mono-num" style="font-size: 11.5px; font-weight: 700; min-width: 38px; text-align: center;">100%</span>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="adjustShorthandPadLightboxZoom(0.25)" title="Zoom In">+</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="adjustShorthandPadLightboxZoom(0)">Fit</button>
           <button type="button" class="btn btn-sm btn-danger" onclick="closeShorthandPadLightbox()">✕ Close</button>
         </div>
       </div>
-      <div style="flex: 1; overflow: auto; background: #0f172a; border-radius: 10px; padding: 12px; text-align: center; min-height: 300px; max-height: 74vh;">
-        <img id="shorthand-pad-lightbox-img" src="" alt="Shorthand Notebook Page" loading="lazy" decoding="async" style="max-width: 100%; height: auto; border-radius: 6px; transition: width 0.15s ease; display: inline-block;">
+      <div id="shorthand-pad-lightbox-stage" style="flex: 1; min-height: 0; overflow: auto; background: #0f172a; border-radius: 10px; padding: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box;">
+        <img id="shorthand-pad-lightbox-img" src="" alt="Shorthand Notebook Page" loading="lazy" decoding="async" style="width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; transition: width 0.14s ease; display: block; margin: auto;">
       </div>
     </div>
   </div>
@@ -652,7 +654,7 @@
   <!-- 👉 REQUIREMENT #6: COMPLETE CUSTOM EVALUATION RULE MODAL FOR LEARNING TYPING EXERCISES -->
   <div class="modal-backdrop" id="learning-ephemeral-rule-modal" style="z-index: 6250; display: none; padding: 0;">
     <div class="modal-content" style="max-width: 100%; width: 100%; height: 100dvh; max-height: 100dvh; overflow-y: auto; overflow-x: hidden; border-radius: 0; padding: 14px 14px calc(32px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border: none; box-shadow: none; box-sizing: border-box;">
-      <div class="rp-modal-pinned-header" style="display: flex; flex-direction: column; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 12px; gap: 8px;">
+      <div class="rp-modal-pinned-header" style="display: flex; flex-direction: column; border-bottom: 1px solid var(--border); padding: 10px 0 12px; margin-bottom: 12px; gap: 8px; background: var(--surface, #ffffff);">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap; width: 100%;">
           <div style="flex: 1 1 auto; min-width: 0;">
             <span style="font-size: 10.5px; font-weight: 800; color: var(--primary); text-transform: uppercase; letter-spacing: 0.6px;">Complete Evaluation Rule Customizer • Learning Typing</span>

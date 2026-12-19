@@ -3356,31 +3356,31 @@ export function renderDedicatedLiveTestsTab() {
         const scheduleWindowText = formatLiveTestScheduleWindow(sMs, eMs);
 
         return `
-          <div class="rp-lt-card" style="background:var(--surface); border:1px solid ${batchLocked ? 'var(--border)' : (attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'))}; border-top:3px solid ${batchLocked ? '#64748b' : (attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color))}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm); min-width:0;">
-            <div style="min-width:0;">
+          <div class="rp-lt-card" style="background:var(--surface); border:1px solid ${batchLocked ? 'var(--border)' : (attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'))}; border-top:3px solid ${batchLocked ? '#64748b' : (attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color))}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm); min-width:0; max-width:100%; box-sizing:border-box;">
+            <div style="min-width:0; max-width:100%; overflow:hidden;">
               <div class="rp-live-thumb-box" style="position:relative; height:98px; width:100%; background:${catMeta.bg}; overflow:hidden; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:center; padding:26px 8px 6px; box-sizing:border-box; ${batchLocked ? 'cursor:pointer;' : ''}" ${batchLocked ? `onclick="showToast('🔒 Locked: Assigned to Batch: ${safeLockedBatchJs}')"` : ''}>
                 <img class="rp-lt-card-thumb" src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="${logoPlateStyle} ${batchLocked ? 'filter:blur(5px); opacity:0.65;' : ''}" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.background='rgba(255,255,255,0.95)'; this.style.padding='5px 11px'; this.style.borderRadius='10px'; this.style.width='auto'; this.style.height='52px';">
-                ${batchLocked ? `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:26px 8px 6px; background:rgba(15,23,42,0.44);"><span style="color:#fff; font-weight:800; font-size:10px; line-height:1.25; text-align:center; max-width:100%; background:rgba(220,38,38,0.92); padding:4px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> Batch: ${escapeHtml(lt.targetBatch || 'Locked')}</span></div>` : ''}
+                ${batchLocked ? `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:26px 8px 6px; background:rgba(15,23,42,0.44);"><span style="color:#fff; font-weight:800; font-size:10px; line-height:1.25; text-align:center; max-width:100%; background:rgba(220,38,38,0.92); padding:4px 8px; border-radius:6px; overflow-wrap:anywhere;"><i class="fa-solid fa-lock"></i> Batch: ${escapeHtml(lt.targetBatch || 'Locked')}</span></div>` : ''}
                 <span class="rp-live-cat-pill" style="position:absolute; top:6px; left:6px; max-width:calc(100% - 12px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:rgba(15,23,42,0.84); color:#fff; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:6px; backdrop-filter:blur(4px); z-index:2;"><i class="fa-solid ${catMeta.icon}"></i> ${catMeta.label}</span>
               </div>
-              <div class="rp-lt-card-body" style="padding:11px 12px 9px; min-width:0;">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
-                  ${statusHtml}
-                  <span style="font-size:11px; color:var(--text-muted); font-weight:700;"><i class="fa-solid fa-users"></i> ${escapeHtml(batchText)}</span>
+              <div class="rp-lt-card-body" style="padding:11px 12px 9px; min-width:0; max-width:100%; box-sizing:border-box; overflow:hidden;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:4px 6px; margin-bottom:6px; flex-wrap:wrap; min-width:0;">
+                  <span style="min-width:0; max-width:100%; overflow-wrap:anywhere;">${statusHtml}</span>
+                  <span style="font-size:10.5px; color:var(--text-muted); font-weight:700; min-width:0; max-width:100%; overflow-wrap:anywhere;"><i class="fa-solid fa-users"></i> ${escapeHtml(batchText)}</span>
                 </div>
-                <h3 style="margin:0 0 8px; font-size:14.5px; font-weight:800; color:var(--secondary); line-height:1.35;">${escapeHtml(lt.title)}</h3>
-                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
-                  ${showEvalRuleChip ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(79,70,229,0.1); color:#4f46e5; font-size:11px; font-weight:800;"><i class="fa-solid fa-gavel"></i> Exam: ${escapeHtml(meta.evalRuleName)}</span>` : ''}
+                <h3 style="margin:0 0 8px; font-size:14.5px; font-weight:800; color:var(--secondary); line-height:1.35; overflow-wrap:anywhere; word-break:break-word;">${escapeHtml(lt.title)}</h3>
+                <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-bottom:8px; min-width:0; max-width:100%;">
+                  ${showEvalRuleChip ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 7px; border-radius:7px; background:rgba(79,70,229,0.1); color:#4f46e5; font-size:10.5px; font-weight:800; max-width:100%; overflow-wrap:anywhere;"><i class="fa-solid fa-gavel"></i> Exam: ${escapeHtml(meta.evalRuleName)}</span>` : ''}
                   ${metricsHtml}
                 </div>
                 ${combinedStagesDetailHtml}
-                <div style="font-size:11.5px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
-                  <i class="fa-regular fa-calendar-days"></i> <span>Live Window: ${escapeHtml(scheduleWindowText)}</span>
+                <div style="font-size:11px; color:var(--text-muted); display:flex; align-items:flex-start; gap:5px; min-width:0; max-width:100%; overflow-wrap:anywhere; word-break:break-word;">
+                  <i class="fa-regular fa-calendar-days" style="margin-top:2px; flex-shrink:0;"></i> <span style="min-width:0;">Live Window: ${escapeHtml(scheduleWindowText)}</span>
                 </div>
                 ${attemptResultBannerHtml}
               </div>
             </div>
-            <div class="rp-lt-card-actions" style="display:flex; gap:8px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--border); background:var(--background);">${actionHtml}</div>
+            <div class="rp-lt-card-actions" style="display:flex; gap:6px; flex-wrap:wrap; padding:9px 10px; border-top:1px solid var(--border); background:var(--background); min-width:0; max-width:100%; box-sizing:border-box;">${actionHtml}</div>
           </div>
         `;
       })).join('');
@@ -5526,27 +5526,36 @@ window.toggleReaderToolsBar = function(forceShow) {
     };
 
 window.toggleCompactViewerChrome = function(viewerType, hideBar) {
+      const shouldHide = Boolean(hideBar);
       if (viewerType === 'embedded-image') {
         const bar = document.getElementById('embedded-image-top-bar');
         const pill = document.getElementById('embedded-image-restore-pill');
         const drawer = document.getElementById('embedded-image-tools-drawer');
-        if (bar) bar.style.display = hideBar ? 'none' : 'flex';
-        if (pill) pill.style.display = hideBar ? 'flex' : 'none';
-        if (hideBar && drawer) {
+        if (bar) {
+          bar.classList.toggle('is-chrome-hidden', shouldHide);
+          if (shouldHide) bar.style.setProperty('display', 'none', 'important');
+          else bar.style.removeProperty('display');
+        }
+        if (pill) pill.style.display = shouldHide ? 'flex' : 'none';
+        if (shouldHide && drawer) {
           drawer.style.display = 'none';
           if (typeof window.toggleEmbeddedImageToolsBar === 'function') window.toggleEmbeddedImageToolsBar(false);
         }
         const img = document.getElementById('embedded-modal-img');
         if (img && customImageZoomLevel === 1) {
-          img.style.maxHeight = hideBar ? 'calc(100% - 8px)' : 'calc(100% - 8px)';
+          img.style.maxHeight = 'calc(100% - 8px)';
         }
       } else if (viewerType === 'reader') {
         const bar = document.getElementById('reader-modal-top-bar');
         const pill = document.getElementById('reader-restore-pill');
         const drawer = document.getElementById('reader-tools-drawer');
-        if (bar) bar.style.display = hideBar ? 'none' : 'flex';
-        if (pill) pill.style.display = hideBar ? 'flex' : 'none';
-        if (hideBar && drawer) {
+        if (bar) {
+          bar.classList.toggle('is-chrome-hidden', shouldHide);
+          if (shouldHide) bar.style.setProperty('display', 'none', 'important');
+          else bar.style.removeProperty('display');
+        }
+        if (pill) pill.style.display = shouldHide ? 'flex' : 'none';
+        if (shouldHide && drawer) {
           drawer.style.display = 'none';
           if (typeof window.toggleReaderToolsBar === 'function') window.toggleReaderToolsBar(false);
         }
@@ -7314,7 +7323,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           <div class="rp-pdf-toolbar-cluster" role="group" aria-label="Zoom controls">
             <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(-0.2)" title="Zoom Out (-)" aria-label="Zoom Out">${zoomOutSvg}</button>
             <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(0.2)" title="Zoom In (+)" aria-label="Zoom In">${zoomInSvg}</button>
-            <button type="button" class="rp-viewer-ico-btn" onclick="resetPdfZoom()" title="Reset Zoom (100%)" aria-label="Reset Zoom"><i class="fa-solid fa-compress"></i></button>
+            <button type="button" class="rp-viewer-ico-btn" onclick="resetPdfZoom()" title="Reset Zoom (100%)" aria-label="Reset Zoom"><i class="fa-solid fa-rotate-left"></i></button>
             <button type="button" id="rp-pdf-fit-mode-btn" class="rp-pdf-fit-btn" onclick="togglePdfFitMode()" title="Toggle Fit Width / Fit Page" aria-pressed="false"></button>
           </div>
           ${downloadBtnHtml}
@@ -7601,7 +7610,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 if (!statusMsgEl || _rpPdfOpenSessionId !== mySessionId) return;
                 let nextPct = pct;
                 if (typeof pct === 'number' && !Number.isNaN(pct)) {
-                  nextPct = Math.max(2, Math.min(99, Math.round(pct)));
+                  nextPct = Math.max(1, Math.min(100, Math.round(pct)));
                   if (!allowDecrease && nextPct < _pdfProgressPct) nextPct = _pdfProgressPct;
                   _pdfProgressPct = nextPct;
                 }
@@ -7641,7 +7650,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 `;
               };
 
-              const startPdfProgressTrickle = (targetMaxPct, stage, detail, tone = 'indigo', stepMs = 420) => {
+              const startPdfProgressTrickle = (targetMaxPct, stage, detail, tone = 'indigo', stepMs = 320) => {
                 stopPdfProgressTrickle();
                 setPdfProgressUi(stage, detail, _pdfProgressPct, tone);
                 _pdfTrickleTimer = setInterval(() => {
@@ -7650,9 +7659,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     return;
                   }
                   if (_pdfProgressPct < targetMaxPct) {
-                    const remaining = targetMaxPct - _pdfProgressPct;
-                    const bump = remaining > 18 ? 3 : (remaining > 6 ? 2 : 1);
-                    setPdfProgressUi(stage, detail, Math.min(targetMaxPct, _pdfProgressPct + bump), tone);
+                    setPdfProgressUi(stage, detail, Math.min(targetMaxPct, _pdfProgressPct + 1), tone);
                   }
                 }, stepMs);
               };
@@ -7695,7 +7702,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 let lastProgressAt = Date.now();
                 let consecutivePollErrors = 0;
                 while (Date.now() < deadline && _rpPdfOpenSessionId === mySessionId) {
-                  await new Promise((r) => setTimeout(r, 650));
+                  await new Promise((r) => setTimeout(r, 350));
                   if (_rpPdfOpenSessionId !== mySessionId) return false;
                   try {
                     const sCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -7718,6 +7725,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     const sJson = await sResp.json();
                     if (sJson.status === 'ready') {
                       if (Number(sJson.totalBytes || 0) > 0) knownByteLength = Number(sJson.totalBytes);
+                      setPdfProgressUi('Opening Document', 'Stream ready — rendering page 1...', 96, 'teal');
                       return true;
                     }
                     if (sJson.status === 'error') {
@@ -7742,10 +7750,10 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                       stopPdfProgressTrickle();
                       const tot = Number(sJson.totalBytes || knownByteLength || 0);
                       const pctVal = tot > 0
-                        ? Math.min(84, Math.max(15, Math.round(15 + (rec / tot) * 69)))
-                        : Math.min(80, _pdfProgressPct + 2);
+                        ? Math.min(92, Math.max(1, Math.round((rec / tot) * 92)))
+                        : Math.min(90, _pdfProgressPct + 1);
                       setPdfProgressUi(
-                        'Preparing Large PDF',
+                        `Preparing Large PDF (${pctVal}%)`,
                         tot > 0 ? `${formatMb(rec)} / ${formatMb(tot)} MB buffered for instant streaming` : `${formatMb(rec)} MB buffered...`,
                         pctVal,
                         'teal'
@@ -8698,8 +8706,48 @@ export async function renderCustomPdfPage(pageNum) {
 
         await page.render({ canvasContext: ctx, viewport: viewport }).promise;
 
-        // In-website viewer relies solely on the portal's .global-watermark-layer overlay (no baked canvas watermark).
-        // Downloaded PDFs still receive per-page PDF watermarks via downloadItem / applyWatermarkToPdfBytes.
+        // Website PDF viewer: NO top-of-page watermark strip — only a single crisp, clipped diagonal watermark.
+        // Hide redundant DOM overlays while canvas renders so diagonal marks never double-stack or smudge.
+        // Downloaded PDFs receive dedicated non-overlapping top-of-page watermarks via downloadItem / applyWatermarkToPdfBytes.
+        try {
+          const domReaderWm = document.getElementById('reader-modal-global-watermark');
+          if (domReaderWm) domReaderWm.style.display = 'none';
+          const pageDomWm = canvas.parentElement?.querySelector('.rp-pdf-page-watermark');
+          if (pageDomWm) pageDomWm.style.display = 'none';
+
+          const wmLabel = String((typeof getWatermarkText === 'function' ? getWatermarkText() : '') || (portalState.currentUser ? `${portalState.currentUser.name || 'Student'} • ${portalState.currentUser.userId || ''}` : 'RP Skill Portal')).trim().slice(0, 72);
+          if (wmLabel && viewport.width > 40 && viewport.height > 40) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, 0, viewport.width, viewport.height);
+            ctx.clip();
+
+            const diagFontSize = Math.max(11, Math.min(18, Math.round(viewport.width * 0.022)));
+            ctx.font = `800 ${diagFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.10)';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            const labelWidth = Math.max(140, Math.round(ctx.measureText(wmLabel).width));
+            const stepX = Math.max(labelWidth + 72, Math.round(viewport.width * 0.62));
+            const stepY = Math.max(165, Math.round(viewport.height * 0.28));
+            const angleRad = (-26 * Math.PI) / 180;
+            let rowIdx = 0;
+            for (let wy = stepY * 0.45; wy < viewport.height + stepY * 0.5; wy += stepY) {
+              const xOffset = (rowIdx % 2 === 1) ? stepX * 0.5 : 0;
+              for (let wx = -stepX * 0.25 + xOffset; wx < viewport.width + stepX * 0.5; wx += stepX) {
+                ctx.save();
+                ctx.translate(wx + stepX * 0.25, wy);
+                ctx.rotate(angleRad);
+                ctx.fillText(wmLabel, 0, 0);
+                ctx.restore();
+              }
+              rowIdx += 1;
+            }
+            ctx.restore();
+          }
+        } catch (_wmCanvasErr) {}
+
         updateCustomPdfIndicatorOnly();
       } finally {
         customPdfRendering = false;
@@ -12911,6 +12959,10 @@ export function configureActiveTestModalChrome(mode) {
         if (timerWrap) timerWrap.style.display = 'inline-flex';
         if (liveHeaderWrap) liveHeaderWrap.style.display = 'inline-flex';
         if (inlineWords) inlineWords.style.display = 'inline';
+        const inlineCharsSep = document.getElementById('test-header-inline-chars-sep');
+        const inlineChars = document.getElementById('test-header-inline-chars');
+        if (inlineCharsSep) inlineCharsSep.style.display = 'inline';
+        if (inlineChars) inlineChars.style.display = 'inline';
         if (inlineWpm) inlineWpm.style.display = allowLiveWpm ? 'inline' : 'none';
         if (inlineWpmSep) inlineWpmSep.style.display = allowLiveWpm ? 'inline' : 'none';
         if (toolsToggleBtn) toolsToggleBtn.style.display = 'inline-flex';
@@ -16410,6 +16462,7 @@ window.openShorthandPadLightbox = function(src, title) {
         const modal = document.getElementById('shorthand-pad-lightbox-modal');
         const img = document.getElementById('shorthand-pad-lightbox-img');
         const titleEl = document.getElementById('shorthand-pad-lightbox-title');
+        const stage = img?.parentElement;
         if (!modal || !img) return;
         window.__shorthandPadLightboxScale = 1;
         const rawSrcStr = String(src).trim();
@@ -16425,8 +16478,19 @@ window.openShorthandPadLightbox = function(src, title) {
           ? rawSrcStr
           : (typeof getUniversalUrl === 'function' ? getUniversalUrl(rawSrcStr, 'image') : rawSrcStr);
         img.src = resolvedLightboxSrc;
+        // Fill viewport stage crisply at 100% Fit mode regardless of original image dimensions
         img.style.width = '100%';
+        img.style.height = '100%';
         img.style.maxWidth = '100%';
+        img.style.maxHeight = '100%';
+        img.style.objectFit = 'contain';
+        img.style.margin = 'auto';
+        if (stage) {
+          stage.style.alignItems = 'center';
+          stage.style.justifyContent = 'center';
+          stage.scrollTop = 0;
+          stage.scrollLeft = 0;
+        }
         if (titleEl) titleEl.textContent = title || 'Shorthand Notebook Page Preview';
         const lbl = document.getElementById('shorthand-pad-lightbox-zoom-label');
         if (lbl) lbl.textContent = '100%';
@@ -16441,12 +16505,32 @@ window.closeShorthandPadLightbox = function() {
 window.adjustShorthandPadLightboxZoom = function(delta) {
         const img = document.getElementById('shorthand-pad-lightbox-img');
         const lbl = document.getElementById('shorthand-pad-lightbox-zoom-label');
+        const stage = img?.parentElement;
         if (!img) return;
-        const next = delta === 0 ? 1 : Math.max(0.5, Math.min(2.5, (window.__shorthandPadLightboxScale || 1) + delta));
+        const next = delta === 0 ? 1 : Math.max(0.5, Math.min(4.0, (window.__shorthandPadLightboxScale || 1) + delta));
         window.__shorthandPadLightboxScale = Math.round(next * 100) / 100;
         const pct = Math.round(window.__shorthandPadLightboxScale * 100);
-        img.style.maxWidth = pct > 100 ? 'none' : '100%';
-        img.style.width = pct + '%';
+        if (pct === 100) {
+          img.style.width = '100%';
+          img.style.height = '100%';
+          img.style.maxWidth = '100%';
+          img.style.maxHeight = '100%';
+          img.style.objectFit = 'contain';
+          if (stage) {
+            stage.style.alignItems = 'center';
+            stage.style.justifyContent = 'center';
+          }
+        } else {
+          img.style.objectFit = 'contain';
+          img.style.maxWidth = 'none';
+          img.style.maxHeight = 'none';
+          img.style.height = 'auto';
+          img.style.width = pct + '%';
+          if (stage) {
+            stage.style.alignItems = pct > 100 ? 'flex-start' : 'center';
+            stage.style.justifyContent = pct > 100 ? 'flex-start' : 'center';
+          }
+        }
         if (lbl) lbl.textContent = pct + '%';
     };
 
@@ -16530,7 +16614,7 @@ window.renderShorthandPadsGallery = function(targetContext = 'batchhub') {
             const canDelete = isReviewer || (Boolean(activeUid) && String(activeUid) === String(pad.UserID));
 
             return `
-                <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
+                <div class="rp-shorthand-pad-card" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 11px; display: flex; flex-direction: column; gap: 9px; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden;">
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
                         <div style="min-width: 0;">
                             <div style="font-size: 13px; font-weight: 800; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(pad.UserName || 'Student')}</div>
@@ -16539,10 +16623,10 @@ window.renderShorthandPadsGallery = function(targetContext = 'batchhub') {
                         <span style="font-size: 11px; font-weight: 700; color: ${statusColor}; white-space: nowrap;">${escapeHtml(status)}</span>
                     </div>
 
-                    <div style="position: relative; border-radius: 8px; overflow: hidden; background: #0f172a; border: 1px solid var(--border); aspect-ratio: 4 / 3; cursor: zoom-in;" onclick="openShorthandPadLightbox(this.querySelector('img')?.src || '${safeImgSrcJs}', '${safeTitle}')">
-                        <img src="${escapeHtml(displayThumbSrc)}" data-rp-orig-src="${escapeHtml(imgSrc)}" referrerpolicy="no-referrer" alt="Shorthand Notebook Submission" loading="lazy" style="width: 100%; height: 100%; object-fit: cover; display: block;" onerror="window.rpHandleImageError && window.rpHandleImageError(this, false)">
-                        <span style="position: absolute; bottom: 6px; right: 6px; background: rgba(15,23,42,0.78); color: #fff; font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px;">
-                            <i class="fa-solid fa-magnifying-glass-plus"></i> Zoom
+                    <div class="rp-shorthand-pad-thumb" style="position: relative; border-radius: 8px; overflow: hidden; background: #0f172a; border: 1px solid var(--border); width: 100%; height: 175px; max-height: 185px; cursor: zoom-in; flex-shrink: 0;" onclick="openShorthandPadLightbox(this.querySelector('img')?.src || '${safeImgSrcJs}', '${safeTitle}')">
+                        <img src="${escapeHtml(displayThumbSrc)}" data-rp-orig-src="${escapeHtml(imgSrc)}" referrerpolicy="no-referrer" alt="Shorthand Notebook Submission" loading="lazy" style="width: 100%; height: 100%; object-fit: cover; object-position: center; display: block;" onerror="window.rpHandleImageError && window.rpHandleImageError(this, false)">
+                        <span style="position: absolute; bottom: 6px; right: 6px; background: rgba(15,23,42,0.82); color: #fff; font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px;">
+                            <i class="fa-solid fa-magnifying-glass-plus"></i> View Full Size
                         </span>
                     </div>
 
@@ -17413,18 +17497,19 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
         <div class="rp-audio-only-stage" oncontextmenu="return false;">
           <div class="rp-audio-only-card">
             <div style="text-align:center; width:100%;">
-              <div style="display:inline-flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                <span style="font-size:11px; font-weight:800; color:#34d399; letter-spacing:0.05em; text-transform:uppercase;">
-                  <i class="fa-solid fa-headphones"></i> Audio-Only Lecture Mode${hasClipWindow ? ` · ${escapeHtml(clipCfg.startLabel || '00:00')}–${escapeHtml(clipCfg.endLabel || 'End')}` : ''}
+              <div style="display:inline-flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+                <span style="font-size:10.5px; font-weight:800; color:#34d399; letter-spacing:0.06em; text-transform:uppercase; background:rgba(16,185,129,0.12); border:1px solid rgba(52,211,153,0.28); padding:2px 9px; border-radius:999px;">
+                  <i class="fa-solid fa-headphones"></i> Audio-Only Mode${hasClipWindow ? ` · ${escapeHtml(clipCfg.startLabel || '00:00')}–${escapeHtml(clipCfg.endLabel || 'End')}` : ''}
                 </span>
-                <span id="vc-audio-duration-chip" class="mono-num" style="display:${hintedAudioSec > 0 ? 'inline-flex' : 'none'}; align-items:center; gap:5px; font-size:11px; font-weight:800; color:#38bdf8; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.28); padding:2px 9px; border-radius:999px;">
+                <span id="vc-audio-duration-chip" class="mono-num" style="display:${hintedAudioSec > 0 ? 'inline-flex' : 'none'}; align-items:center; gap:5px; font-size:10.5px; font-weight:800; color:#38bdf8; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.28); padding:2px 9px; border-radius:999px;">
                   <i class="fa-regular fa-clock"></i> ${hintedAudioSec > 0 ? escapeHtml(formatAudioTimeMmSs(hintedAudioSec)) : '--:--'}
                 </span>
               </div>
-              <h3 style="margin:0; font-size:clamp(16px, 2.2vw, 20px); font-weight:800; color:#f8fafc; line-height:1.35;">${escapeHtml(title || 'Video Course Lecture')}</h3>
+              <h3 style="margin:2px 0 0; font-size:clamp(16px, 2.2vw, 20px); font-weight:800; color:#f8fafc; line-height:1.3;">${escapeHtml(title || 'Video Course Lecture')}</h3>
+              <div style="margin-top:4px; font-size:11px; color:#94a3b8;">Low-data audio stream · switch back to full video anytime</div>
             </div>
 
-            <div id="vc-audio-eq-visualizer" class="rp-eq-paused" style="display:flex; align-items:flex-end; justify-content:center; gap:6px; height:28px;">
+            <div id="vc-audio-eq-visualizer" class="rp-eq-paused" style="display:flex; align-items:flex-end; justify-content:center; gap:6px; height:24px;">
               <span class="rp-eq-bar" style="animation-delay:0s;"></span>
               <span class="rp-eq-bar" style="animation-delay:0.15s;"></span>
               <span class="rp-eq-bar" style="animation-delay:0.3s;"></span>
@@ -17443,7 +17528,7 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
             `}
 
             <!-- Live Time & Progress Scrubber Bar -->
-            <div class="rp-audio-scrubber-box" style="width:100%; background:rgba(15,23,42,0.82); border:1px solid #334155; border-radius:12px; padding:12px 14px; display:flex; align-items:center; gap:12px; box-sizing:border-box;">
+            <div class="rp-audio-scrubber-box" style="width:100%; background:rgba(15,23,42,0.88); border:1px solid #334155; border-radius:12px; padding:11px 14px; display:flex; align-items:center; gap:12px; box-sizing:border-box;">
               <span id="universal-audio-cur-time" class="mono-num" style="font-size:12.5px; font-weight:800; color:#38bdf8; min-width:44px;">00:00</span>
               <div style="position:relative; flex:1; height:24px; display:flex; align-items:center;">
                 <div style="position:absolute; left:0; right:0; height:7px; border-radius:999px; background:rgba(148,163,184,0.28); overflow:hidden; pointer-events:none;">
@@ -17462,10 +17547,10 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
 
             <!-- Unified Single Play/Pause Toggle + Skip & Speed Controls -->
             <div class="rp-audio-controls-row" style="display:flex; gap:10px; justify-content:center; align-items:center; flex-wrap:wrap; width:100%;">
-              <button type="button" class="btn btn-sm rp-video-jump-pill" style="padding:7px 13px; min-height:36px; font-size:12px;" onclick="skipUniversalAudioSeconds(-10)" title="Rewind 10 seconds"><i class="fa-solid fa-backward"></i> -10s</button>
-              <button type="button" id="vc-audio-play-pause-btn" data-playing="0" class="btn btn-success btn-sm" style="min-width:124px; padding:8px 22px; min-height:38px; border-radius:10px; font-weight:800; font-size:13px;" onclick="window.toggleUniversalAudioModePlayPause()"><i class="fa-solid fa-play"></i> Play</button>
-              <button type="button" class="btn btn-sm rp-video-jump-pill" style="padding:7px 13px; min-height:36px; font-size:12px;" onclick="skipUniversalAudioSeconds(10)" title="Forward 10 seconds">+10s <i class="fa-solid fa-forward"></i></button>
-              <select onchange="const rate=Math.max(0.5,Math.min(4.0,parseFloat(this.value)||1)); const a=document.getElementById('universal-audio-player'); const keepPitch=typeof window.getAudioVoiceFxPrefs==='function'?Boolean(window.getAudioVoiceFxPrefs().preservePitchLock):true; if(a){try{if('preservesPitch' in a)a.preservesPitch=keepPitch;a.playbackRate=rate;}catch(_e){a.playbackRate=Math.min(2.0,rate);} if(typeof window.applyAudioVoiceFxToAllPlayers==='function')window.applyAudioVoiceFxToAllPlayers();} else {sendYouTubeAudioCommand('setPlaybackRate',[Math.min(2.0,rate)]);}" title="${ytId ? 'Playback Speed (up to 2.0x)' : 'Playback Speed (up to 4.0x)'}" style="width:82px; margin:0; padding:7px 8px; min-height:36px; border-radius:9px; background:#1e293b; color:#fff; border:1px solid #475569; font-size:12px; font-weight:800; flex-shrink:0;">
+              <button type="button" class="btn btn-sm rp-video-jump-pill" style="padding:7px 13px; min-height:38px; font-size:12px;" onclick="skipUniversalAudioSeconds(-10)" title="Rewind 10 seconds"><i class="fa-solid fa-backward"></i> -10s</button>
+              <button type="button" id="vc-audio-play-pause-btn" data-playing="0" class="btn btn-success btn-sm" style="min-width:132px; padding:8px 24px; min-height:40px; border-radius:999px; font-weight:800; font-size:13px; box-shadow:0 6px 18px rgba(16,185,129,0.28);" onclick="window.toggleUniversalAudioModePlayPause()"><i class="fa-solid fa-play"></i> Play</button>
+              <button type="button" class="btn btn-sm rp-video-jump-pill" style="padding:7px 13px; min-height:38px; font-size:12px;" onclick="skipUniversalAudioSeconds(10)" title="Forward 10 seconds">+10s <i class="fa-solid fa-forward"></i></button>
+              <select class="rp-audio-speed-select" aria-label="Playback speed" onchange="const rate=Math.max(0.5,Math.min(4.0,parseFloat(this.value)||1)); const a=document.getElementById('universal-audio-player'); const keepPitch=typeof window.getAudioVoiceFxPrefs==='function'?Boolean(window.getAudioVoiceFxPrefs().preservePitchLock):true; if(a){try{if('preservesPitch' in a)a.preservesPitch=keepPitch;a.playbackRate=rate;}catch(_e){a.playbackRate=Math.min(2.0,rate);} if(typeof window.applyAudioVoiceFxToAllPlayers==='function')window.applyAudioVoiceFxToAllPlayers();} else {sendYouTubeAudioCommand('setPlaybackRate',[Math.min(2.0,rate)]);}" title="${ytId ? 'Playback Speed (up to 2.0x)' : 'Playback Speed (up to 4.0x)'}">
                 <option value="0.5">0.5x</option>
                 <option value="0.75">0.75x</option>
                 <option value="1" selected>1.0x</option>
@@ -17484,12 +17569,12 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
 
             <!-- Integrated Jump & Seeking Controls -->
             <div id="vc-audio-integrated-jump" class="rp-audio-integrated-jump">
-              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <div class="rp-audio-integrated-jump-row">
                 <span style="font-size:11px; font-weight:700; color:#94a3b8;"><i class="fa-solid fa-clock"></i> Jump:</span>
-                <input type="text" id="audio-lecture-jump-time-input" placeholder="MM:SS" aria-label="Jump to time MM:SS" style="width:76px; padding:4px 8px; border-radius:7px; border:1px solid #475569; background:#0f172a; color:#fff; font-size:11.5px; font-weight:700; margin:0; min-height:28px;" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.seekActiveMediaPlayerToInput('audio-lecture-jump-time-input');}">
+                <input type="text" id="audio-lecture-jump-time-input" placeholder="MM:SS" aria-label="Jump to time MM:SS" style="width:74px; padding:4px 8px; border-radius:7px; border:1px solid #475569; background:#0f172a; color:#fff; font-size:11.5px; font-weight:700; margin:0; min-height:28px;" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.seekActiveMediaPlayerToInput('audio-lecture-jump-time-input');}">
                 <button type="button" class="btn btn-sm btn-primary" style="padding:4px 10px; font-size:11px; min-height:28px;" onclick="window.seekActiveMediaPlayerToInput('audio-lecture-jump-time-input')">Go</button>
               </div>
-              <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+              <div class="rp-audio-integrated-jump-row">
                 <button type="button" class="btn btn-sm rp-video-jump-pill" onclick="window.seekActiveMediaPlayerByOffset(-30)">-30s</button>
                 <button type="button" class="btn btn-sm rp-video-jump-pill" onclick="window.seekActiveMediaPlayerByOffset(30)">+30s</button>
                 <span id="vc-audio-dynamic-jump-presets" style="display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;">${initialAudioJumpPresetsHtml}</span>
@@ -17502,8 +17587,7 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
             <div class="rp-audio-notes-head">
               <div class="rp-audio-notes-meta-col">
                 <div class="rp-audio-notes-kicker">Lecture Overview</div>
-                <div class="rp-audio-notes-title">${escapeHtml(title || 'Audio Lecture')}</div>
-                <div class="rp-audio-notes-meta">
+                <div class="rp-audio-notes-meta" style="margin-top:4px;">
                   ${matCategory ? `<span><i class="fa-solid fa-folder-open" style="color:#38bdf8;"></i> ${escapeHtml(matCategory)}</span>` : ''}
                   ${matBatch ? `<span><i class="fa-solid fa-layer-group" style="color:#34d399;"></i> ${escapeHtml(matBatch)}</span>` : ''}
                   ${matDateLabel ? `<span><i class="fa-regular fa-calendar" style="color:#fbbf24;"></i> ${escapeHtml(matDateLabel)}</span>` : ''}
@@ -17934,7 +18018,7 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
 
     const card = document.createElement('div');
     card.id = 'rp-pad-annotation-studio-card';
-    card.style.cssText = 'background: var(--surface); border: 1.5px solid rgba(79,70,229,0.28); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px;';
+    card.style.cssText = 'background: var(--surface); border: 1.5px solid rgba(79,70,229,0.28); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden;';
 
     const resolvedImg = pad && pad.imageUrl
       ? (typeof getUniversalUrl === 'function' ? getUniversalUrl(pad.imageUrl, 'image') : pad.imageUrl)

@@ -6,20 +6,17 @@ import { computeTopMistakeAndAccuracySummary } from './enterpriseHelpers.ts';
 
 const read = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
 
-test('Points 1 & 10: PDF and Canvas watermarks stay translucent without opaque boxes covering written text', () => {
+test('Points 1 & 10: PDF and Canvas download watermarks use a dedicated outer top margin band with visible color and zero overlap', () => {
   const wmTs = read('src/utils/pdfWatermark.ts');
   const typingJs = read('src/features/typingAndEvaluation.js');
 
-  const drawFnIdx = wmTs.indexOf('export function drawCanvasTopWatermark(');
-  assert.ok(drawFnIdx !== -1, 'drawCanvasTopWatermark must exist');
-  const drawFnSlice = wmTs.slice(drawFnIdx, drawFnIdx + 1400);
-
-  assert.ok(!drawFnSlice.includes('ctx.fillRect('), 'Canvas watermark must not draw an opaque fillRect over written text');
-  assert.ok(!wmTs.includes('page.drawRectangle('), 'PDF-lib watermark must not draw an opaque white rectangle over page text');
-  assert.ok(wmTs.includes('rgba(185, 28, 28, 0.32)'), 'Canvas top watermark must stay translucent (0.32)');
-  assert.ok(wmTs.includes('opacity: 0.32'), 'PDF-lib top watermark must stay translucent (0.32)');
+  const drawFnIdx = wmTs.indexOf('function drawDedicatedTopWatermarkBand(');
+  assert.ok(drawFnIdx !== -1, 'drawDedicatedTopWatermarkBand must exist');
+  assert.ok(wmTs.includes('page.setCropBox') && wmTs.includes('page.setMediaBox'), 'PDF-lib watermark must expand MediaBox/CropBox outward so original content is never overlapped');
+  assert.ok(wmTs.includes('rgba(185, 28, 28, 0.96)'), 'Canvas top watermark band must use visible crimson ink');
+  assert.ok(wmTs.includes('color: rgb(0.72, 0.11, 0.11)') && wmTs.includes('opacity: 0.96'), 'PDF-lib top watermark must use clearly visible crimson ink inside the expanded band');
   assert.ok(wmTs.includes('0.14)') && wmTs.includes('opacity: 0.13'), 'Diagonal PDF watermark must remain subtle behind content');
-  assert.ok(typingJs.includes('rgb(0.75, 0.12, 0.12)') && typingJs.includes('opacity: 0.32'), 'Plain-text fallback PDF watermark must use translucent red text');
+  assert.ok(typingJs.includes('rgb(0.75, 0.12, 0.12)') && typingJs.includes('opacity: 0.32'), 'Plain-text fallback PDF watermark must stay legible');
 });
 
 test('Point 2: View Material & Typed (openTestComparison) shows immediate loader and yields a paint frame', () => {

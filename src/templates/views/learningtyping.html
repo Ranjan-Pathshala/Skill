@@ -355,16 +355,17 @@
             </button>
           </div>
         </div>
+        <div class="subtab-bar rp-sticky-subtabs" id="learning-passages-subtabs" style="margin-bottom: 0;"></div>
         <div id="learningtyping-mobile-active-chips" class="rp-mobile-active-chips" style="display:none;" aria-label="Active filters"></div>
         <div class="rp-catalog-filters-panel" id="learningtyping-filters-panel">
-          <div class="rp-learning-passages-toolbar" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <div class="rp-search-wrap" style="flex: 1 1 200px; min-width: min(100%, 160px); max-width: 340px;">
+          <div class="rp-learning-passages-toolbar rp-catalog-search-row" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <div class="rp-search-wrap" style="flex: 1 1 220px; min-width: min(100%, 160px);">
               <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
               <input type="text" id="learning-passages-search-input" class="form-control rp-search-input" placeholder="Search passages..." oninput="renderLearningUploadedExercisesGrid(); syncCatalogSearchClearBtn(this);" style="min-height: 36px; font-size: 12px; margin: 0;">
               <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
               <button type="button" class="rp-search-clear-btn" aria-label="Clear search" onclick="clearCatalogSearch('learning-passages-search-input', 'learningtyping')" hidden>&times;</button>
             </div>
-            <select id="learning-passages-sort-select" class="form-control" onchange="renderLearningUploadedExercisesGrid()" style="width: 152px; min-height: 36px; padding: 5px 8px; font-size: 12px; font-weight: 700; margin: 0;">
+            <select id="learning-passages-sort-select" class="form-control" onchange="renderLearningUploadedExercisesGrid()" style="width: auto; min-width: 152px; min-height: 36px; padding: 5px 8px; font-size: 12px; font-weight: 700; margin: 0;">
               <option value="asc" selected>Sort: 1 → N</option>
               <option value="latest">Sort: Latest First</option>
               <option value="oldest">Sort: Oldest</option>
@@ -373,8 +374,7 @@
               <option value="longest">Sort: Longest</option>
             </select>
           </div>
-          <div class="subtab-bar rp-sticky-subtabs" id="learning-passages-subtabs" style="margin-bottom: 4px;"></div>
-          <div class="rp-enroll-filter-bar" id="learningtyping-enroll-filter-bar" role="group" aria-label="Filter learning passages by enrollment">
+          <div class="rp-enroll-filter-bar" id="learningtyping-enroll-filter-bar" role="group" aria-label="Filter learning passages by enrollment" style="padding-top: 8px; border-top: 1px solid var(--border);">
             <span class="rp-enroll-filter-label"><i class="fa-solid fa-filter"></i> Access:</span>
             <button type="button" class="rp-enroll-filter-pill active" data-enroll-tab="learningtyping" data-enroll-filter="ALL" onclick="setCatalogEnrollmentFilter('learningtyping', 'ALL', this)">All <span class="rp-ef-count"></span></button>
             <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="learningtyping" data-enroll-filter="ENROLLED" onclick="setCatalogEnrollmentFilter('learningtyping', 'ENROLLED', this)">Enrolled <span class="rp-ef-count"></span></button>

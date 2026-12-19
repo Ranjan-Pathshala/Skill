@@ -11,10 +11,11 @@
             <i class="fa-solid fa-sliders" aria-hidden="true"></i> <span>Filters</span> <span class="rp-filters-active-count" id="pitman-filters-active-count" style="display:none;">0</span> <i class="fa-solid fa-chevron-down rp-filters-chevron" aria-hidden="true"></i>
           </button>
         </div>
+        <div class="subtab-bar rp-sticky-subtabs" id="pitman-subtabs" style="margin-bottom: 0;"></div>
         <div id="pitman-mobile-active-chips" class="rp-mobile-active-chips" style="display:none;" aria-label="Active filters"></div>
         <div class="rp-catalog-filters-panel" id="pitman-filters-panel">
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <div class="rp-search-wrap" style="flex: 1; min-width: min(100%, 200px); max-width: 460px;">
+          <div class="rp-catalog-search-row" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div class="rp-search-wrap" style="flex: 1 1 220px; min-width: min(100%, 200px);">
               <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
               <input type="text" id="pitman-search-input" class="form-control rp-search-input" placeholder="Search Pitman Exercises ..." oninput="activateAllSubtabs('pitman'); syncCatalogSearchClearBtn(this);" style="margin: 0;">
               <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
@@ -28,8 +29,7 @@
               <option value="longest">Sort: Longest</option>
             </select>
           </div>
-          <div class="subtab-bar rp-sticky-subtabs" id="pitman-subtabs" style="margin-bottom: 0;"></div>
-          <div class="rp-enroll-filter-bar" id="pitman-enroll-filter-bar" role="group" aria-label="Filter Pitman exercises by enrollment">
+          <div class="rp-enroll-filter-bar" id="pitman-enroll-filter-bar" role="group" aria-label="Filter Pitman exercises by enrollment" style="padding-top: 8px; border-top: 1px solid var(--border);">
             <span class="rp-enroll-filter-label"><i class="fa-solid fa-filter"></i> Access:</span>
             <button type="button" class="rp-enroll-filter-pill active" data-enroll-tab="pitman" data-enroll-filter="ALL" onclick="setCatalogEnrollmentFilter('pitman', 'ALL', this)">All <span class="rp-ef-count"></span></button>
             <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="pitman" data-enroll-filter="ENROLLED" onclick="setCatalogEnrollmentFilter('pitman', 'ENROLLED', this)">Enrolled <span class="rp-ef-count"></span></button>

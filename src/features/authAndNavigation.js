@@ -3809,7 +3809,8 @@ let _showcaseRafId = 0;
 let _showcaseLastTs = 0;
 let _showcaseSubPixelCarry = 0;
 let _showcaseViewportBound = false;
-
+let _showcaseMobileTimerId = 0;
+let _showcaseBootRetryCount = 0;
 let _showcaseVisBound = false;
 
 function _isShowcaseMobileSnapMode() {
@@ -3820,12 +3821,51 @@ function _isShowcaseMobileSnapMode() {
   return window.innerWidth <= 768;
 }
 
+function _stopShowcaseMobileAutoAdvance() {
+  if (_showcaseMobileTimerId) {
+    window.clearInterval(_showcaseMobileTimerId);
+    _showcaseMobileTimerId = 0;
+  }
+}
+
+function _ensureShowcaseMobileAutoAdvance() {
+  if (typeof window === 'undefined') return;
+  if (_showcaseMobileTimerId || document.hidden || _showcaseAutoScrollPaused) return;
+  _showcaseMobileTimerId = window.setInterval(() => {
+    if (!_isShowcaseMobileSnapMode()) {
+      _stopShowcaseMobileAutoAdvance();
+      _ensureShowcaseAutoScrollLoop();
+      return;
+    }
+    const viewport = document.getElementById('rp-showcase-marquee-viewport');
+    const rail = document.getElementById('rp-showcase-marquee-rail');
+    const authView = document.getElementById('view-auth');
+    const isAuthVisible = !authView || (authView.style.display !== 'none' && authView.offsetParent !== null);
+    if (!viewport || !rail || !document.body.contains(viewport) || !isAuthVisible || document.hidden || _showcaseAutoScrollPaused) {
+      if (!isAuthVisible || !document.body.contains(viewport)) {
+        _stopShowcaseMobileAutoAdvance();
+      }
+      return;
+    }
+    if (_showcaseHoverPaused || Date.now() < _showcaseTouchPausedUntil) return;
+    const maxScroll = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    if (maxScroll <= 6) return;
+    const firstCard = rail.querySelector('.rp-marquee-feature-card');
+    const cardStep = firstCard ? (firstCard.getBoundingClientRect().width + 14) : Math.max(220, Math.floor(viewport.clientWidth * 0.78));
+    if (viewport.scrollLeft + cardStep >= maxScroll - 8) {
+      viewport.scrollTo({ left: 0, behavior: 'smooth' });
+    } else {
+      viewport.scrollTo({ left: Math.min(maxScroll, viewport.scrollLeft + cardStep), behavior: 'smooth' });
+    }
+  }, 3000);
+}
+
 function _ensureShowcaseAutoScrollLoop() {
   if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
   if (!_showcaseVisBound && typeof document !== 'undefined') {
     _showcaseVisBound = true;
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && !_showcaseAutoScrollPaused && !_isShowcaseMobileSnapMode()) {
+      if (!document.hidden && !_showcaseAutoScrollPaused) {
         const authView = document.getElementById('view-auth');
         if (authView && authView.style.display !== 'none') {
           _ensureShowcaseAutoScrollLoop();
@@ -3838,18 +3878,35 @@ function _ensureShowcaseAutoScrollLoop() {
           window.cancelAnimationFrame(_showcaseRafId);
           _showcaseRafId = 0;
         }
-      } else if (!_showcaseAutoScrollPaused) {
-        _ensureShowcaseAutoScrollLoop();
+        if (!_showcaseAutoScrollPaused) _ensureShowcaseMobileAutoAdvance();
+      } else {
+        _stopShowcaseMobileAutoAdvance();
+        if (!_showcaseAutoScrollPaused) _ensureShowcaseAutoScrollLoop();
       }
     }, { passive: true });
   }
-  // On mobile viewports, use native snap-to-card horizontal scrolling instead of continuous marquee auto-scroll
-  if (_isShowcaseMobileSnapMode()) return;
-  if (_showcaseRafId || document.hidden || _showcaseAutoScrollPaused) return;
   const authViewCheck = document.getElementById('view-auth');
   if (authViewCheck && (authViewCheck.style.display === 'none' || authViewCheck.offsetParent === null)) {
+    if (_showcaseBootRetryCount < 12) {
+      _showcaseBootRetryCount++;
+      window.setTimeout(() => {
+        if (!_showcaseAutoScrollPaused) _ensureShowcaseAutoScrollLoop();
+      }, 220);
+    }
     return;
   }
+  _showcaseBootRetryCount = 0;
+  // On mobile viewports, use smooth snap-to-card auto-advance across all tracks while preserving native swipe
+  if (_isShowcaseMobileSnapMode()) {
+    if (_showcaseRafId) {
+      window.cancelAnimationFrame(_showcaseRafId);
+      _showcaseRafId = 0;
+    }
+    _ensureShowcaseMobileAutoAdvance();
+    return;
+  }
+  _stopShowcaseMobileAutoAdvance();
+  if (_showcaseRafId || document.hidden || _showcaseAutoScrollPaused) return;
   _showcaseLastTs = 0;
   const SPEED_PX_PER_SEC = 44;
 
@@ -3904,15 +3961,15 @@ function _bindShowcaseViewportInteractions(viewport) {
   }, { passive: true });
 
   viewport.addEventListener('touchstart', () => {
-    _showcaseTouchPausedUntil = Date.now() + 2500;
+    _showcaseTouchPausedUntil = Date.now() + 3500;
   }, { passive: true });
 
   viewport.addEventListener('touchend', () => {
-    _showcaseTouchPausedUntil = Date.now() + 1400;
+    _showcaseTouchPausedUntil = Date.now() + 2000;
   }, { passive: true });
 
   viewport.addEventListener('wheel', () => {
-    _showcaseTouchPausedUntil = Date.now() + 1600;
+    _showcaseTouchPausedUntil = Date.now() + 1800;
   }, { passive: true });
 }
 
@@ -3967,17 +4024,21 @@ export function buildAuthShowcaseMarquee(trackKey = _activeShowcaseTrackKey) {
 
     viewport.scrollLeft = 0;
     _showcaseSubPixelCarry = 0;
-    rail.classList.toggle('is-paused', _showcaseAutoScrollPaused || mobileSnap);
+    _showcaseBootRetryCount = 0;
+    rail.classList.toggle('is-paused', _showcaseAutoScrollPaused);
     viewport.classList.add('is-ready');
     _bindShowcaseViewportInteractions(viewport);
     _ensureShowcaseAutoScrollLoop();
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => _ensureShowcaseAutoScrollLoop());
+    }
   }
 
 export function stepAuthShowcaseMarquee(direction = 1) {
     const viewport = document.getElementById('rp-showcase-marquee-viewport');
     const rail = document.getElementById('rp-showcase-marquee-rail');
     if (!viewport || !rail) return;
-    _showcaseTouchPausedUntil = Date.now() + 2200;
+    _showcaseTouchPausedUntil = Date.now() + 2500;
     const isMobile = _isShowcaseMobileSnapMode();
     const firstCard = rail.querySelector('.rp-marquee-feature-card');
     if (isMobile && firstCard) {
@@ -4010,7 +4071,9 @@ export function toggleAuthShowcaseAutoScroll(btnEl = null) {
         ? '<i class="fa-solid fa-play"></i> Resume Scroll'
         : '<i class="fa-solid fa-pause"></i> Pause Scroll';
     }
-    if (!_showcaseAutoScrollPaused) {
+    if (_showcaseAutoScrollPaused) {
+      _stopShowcaseMobileAutoAdvance();
+    } else {
       _ensureShowcaseAutoScrollLoop();
     }
   }
