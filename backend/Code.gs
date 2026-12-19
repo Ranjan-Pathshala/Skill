@@ -15079,6 +15079,15 @@ function handleSendBatchDigestEmail(payload) {
       '<li><strong>Current Batch Rank:</strong> ' + escEmailHtml(snap.batchRank || 'N/A') + '</li>' +
       '</ul>' +
       '<p style="font-size:12px;color:#64748b;margin-top:14px;">Best Regards,<br><strong>RP Skill | Ranjan Pathshala</strong></p></div></div>';
+    var roleAlertCfgSingle = parseRoleAlertConfigSettings_(getSheetData('SETTINGS') || []);
+    if (!isRoleAlertAllowed_(roleAlertCfgSingle, 'user', 'weeklyReportEmail')) {
+      return {
+        success: false,
+        disabledByRolePolicy: true,
+        parentEmail: pEmail,
+        message: 'User / Student alert emails are currently turned OFF in Role-Based Alert Controls.'
+      };
+    }
     var sentOk = sendPortalEmailNotification(pEmail, subj, plain, html);
     return {
       success: sentOk,
@@ -17042,6 +17051,8 @@ function handleBulkOnboardStudentsCsv(payload) {
     return { success: false, message: 'No student records provided for bulk onboarding.' };
   }
   var requireVerification = (payload.requireVerification !== false);
+  var roleAlertCfgCsv = parseRoleAlertConfigSettings_(getSheetData('SETTINGS') || []);
+  var allowWelcomeEmailCsv = isRoleAlertAllowed_(roleAlertCfgCsv, 'user', 'accountLifecycleEmail');
   var userSheet = getOrCreateSheet('USERS');
   var existingUsers = getSheetData('USERS');
   var existingEmails = {};
@@ -17121,7 +17132,7 @@ function handleBulkOnboardStudentsCsv(payload) {
       }
     }
 
-    if (payload.sendWelcomeEmail !== false && emailedCount < 45) {
+    if (payload.sendWelcomeEmail !== false && emailedCount < 45 && allowWelcomeEmailCsv) {
       var verifyNote = requireVerification
         ? '\n\nIMPORTANT — First Login Verification:\nWhen you sign in for the first time, please verify both your Email ID and your 10-digit Mobile Number using the 6-digit OTP verification prompt (you can also enter or update your Mobile Number right inside that verification popup before verifying).'
         : '';

@@ -3636,7 +3636,7 @@ body.dark-mode .rp-nav-collapse-btn:hover {
     min-height: 34px;
   }
 
-  .card > div:has(> .btn),
+  .card > div:has(> .btn):not(.rp-admin-pagination-bar),
   .modal-header,
   .modal-footer,
   .rp-enrolled-actions,

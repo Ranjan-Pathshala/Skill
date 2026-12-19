@@ -567,17 +567,22 @@ test('4 Structured Training Tracks prevent card/track/pill clipping and non-admi
 test('Admin single-row pagination, responsive Maintenance grid, User role alerts toggle, 1-click CBT issue report, and mobile Attendance batch filter', () => {
   const adminHtml = read('src/templates/views/admin.html');
   const adminCss = read('src/styles/admin.css');
+  const polishCss = read('src/styles/theme-polish.css');
+  const compCss = read('src/styles/components.css');
   const commJs = read('src/features/communityAndAnalytics.js');
   const authJs = read('src/features/authAndNavigation.js');
   const evalJs = read('src/features/typingAndEvaluation.js');
   const codeGs = read('backend/Code.gs');
 
-  // 1. Security & Logs, Subtab Manager, Leaderboard (+ other admin tabs) pagination keep Previous & Next on 1 row
+  // 1. Security & Logs, Subtab Manager, Leaderboard (+ other admin tabs) pagination keep Previous & Next on 1 row across CSS cascade
   assert.ok(adminHtml.includes('id="logs-page-indicator" class="rp-admin-page-indicator"'));
   assert.ok(adminHtml.includes('id="admin-subtabs-page-indicator" class="rp-admin-page-indicator"'));
   assert.ok(adminHtml.includes('id="admin-leaderboard-page-indicator" class="rp-admin-page-indicator"'));
   assert.ok((adminHtml.match(/class="rp-admin-pagination-bar"/g) || []).length >= 7);
-  assert.ok(adminCss.includes('.app-view .card > div.rp-admin-pagination-bar') && adminCss.includes('flex-wrap: nowrap !important;'));
+  assert.ok(adminCss.includes('#view-admin .card > div.rp-admin-pagination-bar') && adminCss.includes('flex-wrap: nowrap !important;'));
+  assert.ok(compCss.includes('.card > div:has(> .btn):not(.rp-admin-pagination-bar)'));
+  assert.ok(polishCss.includes('.app-view .card > div[style*="display: flex"]:not(.rp-admin-pagination-bar)'));
+  assert.ok(polishCss.includes('#view-admin .card > div.rp-admin-pagination-bar') && polishCss.includes('#view-admin .rp-admin-pagination-bar > .btn'));
   assert.ok(commJs.includes('class="rp-admin-pagination-bar"'));
 
   // 2. Site & Per-Tab Maintenance layout uses responsive grids without 300% overflow
@@ -586,25 +591,30 @@ test('Admin single-row pagination, responsive Maintenance grid, User role alerts
   assert.ok(!adminHtml.includes('minmax(min(100%, 340px), 1.4fr) repeat(2, minmax(min(100%, 190px), 1fr))'));
   assert.ok(adminCss.includes('.rp-maint-fields-grid') && adminCss.includes('.rp-maint-tabs-grid'));
 
-  // 3. User / Student Alert ON/OFF control wired across UI, portal notifications, and GAS email dispatchers
+  // 3. User / Student Alert ON/OFF control wired across UI (Card 1 + Card 6B auto-save), portal notifications, and GAS email dispatchers
+  assert.ok(adminHtml.includes('id="suite-user-all-alerts-toggle"') && adminHtml.includes('id="suite-user-all-alerts-badge"'));
   assert.ok(adminHtml.includes('id="role-alert-user-enabled"') && adminHtml.includes('id="role-alert-user-badge"'));
   assert.ok(adminHtml.includes('id="role-alert-user-weeklyReportEmail"') && adminHtml.includes('id="role-alert-user-liveTestEmail"'));
   assert.ok(adminHtml.includes('id="role-alert-user-accountLifecycleEmail"') && adminHtml.includes('id="role-alert-user-portalAlerts"'));
-  assert.ok(commJs.includes('ALERT_USER_ENABLED') && commJs.includes('ALERT_USER_WEEKLY_EMAIL') && commJs.includes('ALERT_USER_LIVETEST_EMAIL'));
+  assert.ok(commJs.includes('ALERT_USER_ENABLED') && commJs.includes('scheduleRoleAlertAutoSave'));
+  assert.ok(commJs.includes('suite-user-all-alerts-toggle') && commJs.includes('suite-user-all-alerts-badge'));
   assert.ok(authJs.includes("else if (roleLow === 'user' || roleLow === 'student' || roleLow === 'member' || !roleLow) roleKey = 'user';"));
   assert.ok(codeGs.includes("'ALERT_USER_ENABLED': ['user', 'enabled']"));
   assert.ok(codeGs.includes("if (!rk || rk === 'student' || rk === 'member') rk = 'user';"));
   assert.ok(codeGs.includes('allowUserWeeklyEmail') && codeGs.includes('allowUserLiveTestEmail') && codeGs.includes('allowUserAcctEmail'));
+  assert.ok(codeGs.includes('roleAlertCfgSingle') && codeGs.includes('allowWelcomeEmailCsv'));
 
-  // 4. 1-Click CBT Question / Answer Key Issue Report inside post-exam review cards
+  // 4. 1-Click CBT Question / Answer Key Issue Report inside post-exam review cards (+ closes active CBT overlay cleanly)
   assert.ok(evalJs.includes('rp-cbt-report-q-btn') && evalJs.includes('Report Question / Answer Key'));
   assert.ok(evalJs.includes('window.reportCbtQuestionIssue = function(qIdx)'));
   assert.ok(evalJs.includes('window._activeCbtReviewReportContext') && evalJs.includes("navigateTo('feedback', true, true)"));
+  assert.ok(evalJs.includes("exitImmersiveFullscreenLock('cbt-exam')") && evalJs.includes('ensureHelpDeskFeedbackFormVisible'));
   assert.ok(evalJs.includes("const targetVal = 'Exam / Evaluation Rule Query'"));
 
   // 5. Attendance tab batch filter box before Refresh clearly responsive on mobile
   assert.ok(adminHtml.includes('id="admin-attendance-batch-filter" class="form-control rp-att-batch-select"'));
   assert.ok(adminCss.includes('.rp-att-batch-select') && adminCss.includes('grid-template-columns: repeat(2, minmax(0, 1fr));'));
 });
+
 
 

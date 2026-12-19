@@ -1008,6 +1008,30 @@ window.applyRoleAlertConfigToUI = function(cfgOpt) {
             }
         }
     });
+
+    const userBucket = cfg.user || DEFAULT_ROLE_ALERT_CONFIG.user;
+    const suiteUserChk = document.getElementById('suite-user-all-alerts-toggle');
+    if (suiteUserChk) {
+        suiteUserChk.checked = Boolean(userBucket.enabled);
+        suiteUserChk.disabled = !isSuper;
+    }
+    const suiteUserBadge = document.getElementById('suite-user-all-alerts-badge');
+    if (suiteUserBadge) {
+        const uActiveCount = (ROLE_ALERT_SUBKEYS_MAP.user || []).filter((sk) => userBucket[sk] !== false).length;
+        if (!userBucket.enabled || uActiveCount === 0) {
+            suiteUserBadge.textContent = 'OFF';
+            suiteUserBadge.style.color = '#dc2626';
+            suiteUserBadge.style.background = 'rgba(220,38,38,0.14)';
+        } else if (uActiveCount === ROLE_ALERT_SUBKEYS_MAP.user.length) {
+            suiteUserBadge.textContent = 'ON';
+            suiteUserBadge.style.color = '#059669';
+            suiteUserBadge.style.background = 'rgba(16,185,129,0.14)';
+        } else {
+            suiteUserBadge.textContent = `${uActiveCount}/${ROLE_ALERT_SUBKEYS_MAP.user.length} ON`;
+            suiteUserBadge.style.color = '#d97706';
+            suiteUserBadge.style.background = 'rgba(245,158,11,0.14)';
+        }
+    }
 };
 
 window.readRoleAlertConfigFromUI = function() {
@@ -1023,12 +1047,32 @@ window.readRoleAlertConfigFromUI = function() {
     return out;
 };
 
+let _rpRoleAlertSaveTimer = null;
+function scheduleRoleAlertAutoSave() {
+    const roleLow = String((portalState.currentUser && portalState.currentUser.role) || '').toLowerCase();
+    if (roleLow !== 'superadmin') return;
+    if (_rpRoleAlertSaveTimer) clearTimeout(_rpRoleAlertSaveTimer);
+    _rpRoleAlertSaveTimer = setTimeout(() => {
+        _rpRoleAlertSaveTimer = null;
+        if (typeof window.saveAdminRoleAlertConfig === 'function') {
+            window.saveAdminRoleAlertConfig(true);
+        }
+    }, 180);
+}
+
 window.toggleRoleAlertMaster = function(roleKey, checked) {
     const cfg = window.readRoleAlertConfigFromUI();
     if (!cfg[roleKey]) return;
     cfg[roleKey].enabled = Boolean(checked);
+    const masterEl = document.getElementById(`role-alert-${roleKey}-enabled`);
+    if (masterEl) masterEl.checked = Boolean(checked);
+    if (roleKey === 'user') {
+        const suiteChk = document.getElementById('suite-user-all-alerts-toggle');
+        if (suiteChk) suiteChk.checked = Boolean(checked);
+    }
     try { localStorage.setItem('rp_role_alert_config_v1', JSON.stringify(cfg)); } catch (_e) {}
     window.applyRoleAlertConfigToUI(cfg);
+    scheduleRoleAlertAutoSave();
 };
 
 window.toggleRoleAlertItem = function(roleKey, fieldKey, checked) {
@@ -1037,13 +1081,14 @@ window.toggleRoleAlertItem = function(roleKey, fieldKey, checked) {
     cfg[roleKey][fieldKey] = Boolean(checked);
     try { localStorage.setItem('rp_role_alert_config_v1', JSON.stringify(cfg)); } catch (_e) {}
     window.applyRoleAlertConfigToUI(cfg);
+    scheduleRoleAlertAutoSave();
 };
 
-window.saveAdminRoleAlertConfig = async function() {
+window.saveAdminRoleAlertConfig = async function(silentMode = false) {
     const roleLow = String((portalState.currentUser && portalState.currentUser.role) || '').toLowerCase();
     const statusEl = document.getElementById('admin-role-alerts-status-msg');
     if (roleLow !== 'superadmin') {
-        if (typeof showToast === 'function') showToast('Only Superadmin can save global role alert rules.', 'error');
+        if (!silentMode && typeof showToast === 'function') showToast('Only Superadmin can save global role alert rules.', 'error');
         return;
     }
     const cfg = window.readRoleAlertConfigFromUI();
@@ -1081,14 +1126,16 @@ window.saveAdminRoleAlertConfig = async function() {
                     try { localStorage.setItem('rp_role_alert_config_v1', JSON.stringify(res.roleAlertConfig)); } catch (_e) {}
                     window.applyRoleAlertConfigToUI(res.roleAlertConfig);
                 }
-                const msg = `Role alert rules saved! Superadmin: ${cfg.superadmin.enabled ? 'ON' : 'OFF'} | Admin: ${cfg.admin.enabled ? 'ON' : 'OFF'} | Monitor: ${cfg.monitor.enabled ? 'ON' : 'OFF'} | User: ${cfg.user.enabled ? 'ON' : 'OFF'}.`;
+                const msg = silentMode
+                    ? `User Alerts: ${cfg.user.enabled ? 'ON' : 'OFF'} | Role Alert Rules synced!`
+                    : `Role alert rules saved! Superadmin: ${cfg.superadmin.enabled ? 'ON' : 'OFF'} | Admin: ${cfg.admin.enabled ? 'ON' : 'OFF'} | Monitor: ${cfg.monitor.enabled ? 'ON' : 'OFF'} | User: ${cfg.user.enabled ? 'ON' : 'OFF'}.`;
                 if (statusEl) statusEl.innerHTML = `<span style="color:#059669; font-weight:800;">✅ ${escapeHtml(msg)}</span>`;
                 if (typeof showToast === 'function') showToast(msg, 'success');
                 return;
             }
             const errMsg = (res && res.message) || 'Could not save role alert rules.';
             if (statusEl) statusEl.innerHTML = `<span style="color:#dc2626; font-weight:800;">⚠️ ${escapeHtml(errMsg)}</span>`;
-            if (typeof showToast === 'function') showToast(errMsg, 'error');
+            if (!silentMode && typeof showToast === 'function') showToast(errMsg, 'error');
             return;
         }
     } catch (e) {

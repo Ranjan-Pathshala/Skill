@@ -709,6 +709,7 @@ body.dark-mode #view-admin #admin-main-subtab-bar .subtab-btn,
 }
 
 /* 2B. Keep Admin Pagination Previous/Next on a single row across all screens */
+#view-admin .card > div.rp-admin-pagination-bar,
 .app-view .card > div.rp-admin-pagination-bar,
 .rp-admin-pagination-bar {
   display: flex !important;
@@ -717,29 +718,51 @@ body.dark-mode #view-admin #admin-main-subtab-bar .subtab-btn,
   justify-content: space-between !important;
   align-items: center !important;
   gap: 8px !important;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
 }
+#view-admin .card > div.rp-admin-pagination-bar > .btn,
 .app-view .card > div.rp-admin-pagination-bar > .btn,
 .rp-admin-pagination-bar > .btn {
   flex: 0 0 auto !important;
   width: auto !important;
+  min-width: max-content !important;
+  max-width: none !important;
   white-space: nowrap !important;
   word-break: keep-all !important;
-  padding: 6px 10px;
-  font-size: 12px;
-  min-height: 32px;
-}
-.rp-admin-page-indicator {
-  flex: 1 1 auto;
-  min-width: 0;
-  text-align: center;
+  padding: 6px 10px !important;
   font-size: 12px !important;
-  line-height: 1.25;
-  overflow-wrap: break-word;
-  padding: 0 4px;
+  min-height: 32px !important;
+}
+#view-admin .rp-admin-pagination-bar > .rp-admin-page-indicator,
+.rp-admin-page-indicator {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  text-align: center !important;
+  font-size: 12px !important;
+  line-height: 1.25 !important;
+  overflow-wrap: anywhere !important;
+  padding: 0 4px !important;
+}
+@media (max-width: 640px) {
+  #view-admin .card > div.rp-admin-pagination-bar,
+  .app-view .card > div.rp-admin-pagination-bar,
+  .rp-admin-pagination-bar {
+    gap: 6px !important;
+  }
+  #view-admin .card > div.rp-admin-pagination-bar > .btn,
+  .rp-admin-pagination-bar > .btn {
+    padding: 5px 9px !important;
+    font-size: 11px !important;
+    min-height: 30px !important;
+  }
+  #view-admin .rp-admin-pagination-bar > .rp-admin-page-indicator,
+  .rp-admin-page-indicator {
+    font-size: 11px !important;
+    padding: 0 2px !important;
+  }
 }
 
 /* 2C. Responsive Site Maintenance & Per-Tab Guard (Zero Horizontal Overflow) */

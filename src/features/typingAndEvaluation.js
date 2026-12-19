@@ -7345,6 +7345,40 @@ window.reportCbtQuestionIssue = function(qIdx) {
   } catch (_closeErr) {}
 
   try {
+    const examSec = document.getElementById('cbt-active-interface') || document.getElementById('cbt-exam-interface');
+    const resSec = document.getElementById('cbt-result-container') || document.getElementById('cbt-result-section');
+    const catSec = document.getElementById('cbt-catalog-container') || document.getElementById('cbt-catalog-section');
+    const isCbtOverlayOpen = Boolean(
+      window.isCbtExamActive ||
+      (examSec && getComputedStyle(examSec).display !== 'none')
+    );
+    if (isCbtOverlayOpen || (examSec && examSec.style.display !== 'none')) {
+      if (portalState && portalState.cbtTimerInterval) {
+        clearInterval(portalState.cbtTimerInterval);
+        portalState.cbtTimerInterval = null;
+      }
+      if (typeof window.stopExamHallSynth === 'function') window.stopExamHallSynth();
+      if (typeof window.stopExamProctoringMonitor === 'function') window.stopExamProctoringMonitor();
+      if (examSec) {
+        examSec.style.display = 'none';
+        examSec.classList.remove('cbt-fullscreen-active', 'rp-cbt-paused-blur');
+      }
+      if (resSec) resSec.style.display = 'none';
+      if (catSec) catSec.style.display = 'block';
+      window.isCbtExamActive = false;
+      if (portalState) portalState.activeCbtTest = null;
+      window.activeScheduledLiveTestEndTime = null;
+      window.activeScheduledLiveTestObj = null;
+      window._rpLastCbtLiveOriginTab = '';
+      document.body.classList.remove('cbt-exam-fullscreen-lock', 'immersive-fullscreen-lock');
+      document.documentElement.classList.remove('rp-scroll-locked');
+      document.documentElement.style.overflow = '';
+      if (typeof window.exitImmersiveFullscreenLock === 'function') window.exitImmersiveFullscreenLock('cbt-exam');
+      if (typeof window.exitExamNativeFullscreen === 'function') window.exitExamNativeFullscreen();
+    }
+  } catch (_cbtCleanupErr) {}
+
+  try {
     if (typeof navigateTo === 'function') {
       navigateTo('feedback', true, true);
     } else if (typeof window.navigateTo === 'function') {
@@ -7353,6 +7387,9 @@ window.reportCbtQuestionIssue = function(qIdx) {
   } catch (_navErr) {}
 
   const applyPrefill = () => {
+    if (typeof window.ensureHelpDeskFeedbackFormVisible === 'function') {
+      try { window.ensureHelpDeskFeedbackFormVisible(); } catch (_ehErr) {}
+    }
     const fbCard = document.getElementById('help-section-feedback-card');
     if (fbCard) fbCard.style.display = 'block';
     const catEl = document.getElementById('fb-category');

@@ -4318,8 +4318,8 @@
   }
 
   @media (max-width: 768px) {
-    .app-view .card > div[style*="display: flex"],
-    .app-view .card > div[style*="display:flex"],
+    .app-view .card > div[style*="display: flex"]:not(.rp-admin-pagination-bar),
+    .app-view .card > div[style*="display:flex"]:not(.rp-admin-pagination-bar),
     .modal-content:not(.rp-full-lb-modal) > div[style*="display: flex"],
     .modal-content:not(.rp-full-lb-modal) > div[style*="display:flex"] {
       flex-wrap: wrap !important;
@@ -14020,4 +14020,56 @@ body.dark-mode .rp-ps-section-hint {
   padding: 28px 24px !important;
   font-size: 13px !important;
 }
+
+/* Final cascade safeguard: Admin pagination Previous / Next MUST stay on one horizontal row on mobile */
+#view-admin .card > div.rp-admin-pagination-bar,
+#view-admin .rp-admin-pagination-bar {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+#view-admin .card > div.rp-admin-pagination-bar > .btn,
+#view-admin .rp-admin-pagination-bar > .btn {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: max-content !important;
+  max-width: none !important;
+  white-space: nowrap !important;
+  word-break: keep-all !important;
+}
+#view-admin .rp-admin-pagination-bar > .rp-admin-page-indicator {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  text-align: center !important;
+  overflow-wrap: anywhere !important;
+}
+@media (max-width: 768px) {
+  #view-admin .card > div.rp-admin-pagination-bar,
+  #view-admin .rp-admin-pagination-bar {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+  }
+  #view-admin .card > div.rp-admin-pagination-bar > .btn,
+  #view-admin .rp-admin-pagination-bar > .btn {
+    padding: 5px 9px !important;
+    font-size: 11.5px !important;
+    min-height: 32px !important;
+    white-space: nowrap !important;
+    width: auto !important;
+  }
+  #view-admin .rp-admin-pagination-bar > .rp-admin-page-indicator {
+    font-size: 11px !important;
+    line-height: 1.2 !important;
+    padding: 0 2px !important;
+  }
+}
+
 
