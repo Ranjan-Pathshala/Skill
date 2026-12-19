@@ -118,7 +118,7 @@
             <div class="form-group">
               <label for="signup-password">Password <span class="required-star">*</span></label>
               <div class="password-wrapper">
-                <input type="password" id="signup-password" class="form-control" autocomplete="new-password" placeholder="Create Password (Min 4 Characters)" minlength="4" required oninput="var b=document.getElementById('signup-error-box'); if(b){ b.style.display='none'; }">
+                <input type="password" id="signup-password" class="form-control" autocomplete="new-password" placeholder="Create Password (Min 8 Characters)" minlength="8" required oninput="var b=document.getElementById('signup-error-box'); if(b){ b.style.display='none'; }">
                 <i class="fa-solid fa-eye password-toggle" onclick="togglePasswordVisibility('signup-password', this)"></i>
               </div>
             </div>
@@ -161,7 +161,7 @@
               <div class="form-group" style="margin-bottom: 6px;">
                 <label>Set New Password <span class="required-star">*</span> <small style="color: var(--text-muted); font-weight: 600;">(Updates after Dual OTP verification)</small></label>
                 <div class="password-wrapper">
-                  <input type="password" id="forget-new-password" class="form-control" placeholder="Enter New Password (min 4 chars)" minlength="4">
+                  <input type="password" id="forget-new-password" class="form-control" placeholder="Enter New Password (min 8 chars)" minlength="8">
                   <i class="fa-solid fa-eye password-toggle" onclick="togglePasswordVisibility('forget-new-password', this)"></i>
                 </div>
               </div>

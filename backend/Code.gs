@@ -1271,7 +1271,7 @@ function isValidMobile(mobile) {
 }
 
 function isValidPassword(password) {
-  return String(password || '').trim().length >= 6;
+  return String(password || '').trim().length >= 8;
 }
 
 // =========================================================================
@@ -5760,7 +5760,7 @@ function handleSignup(payload) {
   }
 
   if (!isValidPassword(password)) {
-    return { success: false, message: 'Password must be at least 6 characters long.' };
+    return { success: false, message: 'Password must be at least 8 characters long.' };
   }
 
   preloadCachedSheetsBatch_(['USERS', 'SETTINGS']);
@@ -6681,7 +6681,7 @@ function handleForgetPassword(payload) {
       }
 
       if (!isValidPassword(newPassword)) {
-        return { success: false, verified: false, message: 'Please enter a new password of at least 6 characters.' };
+        return { success: false, verified: false, message: 'Please enter a new password of at least 8 characters.' };
       }
 
       if (cache) {
@@ -6858,12 +6858,13 @@ function handleUpdateProfile(payload) {
       var mobileColIdx = headers.indexOf('Mobile') + 1 || 4;
       var passColIdx = headers.indexOf('Password') + 1 || 5;
       var passwordChanged = false;
-
-      userSheet.getRange(rowIndex, nameColIdx).setValue(name);
-      userSheet.getRange(rowIndex, emailColIdx).setValue(email);
-      userSheet.getRange(rowIndex, mobileColIdx).setValue(mobile);
+      var profileExtraCols = {
+        'Name': name,
+        'Email': email,
+        'Mobile': mobile
+      };
       if (password && String(password).trim() !== '') {
-        userSheet.getRange(rowIndex, passColIdx).setValue(hashPasswordWithSalt(String(password).trim()));
+        profileExtraCols['Password'] = hashPasswordWithSalt(String(password).trim());
         passwordChanged = true;
       }
 
@@ -6885,7 +6886,7 @@ function handleUpdateProfile(payload) {
         Email: email,
         Mobile: mobile,
         Role: users[i].Role
-      }, existingPrefs);
+      }, existingPrefs, false, profileExtraCols);
 
       invalidateSheetCache('USERS');
       try { propagateUserIdentityAcrossSheets_(userId, name, ''); } catch (_propErr) {}
@@ -9603,7 +9604,7 @@ function handleAdminUpdateUserDetails(payload) {
     newMobile = String(targetUser.Mobile || newMobile || '').replace(/[^0-9]/g, '').slice(-10) || String(targetUser.Mobile || '').trim();
   }
   if (newPassword && !isValidPassword(newPassword)) {
-    return { success: false, message: 'New password must be at least 6 characters long.' };
+    return { success: false, message: 'New password must be at least 8 characters long.' };
   }
 
   if (!isPasswordOnlyReset) {
@@ -9626,14 +9627,16 @@ function handleAdminUpdateUserDetails(payload) {
   var mobileCol = headers.indexOf('Mobile') + 1 || 4;
   var passCol = headers.indexOf('Password') + 1 || 5;
 
-  userSheet.getRange(rowIndex, nameCol).setValue(newName);
-  userSheet.getRange(rowIndex, emailCol).setValue(newEmail);
-  userSheet.getRange(rowIndex, mobileCol).setValue(newMobile);
+  var adminExtraCols = {
+    'Name': newName,
+    'Email': newEmail,
+    'Mobile': newMobile
+  };
   if (newPassword) {
-    userSheet.getRange(rowIndex, passCol).setValue(hashPasswordWithSalt(newPassword));
+    adminExtraCols['Password'] = hashPasswordWithSalt(newPassword);
     var sessCol = headers.indexOf('SessionToken') + 1;
     if (sessCol > 0) {
-      userSheet.getRange(rowIndex, sessCol).setValue('');
+      adminExtraCols['SessionToken'] = '';
     }
     try {
       CacheService.getScriptCache().removeAll(['ACTIVE_SESS_' + targetUserId, 'SESS_META_' + targetUserId]);
@@ -9662,7 +9665,7 @@ function handleAdminUpdateUserDetails(payload) {
     Email: newEmail,
     Mobile: newMobile,
     Role: targetRole
-  }, prefs);
+  }, prefs, false, adminExtraCols);
 
   invalidateSheetCache('USERS');
   try { propagateUserIdentityAcrossSheets_(targetUserId, newName, ''); } catch (_propAdminErr) {}
@@ -9749,11 +9752,12 @@ function handleUpdateUserRoleStatus(payload) {
       if (roleCache) {
         try { roleCache.remove('SESS_META_' + targetUserId); } catch (_rcmErr) {}
       }
-      if (newRole) userSheet.getRange(rowIndex, roleCol).setValue(newRole);
+      var roleExtraCols = {};
+      if (newRole) roleExtraCols['Role'] = newRole;
       if (newStatus) {
-        userSheet.getRange(rowIndex, statusCol).setValue(newStatus);
+        roleExtraCols['Status'] = newStatus;
         if (newStatus === 'blocked') {
-          userSheet.getRange(rowIndex, sessCol).setValue('BLOCKED-' + Date.now());
+          roleExtraCols['SessionToken'] = 'BLOCKED-' + Date.now();
           if (roleCache) {
             roleCache.put('BLOCKED_USER_' + targetUserId, 'true', 21600);
             roleCache.removeAll(['ACTIVE_SESS_' + targetUserId, 'SESS_META_' + targetUserId]);
@@ -9761,20 +9765,18 @@ function handleUpdateUserRoleStatus(payload) {
         } else if (newStatus === 'active' && roleCache) {
           roleCache.removeAll(['BLOCKED_USER_' + targetUserId, 'LOCKED_USER_' + targetUserId, 'SESS_META_' + targetUserId]);
           if (String(users[i].SessionToken || '').indexOf('BLOCKED-') === 0 || String(users[i].SessionToken || '').indexOf('LOCKED-') === 0) {
-            userSheet.getRange(rowIndex, sessCol).setValue('-');
+            roleExtraCols['SessionToken'] = '-';
           }
         }
       }
       if (adminPermissions !== undefined) {
-        var admCol = headers.indexOf('AdminPermissions') + 1 || 10;
-        userSheet.getRange(rowIndex, admCol).setValue(String(adminPermissions));
+        roleExtraCols['AdminPermissions'] = String(adminPermissions);
       }
       var previousBatchesLow = String(users[i].Batch || '').split(',').map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
       var normalizedNewBatchesStr = '';
       if (userBatch !== undefined) {
-        var batchCol = headers.indexOf('Batch') + 1 || 11;
         normalizedNewBatchesStr = normalizeUserBatchesWithFreeTier(userBatch);
-        userSheet.getRange(rowIndex, batchCol).setValue(normalizedNewBatchesStr);
+        roleExtraCols['Batch'] = normalizedNewBatchesStr;
         users[i].Batch = normalizedNewBatchesStr;
       }
       if (userBatch !== undefined || studentTabPermissions !== undefined || payload.allDevicesLocked !== undefined || payload.deviceBindingStrict !== undefined || payload.resetDeviceLock === true || newRole === 'member' || payload.memberAccessScope !== undefined) {
@@ -9817,7 +9819,7 @@ function handleUpdateUserRoleStatus(payload) {
           existingPrefs.allDevicesLocked = Boolean(payload.allDevicesLocked);
           var lockCache = DbConnectionManager.getCache();
           if (existingPrefs.allDevicesLocked) {
-            userSheet.getRange(rowIndex, sessCol).setValue('LOCKED-' + Date.now());
+            roleExtraCols['SessionToken'] = 'LOCKED-' + Date.now();
             if (lockCache) {
               lockCache.put('LOCKED_USER_' + targetUserId, 'true', 21600);
               lockCache.remove('ACTIVE_SESS_' + targetUserId);
@@ -9835,7 +9837,9 @@ function handleUpdateUserRoleStatus(payload) {
           existingPrefs.activeDeviceId = '';
         }
         if (newRole) users[i].Role = newRole;
-        syncUserReadableColumns(userSheet, rowIndex, users[i], existingPrefs);
+        syncUserReadableColumns(userSheet, rowIndex, users[i], existingPrefs, false, roleExtraCols);
+      } else if (Object.keys(roleExtraCols).length > 0) {
+        setRowNamedColumns(userSheet, 'USERS', rowIndex, roleExtraCols);
       }
 
       var generatedInvoices = [];
@@ -9968,10 +9972,11 @@ function handleLockUserDevices(payload) {
         prefs.boundDeviceId = '';
         prefs.activeDeviceId = '';
       }
+      var lockExtraCols = {};
       if (lockAll || forceLogoutAll) {
-        userSheet.getRange(rowIndex, lockSessCol).setValue('LOCKED-' + Date.now());
+        lockExtraCols['SessionToken'] = 'LOCKED-' + Date.now();
         if (lockAll) {
-          userSheet.getRange(rowIndex, lockStatusCol).setValue('locked');
+          lockExtraCols['Status'] = 'locked';
         }
         if (cache) {
           if (lockAll) cache.put('LOCKED_USER_' + targetUserId, 'true', 21600);
@@ -9979,16 +9984,16 @@ function handleLockUserDevices(payload) {
         }
       } else if (hasExplicitLockAll && !lockAll) {
         if (String(users[i].SessionToken || '').indexOf('LOCKED-') === 0) {
-          userSheet.getRange(rowIndex, lockSessCol).setValue('-');
+          lockExtraCols['SessionToken'] = '-';
         }
         if (String(users[i].Status || '').toLowerCase().trim() === 'locked') {
-          userSheet.getRange(rowIndex, lockStatusCol).setValue('active');
+          lockExtraCols['Status'] = 'active';
         }
         if (cache) {
           cache.removeAll(['LOCKED_USER_' + targetUserId, 'SESS_META_' + targetUserId]);
         }
       }
-      syncUserReadableColumns(userSheet, rowIndex, users[i], prefs);
+      syncUserReadableColumns(userSheet, rowIndex, users[i], prefs, false, lockExtraCols);
       invalidateSheetCache('USERS');
 
       handleLogActivity({
@@ -10408,11 +10413,43 @@ function handleSaveTestHistory(payload) {
   payload.totalTypedCharacter = Math.max(0, parseInt(payload.totalTypedCharacter !== undefined ? payload.totalTypedCharacter : (payload.TotalTypedCharacter !== undefined ? payload.TotalTypedCharacter : 0), 10) || 0);
   payload.totalTypedWords = Math.max(0, parseInt(payload.totalTypedWords !== undefined ? payload.totalTypedWords : (payload.TotalTypedWords !== undefined ? payload.TotalTypedWords : 0), 10) || 0);
   payload.totalBackspace = Math.max(0, parseInt(payload.totalBackspace !== undefined ? payload.totalBackspace : (payload.TotalBackspace !== undefined ? payload.TotalBackspace : 0), 10) || 0);
-  if (speedTamperFlagged) {
+  var rawTimeUsedStr = String(payload.timeUsed || payload.TimeUsed || payload.timeTaken || payload.TimeTaken || '').trim();
+  var parsedElapsedSec = 0;
+  if (rawTimeUsedStr && rawTimeUsedStr !== '-') {
+    var mmssMatch = rawTimeUsedStr.match(/^(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?$/);
+    if (mmssMatch) {
+      if (mmssMatch[3] !== undefined) {
+        parsedElapsedSec = (parseInt(mmssMatch[1], 10) * 3600) + (parseInt(mmssMatch[2], 10) * 60) + parseInt(mmssMatch[3], 10);
+      } else {
+        parsedElapsedSec = (parseInt(mmssMatch[1], 10) * 60) + parseInt(mmssMatch[2], 10);
+      }
+    } else {
+      var hrM = rawTimeUsedStr.match(/(\d+)\s*h/i);
+      var minM = rawTimeUsedStr.match(/(\d+)\s*m/i);
+      var secM = rawTimeUsedStr.match(/(\d+)\s*s/i);
+      if (hrM || minM || secM) {
+        parsedElapsedSec = (hrM ? parseInt(hrM[1], 10) * 3600 : 0) + (minM ? parseInt(minM[1], 10) * 60 : 0) + (secM ? parseInt(secM[1], 10) : 0);
+      } else if (/^\d+(\.\d+)?$/.test(rawTimeUsedStr)) {
+        parsedElapsedSec = Math.round(parseFloat(rawTimeUsedStr) || 0);
+      }
+    }
+  }
+  var elapsedTamperFlagged = false;
+  if (parsedElapsedSec > 0 && payload.totalTypedWords >= 50) {
+    var impliedWpm = payload.totalTypedWords / (parsedElapsedSec / 60);
+    if (parsedElapsedSec < 5 || impliedWpm > 250) {
+      elapsedTamperFlagged = true;
+      payload.grossSpeed = Math.min(payload.grossSpeed, 250);
+      payload.netSpeed = Math.min(payload.netSpeed, payload.grossSpeed);
+    }
+  }
+  if (elapsedTamperFlagged) {
+    payload.serverIntegrityFlag = 'ELAPSED_IMPOSSIBLE';
+  } else if (speedTamperFlagged) {
     payload.serverIntegrityFlag = 'METRICS_CLAMPED';
   }
   payload.status = payload.status || payload.Status || 'Completed';
-  payload.timeUsed = payload.timeUsed || payload.TimeUsed || payload.timeTaken || payload.TimeTaken || '-';
+  payload.timeUsed = rawTimeUsedStr || '-';
   payload.userTranscription = payload.userTranscription || payload.UserTranscription || payload.typedText || payload.TypedText || '-';
   payload.referenceText = payload.referenceText || payload.ReferenceText || payload.originalText || payload.OriginalText || '-';
 
@@ -11017,8 +11054,7 @@ function handleSaveEvaluationRules(payload) {
         });
         return { success: true, message: 'Evaluation rule deleted successfully.' };
       }
-      sheet.getRange(i + 1, 1).setValue(ruleKey);
-      sheet.getRange(i + 1, 2).setValue(ruleJson);
+      sheet.getRange(i + 1, 1, 1, 2).setValues([[safeSheetCellValue(ruleKey, 500), safeSheetCellValue(ruleJson, 48500)]]);
       invalidateSheetCache('EVALUATION_RULES');
       handleLogActivity({
         userId: payload.actorId || 'ADMIN',
@@ -23272,10 +23308,16 @@ function _upsertUserPrefRowInSheet_(userId, prefKey, prefValue) {
       }
     }
     if (targetRow > 0) {
-      var valRng = sheet.getRange(targetRow, valCol + 1);
-      try { valRng.setNumberFormat('@'); } catch (_nf1) {}
-      valRng.setValue(safeVal);
-      sheet.getRange(targetRow, updCol + 1).setValue(nowIso);
+      if (updCol === valCol + 1) {
+        var pairRng = sheet.getRange(targetRow, valCol + 1, 1, 2);
+        try { pairRng.setNumberFormat('@'); } catch (_nf1) {}
+        pairRng.setValues([[safeVal, nowIso]]);
+      } else {
+        var valRng = sheet.getRange(targetRow, valCol + 1);
+        try { valRng.setNumberFormat('@'); } catch (_nf1b) {}
+        valRng.setValue(safeVal);
+        sheet.getRange(targetRow, updCol + 1).setValue(nowIso);
+      }
     } else {
       var newRow = new Array(headers.length);
       for (var c = 0; c < headers.length; c++) newRow[c] = '-';
@@ -25683,6 +25725,14 @@ function processAsyncNotificationQueue() {
           remaining.push(job);
         } else {
           failed++;
+          try {
+            handleLogActivity({
+              userId: 'SYSTEM',
+              userName: 'Async Queue Worker',
+              activityType: 'ASYNC_QUEUE_FAILED',
+              details: 'Dropped ' + String(job.type || 'job') + ' notification after ' + job.retries + ' attempts.'
+            });
+          } catch (_logQErr) {}
         }
       }
     }

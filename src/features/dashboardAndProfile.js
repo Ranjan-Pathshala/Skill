@@ -527,8 +527,8 @@ export async function saveProfileChanges() {
       }
 
       if (password || confirmPassword) {
-        if (password.length < 4) {
-          showToast('⚠️ New password must be at least 4 characters.');
+        if (password.length < 8) {
+          showToast('⚠️ New password must be at least 8 characters.');
           passwordInput?.focus();
           return;
         }

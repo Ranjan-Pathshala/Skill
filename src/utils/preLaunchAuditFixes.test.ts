@@ -112,18 +112,18 @@ describe('Pre-Launch Deep Audit Fixes — Security, Anti-Freeze, Speed & Dead Co
     );
   });
 
-  it('6. Password validation enforces consistent 6-character minimum across frontend and backend', () => {
+  it('6. Password validation enforces consistent 8-character minimum across frontend and backend', () => {
     assert.ok(
-      !authAndNav.includes('pass.length < 4'),
-      'authAndNavigation.js must not allow < 6 char passwords during signup',
+      !authAndNav.includes('pass.length < 4') && !authAndNav.includes('password.trim().length < 6'),
+      'authAndNavigation.js must enforce at least 8 char passwords during signup',
     );
     assert.ok(
-      !authAndNav.includes('newPass.length < 4'),
-      'authAndNavigation.js must not allow < 6 char passwords during password reset',
+      !authAndNav.includes('newPass.length < 4') && !authAndNav.includes('newPassword.length < 6'),
+      'authAndNavigation.js must enforce at least 8 char passwords during password reset',
     );
     assert.ok(
       !adminPanel.includes('newPassword.length < 4'),
-      'adminPanel.js must not allow < 6 char passwords in admin user edit',
+      'adminPanel.js must enforce at least 8 char passwords in admin user edit',
     );
   });
 

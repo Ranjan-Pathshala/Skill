@@ -1670,8 +1670,8 @@ export async function handleSignupSubmit() {
         showSignupErr('Please Enter A Valid 10 - Digit Mobile Number.', 'signup-mobile');
         return;
       }
-      if (password.trim().length < 6) {
-        showSignupErr('Password Must Contain At Least 6 Characters.', 'signup-password');
+      if (password.trim().length < 8) {
+        showSignupErr('Password Must Contain At Least 8 Characters.', 'signup-password');
         return;
       }
 
@@ -2575,8 +2575,8 @@ export async function handleForgetPasswordSubmit() {
         if (waOtpInput) waOtpInput.focus();
         return;
       }
-      if (!newPassword || newPassword.length < 6) {
-        showToast('⚠️ Please Enter A New Password With At Least 6 Characters.');
+      if (!newPassword || newPassword.length < 8) {
+        showToast('⚠️ Please Enter A New Password With At Least 8 Characters.');
         if (newPassInput) newPassInput.focus();
         return;
       }

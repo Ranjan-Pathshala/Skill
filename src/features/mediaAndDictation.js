@@ -9507,6 +9507,7 @@ export function autoCalculateAudioWordsAndStrokes() {
       statsElem.innerText = `Auto Count - Words: ${words} | Strokes (Characters): ${strokes} | 5-Stroke Words: ${Math.round(strokes / 5)}`;
     }
 
+const _rpSubtabSearchTimers = {};
 export function activateAllSubtabs(type) {
       const inputIdMap = {
         pdf: 'pdf-search-input',
@@ -9517,58 +9518,71 @@ export function activateAllSubtabs(type) {
       };
       const searchEl = document.getElementById(inputIdMap[type] || '');
       const hasQuery = Boolean(searchEl && String(searchEl.value || '').trim().length > 0);
-
-      if (type === 'pdf' || type === 'audio') {
-        if (hasQuery) {
-          portalState.currentSubtabFilter[type] = 'ALL';
-          const container = document.getElementById(`${type}-subtabs`);
-          if (container) {
-            container.querySelectorAll('.subtab-btn').forEach((btn, idx) => {
-              if (idx === 0) btn.classList.add('active');
-              else btn.classList.remove('active');
-            });
+      const runNow = () => {
+        if (type === 'pdf' || type === 'audio') {
+          if (hasQuery) {
+            portalState.currentSubtabFilter[type] = 'ALL';
+            const container = document.getElementById(`${type}-subtabs`);
+            if (container) {
+              container.querySelectorAll('.subtab-btn').forEach((btn, idx) => {
+                if (idx === 0) btn.classList.add('active');
+                else btn.classList.remove('active');
+              });
+            }
           }
-        }
-        renderMaterialsList(type, portalState.currentSubtabFilter[type] || 'ALL');
-      } else if (type === 'pitman') {
-        if (hasQuery) {
-          portalState.currentSubtabFilter.pitman = 'ALL';
-          const container = document.getElementById('pitman-subtabs');
-          if (container) {
-            container.querySelectorAll('.subtab-btn').forEach((btn, idx) => {
-              if (idx === 0) btn.classList.add('active');
-              else btn.classList.remove('active');
-            });
+          renderMaterialsList(type, portalState.currentSubtabFilter[type] || 'ALL');
+        } else if (type === 'pitman') {
+          if (hasQuery) {
+            portalState.currentSubtabFilter.pitman = 'ALL';
+            const container = document.getElementById('pitman-subtabs');
+            if (container) {
+              container.querySelectorAll('.subtab-btn').forEach((btn, idx) => {
+                if (idx === 0) btn.classList.add('active');
+                else btn.classList.remove('active');
+              });
+            }
           }
-        }
-        renderPitmanList(portalState.currentSubtabFilter.pitman || 'ALL');
-      } else if (type === 'videocourse') {
-        if (hasQuery) {
-          portalState.currentSubtabFilter.videocourse = 'ALL';
-          const container = document.getElementById('videocourse-subtabs');
-          if (container) {
-            container.querySelectorAll('.subtab-btn').forEach((btn, idx) => {
-              if (idx === 0) btn.classList.add('active');
-              else btn.classList.remove('active');
-            });
+          renderPitmanList(portalState.currentSubtabFilter.pitman || 'ALL');
+        } else if (type === 'videocourse') {
+          if (hasQuery) {
+            portalState.currentSubtabFilter.videocourse = 'ALL';
+            const container = document.getElementById('videocourse-subtabs');
+            if (container) {
+              container.querySelectorAll('.subtab-btn').forEach((btn, idx) => {
+                if (idx === 0) btn.classList.add('active');
+                else btn.classList.remove('active');
+              });
+            }
           }
-        }
-        renderVideoCourseList(portalState.currentSubtabFilter.videocourse || 'ALL');
-      } else if (type === 'word') {
-        if (hasQuery) {
-          portalState.selectedCategoryFilter = 'ALL';
-          portalState.selectedAlphabet = 'ALL';
-          const catSelect = document.getElementById('words-category-filter');
-          if (catSelect) catSelect.value = 'ALL';
-          const alphabetBar = document.getElementById('alphabet-bar');
-          if (alphabetBar) {
-            alphabetBar.querySelectorAll('.alpha-btn').forEach((btn, idx) => {
-              if (idx === 0) btn.classList.add('active');
-              else btn.classList.remove('active');
-            });
+          renderVideoCourseList(portalState.currentSubtabFilter.videocourse || 'ALL');
+        } else if (type === 'word') {
+          if (hasQuery) {
+            portalState.selectedCategoryFilter = 'ALL';
+            portalState.selectedAlphabet = 'ALL';
+            const catSelect = document.getElementById('words-category-filter');
+            if (catSelect) catSelect.value = 'ALL';
+            const alphabetBar = document.getElementById('alphabet-bar');
+            if (alphabetBar) {
+              alphabetBar.querySelectorAll('.alpha-btn').forEach((btn, idx) => {
+                if (idx === 0) btn.classList.add('active');
+                else btn.classList.remove('active');
+              });
+            }
           }
+          renderWords(true);
         }
-        renderWords(true);
+      };
+      if (_rpSubtabSearchTimers[type]) {
+        clearTimeout(_rpSubtabSearchTimers[type]);
+        delete _rpSubtabSearchTimers[type];
+      }
+      if (!hasQuery) {
+        runNow();
+      } else {
+        _rpSubtabSearchTimers[type] = setTimeout(() => {
+          delete _rpSubtabSearchTimers[type];
+          runNow();
+        }, 120);
       }
     }
 

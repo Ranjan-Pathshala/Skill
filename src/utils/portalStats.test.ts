@@ -525,7 +525,7 @@ test('Pre-launch full audit, UX isolation, security & performance invariants', (
   assert.ok(configTs.includes("host.endsWith('.github.io')") && configTs.includes("host.endsWith('.pages.dev')"), 'isKnownStaticHost must recognize GitHub Pages and static CDN hosts');
   assert.ok(serverSrc.includes("app.head('/api/media-proxy', apiMediaLimiter"), 'HEAD /api/media-proxy must be rate-limited');
   assert.ok(serverSrc.includes('verifySessionWithGas') && serverSrc.includes('LIVE_PROCTORING_SESSIONS'), 'Proctoring heartbeat routes must authenticate caller sessions');
-  assert.ok(gasSrc.includes('trim().length >= 6'), 'backend/Code.gs isValidPassword must enforce at least 6 characters');
+  assert.ok(gasSrc.includes('trim().length >= 8'), 'backend/Code.gs isValidPassword must enforce at least 8 characters');
 
   // 5. Validation, error states, double-submit guards & lazy PDF imports
   const adminJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/adminPanel.js'), 'utf8');
