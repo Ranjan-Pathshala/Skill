@@ -423,32 +423,36 @@
       </div>
 
       <div class="card" id="batchhub-shorthand-pads-card" style="margin-bottom: 18px; border: 1px solid var(--border); background: var(--surface);">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--border);">
-          <div>
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--border);">
+          <div style="min-width: 0; flex: 1 1 260px;">
             <div style="font-size: 11px; font-weight: 700; color: var(--primary);">Shorthand Pad Review Desk</div>
             <h4 style="margin: 2px 0 0 0; color: var(--secondary); font-size: 15.5px; font-weight: 800; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <span><i class="fa-solid fa-book-open" style="color: var(--primary);"></i> Student Shorthand Notebook Submissions</span>
               <span id="batchhub-shorthand-pads-count" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">0 submissions</span>
             </h4>
-            <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Batch Monitors, Admins &amp; Superadmins inspect uploaded handwritten shorthand pages here; students see their uploads and mentor remarks.</p>
+            <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Batch Monitors, Admins &amp; Superadmins inspect uploaded handwritten shorthand pages here; switch to List view to scan many uploads fast.</p>
           </div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <select id="batchhub-pads-status-filter" class="form-control" style="width: auto; min-width: 135px; padding: 5px 10px; font-size: 12px; min-height: 34px;" onchange="if(typeof renderShorthandPadsGallery==='function') renderShorthandPadsGallery('batchhub')">
-              <option value="ALL">All Statuses</option>
-              <option value="Pending Review">Pending Review</option>
-              <option value="Reviewed">Reviewed</option>
-              <option value="Needs Practice">Needs Practice</option>
+          <div class="rp-pads-toolbar">
+            <input type="text" id="batchhub-pads-search-input" class="form-control rp-pads-search" placeholder="Search student, batch, or exercise..." oninput="if(typeof renderShorthandPadsGallery==='function') renderShorthandPadsGallery('batchhub', { resetPage: true })">
+            <select id="batchhub-pads-batch-filter" class="form-control rp-pads-select" onchange="if(typeof setShorthandPadsBatch==='function') setShorthandPadsBatch('batchhub', this.value)" aria-label="Filter by batch">
+              <option value="ALL">All Batches</option>
             </select>
+            <div id="batchhub-pads-view-toggle" class="rp-pads-view-toggle" role="group" aria-label="Submission layout">
+              <button type="button" class="rp-pads-view-btn" data-view="list" onclick="if(typeof setShorthandPadsView==='function') setShorthandPadsView('batchhub', 'list')" title="Compact list view"><i class="fa-solid fa-list"></i> <span>List</span></button>
+              <button type="button" class="rp-pads-view-btn" data-view="grid" onclick="if(typeof setShorthandPadsView==='function') setShorthandPadsView('batchhub', 'grid')" title="Grid card view"><i class="fa-solid fa-grip"></i> <span>Grid</span></button>
+            </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof loadShorthandPadsFromServer==='function') loadShorthandPadsFromServer('batchhub', true)">
               <i class="fa-solid fa-rotate"></i> Load Submissions
             </button>
           </div>
         </div>
-        <div id="batchhub-shorthand-pads-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 14px; align-items: start;">
+        <div id="batchhub-pads-summary-strip" class="rp-pads-summary-strip"></div>
+        <div id="batchhub-shorthand-pads-list" class="rp-pads-collection is-grid">
           <div style="grid-column: 1 / -1; text-align: center; padding: 18px; color: var(--text-muted); font-size: 12.5px; border: 1px dashed var(--border); border-radius: 10px;">
             Click <strong>Load Submissions</strong> or upload a shorthand pad photo from the Dictation Room to inspect handwritten shorthand notes here.
           </div>
         </div>
+        <div id="batchhub-pads-pagination" class="rp-pads-pagination"></div>
       </div>
 
       <!-- SECTION 06: VIDEO TUTORIALS & REFERENCE LIBRARY -->

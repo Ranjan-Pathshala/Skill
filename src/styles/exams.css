@@ -1271,13 +1271,23 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       isolation: isolate;
       position: relative;
       z-index: 1;
+      display: flex;
+      flex-direction: column;
+      flex: 0 0 auto;
+      height: auto;
+      min-height: auto;
+      max-height: none;
       width: 100%;
       max-width: 100%;
       min-width: 0;
       box-sizing: border-box;
-      overflow-x: hidden;
+      overflow: visible;
     }
     .rp-comparison-inner-shell > * {
+      flex: 0 0 auto;
+      flex-shrink: 0;
+      height: auto;
+      max-height: none;
       min-width: 0;
       max-width: 100%;
       box-sizing: border-box;
@@ -1288,15 +1298,19 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
 
       /* Compact Mobile Scorecard & Evaluation Summary (Item #16) */
       .rp-comparison-inner-shell {
-        padding: 10px 10px 24px !important;
+        padding: 10px 10px 28px !important;
         gap: 10px !important;
         width: 100% !important;
         max-width: 100% !important;
         min-width: 0 !important;
         box-sizing: border-box !important;
-        overflow-x: hidden !important;
+        overflow: visible !important;
       }
       .rp-comparison-inner-shell > * {
+        flex: 0 0 auto !important;
+        flex-shrink: 0 !important;
+        height: auto !important;
+        max-height: none !important;
         min-width: 0 !important;
         max-width: 100% !important;
         box-sizing: border-box !important;

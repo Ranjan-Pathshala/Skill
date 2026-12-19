@@ -45,36 +45,36 @@
     </div>
 
     <!-- Collapsible Date Range & Server Fetch Drawer (Hidden by default; opened via Date Range button) -->
-    <div id="history-date-range-group" style="display: none; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; background: var(--background); border: 1px solid var(--border);">
-      <div style="display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; justify-content: space-between;">
-        <div class="rp-history-date-inputs-row" style="display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; flex: 1 1 280px; min-width: 0; width: 100%;">
-          <div class="rp-mobile-date-field" style="flex: 1 1 145px; min-width: 135px;">
-            <label for="history-start-date" style="display: block; font-size: 11px; font-weight: 800; color: var(--text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.03em;">From Date</label>
-            <input type="date" id="history-start-date" class="form-control rp-date-input-visible" title="Start Date" aria-label="From Date" placeholder="YYYY-MM-DD" onchange="window.onHistoryDateFilterChange()" style="width: 100%; min-height: 40px; padding: 7px 10px; font-size: 13px; margin: 0;">
+    <div id="history-date-range-group" class="rp-history-date-drawer" style="display: none;">
+      <div class="rp-history-date-layout">
+        <div class="rp-history-date-inputs-row">
+          <div class="rp-mobile-date-field">
+            <label for="history-start-date" class="rp-history-date-label">From Date</label>
+            <input type="date" id="history-start-date" class="form-control rp-date-input-visible" title="Start Date" aria-label="From Date" placeholder="YYYY-MM-DD" onchange="window.onHistoryDateFilterChange()">
           </div>
-          <div class="rp-mobile-date-field" style="flex: 1 1 145px; min-width: 135px;">
-            <label for="history-end-date" style="display: block; font-size: 11px; font-weight: 800; color: var(--text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.03em;">To Date</label>
-            <input type="date" id="history-end-date" class="form-control rp-date-input-visible" title="End Date" aria-label="To Date" placeholder="YYYY-MM-DD" onchange="window.onHistoryDateFilterChange()" style="width: 100%; min-height: 40px; padding: 7px 10px; font-size: 13px; margin: 0;">
+          <div class="rp-mobile-date-field">
+            <label for="history-end-date" class="rp-history-date-label">To Date</label>
+            <input type="date" id="history-end-date" class="form-control rp-date-input-visible" title="End Date" aria-label="To Date" placeholder="YYYY-MM-DD" onchange="window.onHistoryDateFilterChange()">
           </div>
-          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="window.loadUserHistoryServerPage(true)" title="Fetch History for Selected Date Range" style="min-height: 36px; padding: 6px 13px; font-size: 12px; font-weight: 700;">
+          <div class="rp-history-date-actions">
+            <button type="button" class="btn btn-primary btn-sm rp-history-fetch-btn" onclick="window.loadUserHistoryServerPage(true)" title="Fetch History for Selected Date Range">
               <i class="fa-solid fa-magnifying-glass"></i> Fetch Range
             </button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="window.clearHistoryDateRange()" title="Clear Date Range Filter" style="min-height: 36px; padding: 6px 11px; font-size: 12px; font-weight: 700;">
+            <button type="button" class="btn btn-secondary btn-sm rp-history-clear-btn" onclick="window.clearHistoryDateRange()" title="Clear Date Range Filter">
               <i class="fa-solid fa-rotate-left"></i> Clear
             </button>
           </div>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-          <span style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Quick:</span>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="window.applyHistoryDatePreset(0)" style="min-height: 30px; padding: 4px 9px; font-size: 11px; font-weight: 700;">Today</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="window.applyHistoryDatePreset(7)" style="min-height: 30px; padding: 4px 9px; font-size: 11px; font-weight: 700;">Last 7 Days</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="window.applyHistoryDatePreset(30)" style="min-height: 30px; padding: 4px 9px; font-size: 11px; font-weight: 700;">Last 30 Days</button>
+        <div class="rp-history-quick-row">
+          <span class="rp-history-quick-lbl">Quick:</span>
+          <button type="button" class="btn btn-secondary btn-sm rp-history-quick-btn" onclick="window.applyHistoryDatePreset(0)">Today</button>
+          <button type="button" class="btn btn-secondary btn-sm rp-history-quick-btn" onclick="window.applyHistoryDatePreset(7)">7D</button>
+          <button type="button" class="btn btn-secondary btn-sm rp-history-quick-btn" onclick="window.applyHistoryDatePreset(30)">30D</button>
         </div>
       </div>
-      <div id="history-date-range-status" style="margin-top: 8px; font-size: 11.5px; color: var(--text-muted); font-weight: 600;">
-        Pick a start and/or end date to filter immediately, or click <strong>Fetch Range</strong> to load records directly from the server.
+      <div id="history-date-range-status" class="rp-history-date-status">
+        Filter instantly by date or tap <strong>Fetch Range</strong> to load from server.
       </div>
     </div>
     

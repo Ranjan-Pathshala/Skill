@@ -613,12 +613,18 @@ export function renderBookStoreGrid() {
           ${hasPhysical ? `
             <div class="rp-book-price-row">
               <span class="rp-book-price-lbl"><i class="fa-solid fa-box"></i> Physical Copy</span>
-              <strong class="rp-book-price-val mono-num">₹${formatInr(b.physicalPrice)}${b.stockQty <= 0 ? ' <span class="rp-book-stock-out">(Out of stock)</span>' : (b.stockQty < 10 ? ` <span class="rp-book-stock-low">(${b.stockQty} left)</span>` : '')}</strong>
+              <span class="rp-book-price-end">
+                <strong class="rp-book-price-val mono-num">₹${formatInr(b.physicalPrice)}</strong>
+                ${b.stockQty <= 0 ? '<span class="rp-book-stock-out rp-book-stock-badge">Out of stock</span>' : (b.stockQty < 10 ? `<span class="rp-book-stock-low rp-book-stock-badge">${b.stockQty} left</span>` : '')}
+              </span>
             </div>` : ''}
           ${hasVirtual ? `
             <div class="rp-book-price-row">
               <span class="rp-book-price-lbl"><i class="fa-solid fa-file-pdf" style="color:${b.virtualAvailable ? '#0d9488' : '#dc2626'};"></i> Virtual eBook</span>
-              <strong class="rp-book-price-val mono-num" style="color: ${b.virtualAvailable ? '#0d9488' : '#64748b'};">₹${formatInr(b.virtualPrice)}${!b.virtualAvailable ? ' <span class="rp-book-stock-out">(Unavailable)</span>' : ''}</strong>
+              <span class="rp-book-price-end">
+                <strong class="rp-book-price-val mono-num" style="color: ${b.virtualAvailable ? '#0d9488' : '#64748b'};">₹${formatInr(b.virtualPrice)}</strong>
+                ${!b.virtualAvailable ? '<span class="rp-book-stock-out rp-book-stock-badge">Unavailable</span>' : ''}
+              </span>
             </div>
             <div class="rp-book-validity-row">
               <span class="mono-num"><i class="fa-solid fa-clock" style="color:#0d9488;"></i> ${escapeHtml(formatBookVirtualValidityLabel(b))}</span>
@@ -795,13 +801,18 @@ export async function downloadWatermarkedVirtualBook(bookId) {
       if (dlTimer) clearTimeout(dlTimer);
     }
     const cLen = Number(resp?.headers?.get('content-length') || 0);
-    if (!resp.ok || cLen > 420 * 1024 * 1024) {
+    const MAX_VIRTUAL_BOOK_WM_BYTES = 420 * 1024 * 1024;
+    const SERVER_STREAM_WM_BYTES = 35 * 1024 * 1024;
+    if (!resp.ok || cLen > MAX_VIRTUAL_BOOK_WM_BYTES || cLen > SERVER_STREAM_WM_BYTES) {
       try { await resp?.body?.cancel(); } catch (_c) {}
       if (await delegateToUniversalDownloader()) return;
       throw new Error('Could not fetch eBook PDF stream.');
     }
     const [rawBuf] = await Promise.all([resp.arrayBuffer(), pdfLibWarmPromise]);
     const rawBytes = new Uint8Array(rawBuf);
+    if (rawBytes.byteLength > SERVER_STREAM_WM_BYTES) {
+      if (await delegateToUniversalDownloader()) return;
+    }
     const u = portalState.currentUser || {};
     const rawStamp = `RP SKILL LICENSED TO: ${u.name || 'Student'} | ${u.email || u.userId || ''} | ${u.mobile || u.phone || ''}`;
     const wmResult = await stampTopWatermarkOnPdfBytes(rawBytes, rawStamp, { includeDiagonal: true });
@@ -1507,15 +1518,15 @@ export function openBookCheckoutModal(bookId, preferredFormat = '') {
     const fPrice = Math.max(0, Number(f.price ?? 0) || 0);
     const fMrp = Math.max(0, Number(f.mrpPrice ?? fPrice) || 0);
     return `
-      <label class="rp-book-format-option ${isSel ? 'is-selected' : ''} ${isUnavailable ? 'is-disabled' : ''}" data-fmt="${f.key}" ${isUnavailable ? '' : `onclick="onBookCheckoutFormatChange('${f.key}', '${escapeHtml(String(book.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')"`} style="${isUnavailable ? 'opacity:0.55; cursor:not-allowed;' : ''}">
-        <span style="display:flex; align-items:center; gap:8px;">
+      <label class="rp-book-format-option ${isSel ? 'is-selected' : ''} ${isUnavailable ? 'is-disabled' : ''}" data-fmt="${f.key}" ${isUnavailable ? '' : `onclick="onBookCheckoutFormatChange('${f.key}', '${escapeHtml(String(book.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')"`} style="${isUnavailable ? 'opacity:0.55; cursor:not-allowed;' : ''} gap:10px; flex-wrap:wrap;">
+        <span style="display:flex; align-items:center; gap:8px; min-width:0; flex:1 1 160px;">
           <input type="radio" name="book-checkout-fmt" value="${f.key}" ${isSel ? 'checked' : ''} ${isUnavailable ? 'disabled' : ''} ${isUnavailable ? '' : `onchange="onBookCheckoutFormatChange('${f.key}', '${escapeHtml(String(book.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')"`}>
-          <span>
+          <span style="min-width:0;">
             <strong style="display:block; font-size:13px; color: var(--secondary);">${escapeHtml(f.label)}</strong>
-            <small style="font-size:11px; color: ${isUnavailable ? '#dc2626' : 'var(--text-muted)'}; font-weight: ${isUnavailable ? '700' : '400'};">${escapeHtml(subMsg)}</small>
+            <small style="display:block; font-size:11px; color: ${isUnavailable ? '#dc2626' : 'var(--text-muted)'}; font-weight: ${isUnavailable ? '700' : '400'}; line-height:1.35;">${escapeHtml(subMsg)}</small>
           </span>
         </span>
-        <span style="text-align:right; white-space:nowrap;">
+        <span style="text-align:right; white-space:nowrap; flex-shrink:0;">
           ${fMrp > fPrice ? `<span style="display:block; font-size:10.5px; color:var(--text-muted); text-decoration:line-through; font-variant-numeric:tabular-nums;">₹${formatInr(fMrp)}</span>` : ''}
           <strong style="font-size: 14px; color: ${isUnavailable ? '#64748b' : 'var(--primary)'}; font-variant-numeric: tabular-nums;">₹${formatInr(fPrice)}</strong>
         </span>

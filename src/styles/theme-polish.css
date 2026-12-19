@@ -5737,9 +5737,51 @@ table td .btn-secondary {
 }
 
 /* 8. Attractive Executive Detailed Scorecard Styles (Item #18) */
+#modal-viewport:has(.rp-comparison-inner-shell) {
+  display: block !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+.rp-comparison-inner-shell {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  height: auto !important;
+  min-height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+.rp-comparison-inner-shell > * {
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+.rp-comparison-inner-shell .mono-num,
+.rp-sc-scoring-formula-box,
+.rp-sc-scoring-formula-box .mono-num,
+.rp-sc-passage-pane-head,
+.rp-sc-passage-pane-head .mono-num,
+.rp-sc-panel-head .mono-num,
+.rp-sc-kpi-sub.mono-num,
+.rp-sc-stat-v.mono-num,
+.rp-sc-studio-hero .mono-num {
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+.rp-sc-passage-pane {
+  overflow: visible !important;
+}
 .rp-sc-studio-hero {
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   isolation: isolate;
   z-index: 1;
   border-radius: 18px;
@@ -5767,11 +5809,14 @@ table td .btn-secondary {
 .rp-sc-studio-kicker {
   font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
+  line-height: 1.45;
   text-transform: uppercase;
   color: #7dd3fc;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
+  white-space: normal;
   overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .rp-sc-studio-title {
@@ -6502,11 +6547,30 @@ header {
   gap: 12px;
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  overflow: visible;
   min-width: 0;
   max-width: 100%;
+  height: auto;
   box-sizing: border-box;
   box-shadow: 0 6px 18px -12px rgba(15, 23, 42, 0.14);
+}
+.rp-sc-scoring-formula-box {
+  margin-top: 2px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(37, 99, 235, 0.06);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text);
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  box-sizing: border-box;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .rp-sc-panel-head {
   display: flex;
@@ -6529,10 +6593,13 @@ header {
   margin: 0;
   font-size: 14px;
   font-weight: 800;
+  line-height: 1.35;
   color: var(--secondary);
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  white-space: normal;
 }
 .rp-sc-transcript-dock {
   margin-top: auto;
@@ -6556,8 +6623,9 @@ header {
   isolation: isolate;
   min-width: 0;
   max-width: 100%;
+  height: auto;
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: visible;
   box-shadow: 0 6px 18px -12px rgba(15, 23, 42, 0.12);
 }
 .rp-sc-diff-shell #comparison-error-legend-bar,
@@ -6635,8 +6703,9 @@ header {
   gap: 3px;
   min-width: 0;
   max-width: 100%;
+  height: auto;
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: visible;
 }
 .rp-sc-stat-k {
   font-size: 10.5px;
@@ -6658,16 +6727,17 @@ header {
 .rp-sc-err-tile {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  overflow: visible;
   background: var(--background);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 10px 11px;
+  padding: 11px 11px 10px;
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
   max-width: 100%;
+  height: auto;
   box-sizing: border-box;
 }
 .rp-sc-err-tile::before {
@@ -6992,24 +7062,51 @@ body.dark-mode .rp-sc-correct-pill {
   contain-intrinsic-size: auto 320px;
 }
 
-/* #9 Mobile History Date Range Visible Fields (Never Blank on iOS/Android) */
+/* #9 Compact History Date Range Drawer (Clean & Space-Saving on Mobile) */
+.rp-history-date-drawer {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  box-sizing: border-box;
+}
+.rp-history-date-layout {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: space-between;
+}
 .rp-history-date-inputs-row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: flex-end;
+  flex: 1 1 320px;
+  min-width: 0;
 }
 .rp-mobile-date-field {
-  flex: 1 1 140px;
+  flex: 1 1 135px;
   min-width: 0;
+}
+.rp-history-date-label {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 .rp-date-input-visible {
   width: 100% !important;
   min-width: 0 !important;
-  min-height: 40px !important;
-  padding: 7px 10px !important;
-  font-size: 13px !important;
+  min-height: 36px !important;
+  padding: 5px 9px !important;
+  font-size: 12.5px !important;
   font-weight: 600 !important;
+  margin: 0 !important;
   border: 1.5px solid var(--border-strong, var(--border)) !important;
   border-radius: 8px !important;
   background-color: var(--surface) !important;
@@ -7018,6 +7115,52 @@ body.dark-mode .rp-sc-correct-pill {
   color-scheme: light;
   box-sizing: border-box !important;
   appearance: auto;
+}
+.rp-history-date-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rp-history-fetch-btn,
+.rp-history-clear-btn {
+  min-height: 36px !important;
+  padding: 5px 12px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  white-space: nowrap;
+}
+.rp-history-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.rp-history-quick-row::-webkit-scrollbar {
+  display: none;
+}
+.rp-history-quick-lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+.rp-history-quick-btn {
+  min-height: 28px !important;
+  padding: 3px 9px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.rp-history-date-status {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  font-weight: 600;
 }
 [data-theme="dark"] .rp-date-input-visible,
 body.dark-mode .rp-date-input-visible {
@@ -7028,15 +7171,63 @@ body.dark-mode .rp-date-input-visible {
   border-color: #374b73 !important;
 }
 @media (max-width: 640px) {
+  .rp-history-date-drawer {
+    padding: 8px 9px !important;
+    margin-bottom: 10px !important;
+    border-radius: 10px !important;
+  }
+  .rp-history-date-layout {
+    gap: 6px !important;
+  }
   .rp-history-date-inputs-row {
-    width: 100%;
+    width: 100% !important;
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 8px !important;
+    gap: 6px !important;
+    flex: 1 1 100% !important;
   }
   .rp-mobile-date-field {
     min-width: 0 !important;
     width: 100% !important;
+  }
+  .rp-history-date-label {
+    font-size: 10px !important;
+    margin-bottom: 2px !important;
+  }
+  .rp-date-input-visible {
+    min-height: 34px !important;
+    padding: 4px 7px !important;
+    font-size: 12px !important;
+  }
+  .rp-history-date-actions {
+    grid-column: 1 / -1 !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  .rp-history-fetch-btn,
+  .rp-history-clear-btn {
+    min-height: 32px !important;
+    padding: 4px 10px !important;
+    font-size: 11.5px !important;
+    justify-content: center !important;
+  }
+  .rp-history-quick-row {
+    width: 100% !important;
+    gap: 5px !important;
+  }
+  .rp-history-quick-btn {
+    min-height: 26px !important;
+    padding: 2px 8px !important;
+    font-size: 10.5px !important;
+  }
+  .rp-history-date-status {
+    margin-top: 4px !important;
+    font-size: 10.5px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -7595,19 +7786,58 @@ body.dark-mode .rp-book-review-btn {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.rp-book-price-end {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+}
 .rp-book-price-val {
   color: var(--secondary);
   font-weight: 800;
   min-width: 0;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.rp-book-stock-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  flex-shrink: 0;
+  letter-spacing: 0.01em;
 }
 .rp-book-stock-out {
-  color: #dc2626;
-  font-size: 10.5px;
+  color: #b91c1c;
+  font-size: 10px;
+  background: rgba(220, 38, 38, 0.1);
+  border: 1px solid rgba(220, 38, 38, 0.24);
 }
 .rp-book-stock-low {
-  color: #d97706;
-  font-size: 10.5px;
+  color: #b45309;
+  font-size: 10px;
+  background: rgba(217, 119, 6, 0.1);
+  border: 1px solid rgba(217, 119, 6, 0.24);
+}
+[data-theme="dark"] .rp-book-stock-out,
+body.dark-mode .rp-book-stock-out {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+[data-theme="dark"] .rp-book-stock-low,
+body.dark-mode .rp-book-stock-low {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.35);
 }
 .rp-book-validity-row {
   font-size: 10.5px;
@@ -13391,17 +13621,271 @@ body.dark-mode .rp-ps-section-hint {
   }
 }
 
-/* Shorthand Notebook Submission Cards & Full-Size Lightbox Polish */
+/* Shorthand Notebook Submissions: Scalable List/Grid, Summary Strip, Inline Review Drawer & Pagination */
+.rp-pads-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+.rp-pads-search {
+  width: 205px;
+  max-width: 100%;
+  min-height: 34px;
+  font-size: 12px;
+  padding: 5px 10px;
+  margin: 0;
+}
+.rp-pads-select {
+  width: auto;
+  min-width: 125px;
+  min-height: 34px;
+  font-size: 12px;
+  padding: 5px 9px;
+  margin: 0;
+}
+.rp-pads-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--background);
+}
+.rp-pads-view-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 6px 9px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.rp-pads-view-btn + .rp-pads-view-btn {
+  border-left: 1px solid var(--border);
+}
+.rp-pads-view-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+.rp-pads-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+.rp-pads-summary-strip:empty {
+  display: none;
+}
+.rp-pads-summary-chip {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--secondary);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.rp-pads-summary-chip strong {
+  font-size: 12px;
+  font-weight: 800;
+}
+.rp-pads-summary-chip.is-pending strong { color: #2563eb; }
+.rp-pads-summary-chip.is-reviewed strong { color: #059669; }
+.rp-pads-summary-chip.is-practice strong { color: #d97706; }
+.rp-pads-summary-chip.is-active {
+  border-color: var(--primary);
+  background: rgba(37, 99, 235, 0.1);
+}
+.rp-pads-collection.is-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 245px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.rp-pads-collection.is-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.rp-pad-row {
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.rp-pad-row.is-expanded {
+  border-color: var(--primary);
+}
+.rp-pad-row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.rp-pad-row-thumb {
+  position: relative;
+  width: 68px;
+  height: 50px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #0f172a;
+  padding: 0;
+  cursor: zoom-in;
+}
+.rp-pad-row-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.rp-pad-row-zoom {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  font-size: 9px;
+  color: #fff;
+  background: rgba(15, 23, 42, 0.8);
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.rp-pad-row-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rp-pad-row-student {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 13px;
+  color: var(--secondary);
+}
+.rp-pad-row-batch {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary);
+}
+.rp-pad-row-date {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+.rp-pad-row-exercise {
+  font-size: 11.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rp-pad-row-tag {
+  color: var(--text-muted);
+}
+.rp-pad-row-remark-preview,
+.rp-pad-row-note-preview {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rp-pad-row-remark-preview {
+  color: #059669;
+  font-weight: 600;
+}
+.rp-pad-row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.rp-pad-status-label {
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.rp-pad-status-label.is-pending { color: #2563eb; }
+.rp-pad-status-label.is-reviewed { color: #059669; }
+.rp-pad-status-label.is-practice { color: #d97706; }
+.rp-pad-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rp-pad-mini-btn {
+  min-height: 28px !important;
+  padding: 3px 8px !important;
+  font-size: 11px !important;
+  white-space: nowrap;
+}
+.rp-pad-mini-btn.is-danger {
+  color: #9f1239;
+  border-color: rgba(225, 29, 72, 0.28);
+  background: transparent;
+}
+.rp-pad-row-drawer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.rp-pads-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.rp-pads-pagination:empty {
+  display: none;
+}
+.rp-pads-page-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.rp-pads-page-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.rp-pads-page-ind {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--secondary);
+}
 .rp-shorthand-pad-card {
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  overflow: hidden;
 }
 .rp-shorthand-pad-thumb {
   width: 100%;
-  height: 175px;
-  max-height: 185px;
+  height: 145px;
+  max-height: 165px;
 }
 .rp-shorthand-pad-thumb img {
   width: 100%;
@@ -13410,9 +13894,30 @@ body.dark-mode .rp-ps-section-hint {
   object-position: center;
 }
 @media (max-width: 640px) {
+  .rp-pads-toolbar {
+    width: 100%;
+  }
+  .rp-pads-search {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .rp-pads-select {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+  }
+  .rp-pad-row-main {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .rp-pad-row-right {
+    width: 100%;
+    justify-content: space-between;
+    padding-top: 4px;
+    border-top: 1px dashed var(--border);
+  }
   .rp-shorthand-pad-thumb {
-    height: 155px !important;
-    max-height: 165px !important;
+    height: 135px !important;
+    max-height: 150px !important;
   }
   #shorthand-pad-lightbox-modal {
     padding: 4px !important;

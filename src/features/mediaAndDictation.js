@@ -4848,9 +4848,10 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
           <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
             <input type="text" id="ref-video-jump-time-input" placeholder="MM:SS" style="width: 82px; padding: 3px 7px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #fff; font-size: 11.5px; font-weight: 700; margin: 0; min-height: 28px;" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.seekActiveMediaPlayerToInput('ref-video-jump-time-input');}">
             <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 28px;" onclick="window.seekActiveMediaPlayerToInput('ref-video-jump-time-input')">Go</button>
+            ${isRefVideoYouTube ? '' : `
             <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#cbd5e1; margin:0 0 0 4px;">
               Speed:
-              <select id="ref-video-speed-select" onchange="window.setActiveRefVideoSpeed && window.setActiveRefVideoSpeed(this.value)" title="${isRefVideoYouTube ? 'Stream Playback Speed (up to 2.0x)' : 'Video Playback Speed (up to 4.0x)'}" style="width: 74px; padding: 3px 6px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #fff; font-size: 11.5px; font-weight: 800; margin: 0; min-height: 28px;">
+              <select id="ref-video-speed-select" onchange="window.setActiveRefVideoSpeed && window.setActiveRefVideoSpeed(this.value)" title="Video Playback Speed (up to 4.0x)" style="width: 74px; padding: 3px 6px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #fff; font-size: 11.5px; font-weight: 800; margin: 0; min-height: 28px;">
                 <option value="0.5">0.5x</option>
                 <option value="0.75">0.75x</option>
                 <option value="1" selected>1.0x</option>
@@ -4858,19 +4859,16 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
                 <option value="1.5">1.5x</option>
                 <option value="1.75">1.75x</option>
                 <option value="2">2.0x</option>
-                ${isRefVideoYouTube ? '' : `
                 <option value="2.25">2.25x</option>
                 <option value="2.5">2.5x</option>
                 <option value="3">3.0x</option>
                 <option value="3.5">3.5x</option>
-                <option value="4">4.0x</option>`}
+                <option value="4">4.0x</option>
               </select>
-            </label>
+            </label>`}
             ${clipLabelText ? `<span style="font-size:10.5px; font-weight:800; color:#34d399; background:rgba(16,185,129,0.16); padding:2px 7px; border-radius:999px;">✂️ ${escapeHtml(clipCfg.startLabel || '00:00')} – ${escapeHtml(clipCfg.endLabel || 'End')}</span>` : ''}
           </div>
           <div id="ref-video-jump-presets" style="display: flex; gap: 5px; flex-wrap: wrap; align-items: center;">
-            <button type="button" class="btn btn-sm rp-video-jump-pill" onclick="window.seekActiveMediaPlayerByOffset(-30)">-30s</button>
-            <button type="button" class="btn btn-sm rp-video-jump-pill" onclick="window.seekActiveMediaPlayerByOffset(30)">+30s</button>
             <span id="ref-video-dynamic-presets" style="display: inline-flex; gap: 5px; flex-wrap: wrap; align-items: center;">${initialPresetHtml}</span>
           </div>
         </div>
@@ -4929,7 +4927,6 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
                       <option value="2">2.0x</option>
                     </select>
                     <button type="button" id="rp-stealth-mute-btn" class="rp-stealth-btn" onclick="window.toggleStealthRefVideoMute()" title="Mute / Unmute" aria-label="Mute or Unmute"><i class="fa-solid fa-volume-high"></i></button>
-                    <button type="button" class="rp-stealth-btn" onclick="togglePortalFullscreen()" title="Fullscreen" aria-label="Fullscreen"><i class="fa-solid fa-expand"></i></button>
                   </div>
                 </div>
               </div>
@@ -16560,24 +16557,128 @@ window.loadShorthandPadsFromServer = async function(targetContext = 'batchhub', 
         }
     };
 
-window.renderShorthandPadsGallery = function(targetContext = 'batchhub') {
+window.__rpShorthandPadsUiState = window.__rpShorthandPadsUiState || {
+    admin: { page: 1, view: 'auto', batch: 'ALL', status: 'ALL', expanded: {} },
+    batchhub: { page: 1, view: 'auto', batch: 'ALL', status: 'ALL', expanded: {} }
+};
+
+window.getShorthandPadsCtxState = function(targetContext = 'batchhub') {
+    const key = targetContext === 'admin' ? 'admin' : 'batchhub';
+    if (!window.__rpShorthandPadsUiState) window.__rpShorthandPadsUiState = {};
+    if (!window.__rpShorthandPadsUiState[key]) {
+        window.__rpShorthandPadsUiState[key] = { page: 1, view: 'auto', batch: 'ALL', status: 'ALL', expanded: {} };
+    }
+    if (!window.__rpShorthandPadsUiState[key].status) {
+        window.__rpShorthandPadsUiState[key].status = 'ALL';
+    }
+    return window.__rpShorthandPadsUiState[key];
+};
+
+window.setShorthandPadsStatus = function(targetContext = 'batchhub', status = 'ALL') {
+    const st = window.getShorthandPadsCtxState(targetContext);
+    st.status = String(status || 'ALL');
+    window.renderShorthandPadsGallery(targetContext, { resetPage: true });
+};
+
+window.setShorthandPadsBatch = function(targetContext = 'batchhub', batch = 'ALL') {
+    const st = window.getShorthandPadsCtxState(targetContext);
+    st.batch = String(batch || 'ALL');
+    window.renderShorthandPadsGallery(targetContext, { resetPage: true });
+};
+
+window.setShorthandPadsView = function(targetContext = 'batchhub', viewMode = 'list') {
+    const st = window.getShorthandPadsCtxState(targetContext);
+    st.view = viewMode === 'grid' ? 'grid' : 'list';
+    window.renderShorthandPadsGallery(targetContext, { resetPage: true });
+};
+
+window.setShorthandPadsPage = function(targetContext = 'batchhub', nextPage = 1) {
+    const st = window.getShorthandPadsCtxState(targetContext);
+    st.page = Math.max(1, Number(nextPage) || 1);
+    window.renderShorthandPadsGallery(targetContext);
+    const listEl = document.getElementById(targetContext === 'admin' ? 'admin-shorthand-pads-list' : 'batchhub-shorthand-pads-list');
+    if (listEl && typeof listEl.scrollIntoView === 'function') {
+        try { listEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_e) {}
+    }
+};
+
+window.toggleShorthandPadDrawer = function(targetContext = 'batchhub', padId = '') {
+    if (!padId) return;
+    const st = window.getShorthandPadsCtxState(targetContext);
+    if (!st.expanded) st.expanded = {};
+    st.expanded[padId] = !st.expanded[padId];
+    window.renderShorthandPadsGallery(targetContext);
+};
+
+window.renderShorthandPadsGallery = function(targetContext = 'batchhub', opts = {}) {
         const isAdminCtx = targetContext === 'admin';
+        const ctxKey = isAdminCtx ? 'admin' : 'batchhub';
+        const st = window.getShorthandPadsCtxState(ctxKey);
+        if (opts && opts.resetPage) st.page = 1;
+
         const listEl = document.getElementById(isAdminCtx ? 'admin-shorthand-pads-list' : 'batchhub-shorthand-pads-list');
         const countEl = document.getElementById(isAdminCtx ? 'admin-shorthand-pads-count' : 'batchhub-shorthand-pads-count');
-        const statusSel = document.getElementById(isAdminCtx ? 'admin-pads-status-filter' : 'batchhub-pads-status-filter');
-        const searchIn = isAdminCtx ? document.getElementById('admin-pads-search-input') : null;
+        const batchSel = document.getElementById(isAdminCtx ? 'admin-pads-batch-filter' : 'batchhub-pads-batch-filter');
+        const searchIn = document.getElementById(isAdminCtx ? 'admin-pads-search-input' : 'batchhub-pads-search-input');
+        const summaryEl = document.getElementById(isAdminCtx ? 'admin-pads-summary-strip' : 'batchhub-pads-summary-strip');
+        const paginationEl = document.getElementById(isAdminCtx ? 'admin-pads-pagination' : 'batchhub-pads-pagination');
+        const viewToggleEl = document.getElementById(isAdminCtx ? 'admin-pads-view-toggle' : 'batchhub-pads-view-toggle');
         if (!listEl) return;
 
         const rawPads = Array.isArray(window.__serverShorthandPadsCache) ? window.__serverShorthandPadsCache : [];
-        const statusVal = statusSel ? statusSel.value : 'ALL';
+        const _escPadJsAttr = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+        // Populate batch filter options dynamically while preserving active choice
+        const batchNames = Array.from(new Set(rawPads.map(p => String(p.Batch || 'General').trim() || 'General'))).sort((a, b) => a.localeCompare(b));
+        if (st.batch !== 'ALL' && !batchNames.includes(st.batch)) st.batch = 'ALL';
+        if (batchSel) {
+            const desiredBatchOpts = `<option value="ALL">All Batches</option>` + batchNames.map(b => `<option value="${escapeHtml(b)}" ${st.batch === b ? 'selected' : ''}>${escapeHtml(b)}</option>`).join('');
+            if (batchSel.dataset.batchSig !== batchNames.join('||')) {
+                batchSel.innerHTML = desiredBatchOpts;
+                batchSel.dataset.batchSig = batchNames.join('||');
+            }
+            batchSel.value = st.batch;
+        }
+
+        const statusVal = String(st.status || 'ALL');
         const q = searchIn ? searchIn.value.trim().toLowerCase() : '';
 
-        const filtered = rawPads.filter(p => {
-            if (statusVal !== 'ALL' && String(p.ReviewStatus || 'Pending Review') !== statusVal) return false;
+        // Compute status summary counts over batch + search scope
+        const scopedForCounts = rawPads.filter(p => {
+            if (st.batch !== 'ALL' && (String(p.Batch || 'General').trim() || 'General') !== st.batch) return false;
             if (q) {
-                const hay = `${p.UserName || ''} ${p.Batch || ''} ${p.MaterialTitle || ''} ${p.DiagnosisTag || ''} ${p.Notes || ''}`.toLowerCase();
+                const hay = `${p.UserName || ''} ${p.Batch || ''} ${p.MaterialTitle || ''} ${p.DiagnosisTag || ''} ${p.Notes || ''} ${p.ReviewerRemarks || ''}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
+            return true;
+        });
+        let pendingCount = 0;
+        let reviewedCount = 0;
+        let needsPracticeCount = 0;
+        scopedForCounts.forEach(p => {
+            const s = String(p.ReviewStatus || 'Pending Review');
+            if (s === 'Reviewed') reviewedCount++;
+            else if (s === 'Needs Practice') needsPracticeCount++;
+            else pendingCount++;
+        });
+
+        if (summaryEl) {
+            const chip = (val, label, num, tone) => `
+                <button type="button" class="rp-pads-summary-chip is-${tone}${statusVal === val ? ' is-active' : ''}" onclick="window.setShorthandPadsStatus('${ctxKey}', '${_escPadJsAttr(val)}')">
+                    <span>${escapeHtml(label)}</span>
+                    <strong class="mono-num">${num}</strong>
+                </button>
+            `;
+            summaryEl.innerHTML = rawPads.length > 0
+                ? chip('ALL', 'All', scopedForCounts.length, 'all')
+                  + chip('Pending Review', 'Pending Review', pendingCount, 'pending')
+                  + chip('Reviewed', 'Reviewed', reviewedCount, 'reviewed')
+                  + chip('Needs Practice', 'Needs Practice', needsPracticeCount, 'practice')
+                : '';
+        }
+
+        const filtered = scopedForCounts.filter(p => {
+            if (statusVal !== 'ALL' && String(p.ReviewStatus || 'Pending Review') !== statusVal) return false;
             return true;
         });
 
@@ -16585,7 +16686,17 @@ window.renderShorthandPadsGallery = function(targetContext = 'batchhub') {
             countEl.textContent = `${filtered.length} submission${filtered.length === 1 ? '' : 's'}`;
         }
 
+        const activeView = st.view === 'auto' ? (filtered.length > 8 ? 'list' : 'grid') : st.view;
+        if (viewToggleEl) {
+            viewToggleEl.querySelectorAll('.rp-pads-view-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.view === activeView);
+            });
+        }
+        listEl.classList.toggle('is-list', activeView === 'list');
+        listEl.classList.toggle('is-grid', activeView !== 'list');
+
         if (filtered.length === 0) {
+            if (paginationEl) paginationEl.innerHTML = '';
             listEl.innerHTML = `
                 <div style="grid-column: 1 / -1; text-align: center; padding: 22px; color: var(--text-muted); font-size: 12.5px; border: 1px dashed var(--border); border-radius: 10px;">
                     No shorthand notebook submissions found for this filter yet. Students can snap or upload their pad photo inside the <strong>Dictation &amp; Transcribe Room</strong>.
@@ -16594,76 +16705,161 @@ window.renderShorthandPadsGallery = function(targetContext = 'batchhub') {
             return;
         }
 
+        const pageSize = activeView === 'list' ? 15 : 12;
+        const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+        if (st.page > totalPages) st.page = totalPages;
+        if (st.page < 1) st.page = 1;
+        const startIdx = (st.page - 1) * pageSize;
+        const pageItems = filtered.slice(startIdx, startIdx + pageSize);
+
         const roleLower = String((typeof portalState.currentUser !== 'undefined' && portalState.currentUser && portalState.currentUser.role) || '').toLowerCase();
         const isReviewer = Boolean(window.__canReviewShorthandPads) || roleLower === 'admin' || roleLower === 'superadmin';
+        const activeUid = (typeof portalState.currentUser !== 'undefined' && portalState.currentUser) ? (portalState.currentUser.userId || portalState.currentUser.id) : '';
 
-        listEl.innerHTML = filtered.map(pad => {
-            const padId = String(pad.PadID || '');
-            const _escPadJsAttr = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            const safePadId = _escPadJsAttr(padId);
-            const imgSrc = String(pad.ImageDataOrUrl || pad.ImageUrl || pad.PhotoUrl || pad.fileUrl || '');
-            const safeImgSrcJs = _escPadJsAttr(imgSrc);
-            const displayThumbSrc = imgSrc && !imgSrc.startsWith('data:') && typeof getUniversalUrl === 'function'
-              ? getUniversalUrl(imgSrc, 'image')
-              : imgSrc;
-            const status = String(pad.ReviewStatus || 'Pending Review');
-            const statusColor = status === 'Reviewed' ? '#059669' : (status === 'Needs Practice' ? '#d97706' : '#2563eb');
-            const submittedAt = pad.SubmittedAt ? new Date(pad.SubmittedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-            const safeTitle = _escPadJsAttr(`${pad.UserName || 'Student'} — ${pad.MaterialTitle || 'Shorthand Pad'}`);
-            const activeUid = (typeof portalState.currentUser !== 'undefined' && portalState.currentUser) ? (portalState.currentUser.userId || portalState.currentUser.id) : '';
-            const canDelete = isReviewer || (Boolean(activeUid) && String(activeUid) === String(pad.UserID));
+        if (activeView === 'list') {
+            listEl.innerHTML = pageItems.map(pad => {
+                const padId = String(pad.PadID || '');
+                const safePadId = _escPadJsAttr(padId);
+                const imgSrc = String(pad.ImageDataOrUrl || pad.ImageUrl || pad.PhotoUrl || pad.fileUrl || '');
+                const safeImgSrcJs = _escPadJsAttr(imgSrc);
+                const displayThumbSrc = imgSrc && !imgSrc.startsWith('data:') && typeof getUniversalUrl === 'function'
+                    ? getUniversalUrl(imgSrc, 'image')
+                    : imgSrc;
+                const status = String(pad.ReviewStatus || 'Pending Review');
+                const statusTone = status === 'Reviewed' ? 'reviewed' : (status === 'Needs Practice' ? 'practice' : 'pending');
+                const submittedAt = pad.SubmittedAt ? new Date(pad.SubmittedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+                const safeTitle = _escPadJsAttr(`${pad.UserName || 'Student'} — ${pad.MaterialTitle || 'Shorthand Pad'}`);
+                const canDelete = isReviewer || (Boolean(activeUid) && String(activeUid) === String(pad.UserID));
+                const isExpanded = Boolean(st.expanded && st.expanded[padId]);
 
-            return `
-                <div class="rp-shorthand-pad-card" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 11px; display: flex; flex-direction: column; gap: 9px; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden;">
-                    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
-                        <div style="min-width: 0;">
-                            <div style="font-size: 13px; font-weight: 800; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(pad.UserName || 'Student')}</div>
-                            <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">${escapeHtml(pad.Batch || 'General')} &middot; ${escapeHtml(submittedAt)}</div>
+                return `
+                    <div class="rp-pad-row${isExpanded ? ' is-expanded' : ''}">
+                        <div class="rp-pad-row-main">
+                            <button type="button" class="rp-pad-row-thumb" onclick="openShorthandPadLightbox(this.querySelector('img')?.src || '${safeImgSrcJs}', '${safeTitle}')" title="View full size">
+                                <img src="${escapeHtml(displayThumbSrc)}" data-rp-orig-src="${escapeHtml(imgSrc)}" referrerpolicy="no-referrer" alt="Pad" loading="lazy" onerror="window.rpHandleImageError && window.rpHandleImageError(this, false)">
+                                <span class="rp-pad-row-zoom"><i class="fa-solid fa-magnifying-glass-plus"></i></span>
+                            </button>
+                            <div class="rp-pad-row-info">
+                                <div class="rp-pad-row-student">
+                                    <strong>${escapeHtml(pad.UserName || 'Student')}</strong>
+                                    <span class="rp-pad-row-batch">${escapeHtml(pad.Batch || 'General')}</span>
+                                    ${submittedAt ? `<span class="rp-pad-row-date">${escapeHtml(submittedAt)}</span>` : ''}
+                                </div>
+                                <div class="rp-pad-row-exercise">
+                                    <span>${escapeHtml(pad.MaterialTitle || 'Dictation')}</span>
+                                    ${pad.DiagnosisTag ? `<span class="rp-pad-row-tag">&middot; ${escapeHtml(pad.DiagnosisTag)}</span>` : ''}
+                                </div>
+                                ${pad.ReviewerRemarks ? `<div class="rp-pad-row-remark-preview"><i class="fa-solid fa-comment-dots"></i> ${escapeHtml(pad.ReviewerRemarks)}</div>` : (pad.Notes ? `<div class="rp-pad-row-note-preview">Note: ${escapeHtml(pad.Notes)}</div>` : '')}
+                            </div>
+                            <div class="rp-pad-row-right">
+                                <span class="rp-pad-status-label is-${statusTone}">${escapeHtml(status)}</span>
+                                <div class="rp-pad-row-actions">
+                                    <button type="button" class="btn btn-secondary btn-sm rp-pad-mini-btn" onclick="openShorthandPadLightbox('${safeImgSrcJs}', '${safeTitle}')" title="Zoom Full Size"><i class="fa-solid fa-expand"></i></button>
+                                    ${isReviewer ? `<button type="button" class="btn ${isExpanded ? 'btn-primary' : 'btn-secondary'} btn-sm rp-pad-mini-btn" onclick="window.toggleShorthandPadDrawer('${ctxKey}', '${safePadId}')"><i class="fa-solid fa-pen-to-square"></i> <span>${isExpanded ? 'Close' : 'Review'}</span></button>` : ''}
+                                    ${canDelete ? `<button type="button" class="btn btn-secondary btn-sm rp-pad-mini-btn is-danger" onclick="deleteShorthandPadSubmission('${safePadId}', '${ctxKey}')" title="Delete Upload"><i class="fa-solid fa-trash"></i></button>` : ''}
+                                </div>
+                            </div>
                         </div>
-                        <span style="font-size: 11px; font-weight: 700; color: ${statusColor}; white-space: nowrap;">${escapeHtml(status)}</span>
-                    </div>
-
-                    <div class="rp-shorthand-pad-thumb" style="position: relative; border-radius: 8px; overflow: hidden; background: #0f172a; border: 1px solid var(--border); width: 100%; height: 175px; max-height: 185px; cursor: zoom-in; flex-shrink: 0;" onclick="openShorthandPadLightbox(this.querySelector('img')?.src || '${safeImgSrcJs}', '${safeTitle}')">
-                        <img src="${escapeHtml(displayThumbSrc)}" data-rp-orig-src="${escapeHtml(imgSrc)}" referrerpolicy="no-referrer" alt="Shorthand Notebook Submission" loading="lazy" style="width: 100%; height: 100%; object-fit: cover; object-position: center; display: block;" onerror="window.rpHandleImageError && window.rpHandleImageError(this, false)">
-                        <span style="position: absolute; bottom: 6px; right: 6px; background: rgba(15,23,42,0.82); color: #fff; font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px;">
-                            <i class="fa-solid fa-magnifying-glass-plus"></i> View Full Size
-                        </span>
-                    </div>
-
-                    <div style="font-size: 12px; color: var(--secondary); line-height: 1.45;">
-                        <div><strong>Exercise:</strong> ${escapeHtml(pad.MaterialTitle || 'Dictation')}</div>
-                        <div style="color: var(--text-muted); font-size: 11.5px; margin-top: 2px;"><strong>Tag:</strong> ${escapeHtml(pad.DiagnosisTag || 'Pending Mentor Review')}</div>
-                        ${pad.Notes ? `<div style="color: var(--text-muted); font-size: 11.5px; margin-top: 3px;"><strong>Student Note:</strong> ${escapeHtml(pad.Notes)}</div>` : ''}
-                    </div>
-
-                    ${pad.ReviewerRemarks ? `
-                        <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 11.5px; color: var(--secondary);">
-                            <div style="font-weight: 800; color: #059669; margin-bottom: 2px;">Mentor / Admin Remark (${escapeHtml(pad.ReviewedBy || 'Reviewer')}${pad.ReviewerRole ? ' · ' + escapeHtml(pad.ReviewerRole) : ''}):</div>
-                            <div>${escapeHtml(pad.ReviewerRemarks)}</div>
-                        </div>
-                    ` : ''}
-
-                    ${isReviewer ? `
-                        <div style="display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px;">
-                            <div style="display: flex; gap: 6px; align-items: center;">
-                                <select id="pad-review-status-${targetContext}-${escapeHtml(padId)}" class="form-control" style="padding: 4px 8px; font-size: 11.5px; min-height: 30px; margin: 0; flex: 1;">
+                        ${isExpanded && isReviewer ? `
+                            <div class="rp-pad-row-drawer">
+                                <select id="pad-review-status-${ctxKey}-${escapeHtml(padId)}" class="form-control rp-pads-select" style="min-width: 145px;">
                                     <option value="Reviewed" ${status === 'Reviewed' ? 'selected' : ''}>Reviewed</option>
                                     <option value="Needs Practice" ${status === 'Needs Practice' ? 'selected' : ''}>Needs Practice</option>
                                     <option value="Pending Review" ${status === 'Pending Review' ? 'selected' : ''}>Pending Review</option>
                                 </select>
-                                <button type="button" class="btn btn-primary btn-sm" style="padding: 5px 10px; font-size: 11px;" onclick="submitShorthandPadReview('${safePadId}', '${targetContext}')">Save Review</button>
-                                ${canDelete ? `<button type="button" class="btn btn-secondary btn-sm" style="padding: 5px 8px; font-size: 11px; color: #9f1239; border-color: rgba(225,29,72,0.28); background: transparent;" onclick="deleteShorthandPadSubmission('${safePadId}', '${targetContext}')" title="Delete Upload"><i class="fa-solid fa-trash"></i></button>` : ''}
+                                <input type="text" id="pad-review-remarks-${ctxKey}-${escapeHtml(padId)}" class="form-control" value="${escapeHtml(pad.ReviewerRemarks || '')}" placeholder="Write outline feedback or remarks for student..." style="flex: 1 1 220px; min-height: 34px; font-size: 12px; padding: 5px 10px; margin: 0;">
+                                <button type="button" class="btn btn-primary btn-sm" onclick="submitShorthandPadReview('${safePadId}', '${ctxKey}')"><i class="fa-solid fa-check"></i> Save Review</button>
                             </div>
-                            <input type="text" id="pad-review-remarks-${targetContext}-${escapeHtml(padId)}" class="form-control" value="${escapeHtml(pad.ReviewerRemarks || '')}" placeholder="Write outline feedback or remarks for student..." style="padding: 5px 8px; font-size: 11.5px; min-height: 30px; margin: 0;">
+                        ` : ''}
+                    </div>
+                `;
+            }).join('');
+        } else {
+            listEl.innerHTML = pageItems.map(pad => {
+                const padId = String(pad.PadID || '');
+                const safePadId = _escPadJsAttr(padId);
+                const imgSrc = String(pad.ImageDataOrUrl || pad.ImageUrl || pad.PhotoUrl || pad.fileUrl || '');
+                const safeImgSrcJs = _escPadJsAttr(imgSrc);
+                const displayThumbSrc = imgSrc && !imgSrc.startsWith('data:') && typeof getUniversalUrl === 'function'
+                    ? getUniversalUrl(imgSrc, 'image')
+                    : imgSrc;
+                const status = String(pad.ReviewStatus || 'Pending Review');
+                const statusTone = status === 'Reviewed' ? 'reviewed' : (status === 'Needs Practice' ? 'practice' : 'pending');
+                const submittedAt = pad.SubmittedAt ? new Date(pad.SubmittedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+                const safeTitle = _escPadJsAttr(`${pad.UserName || 'Student'} — ${pad.MaterialTitle || 'Shorthand Pad'}`);
+                const canDelete = isReviewer || (Boolean(activeUid) && String(activeUid) === String(pad.UserID));
+
+                return `
+                    <div class="rp-shorthand-pad-card" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; max-width: 100%; box-sizing: border-box;">
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+                            <div style="min-width: 0;">
+                                <div style="font-size: 13px; font-weight: 800; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(pad.UserName || 'Student')}</div>
+                                <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">${escapeHtml(pad.Batch || 'General')} &middot; ${escapeHtml(submittedAt)}</div>
+                            </div>
+                            <span class="rp-pad-status-label is-${statusTone}">${escapeHtml(status)}</span>
                         </div>
-                    ` : (canDelete ? `
-                        <div style="display: flex; justify-content: flex-end; border-top: 1px solid var(--border); padding-top: 8px;">
-                            <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px; color: #dc2626;" onclick="deleteShorthandPadSubmission('${safePadId}', '${targetContext}')"><i class="fa-solid fa-trash"></i> Remove My Upload</button>
+
+                        <div class="rp-shorthand-pad-thumb" style="position: relative; border-radius: 8px; overflow: hidden; background: #0f172a; border: 1px solid var(--border); width: 100%; height: 145px; cursor: zoom-in; flex-shrink: 0;" onclick="openShorthandPadLightbox(this.querySelector('img')?.src || '${safeImgSrcJs}', '${safeTitle}')">
+                            <img src="${escapeHtml(displayThumbSrc)}" data-rp-orig-src="${escapeHtml(imgSrc)}" referrerpolicy="no-referrer" alt="Shorthand Notebook Submission" loading="lazy" style="width: 100%; height: 100%; object-fit: cover; object-position: center; display: block;" onerror="window.rpHandleImageError && window.rpHandleImageError(this, false)">
+                            <span style="position: absolute; bottom: 6px; right: 6px; background: rgba(15,23,42,0.82); color: #fff; font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px;">
+                                <i class="fa-solid fa-magnifying-glass-plus"></i> View Full Size
+                            </span>
                         </div>
-                    ` : '')}
-                </div>
-            `;
-        }).join('');
+
+                        <div style="font-size: 11.5px; color: var(--secondary); line-height: 1.4;">
+                            <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><strong>Exercise:</strong> ${escapeHtml(pad.MaterialTitle || 'Dictation')}</div>
+                            <div style="color: var(--text-muted); font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><strong>Tag:</strong> ${escapeHtml(pad.DiagnosisTag || 'Pending Mentor Review')}</div>
+                            ${pad.Notes ? `<div style="color: var(--text-muted); font-size: 11px; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;"><strong>Note:</strong> ${escapeHtml(pad.Notes)}</div>` : ''}
+                        </div>
+
+                        ${pad.ReviewerRemarks ? `
+                            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 11px; color: var(--secondary);">
+                                <div style="font-weight: 800; color: #059669; margin-bottom: 1px;">Remark (${escapeHtml(pad.ReviewedBy || 'Reviewer')}):</div>
+                                <div>${escapeHtml(pad.ReviewerRemarks)}</div>
+                            </div>
+                        ` : ''}
+
+                        ${isReviewer ? `
+                            <div style="display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 7px;">
+                                <div style="display: flex; gap: 5px; align-items: center;">
+                                    <select id="pad-review-status-${ctxKey}-${escapeHtml(padId)}" class="form-control" style="padding: 4px 7px; font-size: 11.5px; min-height: 30px; margin: 0; flex: 1;">
+                                        <option value="Reviewed" ${status === 'Reviewed' ? 'selected' : ''}>Reviewed</option>
+                                        <option value="Needs Practice" ${status === 'Needs Practice' ? 'selected' : ''}>Needs Practice</option>
+                                        <option value="Pending Review" ${status === 'Pending Review' ? 'selected' : ''}>Pending Review</option>
+                                    </select>
+                                    <button type="button" class="btn btn-primary btn-sm" style="padding: 4px 9px; font-size: 11px;" onclick="submitShorthandPadReview('${safePadId}', '${ctxKey}')">Save</button>
+                                    ${canDelete ? `<button type="button" class="btn btn-secondary btn-sm rp-pad-mini-btn is-danger" onclick="deleteShorthandPadSubmission('${safePadId}', '${ctxKey}')" title="Delete Upload"><i class="fa-solid fa-trash"></i></button>` : ''}
+                                </div>
+                                <input type="text" id="pad-review-remarks-${ctxKey}-${escapeHtml(padId)}" class="form-control" value="${escapeHtml(pad.ReviewerRemarks || '')}" placeholder="Write outline feedback or remarks..." style="padding: 4px 8px; font-size: 11.5px; min-height: 30px; margin: 0;">
+                            </div>
+                        ` : (canDelete ? `
+                            <div style="display: flex; justify-content: flex-end; border-top: 1px solid var(--border); padding-top: 7px;">
+                                <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px; color: #dc2626;" onclick="deleteShorthandPadSubmission('${safePadId}', '${ctxKey}')"><i class="fa-solid fa-trash"></i> Remove My Upload</button>
+                            </div>
+                        ` : '')}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        if (paginationEl) {
+            if (totalPages > 1 || filtered.length > 0) {
+                const shownFrom = startIdx + 1;
+                const shownTo = Math.min(filtered.length, startIdx + pageItems.length);
+                paginationEl.innerHTML = `
+                    <span class="rp-pads-page-meta">Showing <strong class="mono-num">${shownFrom}–${shownTo}</strong> of <strong class="mono-num">${filtered.length}</strong></span>
+                    ${totalPages > 1 ? `
+                        <div class="rp-pads-page-btns">
+                            <button type="button" class="btn btn-secondary btn-sm" ${st.page <= 1 ? 'disabled' : ''} onclick="window.setShorthandPadsPage('${ctxKey}', ${st.page - 1})"><i class="fa-solid fa-chevron-left"></i> Prev</button>
+                            <span class="rp-pads-page-ind mono-num">Page ${st.page} / ${totalPages}</span>
+                            <button type="button" class="btn btn-secondary btn-sm" ${st.page >= totalPages ? 'disabled' : ''} onclick="window.setShorthandPadsPage('${ctxKey}', ${st.page + 1})">Next <i class="fa-solid fa-chevron-right"></i></button>
+                        </div>
+                    ` : ''}
+                `;
+            } else {
+                paginationEl.innerHTML = '';
+            }
+        }
     };
 
 window.submitShorthandPadReview = async function(padId, targetContext = 'batchhub') {
@@ -17476,8 +17672,6 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
 
       const matCategory = String(matchedAudioMat?.Subtab || matchedAudioMat?.Category || '').trim();
       const matBatch = String(matchedAudioMat?.TargetBatch || '').trim();
-      const matRawDate = matchedAudioMat?.ExamDate || matchedAudioMat?.CreatedAt || matchedAudioMat?.UploadedDate || '';
-      const matDateLabel = matRawDate && typeof formatHumanReadableDate === 'function' ? formatHumanReadableDate(matRawDate) : '';
       const matNotes = String(
         audioExtraMeta?.Notes || audioExtraMeta?.notes || matchedAudioMat?.Description || matchedAudioMat?.description || ''
       ).trim();
@@ -17501,12 +17695,9 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
                 <span style="font-size:10.5px; font-weight:800; color:#34d399; letter-spacing:0.06em; text-transform:uppercase; background:rgba(16,185,129,0.12); border:1px solid rgba(52,211,153,0.28); padding:2px 9px; border-radius:999px;">
                   <i class="fa-solid fa-headphones"></i> Audio-Only Mode${hasClipWindow ? ` · ${escapeHtml(clipCfg.startLabel || '00:00')}–${escapeHtml(clipCfg.endLabel || 'End')}` : ''}
                 </span>
-                <span id="vc-audio-duration-chip" class="mono-num" style="display:${hintedAudioSec > 0 ? 'inline-flex' : 'none'}; align-items:center; gap:5px; font-size:10.5px; font-weight:800; color:#38bdf8; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.28); padding:2px 9px; border-radius:999px;">
-                  <i class="fa-regular fa-clock"></i> ${hintedAudioSec > 0 ? escapeHtml(formatAudioTimeMmSs(hintedAudioSec)) : '--:--'}
-                </span>
               </div>
               <h3 style="margin:2px 0 0; font-size:clamp(16px, 2.2vw, 20px); font-weight:800; color:#f8fafc; line-height:1.3;">${escapeHtml(title || 'Video Course Lecture')}</h3>
-              <div style="margin-top:4px; font-size:11px; color:#94a3b8;">Low-data audio stream · switch back to full video anytime</div>
+              <div style="margin-top:4px; font-size:11px; color:#94a3b8;">Low-data audio stream</div>
             </div>
 
             <div id="vc-audio-eq-visualizer" class="rp-eq-paused" style="display:flex; align-items:flex-end; justify-content:center; gap:6px; height:24px;">
@@ -17575,8 +17766,6 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
                 <button type="button" class="btn btn-sm btn-primary" style="padding:4px 10px; font-size:11px; min-height:28px;" onclick="window.seekActiveMediaPlayerToInput('audio-lecture-jump-time-input')">Go</button>
               </div>
               <div class="rp-audio-integrated-jump-row">
-                <button type="button" class="btn btn-sm rp-video-jump-pill" onclick="window.seekActiveMediaPlayerByOffset(-30)">-30s</button>
-                <button type="button" class="btn btn-sm rp-video-jump-pill" onclick="window.seekActiveMediaPlayerByOffset(30)">+30s</button>
                 <span id="vc-audio-dynamic-jump-presets" style="display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;">${initialAudioJumpPresetsHtml}</span>
               </div>
             </div>
@@ -17590,13 +17779,9 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
                 <div class="rp-audio-notes-meta" style="margin-top:4px;">
                   ${matCategory ? `<span><i class="fa-solid fa-folder-open" style="color:#38bdf8;"></i> ${escapeHtml(matCategory)}</span>` : ''}
                   ${matBatch ? `<span><i class="fa-solid fa-layer-group" style="color:#34d399;"></i> ${escapeHtml(matBatch)}</span>` : ''}
-                  ${matDateLabel ? `<span><i class="fa-regular fa-calendar" style="color:#fbbf24;"></i> ${escapeHtml(matDateLabel)}</span>` : ''}
                   <span><i class="fa-regular fa-clock" style="color:#a78bfa;"></i> Duration: <strong id="vc-audio-meta-duration" class="mono-num" style="color:#e2e8f0;">${hintedAudioSec > 0 ? escapeHtml(formatAudioTimeMmSs(hintedAudioSec)) : 'Detecting...'}</strong></span>
                 </div>
               </div>
-              <button type="button" class="btn btn-sm rp-video-jump-pill rp-audio-switch-video-btn" onclick="openReferenceVideoModal('${safeUrlJs}', '${safeTitleJs}', '', '${safeMatIdJs}')">
-                <i class="fa-solid fa-film"></i> Watch Video Version
-              </button>
             </div>
             ${validMatNotes ? `<p class="rp-audio-notes-body">${escapeHtml(validMatNotes)}</p>` : ''}
           </div>
