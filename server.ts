@@ -3154,6 +3154,10 @@ async function startServer(): Promise<void> {
           `/NimbusSans-Bold (${sansBold}) ;`,
           `/NimbusSans-Italic (${sansIt}) ;`,
           `/NimbusSans-BoldItalic (${sansBdIt}) ;`,
+          hasDeja ? `/DejaVuSans (${dejavuDir}/DejaVuSans.ttf) ;` : '',
+          hasDeja ? `/DejaVuSans-Bold (${dejavuDir}/DejaVuSans-Bold.ttf) ;` : '',
+          hasLib ? `/LiberationSans (${libDir}/LiberationSans-Regular.ttf) ;` : '',
+          hasLib ? `/LiberationSans-Bold (${libDir}/LiberationSans-Bold.ttf) ;` : '',
           `/Times-Roman (${serifReg}) ;`,
           `/Times-Bold (${serifBold}) ;`,
           `/Times-Italic (${serifIt}) ;`,
@@ -3164,14 +3168,14 @@ async function startServer(): Promise<void> {
           `/Courier-BoldOblique (${monoBdIt}) ;`,
           `/Symbol (${sansReg}) ;`,
           `/ZapfDingbats (${sansReg}) ;`,
-        ].join('\n') + '\n';
+        ].filter(Boolean).join('\n') + '\n';
         fs.writeFileSync(path.join(fontmapDir, 'Fontmap.GS'), entries);
       }
     } catch {}
     cachedGsFontCfg = {
       fontmapDir: fs.existsSync(path.join(fontmapDir, 'Fontmap.GS')) ? fontmapDir : '',
       fontPathArg: fontDirs.join(':'),
-      bandFontName: hasDeja ? 'DejaVuSans-Bold' : (hasLib ? 'LiberationSans-Bold' : 'Helvetica-Bold'),
+      bandFontName: hasLib ? 'LiberationSans-Bold' : (hasDeja ? 'DejaVuSans-Bold' : 'Helvetica-Bold'),
     };
     return cachedGsFontCfg;
   };
@@ -3180,14 +3184,14 @@ async function startServer(): Promise<void> {
     inputPath: string,
     outputPath: string,
     watermarkText: string,
-    timeoutMs = 240000
+    timeoutMs = 480000
   ): Promise<void> => {
     const safePsText = sanitizeWatermarkForPostScript(watermarkText);
     const fontCfg = ensureGsFontmapConfig();
     const buildPsScript = (fontName: string) => `
       /RPWmText (${safePsText}) def
       /RPWmBand 28 def
-      /RPWmFont /${fontName} def
+      /RPWmFontObj /${fontName} findfont def
       <<
         /BeginPage {
           pop
@@ -3195,7 +3199,7 @@ async function startServer(): Promise<void> {
           /rpUy exch def /rpUx exch def /rpLy exch def /rpLx exch def
           /rpW rpUx rpLx sub def
           /rpH rpUy rpLy sub def
-          rpH RPWmBand gt {
+          rpH RPWmBand 2 mul gt rpW 0 gt and {
             rpH RPWmBand sub rpH div /rpS exch def
             rpLx rpW 1 rpS sub mul 2 div add rpLy translate
             rpS rpS scale
@@ -3206,26 +3210,37 @@ async function startServer(): Promise<void> {
           2 eq { pop false } {
             pop
             gsave
-            /rpHW currentpagedevice /HWResolution get def
+            currentpagedevice /HWResolution known {
+              /rpHW currentpagedevice /HWResolution get def
+            } {
+              /rpHW [72 72] def
+            } ifelse
             [rpHW 0 get 72 div 0 0 rpHW 1 get 72 div 0 0] setmatrix
             initclip
             clippath pathbbox
             /rpUy exch def /rpUx exch def /rpLy exch def /rpLx exch def
             /rpW rpUx rpLx sub def
             /rpH rpUy rpLy sub def
-            0.99 0.945 0.945 setrgbcolor
-            rpLx rpUy RPWmBand sub rpW RPWmBand rectfill
-            0.725 0.11 0.11 setrgbcolor
-            0.85 setlinewidth
-            rpLx rpUy RPWmBand sub moveto rpUx rpUy RPWmBand sub lineto stroke
-            RPWmFont findfont 9.5 scalefont setfont
-            RPWmText stringwidth pop /rpTw exch def
-            rpTw rpW 28 sub gt {
-              RPWmFont findfont 9.5 rpW 28 sub rpTw div mul scalefont setfont
+            rpW 20 gt rpH 20 gt and {
+              rpH RPWmBand 2 mul gt { RPWmBand } { rpH 0.12 mul } ifelse /rpEffBand exch def
+              0.99 0.945 0.945 setrgbcolor
+              rpLx rpUy rpEffBand sub rpW rpEffBand rectfill
+              0.725 0.11 0.11 setrgbcolor
+              0.85 setlinewidth
+              rpLx rpUy rpEffBand sub moveto rpUx rpUy rpEffBand sub lineto stroke
+              9.5 /rpFs exch def
+              rpEffBand 24 lt { rpEffBand 0.4 mul /rpFs exch def } if
+              RPWmFontObj rpFs scalefont setfont
               RPWmText stringwidth pop /rpTw exch def
+              rpTw rpW 28 sub gt rpTw 0 gt and {
+                rpFs rpW 28 sub rpTw div mul /rpFs exch def
+                rpFs 5.5 lt { 5.5 /rpFs exch def } if
+                RPWmFontObj rpFs scalefont setfont
+                RPWmText stringwidth pop /rpTw exch def
+              } if
+              rpLx rpW rpTw sub 2 div add rpUy rpEffBand 2 div sub rpFs 0.34 mul sub moveto
+              RPWmText show
             } if
-            rpLx rpW rpTw sub 2 div add rpUy RPWmBand 2 div sub 3 sub moveto
-            RPWmText show
             grestore
             true
           } ifelse
@@ -3445,7 +3460,7 @@ async function startServer(): Promise<void> {
         let fetched = false;
         for (const cand of candidateUrls) {
           const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 180000);
+          const timer = setTimeout(() => ctrl.abort(), 300000);
           try {
             let resp = await fetchAnonymously(cand, undefined, ctrl.signal);
             let activeCookies = extractCookieHeader(resp);

@@ -4510,18 +4510,18 @@ export function buildCompleteRuleDetailsGridHtml(key, r, opts = {}) {
           ⏱️ ${showVal(r.timeLimit, ' Mins')} • 🎯 Pass Accuracy: ${showVal(r.passingAccuracy, '%')}
         </span>
       </div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam Name:</strong> ${dispName}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Duration:</strong> ${showVal(r.timeLimit, ' Mins')}${isAudioOrPitmanRule ? ` · Read: ${escapeHtml(readDurLabel)}` : ''}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Word Count Rule:</strong> ${escapeHtml(wordMode)}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${showVal(r.totalMarks)} / ${showVal(r.passingMarks)} Marks</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Passing Accuracy:</strong> ${showVal(r.passingAccuracy, '%')} (Ignored Error Grace: ${showVal(r.ignoredErrorPct ?? r.ignoreErrorPct ?? 0, '%')})</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>6. Backspace Rule:</strong> ${escapeHtml(bsInfo)}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>7. Highlight &amp; Auto-Scroll:</strong> Highlight ${escapeHtml(String(r.highlightMode || 'Not Set').toUpperCase())} • Scroll ${escapeHtml(String(r.autoScrollMode || 'Not Set').toUpperCase())}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>8. Full / Half Mistake Weight:</strong> Full ${showVal(r.fullMistakeWeight)} / Half ${showVal(r.halfMistakeWeight)} (Wrong -${showVal(r.deductWrong)}, Omit -${showVal(r.deductOmission)})</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>9. Extra / Sing-Plural:</strong> -${showVal(r.deductExtraWord)} / -${showVal(r.deductSingularPlural)}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>10. Punctuation Rule:</strong> ${escapeHtml(punctMode)} (-${showVal(r.deductPunctuation)})</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>11. Capital / Para Change:</strong> -${showVal(r.deductCapital)} / -${showVal(r.deductParaChange ?? r.deductParaNotChanged)}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>12. Min Gross Stroke &amp; View:</strong> ${showVal(r.minGrossStrokePct ?? 0, '%')} • ${escapeHtml(minInitialLabel)}</div>
+      <div style="min-width:0; word-break:normal; overflow-wrap:break-word;"><strong>1. Exam Name:</strong> ${dispName}</div>
+      <div style="min-width:0; word-break:normal; overflow-wrap:break-word;"><strong>2. Duration:</strong> ${showVal(r.timeLimit, ' Mins')}${isAudioOrPitmanRule ? ` · Read: ${escapeHtml(readDurLabel)}` : ''}</div>
+      <div style="min-width:0; word-break:normal; overflow-wrap:break-word;"><strong>3. Word Count Rule:</strong> ${escapeHtml(wordMode)}</div>
+      <div style="min-width:0; word-break:normal; overflow-wrap:break-word;"><strong>4. Total / Passing Marks:</strong> ${showVal(r.totalMarks)} / ${showVal(r.passingMarks)} Marks</div>
+      <div style="min-width:0; word-break:normal; overflow-wrap:break-word;"><strong>5. Passing Accuracy:</strong> ${showVal(r.passingAccuracy, '%')} (Ignored Error Grace: ${showVal(r.ignoredErrorPct ?? r.ignoreErrorPct ?? 0, '%')})</div>
+      <div style="min-width:0; word-break:normal; overflow-wrap:break-word;"><strong>6. Backspace Rule:</strong> ${escapeHtml(bsInfo)}</div>
+      <div style="min-width:0; word-break:normal; overflow-wrap:break-word;"><strong>7. Highlight &amp; Auto-Scroll:</strong> Highlight ${escapeHtml(String(r.highlightMode || 'Not Set').toUpperCase())} • Scroll ${escapeHtml(String(r.autoScrollMode || 'Not Set').toUpperCase())}</div>
+      <div style="min-width:0; word-break:normal; overflow-wrap:break-word;"><strong>8. Full / Half Mistake Weight:</strong> Full ${showVal(r.fullMistakeWeight)} / Half ${showVal(r.halfMistakeWeight)} (Wrong -${showVal(r.deductWrong)}, Omit -${showVal(r.deductOmission)})</div>
+      <div style="min-width:0; word-break:normal; overflow-wrap:break-word;"><strong>9. Extra / Sing-Plural:</strong> -${showVal(r.deductExtraWord)} / -${showVal(r.deductSingularPlural)}</div>
+      <div style="min-width:0; word-break:normal; overflow-wrap:break-word;"><strong>10. Punctuation Rule:</strong> ${escapeHtml(punctMode)} (-${showVal(r.deductPunctuation)})</div>
+      <div style="min-width:0; word-break:normal; overflow-wrap:break-word;"><strong>11. Capital / Para Change:</strong> -${showVal(r.deductCapital)} / -${showVal(r.deductParaChange ?? r.deductParaNotChanged)}</div>
+      <div style="min-width:0; word-break:normal; overflow-wrap:break-word;"><strong>12. Min Gross Stroke &amp; View:</strong> ${showVal(r.minGrossStrokePct ?? 0, '%')} • ${escapeHtml(minInitialLabel)}</div>
     `;
   }
 

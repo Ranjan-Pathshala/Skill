@@ -382,7 +382,7 @@ export const ERGONOMIC_STUDIO_DRILLS = {};
 function _isTenFingerOrStudioLabel(text) {
       const s = String(text || '').trim().toLowerCase();
       if (!s) return false;
-      return /touch[\s-]*typing\s*studio|10[\s-]*finger|ten[\s-]*finger|finger\s*(guide|placement|chart|map|drill|practice|lesson|material)/i.test(s);
+      return /touch[\s-]*typing\s*studio|10[\s-]*finger|ten[\s-]*finger|finger(?:s)?[\s_-]*(guide|placement|chart|map|drill|practice|lesson|material|row|zone)|typing\s*for\s*beginners/i.test(s);
     }
 
 function isTouchTypingStudioMaterial(m) {
@@ -392,11 +392,12 @@ function isTouchTypingStudioMaterial(m) {
       const title = String(m.Title || '').trim();
       if (cat.includes('studio_only')) return true;
       if (_isTenFingerOrStudioLabel(sub)) return true;
-      if (cat.includes('passages_only')) return false;
       if (_isTenFingerOrStudioLabel(title)) return true;
-      if (/(?:home[\s_-]*row|top[\s_-]*row|bottom[\s_-]*row|numbers\s*&\s*symbols|custom\s*studio\s*drill|finger\s*row|finger\s*zone)/i.test(cat)) {
+      if (cat.includes('passages_only')) return false;
+      if (/(?:home[\s_-]*row|top[\s_-]*row|bottom[\s_-]*row|numbers\s*&\s*symbols|custom\s*studio\s*drill|finger(?:s)?[\s_-]*(guide|row|zone))/i.test(cat)) {
         return true;
       }
+      if (cat.includes('studio_and_passages')) return false;
       return false;
     }
 
@@ -452,7 +453,7 @@ export function switchLearningTypingSection(mode, btn) {
 
 export function initLearningTypingTutor() {
       const customLessons = sortMaterialsLatestFirst(
-        (portalState.materialsData || []).filter(m => String(m.Type || '').toLowerCase() === 'learningtyping')
+        (portalState.materialsData || []).filter(m => isMaterialTypeMatch(m?.Type || m?.type || '', 'learningtyping'))
       );
       const studioCustomDrills = customLessons.filter(c => {
         const cat = String(c.Category || '').toLowerCase();
@@ -516,7 +517,7 @@ export function renderLearningUploadedExercisesGrid() {
 
       // Strictly exclude Touch-Typing Studio drills so Section 2 only shows Uploaded Learning Passages
       const rawExercises = (portalState.materialsData || []).filter(m => {
-        if (String(m.Type || '').toLowerCase() !== 'learningtyping') return false;
+        if (!isMaterialTypeMatch(m?.Type || m?.type || '', 'learningtyping')) return false;
         return !isTouchTypingStudioMaterial(m);
       });
       const latestSorted = sortMaterialsLatestFirst(rawExercises);

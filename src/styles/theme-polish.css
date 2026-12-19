@@ -13228,12 +13228,47 @@ body.dark-mode .table-container > table td:first-child {
   max-width: 100%;
   box-sizing: border-box;
 }
+#typing-step2-cards-container .eval-rule-cards-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+}
 .eval-rule-select-card {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
   box-sizing: border-box;
-  overflow-wrap: anywhere;
+  word-break: normal;
+  overflow-wrap: break-word;
+  hyphens: none;
+}
+.eval-rule-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px 8px;
+  width: 100%;
+  min-width: 0;
+}
+.eval-rule-card-title {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 100%;
+  font-weight: 800;
+  font-size: 13.5px;
+  color: var(--secondary);
+  line-height: 1.35;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+  hyphens: none;
+}
+.rp-card-full-rule-details,
+.rp-card-full-rule-details > div,
+#typing-rules-summary,
+#typing-rules-summary > div {
+  word-break: normal;
+  overflow-wrap: break-word;
+  hyphens: none;
 }
 
 /* --- 5. Global viewport overflow guardrails (preserves sticky) --- */

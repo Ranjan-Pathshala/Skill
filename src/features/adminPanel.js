@@ -8682,7 +8682,14 @@ export async function handleAdminMaterialUpload() {
 
       const learningFingerZone = document.getElementById('adm-upload-finger-row-focus')?.value || 'Full Keyboard Speed & Rhythm';
       const rawTargetSec = document.getElementById('adm-upload-learning-target-sec')?.value || 'both';
-      const learningTargetSec = rawTargetSec === 'studio' ? 'studio_only' : (rawTargetSec === 'passages' ? 'passages_only' : 'studio_and_passages');
+      const rawLearningSubForTarget = normalizedType === 'learningtyping' ? String(document.getElementById('adm-upload-subtab')?.value || '').trim().toLowerCase() : '';
+      const isExplicitStudioSubSelected = /touch[\s-]*typing\s*studio|10[\s-]*finger|ten[\s-]*finger|finger\s*(guide|placement|chart|map|drill|practice|lesson|material)/i.test(rawLearningSubForTarget);
+      const learningTargetSec = (rawTargetSec === 'studio' || (isExplicitStudioSubSelected && rawTargetSec !== 'passages'))
+        ? 'studio_only'
+        : (rawTargetSec === 'passages' ? 'passages_only' : 'studio_and_passages');
+      if (normalizedType === 'learningtyping' && learningTargetSec === 'studio_only') {
+        subtabVal = 'Touch-Typing Studio & Finger Guide';
+      }
       const categoryVal = (normalizedType === 'cbttest' && selectedCbtEvalRuleKey)
         ? selectedCbtEvalRuleKey
         : (normalizedType === 'learningtyping'

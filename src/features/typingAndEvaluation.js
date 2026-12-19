@@ -846,7 +846,7 @@ export function onTypingPassageSelected() {
               <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: var(--primary); margin-bottom: 6px;">
                 <i class="fa-solid fa-file-lines"></i> Passage &amp; Timing
               </div>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 5px 12px; font-size: 12px;">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 5px 12px; font-size: 12px; word-break: normal; overflow-wrap: break-word;">
                 <div><strong>Rule:</strong> <span style="color:var(--primary); font-weight:800;">${escapeHtml(rules.examDisplayName || portalState.selectedTypingExam || 'General Typing')}</span></div>
                 <div><strong>Medium:</strong> ${escapeHtml(portalState.selectedTypingPassage.Medium || 'English')}</div>
                 <div style="grid-column: 1 / -1;"><strong>Passage:</strong> ${escapeHtml(cleanPassageTitle)}</div>
@@ -861,7 +861,7 @@ export function onTypingPassageSelected() {
               <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #059669; margin-bottom: 6px;">
                 <i class="fa-solid fa-scale-balanced"></i> Scoring &amp; Passing Criteria
               </div>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 5px 12px; font-size: 12px;">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 5px 12px; font-size: 12px; word-break: normal; overflow-wrap: break-word;">
                 <div><strong>Word Formula:</strong> <span style="color:#059669; font-weight:800;">${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'}</span></div>
                 <div><strong>Passing Cutoff:</strong> ${rules.passingAccuracy ?? rules.passingMarks ?? 85}% (${rules.totalMarks ?? 100} Marks)</div>
                 <div><strong>Min Gross Strokes:</strong> ${escapeHtml(minGrossSummary.label)}</div>
@@ -874,7 +874,7 @@ export function onTypingPassageSelected() {
               <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #6d28d9; margin-bottom: 6px;">
                 <i class="fa-solid fa-keyboard"></i> Keyboard &amp; Display Policies
               </div>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 5px 12px; font-size: 12px;">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 5px 12px; font-size: 12px; word-break: normal; overflow-wrap: break-word;">
                 <div><strong>Backspace:</strong> ${bsLabel}</div>
                 <div><strong>Copy-Paste:</strong> ${cpLabel}</div>
                 <div><strong>Function Keys:</strong> ${fkLabel}</div>
@@ -4565,7 +4565,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         const runFetchWithRetry = async (url, init) => {
           for (let attempt = 0; attempt < 2; attempt++) {
             const wmCtrl = new AbortController();
-            const wmTimer = setTimeout(() => { try { wmCtrl.abort(); } catch (_a) {} }, 240000);
+            const wmTimer = setTimeout(() => { try { wmCtrl.abort(); } catch (_a) {} }, 510000);
             try {
               const resp = await fetch(url, { ...init, credentials: 'same-origin', signal: wmCtrl.signal });
               if ((resp.status === 429 || resp.status === 502 || resp.status === 503) && attempt === 0) {
@@ -4584,9 +4584,18 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
 
         let lastStatus = 0;
         let lastErrDetail = '';
-        if (isHttp) {
+        let wmDriveId = driveId;
+        let wmSourceUrl = isHttp ? rawUrl : '';
+        if (!wmSourceUrl && typeof rawUrl === 'string' && rawUrl.startsWith('/api/media-proxy')) {
+          try {
+            const parsedProxy = new URL(rawUrl, window.location.origin);
+            wmDriveId = parsedProxy.searchParams.get('driveId') || wmDriveId;
+            wmSourceUrl = parsedProxy.searchParams.get('url') || '';
+          } catch (_proxyParseErr) {}
+        }
+        if (wmDriveId || wmSourceUrl) {
           const wmQs = new URLSearchParams({
-            ...(driveId ? { driveId } : { url: rawUrl }),
+            ...(wmDriveId ? { driveId: wmDriveId } : { url: wmSourceUrl }),
             kind: 'pdf',
             watermark: rawWmStr,
             filename: fileNameHint
@@ -8775,6 +8784,12 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       punctWrong: computedPunctuationErrors.wrong,
       punctModeLabel: getPunctRuleModeLabel(punctMode, isStenoExam),
       skippedLowerMistakesCount,
+      isUpToLastReached: Boolean(compShouldExcludeUnreached && compUnreachedCount > 0),
+      fullPassageWords: fullPassageWordsOriginalCount,
+      unreachedWordsCount: compUnreachedCount,
+      reachedRefText: (compShouldExcludeUnreached && compUnreachedCount > 0)
+        ? fullRefTokens.slice(0, compEffectiveReached).map((t) => t.raw).join(' ')
+        : refText,
       refText,
       userText,
       isPitmanExam: isPitmanComparison,
@@ -9853,6 +9868,15 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   const safeRefHtml = resolvePdfColorVars(d.annotatedRefHtmlStr || '<span style="color:#64748b;">(Reference passage not available)</span>');
   const safeUserHtml = resolvePdfColorVars(d.annotatedUserHtmlStr || '<span style="color:#64748b;">(No text typed during this test)</span>');
 
+  const htmlIsTrimmed = Boolean(d.isUpToLastReached && Number(d.unreachedWordsCount || 0) > 0);
+  const htmlFullWords = Number(d.fullPassageWords || d.totalWordsMaterial || 0);
+  const htmlMasterScopeLabel = htmlIsTrimmed
+    ? `Up to Last Reached (${d.totalWordsMaterial} of ${htmlFullWords} Words · ${d.unreachedWordsCount} unreached excluded)`
+    : `Full Passage (${d.totalWordsMaterial} Words)`;
+  const htmlMasterHeading = htmlIsTrimmed
+    ? `Master Passage — Till Last Reached (${escapeHtml(d.totalWordsMaterial)} of ${escapeHtml(htmlFullWords)} Words)`
+    : `Master Passage (${escapeHtml(d.totalWordsMaterial)} Words)`;
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -9881,7 +9905,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     .grid-tbl { width: 100%; border-collapse: separate; border-spacing: 6px; table-layout: fixed; margin: 0 0 6px; }
     .grid-tbl td { background: #f8fafc; border: 1px solid #cbd5e1; padding: 8px 9px; border-radius: 8px; font-size: 10.8px; vertical-align: top; word-break: break-word; }
     .cell-label { font-size: 8.8px; font-weight: 800; text-transform: uppercase; color: #64748b; display: block; margin-bottom: 2px; }
-    .cell-val { font-size: 11.5px; font-weight: 800; color: #0f172a; }
+    .cell-val { font-size: 11px; font-weight: 800; color: #0f172a; }
     .m-card-title { font-size: 9px; font-weight: 900; text-transform: uppercase; margin-bottom: 3px; display: block; }
     .m-line { font-size: 10.2px; color: #334155; margin-bottom: 2px; }
     .pitman-plate-box { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; background: #ffffff; text-align: center; margin: 6px 0 12px; break-inside: avoid; page-break-inside: avoid; }
@@ -9913,7 +9937,6 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
         </td>
         <td style="width: 32%; text-align: right;">
           <span class="status-badge">${scIsPassed ? 'QUALIFIED / PASSED' : ('NEEDS IMPROVEMENT (' + escapeHtml(d.status || 'FAILED') + ')')}</span>
-          <div style="font-size: 10px; color: #e2e8f0; font-weight: 700; margin-top: 6px;">Cutoff: ${escapeHtml(d.passingCutoffPct || 95)}% Accuracy</div>
         </td>
       </tr>
     </table>
@@ -9921,7 +9944,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
       <tr>
         <td style="background: rgba(16,185,129,0.34);"><span class="hero-kpi-label" style="color: #d1fae5;">Accurate Words</span><span class="hero-kpi-val">${escapeHtml(d.accurateWordsLabel || htmlTopStats.accurateWordsLabel)}</span><span style="display:block;font-size:9px;color:#d1fae5;font-weight:700;margin-top:2px;">${escapeHtml(d.accurateWordsPct || htmlTopStats.accurateWordsPct)} Exact Match</span></td>
         <td style="background: rgba(245,158,11,0.34);"><span class="hero-kpi-label" style="color: #fef3c7;">Highest Mistake (Lower Skipped)</span><span class="hero-kpi-val">${escapeHtml(htmlTopStats.highestMistakeWordsCount)}</span><span style="display:block;font-size:9px;color:#fef3c7;font-weight:700;margin-top:2px;">2+ Mistakes, Lower Skipped</span></td>
-        <td style="background: rgba(255,255,255,0.18);"><span class="hero-kpi-label" style="color: #f1f5f9;">Accuracy</span><span class="hero-kpi-val">${escapeHtml(d.accuracy)}%</span><span style="display:block;font-size:9px;color:#e2e8f0;font-weight:700;margin-top:2px;">Cutoff: ${escapeHtml(d.passingCutoffPct || 95)}%</span></td>
+        <td style="background: rgba(255,255,255,0.18);"><span class="hero-kpi-label" style="color: #f1f5f9;">Accuracy</span><span class="hero-kpi-val">${escapeHtml(d.accuracy)}%</span><span style="display:block;font-size:9px;color:#e2e8f0;font-weight:700;margin-top:2px;">Passing Cutoff: ${escapeHtml(d.passingCutoffPct || 95)}%</span></td>
       </tr>
       <tr>
         <td style="background: rgba(16,185,129,0.28);"><span class="hero-kpi-label" style="color: #d1fae5;">Net Speed (Rule)</span><span class="hero-kpi-val">${escapeHtml(d.netAdmin)} WPM</span><span style="display:block;font-size:9px;color:#d1fae5;font-weight:700;margin-top:2px;">Gross: ${escapeHtml(d.grossAdmin)} WPM</span></td>
@@ -9931,13 +9954,13 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
       <tr>
         <td style="background: rgba(168,85,247,0.28);"><span class="hero-kpi-label" style="color: #f3e8ff;">Completion</span><span class="hero-kpi-val">${scCompletionPct}%</span><span style="display:block;font-size:9px;color:#f3e8ff;font-weight:700;margin-top:2px;">${escapeHtml(d.matchingWords)} / ${escapeHtml(d.totalWordsMaterial)} Matched</span></td>
         <td style="background: rgba(245,158,11,0.28);"><span class="hero-kpi-label" style="color: #fef3c7;">Backspaces</span><span class="hero-kpi-val">${escapeHtml(d.totalBackspaces || 0)}</span><span style="display:block;font-size:9px;color:#fef3c7;font-weight:700;margin-top:2px;">${escapeHtml(d.backspaceRuleLabel || 'Unlimited')}</span></td>
-        <td style="background: rgba(14,165,233,0.24);"><span class="hero-kpi-label" style="color: #e0f2fe;">Time Used / Rule</span><span class="hero-kpi-val" style="font-size:12px;">${escapeHtml(htmlTimeTakenClean)}</span><span style="display:block;font-size:9px;color:#e0f2fe;font-weight:700;margin-top:2px;">Rule: ${escapeHtml(extractPureDurationLabel(d.timeDuration || '-'))}</span></td>
+        <td style="background: rgba(14,165,233,0.24);"><span class="hero-kpi-label" style="color: #e0f2fe;">Time Used / Rule</span><span class="hero-kpi-val" style="font-size:12px;">${escapeHtml(htmlTimeTakenClean)}</span><span style="display:block;font-size:9px;color:#e0f2fe;font-weight:700;margin-top:2px;">Allotted: ${escapeHtml(extractPureDurationLabel(d.timeDuration || '-'))}</span></td>
       </tr>
     </table>
     <div class="meter-wrap">
       <table class="meter-label-tbl">
         <tr>
-          <td>Precision Meter — Matched ${escapeHtml(d.matchingWords)} / ${escapeHtml(d.totalWordsMaterial)} Words</td>
+          <td>Precision Meter — Matched ${escapeHtml(d.matchingWords)} / ${escapeHtml(d.totalWordsMaterial)} Evaluated Words</td>
           <td style="text-align: right;">${scAccNum.toFixed(2)}%</td>
         </tr>
       </table>
@@ -9945,20 +9968,20 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     </div>
   </div>
 
-  <div class="sec-title">1. Timing &amp; Evaluation Rule Parameters</div>
+  <div class="sec-title">1. Evaluation Rule Parameters &amp; Scope</div>
   <table class="grid-tbl">
     <tr>
-      <td style="width:25%;"><span class="cell-label">Allotted Duration</span><span class="cell-val">${escapeHtml(extractPureDurationLabel(d.timeDuration || '-'))}</span></td>
-      <td style="width:25%;"><span class="cell-label">Actual Time Taken</span><span class="cell-val">${escapeHtml(htmlTimeTakenClean)}</span></td>
-      <td style="width:25%;"><span class="cell-label">Word Count Formula</span><span class="cell-val">${escapeHtml(d.wordCountFormula || '1 Space = 1 Word')}</span></td>
-      <td style="width:25%;"><span class="cell-label">Error Relaxation</span><span class="cell-val">${escapeHtml(d.errorRelaxed || '0%')}</span></td>
+      <td style="width:30%;"><span class="cell-label">Evaluation Scope</span><span class="cell-val">${escapeHtml(htmlMasterScopeLabel)}</span></td>
+      <td style="width:24%;"><span class="cell-label">Word Count Formula</span><span class="cell-val">${escapeHtml(d.wordCountFormula || '1 Space = 1 Word')}</span></td>
+      <td style="width:23%;"><span class="cell-label">Error Relaxation &amp; Penalty</span><span class="cell-val">${escapeHtml(d.errorRelaxed || '0%')} (×${escapeHtml(d.penaltyWord || '1.0')})</span></td>
+      <td style="width:23%;"><span class="cell-label">Punctuation Mode</span><span class="cell-val">${escapeHtml(d.punctModeLabel || 'All Punctuation')}</span></td>
     </tr>
   </table>
 
   <div class="sec-title">2. Detailed Mistake Classification &amp; Volume Breakdown</div>
   <table class="grid-tbl">
     <tr>
-      <td style="width:25%; background:#eff6ff; border-color:#93c5fd;"><span class="m-card-title" style="color:#1d4ed8;">Master Passage</span><div class="m-line">Words: <strong>${escapeHtml(d.totalWordsMaterial)}</strong></div><div class="m-line">Chars (Strokes): <strong>${escapeHtml(d.totalStrokesMaterial)}</strong></div></td>
+      <td style="width:25%; background:#eff6ff; border-color:#93c5fd;"><span class="m-card-title" style="color:#1d4ed8;">Master Passage</span><div class="m-line">Evaluated: <strong>${escapeHtml(d.totalWordsMaterial)}${htmlIsTrimmed ? ` / ${escapeHtml(htmlFullWords)}` : ''} Words</strong></div><div class="m-line">Chars (Strokes): <strong>${escapeHtml(d.totalStrokesMaterial)}</strong></div></td>
       <td style="width:25%; background:#f0fdf4; border-color:#86efac;"><span class="m-card-title" style="color:#15803d;">Typed Volume</span><div class="m-line">Words: <strong>${escapeHtml(d.totalWordsUser)}</strong></div><div class="m-line">Matched: <strong>${escapeHtml(d.matchingWords)}</strong></div></td>
       <td style="width:25%; border-top:3px solid #dc2626; background:#ffffff;"><span class="m-card-title" style="color:#dc2626;">Spelling Mistakes</span><div class="m-line">Count: <strong>${escapeHtml(d.spellingWordsCount ?? d.wrongWordsCount ?? 0)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.spellingDeduction ?? '0.00')}</strong></div></td>
       <td style="width:25%; border-top:3px solid #9333ea; background:#ffffff;"><span class="m-card-title" style="color:#9333ea;">Wrong Words (Extra Rule)</span><div class="m-line">Count: <strong>${escapeHtml(d.wrongWordsCount ?? 0)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.wrongDeduction ?? '0.00')}</strong></div></td>
@@ -9971,16 +9994,17 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     </tr>
   </table>
 
+  ${htmlTopStats.highestMistakeWordsCount > 0 ? `
   <div class="sec-title">3. Highest Mistake Words (Lower Mistake Skipped)</div>
   <table class="grid-tbl" style="margin-bottom: 10px;">
     <tr>
-      <td style="width:74%; border-left: 4px solid #d97706; background:#fffbeb; color:#92400e; font-weight:700; font-size:10.5px;">Words Where Lower Mistake Was Skipped (${escapeHtml(htmlTopStats.topRepeatedMistakeWords)})</td>
-      <td style="width:26%; text-align:center; background:#ffffff; color:#b45309; font-weight:900; font-size:14px;">${escapeHtml(htmlTopStats.highestMistakeWordsCount)}</td>
+      <td style="border-left: 4px solid #d97706; background:#fffbeb; color:#92400e; font-weight:700; font-size:10.3px;">${escapeHtml(htmlTopStats.topRepeatedMistakeWords)}</td>
     </tr>
   </table>
+  ` : ''}
 
   ${safePitmanHtmlImg ? `
-  <div class="sec-title">4. Pitman Shorthand Plate (Exam Image)</div>
+  <div class="sec-title">${htmlTopStats.highestMistakeWordsCount > 0 ? '4' : '3'}. Pitman Shorthand Plate (Exam Image)</div>
   <div class="pitman-plate-box">
     <img src="${escapeHtml(safePitmanHtmlImg)}" crossorigin="anonymous" referrerpolicy="no-referrer" alt="Pitman Shorthand Plate">
   </div>
@@ -9998,13 +10022,13 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     <span class="legend-pill" style="background:rgba(6,182,212,0.2);color:#0891b2;border:1px solid #06b6d4;">.,! Punctuation</span>
   </div>
 
-  <div class="sec-title">${safePitmanHtmlImg ? '5' : '4'}. Passage Comparison — Your Transcription (Top) &amp; Master Passage (Below)</div>
+  <div class="sec-title">${(htmlTopStats.highestMistakeWordsCount > 0 ? 4 : 3) + (safePitmanHtmlImg ? 1 : 0)}. Passage Comparison — Your Transcription &amp; Master Passage${htmlIsTrimmed ? ' (Till Last Reached)' : ''}</div>
   <div class="diff-stack-card" style="border-top: 4px solid #0d9488;">
     <div class="passage-head" style="color:#0f766e;">Your Transcription — User Passage (${escapeHtml(d.totalWordsUser)} Words)</div>
     <div class="passage-body-user">${safeUserHtml}</div>
   </div>
   <div class="diff-stack-card" style="border-top: 4px solid #2563eb;">
-    <div class="passage-head" style="color:#1e3a8a;">Master Passage (${escapeHtml(d.totalWordsMaterial)} Words)</div>
+    <div class="passage-head" style="color:#1e3a8a;">${htmlMasterHeading}</div>
     <div class="passage-body">${safeRefHtml}</div>
   </div>
   <div class="pdf-footer">Officially Verified Evaluation Sheet • RP Skill | Ranjan Pathshala Portal • Generated ${escapeHtml(new Date().toLocaleString())}</div>
@@ -10127,10 +10151,12 @@ export async function generateDetailedScorecardPdfBase64(d) {
       }
       y -= 8;
       drawWrapped('CANDIDATE TYPED TRANSCRIPTION (USER PASSAGE)', 11, true, PDFLib.rgb(0.05, 0.42, 0.35));
-      drawWrapped(String(d.userText || '(No text typed)').slice(0, 3500), 8.8, false, PDFLib.rgb(0.1, 0.14, 0.22));
+      drawWrapped(String(d.userText || '(No text typed)').slice(0, 25000), 8.8, false, PDFLib.rgb(0.1, 0.14, 0.22));
       y -= 8;
-      drawWrapped('MASTER REFERENCE PASSAGE', 11, true, PDFLib.rgb(0.12, 0.25, 0.65));
-      drawWrapped(String(d.refText || '(No master passage)').slice(0, 3500), 8.8, false, PDFLib.rgb(0.15, 0.2, 0.3));
+      const pdfLibIsTrimmed = Boolean(d.isUpToLastReached && Number(d.unreachedWordsCount || 0) > 0);
+      const pdfLibMasterTxt = String((pdfLibIsTrimmed && d.reachedRefText) ? d.reachedRefText : (d.refText || '(No master passage)')).slice(0, 25000);
+      drawWrapped(pdfLibIsTrimmed ? `MASTER REFERENCE PASSAGE (TILL LAST REACHED: ${d.totalWordsMaterial} OF ${d.fullPassageWords || d.totalWordsMaterial} WORDS)` : `MASTER REFERENCE PASSAGE (${d.totalWordsMaterial || 0} WORDS)`, 11, true, PDFLib.rgb(0.12, 0.25, 0.65));
+      drawWrapped(pdfLibMasterTxt, 8.8, false, PDFLib.rgb(0.15, 0.2, 0.3));
     }
 
     const pdfBytes = await pdfDoc.save();
@@ -10426,6 +10452,28 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
         fullMistakes: reconciled.fullMistakes,
         halfMistakes: reconciled.halfMistakes,
         mistakesDisplay: reconciled.displayLabel,
+        spellingError: d.spellingWordsCount ?? 0,
+        spellingDeduction: d.spellingDeduction ?? '0.00',
+        wrongTyped: d.wrongWordsCount ?? 0,
+        wrongWordDeduction: d.wrongDeduction ?? '0.00',
+        wordsLeftCount: d.wordsLeftCount ?? 0,
+        extraWordsCount: d.extraWordsCount ?? 0,
+        verbFormCount: d.verbFormCount ?? 0,
+        singularPluralCount: d.singularPluralCount ?? 0,
+        capitalErrorCount: d.capitalErrorCount ?? 0,
+        paraNotChangedCount: d.paraNotChangedCount ?? 0,
+        totalPunctErrorCount: d.totalPunctErrorCount ?? 0,
+        wordCountFormula: d.wordCountFormula || '1 Space = 1 Word',
+        errorRelaxed: d.errorRelaxed || '0%',
+        penaltyWord: d.penaltyWord || '1.0',
+        totalWordsMaterial: d.totalWordsMaterial ?? 0,
+        totalWordsUser: d.totalWordsUser ?? 0,
+        matchingWords: d.matchingWords ?? 0,
+        totalBackspaces: d.totalBackspaces ?? 0,
+        backspaceRuleLabel: d.backspaceRuleLabel || 'Unlimited',
+        isUpToLastReached: Boolean(d.isUpToLastReached && Number(d.unreachedWordsCount || 0) > 0),
+        fullPassageWords: d.fullPassageWords ?? d.totalWordsMaterial ?? 0,
+        unreachedWordsCount: d.unreachedWordsCount ?? 0,
         timeDuration: extractPureDurationLabel(d.timeDuration || '-'),
         timeTaken: emailTimeTakenClean,
         isCbtExam: Boolean(d.isCbt || d.isCbtExam),
@@ -10436,8 +10484,8 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
         cbtSkipped: d.cbtSkipped || 0,
         cbtTotalQ: d.cbtTotalQ || 0,
         cbtQuestionsReview: compactCbtReviewForEmail,
-        userTranscription: (!d.isCbt && !d.isCbtExam) ? String(d.userText || '').slice(0, 20000) : '',
-        referenceText: (!d.isCbt && !d.isCbtExam) ? String(d.refText || '').slice(0, 20000) : '',
+        userTranscription: (!d.isCbt && !d.isCbtExam) ? String(d.userText || '').slice(0, 25000) : '',
+        referenceText: (!d.isCbt && !d.isCbtExam) ? String((d.isUpToLastReached && d.reachedRefText) ? d.reachedRefText : (d.refText || '')).slice(0, 25000) : '',
         pitmanImageUrl: d.pitmanImageUrl || ''
       }
     }, true);
@@ -10980,20 +11028,26 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     pdf.setFontSize(7.1);
     pdf.setTextColor(241, 245, 249);
     pdf.text(_rpCleanPdfText(`Precision Meter: Matched ${safeNum(d.matchingWords, 0)} / ${safeNum(d.totalWordsMaterial, 0)} Evaluated Words`), margin + 4, meterY + 2.5);
-    pdf.text(`${scAccNum.toFixed(2)}% (Cutoff ${safeNum(d.passingCutoffPct, 95)}%)`, pageW - margin - 4, meterY + 2.5, { align: 'right' });
+    pdf.text(`${scAccNum.toFixed(2)}%`, pageW - margin - 4, meterY + 2.5, { align: 'right' });
     pdf.setFillColor(15, 23, 42);
     pdf.roundedRect(margin + 4, meterY + 4.2, contentW - 8, 2.3, 1, 1, 'F');
     pdf.setFillColor(scIsPassed ? 52 : 251, scIsPassed ? 211 : 113, scIsPassed ? 153 : 133);
     pdf.roundedRect(margin + 4, meterY + 4.2, Math.max(2, ((contentW - 8) * scAccNum) / 100), 2.3, 1, 1, 'F');
     y += heroTotalH + 4;
 
-    // 1. Evaluation Rule & Timing Specs (concise — no duplicated speeds or mistakes)
-    drawSectionBar('1. Timing & Evaluation Rule Parameters');
+    const vecIsTrimmed = Boolean(d.isUpToLastReached && Number(d.unreachedWordsCount || 0) > 0);
+    const vecFullWords = safeNum(d.fullPassageWords || d.totalWordsMaterial, 0);
+    const vecScopeLabel = vecIsTrimmed
+      ? `Till Last Reached (${safeNum(d.totalWordsMaterial, 0)}/${vecFullWords})`
+      : `Full Passage (${safeNum(d.totalWordsMaterial, 0)}w)`;
+
+    // 1. Evaluation Rule Parameters & Scope (unique fields only — zero duplication with hero KPIs)
+    drawSectionBar('1. Evaluation Rule Parameters & Scope');
     const telCells = [
-      { k: 'ALLOTTED DURATION', v: vecTimeDurationClean },
-      { k: 'ACTUAL TIME TAKEN', v: vecTimeTakenClean },
+      { k: 'EVALUATION SCOPE', v: vecScopeLabel },
       { k: 'WORD COUNT FORMULA', v: d.wordCountFormula || '1 Space = 1 Word' },
-      { k: 'ERROR RELAXATION', v: `${d.errorRelaxed || '0%'} (x${d.penaltyWord || '1.0'})` }
+      { k: 'RELAXATION & PENALTY', v: `${d.errorRelaxed || '0%'} (x${d.penaltyWord || '1.0'})` },
+      { k: 'PUNCTUATION MODE', v: d.punctModeLabel || 'All Punctuation' }
     ];
     const tw = (contentW - 6) / 4;
     telCells.forEach((tc, i) => {
@@ -11005,17 +11059,17 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       pdf.setFontSize(6.2);
       pdf.setTextColor(100, 116, 139);
       pdf.text(tc.k, tx + 2.5, y + 4.2);
-      pdf.setFontSize(7.6);
+      pdf.setFontSize(7.4);
       pdf.setTextColor(15, 23, 42);
       const cellValLines = pdf.splitTextToSize(_rpCleanPdfText(tc.v), tw - 5).slice(0, 2);
-      pdf.text(cellValLines, tx + 2.5, y + 8.6);
+      pdf.text(cellValLines, tx + 2.5, y + 8.4);
     });
     y += 15.5;
 
     // 2. Detailed Mistake Breakdown (2x4 grid — clean, zero overflow)
     drawSectionBar('2. Detailed Mistake Classification & Volume Breakdown');
     const mistakeCards = [
-      { t: 'MASTER PASSAGE', l1: `Words: ${safeNum(d.totalWordsMaterial, 0)}`, l2: `Chars (Strokes): ${safeNum(d.totalStrokesMaterial, 0)}`, c: [29, 78, 216] },
+      { t: 'MASTER PASSAGE', l1: `Evaluated: ${safeNum(d.totalWordsMaterial, 0)}${vecIsTrimmed ? `/${vecFullWords}` : ''} w`, l2: `Chars (Strokes): ${safeNum(d.totalStrokesMaterial, 0)}`, c: [29, 78, 216] },
       { t: 'TYPED VOLUME', l1: `Words: ${safeNum(d.totalWordsUser, 0)}`, l2: `Matched: ${safeNum(d.matchingWords, 0)}`, c: [21, 128, 61] },
       { t: 'SPELLING', l1: `Count: ${safeNum(d.spellingWordsCount, 0)}`, l2: `Deducted: -${safeNum(d.spellingDeduction, 0)}`, c: [220, 38, 38] },
       { t: 'WRONG (EXTRA RULE)', l1: `Count: ${safeNum(d.wrongWordsCount, 0)}`, l2: `Deducted: -${safeNum(d.wrongDeduction, 0)}`, c: [147, 51, 234] },
@@ -11047,24 +11101,20 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       y += 15.2;
     }
 
-    // 3. Dedicated Section: Highest Mistake Words (Only Words Where Lower Mistake Was Skipped)
     let nextSecIdx = 3;
-    drawSectionBar(`${nextSecIdx}. Highest Mistake Words (Lower Mistake Skipped)`);
-    nextSecIdx++;
-    ensureSpace(13);
-    pdf.setFillColor(255, 251, 235);
-    pdf.setDrawColor(253, 230, 138);
-    pdf.roundedRect(margin, y, contentW, 10.0, 1.5, 1.5, 'FD');
-    pdf.setFillColor(217, 119, 6);
-    pdf.rect(margin, y, 1.4, 10.0, 'F');
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8.0);
-    pdf.setTextColor(146, 64, 14);
-    pdf.text(_rpCleanPdfText(`Words Where Lower Mistake Was Skipped: ${vecTopStats.topRepeatedMistakeWords}`), margin + 4, y + 6.3, { maxWidth: contentW - 22 });
-    pdf.setFontSize(9.5);
-    pdf.setTextColor(180, 83, 9);
-    pdf.text(`${safeNum(vecTopStats.highestMistakeWordsCount, 0)}`, pageW - margin - 4, y + 6.4, { align: 'right' });
-    y += 12.5;
+    if (safeNum(vecTopStats.highestMistakeWordsCount, 0) > 0) {
+      ensureSpace(12);
+      pdf.setFillColor(255, 251, 235);
+      pdf.setDrawColor(253, 230, 138);
+      pdf.roundedRect(margin, y, contentW, 9.5, 1.5, 1.5, 'FD');
+      pdf.setFillColor(217, 119, 6);
+      pdf.rect(margin, y, 1.4, 9.5, 'F');
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(7.6);
+      pdf.setTextColor(146, 64, 14);
+      pdf.text(_rpCleanPdfText(`Highest Mistake Words (Lower Skipped): ${vecTopStats.topRepeatedMistakeWords}`), margin + 4, y + 6.0, { maxWidth: contentW - 8 });
+      y += 12.0;
+    }
 
     // Optional Pitman Shorthand Plate Image Section (STRICTLY Pitman exams only, never Audio)
     if (!d.isAudioExam && d.pitmanImageUrl) {
@@ -11151,7 +11201,7 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     y += legendH + 3;
 
     // Color-Coded Passage Comparison
-    drawSectionBar(`${nextSecIdx}. Passage Comparison - Your Transcription (Top) & Master Passage (Below)`);
+    drawSectionBar(`${nextSecIdx}. Passage Comparison - Your Transcription (Top) & Master Passage${vecIsTrimmed ? ' - Till Last Reached' : ''} (Below)`);
 
     const drawAnnotatedPassage = (title, accentRgb, htmlStr, isMono = false) => {
       // Keep heading + separator + at least two passage lines together so headings are never clipped or orphaned
@@ -11250,7 +11300,7 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     };
 
     drawAnnotatedPassage(`Your Transcription - User Passage (${safeNum(d.totalWordsUser, 0)} Words)`, [15, 118, 110], d.annotatedUserHtmlStr || '', true);
-    drawAnnotatedPassage(`Master Passage (${safeNum(d.totalWordsMaterial, 0)} Words)`, [30, 58, 138], d.annotatedRefHtmlStr || '', false);
+    drawAnnotatedPassage(vecIsTrimmed ? `Master Passage - Till Last Reached (${safeNum(d.totalWordsMaterial, 0)} of ${vecFullWords} Words)` : `Master Passage (${safeNum(d.totalWordsMaterial, 0)} Words)`, [30, 58, 138], d.annotatedRefHtmlStr || '', false);
   }
 
   // Add crisp footer with page numbering on every page
@@ -11853,8 +11903,8 @@ export function renderTypingStep2RuleCards() {
             const r = e.rule;
             return `
               <div class="eval-rule-select-card rp-rule-card-item ${isSel ? 'selected' : ''}" data-typing-rule-key="${escapeHtml(e.key)}">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
-                  <div style="font-weight:800; font-size:13.5px; color:var(--secondary); line-height:1.35;">${escapeHtml(e.name)}</div>
+                <div class="eval-rule-card-header">
+                  <div class="eval-rule-card-title">${escapeHtml(e.name)}</div>
                   ${isSel ? '<span style="font-size:10px; font-weight:800; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px; white-space:nowrap; flex-shrink:0;"><i class="fa-solid fa-circle-check"></i> Selected</span>' : ''}
                 </div>
                 <div class="rp-rule-card-chips mono-num">
@@ -12008,8 +12058,8 @@ window.populateEphemeralPresetRulesDropdown = function() {
               const isExpanded = expandedEphRuleKey === k;
               return `
                 <div class="eval-rule-select-card rp-rule-card-item ${isSel ? 'selected' : ''}" data-eph-key="${escapeHtml(k)}" style="min-width:0; max-width:100%; overflow:hidden; box-sizing:border-box;">
-                  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
-                    <div style="font-weight:800; font-size:13.5px; color:var(--secondary); overflow-wrap:anywhere; word-break:break-word; line-height:1.35;">${escapeHtml(disp)}</div>
+                  <div class="eval-rule-card-header">
+                    <div class="eval-rule-card-title">${escapeHtml(disp)}</div>
                     ${isSel ? '<span style="font-size:10px; font-weight:800; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px; white-space:nowrap; flex-shrink:0;"><i class="fa-solid fa-circle-check"></i> Selected</span>' : ''}
                   </div>
                   <div class="rp-rule-card-chips mono-num">

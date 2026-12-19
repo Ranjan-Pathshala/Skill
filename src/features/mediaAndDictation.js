@@ -17223,8 +17223,8 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
               : '';
             return `
               <div class="eval-rule-select-card rp-rule-card-item ${isSel ? 'selected' : ''}" data-rule-key="${escapeHtml(k)}">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
-                  <div style="font-weight:800; font-size:14px; color:var(--secondary); line-height:1.35;">${escapeHtml(dispName)}</div>
+                <div class="eval-rule-card-header">
+                  <div class="eval-rule-card-title" style="font-size:14px;">${escapeHtml(dispName)}</div>
                   ${isSel ? '<span style="font-size:10px; font-weight:800; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px; white-space:nowrap; flex-shrink:0;"><i class="fa-solid fa-circle-check"></i> Selected</span>' : ''}
                 </div>
                 <div class="rp-rule-card-chips mono-num">
