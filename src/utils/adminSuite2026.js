@@ -271,7 +271,23 @@ function getDefaultRoleTemplates() {
   };
 }
 
-let activeSuiteSection = 'alerts-ops';
+let activeSuiteSection = 'students';
+
+const SUITE_SECTION_ALIASES = {
+  'students': 'students',
+  'students-access': 'students',
+  'growth-ops': 'students',
+  'content-money': 'content-money',
+  'content-commerce': 'content-money',
+  'ops-v2': 'content-money',
+  'helpdesk-safety': 'helpdesk-safety',
+  'support-gov': 'helpdesk-safety',
+  'alerts-ops': 'helpdesk-safety'
+};
+
+function normalizeSuiteSection(key) {
+  return SUITE_SECTION_ALIASES[String(key || '').trim()] || 'students';
+}
 
 // Track quota consumption locally & surface warning
 function bumpEmailQuota(count = 1) {
@@ -1053,94 +1069,819 @@ function buildSupportGovernanceSection() {
 }
 
 // ---------------------------------------------------------------------------
-// Staff-Friendly Power Suite Directory & Main Renderer
+// Clean, User-Friendly Power Suite (3 Focused Tabs — Zero Duplicates)
 // ---------------------------------------------------------------------------
 const SUITE_SECTIONS_META = [
   {
-    id: 'alerts-ops',
-    label: 'Alerts & Messages',
-    icon: 'fa-bell',
-    hint: 'Check email quota, delivery history, opt-out overrides, and test message previews before sending.'
-  },
-  {
-    id: 'students-access',
-    label: 'Students & Roles',
+    id: 'students',
+    label: 'Students & Batches',
     icon: 'fa-users-viewfinder',
-    hint: 'Look up any student in 360° view, spot inactive learners, compare staff roles, and manage attendance.'
+    hint: 'Look up any student, find inactive learners, compare batch performance, calculate transfers, and view staff activity.'
   },
   {
-    id: 'content-commerce',
-    label: 'Content & Orders',
+    id: 'content-money',
+    label: 'Content & Money',
     icon: 'fa-layer-group',
-    hint: 'Approve uploads, restore versions, spot duplicates, track book stock, couriers, fees, and refunds.'
+    hint: 'Find duplicate titles or broken links, check exam clashes, score passage difficulty, and track overdue fees, book stock & coupons.'
   },
   {
-    id: 'support-gov',
-    label: 'Helpdesk & Reports',
+    id: 'helpdesk-safety',
+    label: 'Helpdesk & Safety',
     icon: 'fa-shield-halved',
-    hint: 'Manage ticket response times, saved replies, batch comparisons, trash bin recovery, and audit exports.'
-  },
-  {
-    id: 'growth-ops',
-    label: 'Batch & Growth Tools',
-    icon: 'fa-wand-magic-sparkles',
-    hint: 'Transfer batches, analyze coupons, manage waitlists, validate CSV imports, check schedules, and verify links.'
-  },
-  {
-    id: 'ops-v2',
-    label: 'Automation & Safety',
-    icon: 'fa-sliders',
-    hint: 'Schedule drip content, fee reminders, dual-approval rules, audit history, holidays, copy edits, and sandbox.'
+    hint: 'Save quick replies, capture local backups, manage holidays & attendance overrides, check email quota, restore deleted items, and export summaries.'
   }
 ];
 
-const SUITE_TOOL_INDEX = [
-  { section: 'alerts-ops', title: 'Email Quota & Delivery Logs', desc: 'Track daily email limits and retry failed messages.' },
-  { section: 'alerts-ops', title: 'User Opt-Out Overrides', desc: 'Block specific users from Email or Telegram alerts.' },
-  { section: 'alerts-ops', title: 'Test Preview Sandbox', desc: 'Preview and test an alert message safely.' },
-  { section: 'alerts-ops', title: 'Maintenance Windows', desc: 'Schedule planned downtime notices.' },
-  { section: 'students-access', title: 'Student 360° Profile Drawer', desc: 'See tests, fees, orders, and tickets for any student.' },
-  { section: 'students-access', title: 'Inactive Student Risk Board', desc: 'Spot students who stopped practicing recently.' },
-  { section: 'students-access', title: 'Role & Permission Comparison', desc: 'Compare admin roles and apply quick templates.' },
-  { section: 'students-access', title: 'Manual Bulk Attendance Override', desc: 'Mark present/holiday across a whole batch at once.' },
-  { section: 'students-access', title: 'Live Test Integrity Summary', desc: 'Review flagged test attempts and anomalies.' },
-  { section: 'content-commerce', title: 'Upload Approval Workflow', desc: 'Review and approve sub-admin material uploads.' },
-  { section: 'content-commerce', title: 'Material Version History', desc: 'Track changes and roll back previous versions.' },
-  { section: 'content-commerce', title: 'Duplicate Material Detector', desc: 'Find repeated titles or passages.' },
-  { section: 'content-commerce', title: 'Fee Reconciliation & Aging', desc: 'See overdue fee balances by age bucket.' },
-  { section: 'content-commerce', title: 'Book Low-Stock Threshold Rules', desc: 'Get warned when book inventory runs low.' },
-  { section: 'content-commerce', title: 'Courier Tracking Sync', desc: 'Manage book delivery tracking updates.' },
-  { section: 'content-commerce', title: 'Refund SLA Escalation Timer', desc: 'Flag pending refunds nearing 48 hours.' },
-  { section: 'support-gov', title: 'Feedback & Outline Ticket SLA', desc: 'Track overdue student support tickets.' },
-  { section: 'support-gov', title: 'Canned Reply Templates', desc: 'Create reusable replies for common questions.' },
-  { section: 'support-gov', title: 'Cohort & Batch Comparison', desc: 'Compare batch averages side by side.' },
-  { section: 'support-gov', title: 'Monthly Executive Snapshot', desc: 'Configure monthly summary email settings.' },
-  { section: 'support-gov', title: 'Soft-Delete Trash Bin', desc: 'Restore deleted items within 30 days.' },
-  { section: 'support-gov', title: 'Compliance & Audit Export', desc: 'Download JSON or CSV audit bundles.' },
-  { section: 'growth-ops', title: 'Batch Transfer & Upgrade Wizard', desc: 'Move students between batches cleanly.' },
-  { section: 'growth-ops', title: 'Coupon & Promo ROI Analytics', desc: 'Track discounts used and revenue impact.' },
-  { section: 'growth-ops', title: 'Staff Shift & Activity Heatmap', desc: 'View when staff members are most active.' },
-  { section: 'growth-ops', title: 'Automated Seat-Cap Waitlist', desc: 'Queue students when a batch reaches full seats.' },
-  { section: 'growth-ops', title: 'Bulk CSV Student Importer', desc: 'Validate CSV rows before importing students.' },
-  { section: 'growth-ops', title: 'Exam Calendar Conflict Detector', desc: 'Catch overlapping live test schedules.' },
-  { section: 'growth-ops', title: 'Session & Device Security Console', desc: 'Inspect active staff sessions and devices.' },
-  { section: 'growth-ops', title: 'Announcement A/B Tracker', desc: 'Compare clicks on two banner variants.' },
-  { section: 'growth-ops', title: 'Broken-Media Link Checker', desc: 'Find missing or invalid audio/PDF links.' },
-  { section: 'ops-v2', title: 'Demo / Staging Data Sandbox', desc: 'Test admin tools safely with sample records.' },
-  { section: 'ops-v2', title: 'Batch Drip-Content Scheduler', desc: 'Unlock content gradually on a schedule.' },
-  { section: 'ops-v2', title: 'Fee Partial-Payment Cadence', desc: 'Configure automatic installment reminders.' },
-  { section: 'ops-v2', title: 'Passage Readability Analyzer', desc: 'Measure word length and difficulty score.' },
-  { section: 'ops-v2', title: 'Two-Person Action Approval', desc: 'Require a second admin for sensitive actions.' },
-  { section: 'ops-v2', title: 'Global Audit Diff Viewer', desc: 'Search before/after history of changes.' },
-  { section: 'ops-v2', title: 'Live Test Proctor Snapshots', desc: 'Review captured exam monitoring snapshots.' },
-  { section: 'ops-v2', title: 'Auto-Archive Old Tests & Logs', desc: 'Keep sheets fast by archiving old records.' },
-  { section: 'ops-v2', title: 'Multi-Language Copy Editor', desc: 'Customize English and Hindi UI text.' },
-  { section: 'ops-v2', title: 'Holiday & Academic Calendar Sync', desc: 'Sync holidays into batch attendance rules.' },
-  { section: 'ops-v2', title: 'Device Compatibility Telemetry', desc: 'Check student browser and screen support.' }
+const SUITE_EXISTING_TAB_JUMPS = [
+  { label: 'Maintenance', tab: 'banner', icon: 'fa-screwdriver-wrench', title: 'Open Banner & Maintenance Studio' },
+  { label: 'CSV Import', tab: 'enterprise-ops', icon: 'fa-file-import', title: 'Open Branch Ops → Bulk CSV Onboarding' },
+  { label: 'Coupons & Orders', tab: 'books', icon: 'fa-ticket', title: 'Open Book Store (Coupons & Orders)' },
+  { label: 'Live Proctoring', tab: 'livetests', icon: 'fa-radar', title: 'Open Live Scheduled Tests & Proctoring Monitor' },
+  { label: 'Alerts & Backups', tab: 'scheduled-alerts', icon: 'fa-bell', title: 'Open Scheduled Alerts & Auto-Reports' },
+  { label: 'Permissions', tab: 'users', icon: 'fa-users-gear', title: 'Open Users & Tab Permissions' },
+  { label: 'Audit Logs', tab: 'logs', icon: 'fa-file-shield', title: 'Open Security & Activity Audit Logs' },
+  { label: 'Attendance', tab: 'attendance-matrix', icon: 'fa-table-cells', title: 'Open Monthly Attendance Matrix' }
 ];
 
+const SUITE_TOOL_INDEX = [
+  // Students & Batches
+  { section: 'students', mode: 'live', title: 'Student 360° Lookup', desc: 'Open tests, accuracy, fees, book orders, and tickets for any student.' },
+  { section: 'students', mode: 'live', title: 'Inactive Students (7+ Days)', desc: 'Spot students who stopped practicing and export CSV.' },
+  { section: 'students', mode: 'live', title: 'Batch vs Batch Comparison', desc: 'Compare average WPM, accuracy, and tests across batches.' },
+  { section: 'students', mode: 'local', title: 'Batch Transfer Helper', desc: 'Calculate pro-rata fee credit and keep a local transfer log.' },
+  { section: 'students', mode: 'live', title: 'Staff Activity Heatmap', desc: 'See which days and hours your team is most active.' },
+  { section: 'students', mode: 'live', title: 'Role Templates Quick Copy', desc: 'Compare admin permissions side-by-side and copy role presets.' },
+  // Content & Money
+  { section: 'content-money', mode: 'live', title: 'Duplicate Material Finder', desc: 'Scan uploaded materials for repeated titles.' },
+  { section: 'content-money', mode: 'live', title: 'Broken Media Link Checker', desc: 'Check audio, PDF, and video links for mistakes or timeouts.' },
+  { section: 'content-money', mode: 'local', title: 'Passage Readability Checker', desc: 'Measure word length, difficulty score, and recommended WPM.' },
+  { section: 'content-money', mode: 'live', title: 'Exam Schedule Conflict Checker', desc: 'Catch overlapping live tests and test a new time slot.' },
+  { section: 'content-money', mode: 'live', title: 'Fee Overdue Aging', desc: 'Group pending fees into 0–30, 31–60, and 60+ day buckets.' },
+  { section: 'content-money', mode: 'live', title: 'Low-Stock Books Alert', desc: 'Set a copy threshold and see books running low.' },
+  { section: 'content-money', mode: 'live', title: 'Coupon Usage Summary', desc: 'View coupon uses, discounts given, and order revenue.' },
+  // Helpdesk & Safety
+  { section: 'helpdesk-safety', mode: 'local', title: 'Saved Quick Replies', desc: 'Reusable reply templates for Feedback and Outlines.' },
+  { section: 'helpdesk-safety', mode: 'local', title: 'Material Backup Snapshots', desc: 'Save local rollback points before editing materials.' },
+  { section: 'helpdesk-safety', mode: 'local', title: 'Holiday & Attendance Overrides', desc: 'Add institute holidays and sync them to batch overrides.' },
+  { section: 'helpdesk-safety', mode: 'local', title: 'Email Quota Tracker', desc: 'Track today’s outgoing emails against the 1,500 daily limit.' },
+  { section: 'helpdesk-safety', mode: 'local', title: 'Soft-Delete Trash Bin', desc: 'Restore items deleted from Power Suite within 30 days.' },
+  { section: 'helpdesk-safety', mode: 'local', title: 'Audit Summary Export', desc: 'Download Power Suite notes and settings as JSON or CSV.' },
+  { section: 'helpdesk-safety', mode: 'local', title: 'Message Preview & Device Info', desc: 'Preview alert text safely and view your current browser info.' },
+  // Redirects for tools that already live in dedicated Admin tabs
+  { externalTab: 'banner', externalLabel: 'Banner & Maintenance Studio', title: 'Maintenance Mode & Schedules', desc: 'Turn on full-site or per-tab maintenance and schedule start/end times.' },
+  { externalTab: 'enterprise-ops', externalLabel: 'Branch Ops', title: 'Bulk CSV Student Import', desc: 'Import students in bulk from CSV in Branch Ops → Bulk CSV Onboarding.' },
+  { externalTab: 'books', externalLabel: 'Book Store', title: 'Coupon Codes & Courier Orders', desc: 'Create book coupons and manage shipping/tracking in RP Book Store.' },
+  { externalTab: 'livetests', externalLabel: 'Live Scheduled Tests', title: 'Live Exam Proctoring Monitor', desc: 'Monitor live test participants and exam integrity in real time.' },
+  { externalTab: 'scheduled-alerts', externalLabel: 'Scheduled Alerts', title: 'Test Reminders, Daily Reports & Backups', desc: 'Send real email/Telegram reminders, reports, and cloud backups.' },
+  { externalTab: 'users', externalLabel: 'Users & Permissions', title: 'Edit User Roles & Tab Permissions', desc: 'Assign real staff/student roles and tab access.' },
+  { externalTab: 'logs', externalLabel: 'Security & Logs', title: 'Full Activity Audit Logs', desc: 'Search and export all real portal activity logs.' },
+  { externalTab: 'attendance-matrix', externalLabel: 'Attendance Matrix', title: 'Student Monthly Attendance', desc: 'View monthly attendance and streaks per batch.' }
+];
+
+function computePowerSuiteLiveStats() {
+  const users = getAllUsers();
+  const history = getAllHistory();
+  const materials = getAllMaterials();
+  const books = getAllBooks();
+  const lowStockRule = readJson(KEYS.lowStockRule, { threshold: 10 });
+  const threshold = Math.max(1, Number(lowStockRule.threshold || 10));
+
+  const lastActivityByUser = new Map();
+  history.forEach((h) => {
+    const k = String(h.userId || h.UserID || h.email || '').trim().toLowerCase();
+    const dt = new Date(h.Date || h.date || h.typingDate || 0).getTime();
+    if (k && !Number.isNaN(dt) && dt > (lastActivityByUser.get(k) || 0)) lastActivityByUser.set(k, dt);
+  });
+  const inactiveCount = users
+    .filter((u) => String(u.Role || u.role || 'user').toLowerCase() === 'user')
+    .filter((u) => {
+      const uid = String(u.UserID || u.userId || u.Email || u.email || '').trim();
+      const lastMs = lastActivityByUser.get(uid.toLowerCase()) || new Date(u.LastLogin || u.lastLogin || u.CreatedAt || u.createdAt || 0).getTime();
+      const idleDays = lastMs > 0 ? Math.floor((Date.now() - lastMs) / 86400000) : 999;
+      return idleDays >= 7;
+    }).length;
+
+  const titleMap = new Map();
+  materials.forEach((m) => {
+    const raw = String(m.Title || m.title || '').trim();
+    if (!raw) return;
+    const norm = raw.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!norm) return;
+    titleMap.set(norm, (titleMap.get(norm) || 0) + 1);
+  });
+  let duplicateGroupCount = 0;
+  titleMap.forEach((cnt) => { if (cnt > 1) duplicateGroupCount++; });
+
+  const lowStockCount = books.filter((b) => {
+    const stock = b.stock ?? b.Stock ?? b.qty ?? b.quantity;
+    return stock !== undefined && stock !== '' && Number(stock) <= threshold;
+  }).length;
+
+  return { inactiveCount, duplicateGroupCount, lowStockCount, threshold };
+}
+
+function buildCleanStudentsSection() {
+  const users = getAllUsers();
+  const history = getAllHistory();
+  const transfers = readJson(KEYS.batchTransfers, []);
+  const roleTemplates = readJson(KEYS.roleTemplates, getDefaultRoleTemplates());
+
+  const lastActivityByUser = new Map();
+  history.forEach((h) => {
+    const k = String(h.userId || h.UserID || h.email || '').trim().toLowerCase();
+    const dt = new Date(h.Date || h.date || h.typingDate || 0).getTime();
+    if (k && !Number.isNaN(dt) && dt > (lastActivityByUser.get(k) || 0)) lastActivityByUser.set(k, dt);
+  });
+  const atRisk = users
+    .filter((u) => String(u.Role || u.role || 'user').toLowerCase() === 'user')
+    .map((u) => {
+      const uid = String(u.UserID || u.userId || u.Email || u.email || '').trim();
+      const lastMs = lastActivityByUser.get(uid.toLowerCase()) || new Date(u.LastLogin || u.lastLogin || u.CreatedAt || u.createdAt || 0).getTime();
+      const idleDays = lastMs > 0 ? Math.floor((Date.now() - lastMs) / 86400000) : 999;
+      return { name: u.Name || u.name || uid, uid, batch: u.Batch || u.batch || 'RP-Trail', idleDays };
+    })
+    .filter((u) => u.idleDays >= 7)
+    .sort((a, b) => b.idleDays - a.idleDays);
+
+  // Batch vs Batch comparison
+  const batchStats = new Map();
+  history.forEach((h) => {
+    const b = String(h.batch || h.Batch || 'RP-Trail').trim() || 'RP-Trail';
+    const wpm = Number(h.netSpeed ?? h.NetSpeed ?? h.wpm ?? 0);
+    const acc = Number(h.accuracyPercentage ?? h.AccuracyPercentage ?? 0);
+    if (!batchStats.has(b)) batchStats.set(b, { batch: b, tests: 0, wpmSum: 0, accSum: 0, users: new Set() });
+    const s = batchStats.get(b);
+    s.tests++;
+    if (wpm > 0) s.wpmSum += wpm;
+    if (acc > 0) s.accSum += acc;
+    s.users.add(String(h.userId || h.UserID || '').toLowerCase());
+  });
+  const cohorts = Array.from(batchStats.values())
+    .map((s) => ({
+      batch: s.batch,
+      students: s.users.size,
+      tests: s.tests,
+      avgWpm: s.tests ? (s.wpmSum / s.tests).toFixed(1) : '0.0',
+      avgAcc: s.tests ? (s.accSum / s.tests).toFixed(1) : '0.0'
+    }))
+    .sort((a, b) => Number(b.avgWpm) - Number(a.avgWpm));
+
+  // Staff Activity Heatmap
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const slotNames = ['00–04', '04–08', '08–12', '12–16', '16–20', '20–24'];
+  const heat = Array.from({ length: 7 }, () => Array(6).fill(0));
+  const actorCounts = new Map();
+  let heatTotal = 0;
+  getAllAdminLogsForHeatmap().forEach((lg) => {
+    const rawTs = lg.Timestamp || lg.timestamp || lg.Date || lg.date || lg.ts || lg.createdAt;
+    const dt = new Date(rawTs);
+    if (Number.isNaN(dt.getTime())) return;
+    const d = dt.getDay();
+    const s = Math.floor(dt.getHours() / 4);
+    heat[d][s]++;
+    heatTotal++;
+    const actor = String(lg.User || lg.user || lg.Admin || lg.admin || lg.Email || '').trim();
+    if (actor) actorCounts.set(actor, (actorCounts.get(actor) || 0) + 1);
+  });
+  const maxHeat = Math.max(1, ...heat.flat());
+  let peakDay = 0, peakSlot = 0;
+  for (let d = 0; d < 7; d++) {
+    for (let s = 0; s < 6; s++) {
+      if (heat[d][s] > heat[peakDay][peakSlot]) { peakDay = d; peakSlot = s; }
+    }
+  }
+  const topActor = Array.from(actorCounts.entries()).sort((a, b) => b[1] - a[1])[0];
+
+  // Role Templates
+  const allSubtabs = ['content', 'livetests', 'books', 'evaluation', 'users', 'fees', 'attendance-matrix', 'leaderboard', 'batch-discussion', 'outline-replies', 'feedback-admin', 'scheduled-alerts', 'banner', 'subtabs', 'logs', 'enterprise-ops', 'power-suite'];
+  const adminUsers = users.filter((u) => ['admin', 'superadmin'].includes(String(u.Role || u.role || '').toLowerCase()));
+
+  return `
+    <div data-ps-mode="live" data-ps-desc="Open tests, accuracy, fees, book orders, and tickets for any student." style="${cardStyle()} border-top:3px solid var(--primary);">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-id-card-clip" style="color:var(--primary);"></i> Student 360° Lookup</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Search by Name, ID, or Email to view a student’s full summary in one side drawer.</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <input type="text" id="as-s360-search" class="form-control" list="as-users-datalist" placeholder="Search student by Name, ID or Email..." style="flex:1; min-width:200px; min-height:36px; font-size:12.5px; margin:0;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="window.openStudent360Drawer(document.getElementById('as-s360-search')?.value || '')"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open 360° Drawer</button>
+      </div>
+    </div>
+
+    <div data-ps-mode="live" data-ps-desc="Students who have not practiced for 7 or more days." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-user-clock" style="color:#dc2626;"></i> Inactive Students (7+ Days)</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">${atRisk.length} student${atRisk.length === 1 ? '' : 's'} inactive for 7+ days.</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asExportRiskBoardCsv()"><i class="fa-solid fa-file-csv"></i> Export CSV</button>
+      </div>
+      ${atRisk.length === 0 ? `<div style="font-size:12px; color:#059669; font-weight:700;">All students have recent activity.</div>` : `
+        <div style="overflow-x:auto; max-height:240px;">
+          <table style="width:100%; border-collapse:collapse; font-size:12px;">
+            <thead><tr style="border-bottom:1px solid var(--border); text-align:left;"><th style="padding:6px;">Student</th><th style="padding:6px;">Batch</th><th style="padding:6px;">Last Active</th><th style="padding:6px;">Action</th></tr></thead>
+            <tbody>
+              ${atRisk.slice(0, 30).map((r) => {
+                const lvl = r.idleDays >= 21 ? { t: 'HIGH', c: '#dc2626' } : (r.idleDays >= 14 ? { t: 'MEDIUM', c: '#d97706' } : { t: 'WATCH', c: '#0284c7' });
+                return `<tr style="border-bottom:1px solid var(--border);">
+                  <td style="padding:6px;"><strong>${esc(r.name)}</strong> <small style="color:var(--text-muted);">(${esc(r.uid)})</small></td>
+                  <td style="padding:6px;">${esc(r.batch)}</td>
+                  <td style="padding:6px; font-weight:800; color:${lvl.c};">${lvl.t} · ${r.idleDays >= 999 ? 'No activity' : `${r.idleDays}d ago`}</td>
+                  <td style="padding:6px;"><button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:11px;" onclick="window.openStudent360Drawer('${esc(r.uid)}')">View</button></td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+    </div>
+
+    <div data-ps-mode="live" data-ps-desc="Compare average WPM, accuracy, and total tests across batches." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-chart-column" style="color:#7c3aed;"></i> Batch vs Batch Comparison</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Ranked by average net WPM across submitted tests.</div>
+        </div>
+      </div>
+      ${cohorts.length === 0 ? `<div style="font-size:12px; color:var(--text-muted);">No test history available yet for batch comparison.</div>` : `
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          ${cohorts.map((c) => {
+            const pct = Math.min(100, Math.round((Number(c.avgWpm) / Math.max(1, Number(cohorts[0].avgWpm))) * 100));
+            return `<div>
+              <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700; flex-wrap:wrap; gap:4px;">
+                <span>${esc(c.batch)} <small style="color:var(--text-muted);">(${c.students} students · ${c.tests} tests)</small></span>
+                <span style="color:var(--primary);">${c.avgWpm} WPM · ${c.avgAcc}% Acc</span>
+              </div>
+              <div style="height:8px; background:var(--background); border-radius:999px; overflow:hidden; border:1px solid var(--border); margin-top:3px;">
+                <div style="height:100%; width:${pct}%; background:linear-gradient(90deg, var(--primary), #4f46e5);"></div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      `}
+    </div>
+
+    <div data-ps-mode="local" data-ps-desc="Calculate pro-rata fee credit and log batch transfers locally." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-right-left" style="color:#0284c7;"></i> Batch Transfer Helper</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Quick pro-rata credit calculator. Remember to also update the student’s batch in <strong>Users &amp; Permissions</strong> to save permanently on the server.</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asExportTransfersCsv()" ${transfers.length ? '' : 'disabled'}><i class="fa-solid fa-file-csv"></i> Export Log</button>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px; margin-bottom:10px;">
+        <input type="text" id="as-tr-student" class="form-control" list="as-users-datalist" placeholder="Student ID / Email" oninput="window.asCalcTransferProRata()" style="margin:0; min-height:34px; font-size:12px;">
+        <input type="text" id="as-tr-from" class="form-control" list="as-tr-batches-list" placeholder="From Batch" style="margin:0; min-height:34px; font-size:12px;">
+        <input type="text" id="as-tr-to" class="form-control" list="as-tr-batches-list" placeholder="To Batch" style="margin:0; min-height:34px; font-size:12px;">
+        <input type="number" id="as-tr-old-fee" class="form-control" placeholder="Old Fee (₹)" value="1200" min="0" oninput="window.asCalcTransferProRata()" style="margin:0; min-height:34px; font-size:12px;">
+        <input type="number" id="as-tr-new-fee" class="form-control" placeholder="New Fee (₹)" value="2000" min="0" oninput="window.asCalcTransferProRata()" style="margin:0; min-height:34px; font-size:12px;">
+        <input type="number" id="as-tr-rem-days" class="form-control" placeholder="Remaining Days" value="45" min="0" oninput="window.asCalcTransferProRata()" style="margin:0; min-height:34px; font-size:12px;">
+        <input type="number" id="as-tr-tot-days" class="form-control" placeholder="Old Plan Days" value="90" min="1" oninput="window.asCalcTransferProRata()" style="margin:0; min-height:34px; font-size:12px;">
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:10px; border-radius:8px; background:var(--background); border:1px solid var(--border); font-size:12px; margin-bottom:10px;">
+        <span id="as-tr-preview">Pro-rata credit: <strong>₹600</strong> · Net payable for upgrade: <strong style="color:var(--primary);">₹1,400</strong></span>
+        <button type="button" class="btn btn-primary btn-sm" onclick="window.asExecuteBatchTransfer()"><i class="fa-solid fa-check"></i> Save Transfer Note</button>
+      </div>
+      ${transfers.length ? `<div style="max-height:150px; overflow-y:auto; display:flex; flex-direction:column; gap:4px;">
+        ${transfers.slice(0, 8).map((t) => `<div style="font-size:11.5px; padding:6px 9px; border-radius:7px; background:var(--background); border:1px solid var(--border); display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+          <span><strong>${esc(t.student)}</strong>: ${esc(t.fromBatch)} → <strong>${esc(t.toBatch)}</strong></span>
+          <span>Credit ₹${Number(t.credit || 0).toLocaleString('en-IN')} · ${t.netDelta >= 0 ? `Due ₹${t.netDelta}` : `Refund ₹${Math.abs(t.netDelta)}`} · <small style="color:var(--text-muted);">${fmtDate(t.ts)}</small></span>
+        </div>`).join('')}
+      </div>` : ''}
+    </div>
+
+    <div data-ps-mode="live" data-ps-desc="Shows when staff actions, alerts, and feedback happen most often." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-fire" style="color:#ea580c;"></i> Staff Activity Heatmap</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">${heatTotal} actions indexed · Peak: <strong>${dayNames[peakDay]} ${slotNames[peakSlot]}h</strong>${topActor ? ` · Most active: <strong>${esc(topActor[0])}</strong> (${topActor[1]})` : ''}</div>
+        </div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table style="width:100%; border-collapse:separate; border-spacing:4px; font-size:11px;">
+          <thead><tr><th style="text-align:left; width:44px;">Day</th>${slotNames.map((s) => `<th style="text-align:center; color:var(--text-muted);">${s}h</th>`).join('')}</tr></thead>
+          <tbody>
+            ${dayNames.map((dn, d) => `<tr>
+              <td style="font-weight:700; color:var(--secondary);">${dn}</td>
+              ${slotNames.map((_, s) => {
+                const cnt = heat[d][s];
+                const alpha = cnt === 0 ? 0.06 : Math.min(0.95, 0.2 + (cnt / maxHeat) * 0.75);
+                const txtColor = cnt > maxHeat * 0.55 ? '#fff' : 'var(--secondary)';
+                return `<td title="${dn} ${slotNames[s]}h: ${cnt} events" style="text-align:center; padding:8px 4px; border-radius:6px; font-weight:800; background:rgba(37,99,235,${alpha.toFixed(2)}); color:${txtColor};">${cnt || '·'}</td>`;
+              }).join('')}
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div data-ps-mode="live" data-ps-desc="Compare admin module permissions and copy preset lists." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-table-columns" style="color:#4f46e5;"></i> Role Templates Quick Copy</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Compare presets against your current admins. Edit actual permissions inside <button type="button" class="rp-ps-inline-link" onclick="window.switchAdminTab?.('users')">Users &amp; Permissions</button>.</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+        ${Object.entries(roleTemplates).map(([key, tpl]) => `
+          <button type="button" class="btn btn-secondary btn-sm" style="font-size:11px;" onclick="window.asCopyRoleTemplate('${esc(key)}')"><i class="fa-solid fa-copy"></i> Copy ${esc(tpl.label)} (${tpl.perms.length})</button>
+        `).join('')}
+      </div>
+      <div style="overflow-x:auto;">
+        <table style="width:100%; border-collapse:collapse; font-size:11px;">
+          <thead><tr style="border-bottom:1px solid var(--border); text-align:left;">
+            <th style="padding:5px;">Module</th>
+            ${Object.values(roleTemplates).map((t) => `<th style="padding:5px; text-align:center;">${esc(t.label)}</th>`).join('')}
+            ${adminUsers.slice(0, 3).map((a) => `<th style="padding:5px; text-align:center;">${esc((a.Name || a.name || 'Admin').split(' ')[0])}</th>`).join('')}
+          </tr></thead>
+          <tbody>
+            ${allSubtabs.map((st) => `
+              <tr style="border-bottom:1px solid var(--border);">
+                <td style="padding:4px 5px; font-weight:700;">${esc(st)}</td>
+                ${Object.values(roleTemplates).map((t) => `<td style="padding:4px; text-align:center; color:${t.perms.includes(st) ? '#059669' : '#94a3b8'};">${t.perms.includes(st) ? '✓' : '—'}</td>`).join('')}
+                ${adminUsers.slice(0, 3).map((a) => {
+                  const isSa = String(a.Role || a.role || '').toLowerCase() === 'superadmin';
+                  const rawP = String(a.Permissions || a.permissions || '').toLowerCase();
+                  const has = isSa || rawP === 'all' || rawP.includes(st);
+                  return `<td style="padding:4px; text-align:center; color:${has ? '#059669' : '#94a3b8'};">${has ? '✓' : '—'}</td>`;
+                }).join('')}
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function buildContentMoneySection() {
+  const materials = getAllMaterials();
+  const fees = getAllFees();
+  const books = getAllBooks();
+  const liveTests = getAllLiveTests();
+  const lowStockRule = readJson(KEYS.lowStockRule, { threshold: 10, autoAlert: true });
+  const mediaAudit = readJson(KEYS.mediaLinkAudit, { scannedAt: '', items: [] });
+  const customCoupons = readJson(KEYS.couponTracker, []);
+
+  // Duplicate material titles
+  const titleMap = new Map();
+  materials.forEach((m) => {
+    const raw = String(m.Title || m.title || '').trim();
+    if (!raw) return;
+    const norm = raw.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!norm) return;
+    if (!titleMap.has(norm)) titleMap.set(norm, []);
+    titleMap.get(norm).push(m);
+  });
+  const dupGroups = Array.from(titleMap.entries()).filter(([, arr]) => arr.length > 1);
+
+  // Media link audit filtered rows
+  const auditItems = Array.isArray(mediaAudit.items) ? mediaAudit.items : [];
+  const filteredAudit = mediaAuditFilter === 'ALL'
+    ? auditItems
+    : auditItems.filter((x) => x.status === mediaAuditFilter);
+  const brokenCnt = auditItems.filter((x) => x.status === 'BROKEN').length;
+  const warnCnt = auditItems.filter((x) => x.status === 'WARN').length;
+  const okCnt = auditItems.filter((x) => x.status === 'OK').length;
+
+  // Exam schedule conflicts
+  const conflicts = [];
+  for (let i = 0; i < liveTests.length; i++) {
+    const a = liveTests[i];
+    const sa = new Date(a.startTime).getTime();
+    const ea = new Date(a.endTime).getTime();
+    if (Number.isNaN(sa) || Number.isNaN(ea) || ea <= sa) continue;
+    const ba = String(a.targetBatch || 'ALL').toLowerCase().split(/[,;|]/).map((x) => x.trim()).filter(Boolean);
+    for (let j = i + 1; j < liveTests.length; j++) {
+      const b = liveTests[j];
+      const sb = new Date(b.startTime).getTime();
+      const eb = new Date(b.endTime).getTime();
+      if (Number.isNaN(sb) || Number.isNaN(eb) || eb <= sb) continue;
+      if (sa < eb && sb < ea) {
+        const bb = String(b.targetBatch || 'ALL').toLowerCase().split(/[,;|]/).map((x) => x.trim()).filter(Boolean);
+        const batchOverlap = ba.includes('all') || bb.includes('all') || ba.some((x) => bb.includes(x));
+        if (batchOverlap) {
+          const overlapMins = Math.round((Math.min(ea, eb) - Math.max(sa, sb)) / 60000);
+          conflicts.push({
+            aTitle: a.title || a.id || 'Test A',
+            bTitle: b.title || b.id || 'Test B',
+            batch: ba.includes('all') || bb.includes('all') ? 'ALL (Shared)' : ba.filter((x) => bb.includes(x)).join(', '),
+            overlapMins
+          });
+        }
+      }
+    }
+  }
+
+  // Fee overdue aging
+  const aging = { b0_30: 0, b31_60: 0, b60p: 0, totalPending: 0, count: 0 };
+  fees.forEach((f) => {
+    const st = String(f.Status || f.status || '').toLowerCase();
+    const amt = Number(f.Balance || f.remainingBalance || f.Amount || f.amount || 0);
+    if (['pending', 'due', 'partial', 'unpaid'].some((k) => st.includes(k)) && amt > 0) {
+      const age = daysBetween(f.Date || f.date || f.CreatedAt || f.createdAt) ?? 0;
+      aging.totalPending += amt;
+      aging.count++;
+      if (age <= 30) aging.b0_30 += amt;
+      else if (age <= 60) aging.b31_60 += amt;
+      else aging.b60p += amt;
+    }
+  });
+
+  // Low stock books
+  const threshold = Math.max(1, Number(lowStockRule.threshold || 10));
+  const lowStockBooks = books.filter((b) => {
+    const stock = b.stock ?? b.Stock ?? b.qty ?? b.quantity;
+    return stock !== undefined && stock !== '' && Number(stock) <= threshold;
+  });
+
+  // Coupon usage summary
+  const adm = getAdminData();
+  const realCoupons = []
+    .concat(Array.isArray(adm.bookCoupons) ? adm.bookCoupons : [])
+    .concat(Array.isArray(adm.coupons) ? adm.coupons : []);
+  const allFeesAndOrders = [].concat(fees).concat(getAllBookOrders());
+  const couponMap = new Map();
+  realCoupons.forEach((c) => {
+    const code = String(c.Code || c.code || '').trim().toUpperCase();
+    if (!code) return;
+    couponMap.set(code, {
+      code,
+      label: c.Note || c.note || c.Title || 'Store/Fee Coupon',
+      uses: Number(c.UsedCount || c.usedCount || c.Uses || 0),
+      discount: Number(c.TotalDiscount || c.totalDiscount || 0),
+      revenue: Number(c.TotalRevenue || c.totalRevenue || 0)
+    });
+  });
+  customCoupons.forEach((c) => {
+    const code = String(c.code || '').trim().toUpperCase();
+    if (!code) return;
+    const prev = couponMap.get(code) || { code, label: c.label || 'Manual Note', uses: 0, discount: 0, revenue: 0 };
+    couponMap.set(code, {
+      ...prev,
+      label: c.label || prev.label,
+      uses: prev.uses + Number(c.uses || 0),
+      discount: prev.discount + Number(c.discount || 0),
+      revenue: prev.revenue + Number(c.revenue || 0)
+    });
+  });
+  allFeesAndOrders.forEach((row) => {
+    const code = String(row.CouponCode || row.couponCode || row.Coupon || row.coupon || '').trim().toUpperCase();
+    if (!code) return;
+    const prev = couponMap.get(code) || { code, label: 'From Orders/Fees', uses: 0, discount: 0, revenue: 0 };
+    prev.uses += 1;
+    prev.discount += Number(row.Discount || row.discount || 0);
+    prev.revenue += Number(row.Amount || row.amount || row.Total || row.total || 0);
+    couponMap.set(code, prev);
+  });
+  const couponRows = Array.from(couponMap.values()).sort((a, b) => b.revenue - a.revenue);
+
+  return `
+    <div data-ps-mode="live" data-ps-desc="Find uploaded materials that share the same title." style="${cardStyle()} border-top:3px solid #d97706;">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-clone" style="color:#d97706;"></i> Duplicate Material Finder</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Scanned ${materials.length} items · <strong>${dupGroups.length}</strong> duplicate title group${dupGroups.length === 1 ? '' : 's'} found.</div>
+        </div>
+      </div>
+      ${dupGroups.length === 0 ? `<div style="font-size:12px; color:#059669; font-weight:700;">No duplicate material titles found.</div>` : dupGroups.slice(0, 15).map(([norm, items]) => `
+        <div style="padding:7px 10px; border-radius:8px; background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.3); font-size:12px; margin-bottom:5px;">
+          <strong>${esc(items[0].Title || items[0].title || norm)}</strong> <span style="color:#b45309; font-weight:800;">(${items.length} copies)</span>
+          <div style="font-size:11px; color:var(--text-muted);">IDs: ${items.map((x) => esc(x.ID || x.id || '?')).join(', ')}</div>
+        </div>
+      `).join('')}
+    </div>
+
+    <div data-ps-mode="live" data-ps-desc="Check audio, PDF, and video links across uploaded materials." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-link-slash" style="color:#dc2626;"></i> Broken Media Link Checker</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">
+            ${mediaAudit.scannedAt ? `Last scan ${fmtDate(mediaAudit.scannedAt)} · ` : ''}${auditItems.length} links (${okCnt} OK · ${warnCnt} Warn · <strong style="color:${brokenCnt ? '#dc2626' : '#059669'};">${brokenCnt} Broken</strong>)
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="window.asRunMediaLinkScan(false)" ${mediaScanRunning ? 'disabled' : ''}><i class="fa-solid fa-stethoscope"></i> Syntax Audit</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.asRunMediaLinkScan(true)" ${mediaScanRunning ? 'disabled' : ''}><i class="fa-solid fa-satellite-dish"></i> Live Probe (Top 40)</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.asExportMediaAuditCsv()" ${auditItems.length ? '' : 'disabled'}><i class="fa-solid fa-file-csv"></i> CSV</button>
+        </div>
+      </div>
+      <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:8px;">
+        ${['ALL', 'BROKEN', 'WARN', 'OK'].map((st) => `<button type="button" class="btn btn-sm ${mediaAuditFilter === st ? 'btn-primary' : 'btn-secondary'}" style="padding:2px 8px; font-size:11px;" onclick="window.asFilterMediaAudit('${st}')">${st}</button>`).join('')}
+      </div>
+      ${filteredAudit.length === 0 ? `<div style="font-size:12px; color:var(--text-muted);">Click "Syntax Audit" or "Live Probe" to check Drive, audio, video, and PDF links.</div>` : `
+        <div style="max-height:220px; overflow-y:auto; display:flex; flex-direction:column; gap:4px;">
+          ${filteredAudit.slice(0, 50).map((it) => {
+            const col = it.status === 'BROKEN' ? '#dc2626' : (it.status === 'WARN' ? '#d97706' : '#059669');
+            return `<div style="padding:6px 9px; border-radius:7px; background:var(--background); border:1px solid var(--border); font-size:11.5px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+              <div style="min-width:0; flex:1;"><strong>${esc(it.title)}</strong> <small style="color:var(--text-muted);">[${esc(it.field)}]</small><div style="color:var(--text-muted); font-size:10.5px; word-break:break-all;">${esc(it.url)}</div></div>
+              <span style="font-weight:800; color:${col}; white-space:nowrap;">${esc(it.status)} · ${esc(it.note)}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      `}
+      <div class="rp-ps-card-note">Note: External hosts (like Drive or YouTube) may block detailed HTTP status codes in browsers, so live probes report reachability only.</div>
+    </div>
+
+    <div data-ps-mode="local" data-ps-desc="Paste a dictation passage to check difficulty and recommended WPM." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-spell-check" style="color:#4f46e5;"></i> Passage Readability Checker</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Check word length, long/complex terms, and suggested target WPM before scheduling a dictation.</div>
+        </div>
+      </div>
+      <textarea id="as-read-text" class="form-control" rows="3" placeholder="Paste an English or Hindi dictation passage here..." style="font-size:12px; margin-bottom:8px;"></textarea>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="window.asRunReadabilityAnalysis()"><i class="fa-solid fa-gauge"></i> Check Difficulty</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asLoadSamplePassage()">Try Sample</button>
+      </div>
+      <div id="as-read-result"></div>
+    </div>
+
+    <div data-ps-mode="live" data-ps-desc="Detect overlapping live tests and test a proposed time slot." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-calendar-xmark" style="color:${conflicts.length ? '#dc2626' : '#059669'};"></i> Exam Schedule Conflict Checker</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Scanned ${liveTests.length} live test${liveTests.length === 1 ? '' : 's'} · <strong>${conflicts.length}</strong> overlap${conflicts.length === 1 ? '' : 's'} detected.</div>
+        </div>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin-bottom:10px;">
+        <input type="text" id="as-cf-batch" class="form-control" list="as-tr-batches-list" value="ALL" placeholder="Target Batch" style="margin:0; min-height:32px; font-size:12px;">
+        <input type="datetime-local" id="as-cf-start" class="form-control" style="margin:0; min-height:32px; font-size:12px;">
+        <input type="datetime-local" id="as-cf-end" class="form-control" style="margin:0; min-height:32px; font-size:12px;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="window.asCheckProposedSlot()">Test Proposed Slot</button>
+      </div>
+      <div id="as-cf-slot-result" style="font-size:12px; margin-bottom:8px;"></div>
+      ${conflicts.length === 0 ? `<div style="font-size:12px; color:#059669; font-weight:700;">No overlapping Live Tests found across all batches.</div>` : conflicts.map((c) => `
+        <div style="padding:7px 10px; border-radius:8px; background:rgba(220,38,38,0.08); border:1px solid rgba(220,38,38,0.28); font-size:12px; margin-bottom:5px;">
+          <strong style="color:#dc2626;">CONFLICT (${c.overlapMins} min overlap)</strong> · Batch: ${esc(c.batch)} — <strong>${esc(c.aTitle)}</strong> overlaps <strong>${esc(c.bTitle)}</strong>
+        </div>
+      `).join('')}
+    </div>
+
+    <div data-ps-mode="live" data-ps-desc="Pending fee totals grouped by 0–30, 31–60, and 60+ days." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-file-invoice-dollar" style="color:#059669;"></i> Fee Overdue Aging</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">${aging.count} pending entr${aging.count === 1 ? 'y' : 'ies'} totaling ₹${aging.totalPending.toLocaleString('en-IN')}.</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asExportFeeAgingCsv()"><i class="fa-solid fa-file-csv"></i> Export CSV</button>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px;">
+        <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:11px; color:var(--text-muted); font-weight:700;">0–30 Days</div><div style="font-size:18px; font-weight:800; color:#059669;">₹${aging.b0_30.toLocaleString('en-IN')}</div></div>
+        <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:11px; color:var(--text-muted); font-weight:700;">31–60 Days</div><div style="font-size:18px; font-weight:800; color:#d97706;">₹${aging.b31_60.toLocaleString('en-IN')}</div></div>
+        <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:11px; color:var(--text-muted); font-weight:700;">60+ Days Overdue</div><div style="font-size:18px; font-weight:800; color:#dc2626;">₹${aging.b60p.toLocaleString('en-IN')}</div></div>
+      </div>
+    </div>
+
+    <div data-ps-mode="live" data-ps-desc="Highlight books whose remaining stock is at or below your threshold." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-boxes-stacked" style="color:#ea580c;"></i> Low-Stock Books Alert</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">${lowStockBooks.length} book${lowStockBooks.length === 1 ? '' : 's'} at or below ${threshold} copies.</div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <input type="number" id="as-lowstock-thresh" class="form-control" value="${threshold}" min="1" max="500" style="width:74px; min-height:30px; font-size:12px; margin:0;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="window.asSaveLowStockRule()">Save Limit</button>
+        </div>
+      </div>
+      ${lowStockBooks.length === 0 ? `<div style="font-size:12px; color:#059669; font-weight:700;">All tracked books are above ${threshold} copies.</div>` : lowStockBooks.map((b) => `
+        <div style="display:flex; justify-content:space-between; padding:6px 10px; border-radius:8px; background:rgba(234,88,12,0.08); border:1px solid rgba(234,88,12,0.28); font-size:12px; margin-bottom:4px;">
+          <strong>${esc(b.title || b.Title || 'Book')}</strong>
+          <span style="color:#c2410c; font-weight:800;">${esc(b.stock ?? b.Stock ?? 0)} left</span>
+        </div>
+      `).join('')}
+    </div>
+
+    <div data-ps-mode="live" data-ps-desc="Combines live coupon usage from orders/fees with optional manual notes." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-tags" style="color:#059669;"></i> Coupon Usage Summary</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Create or edit actual coupon codes in <button type="button" class="rp-ps-inline-link" onclick="window.switchAdminTab?.('books')">RP Book Store</button>.</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asExportCouponRoiCsv()" ${couponRows.length ? '' : 'disabled'}><i class="fa-solid fa-file-csv"></i> Export CSV</button>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-bottom:10px;">
+        <input type="text" id="as-cpn-code" class="form-control" placeholder="Code (e.g. SAVE20)" style="margin:0; min-height:32px; font-size:12px;">
+        <input type="text" id="as-cpn-label" class="form-control" placeholder="Note / Campaign" style="margin:0; min-height:32px; font-size:12px;">
+        <input type="number" id="as-cpn-uses" class="form-control" placeholder="Uses" min="0" style="margin:0; min-height:32px; font-size:12px;">
+        <input type="number" id="as-cpn-disc" class="form-control" placeholder="Discount (₹)" min="0" style="margin:0; min-height:32px; font-size:12px;">
+        <input type="number" id="as-cpn-rev" class="form-control" placeholder="Revenue (₹)" min="0" style="margin:0; min-height:32px; font-size:12px;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="window.asAddTrackedCoupon()">Add Note</button>
+      </div>
+      ${couponRows.length === 0 ? `<div style="font-size:12px; color:var(--text-muted);">No coupon activity found yet.</div>` : `
+        <div style="overflow-x:auto;">
+          <table style="width:100%; border-collapse:collapse; font-size:12px;">
+            <thead><tr style="border-bottom:1px solid var(--border); text-align:left;">
+              <th style="padding:6px;">Code</th><th style="padding:6px;">Campaign</th><th style="padding:6px; text-align:right;">Uses</th><th style="padding:6px; text-align:right;">Discount</th><th style="padding:6px; text-align:right;">Revenue</th><th style="padding:6px; text-align:right;">ROI</th>
+            </tr></thead>
+            <tbody>
+              ${couponRows.map((c) => {
+                const net = c.revenue - c.discount;
+                const roi = c.discount > 0 ? `${(net / c.discount).toFixed(2)}x` : (c.revenue > 0 ? '∞' : '—');
+                return `<tr style="border-bottom:1px solid var(--border);">
+                  <td style="padding:6px; font-weight:800; color:var(--primary);">${esc(c.code)}</td>
+                  <td style="padding:6px;">${esc(c.label)}</td>
+                  <td style="padding:6px; text-align:right;">${c.uses}</td>
+                  <td style="padding:6px; text-align:right; color:#d97706;">₹${c.discount.toLocaleString('en-IN')}</td>
+                  <td style="padding:6px; text-align:right; font-weight:700; color:#059669;">₹${c.revenue.toLocaleString('en-IN')}</td>
+                  <td style="padding:6px; text-align:right; font-weight:800;">${roi}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function buildHelpdeskSafetySection() {
+  const materials = getAllMaterials();
+  const batches = getAllBatchesForSuite();
+  const canned = readJson(KEYS.cannedReplies, getDefaultCannedReplies());
+  const versions = readJson(KEYS.materialVersions, []);
+  const holidays = readJson(KEYS.holidayCalendar, []);
+  const overrides = readJson(KEYS.attendanceOverrides, []);
+  const quota = getEmailQuotaState();
+  const quotaPct = Math.min(100, Math.round((quota.sent / Math.max(1, quota.limit)) * 100));
+  const quotaColor = quotaPct >= 85 ? '#dc2626' : (quotaPct >= 60 ? '#d97706' : '#059669');
+  const trash = purgeExpiredTrash();
+  const sessions = recordCurrentAdminSession();
+  const activeSid = getOrEnsureSessionId();
+
+  return `
+    <div data-ps-mode="local" data-ps-desc="One-click copy templates for student Feedback and Outline replies." style="${cardStyle()} border-top:3px solid var(--primary);">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-comment-dots" style="color:var(--primary);"></i> Saved Quick Replies</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Create reusable replies and copy them in one click when replying in Feedbacks or Outlines.</div>
+        </div>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:8px; margin-bottom:10px;">
+        <input type="text" id="as-canned-title" class="form-control" placeholder="Template title" style="margin:0; min-height:34px; font-size:12px;">
+        <input type="text" id="as-canned-cat" class="form-control" placeholder="Category (Fees / Outlines)" style="margin:0; min-height:34px; font-size:12px;">
+        <input type="text" id="as-canned-body" class="form-control" placeholder="Reply message..." style="margin:0; min-height:34px; font-size:12px;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="window.asAddCannedReply()">Save Reply</button>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:8px;">
+        ${canned.map((c) => `
+          <div style="padding:9px; border-radius:8px; background:var(--background); border:1px solid var(--border); font-size:11.5px; display:flex; flex-direction:column; gap:5px;">
+            <div style="display:flex; justify-content:space-between; gap:6px;"><strong>${esc(c.title)}</strong><span style="color:var(--primary); font-weight:800;">${esc(c.category)}</span></div>
+            <div style="color:var(--text-muted);">${esc(c.body)}</div>
+            <div style="display:flex; gap:6px; margin-top:auto;">
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px;" onclick="window.asCopyCannedReply('${esc(c.id)}')">Copy</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px; color:#dc2626;" onclick="window.asDeleteCannedReply('${esc(c.id)}')">Delete</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <div data-ps-mode="local" data-ps-desc="Save local snapshots of materials before making big edits." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-clock-rotate-left" style="color:#4f46e5;"></i> Material Backup Snapshots</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Saves up to 200 loaded materials locally as a quick JSON backup. For full sheet backups, use <button type="button" class="rp-ps-inline-link" onclick="window.switchAdminTab?.('scheduled-alerts')">Scheduled Alerts</button>.</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asSnapshotMaterialsNow()"><i class="fa-solid fa-camera"></i> Snapshot Now (${materials.length})</button>
+      </div>
+      ${versions.length === 0 ? `<div style="font-size:12px; color:var(--text-muted);">No snapshots saved yet.</div>` : versions.slice(0, 10).map((v) => `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:7px 10px; border-radius:8px; background:var(--background); border:1px solid var(--border); font-size:12px; margin-bottom:5px;">
+          <span><strong>${esc(v.label)}</strong> · ${v.count} items · <small style="color:var(--text-muted);">${fmtDate(v.ts)}</small></span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:11px;" onclick="window.asExportMaterialSnapshot('${esc(v.id)}')">JSON</button>
+            <button type="button" class="btn btn-primary btn-sm" style="padding:2px 8px; font-size:11px;" onclick="window.asRollbackMaterialSnapshot('${esc(v.id)}')">Restore Preview</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+
+    <div data-ps-mode="local" data-ps-desc="Keep a holiday list and manage attendance override notes." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-calendar-day" style="color:#0d9488;"></i> Holiday &amp; Attendance Overrides</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Track institute holidays or excused days locally alongside your <button type="button" class="rp-ps-inline-link" onclick="window.switchAdminTab?.('attendance-matrix')">Attendance Matrix</button>.</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asSyncHolidaysToAttendance()" ${holidays.length ? '' : 'disabled'}><i class="fa-solid fa-rotate"></i> Sync Holidays to Overrides</button>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px; margin-bottom:10px;">
+        <input type="date" id="as-hol-date" class="form-control" value="${new Date().toISOString().slice(0, 10)}" style="margin:0; min-height:32px; font-size:12px;">
+        <input type="text" id="as-hol-name" class="form-control" placeholder="Holiday / Exam Day Name" style="margin:0; min-height:32px; font-size:12px;">
+        <select id="as-hol-batch" class="form-control" style="margin:0; min-height:32px; font-size:12px;">
+          <option value="ALL">All Batches</option>
+          ${batches.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join('')}
+        </select>
+        <button type="button" class="btn btn-primary btn-sm" onclick="window.asAddHoliday()">Add Holiday</button>
+      </div>
+      ${holidays.length ? `<div style="margin-bottom:10px;">
+        <div style="font-size:11px; font-weight:800; color:var(--text-muted); margin-bottom:4px; text-transform:uppercase;">Holiday Calendar (${holidays.length})</div>
+        ${holidays.map((h) => `
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 10px; border-radius:7px; background:var(--background); border:1px solid var(--border); font-size:12px; margin-bottom:4px;">
+            <span><strong>${esc(h.date)}</strong> — ${esc(h.name)} <small style="color:var(--text-muted);">(${esc(h.batch)})</small></span>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px;" onclick="window.asRemoveHoliday('${esc(h.id)}')">Delete</button>
+          </div>
+        `).join('')}
+      </div>` : ''}
+      <div style="border-top:1px solid var(--border); padding-top:10px; margin-top:6px;">
+        <div style="font-size:11px; font-weight:800; color:var(--text-muted); margin-bottom:6px; text-transform:uppercase;">Manual Batch Overrides (${overrides.length})</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px; margin-bottom:8px;">
+          <input type="date" id="as-att-date" class="form-control" value="${new Date().toISOString().slice(0, 10)}" style="margin:0; min-height:32px; font-size:12px;">
+          <input type="text" id="as-att-batch" class="form-control" list="as-tr-batches-list" value="ALL" placeholder="Batch or ALL" style="margin:0; min-height:32px; font-size:12px;">
+          <select id="as-att-type" class="form-control" style="margin:0; min-height:32px; font-size:12px;">
+            <option value="HOLIDAY">Official Holiday</option>
+            <option value="EXAM_DAY">Live Exam Day</option>
+            <option value="EXCUSED">Excused Absence</option>
+          </select>
+          <input type="text" id="as-att-note" class="form-control" placeholder="Reason / Note" style="margin:0; min-height:32px; font-size:12px;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.asAddAttendanceOverride()">Add Override</button>
+        </div>
+        ${overrides.length === 0 ? `<div style="font-size:12px; color:var(--text-muted);">No attendance overrides added yet.</div>` : overrides.slice(0, 12).map((o) => `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; border-radius:8px; background:var(--background); border:1px solid var(--border); font-size:12px; margin-bottom:4px;">
+            <span><strong>${esc(o.date)}</strong> · Batch: ${esc(o.batch)} · <span style="color:#0d9488; font-weight:800;">${esc(o.type)}</span> ${o.note ? `— ${esc(o.note)}` : ''}</span>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:11px;" onclick="window.asDeleteAttendanceOverride('${esc(o.id)}')">Undo</button>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <div data-ps-mode="local" data-ps-desc="Track today’s outgoing email estimate against the 1,500 daily limit." style="${cardStyle()} border-top:3px solid ${quotaColor};">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-gauge-high" style="color:${quotaColor};"></i> Email Quota Tracker</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Local estimate for Apps Script daily limit (${esc(quota.date)}).</div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <input type="number" id="as-quota-limit-inp" class="form-control" value="${quota.limit}" min="100" max="20000" style="width:92px; min-height:30px; font-size:11.5px; margin:0;" title="Daily Email Limit">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.asUpdateEmailQuotaLimit()">Set Limit</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.asSyncEmailQuotaFromLogs()">Sync</button>
+        </div>
+      </div>
+      <div style="display:flex; align-items:center; justify-content:space-between; font-size:12.5px; font-weight:800; margin-bottom:6px;">
+        <span style="color:var(--secondary);">${quota.sent.toLocaleString('en-IN')} / ${quota.limit.toLocaleString('en-IN')} emails logged today</span>
+        <span style="color:${quotaColor};">${quotaPct}%${quotaPct >= 85 ? ' · Critical Warning' : (quotaPct >= 60 ? ' · Approaching Limit' : ' · Healthy')}</span>
+      </div>
+      <div style="height:10px; border-radius:999px; background:var(--background); border:1px solid var(--border); overflow:hidden;">
+        <div style="height:100%; width:${quotaPct}%; background:${quotaColor}; transition:width 0.25s;"></div>
+      </div>
+    </div>
+
+    <div data-ps-mode="local" data-ps-desc="Restore Power Suite items deleted within the last 30 days." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-trash-can-arrow-up" style="color:#d97706;"></i> Soft-Delete Trash Bin</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">${trash.length} recoverable Power Suite item${trash.length === 1 ? '' : 's'} (30-day retention).</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asEmptyTrashBin()" ${trash.length ? '' : 'disabled'}>Empty Trash</button>
+      </div>
+      ${trash.length === 0 ? `<div style="font-size:12px; color:var(--text-muted);">Trash bin is empty.</div>` : trash.map((t) => `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:7px 10px; border-radius:8px; background:var(--background); border:1px solid var(--border); font-size:12px; margin-bottom:5px;">
+          <span><strong>[${esc(t.type)}]</strong> ${esc(t.label)} <small style="color:var(--text-muted);">· deleted ${fmtDate(t.deletedAt)}</small></span>
+          <button type="button" class="btn btn-success btn-sm" style="padding:2px 8px; font-size:11px;" onclick="window.asRestoreTrashItem('${esc(t.id)}')">Restore</button>
+        </div>
+      `).join('')}
+    </div>
+
+    <div data-ps-mode="local" data-ps-desc="Download your Power Suite notes, rules, and overrides as JSON or CSV." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-box-archive" style="color:#059669;"></i> Audit Summary Export</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Download a backup of Power Suite records. For full portal logs, use <button type="button" class="rp-ps-inline-link" onclick="window.switchAdminTab?.('logs')">Security &amp; Logs</button>.</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="window.asExportCompliancePack('json')"><i class="fa-solid fa-file-code"></i> Export JSON Bundle</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asExportCompliancePack('csv')"><i class="fa-solid fa-file-csv"></i> Export CSV Summary</button>
+      </div>
+    </div>
+
+    <div data-ps-mode="local" data-ps-desc="Draft/preview alert wording safely and check your current browser details." style="${cardStyle()}">
+      <div style="${headStyle()}">
+        <div>
+          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-eye" style="color:#7c3aed;"></i> Message Preview &amp; Device Info</h5>
+          <div style="font-size:11.5px; color:var(--text-muted);">Preview only — does not send messages. Send real alerts in <button type="button" class="rp-ps-inline-link" onclick="window.switchAdminTab?.('scheduled-alerts')">Scheduled Alerts</button>.</div>
+        </div>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:8px; margin-bottom:8px;">
+        <select id="as-sandbox-channel" class="form-control" style="margin:0; min-height:34px; font-size:12px;" onchange="window.asRenderSandboxPreview()">
+          <option value="Email">Email (HTML Digest)</option>
+          <option value="Telegram">Telegram (Bot Message)</option>
+          <option value="WhatsApp">WhatsApp (Text Broadcast)</option>
+        </select>
+        <input type="text" id="as-sandbox-subject" class="form-control" value="Live Test Reminder — SSC Skill Exam" style="margin:0; min-height:34px; font-size:12px;" oninput="window.asRenderSandboxPreview()">
+      </div>
+      <textarea id="as-sandbox-body" class="form-control" rows="2" style="font-size:12px; margin-bottom:8px;" oninput="window.asRenderSandboxPreview()">Hi {{name}}, your scheduled Live Test starts in 30 minutes. Please complete the hardware check before joining.</textarea>
+      <div id="as-sandbox-preview" style="padding:10px 12px; border-radius:9px; background:var(--background); border:1px dashed var(--border); font-size:12px; margin-bottom:10px;"></div>
+      <div style="font-size:11px; color:var(--text-muted); padding:8px 10px; border-radius:8px; background:var(--background); border:1px solid var(--border);">
+        <strong>Current browser:</strong> ${esc(getCurrentBrowserSummary())} · ${sessions.filter((s) => !s.revoked).length} local session note(s) on this device (${sessions.find((s) => s.id === activeSid)?.screen || '—'}).
+      </div>
+    </div>
+  `;
+}
+
 let _psSearchQuery = '';
-let _psShowDirectory = false;
 let _psFocusToolTitle = '';
 
 window.asSetPowerSuiteSearch = function (val) {
@@ -1149,33 +1890,50 @@ window.asSetPowerSuiteSearch = function (val) {
   if (clearBtn) clearBtn.style.display = _psSearchQuery ? 'inline-flex' : 'none';
   const dirBox = document.getElementById('rp-ps-directory-results');
   if (!dirBox) return;
-  if (!_psSearchQuery && !_psShowDirectory) {
+  if (!_psSearchQuery) {
     dirBox.style.display = 'none';
     dirBox.innerHTML = '';
     return;
   }
   const q = _psSearchQuery.toLowerCase();
   const matches = SUITE_TOOL_INDEX.filter((item) => {
-    if (!q) return true;
-    const secLabel = (SUITE_SECTIONS_META.find((s) => s.id === item.section)?.label || '').toLowerCase();
+    const secLabel = item.externalLabel
+      ? item.externalLabel.toLowerCase()
+      : (SUITE_SECTIONS_META.find((s) => s.id === item.section)?.label || '').toLowerCase();
     return item.title.toLowerCase().includes(q) || item.desc.toLowerCase().includes(q) || secLabel.includes(q);
   });
   dirBox.style.display = 'block';
   if (matches.length === 0) {
-    dirBox.innerHTML = `<div style="padding:12px; font-size:12.5px; color:var(--text-muted); text-align:center;">No tools matched "<strong>${esc(_psSearchQuery)}</strong>". Try words like <em>fee</em>, <em>coupon</em>, <em>refund</em>, <em>attendance</em>, or <em>backup</em>.</div>`;
+    dirBox.innerHTML = `<div style="padding:12px; font-size:12.5px; color:var(--text-muted); text-align:center;">No tools matched "<strong>${esc(_psSearchQuery)}</strong>". Try <em>inactive</em>, <em>duplicate</em>, <em>link</em>, <em>fee</em>, <em>holiday</em>, <em>coupon</em>, or <em>csv</em>.</div>`;
     return;
   }
   dirBox.innerHTML = `
     <div style="font-size:11px; font-weight:800; color:var(--primary); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:8px;">
-      ${q ? `Matching Tools (${matches.length})` : `All Power Suite Tools (${matches.length})`} — Click any tool to open it
+      Matching Tools (${matches.length}) — Click to jump right there
     </div>
     <div class="rp-ps-dir-grid">
       ${matches.map((item) => {
+        if (item.externalTab) {
+          return `
+            <button type="button" class="rp-ps-dir-card rp-ps-dir-card-ext" onclick="window.asJumpToAdminTab('${esc(item.externalTab)}')">
+              <div style="display:flex; align-items:center; justify-content:space-between; width:100%; gap:6px;">
+                <span class="rp-ps-badge-ext"><i class="fa-solid fa-arrow-up-right-from-square"></i> In ${esc(item.externalLabel)}</span>
+              </div>
+              <div style="font-size:12.5px; font-weight:800; color:var(--secondary);">${esc(item.title)}</div>
+              <div style="font-size:11px; color:var(--text-muted); line-height:1.35;">${esc(item.desc)}</div>
+            </button>
+          `;
+        }
         const sec = SUITE_SECTIONS_META.find((s) => s.id === item.section);
         const safeTitle = esc(item.title).replace(/'/g, '&#39;');
+        const badgeClass = item.mode === 'live' ? 'rp-ps-badge-live' : 'rp-ps-badge-local';
+        const badgeText = item.mode === 'live' ? 'Live Data' : 'Local Helper';
         return `
           <button type="button" class="rp-ps-dir-card" onclick="window.asJumpToSuiteTool('${item.section}', '${safeTitle}')">
-            <div style="font-size:10px; font-weight:800; color:var(--primary); text-transform:uppercase;">${esc(sec ? sec.label : item.section)}</div>
+            <div style="display:flex; align-items:center; justify-content:space-between; width:100%; gap:6px;">
+              <span style="font-size:10px; font-weight:800; color:var(--primary); text-transform:uppercase;">${esc(sec ? sec.label : item.section)}</span>
+              <span class="${badgeClass}">${badgeText}</span>
+            </div>
             <div style="font-size:12.5px; font-weight:800; color:var(--secondary);">${esc(item.title)}</div>
             <div style="font-size:11px; color:var(--text-muted); line-height:1.35;">${esc(item.desc)}</div>
           </button>
@@ -1185,19 +1943,17 @@ window.asSetPowerSuiteSearch = function (val) {
   `;
 };
 
-window.asTogglePowerSuiteDirectory = function () {
-  _psShowDirectory = !_psShowDirectory;
-  const btn = document.getElementById('rp-ps-dir-toggle-btn');
-  if (btn) btn.classList.toggle('btn-primary', _psShowDirectory);
-  if (btn) btn.classList.toggle('btn-secondary', !_psShowDirectory);
-  window.asSetPowerSuiteSearch(_psSearchQuery);
+window.asJumpToAdminTab = function (tabId) {
+  _psSearchQuery = '';
+  if (typeof window.switchAdminTab === 'function') {
+    window.switchAdminTab(tabId);
+  }
 };
 
 window.asJumpToSuiteTool = function (sectionId, toolTitle) {
-  _psShowDirectory = false;
   _psSearchQuery = '';
   _psFocusToolTitle = String(toolTitle || '').toLowerCase();
-  window.renderAdminPowerSuite(sectionId);
+  window.renderAdminPowerSuite(normalizeSuiteSection(sectionId));
 };
 
 window.asToggleAllSuiteCards = function (expand) {
@@ -1236,11 +1992,16 @@ function enhancePowerSuiteCardsForStaff(bodyEl) {
     const h5 = card.querySelector('h5');
     if (!h5 || card.children.length < 2) return;
 
-    // Clean confusing leftover numeric prefixes like "1. ", "4. ", "12. "
     const icon = h5.querySelector('i');
     const iconHtml = icon ? icon.outerHTML + ' ' : '';
     const cleanedTitle = String(h5.textContent || '').replace(/^\s*\d+\.\s+/, '').trim();
     if (cleanedTitle) h5.innerHTML = `${iconHtml}${esc(cleanedTitle)}`;
+
+    const mode = card.getAttribute('data-ps-mode') === 'live' ? 'live' : 'local';
+    const desc = card.getAttribute('data-ps-desc') || '';
+    const badgeHtml = mode === 'live'
+      ? '<span class="rp-ps-badge-live">Live Data</span>'
+      : '<span class="rp-ps-badge-local">Local Helper</span>';
 
     const isTarget = matchedIdx !== -1 && cardIdx === matchedIdx;
     const shouldOpen = focusQuery ? isTarget : cardIdx < 2;
@@ -1252,12 +2013,20 @@ function enhancePowerSuiteCardsForStaff(bodyEl) {
     details.open = shouldOpen;
     const summary = document.createElement('summary');
     summary.className = 'rp-ps-tool-summary';
-    summary.innerHTML = `<span class="rp-ps-tool-title">${iconHtml}${esc(summaryText)}</span><i class="fa-solid fa-chevron-down rp-ps-tool-chevron" aria-hidden="true"></i>`;
+    summary.innerHTML = `
+      <span class="rp-ps-tool-head-left">
+        <span class="rp-ps-tool-title">${iconHtml}${esc(summaryText)}</span>
+        ${desc ? `<span class="rp-ps-tool-desc">${esc(desc)}</span>` : ''}
+      </span>
+      <span class="rp-ps-tool-head-right">
+        ${badgeHtml}
+        <i class="fa-solid fa-chevron-down rp-ps-tool-chevron" aria-hidden="true"></i>
+      </span>
+    `;
     details.appendChild(summary);
 
     const contentWrap = document.createElement('div');
     contentWrap.className = 'rp-ps-tool-content';
-    // Move all original card children into details body while preserving IDs/handlers
     while (card.firstChild) {
       contentWrap.appendChild(card.firstChild);
     }
@@ -1282,33 +2051,64 @@ function enhancePowerSuiteCardsForStaff(bodyEl) {
 window.renderAdminPowerSuite = function (sectionKey) {
   const mount = document.getElementById('admin-power-suite-mount');
   if (!mount) return;
-  if (sectionKey) activeSuiteSection = sectionKey;
+  if (sectionKey) activeSuiteSection = normalizeSuiteSection(sectionKey);
+  else activeSuiteSection = normalizeSuiteSection(activeSuiteSection);
   hydrateAdminSuitePrefsFromCloud();
 
+  const stats = computePowerSuiteLiveStats();
+  const users = getAllUsers();
+  const batches = getAllBatchesForSuite();
   const activeMeta = SUITE_SECTIONS_META.find((t) => t.id === activeSuiteSection) || SUITE_SECTIONS_META[0];
   let bodyHtml = '';
-  if (activeSuiteSection === 'students-access') bodyHtml = buildStudentsAccessSection();
-  else if (activeSuiteSection === 'content-commerce') bodyHtml = buildContentCommerceSection();
-  else if (activeSuiteSection === 'support-gov') bodyHtml = buildSupportGovernanceSection();
-  else if (activeSuiteSection === 'growth-ops') bodyHtml = buildGrowthOpsSection();
-  else if (activeSuiteSection === 'ops-v2') bodyHtml = buildOpsV2Section();
-  else bodyHtml = buildAlertsOpsSection();
+  if (activeSuiteSection === 'content-money') bodyHtml = buildContentMoneySection();
+  else if (activeSuiteSection === 'helpdesk-safety') bodyHtml = buildHelpdeskSafetySection();
+  else bodyHtml = buildCleanStudentsSection();
 
   mount.innerHTML = `
+    <datalist id="as-users-datalist">${users.slice(0, 150).map((u) => `<option value="${esc(u.Email || u.email || u.UserID || u.userId || '')}">${esc(u.Name || u.name || '')}</option>`).join('')}</datalist>
+    <datalist id="as-tr-batches-list">${batches.map((b) => `<option value="${esc(b)}"></option>`).join('')}</datalist>
+
+    <!-- 3-Card Live Summary Strip -->
+    <div class="rp-ps-kpi-grid">
+      <button type="button" class="rp-ps-kpi-card" onclick="window.asJumpToSuiteTool('students', 'Inactive Students (7+ Days)')">
+        <span class="rp-ps-kpi-label"><i class="fa-solid fa-user-clock" style="color:${stats.inactiveCount ? '#dc2626' : '#059669'};"></i> Inactive Students (7+d)</span>
+        <span class="rp-ps-kpi-value" style="color:${stats.inactiveCount ? '#dc2626' : '#059669'};">${stats.inactiveCount}</span>
+        <span class="rp-ps-kpi-sub">Click to review &amp; export</span>
+      </button>
+      <button type="button" class="rp-ps-kpi-card" onclick="window.asJumpToSuiteTool('content-money', 'Duplicate Material Finder')">
+        <span class="rp-ps-kpi-label"><i class="fa-solid fa-clone" style="color:${stats.duplicateGroupCount ? '#d97706' : '#059669'};"></i> Duplicate Titles</span>
+        <span class="rp-ps-kpi-value" style="color:${stats.duplicateGroupCount ? '#d97706' : '#059669'};">${stats.duplicateGroupCount}</span>
+        <span class="rp-ps-kpi-sub">Click to inspect groups</span>
+      </button>
+      <button type="button" class="rp-ps-kpi-card" onclick="window.asJumpToSuiteTool('content-money', 'Low-Stock Books Alert')">
+        <span class="rp-ps-kpi-label"><i class="fa-solid fa-boxes-stacked" style="color:${stats.lowStockCount ? '#ea580c' : '#059669'};"></i> Low-Stock Books</span>
+        <span class="rp-ps-kpi-value" style="color:${stats.lowStockCount ? '#ea580c' : '#059669'};">${stats.lowStockCount}</span>
+        <span class="rp-ps-kpi-sub">At or below ${stats.threshold} copies</span>
+      </button>
+    </div>
+
+    <!-- Already in Other Admin Tabs Quick-Jump Bar -->
+    <div class="rp-ps-jumps-bar">
+      <span class="rp-ps-jumps-label"><i class="fa-solid fa-compass"></i> Already in other Admin tabs:</span>
+      ${SUITE_EXISTING_TAB_JUMPS.map((j) => `
+        <button type="button" class="rp-ps-jump-chip" title="${esc(j.title)}" onclick="window.asJumpToAdminTab('${esc(j.tab)}')">
+          <i class="fa-solid ${j.icon}"></i> ${esc(j.label)}
+        </button>
+      `).join('')}
+    </div>
+
+    <!-- Search & Expand Controls -->
     <div class="rp-toolbar-wrap" style="justify-content:space-between; margin-bottom:10px;">
       <div class="rp-search-wrap" style="flex:1 1 240px; min-width:min(100%, 200px); max-width:460px;">
         <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
-        <input type="text" id="rp-ps-search-input" class="form-control rp-search-input" style="margin:0; min-height:36px;" placeholder="Find a tool (e.g. refund, coupon, waitlist, attendance)..." value="${esc(_psSearchQuery)}" oninput="window.asSetPowerSuiteSearch(this.value)">
+        <input type="text" id="rp-ps-search-input" class="form-control rp-search-input" style="margin:0; min-height:36px;" placeholder="Search any tool (e.g. inactive, duplicate, coupon, csv, maintenance)..." value="${esc(_psSearchQuery)}" oninput="window.asSetPowerSuiteSearch(this.value)">
         <button type="button" id="rp-ps-search-clear" class="rp-search-clear-btn" style="display:${_psSearchQuery ? 'inline-flex' : 'none'};" aria-label="Clear tool search" onclick="window.asSetPowerSuiteSearch(''); const i=document.getElementById('rp-ps-search-input'); if(i) i.value='';">&times;</button>
       </div>
       <div class="rp-toolbar-wrap">
-        <button type="button" id="rp-ps-dir-toggle-btn" class="btn btn-sm ${_psShowDirectory ? 'btn-primary' : 'btn-secondary'}" onclick="window.asTogglePowerSuiteDirectory()">
-          <i class="fa-solid fa-table-cells"></i> All Tools (${SUITE_TOOL_INDEX.length})
-        </button>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asToggleAllSuiteCards(true)" title="Open every tool in this category">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asToggleAllSuiteCards(true)" title="Open every tool in this tab">
           <i class="fa-solid fa-angles-down"></i> Expand All
         </button>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asToggleAllSuiteCards(false)" title="Collapse every tool in this category">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asToggleAllSuiteCards(false)" title="Collapse every tool in this tab">
           <i class="fa-solid fa-angles-up"></i> Collapse All
         </button>
       </div>
@@ -1316,6 +2116,7 @@ window.renderAdminPowerSuite = function (sectionKey) {
 
     <div id="rp-ps-directory-results" style="display:none; padding:12px; margin-bottom:12px; border-radius:10px; background:var(--background); border:1px solid var(--border);"></div>
 
+    <!-- 3 Clear Category Tabs -->
     <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
       ${SUITE_SECTIONS_META.map((t) => `
         <button type="button" class="btn btn-sm ${activeSuiteSection === t.id ? 'btn-primary' : 'btn-secondary'}" onclick="window.renderAdminPowerSuite('${t.id}')">
@@ -1333,9 +2134,9 @@ window.renderAdminPowerSuite = function (sectionKey) {
   `;
 
   enhancePowerSuiteCardsForStaff(document.getElementById('rp-ps-section-body'));
-  if (_psSearchQuery || _psShowDirectory) window.asSetPowerSuiteSearch(_psSearchQuery);
+  if (_psSearchQuery) window.asSetPowerSuiteSearch(_psSearchQuery);
 
-  if (activeSuiteSection === 'alerts-ops' && typeof window.asRenderSandboxPreview === 'function') {
+  if (activeSuiteSection === 'helpdesk-safety' && typeof window.asRenderSandboxPreview === 'function') {
     window.asRenderSandboxPreview();
   }
 };
@@ -1500,13 +2301,13 @@ window.asAddAttendanceOverride = function () {
   list.unshift({ id: `AO-${Date.now()}`, date, batch, type, note });
   writeJson(KEYS.attendanceOverrides, list);
   toast(`Attendance override saved for ${date} (${batch}).`);
-  window.renderAdminPowerSuite('students-access');
+  window.renderAdminPowerSuite('helpdesk-safety');
 };
 
 window.asDeleteAttendanceOverride = function (id) {
   const list = readJson(KEYS.attendanceOverrides, []);
   writeJson(KEYS.attendanceOverrides, list.filter((x) => x.id !== id));
-  window.renderAdminPowerSuite('students-access');
+  window.renderAdminPowerSuite('helpdesk-safety');
 };
 
 window.asExportRiskBoardCsv = function () {
@@ -1552,7 +2353,7 @@ window.asSnapshotMaterialsNow = function () {
   });
   writeJson(KEYS.materialVersions, versions.slice(0, 15));
   toast(`Saved material snapshot (${mats.length} items).`);
-  window.renderAdminPowerSuite('content-commerce');
+  window.renderAdminPowerSuite('helpdesk-safety');
 };
 
 window.asExportMaterialSnapshot = function (id) {
@@ -1796,24 +2597,23 @@ window.openStudent360Drawer = function (query) {
 // #5 Global Visual Command Palette (Ctrl+K / Cmd+K)
 // ---------------------------------------------------------------------------
 const PALETTE_COMMANDS = [
-  { label: 'Admin: Power Suite — Alerts & Quota', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('alerts-ops'); } },
-  { label: 'Admin: Power Suite — Students & Integrity', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('students-access'); } },
-  { label: 'Admin: Power Suite — Content & Commerce', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('content-commerce'); } },
-  { label: 'Admin: Power Suite — Support & Compliance', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('support-gov'); } },
-  { label: 'Admin: Power Suite — Batch, Media & Growth', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('growth-ops'); } },
-  { label: 'Admin: Power Suite — Automation & Ops+ (11)', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('ops-v2'); } },
+  { label: 'Power Suite: Students & Batches', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('students'); } },
+  { label: 'Power Suite: Content & Money', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('content-money'); } },
+  { label: 'Power Suite: Helpdesk & Safety', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('helpdesk-safety'); } },
   { label: 'Admin: Content Uploaded', action: () => window.switchAdminTab?.('content') },
-  { label: 'Admin: Live Scheduled Tests', action: () => window.switchAdminTab?.('livetests') },
-  { label: 'Admin: Book Store', action: () => window.switchAdminTab?.('books') },
+  { label: 'Admin: Live Scheduled Tests & Proctoring', action: () => window.switchAdminTab?.('livetests') },
+  { label: 'Admin: Book Store (Coupons & Orders)', action: () => window.switchAdminTab?.('books') },
   { label: 'Admin: User & Tab Permissions', action: () => window.switchAdminTab?.('users') },
   { label: 'Admin: Batch & Member Fees', action: () => window.switchAdminTab?.('fees') },
   { label: 'Admin: Attendance & Streak', action: () => window.switchAdminTab?.('attendance-matrix') },
-  { label: 'Admin: Alerts, Email & Telegram', action: () => window.switchAdminTab?.('scheduled-alerts') },
+  { label: 'Admin: Scheduled Alerts, Email & Telegram', action: () => window.switchAdminTab?.('scheduled-alerts') },
+  { label: 'Admin: Banner & Maintenance Studio', action: () => window.switchAdminTab?.('banner') },
+  { label: 'Admin: Branch Ops & Bulk CSV Import', action: () => window.switchAdminTab?.('enterprise-ops') },
   { label: 'Admin: Security & Logs', action: () => window.switchAdminTab?.('logs') },
-  { label: 'Action: Export Compliance Pack (JSON)', action: () => window.asExportCompliancePack('json') },
-  { label: 'Action: Export Compliance Pack (CSV)', action: () => window.asExportCompliancePack('csv') },
   { label: 'Action: Open Student 360° Drawer', action: () => window.openStudent360Drawer('') },
-  { label: 'Action: Check Broken Media Links', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('growth-ops'); window.asRunMediaLinkScan?.(true); } },
+  { label: 'Action: Check Broken Media Links', action: () => { window.switchAdminTab?.('power-suite'); window.asJumpToSuiteTool('content-money', 'Broken Media Link Checker'); window.asRunMediaLinkScan?.(true); } },
+  { label: 'Action: Export Power Suite Summary (JSON)', action: () => window.asExportCompliancePack('json') },
+  { label: 'Action: Export Power Suite Summary (CSV)', action: () => window.asExportCompliancePack('csv') },
   { label: 'Action: Refresh Admin Data', action: () => window.loadAdminData?.(true, { forceFresh: true }) }
 ];
 
@@ -2410,8 +3210,8 @@ window.asAddTrackedCoupon = function () {
   const list = readJson(KEYS.couponTracker, []);
   list.unshift({ code, label, uses, discount, revenue, ts: new Date().toISOString() });
   writeJson(KEYS.couponTracker, list);
-  toast(`Logged coupon ROI for ${code}.`);
-  window.renderAdminPowerSuite('growth-ops');
+  toast(`Logged coupon note for ${code}.`);
+  window.renderAdminPowerSuite('content-money');
 };
 
 window.asExportCouponRoiCsv = function () {
@@ -2594,7 +3394,7 @@ window.asRecordAbStat = function (id, variant, metric) {
 
 window.asFilterMediaAudit = function (st) {
   mediaAuditFilter = st || 'ALL';
-  window.renderAdminPowerSuite('growth-ops');
+  window.renderAdminPowerSuite('content-money');
 };
 
 window.asRunMediaLinkScan = async function (liveProbe = false) {
@@ -2640,7 +3440,7 @@ window.asRunMediaLinkScan = async function (liveProbe = false) {
   writeJson(KEYS.mediaLinkAudit, { scannedAt: new Date().toISOString(), items });
   mediaScanRunning = false;
   toast(`Media audit finished (${items.length} link${items.length === 1 ? '' : 's'} checked).`);
-  window.renderAdminPowerSuite('growth-ops');
+  window.renderAdminPowerSuite('content-money');
 };
 
 window.asExportMediaAuditCsv = function () {
@@ -3196,13 +3996,13 @@ window.asAddHoliday = function () {
   writeJson(KEYS.holidayCalendar, list);
   recordAuditDiff('Holiday Calendar', date, 'None', `${name} (${batch})`);
   toast(`Added holiday "${name}".`);
-  window.renderAdminPowerSuite('ops-v2');
+  window.renderAdminPowerSuite('helpdesk-safety');
 };
 
 window.asRemoveHoliday = function (id) {
   const list = readJson(KEYS.holidayCalendar, []);
   writeJson(KEYS.holidayCalendar, list.filter((h) => h.id !== id));
-  window.renderAdminPowerSuite('ops-v2');
+  window.renderAdminPowerSuite('helpdesk-safety');
 };
 
 window.asSyncHolidaysToAttendance = function () {
@@ -3219,6 +4019,7 @@ window.asSyncHolidaysToAttendance = function () {
   writeJson(KEYS.attendanceOverrides, overrides);
   recordAuditDiff('Holiday Sync', 'Attendance Overrides', 'Out of sync', `+${added} synced`);
   toast(`Synced ${added} new holiday(s) into Attendance Overrides.`);
+  window.renderAdminPowerSuite('helpdesk-safety');
 };
 
 window.asToggleDemoSandbox = function () {
