@@ -1486,9 +1486,16 @@ window.checkAndRenderSubscriptionExpiryAutomation = function(overrideDaysRemaini
             host.insertBefore(banner, host.firstChild);
         }
 
-        if (daysLeft > 5) {
+        // Avoid showing two expiry banners on the same Dashboard: authoritative #dashboard-plan-expiry-alert-banner takes precedence
+        const authExpiryBanner = document.getElementById('dashboard-plan-expiry-alert-banner');
+        const authExpiryVisible = Boolean(
+            authExpiryBanner &&
+            authExpiryBanner.style.display !== 'none' &&
+            authExpiryBanner.innerHTML.trim()
+        );
+        if (daysLeft > 5 || authExpiryVisible) {
             banner.style.display = 'none';
-            window.__isFreeTierExpiredAccount = false;
+            if (daysLeft > 5) window.__isFreeTierExpiredAccount = false;
             return;
         }
 

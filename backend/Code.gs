@@ -25688,114 +25688,199 @@ function removeChunkedScriptCache_(baseKey) {
 //   processAsyncNotificationQueue()
 // ============================================================================
 var RP_ASYNC_QUEUE_PROP_ = 'RP_ASYNC_QUEUE_V1';
+var RP_ASYNC_QUEUE_JOB_PREFIX_ = 'RP_AQ_J_';
+var RP_ASYNC_QUEUE_CHUNK_CHARS_ = 7200;
 var RP_ASYNC_QUEUE_MAX_ = 60;
+
+function _saveAsyncJobPayloadChunks_(props, jobId, payloadObj) {
+  var raw = JSON.stringify(payloadObj || {});
+  var totalChunks = Math.max(1, Math.ceil(raw.length / RP_ASYNC_QUEUE_CHUNK_CHARS_));
+  if (totalChunks > 8) return 0; // Guard against oversized single notifications (>57 KB)
+  for (var c = 0; c < totalChunks; c++) {
+    var slice = raw.substring(c * RP_ASYNC_QUEUE_CHUNK_CHARS_, (c + 1) * RP_ASYNC_QUEUE_CHUNK_CHARS_);
+    props.setProperty(RP_ASYNC_QUEUE_JOB_PREFIX_ + jobId + '_' + c, slice);
+  }
+  return totalChunks;
+}
+
+function _loadAsyncJobPayloadChunks_(props, jobMeta) {
+  if (jobMeta && jobMeta.payload && typeof jobMeta.payload === 'object') {
+    return jobMeta.payload; // Backward compatibility with legacy inline queue entries
+  }
+  var count = Number(jobMeta && jobMeta.chunks) || 0;
+  if (!jobMeta || !jobMeta.id || count <= 0) return null;
+  var parts = [];
+  for (var c = 0; c < count; c++) {
+    var part = props.getProperty(RP_ASYNC_QUEUE_JOB_PREFIX_ + jobMeta.id + '_' + c);
+    if (part === null || part === undefined) return null;
+    parts.push(part);
+  }
+  try {
+    return JSON.parse(parts.join(''));
+  } catch (_jpErr) {
+    return null;
+  }
+}
+
+function _deleteAsyncJobPayloadChunks_(props, jobMeta) {
+  var count = Number(jobMeta && jobMeta.chunks) || 0;
+  if (!jobMeta || !jobMeta.id || count <= 0) return;
+  for (var c = 0; c < count; c++) {
+    try { props.deleteProperty(RP_ASYNC_QUEUE_JOB_PREFIX_ + jobMeta.id + '_' + c); } catch (_dpErr) {}
+  }
+}
 
 function enqueueAsyncQueueJob_(jobType, jobPayload) {
   try {
     var props = PropertiesService.getScriptProperties();
     if (!props) return { queued: false, reason: 'no_props' };
+    var jobId = 'AQ-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
+    var chunks = _saveAsyncJobPayloadChunks_(props, jobId, jobPayload || {});
+    if (chunks <= 0) return { queued: false, reason: 'payload_too_large' };
+
     var raw = props.getProperty(RP_ASYNC_QUEUE_PROP_) || '[]';
     var queue = [];
     try { queue = JSON.parse(raw); } catch (_pErr) { queue = []; }
     if (!Array.isArray(queue)) queue = [];
-    if (queue.length >= RP_ASYNC_QUEUE_MAX_) {
-      queue = queue.slice(queue.length - (RP_ASYNC_QUEUE_MAX_ - 1));
+    while (queue.length >= RP_ASYNC_QUEUE_MAX_) {
+      var evicted = queue.shift();
+      _deleteAsyncJobPayloadChunks_(props, evicted);
     }
-    var job = {
-      id: 'AQ-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+    var jobMeta = {
+      id: jobId,
       type: String(jobType || 'email').toLowerCase(),
-      payload: jobPayload || {},
+      chunks: chunks,
       retries: 0,
       createdAt: new Date().toISOString()
     };
-    queue.push(job);
+    queue.push(jobMeta);
     props.setProperty(RP_ASYNC_QUEUE_PROP_, JSON.stringify(queue));
-    return { queued: true, jobId: job.id, depth: queue.length };
+    return { queued: true, jobId: jobId, depth: queue.length };
   } catch (qErr) {
     return { queued: false, reason: String(qErr || 'enqueue_error') };
   }
 }
 
 function processAsyncNotificationQueue() {
+  var props = PropertiesService.getScriptProperties();
+  if (!props) return { processed: 0, remaining: 0 };
+  var claimed = [];
+
+  // 1. Brief lock ONLY to claim batch from index (never hold lock during MailApp / UrlFetchApp!)
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return { processed: 0, skipped: 'locked' };
-  var props = PropertiesService.getScriptProperties();
-  var processed = 0;
-  var failed = 0;
   try {
     var raw = props.getProperty(RP_ASYNC_QUEUE_PROP_) || '[]';
     var queue = [];
     try { queue = JSON.parse(raw); } catch (_pErr) { queue = []; }
     if (!Array.isArray(queue) || queue.length === 0) return { processed: 0, remaining: 0 };
 
-    var remaining = [];
     var batchLimit = Math.min(queue.length, 12);
-    for (var i = 0; i < queue.length; i++) {
-      var job = queue[i];
-      if (i >= batchLimit) {
-        remaining.push(job);
-        continue;
-      }
-      var ok = false;
-      try {
-        if (job.type === 'email' && job.payload && job.payload.to) {
-          if (MailApp.getRemainingDailyQuota() <= 2) {
-            remaining.push(job);
-            continue;
-          }
-          var mailOpts = {
-            to: String(job.payload.to),
-            subject: String(job.payload.subject || 'RP Skill Notification'),
-            body: String(job.payload.body || '')
-          };
-          if (job.payload.htmlBody) mailOpts.htmlBody = String(job.payload.htmlBody);
-          MailApp.sendEmail(mailOpts);
-          ok = true;
-        } else if (job.type === 'telegram' && job.payload && job.payload.chatId && job.payload.text) {
-          var tgToken = getSecureTelegramBotToken();
-          if (tgToken) {
-            var tgResp = UrlFetchApp.fetch('https://api.telegram.org/bot' + tgToken + '/sendMessage', {
-              method: 'post',
-              contentType: 'application/json',
-              payload: JSON.stringify({
-                chat_id: String(job.payload.chatId),
-                text: String(job.payload.text),
-                parse_mode: job.payload.parseMode || 'HTML',
-                disable_web_page_preview: true
-              }),
-              muteHttpExceptions: true
-            });
-            var code = tgResp ? tgResp.getResponseCode() : 0;
-            ok = code >= 200 && code < 300;
-          }
-        }
-      } catch (_jobErr) {
-        ok = false;
-      }
-      if (ok) {
-        processed++;
-      } else {
-        job.retries = (Number(job.retries) || 0) + 1;
-        if (job.retries < 3) {
-          remaining.push(job);
-        } else {
-          failed++;
-          try {
-            handleLogActivity({
-              userId: 'SYSTEM',
-              userName: 'Async Queue Worker',
-              activityType: 'ASYNC_QUEUE_FAILED',
-              details: 'Dropped ' + String(job.type || 'job') + ' notification after ' + job.retries + ' attempts.'
-            });
-          } catch (_logQErr) {}
-        }
-      }
-    }
-    props.setProperty(RP_ASYNC_QUEUE_PROP_, JSON.stringify(remaining));
-    return { processed: processed, failed: failed, remaining: remaining.length };
+    claimed = queue.slice(0, batchLimit);
+    var unclaimed = queue.slice(batchLimit);
+    props.setProperty(RP_ASYNC_QUEUE_PROP_, JSON.stringify(unclaimed));
   } finally {
     try { lock.releaseLock(); } catch (_ulErr) {}
   }
+
+  // 2. Execute email & Telegram network calls completely lock-free
+  var processed = 0;
+  var failed = 0;
+  var requeue = [];
+  for (var i = 0; i < claimed.length; i++) {
+    var job = claimed[i];
+    var payload = _loadAsyncJobPayloadChunks_(props, job);
+    var ok = false;
+    var deferDueToQuota = false;
+    try {
+      if (job.type === 'email' && payload && payload.to) {
+        if (MailApp.getRemainingDailyQuota() <= 2) {
+          deferDueToQuota = true;
+        } else {
+          var mailOpts = {
+            to: String(payload.to),
+            subject: String(payload.subject || 'RP Skill Notification'),
+            body: String(payload.body || '')
+          };
+          if (payload.htmlBody) mailOpts.htmlBody = String(payload.htmlBody);
+          MailApp.sendEmail(mailOpts);
+          ok = true;
+        }
+      } else if (job.type === 'telegram' && payload && payload.chatId && payload.text) {
+        var tgToken = getSecureTelegramBotToken();
+        if (tgToken) {
+          var tgResp = UrlFetchApp.fetch('https://api.telegram.org/bot' + tgToken + '/sendMessage', {
+            method: 'post',
+            contentType: 'application/json',
+            payload: JSON.stringify({
+              chat_id: String(payload.chatId),
+              text: String(payload.text),
+              parse_mode: payload.parseMode || 'HTML',
+              disable_web_page_preview: true
+            }),
+            muteHttpExceptions: true
+          });
+          var code = tgResp ? tgResp.getResponseCode() : 0;
+          ok = code >= 200 && code < 300;
+        }
+      }
+    } catch (_jobErr) {
+      ok = false;
+    }
+    if (ok) {
+      processed++;
+      _deleteAsyncJobPayloadChunks_(props, job);
+    } else if (deferDueToQuota) {
+      requeue.push(job);
+    } else {
+      job.retries = (Number(job.retries) || 0) + 1;
+      if (job.retries < 3) {
+        requeue.push(job);
+      } else {
+        failed++;
+        _deleteAsyncJobPayloadChunks_(props, job);
+        try {
+          handleLogActivity({
+            userId: 'SYSTEM',
+            userName: 'Async Queue Worker',
+            activityType: 'ASYNC_QUEUE_FAILED',
+            details: 'Dropped ' + String(job.type || 'job') + ' notification after ' + job.retries + ' attempts.'
+          });
+        } catch (_logQErr) {}
+      }
+    }
+  }
+
+  // 3. Brief lock ONLY to push deferred/retried items back into index
+  var remainingCount = 0;
+  if (requeue.length > 0) {
+    var relock = LockService.getScriptLock();
+    if (relock.tryLock(5000)) {
+      try {
+        var curRaw = props.getProperty(RP_ASYNC_QUEUE_PROP_) || '[]';
+        var curQ = [];
+        try { curQ = JSON.parse(curRaw); } catch (_cErr) { curQ = []; }
+        if (!Array.isArray(curQ)) curQ = [];
+        var merged = requeue.concat(curQ);
+        while (merged.length > RP_ASYNC_QUEUE_MAX_) {
+          var dropOld = merged.shift();
+          _deleteAsyncJobPayloadChunks_(props, dropOld);
+        }
+        remainingCount = merged.length;
+        props.setProperty(RP_ASYNC_QUEUE_PROP_, JSON.stringify(merged));
+      } finally {
+        try { relock.releaseLock(); } catch (_rulErr) {}
+      }
+    }
+  } else {
+    try {
+      var leftRaw = props.getProperty(RP_ASYNC_QUEUE_PROP_) || '[]';
+      var leftQ = JSON.parse(leftRaw);
+      remainingCount = Array.isArray(leftQ) ? leftQ.length : 0;
+    } catch (_lqErr) {}
+  }
+
+  return { processed: processed, failed: failed, remaining: remainingCount };
 }
 
 function handleTestAlertWebhook(payload) {
