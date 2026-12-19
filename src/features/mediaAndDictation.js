@@ -1322,9 +1322,16 @@ window.loadSelectedMaterialAndRuleIntoLiveOverrides = function(forceOverwrite = 
           ruleCompleteGridEl.innerHTML = buildCompleteRuleDetailsGridHtml(ruleKey, foundRule);
         }
       } else {
-        if (ruleSummaryEl) ruleSummaryEl.textContent = 'Select an evaluation rule above to inspect all parameters';
+        const ruleSelEl = document.getElementById('live-test-eval-rule');
+        const hasCategorySelected = Boolean(cat && cat !== 'combined');
+        const noRulesInCat = hasCategorySelected && Boolean(ruleSelEl) && Array.from(ruleSelEl.options || []).every(o => !o.value);
+        if (ruleSummaryEl) {
+          ruleSummaryEl.textContent = noRulesInCat
+            ? 'No rule uploaded for this category yet'
+            : 'Select a category and rule above to inspect its specifications';
+        }
         if (ruleCompleteGridEl && typeof buildCompleteRuleDetailsGridHtml === 'function') {
-          ruleCompleteGridEl.innerHTML = buildCompleteRuleDetailsGridHtml('', null);
+          ruleCompleteGridEl.innerHTML = buildCompleteRuleDetailsGridHtml('', null, { noRulesForCategory: noRulesInCat });
         }
       }
 
@@ -1635,7 +1642,7 @@ export async function handleSaveScheduledLiveTest() {
 
         const sendEmailImmediately = Boolean(document.getElementById('live-test-send-email-now')?.checked);
         const sendTgImmediately = Boolean(document.getElementById('live-test-send-telegram-now')?.checked);
-        const sendBothImmediately = Boolean(document.getElementById('live-test-send-both-now')?.checked);
+        const sendBothImmediately = sendEmailImmediately && sendTgImmediately;
         let savedLiveTestId = editingId || '';
         const list = getScheduledLiveTestsList();
         const resolvedSaveMeta = _resolveLiveTestCardMeta({
@@ -1764,15 +1771,15 @@ export function renderAdminLiveTestsTable() {
         return;
       }
       const nowMs = Date.now();
-      let html = `<div class="table-responsive" style="overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border);"><table class="rp-admin-clean-table" style="min-width: 1020px;">
+      let html = `<div class="table-responsive" style="overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border);"><table class="rp-admin-clean-table" style="width: 100%; font-size: 12px;">
         <thead><tr>
-          <th style="min-width: 110px;">Category</th>
-          <th style="min-width: 210px;">Live Test Title &amp; Rule</th>
-          <th style="min-width: 115px;">Words / Strokes</th>
-          <th style="min-width: 120px;">Target Batch</th>
-          <th style="min-width: 175px;">Status &amp; Window</th>
-          <th style="min-width: 95px;">Result Mode</th>
-          <th style="min-width: 255px;">Actions</th>
+          <th style="width: 112px;">Category</th>
+          <th style="min-width: 190px;">Live Test &amp; Rule</th>
+          <th style="width: 125px;">Length / Time</th>
+          <th style="width: 110px;">Batch</th>
+          <th style="min-width: 185px;">Status &amp; Window</th>
+          <th style="width: 88px;">Result</th>
+          <th style="min-width: 215px;">Actions</th>
         </tr></thead><tbody>`;
       list.forEach(lt => {
         const safeLtId = String(lt.id ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
@@ -1793,11 +1800,15 @@ export function renderAdminLiveTestsTable() {
           if (!isFinite(ms) || ms <= 0) return '-';
           const d = new Date(ms);
           if (isNaN(d.getTime())) return '-';
-          const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const timePart = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
           if (!withDate) return timePart;
           const datePart = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
           return `${datePart}, ${timePart}`;
         };
+        const isSameDay = isFinite(sMs) && isFinite(eMs) && new Date(sMs).toDateString() === new Date(eMs).toDateString();
+        const windowStr = isSameDay
+          ? `${fmtLtDate(sMs, true)} → ${fmtLtDate(eMs, false)}`
+          : `${fmtLtDate(sMs, true)} → ${fmtLtDate(eMs, true)}`;
         const pubMs = lt.resultPublishTime ? new Date(lt.resultPublishTime).getTime() : 0;
         const modeLabel = lt.resultDisplayMode === 'after_end'
           ? 'After End'
@@ -1805,15 +1816,17 @@ export function renderAdminLiveTestsTable() {
             ? (isFinite(pubMs) && pubMs > 0 ? fmtLtDate(pubMs, true) : (lt.resultPublishTime || '-'))
             : 'Immediate');
         const batchLabel = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : lt.targetBatch;
-        const catLabel = lt.category === 'pitman' ? 'PITMAN BOOK' : (lt.category === 'combined' ? `COMBINED (${(lt.combinedParts || []).length} STAGES)` : (lt.category || 'TEST').toUpperCase());
+        const catLabel = lt.category === 'pitman' ? 'PITMAN' : (lt.category === 'combined' ? `COMBINED (${(lt.combinedParts || []).length})` : (lt.category || 'TEST').toUpperCase());
         const meta = _resolveLiveTestCardMeta(lt);
         const compactDur = meta.evalDuration > 0 ? formatLiveExamDurationCompact(meta.evalDuration) : '';
-        const durSuffix = compactDur ? ` · ⏱️ ${compactDur} Exam` : '';
+        const durSuffix = compactDur ? ` · ${compactDur}` : '';
         const metricText = String(lt.category || '').toLowerCase() === 'cbttest'
           ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT Set'} · ${meta.totalMarks || 100}M${durSuffix}`
           : (String(lt.category || '').toLowerCase() === 'combined'
-            ? `${compactDur ? `${compactDur} Exam Total` : `${(lt.combinedParts || []).length} Sections`}${meta.wordCount > 0 ? ` · ${meta.wordCount.toLocaleString()} W` : ''}${meta.questionCount > 0 ? ` · ${meta.questionCount} Qs` : ''}`
-            : `${meta.wordCount.toLocaleString()} W · ${meta.strokeCount.toLocaleString()} Str${durSuffix}`);
+            ? `${compactDur ? `${compactDur} Total` : `${(lt.combinedParts || []).length} Sections`}${meta.wordCount > 0 ? ` · ${meta.wordCount.toLocaleString()} W` : ''}${meta.questionCount > 0 ? ` · ${meta.questionCount} Qs` : ''}`
+            : (meta.strokeCount > 0
+                ? `${meta.wordCount.toLocaleString()} W · ${meta.strokeCount.toLocaleString()} Ch${durSuffix}`
+                : `${meta.wordCount.toLocaleString()} W${durSuffix}`));
         const combinedStagesHtml = (meta.combinedStagesMeta && meta.combinedStagesMeta.length > 0)
           ? `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">${meta.combinedStagesMeta.map((st, idx) => `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:6px; background:var(--background); border:1px solid var(--border); color:var(--secondary);">${idx + 1}. ${escapeHtml(st.label)} (${escapeHtml(st.categoryLabel)}${st.durationMins > 0 ? ` · ${formatLiveExamDurationCompact(st.durationMins)}` : ''})</span>`).join('')}</div>
              <div style="font-size:10px; font-weight:800; color:#0f766e; margin-top:3px;"><i class="fa-solid ${meta.timingMode === 'strict_lock' ? 'fa-lock' : 'fa-lock-open'}"></i> ${escapeHtml(meta.timingModeLabel)}</div>`
@@ -1821,43 +1834,49 @@ export function renderAdminLiveTestsTable() {
         html += `<tr>
           <td><span class="subtab-badge" style="white-space:nowrap;">${escapeHtml(catLabel)}</span></td>
           <td>
-            <strong style="display:block; line-height:1.35;">${escapeHtml(lt.title)}</strong>
+            <strong style="display:block; line-height:1.3;">${escapeHtml(lt.title)}</strong>
             <div style="font-size:10.5px; color:#4f46e5; font-weight:700; margin-top:2px;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</div>
             ${combinedStagesHtml}
-            <div style="font-size:10.5px; font-weight:700; margin-top:2px; color:${lt.reattemptScope === 'all' ? '#0284c7' : (lt.allowReattempt ? '#059669' : '#64748b')};">Reattempt: ${lt.reattemptScope === 'all' ? 'ON (All Batches incl. Free Tier)' : (lt.allowReattempt ? 'ON (Paid Batches Only)' : 'OFF (Single Attempt)')}</div>
+            <div style="font-size:10px; font-weight:700; margin-top:2px; color:${lt.reattemptScope === 'all' ? '#0284c7' : (lt.allowReattempt ? '#059669' : '#64748b')};">Reattempt: ${lt.reattemptScope === 'all' ? 'All Batches' : (lt.allowReattempt ? 'Paid Only' : 'Single Attempt')}</div>
           </td>
-          <td class="mono-num" style="font-size:11.5px; font-weight:700; white-space:nowrap;">
+          <td class="mono-num" style="font-size:11px; font-weight:700; white-space:nowrap;">
             <div>${escapeHtml(metricText)}</div>
-            ${meta.rangeLabel ? `<div style="font-size:10.5px; color:#0f766e; font-weight:800; margin-top:3px;"><i class="fa-solid fa-sliders"></i> ${escapeHtml(meta.rangeLabel)}</div>` : ''}
+            ${meta.rangeLabel ? `<div style="font-size:10px; color:#0f766e; font-weight:800; margin-top:2px;"><i class="fa-solid fa-sliders"></i> ${escapeHtml(meta.rangeLabel)}</div>` : ''}
           </td>
-          <td>${escapeHtml(batchLabel)}</td>
-          <td style="font-size:11.5px; white-space:nowrap;">
-            <div style="margin-bottom:3px;">${statusBadge}</div>
-            <div class="mono-num" style="font-size:11px; color:var(--text-muted);">${fmtLtDate(sMs, true)} → ${fmtLtDate(eMs, false)}</div>
+          <td style="font-size:11.5px;">${escapeHtml(batchLabel)}</td>
+          <td style="font-size:11px;">
+            <div style="margin-bottom:2px;">${statusBadge}</div>
+            <div class="mono-num" style="font-size:10.5px; color:var(--text-muted); white-space:nowrap;">${escapeHtml(windowStr)}</div>
           </td>
-          <td style="font-size:11.5px; white-space:nowrap;">${escapeHtml(modeLabel)}</td>
-          <td style="min-width: 280px;">
-            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-              ${nowMs >= sMs ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#d97706; border-color:#d97706; white-space:nowrap; flex:0 0 auto;" onclick="inspectAdminLiveTestRanks('${safeLtId}')"><i class="fa-solid fa-ranking-star"></i> View Ranks</button>` : ''}
+          <td style="font-size:11px; white-space:nowrap;">${escapeHtml(modeLabel)}</td>
+          <td>
+            <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+              ${nowMs >= sMs ? `<button type="button" class="btn btn-primary btn-sm" style="padding:3px 8px; font-size:10.5px; background:#d97706; border-color:#d97706; white-space:nowrap;" onclick="inspectAdminLiveTestRanks('${safeLtId}')"><i class="fa-solid fa-ranking-star"></i> Ranks</button>` : ''}
               ${nowMs >= sMs ? `
-                <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#0284c7; border-color:#0284c7; white-space:nowrap; flex:0 0 auto;" onclick="window.sendLiveTestResultByChannel('${safeLtId}', 'telegram')" title="Send Final Result PDF to Telegram Only"><i class="fa-brands fa-telegram"></i> TG PDF</button>
-                <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#059669; border-color:#059669; white-space:nowrap; flex:0 0 auto;" onclick="window.sendLiveTestResultByChannel('${safeLtId}', 'email')" title="Send Final Result PDF via Email Only"><i class="fa-solid fa-envelope"></i> Email PDF</button>
-                <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#4f46e5; border-color:#4f46e5; white-space:nowrap; flex:0 0 auto;" onclick="window.sendLiveTestResultByChannel('${safeLtId}', 'both')" title="Send Final Result PDF via Both Email & Telegram"><i class="fa-solid fa-paper-plane"></i> Both</button>
+                <button type="button" class="btn btn-outline btn-sm" style="padding:3px 7px; font-size:10.5px; color:#0284c7; border-color:rgba(2,132,199,0.4); white-space:nowrap;" onclick="window.sendLiveTestResultByChannel('${safeLtId}', 'telegram')" title="Send Result PDF to Telegram"><i class="fa-brands fa-telegram"></i></button>
+                <button type="button" class="btn btn-outline btn-sm" style="padding:3px 7px; font-size:10.5px; color:#059669; border-color:rgba(5,150,105,0.4); white-space:nowrap;" onclick="window.sendLiveTestResultByChannel('${safeLtId}', 'email')" title="Send Result PDF via Email"><i class="fa-solid fa-envelope"></i></button>
+                <button type="button" class="btn btn-outline btn-sm" style="padding:3px 7px; font-size:10.5px; color:#4f46e5; border-color:rgba(79,70,229,0.4); white-space:nowrap;" onclick="window.sendLiveTestResultByChannel('${safeLtId}', 'both')" title="Send Result PDF via Email + Telegram"><i class="fa-solid fa-paper-plane"></i> PDF</button>
               ` : ''}
               ${nowMs < eMs ? `
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; color:#059669; border-color:rgba(5,150,105,0.45); white-space:nowrap; flex:0 0 auto;" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtId}', 'email')" title="Send Reminder Alert via Email Only"><i class="fa-solid fa-envelope"></i> Email Remind</button>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; color:#0284c7; border-color:rgba(2,132,199,0.45); white-space:nowrap; flex:0 0 auto;" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtId}', 'telegram')" title="Send Reminder Alert on Telegram Only"><i class="fa-brands fa-telegram"></i> TG Remind</button>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; color:#7c3aed; border-color:rgba(124,58,237,0.4); white-space:nowrap; flex:0 0 auto;" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtId}', 'both')" title="Send Reminder Alert via Email &amp; Telegram in 1 Click"><i class="fa-solid fa-bell"></i> Remind Both (Email+TG)</button>
+                <button type="button" class="btn btn-outline btn-sm" style="padding:3px 7px; font-size:10.5px; color:#059669; border-color:rgba(5,150,105,0.4); white-space:nowrap;" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtId}', 'email')" title="Send Reminder via Email"><i class="fa-solid fa-envelope"></i></button>
+                <button type="button" class="btn btn-outline btn-sm" style="padding:3px 7px; font-size:10.5px; color:#0284c7; border-color:rgba(2,132,199,0.4); white-space:nowrap;" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtId}', 'telegram')" title="Send Reminder on Telegram"><i class="fa-brands fa-telegram"></i></button>
+                <button type="button" class="btn btn-outline btn-sm" style="padding:3px 7px; font-size:10.5px; color:#7c3aed; border-color:rgba(124,58,237,0.4); white-space:nowrap;" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtId}', 'both')" title="Remind Both (Email + Telegram)"><i class="fa-solid fa-bell"></i></button>
               ` : ''}
-              <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="editScheduledLiveTest('${safeLtId}')"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
-              <button type="button" class="btn btn-danger btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="deleteScheduledLiveTest('${safeLtId}')" title="Delete Live Test"><i class="fa-solid fa-trash-can"></i></button>
-              ${nowMs >= sMs && nowMs < eMs ? `<button type="button" class="btn btn-success btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="launchScheduledLiveTest('${safeLtId}')"><i class="fa-solid fa-play"></i> Launch</button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm rp-outline-action-btn" style="padding:3px 8px; font-size:10.5px; white-space:nowrap;" onclick="editScheduledLiveTest('${safeLtId}')" title="Edit Live Test"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
+              <button type="button" class="btn btn-sm rp-soft-danger-btn" style="padding:3px 7px; font-size:10.5px; white-space:nowrap;" onclick="deleteScheduledLiveTest('${safeLtId}')" title="Delete Live Test"><i class="fa-solid fa-trash-can"></i></button>
+              ${nowMs >= sMs && nowMs < eMs ? `<button type="button" class="btn btn-success btn-sm" style="padding:3px 8px; font-size:10.5px; white-space:nowrap;" onclick="launchScheduledLiveTest('${safeLtId}')"><i class="fa-solid fa-play"></i> Launch</button>` : ''}
             </div>
           </td>
         </tr>`;
       });
       html += `</tbody></table></div>`;
       container.innerHTML = html;
+      // Auto-load rankings for the already-selected Live Test so the Ranks card never looks stuck
+      const rankSel = document.getElementById('admin-livetest-rank-select');
+      if (rankSel && rankSel.value && window._lastAutoLoadedLiveRankTestId !== rankSel.value && typeof loadAdminLiveTestRanks === 'function') {
+        window._lastAutoLoadedLiveRankTestId = rankSel.value;
+        loadAdminLiveTestRanks(false);
+      }
     }
 
 export async function publishLiveTestRankListNow(liveTestId, forceRepublish = false, channelOrTelegramOnly = 'both') {
@@ -2630,7 +2649,10 @@ function _resolveLiveTestCardMeta(lt) {
         }
       }
 
-      const wordCount = countMasterPassageWords(activePassage) || Number(foundMat?.WordCount ?? foundMat?.wordCount ?? 0) || 0;
+      const rangeFallbackWords = (Number(ov.wordTo) > 0)
+        ? Math.max(0, Number(ov.wordTo) - Math.max(1, Number(ov.wordFrom) || 1) + 1)
+        : 0;
+      const wordCount = countMasterPassageWords(activePassage) || Number(foundMat?.WordCount ?? foundMat?.wordCount ?? 0) || rangeFallbackWords || 0;
       const strokeCount = countMasterPassageStrokes(activePassage) || Number(foundMat?.StrokeCount ?? foundMat?.strokeCount ?? 0) || 0;
       const questionCount = (cat === 'cbttest' && foundMat)
         ? (Array.isArray(foundMat.questions) ? foundMat.questions.length : (Number(foundMat.questionCount || foundMat.TotalQuestions || 0) || 0))
@@ -3188,6 +3210,7 @@ export function renderDedicatedLiveTestsTab() {
         const attemptStatus = _collectLiveTestParticipantsAndUserStatus(lt);
         const batchLocked = isBatchLockedForUser(lt);
         const safeLockedBatchJs = String(lt.targetBatch || 'Assigned Batch').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const safeLtIdAttr = String(lt.id ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         let statusHtml = '';
         let attemptResultBannerHtml = '';
         let actionHtml = '';
@@ -3207,7 +3230,7 @@ export function renderDedicatedLiveTestsTab() {
           const reattemptBtnHtml = canPaidReattempt
             ? (isMetaStillLoading
               ? disabledLoadingLiveBtnHtml
-              : `<button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-rotate-right"></i> Reattempt Live Test</button>`)
+              : `<button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-rotate-right"></i> Reattempt Live Test</button>`)
             : '';
           if (announceState.announced) {
             const myAcc = Number(ur._a ?? ur.AccuracyPercentage ?? ur.accuracyPercentage ?? 0).toFixed(1);
@@ -3228,8 +3251,8 @@ export function renderDedicatedLiveTestsTab() {
             `;
             actionHtml = `
               ${reattemptBtnHtml}
-              <button type="button" class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-ranking-star"></i> View Live Result &amp; Rank</button>
-              ${ur && !ur._localOnly ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openMyLiveTestScorecard('${lt.id}')"><i class="fa-solid fa-file-lines"></i> Scorecard</button>` : ''}
+              <button type="button" class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${safeLtIdAttr}')"><i class="fa-solid fa-ranking-star"></i> View Live Result &amp; Rank</button>
+              ${ur && !ur._localOnly ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openMyLiveTestScorecard('${safeLtIdAttr}')"><i class="fa-solid fa-file-lines"></i> Scorecard</button>` : ''}
             `;
           } else {
             attemptResultBannerHtml = `
@@ -3237,7 +3260,7 @@ export function renderDedicatedLiveTestsTab() {
                 <i class="fa-solid fa-calendar-check"></i> Result Announces On: <strong>${escapeHtml(announceState.publishTimeLabel)}</strong>
               </div>
             `;
-            actionHtml = `${reattemptBtnHtml}<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result on ${escapeHtml(announceState.publishTimeLabel)}</button>`;
+            actionHtml = `${reattemptBtnHtml}<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${safeLtIdAttr}')"><i class="fa-solid fa-clock"></i> Result on ${escapeHtml(announceState.publishTimeLabel)}</button>`;
           }
         } else if (isLive) {
           const secsRemainingLive = Math.max(0, Math.floor((eMs - nowMs) / 1000));
@@ -3246,13 +3269,13 @@ export function renderDedicatedLiveTestsTab() {
           actionHtml = isMetaStillLoading
             ? disabledLoadingLiveBtnHtml
             : `
-            <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
           `;
         } else if (isUp) {
           const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
           const untilLabel = formatLiveTestCountdown(secsUntil);
           statusHtml = `<span class="mono-num" style="color:#d97706; font-weight:700; font-size:11.5px;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="upcoming" data-lt-target-ms="${sMs}" data-lt-prefix="⏳ Starts in " data-lt-suffix="">⏳ Starts in ${untilLabel}</span>`;
-          actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${lt.id}')"><i class="fa-solid fa-hourglass-start"></i> Enter Countdown Lobby</button>`;
+          actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${safeLtIdAttr}')"><i class="fa-solid fa-hourglass-start"></i> Enter Countdown Lobby</button>`;
         } else {
           statusHtml = `<span style="color:var(--text-muted); font-weight:700; font-size:11.5px;">🛑 Window Closed</span>`;
           actionHtml = `<span style="font-size:11.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:5px;"><i class="fa-solid fa-lock"></i> Attempt required to view Live Ranks</span>`;
@@ -9273,9 +9296,14 @@ export function renderAdminEvaluationRulesTable() {
         keys = keys.filter(key => key.toLowerCase().startsWith(categoryFilter.toLowerCase()));
       }
 
+      const prevRulesBtn = document.getElementById('admin-eval-rules-prev-btn');
+      const nextRulesBtn = document.getElementById('admin-eval-rules-next-btn');
+
       if (keys.length === 0) {
-        container.innerHTML = `<div style="text-align:center; padding: 20px; color: #dc2626; font-weight: 800;"><i class="fa-solid fa-triangle-exclamation"></i> No evaluation rule is there</div>`;
+        container.innerHTML = `<div style="text-align:center; padding: 20px; color: var(--text-muted); font-weight: 700;"><i class="fa-solid fa-folder-open" style="margin-right:6px;"></i>No evaluation rules match the current filter.</div>`;
         if (pageIndicator) pageIndicator.innerText = `Page 1 of 1 (0 entries)`;
+        if (prevRulesBtn) prevRulesBtn.disabled = true;
+        if (nextRulesBtn) nextRulesBtn.disabled = true;
         return;
       }
 
@@ -9289,59 +9317,80 @@ export function renderAdminEvaluationRulesTable() {
       if (pageIndicator) {
         pageIndicator.innerText = `Page ${portalState.currentEvalRulesPage} of ${totalPages} (${keys.length} total rules)`;
       }
+      if (prevRulesBtn) prevRulesBtn.disabled = portalState.currentEvalRulesPage <= 1;
+      if (nextRulesBtn) nextRulesBtn.disabled = portalState.currentEvalRulesPage >= totalPages;
 
-      let html = `<div class="table-responsive" style="overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border);"><table class="rp-admin-clean-table" style="min-width: 840px; font-size: 12px;">
+      const ruleCatMeta = (keyStr, ruleObj) => {
+        const t = String(ruleObj?.tabType || '').toLowerCase();
+        const k = String(keyStr || '').toLowerCase();
+        if (t === 'cbttest' || k.startsWith('cbttest')) return { label: 'CBT', color: '#0284c7', bg: 'rgba(2,132,199,0.12)' };
+        if (t === 'pitman' || k.startsWith('pitman')) return { label: 'Pitman', color: '#7c3aed', bg: 'rgba(124,58,237,0.12)' };
+        if (t === 'typingtest' || k.startsWith('typing')) return { label: 'Typing', color: '#059669', bg: 'rgba(5,150,105,0.12)' };
+        return { label: 'Audio', color: '#d97706', bg: 'rgba(217,119,6,0.14)' };
+      };
+
+      let html = `<div class="table-responsive" style="overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border);"><table class="rp-admin-clean-table rp-eval-rules-compact-table" style="width: 100%; font-size: 12px;">
         <thead><tr>
-          <th style="min-width: 185px;">Exam / Rule Key</th>
-          <th style="min-width: 145px;">Word Count / CBT Marking</th>
-          <th style="min-width: 165px;">Initial Passage / CBT Timer</th>
-          <th style="min-width: 150px;">Total Marks / Passing (%)</th>
-          <th style="min-width: 130px;">Backspace / Mode</th>
-          <th style="min-width: 235px;">Actions</th>
+          <th>Rule Name</th>
+          <th style="width: 150px;">Speed / Marking</th>
+          <th style="width: 130px;">Slice / Timer</th>
+          <th style="width: 130px;">Marks / Pass</th>
+          <th style="width: 125px;">Backspace / Mode</th>
+          <th style="width: 190px; text-align:right;">Actions</th>
         </tr></thead><tbody>`;
 
       paginatedKeys.forEach(key => {
         const rule = portalState.allEvaluationRules[key] || {};
-        const isCbtRule = (rule.tabType === 'cbttest') || String(key).toLowerCase().startsWith('cbttest');
+        const catInfo = ruleCatMeta(key, rule);
+        const isCbtRule = catInfo.label === 'CBT';
         const bsDisplay = isCbtRule
-          ? (rule.cbtTimerMode === 'sectional' ? 'SECTIONAL TIMER' : 'FULL TIMER')
+          ? (rule.cbtTimerMode === 'sectional' ? 'SECTIONAL' : 'FULL TIMER')
           : (rule.backspaceMode === 'limited'
-              ? `LIMITED (${rule.backspaceLimit || 20})`
-              : (rule.backspaceMode === 'until_space' ? 'UNTIL SPACEBAR' : (rule.backspaceMode || 'on').toUpperCase()));
+              ? `LIMIT (${rule.backspaceLimit || 20})`
+              : (rule.backspaceMode === 'until_space' ? 'UNTIL SPACE' : (rule.backspaceMode || 'on').toUpperCase()));
         const wordRuleDisplay = isCbtRule
-          ? `<span style="color:#16a34a;font-weight:800;">+${rule.cbtCorrectMarks ?? 1}</span> / <span style="color:#dc2626;font-weight:800;">-${rule.cbtWrongMarks ?? 0.25}</span>${Array.isArray(rule.cbtSectionGroups) && rule.cbtSectionGroups.length > 0 ? `<div style="font-size:10.5px;color:var(--text-muted);">${rule.cbtSectionGroups.length} Sec Group(s)</div>` : ''}`
-          : (rule.wordCountRule === '5stroke' ? '5 Chars (Strokes) = 1 Word' : '1 Space = 1 Word');
+          ? `<span style="color:#16a34a;font-weight:800;">+${rule.cbtCorrectMarks ?? 1}</span> / <span style="color:#dc2626;font-weight:800;">-${rule.cbtWrongMarks ?? 0.25}</span>${Array.isArray(rule.cbtSectionGroups) && rule.cbtSectionGroups.length > 0 ? `<div style="font-size:10px;color:var(--text-muted);">${rule.cbtSectionGroups.length} Sec Group(s)</div>` : ''}`
+          : (rule.wordCountRule === '5stroke' ? '5 Chars = 1 Word' : '1 Space = 1 Word');
         const effInitMode = rule.initialWordsMode || rule.minInitialWordsMode || 'all';
         const effInitWords = parseInt(rule.initialWords ?? rule.minInitialWords) || 0;
-        const initUnit = rule.wordCountRule === '5stroke' ? 'Chars (Strokes)' : 'Words';
+        const initUnit = rule.wordCountRule === '5stroke' ? 'Ch' : 'W';
         const initWordsLabel = isCbtRule
-          ? `${rule.timeLimit || 20}m (${rule.cbtTimerMode === 'sectional' ? `Sec: ${rule.cbtDefaultSectionTime || 20}m` : 'Full Exam'})`
+          ? `${rule.timeLimit || 20}m (${rule.cbtTimerMode === 'sectional' ? `Sec ${rule.cbtDefaultSectionTime || 20}m` : 'Full'})`
           : ((effInitMode === 'all' || effInitMode === 'complete' || effInitWords <= 0)
-              ? 'Complete Passage'
+              ? 'Full Passage'
               : `${effInitWords} ${initUnit}`);
         const unifiedPass = rule.passingAccuracy !== undefined ? rule.passingAccuracy : (rule.passingMarks !== undefined ? rule.passingMarks : 85);
+        const readableTitle = String(rule.examDisplayName || rule.examTitle || '').trim()
+          || String(key || '-').replace(/^(audio|pitman|typingtest|cbttest|typing)_+/i, '').replace(/_+/g, ' ').trim()
+          || key;
 
         const safeRowId = `adm-eval-full-row-${String(key || '').replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-        const safeKeyArg = String(key || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const safeKeyArg = String(key || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const fullDetailsHtml = typeof buildCompleteRuleDetailsGridHtml === 'function'
           ? buildCompleteRuleDetailsGridHtml(key, rule)
           : '';
         html += `<tr>
-          <td><strong>${escapeHtml(key || '-')}</strong>${rule.examDisplayName ? `<div style="font-size:10.5px;color:var(--text-muted);">${escapeHtml(rule.examDisplayName)}</div>` : ''}</td>
+          <td>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <strong style="color:var(--secondary); font-size:12.5px;">${escapeHtml(readableTitle)}</strong>
+              <span style="display:inline-flex; align-items:center; padding:1px 7px; border-radius:999px; font-size:10px; font-weight:800; color:${catInfo.color}; background:${catInfo.bg}; white-space:nowrap;">${escapeHtml(catInfo.label)}</span>
+            </div>
+          </td>
           <td style="white-space:nowrap;">${wordRuleDisplay}</td>
           <td style="white-space:nowrap;">${initWordsLabel}</td>
-          <td style="white-space:nowrap;">${rule.totalMarks || 100} / <strong>${unifiedPass}%</strong> (Pass: ${rule.passingMarks ?? unifiedPass})</td>
-          <td><span class="role-badge" style="white-space:nowrap; background:${isCbtRule ? '#0284c7' : (rule.backspaceMode === 'off' ? 'var(--danger)' : (rule.backspaceMode === 'limited' || rule.backspaceMode === 'until_space' ? '#f59e0b' : 'var(--success)'))}">${bsDisplay}</span></td>
-          <td style="min-width: 235px;">
-            <div style="display:flex; gap:6px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
-              <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; flex:0 0 auto;" onclick="window.toggleAdminEvalRulePreviewRow && window.toggleAdminEvalRulePreviewRow('${safeRowId}')"><i class="fa-solid fa-eye"></i> Full Rule</button>
-              <button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; flex:0 0 auto;" onclick="loadSpecificSavedRule('${safeKeyArg}')">Edit</button>
-              <button type="button" class="btn btn-danger btn-sm" style="white-space:nowrap; flex:0 0 auto;" onclick="deleteEvaluationRuleByKey('${safeKeyArg}')">Delete</button>
+          <td style="white-space:nowrap;">${rule.totalMarks || 100}M · <strong>${unifiedPass}%</strong></td>
+          <td><span class="role-badge" style="white-space:nowrap; font-size:10px; background:${isCbtRule ? '#0284c7' : (rule.backspaceMode === 'off' ? 'var(--danger)' : (rule.backspaceMode === 'limited' || rule.backspaceMode === 'until_space' ? '#f59e0b' : 'var(--success)'))}">${bsDisplay}</span></td>
+          <td style="white-space:nowrap; text-align:right;">
+            <div style="display:inline-flex; gap:5px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
+              <button type="button" class="btn btn-secondary btn-sm rp-outline-action-btn" style="padding:3px 7px; font-size:11px;" onclick="window.toggleAdminEvalRulePreviewRow && window.toggleAdminEvalRulePreviewRow('${safeRowId}')" title="View full rule"><i class="fa-solid fa-eye"></i></button>
+              <button type="button" class="btn btn-secondary btn-sm rp-outline-action-btn" style="padding:3px 9px; font-size:11px;" onclick="loadSpecificSavedRule('${safeKeyArg}')"><i class="fa-solid fa-pen"></i> Edit</button>
+              <button type="button" class="btn btn-sm rp-soft-danger-btn" style="padding:3px 8px; font-size:11px;" onclick="deleteEvaluationRuleByKey('${safeKeyArg}')" title="Delete rule"><i class="fa-solid fa-trash-can"></i></button>
             </div>
           </td>
         </tr>
         <tr id="${safeRowId}" style="display:none; background:var(--background);">
           <td colspan="6" style="padding:12px 14px; white-space: normal; overflow-wrap: anywhere;">
+            <div style="font-size:10.5px; color:var(--text-muted); margin-bottom:8px; font-family:monospace;">Rule Key: ${escapeHtml(key)}</div>
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px 14px; font-size:11.5px; color:var(--text); line-height:1.5; white-space: normal;">
               ${fullDetailsHtml}
             </div>
@@ -15752,7 +15801,7 @@ export function openLiveBatchMeritListModal(liveTestId, fromAdminPanel = false) 
 
       const matching = status.participants || [];
       const isCbtContest = String(lt.category || '').toLowerCase() === 'cbttest';
-      const safeLiveIdAttr = String(lt.id || '').replace(/'/g, "\\'");
+      const safeLiveIdAttr = String(lt.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
       let mySummaryCardHtml = '';
       if (status.attempted && status.userRecord) {
@@ -16467,15 +16516,17 @@ window.renderShorthandPadsGallery = function(targetContext = 'batchhub') {
 
         listEl.innerHTML = filtered.map(pad => {
             const padId = String(pad.PadID || '');
-            const safePadId = padId.replace(/'/g, "\\'");
+            const _escPadJsAttr = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const safePadId = _escPadJsAttr(padId);
             const imgSrc = String(pad.ImageDataOrUrl || pad.ImageUrl || pad.PhotoUrl || pad.fileUrl || '');
+            const safeImgSrcJs = _escPadJsAttr(imgSrc);
             const displayThumbSrc = imgSrc && !imgSrc.startsWith('data:') && typeof getUniversalUrl === 'function'
               ? getUniversalUrl(imgSrc, 'image')
               : imgSrc;
             const status = String(pad.ReviewStatus || 'Pending Review');
             const statusColor = status === 'Reviewed' ? '#059669' : (status === 'Needs Practice' ? '#d97706' : '#2563eb');
             const submittedAt = pad.SubmittedAt ? new Date(pad.SubmittedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-            const safeTitle = escapeHtml(`${pad.UserName || 'Student'} — ${pad.MaterialTitle || 'Shorthand Pad'}`).replace(/'/g, "\\'");
+            const safeTitle = _escPadJsAttr(`${pad.UserName || 'Student'} — ${pad.MaterialTitle || 'Shorthand Pad'}`);
             const activeUid = (typeof portalState.currentUser !== 'undefined' && portalState.currentUser) ? (portalState.currentUser.userId || portalState.currentUser.id) : '';
             const canDelete = isReviewer || (Boolean(activeUid) && String(activeUid) === String(pad.UserID));
 
@@ -16489,7 +16540,7 @@ window.renderShorthandPadsGallery = function(targetContext = 'batchhub') {
                         <span style="font-size: 11px; font-weight: 700; color: ${statusColor}; white-space: nowrap;">${escapeHtml(status)}</span>
                     </div>
 
-                    <div style="position: relative; border-radius: 8px; overflow: hidden; background: #0f172a; border: 1px solid var(--border); aspect-ratio: 4 / 3; cursor: zoom-in;" onclick="openShorthandPadLightbox(this.querySelector('img')?.src || '${imgSrc.replace(/'/g, "\\'")}', '${safeTitle}')">
+                    <div style="position: relative; border-radius: 8px; overflow: hidden; background: #0f172a; border: 1px solid var(--border); aspect-ratio: 4 / 3; cursor: zoom-in;" onclick="openShorthandPadLightbox(this.querySelector('img')?.src || '${safeImgSrcJs}', '${safeTitle}')">
                         <img src="${escapeHtml(displayThumbSrc)}" data-rp-orig-src="${escapeHtml(imgSrc)}" referrerpolicy="no-referrer" alt="Shorthand Notebook Submission" loading="lazy" style="width: 100%; height: 100%; object-fit: cover; display: block;" onerror="window.rpHandleImageError && window.rpHandleImageError(this, false)">
                         <span style="position: absolute; bottom: 6px; right: 6px; background: rgba(15,23,42,0.78); color: #fff; font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px;">
                             <i class="fa-solid fa-magnifying-glass-plus"></i> Zoom
@@ -17109,7 +17160,7 @@ export function populateExerciseHardWordsChips(passageText) {
 
     chips.innerHTML = topWords.map((w, i) => {
       const safeWord = escapeHtml(String(w));
-      const safeJs = String(w).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      const safeJs = String(w).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       return `
         <button type="button" onclick="inspectPitmanWordInVault('${safeJs}', false, 'audio')" style="padding: 5px 11px; border-radius: 8px; background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.42); color: var(--secondary); font-size: 12px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
           <span style="color: #059669; font-family: monospace;">#${i + 1}</span> ${safeWord} <i class="fa-solid fa-pen-nib" style="font-size: 10px; opacity: 0.75; color: #059669;"></i>
@@ -17123,7 +17174,7 @@ export function populateExerciseHardWordsChips(passageText) {
         if (nonDirCountEl) nonDirCountEl.textContent = String(nonDirWords.length);
         nonDirChips.innerHTML = nonDirWords.map((w, i) => {
           const safeWord = escapeHtml(String(w));
-          const safeJs = String(w).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+          const safeJs = String(w).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
           return `
             <button type="button" onclick="inspectPitmanWordInVault('${safeJs}', false, 'audio')" style="padding: 5px 11px; border-radius: 8px; background: rgba(2,132,199,0.12); border: 1px solid rgba(2,132,199,0.38); color: var(--secondary); font-size: 12px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
               <span style="color: #0369a1; font-family: monospace;">+${i + 1}</span> ${safeWord} <i class="fa-solid fa-pen-nib" style="font-size: 10px; opacity: 0.75; color: #0369a1;"></i>

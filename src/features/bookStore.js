@@ -1695,9 +1695,9 @@ export async function submitBookStoreOrder() {
 let _adminBooksList = [];
 let _adminBookOrdersList = [];
 let _adminBookCouponsList = [];
-let _adminBooksActiveSection = 'all';
+let _adminBooksActiveSection = 'catalog';
 
-export function switchAdminBooksSection(section = 'all', btnEl = null) {
+export function switchAdminBooksSection(section = 'catalog', btnEl = null) {
   _adminBooksActiveSection = section || 'all';
   const secIds = {
     form: 'admin-books-sec-form',
@@ -1805,20 +1805,32 @@ export function filterAdminBooksCatalog() {
   }
 
   booksTbody.innerHTML = filtered.map((b) => {
-    const isLowStock = b.formatType !== 'virtual' && b.stockQty < 10;
+    const hasPhys = b.formatType !== 'virtual';
+    const hasVirt = b.formatType !== 'physical';
+    const physOut = hasPhys && Number(b.stockQty || 0) <= 0;
+    const virtOff = hasVirt && !b.virtualAvailable;
+    const isCompletelyUnavailable = (hasPhys && hasVirt && physOut && virtOff)
+      || (hasPhys && !hasVirt && physOut)
+      || (hasVirt && !hasPhys && virtOff);
+    const isLowStock = hasPhys && !physOut && b.stockQty < 10;
+    const statusBadge = !b.isActive
+      ? '<span style="color:#dc2626; font-weight:800; white-space:nowrap;">Hidden</span>'
+      : (isCompletelyUnavailable
+          ? `<span class="rp-soft-danger-badge" style="white-space:nowrap;">${hasPhys && !hasVirt ? 'Out of Stock' : 'Unavailable'}</span>`
+          : '<span style="color:#059669; font-weight:800; white-space:nowrap;">Active</span>');
     return `
     <tr>
       <td>
         <strong style="color: var(--secondary);">${escapeHtml(b.title)}</strong>
         <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(b.author)} · ${escapeHtml(b.category)}</div>
       </td>
-      <td>${escapeHtml(getBookFormatLabel(b.formatType))}</td>
-      <td class="mono-num">${b.formatType !== 'virtual' ? `₹${b.physicalPrice} <span style="font-size:10px; font-weight:800; color:${isLowStock ? '#dc2626' : 'var(--text-muted)'};">(${b.stockQty}${isLowStock ? ' · LOW!' : ''})</span>` : '—'}</td>
-      <td class="mono-num">${b.formatType !== 'physical' ? `₹${b.virtualPrice} ${b.virtualAvailable ? '<span style="font-size:10px;color:#059669;font-weight:700;">(Open)</span>' : '<span style="font-size:10px;color:#dc2626;font-weight:700;">(Unavailable)</span>'} <div style="font-size:10px;color:${b.virtualDownloadable ? '#0284c7' : '#64748b'};font-weight:700;">${b.virtualDownloadable ? 'Download Allowed' : 'Website View-Only'} · ${escapeHtml(formatBookVirtualValidityLabel(b))}</div>` : '—'}</td>
-      <td>${b.isActive ? '<span style="color:#059669; font-weight:800;">Active</span>' : '<span style="color:#dc2626; font-weight:800;">Hidden</span>'}</td>
+      <td style="white-space:nowrap;">${escapeHtml(getBookFormatLabel(b.formatType))}</td>
+      <td class="mono-num" style="white-space:nowrap;">${hasPhys ? `₹${formatInr(b.physicalPrice)} <span style="font-size:10px; font-weight:800; white-space:nowrap; color:${physOut || isLowStock ? '#dc2626' : 'var(--text-muted)'};">(${b.stockQty}${physOut ? ' · OUT' : (isLowStock ? ' · LOW' : ' left')})</span>` : '—'}</td>
+      <td class="mono-num">${hasVirt ? `<span style="white-space:nowrap;">₹${formatInr(b.virtualPrice)} ${b.virtualAvailable ? '<span style="font-size:10px;color:#059669;font-weight:700;">(Open)</span>' : '<span style="font-size:10px;color:#dc2626;font-weight:700;">(Unavailable)</span>'}</span> <div style="font-size:10px;color:${b.virtualDownloadable ? '#0284c7' : '#64748b'};font-weight:700; white-space:nowrap;">${b.virtualDownloadable ? 'Download Allowed' : 'View Only'} · ${escapeHtml(formatBookVirtualValidityLabel(b))}</div>` : '—'}</td>
+      <td>${statusBadge}</td>
       <td style="white-space: nowrap;">
-        <button type="button" class="btn btn-outline btn-sm" onclick="editAdminBook('${escapeHtml(b.bookId)}')"><i class="fa-solid fa-pen"></i> Edit</button>
-        <button type="button" class="btn btn-danger btn-sm" onclick="deleteAdminBook('${escapeHtml(b.bookId)}')"><i class="fa-solid fa-trash"></i></button>
+        <button type="button" class="btn btn-outline btn-sm rp-outline-action-btn" onclick="editAdminBook('${escapeHtml(String(b.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')"><i class="fa-solid fa-pen"></i> Edit</button>
+        <button type="button" class="btn btn-sm rp-soft-danger-btn" onclick="deleteAdminBook('${escapeHtml(String(b.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')" title="Delete book"><i class="fa-solid fa-trash"></i></button>
       </td>
     </tr>`;
   }).join('');
@@ -1870,7 +1882,7 @@ export function filterAdminBookOrders() {
         </td>
         <td>
           <strong>${escapeHtml(o.bookTitle || o.BookTitle || '')}</strong>
-          <div style="font-size:11px; color:var(--text-muted);">${fmt === 'physical' ? 'Physical Copy' : (fmt === 'combo' ? 'Physical + Virtual Combo' : 'Virtual eBook')} · ₹${amt}${couponCode && couponCode !== '-' ? ` · ${escapeHtml(couponCode)}` : ''}</div>
+          <div style="font-size:11px; color:var(--text-muted);">${fmt === 'physical' ? 'Physical Copy' : (fmt === 'combo' ? 'Physical + Virtual Combo' : 'Virtual eBook')} · ₹${formatInr(amt)}${couponCode && couponCode !== '-' ? ` · ${escapeHtml(couponCode)}` : ''}</div>
         </td>
         <td class="mono-num" style="font-size:11.5px;">${escapeHtml(o.paymentRef || o.PaymentRef || '-')}</td>
         <td style="font-size:11px; max-width:240px;">
@@ -1944,6 +1956,21 @@ export function onAdminBookCouponScopeChange() {
   const wrap = document.getElementById('admin-book-coupon-books-wrapper');
   if (wrap) wrap.style.display = scope === 'SPECIFIC' ? 'block' : 'none';
 }
+
+export function updateAdminBookCouponValuePlaceholder() {
+  const typeEl = document.getElementById('admin-book-coupon-type');
+  const valEl = document.getElementById('admin-book-coupon-value');
+  const lblEl = document.getElementById('admin-book-coupon-value-label');
+  const isPct = String(typeEl?.value || 'FLAT').toUpperCase() === 'PERCENT';
+  if (valEl) {
+    valEl.placeholder = isPct ? 'e.g. 20 (for 20% off)' : 'e.g. 50 (for ₹50 off)';
+    valEl.max = isPct ? '100' : '';
+  }
+  if (lblEl) {
+    lblEl.innerHTML = `Discount Value (${isPct ? '%' : '₹'}) <span class="required-star">*</span>`;
+  }
+}
+window.updateAdminBookCouponValuePlaceholder = updateAdminBookCouponValuePlaceholder;
 
 export function renderAdminBookCouponBooksChecklist(selectedIds = []) {
   const listEl = document.getElementById('admin-book-coupon-books-list');
@@ -2120,11 +2147,21 @@ export async function renderAdminBooksManager(silentBackground = false) {
   toggleAdminBookFormatFields();
   updateAdminBookCoverPreview();
   onAdminBookCouponScopeChange();
+  const totalEl = document.getElementById('admin-books-kpi-total');
+  const activeEl = document.getElementById('admin-books-kpi-active');
+  const pendingEl = document.getElementById('admin-books-kpi-pending-orders');
+  const revEl = document.getElementById('admin-books-kpi-revenue');
+  if (!silentBackground && _adminBooksList.length === 0) {
+    const kpiSkel = '<span class="rp-skel rp-skel-kpi"></span>';
+    [totalEl, activeEl, pendingEl, revEl].forEach((el) => { if (el) el.innerHTML = kpiSkel; });
+  }
+  if (typeof updateAdminBookCouponValuePlaceholder === 'function') updateAdminBookCouponValuePlaceholder();
   const booksTbody = document.getElementById('admin-books-table-body');
   const ordersTbody = document.getElementById('admin-book-orders-table-body');
   const buildRowSkel = (cols) => Array.from({ length: 3 }).map(() => `<tr><td colspan="${cols}" style="padding:10px 12px;"><div class="rp-skel rp-skel-line"></div></td></tr>`).join('');
   if (booksTbody && _adminBooksList.length === 0) booksTbody.innerHTML = buildRowSkel(6);
   if (ordersTbody && _adminBookOrdersList.length === 0) ordersTbody.innerHTML = buildRowSkel(7);
+  switchAdminBooksSection(_adminBooksActiveSection || 'catalog');
 
   try {
     const [bRes, oRes, cRes] = await Promise.all([
@@ -2145,10 +2182,6 @@ export async function renderAdminBooksManager(silentBackground = false) {
     console.warn('Admin books manager load failed:', e);
   }
 
-  const totalEl = document.getElementById('admin-books-kpi-total');
-  const activeEl = document.getElementById('admin-books-kpi-active');
-  const pendingEl = document.getElementById('admin-books-kpi-pending-orders');
-  const revEl = document.getElementById('admin-books-kpi-revenue');
   const activeCount = _adminBooksList.filter((b) => b.isActive).length;
   const pendingCount = _adminBookOrdersList.filter((o) => String(o.status || o.Status || 'Pending').toLowerCase() === 'pending').length;
   const approvedRev = _adminBookOrdersList

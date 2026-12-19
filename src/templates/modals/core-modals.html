@@ -450,66 +450,71 @@
 
   <!-- 👉 UPGRADED: SUPERADMIN & ADMIN COMPLETE TAB ACCESS MODAL (ALL 11 STUDENT PORTAL TABS + ALL 11 ADMIN SUBTABS) -->
   <div class="modal-backdrop" id="superadmin-permissions-modal" style="z-index: 6300; display: none;">
-    <div class="modal-content" style="max-width: 720px; width: 95%; max-height: 90vh; overflow-y: auto; border-radius: 16px; padding: 22px; background: var(--surface); border: 1px solid var(--border);">
-      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 12px;">
+    <div class="modal-content" style="max-width: 740px; width: 95%; max-height: 90vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 16px; background: var(--surface); border: 1px solid var(--border);">
+      <div class="rp-perm-sticky-header">
         <div>
           <h3 id="superadmin-perm-modal-title" style="margin: 0; color: var(--primary); font-size: 17px;"><i class="fa-solid fa-user-shield"></i> Portal Navigation &amp; Access Control</h3>
-          <p id="superadmin-perm-modal-subtitle" style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Configure granular access across all 19 Portal Navigation Tabs.</p>
+          <p id="superadmin-perm-modal-subtitle" style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Configure granular access across all Portal Navigation Tabs.</p>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" onclick="closeSuperadminPermissionsModal()">&times;</button>
       </div>
-      <p id="superadmin-perm-user-label" style="font-size: 13px; color: var(--secondary); font-weight: 800; margin-bottom: 12px;"></p>
-      <input type="hidden" id="superadmin-perm-target-userid" value="">
-      <input type="hidden" id="superadmin-perm-target-role" value="admin">
-      <input type="hidden" id="superadmin-perm-target-status" value="active">
+      <div style="overflow-y: auto; padding: 14px 20px; flex: 1;">
+        <p id="superadmin-perm-user-label" style="font-size: 13px; color: var(--secondary); font-weight: 800; margin: 0 0 10px 0;"></p>
+        <div id="superadmin-perm-locked-banner" style="display: none; align-items: center; gap: 8px; padding: 9px 12px; margin-bottom: 12px; border-radius: 9px; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.38); color: #92400e; font-size: 12px; font-weight: 700;">
+          <i class="fa-solid fa-lock"></i>
+          <span>Full Superadmin Access — Locked. Admin subtabs, upload scope, and material controls cannot be restricted on a Superadmin account.</span>
+        </div>
+        <input type="hidden" id="superadmin-perm-target-userid" value="">
+        <input type="hidden" id="superadmin-perm-target-role" value="admin">
+        <input type="hidden" id="superadmin-perm-target-status" value="active">
 
-      <!-- SECTION 1: 7 Special Courses + Portal Navigation Tabs (Students & Members can be allowed any 2 or more) -->
-      <div style="margin-bottom: 14px; background: var(--background); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-          <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-compass" style="color: var(--primary);"></i> 1. Special Courses &amp; Portal Navigation Access (Select Any 2+ Courses or All 19 Tabs)</strong>
-          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .student-portal-tab-chk').forEach(c => c.checked = true)">Select All 19 Tabs</button>
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .student-portal-tab-chk').forEach(c => { if(['audio','pitman','words','typingtest','cbttest','videocourse','pdf'].includes(c.value)) c.checked = true; })">All 7 Special Courses</button>
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .student-portal-tab-chk').forEach(c => { c.checked = ['dashboard','weak-vault','learningtyping','cbt-revision','buy-plans'].includes(c.value); })">Core Free Tabs Only</button>
-          </div>
+      <!-- SECTION 1: 7 Special Courses + Portal Navigation Tabs -->
+      <details class="rp-perm-accordion" open>
+        <summary><i class="fa-solid fa-compass" style="color: var(--primary);"></i> 1. Special Courses &amp; Portal Navigation Access (Pick 1 or More Courses)</summary>
+        <div class="rp-perm-accordion-body">
+        <div style="display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
+          <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .student-portal-tab-chk').forEach(c => c.checked = true)">Select All Tabs</button>
+          <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .student-portal-tab-chk').forEach(c => { if(['audio','pitman','words','typingtest','cbttest','videocourse','pdf'].includes(c.value)) c.checked = true; })">All 7 Special Courses</button>
+          <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .student-portal-tab-chk').forEach(c => { c.checked = ['dashboard','weak-vault','learningtyping','cbt-revision','buy-plans'].includes(c.value); })">Core Free Tabs Only</button>
         </div>
         <div style="padding: 8px 10px; border-radius: 8px; background: rgba(37, 99, 235, 0.05); border: 1px solid rgba(37, 99, 235, 0.22); margin-bottom: 10px;">
-          <div style="font-size: 11px; font-weight: 800; color: var(--primary); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.4px;"><i class="fa-solid fa-graduation-cap"></i> 7 Core Special Courses (Pick 1, 2, or More for This Student / Member)</div>
+          <div style="font-size: 11px; font-weight: 800; color: var(--primary); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.4px;"><i class="fa-solid fa-graduation-cap"></i> 7 Core Special Courses (Pick 1 or More)</div>
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 7px;">
             <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="audio" checked> Audio Dictation Studio</label>
             <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="pitman" checked> Pitman Shorthand Book</label>
             <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="words" checked> Words &amp; Outlines</label>
             <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="typingtest" checked> Skill Typing Test</label>
             <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="cbttest" checked> CBT Mock Exam Portal</label>
-            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="videocourse" checked> Video Courses &amp; PDFs</label>
-            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="pdf" checked> Editorial &amp; PDF Library</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="videocourse" checked> Video Courses</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="pdf" checked> PDF Library</label>
           </div>
         </div>
         <div style="font-size: 11px; font-weight: 800; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.4px;">Companion Portal &amp; Utility Tabs</div>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 8px;">
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="dashboard" checked> Command Deck (Dashboard)</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="batch-leaderboard" checked> Batch Leaderboard (30-Day)</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="batchhub" checked> Batch Hub &amp; Shorthand Pads</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="attendance-matrix" checked> Monthly Attendance &amp; Streak</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="dashboard" checked> Dashboard</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="batch-leaderboard" checked> Batch Leaderboard</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="batchhub" checked> Batch Monitor &amp; Communication</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="attendance-matrix" checked> Attendance &amp; Streak</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="planner-goals" checked> Study Planner &amp; Daily Goals</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="livetests" checked> Live Scheduled Tests</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="weak-vault" checked> Weak Outline Vault</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="livetests" checked> Live Tests &amp; Contests</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="weak-vault" checked> My Weak Outlines Vault</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="learningtyping" checked> Touch-Typing Studio</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="cbt-revision" checked> CBT Revision &amp; Mistake Bank</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="test" checked> Performance &amp; Test History</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="cbt-revision" checked> Saved MCQs &amp; Logbook</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="test" checked> Scorecards &amp; History</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="books" checked> RP Book Store</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="buy-plans" checked> Buy Plans &amp; Batch Store</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="feedback" checked> Help Desk &amp; Contacts</label>
         </div>
-      </div>
+        </div>
+      </details>
 
       <!-- SECTION 2: All 16 Admin Panel Subtabs -->
-      <div id="superadmin-admin-subtabs-perm-box" style="margin-bottom: 14px; background: var(--background); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-          <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-shield-halved" style="color: var(--primary);"></i> 2. Admin Panel Subtab Access (All 16 Admin Subtabs)</strong>
-          <div style="display: flex; gap: 6px;">
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-perm-chk').forEach(c => c.checked = true)">Select All 16 Admin Subtabs</button>
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-perm-chk').forEach(c => c.checked = false)">Clear All Admin Subtabs</button>
-          </div>
+      <details id="superadmin-admin-subtabs-perm-box" class="rp-perm-accordion" open>
+        <summary><i class="fa-solid fa-shield-halved" style="color: var(--primary);"></i> 2. Admin Panel Subtab Access (All 16 Admin Subtabs)</summary>
+        <div class="rp-perm-accordion-body">
+        <div style="display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 8px;">
+          <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-perm-chk').forEach(c => { if (!c.disabled) c.checked = true; })">Select All 16 Admin Subtabs</button>
+          <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-perm-chk').forEach(c => { if (!c.disabled) c.checked = false; })">Clear All Admin Subtabs</button>
         </div>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 8px;">
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="content" checked> Content Uploaded</label>
@@ -526,19 +531,19 @@
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="banner" checked> Banner &amp; Dashboard Promo</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="leaderboard" checked> Leaderboard</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="feedback-admin" checked> Feedbacks</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="scheduled-alerts" checked> Scheduled Alerts &amp; Broadcasts</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="scheduled-alerts" checked> Alerts, Email &amp; Telegram</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="enterprise-ops" checked> Enterprise &amp; Branch Ops</label>
         </div>
-      </div>
+        </div>
+      </details>
 
       <!-- SECTION 3: Granular Material Types Permission for Admin Uploads -->
-      <div id="superadmin-admin-upload-types-perm-box" style="margin-bottom: 14px; background: var(--background); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-          <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-file-arrow-up" style="color: #059669;"></i> 3. Allowed Material Types for Upload (Admin Scope)</strong>
-          <div style="display: flex; gap: 6px;">
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-upload-type-chk').forEach(c => c.checked = true)">All Material Types</button>
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-upload-type-chk').forEach(c => c.checked = false)">Clear All</button>
-          </div>
+      <details id="superadmin-admin-upload-types-perm-box" class="rp-perm-accordion">
+        <summary><i class="fa-solid fa-file-arrow-up" style="color: #059669;"></i> 3. Allowed Material Types for Upload (Admin Scope)</summary>
+        <div class="rp-perm-accordion-body">
+        <div style="display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
+          <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-upload-type-chk').forEach(c => { if (!c.disabled) c.checked = true; })">All Material Types</button>
+          <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-upload-type-chk').forEach(c => { if (!c.disabled) c.checked = false; })">Clear All</button>
         </div>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 8px;">
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="pdf" checked> PDF / Editorial</label>
@@ -553,25 +558,27 @@
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="homework" checked> Homework</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="announcement" checked> Announcement</label>
         </div>
-      </div>
+        </div>
+      </details>
 
       <!-- SECTION 4: Granular Batch Permission for Admin Uploads -->
-      <div id="superadmin-admin-upload-batches-perm-box" style="margin-bottom: 14px; background: var(--background); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-          <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-users-rectangle" style="color: #7c3aed;"></i> 4. Allowed Batches for Material Upload (Admin Scope)</strong>
-          <div style="display: flex; gap: 6px;">
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="selectAllSuperadminPermUploadBatches(true)">All Batches</button>
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="selectAllSuperadminPermUploadBatches(false)">Clear Batches</button>
-          </div>
+      <details id="superadmin-admin-upload-batches-perm-box" class="rp-perm-accordion">
+        <summary><i class="fa-solid fa-users-rectangle" style="color: #7c3aed;"></i> 4. Allowed Batches for Material Upload (Admin Scope)</summary>
+        <div class="rp-perm-accordion-body">
+        <div style="display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 8px;">
+          <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="selectAllSuperadminPermUploadBatches(true)">All Batches</button>
+          <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="selectAllSuperadminPermUploadBatches(false)">Clear Batches</button>
         </div>
         <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">Choose whether this Admin can upload content to <strong>All Batches</strong> or only to specific batches below.</div>
         <div id="superadmin-perm-upload-batches-grid" style="display: flex; flex-wrap: wrap; gap: 8px;"></div>
-      </div>
+        </div>
+      </details>
 
-      <!-- SECTION 5: Granular Material Viewing & Access Scope (Admin Only — Block or Allow Specific Batches, Free Materials & Member Materials) -->
-      <div id="superadmin-admin-material-access-perm-box" style="margin-bottom: 14px; background: var(--background); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-          <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-eye-low-vision" style="color: #dc2626;"></i> 5. Material Viewing &amp; Access Scope (Admin Only — Restrict What This Admin Can Open)</strong>
+      <!-- SECTION 5: Granular Material Viewing & Access Scope (Admin Only) -->
+      <details id="superadmin-admin-material-access-perm-box" class="rp-perm-accordion">
+        <summary><i class="fa-solid fa-eye-low-vision" style="color: #dc2626;"></i> 5. Material Viewing &amp; Access Scope (Admin Only)</summary>
+        <div class="rp-perm-accordion-body">
+        <div style="display: flex; justify-content: flex-end; margin-bottom: 8px;">
           <span style="font-size: 10.5px; font-weight: 700; color: #dc2626; background: rgba(220,38,38,0.1); padding: 2px 8px; border-radius: 6px;">Superadmin Override Control</span>
         </div>
         <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 10px;">Control whether this Admin can view/open Free materials, Member-level materials, and which specific Batch materials they are allowed or blocked from accessing.</div>
@@ -627,9 +634,11 @@
             <div id="superadmin-perm-mat-batches-grid" style="display: flex; flex-wrap: wrap; gap: 8px;"></div>
           </div>
         </div>
+        </div>
+      </details>
       </div>
 
-      <div style="display: flex; justify-content: flex-end; gap: 10px;">
+      <div class="rp-perm-sticky-footer">
         <button type="button" class="btn btn-secondary" onclick="closeSuperadminPermissionsModal()">Cancel</button>
         <button type="button" class="btn btn-primary" onclick="saveSuperadminPermissionsModal()"><i class="fa-solid fa-floppy-disk"></i> Save All Tab &amp; Access Permissions</button>
       </div>

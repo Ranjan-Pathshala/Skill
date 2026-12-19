@@ -137,25 +137,23 @@
           </div>
 
           <div style="display: flex; flex-direction: column; gap: 7px; margin-bottom: 10px; padding: 9px 11px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border);">
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
               <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="suite-telegram-auto-send-toggle" checked onchange="saveAdminTelegramChannelConfig(true)">
+                <input type="checkbox" class="rp-toggle-input" id="suite-telegram-auto-send-toggle" checked onchange="saveAdminTelegramChannelConfig(true)">
                 <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram Auto-Send (Uploads, Live Exams &amp; Notices)</span>
               </label>
-              <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                <input type="time" id="suite-telegram-auto-time-input" class="form-control" title="Scheduled Telegram Broadcast Time (optional)" onchange="saveAdminTelegramChannelConfig(true)" style="width: auto; min-width: 90px; min-height: 26px; padding: 2px 5px; font-size: 11px; margin: 0;">
-                <button type="button" id="suite-telegram-auto-stop-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleSuiteChannelAutoSend==='function') window.toggleSuiteChannelAutoSend('telegram')">Pause</button>
-              </div>
+              <span class="rp-instant-chip" title="Fires immediately on event">Instant</span>
+              <input type="time" id="suite-telegram-auto-time-input" style="display:none;" aria-hidden="true" onchange="saveAdminTelegramChannelConfig(true)">
+              <span id="suite-telegram-auto-stop-btn" style="display:none;" aria-hidden="true">Active</span>
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
               <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="suite-email-auto-send-toggle" checked onchange="saveAdminTelegramChannelConfig(true)">
+                <input type="checkbox" class="rp-toggle-input" id="suite-email-auto-send-toggle" checked onchange="saveAdminTelegramChannelConfig(true)">
                 <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email Auto-Alert (Live Exams, Notices &amp; Batch Alerts)</span>
               </label>
-              <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                <input type="time" id="suite-email-auto-time-input" class="form-control" title="Scheduled Email Alert Time (optional)" onchange="saveAdminTelegramChannelConfig(true)" style="width: auto; min-width: 90px; min-height: 26px; padding: 2px 5px; font-size: 11px; margin: 0;">
-                <button type="button" id="suite-email-auto-stop-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleSuiteChannelAutoSend==='function') window.toggleSuiteChannelAutoSend('email')">Pause</button>
-              </div>
+              <span class="rp-instant-chip" title="Fires immediately on event">Instant</span>
+              <input type="time" id="suite-email-auto-time-input" style="display:none;" aria-hidden="true" onchange="saveAdminTelegramChannelConfig(true)">
+              <span id="suite-email-auto-stop-btn" style="display:none;" aria-hidden="true">Active</span>
             </div>
           </div>
 
@@ -170,15 +168,22 @@
             </label>
           </div>
 
-          <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
-            <select id="suite-telegram-broadcast-target" class="form-control" style="max-width: min(100%, 210px); font-size: 11.5px; font-weight: 700; margin: 0;">
-              <option value="COMMON">🌐 Common Channel</option>
-              <option value="ALL_CHANNELS">📡 All Channels (Common + Batches)</option>
-            </select>
-            <input type="text" id="suite-telegram-msg" class="form-control" style="flex: 1; min-width: min(100%, 170px); font-size: 12px; padding: 6px 10px; margin: 0;" placeholder="📢 Live Shorthand Dictation starts at 7:00 PM!">
-            <button type="button" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; white-space: nowrap;" onclick="dispatchTelegramBatchAlert()">
-              <i class="fa-solid fa-paper-plane"></i> Broadcast Now
-            </button>
+          <div style="padding-top: 10px; border-top: 1px dashed var(--border);">
+            <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #0284c7; margin-bottom: 6px;">
+              <i class="fa-solid fa-bullhorn"></i> Instant Broadcast
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 7px; margin-bottom: 6px;">
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                <select id="suite-telegram-broadcast-target" class="form-control" style="flex: 1; min-width: min(100%, 200px); font-size: 11.5px; font-weight: 700; margin: 0;">
+                  <option value="COMMON">🌐 Common Channel</option>
+                  <option value="ALL_CHANNELS">📡 All Channels (Common + Batches)</option>
+                </select>
+                <button type="button" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; white-space: nowrap;" onclick="dispatchTelegramBatchAlert()">
+                  <i class="fa-solid fa-paper-plane"></i> Broadcast Now
+                </button>
+              </div>
+              <textarea id="suite-telegram-msg" class="form-control" rows="2" style="width: 100%; font-size: 12px; padding: 7px 10px; margin: 0; resize: vertical;" placeholder="Type your instant announcement message (e.g. Live Shorthand Dictation starts at 7:00 PM)..."></textarea>
+            </div>
           </div>
           <div id="suite-telegram-status" style="font-size: 11px; color: #0284c7; font-weight: 700;"></div>
         </div>
@@ -197,45 +202,45 @@
             </div>
 
             <div style="display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                  <input type="checkbox" id="admin-daily-report-tg-chk" onchange="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <label class="rp-switch-label" style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                  <input type="checkbox" class="rp-toggle-input" id="admin-daily-report-tg-chk" onchange="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('telegram', this.checked)">
                   <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram Auto</span>
                 </label>
-                <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                  <input type="time" id="admin-daily-report-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 5px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                  <button type="button" id="admin-daily-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('telegram')">Enable</button>
-                  <span id="admin-daily-tg-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); background: var(--background); padding: 2px 6px; border-radius: 6px;">OFF</span>
+                <div style="display: inline-flex; align-items: center; gap: 6px;">
+                  <input type="time" id="admin-daily-report-time-input" class="form-control" value="" title="Optional daily dispatch time" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 96px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                  <span id="admin-daily-tg-badge" style="font-size: 10px; font-weight: 800; color: var(--text-muted); background: var(--background); padding: 2px 7px; border-radius: 6px;">OFF</span>
                 </div>
               </div>
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
-                <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                  <input type="checkbox" id="admin-daily-report-email-chk" onchange="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('email', this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
+                <label class="rp-switch-label" style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                  <input type="checkbox" class="rp-toggle-input" id="admin-daily-report-email-chk" onchange="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('email', this.checked)">
                   <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email Auto</span>
                 </label>
-                <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                  <input type="time" id="admin-daily-report-email-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 5px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                  <button type="button" id="admin-daily-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('email')">Enable</button>
-                  <span id="admin-daily-email-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); background: var(--background); padding: 2px 6px; border-radius: 6px;">OFF</span>
+                <div style="display: inline-flex; align-items: center; gap: 6px;">
+                  <input type="time" id="admin-daily-report-email-time-input" class="form-control" value="" title="Optional daily email dispatch time" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 96px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                  <span id="admin-daily-email-badge" style="font-size: 10px; font-weight: 800; color: var(--text-muted); background: var(--background); padding: 2px 7px; border-radius: 6px;">OFF</span>
                 </div>
               </div>
             </div>
 
-            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: space-between;">
               <select id="admin-daily-report-channel-select" class="form-control" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 150px; min-height: 32px; padding: 4px 8px; font-size: 11.5px; font-weight: 700; margin: 0;" title="Manual Dispatch Channel">
                 <option value="both" selected>Manual: Telegram + Email</option>
                 <option value="telegram">Manual: Telegram Only</option>
                 <option value="email">Manual: Email Only</option>
               </select>
-              <button type="button" class="btn btn-secondary btn-sm" style="font-weight: 800;" onclick="triggerAdminSetupDailyCategoryReportTrigger()">
-                <i class="fa-regular fa-clock"></i> Save Schedule
-              </button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="triggerAdminSendDailyCategoryReportNow()">
-                <i class="fa-solid fa-paper-plane"></i> Send Now
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm" style="border-color: rgba(220,38,38,0.35); color: #dc2626;" onclick="if(typeof window.exportAdminDailyAllTestResultPdf==='function') window.exportAdminDailyAllTestResultPdf()">
-                <i class="fa-solid fa-file-pdf"></i> Export PDF
-              </button>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                <button type="button" class="btn btn-secondary btn-sm" style="font-weight: 700;" onclick="triggerAdminSetupDailyCategoryReportTrigger()">
+                  <i class="fa-regular fa-clock"></i> Save Schedule
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="triggerAdminSendDailyCategoryReportNow()">
+                  <i class="fa-solid fa-paper-plane"></i> Send Now
+                </button>
+                <button type="button" class="btn rp-soft-danger-btn btn-sm" onclick="if(typeof window.exportAdminDailyAllTestResultPdf==='function') window.exportAdminDailyAllTestResultPdf()">
+                  <i class="fa-solid fa-file-pdf"></i> Export PDF
+                </button>
+              </div>
             </div>
           </div>
           <div id="admin-daily-category-report-status-msg" style="font-size: 11.5px; color: var(--text-muted); margin-top: 8px;"></div>
@@ -252,43 +257,43 @@
           </div>
           <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="admin-auto-weekly-report-all-chk" onchange="toggleAdminAutoWeeklyReportToAll(this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
+              <label class="rp-switch-label" style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                <input type="checkbox" class="rp-toggle-input" id="admin-auto-weekly-report-all-chk" onchange="toggleAdminAutoWeeklyReportToAll(this.checked)">
                 <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email (Every Sunday)</span>
               </label>
-              <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <input type="time" id="admin-weekly-report-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminWeeklyReportScheduleTime==='function') window.saveAdminWeeklyReportScheduleTime(this.value)" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                <button type="button" id="admin-weekly-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('email')">Enable</button>
-                <span id="admin-weekly-report-auto-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); padding: 2px 7px; border-radius: 6px; background: var(--background);">EMAIL: OFF</span>
+              <div style="display: inline-flex; align-items: center; gap: 6px;">
+                <input type="time" id="admin-weekly-report-time-input" class="form-control" value="" title="Optional Sunday email time" onchange="if(typeof window.saveAdminWeeklyReportScheduleTime==='function') window.saveAdminWeeklyReportScheduleTime(this.value)" style="width: auto; min-width: 96px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                <span id="admin-weekly-report-auto-badge" style="font-size: 10px; font-weight: 800; color: var(--text-muted); padding: 2px 7px; border-radius: 6px; background: var(--background);">OFF</span>
               </div>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
-              <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="admin-auto-weekly-report-tg-chk" onchange="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
+              <label class="rp-switch-label" style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                <input type="checkbox" class="rp-toggle-input" id="admin-auto-weekly-report-tg-chk" onchange="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('telegram', this.checked)">
                 <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram (Every Sunday)</span>
               </label>
-              <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <input type="time" id="admin-weekly-report-tg-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminWeeklyAutoConfig==='function') window.saveAdminWeeklyAutoConfig()" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                <button type="button" id="admin-weekly-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('telegram')">Enable</button>
-                <span id="admin-weekly-tg-auto-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); padding: 2px 7px; border-radius: 6px; background: var(--background);">TG: OFF</span>
+              <div style="display: inline-flex; align-items: center; gap: 6px;">
+                <input type="time" id="admin-weekly-report-tg-time-input" class="form-control" value="" title="Optional Sunday Telegram time" onchange="if(typeof window.saveAdminWeeklyAutoConfig==='function') window.saveAdminWeeklyAutoConfig()" style="width: auto; min-width: 96px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                <span id="admin-weekly-tg-auto-badge" style="font-size: 10px; font-weight: 800; color: var(--text-muted); padding: 2px 7px; border-radius: 6px; background: var(--background);">OFF</span>
               </div>
             </div>
           </div>
-          <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+          <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: space-between;">
             <select id="admin-weekly-report-channel-select" class="form-control" style="width: auto; min-width: 150px; min-height: 32px; padding: 4px 8px; font-size: 11.5px; font-weight: 700; margin: 0;" title="Choose Manual Weekly Report Delivery Channel">
               <option value="both" selected>Manual: Email + Telegram</option>
               <option value="email">Manual: Email Only</option>
               <option value="telegram">Manual: Telegram Only</option>
             </select>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.saveAdminWeeklyAutoConfig==='function') window.saveAdminWeeklyAutoConfig()">
-              <i class="fa-regular fa-clock"></i> Save Schedule
-            </button>
-            <button type="button" class="btn btn-success btn-sm" onclick="triggerAdminSendWeeklyReportToAllNow()">
-              <i class="fa-solid fa-paper-plane"></i> Send Weekly Now
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="openParentWeeklySummaryModal()">
-              <i class="fa-brands fa-whatsapp"></i> Individual
-            </button>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.saveAdminWeeklyAutoConfig==='function') window.saveAdminWeeklyAutoConfig()">
+                <i class="fa-regular fa-clock"></i> Save Schedule
+              </button>
+              <button type="button" class="btn btn-success btn-sm" onclick="triggerAdminSendWeeklyReportToAllNow()">
+                <i class="fa-solid fa-paper-plane"></i> Send Weekly Now
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="openParentWeeklySummaryModal()">
+                <i class="fa-brands fa-whatsapp"></i> Send to Single Student
+              </button>
+            </div>
           </div>
           <div id="admin-weekly-report-status-msg" style="font-size: 11.5px; color: var(--text-muted); margin-top: 8px;"></div>
         </div>
@@ -304,15 +309,12 @@
           </div>
           <p style="margin: 0; font-size: 11.5px; color: var(--text-muted);">Checks <strong>all</strong> upcoming Live Tests on schedule, sends reminder alerts to eligible students/channels, and auto-publishes finished results.</p>
           <div id="auto-lastrun-liveTestReminders" style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Last run: Not yet</div>
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;">
-            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
-              <input type="checkbox" id="admin-livetest-student-email-toggle" checked onchange="if(typeof window.toggleAdminLiveTestStudentEmails==='function') window.toggleAdminLiveTestStudentEmails(this.checked)" style="width: 14px; height: 14px; accent-color: #059669; margin: 0;">
-              <span><i class="fa-solid fa-envelope-circle-check" style="color: #059669;"></i> Send Live Test Emails to Users</span>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;">
+            <label class="rp-switch-label" style="display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+              <input type="checkbox" class="rp-toggle-input" id="admin-livetest-student-email-toggle" checked onchange="if(typeof window.toggleAdminLiveTestStudentEmails==='function') window.toggleAdminLiveTestStudentEmails(this.checked)">
+              <span><i class="fa-solid fa-envelope-circle-check" style="color: #059669;"></i> Email Channel to Students</span>
             </label>
-            <div style="display: inline-flex; align-items: center; gap: 5px;">
-              <button type="button" id="admin-livetest-student-email-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminLiveTestStudentEmails==='function') window.toggleAdminLiveTestStudentEmails()">Stop Emails</button>
-              <span id="admin-livetest-student-email-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.14); padding: 2px 6px; border-radius: 6px;">ON</span>
-            </div>
+            <span id="admin-livetest-student-email-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.14); padding: 2px 7px; border-radius: 6px;">ON</span>
           </div>
           <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
             <select id="admin-livetest-reminder-channel-select" class="form-control" style="flex: 1; min-width: 140px; min-height: 32px; padding: 3px 7px; font-size: 11.5px; font-weight: 700; margin: 0;" title="Reminder Dispatch Channel">
@@ -343,41 +345,41 @@
 
         <!-- 5. Ended Live Test Rank PDF Auto-Send -->
         <div id="admin-livetest-ranks-autosend-bar" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #2563eb; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 9px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-            <div>
-              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #2563eb;">5. Post-Exam Merit PDF Automation</div>
-              <h5 style="margin: 2px 0 0 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
-                <i class="fa-solid fa-robot" style="color: var(--primary);"></i> Ended Live Test Rank PDF Auto-Send
-              </h5>
-            </div>
-            <button type="button" class="btn btn-primary btn-sm" style="min-height: 28px; font-size: 11px; font-weight: 800;" onclick="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()">
-              <i class="fa-solid fa-floppy-disk"></i> Save Live Auto-Send
-            </button>
+          <div>
+            <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #2563eb;">5. Post-Exam Merit PDF Automation</div>
+            <h5 style="margin: 2px 0 0 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
+              <i class="fa-solid fa-robot" style="color: var(--primary);"></i> Ended Live Test Rank PDF Auto-Send
+            </h5>
           </div>
-          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted);">Automatically sends the Merit Rank PDF to Participants, Telegram Channels, and Superadmin when a Live Test ends (leave time blank for immediate dispatch).</p>
+          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted);">Automatically sends the Merit Rank PDF to Participants, Telegram Channels, and Superadmin when a Live Test ends (blank = Immediate).</p>
           <div style="display: flex; flex-direction: column; gap: 8px;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;">
-              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="admin-live-rank-tg-chk" checked onchange="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
+              <label class="rp-switch-label" style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                <input type="checkbox" class="rp-toggle-input" id="admin-live-rank-tg-chk" checked onchange="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('telegram', this.checked)">
                 <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram Auto</span>
               </label>
-              <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                <input type="time" id="admin-live-rank-tg-time-input" class="form-control" onchange="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()" title="Optional scheduled Telegram dispatch time (blank = Immediate on Live Test end)" style="width: auto; min-width: 92px; min-height: 26px; padding: 2px 5px; font-size: 11px; font-weight: 700; margin: 0;">
-                <button type="button" id="admin-live-rank-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 7px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('telegram')">Pause</button>
+              <div style="display: inline-flex; align-items: center; gap: 5px;">
+                <span class="rp-instant-chip" title="Leave time blank for Immediate dispatch">Immediate</span>
+                <input type="time" id="admin-live-rank-tg-time-input" class="form-control" onchange="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()" title="Optional scheduled time (blank = Immediate)" style="width: auto; min-width: 92px; min-height: 26px; padding: 2px 5px; font-size: 11px; font-weight: 700; margin: 0;">
                 <span id="admin-live-rank-tg-badge" style="font-size: 10px; font-weight: 800; color: #0284c7; background: rgba(2,132,199,0.12); padding: 2px 6px; border-radius: 6px;">ON</span>
               </div>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;">
-              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="admin-live-rank-email-chk" checked onchange="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('email', this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
+              <label class="rp-switch-label" style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                <input type="checkbox" class="rp-toggle-input" id="admin-live-rank-email-chk" checked onchange="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('email', this.checked)">
                 <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email to Participants</span>
               </label>
-              <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                <input type="time" id="admin-live-rank-email-time-input" class="form-control" onchange="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()" title="Optional scheduled Participant Email dispatch time (blank = Immediate on Live Test end)" style="width: auto; min-width: 92px; min-height: 26px; padding: 2px 5px; font-size: 11px; font-weight: 700; margin: 0;">
-                <button type="button" id="admin-live-rank-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 7px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('email')">Pause</button>
+              <div style="display: inline-flex; align-items: center; gap: 5px;">
+                <span class="rp-instant-chip" title="Leave time blank for Immediate dispatch">Immediate</span>
+                <input type="time" id="admin-live-rank-email-time-input" class="form-control" onchange="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()" title="Optional scheduled time (blank = Immediate)" style="width: auto; min-width: 92px; min-height: 26px; padding: 2px 5px; font-size: 11px; font-weight: 700; margin: 0;">
                 <span id="admin-live-rank-email-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.12); padding: 2px 6px; border-radius: 6px;">ON</span>
               </div>
             </div>
+          </div>
+          <div style="display: flex; justify-content: flex-end; margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--border);">
+            <button type="button" class="btn btn-primary btn-sm" style="min-height: 30px; font-size: 11.5px; font-weight: 800;" onclick="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()">
+              <i class="fa-solid fa-floppy-disk"></i> Save Live Auto-Send
+            </button>
           </div>
         </div>
 
@@ -395,9 +397,6 @@
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
             <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed; font-weight: 800;" onclick="if(typeof window.sendBulkVerificationRemindersNow==='function') window.sendBulkVerificationRemindersNow()">
               <i class="fa-solid fa-paper-plane"></i> Send Verification Reminders Now
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="switchAdminTab('livetests')">
-              <i class="fa-solid fa-tower-broadcast"></i> Open Live Tests
             </button>
           </div>
         </div>
@@ -425,6 +424,9 @@
               </div>
               <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
                 <input type="password" id="suite-telegram-bot-token" class="form-control" style="flex: 1; min-width: min(100%, 180px); font-size: 11.5px;" placeholder="🤖 Telegram Bot Token (123456:ABC-DEF...)">
+                <button type="button" class="btn btn-secondary btn-sm" style="white-space: nowrap;" onclick="window.testAdminTelegramBotConnection && window.testAdminTelegramBotConnection()">
+                  <i class="fa-solid fa-bolt"></i> Test Bot
+                </button>
                 <button type="button" id="suite-telegram-save-btn" class="btn btn-primary btn-sm" style="background: #0f766e; border-color: #0f766e; white-space: nowrap;" onclick="saveAdminTelegramChannelConfig()">
                   <i class="fa-solid fa-floppy-disk"></i> Save Common &amp; Bot
                 </button>
@@ -451,12 +453,12 @@
                 <input type="url" id="suite-telegram-batch-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Batch Channel Link (https://t.me/...)">
                 <input type="text" id="suite-telegram-batch-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Chat ID (@batch or -100...)">
               </div>
-              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-                <button type="button" id="suite-telegram-batch-save-btn" class="btn btn-primary btn-sm" style="background: #4f46e5; border-color: #4f46e5; white-space: nowrap;" onclick="saveAdminBatchTelegramChannel()">
-                  <i class="fa-solid fa-plus"></i> Save Batch Channel
-                </button>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end;">
                 <button type="button" id="suite-telegram-batch-cancel-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="cancelEditAdminBatchTelegramChannel()">
                   Cancel
+                </button>
+                <button type="button" id="suite-telegram-batch-save-btn" class="btn btn-primary btn-sm" style="background: #4f46e5; border-color: #4f46e5; white-space: nowrap;" onclick="saveAdminBatchTelegramChannel()">
+                  <i class="fa-solid fa-plus"></i> Save Batch Channel
                 </button>
               </div>
               <div id="suite-telegram-batch-channels-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
@@ -489,12 +491,12 @@
                   </select>
                   <input type="url" id="suite-whatsapp-batch-link" class="form-control" style="font-size: 11.5px; margin: 0;" placeholder="🔗 Batch WhatsApp Group Link (https://chat.whatsapp.com/...)">
                 </div>
-                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-                  <button type="button" id="suite-whatsapp-batch-save-btn" class="btn btn-primary btn-sm" style="background: #10b981; border-color: #10b981; white-space: nowrap;" onclick="if(typeof window.saveAdminBatchWhatsAppGroup==='function') window.saveAdminBatchWhatsAppGroup()">
-                    <i class="fa-solid fa-plus"></i> Save Batch WhatsApp
-                  </button>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end;">
                   <button type="button" id="suite-whatsapp-batch-cancel-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="if(typeof window.cancelEditAdminBatchWhatsAppGroup==='function') window.cancelEditAdminBatchWhatsAppGroup()">
                     Cancel
+                  </button>
+                  <button type="button" id="suite-whatsapp-batch-save-btn" class="btn btn-primary btn-sm" style="background: #10b981; border-color: #10b981; white-space: nowrap;" onclick="if(typeof window.saveAdminBatchWhatsAppGroup==='function') window.saveAdminBatchWhatsAppGroup()">
+                    <i class="fa-solid fa-plus"></i> Save Batch WhatsApp
                   </button>
                 </div>
                 <div id="suite-whatsapp-batch-groups-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
@@ -510,9 +512,12 @@
               <p style="font-size: 11.5px; color: var(--text-muted); margin: 0 0 8px 0; line-height: 1.45;">
                 WhatsApp delivery requires an external HTTP webhook gateway. Paste any WhatsApp webhook endpoint receiving <code>{"phone","message","otp"}</code>.
               </p>
-              <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; align-items: center;">
                 <input type="url" id="admin-whatsapp-webhook-url" class="form-control" style="flex: 1; min-width: min(100%, 200px); font-size: 12px;" placeholder="https://your-whatsapp-gateway.example/send-otp">
-                <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="saveAdminWhatsAppGatewayConfig()">
+                <button type="button" class="btn btn-secondary btn-sm" style="white-space: nowrap;" onclick="window.testAdminWebhookConnection && window.testAdminWebhookConnection()">
+                  <i class="fa-solid fa-plug"></i> Test Webhook
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; white-space: nowrap;" onclick="saveAdminWhatsAppGatewayConfig()">
                   <i class="fa-solid fa-floppy-disk"></i> Save Gateway
                 </button>
               </div>
@@ -566,7 +571,7 @@
             <span id="admin-batch-discussion-count-pill" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums;">0 Posts</span>
           </h4>
           <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">
-            Select a batch on the right, compose a directive on the left panel, and manage live student queries on the right feed.
+            Choose the Active Batch on the right, compose a directive on the left panel, and manage live student queries in the right feed.
           </p>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -697,7 +702,7 @@
       <button type="button" class="section-subtab-btn admin-content-sub-btn" data-sub="all" onclick="switchAdminInnerSubtab('content', 'all')">🌐 Show Both</button>
     </div>
     <div class="card" id="admin-content-upload-card">
-      <h4> Upload Material / Touch-Typing Studio Drill / Typing Test Exam </h4>
+      <h4 id="admin-content-upload-heading">Upload / Edit Material Studio</h4>
       <form onsubmit="event.preventDefault(); handleAdminMaterialUpload();" style="margin-top: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px;">
         <div class="form-group">
           <label>Material Type <span class="required-star">*</span></label>
@@ -708,7 +713,7 @@
             <option value="audio">Audio Dictation (RP Skill Mode)</option>
             <option value="pitman">Pitman Book Exercise</option>
             <option value="typingtest">Typing Test Exam</option>
-            <option value="learningtyping">🎓 Touch-Typing Studio, Finger Guide &amp; Learning Drills</option>
+            <option value="learningtyping">🎓 Touch-Typing Studio &amp; Drills</option>
             <option value="videocourse">Video Course Lecture</option>
             <option value="cbttest">CBT Mock Test (JSON / SSC)</option>
             <option value="video">Reference Video</option>
@@ -717,17 +722,24 @@
           </select>
           <div id="admin-upload-scope-notice" style="display: none; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: rgba(37,99,235,0.08); border: 1px solid rgba(37,99,235,0.28); font-size: 11.5px; color: var(--secondary); font-weight: 700; line-height: 1.45;"></div>
         </div>
-        <div class="form-group" id="group-adm-subtab">
-          <label id="adm-subtab-label">Subtab / Course / Exam <span class="required-star">*</span></label>
-          <select id="adm-upload-subtab" class="form-control"></select>
+        <div id="adm-upload-select-type-hint" style="grid-column: 1 / -1; padding: 14px 16px; border-radius: 10px; background: var(--background); border: 1px dashed var(--border); color: var(--text-muted); font-size: 12.5px; font-weight: 600;">
+          <i class="fa-solid fa-circle-info" style="color: var(--primary); margin-right: 6px;"></i> Select a Material Type above to open its upload fields.
         </div>
-        <div class="form-group" id="group-adm-category">
+        <div class="form-group" id="group-adm-subtab" style="display: none;">
+          <label id="adm-subtab-label">Subtab / Course / Exam <span class="required-star">*</span></label>
+          <select id="adm-upload-subtab" class="form-control" onchange="window.syncAdminUploadSubmitButtonState && window.syncAdminUploadSubmitButtonState()"></select>
+        </div>
+        <div class="form-group" id="group-adm-category" style="display: none;">
           <label>Category / Topic <span class="required-star">*</span></label>
           <input type="text" id="adm-upload-category" class="form-control" placeholder="e.g. Legal, General, Home Row Drill, Chapter 1">
         </div>
-        <div class="form-group" id="group-adm-title-container">
-          <label id="adm-title-label">Master Passage / Title <span class="required-star">*</span></label>
-          <input type="text" id="adm-upload-title" class="form-control" required placeholder="Enter Master Passage Title, Finger Guide Drill, or Exam Name">
+        <div class="form-group" id="group-adm-title-container" style="display: none;">
+          <label id="adm-title-label">Title <span class="required-star">*</span></label>
+          <input type="text" id="adm-upload-title" class="form-control" required placeholder="Enter title" oninput="window.syncAdminUploadSubmitButtonState && window.syncAdminUploadSubmitButtonState()">
+        </div>
+        <div class="form-group" id="group-adm-target-date" style="display: none;">
+          <label>Target Homework Date <span class="required-star">*</span></label>
+          <input type="date" id="adm-upload-date" class="form-control" onchange="window.syncAdminUploadSubmitButtonState && window.syncAdminUploadSubmitButtonState()">
         </div>
 
         <!-- Touch-Typing Studio & Finger Guide Configuration (Shown when Material Type === 'learningtyping') -->
@@ -740,9 +752,9 @@
             <div>
               <label style="font-size: 11px; font-weight: 800; color: var(--secondary);">Target Studio Section</label>
               <select id="adm-upload-learning-target-sec" class="form-control" onchange="syncLearningStudioUploadTargetChange()">
-                <option value="both" selected>🌟 Both: 1. Touch-Typing Studio Finger Guide &amp; 2. Learning Passages</option>
-                <option value="studio">🎹 1. Touch-Typing Studio &amp; Finger Guide Drill Dropdown Only</option>
-                <option value="passages">📚 2. Uploaded Learning Passages Grid Only</option>
+                <option value="both" selected>Both: Studio Guide &amp; Learning Passages</option>
+                <option value="studio">1. Touch-Typing Studio &amp; Finger Guide</option>
+                <option value="passages">2. Uploaded Learning Passages Grid</option>
               </select>
             </div>
             <div>
@@ -828,12 +840,12 @@
           <input type="date" id="adm-upload-exam-date" class="form-control">
         </div>
 
-        <div class="form-group" id="group-adm-content-url" style="grid-column: 1 / -1;">
-          <label id="adm-url-label">Material Passage / Audio Link / URL <span class="required-star">*</span></label>
-          <textarea id="adm-upload-url" class="form-control" rows="3" placeholder="Paste full typing passage, audio/video URL, or CBT JSON questions here..." oninput="autoCalculateWordsAndStrokes()"></textarea>
+        <div class="form-group" id="group-adm-content-url" style="display: none; grid-column: 1 / -1;">
+          <label id="adm-url-label">Material Passage / URL <span class="required-star">*</span></label>
+          <textarea id="adm-upload-url" class="form-control" rows="3" placeholder="Paste content or URL here..." oninput="autoCalculateWordsAndStrokes(); window.syncAdminUploadSubmitButtonState && window.syncAdminUploadSubmitButtonState();"></textarea>
           <div id="adm-auto-stats" style="font-size: 11px; color: var(--primary); font-weight: 600; margin-top: 4px;"></div>
           <div style="margin-top: 8px; padding: 8px 10px; border-radius: 9px; background: var(--background); border: 1px dashed rgba(37,99,235,0.35); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);"><i class="fa-brands fa-google-drive" style="color: #2563eb;"></i> Direct Google Drive File Upload (PDF / Audio / Image):</span>
+            <span id="adm-drive-content-uploader-label" style="font-size: 11.5px; font-weight: 800; color: var(--secondary);"><i class="fa-brands fa-google-drive" style="color: #2563eb;"></i> Direct Google Drive File Upload (PDF / Audio / Image):</span>
             <input type="file" id="adm-drive-content-file-input" class="form-control" style="flex: 1; min-width: min(100%, 190px); margin: 0; padding: 4px 8px; font-size: 11.5px;">
             <button type="button" class="btn btn-primary btn-sm" onclick="if(typeof window.uploadFileToDriveVault==='function') window.uploadFileToDriveVault('adm-drive-content-file-input','adm-upload-url','adm-drive-content-upload-status','Portal_Materials')">
               <i class="fa-solid fa-cloud-arrow-up"></i> Upload to Drive
@@ -845,23 +857,23 @@
         <!-- Video Course Attached Lecture PDF / Study Material (Arranged Directly Below Video URL) -->
         <div class="form-group" id="group-adm-video-pdf" style="display: none; grid-column: 1 / -1; background: rgba(220, 38, 38, 0.04); border: 1.5px dashed rgba(220, 38, 38, 0.45); border-radius: 12px; padding: 12px 14px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
-            <label style="color: #b91c1c; font-weight: 800; margin: 0;"><i class="fa-solid fa-file-pdf"></i> Attached Lecture PDF / Study Material (Optional — Displayed on Video Card &amp; Player)</label>
+            <label style="color: #b91c1c; font-weight: 800; margin: 0;"><i class="fa-solid fa-file-pdf"></i> Attached Lecture PDF / Study Material (Optional)</label>
             <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 10.5px; min-height: 24px;" onclick="const p=document.getElementById('adm-upload-attached-pdf');if(p)p.value='';const d=document.getElementById('adm-upload-attached-pdf-downloadable');if(d)d.value='No';const s=document.getElementById('adm-drive-video-pdf-upload-status');if(s)s.innerText='';"><i class="fa-solid fa-eraser"></i> Clear PDF</button>
           </div>
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; align-items: end; margin-bottom: 8px;">
             <div>
               <label for="adm-upload-attached-pdf" style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 4px; color: var(--secondary);">Lecture PDF / Notes URL</label>
-              <input type="text" id="adm-upload-attached-pdf" class="form-control" placeholder="Paste Google Drive / Direct PDF or Notes link (optional)" style="margin: 0;">
+              <input type="url" id="adm-upload-attached-pdf" class="form-control" placeholder="Paste Google Drive / Direct PDF link (optional)" style="margin: 0;">
             </div>
             <div>
-              <label for="adm-upload-attached-pdf-downloadable" style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 4px; color: #b91c1c;">Lecture PDF Download Permission (User / Member / Admin)</label>
+              <label for="adm-upload-attached-pdf-downloadable" style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 4px; color: #b91c1c;">Lecture PDF Download Permission</label>
               <select id="adm-upload-attached-pdf-downloadable" class="form-control" style="margin: 0;" onchange="if(typeof window.syncVideoPdfDownloadPermToMain==='function') window.syncVideoPdfDownloadPermToMain(this.value)">
-                <option value="No" selected>No — Protected View-Only in Website (Superadmin Full Access)</option>
-                <option value="Yes">Yes — Enable Download for User, Member &amp; Admin</option>
-                <option value="ROLES:member,admin">Member &amp; Admin Only (Block User Download)</option>
-                <option value="ROLES:admin">Admin Only (Block User &amp; Member Download)</option>
+                <option value="No" selected>No — View-Only (Protected)</option>
+                <option value="Yes">Yes — Allow Download (All Roles)</option>
+                <option value="ROLES:member,admin">Member &amp; Admin Only</option>
+                <option value="ROLES:admin">Admin Only</option>
                 <option value="ROLES:member">Member Only</option>
-                <option value="ROLES:user">User (Student) Only</option>
+                <option value="ROLES:user">User Only</option>
               </select>
             </div>
           </div>
@@ -876,7 +888,7 @@
 
         <div class="form-group" id="group-adm-audio-passage" style="display: none; grid-column: 1 / -1;">
           <label>Audio Master Passage / Transcription Text <span class="required-star">*</span></label>
-          <textarea id="adm-upload-audio-passage" class="form-control" rows="3" placeholder="Paste master transcription passage..." oninput="autoCalculateAudioWordsAndStrokes()"></textarea>
+          <textarea id="adm-upload-audio-passage" class="form-control" rows="3" placeholder="Paste master transcription passage..." oninput="autoCalculateAudioWordsAndStrokes(); window.syncAdminUploadSubmitButtonState && window.syncAdminUploadSubmitButtonState();"></textarea>
           <div id="adm-audio-auto-stats" style="font-size: 11px; color: var(--primary); font-weight: 600; margin-top: 4px;"></div>
           <div id="group-adm-audio-base-wpm" style="margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
             <div style="flex: 1; min-width: 210px;">
@@ -951,9 +963,9 @@
           <input type="text" id="adm-upload-logo" class="form-control" placeholder="Logo or secondary badge image URL">
         </div>
 
-        <div class="form-group" id="group-adm-thumb">
-          <label>Thumbnail / Pitman Book Photo URL</label>
-          <input type="text" id="adm-upload-thumb" class="form-control" placeholder="Exercise Picture / Thumbnail URL">
+        <div class="form-group" id="group-adm-thumb" style="display: none;">
+          <label>Thumbnail / Cover Image URL (Optional)</label>
+          <input type="url" id="adm-upload-thumb" class="form-control" placeholder="Optional cover image URL">
           <div style="margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
             <input type="file" id="adm-drive-thumb-file-input" accept="image/*" class="form-control" style="flex: 1; min-width: min(100%, 150px); margin: 0; padding: 4px 6px; font-size: 11px;">
             <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px;" onclick="if(typeof window.uploadFileToDriveVault==='function') window.uploadFileToDriveVault('adm-drive-thumb-file-input','adm-upload-thumb','adm-drive-thumb-upload-status','Material_Thumbnails')">
@@ -964,41 +976,41 @@
         </div>
         
         <div class="form-group" id="group-adm-time-limit" style="display: none;">
-          <label id="adm-time-limit-label">Video Duration (Minutes — Auto-Fetched from Video) <span class="required-star">*</span></label>
+          <label id="adm-time-limit-label">Video Duration (Minutes)</label>
           <div style="display: flex; gap: 6px; align-items: center;">
-            <input type="number" id="adm-upload-time-limit" class="form-control" value="" placeholder="Auto-fetched (Mins)" min="1" max="300" step="1">
+            <input type="number" id="adm-upload-time-limit" class="form-control" value="" placeholder="Auto-fetched from Video" min="1" max="300" step="1">
             <button type="button" class="btn btn-secondary btn-sm" id="adm-auto-fetch-video-dur-btn" onclick="autoDetectVideoDurationFromUrl(true)" title="Auto-fetch duration from Video URL"><i class="fa-solid fa-wand-magic-sparkles"></i> Auto-Fetch</button>
           </div>
           <small id="adm-video-duration-status" style="font-size: 11px; color: #10b981; font-weight: 700; display: block; margin-top: 3px;"></small>
         </div>
         <div id="adm-time-limit-rule-note" style="display: none; grid-column: 1 / -1; background: rgba(37, 99, 235, 0.08); border: 1px dashed var(--primary); padding: 8px 12px; border-radius: 8px; font-size: 12px; color: var(--secondary); font-weight: 600;"></div>
 
-        <div class="form-group" id="group-adm-access">
+        <div class="form-group" id="group-adm-access" style="display: none;">
           <label>Access Level <span class="required-star">*</span></label>
           <select id="adm-upload-access" class="form-control" onchange="syncAdminUploadDownloadPermVisibility()">
             <option value="">-- Select Access Level --</option>
-            <option value="public">Public (Viewable &amp; Downloadable by All)</option>
-            <option value="user" selected>User Viewable (View by All Eligible Users)</option>
-            <option value="member">Member Viewable (View by Member / Admin / Superadmin)</option>
-            <option value="admin">Admin Only (View by Admin / Superadmin)</option>
-            <option value="superadmin">Superadmin Only (View &amp; Download by Superadmin Only)</option>
+            <option value="public">Public (View &amp; Download All)</option>
+            <option value="user" selected>User Viewable (All Eligible Users)</option>
+            <option value="member">Member Viewable (Member / Admin)</option>
+            <option value="admin">Admin Only</option>
+            <option value="superadmin">Superadmin Only</option>
           </select>
         </div>
-        <div class="form-group" id="group-adm-download-perm">
+        <div class="form-group" id="group-adm-download-perm" style="display: none;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
-            <label style="margin:0;">Download Permission (User / Member / Admin) <span class="required-star">*</span></label>
-            <span id="adm-upload-dl-live-badge" style="font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:6px; background:rgba(100,116,139,0.12); color:var(--text-muted);"><i class="fa-solid fa-lock"></i> View-Only (Default)</span>
+            <label style="margin:0;">Download Permission <span class="required-star">*</span></label>
+            <span id="adm-upload-dl-live-badge" style="font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:6px; background:rgba(100,116,139,0.12); color:var(--text-muted);"><i class="fa-solid fa-lock"></i> View-Only</span>
           </div>
           <select id="adm-upload-downloadable" class="form-control" onchange="onAdminUploadDownloadableChange()">
-            <option value="No" selected>No — View-Only in Website (Superadmin Has Full Access)</option>
-            <option value="Yes">Yes — Enable Download for User, Member &amp; Admin</option>
-            <option value="ROLES:member,admin">Member &amp; Admin Only (No User Download)</option>
-            <option value="ROLES:admin">Admin Only (No User or Member Download)</option>
+            <option value="No" selected>No - View-Only in Website</option>
+            <option value="Yes">Yes - Allow Download (All Roles)</option>
+            <option value="ROLES:member,admin">Member &amp; Admin Only</option>
+            <option value="ROLES:admin">Admin Only</option>
             <option value="ROLES:member">Member Only</option>
-            <option value="ROLES:user">User (Student) Only</option>
-            <option value="custom">Custom Role Selection (Tick Below)</option>
+            <option value="ROLES:user">User Only</option>
+            <option value="custom">Custom Roles (Tick Below)</option>
           </select>
-          <div id="adm-upload-download-roles-wrap" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding: 7px 10px; border-radius: 8px; background: var(--background); border: 1px solid var(--border);">
+          <div id="adm-upload-download-roles-wrap" style="display: none; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding: 7px 10px; border-radius: 8px; background: var(--background); border: 1px solid var(--border);">
             <span style="font-size:11px; font-weight:800; color:var(--text-muted);">Allow Download For:</span>
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
               <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; cursor:pointer; margin:0;"><input type="checkbox" class="adm-upload-dl-role-chk" value="user" onchange="onAdminUploadDlRoleCheckboxChange()"> User</label>
@@ -1007,7 +1019,7 @@
             </div>
           </div>
         </div>
-        <div class="form-group" id="group-adm-target-batch" style="grid-column: 1 / -1;">
+        <div class="form-group" id="group-adm-target-batch" style="display: none; grid-column: 1 / -1;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
             <label style="margin: 0;"><i class="fa-solid fa-users-rectangle" style="color: var(--primary);"></i> Assign to Batch(es) / Group(s) <span style="font-weight: 600; color: var(--text-muted); font-size: 11px;">(Select one, multiple, or All Batches)</span></label>
             <span id="adm-upload-batches-count-badge" style="font-size: 11px; font-weight: 800; color: var(--primary); background: rgba(37,99,235,0.1); border: 1px solid rgba(37,99,235,0.25); padding: 2px 9px; border-radius: 6px;">🌐 All Batches</span>
@@ -1017,28 +1029,24 @@
             <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:4px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="ALL" checked onchange="syncAdminUploadBatchCheckboxes(this)"> 🌐 All Batches (Everyone)</label>
           </div>
         </div>
-        <div class="form-group" id="group-adm-target-date" style="display: none;">
-          <label>Target Homework Date <span class="required-star">*</span></label>
-          <input type="date" id="adm-upload-date" class="form-control">
-        </div>
         <!-- Scheduled Material Auto-Publish, Expiry & Auto-Delete Window (Collapsed by default until clicked) -->
-        <div style="grid-column: 1 / -1; background: rgba(37,99,235,0.05); border: 1px dashed rgba(37,99,235,0.35); border-radius: 10px; padding: 10px 14px;">
+        <div id="group-adm-schedule-wrapper" style="display: none; grid-column: 1 / -1; background: rgba(37,99,235,0.05); border: 1px dashed rgba(37,99,235,0.35); border-radius: 10px; padding: 10px 14px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
             <button type="button" id="adm-schedule-toggle-btn" class="btn btn-secondary btn-sm" style="background: transparent; border: none; padding: 4px 2px; font-size: 12px; font-weight: 800; color: var(--secondary); display: inline-flex; align-items: center; gap: 7px;" onclick="toggleAdminScheduleOptions()" aria-expanded="false">
               <i class="fa-solid fa-calendar-clock" style="color: var(--primary);"></i>
               <span>Schedule Auto-Publish, Expiry &amp; Auto-Delete (Optional)</span>
               <i id="adm-schedule-toggle-chevron" class="fa-solid fa-chevron-down" style="font-size: 10.5px; color: var(--primary);"></i>
             </button>
-            <button type="button" id="adm-schedule-clear-btn" class="btn btn-secondary btn-sm" style="display: none; padding: 2px 8px; font-size: 10.5px;" onclick="document.getElementById('adm-upload-publish-at').value='';document.getElementById('adm-upload-expire-at').value='';document.getElementById('adm-upload-autodelete-days').value='';document.getElementById('adm-upload-autodelete-at').value='';">Clear Schedule</button>
+            <button type="button" id="adm-schedule-clear-btn" class="btn btn-secondary btn-sm" style="display: none; padding: 2px 8px; font-size: 10.5px;" onclick="document.getElementById('adm-upload-publish-at').value='';document.getElementById('adm-upload-expire-at').value='';document.getElementById('adm-upload-autodelete-days').value='';const da=document.getElementById('adm-upload-autodelete-at');if(da){da.value='';da.disabled=false;}">Clear Schedule</button>
           </div>
-          <div id="adm-schedule-controls-body" style="display: none; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(37,99,235,0.22);">
+          <div id="adm-schedule-controls-body" class="rp-mat-schedule-grid" style="display: none; margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(37,99,235,0.22);">
             <div>
               <label style="font-size: 11px; font-weight: 700;">Publish At (Auto-Reveal)</label>
-              <input type="datetime-local" id="adm-upload-publish-at" class="form-control">
+              <input type="datetime-local" id="adm-upload-publish-at" class="form-control" placeholder="Select Date &amp; Time" title="Select Date & Time">
             </div>
             <div>
               <label style="font-size: 11px; font-weight: 700;">Expire At (Auto-Hide)</label>
-              <input type="datetime-local" id="adm-upload-expire-at" class="form-control">
+              <input type="datetime-local" id="adm-upload-expire-at" class="form-control" placeholder="Select Date &amp; Time" title="Select Date & Time">
             </div>
             <div>
               <label style="font-size: 11px; font-weight: 700; color: #dc2626;">Auto-Delete After</label>
@@ -1055,18 +1063,18 @@
             </div>
             <div>
               <label style="font-size: 11px; font-weight: 700; color: #dc2626;">Auto-Delete Exact Date &amp; Time</label>
-              <input type="datetime-local" id="adm-upload-autodelete-at" class="form-control" onchange="if(this.value){ const d=document.getElementById('adm-upload-autodelete-days'); if(d) d.value='custom'; }">
+              <input type="datetime-local" id="adm-upload-autodelete-at" class="form-control" placeholder="Select Date &amp; Time" title="Select Date & Time" onchange="syncAdminAutoDeleteExactDateChange(this.value)">
             </div>
           </div>
         </div>
-        <div style="grid-column: 1 / -1; display: flex; gap: 8px;">
-          <button type="submit" class="btn btn-primary" id="adm-upload-submit-btn">Upload Item</button>
+        <div style="grid-column: 1 / -1; display: flex; gap: 8px; align-items: center;">
+          <button type="submit" class="btn btn-primary" id="adm-upload-submit-btn" disabled>Upload Item</button>
           <button type="button" class="btn btn-secondary" id="adm-upload-cancel-btn" onclick="cancelEditingMaterial()">Clear / Reset</button>
         </div>
       </form>
     </div>
 
-    <div id="admin-content-catalog-card" class="card" style="margin-top: 16px; min-width: 0; max-width: 100%; overflow: hidden; box-sizing: border-box;">
+    <div id="admin-content-catalog-card" class="card" style="display: none; margin-top: 16px; min-width: 0; max-width: 100%; overflow: hidden; box-sizing: border-box;">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; min-width: 0;">
         <h4> Existing Materials </h4>
         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex: 1; justify-content: flex-end; min-width: 0;">
@@ -1110,9 +1118,6 @@
         </button>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <span id="admin-autodelete-due-summary" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">No auto-delete rules active</span>
-          <button type="button" id="btn-quick-autodelete-due-now" class="btn btn-danger btn-sm" onclick="runAutoDeleteExpiredMaterialsNow()" style="padding: 3px 10px; font-size: 11px; font-weight: 700; min-height: 28px;" title="Delete all due scheduled items &amp; expired notices/homework now">
-            <i class="fa-solid fa-broom"></i> Run Auto-Delete Due Now
-          </button>
         </div>
       </div>
 
@@ -1180,18 +1185,20 @@
               <input type="time" id="admin-autodelete-time-input" class="form-control" value="" style="min-height: 34px; padding: 5px 10px; font-size: 12px; font-weight: 700;">
             </div>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="saveAdminContentAutoDeletePolicy()"><i class="fa-solid fa-floppy-disk"></i> Save Auto-Delete Policy</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="scheduleDailyAutoDeleteTrigger()"><i class="fa-solid fa-calendar-check"></i> Schedule Daily Auto-Delete Trigger</button>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
+            <button type="button" id="btn-save-schedule-autodelete" class="btn btn-primary btn-sm" onclick="window.saveAndScheduleAutoDeletePolicy()"><i class="fa-solid fa-floppy-disk"></i> Save &amp; Schedule Auto-Delete Policy</button>
+            <button type="button" id="btn-quick-autodelete-due-now" class="btn btn-sm rp-soft-danger-btn" onclick="runAutoDeleteExpiredMaterialsNow()" style="padding: 5px 12px; font-size: 11.5px; font-weight: 700;" title="Delete all due scheduled items &amp; expired notices/homework now">
+              <i class="fa-solid fa-broom"></i> Run Auto-Delete Due Now
+            </button>
           </div>
         </div>
       </div>
 
       <div id="admin-materials-table-container" style="overflow-x: auto;"></div>
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminMaterials(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
+        <button type="button" id="admin-materials-prev-btn" class="btn btn-secondary btn-sm" onclick="paginateAdminMaterials(-1)" disabled><i class="fa-solid fa-chevron-left"></i> Previous</button>
         <span id="admin-materials-page-indicator" style="font-size: 13px; font-weight: 600; color: var(--text-muted);">Page 1 of 1</span>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminMaterials(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
+        <button type="button" id="admin-materials-next-btn" class="btn btn-secondary btn-sm" onclick="paginateAdminMaterials(1)" disabled>Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
   </div>
@@ -1263,7 +1270,7 @@
       </div>
 
       <!-- Role & Status Summary KPI Bar (Click any card to filter) -->
-      <div id="admin-users-kpi-strip" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px; margin-bottom: 14px;"></div>
+      <div id="admin-users-kpi-strip" class="rp-users-kpi-grid-4-3" style="margin-bottom: 14px;"></div>
 
       <!-- Search & Filter Bar -->
       <div id="admin-users-table-toolbar" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; justify-content: space-between; padding: 10px 12px; background: var(--background); border: 1px solid var(--border); border-radius: 10px;">
@@ -1304,21 +1311,20 @@
         <table class="rp-admin-clean-table" style="min-width: 780px;">
           <thead>
             <tr>
-              <th style="min-width: 112px;">UserID &amp; Status</th>
-              <th style="min-width: 210px;">Name &amp; Permissions</th>
-              <th style="min-width: 205px;">Email &amp; Mobile</th>
-              <th style="min-width: 175px;">Batch &amp; Validity</th>
-              <th style="min-width: 115px;">Role</th>
-              <th style="min-width: 195px;">Actions</th>
+              <th class="rp-users-sticky-col" style="min-width: 215px;">Name, ID &amp; Status</th>
+              <th style="min-width: 195px;">Email &amp; Mobile</th>
+              <th style="min-width: 165px;">Batch &amp; Access</th>
+              <th style="min-width: 132px;">Role</th>
+              <th style="min-width: 150px;">Actions</th>
             </tr>
           </thead>
           <tbody id="admin-users-tbody"></tbody>
         </table>
       </div>
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding: 0 4px;">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminUsers(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
+        <button type="button" id="admin-users-prev-btn" class="btn btn-secondary btn-sm" onclick="paginateAdminUsers(-1)" disabled><i class="fa-solid fa-chevron-left"></i> Previous</button>
         <span id="admin-users-page-indicator" style="font-size: 12.5px; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums;">Page 1 of 1</span>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminUsers(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
+        <button type="button" id="admin-users-next-btn" class="btn btn-secondary btn-sm" onclick="paginateAdminUsers(1)" disabled>Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
 
@@ -1339,13 +1345,14 @@
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 10px;">
             <div style="position: relative;">
               <label style="font-size: 11px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">Target Scope (Type to Search)</label>
-              <input type="text" id="admin-validity-target-search" class="form-control" autocomplete="off" placeholder="Click to search batch or student..." style="margin: 0; font-size: 12px;"
+              <input type="text" id="admin-validity-target-search" class="form-control" autocomplete="off" placeholder="-- Select Batch or Student --" style="margin: 0; font-size: 12px;"
                 onclick="if(typeof window.openAdminValidityTargetDropdown==='function') window.openAdminValidityTargetDropdown()"
                 onfocus="if(typeof window.openAdminValidityTargetDropdown==='function') window.openAdminValidityTargetDropdown()"
                 oninput="if(typeof window.filterAdminValidityTargets==='function') window.filterAdminValidityTargets(this.value)"
                 onkeydown="if(typeof window.handleAdminValidityTargetKeydown==='function') window.handleAdminValidityTargetKeydown(event)">
               <div id="admin-validity-target-dropdown" style="display: none; position: absolute; top: calc(100% + 4px); left: 0; right: 0; max-height: 220px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 28px rgba(15,23,42,0.16); z-index: 60; padding: 4px;"></div>
               <select id="admin-validity-target-select" class="form-control" style="display: none;">
+                <option value="">-- Select Batch or Student --</option>
                 <option value="ALL_STUDENTS">All Active Students</option>
               </select>
             </div>
@@ -1378,6 +1385,33 @@
                 <i class="fa-solid fa-calendar-check"></i> Save Validity to Server
               </button>
             </div>
+          </div>
+        </div>
+        <!-- Expiry Summary Report -->
+        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div>
+              <h4 style="margin: 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
+                <i class="fa-solid fa-triangle-exclamation" style="color: #d97706;"></i> Expiring Soon &amp; Expired Accounts
+              </h4>
+              <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Accounts expired or expiring within 14 days.</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.renderAdminValidityExpiryReport==='function') window.renderAdminValidityExpiryReport()"><i class="fa-solid fa-rotate"></i> Refresh</button>
+          </div>
+          <div class="table-responsive" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface);">
+            <table class="rp-admin-clean-table">
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Batch</th>
+                  <th>Expiry</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="admin-validity-expiry-report-body">
+                <tr><td colspan="4" style="text-align:center; padding:14px; color:var(--text-muted); font-size:12px;">Open this tab to load expiry status.</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -1440,46 +1474,49 @@
             <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-list-check" style="color: #059669;"></i> Active Batches</strong>
             <input type="text" id="admin-batch-chip-search-input" class="form-control" placeholder="Search batches..." onclick="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" onfocus="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" oninput="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input'); debounceAdminAction('batchChipSearch', () => populateAllBatchSelectDropdowns(), 140)" style="width: min(100%, 200px); min-width: 0; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">
           </div>
-          <div style="font-size: 11.5px; color: var(--text-muted);">Click a batch name to filter students, click <i class="fa-solid fa-lock-open" style="color:#059669;"></i>/<i class="fa-solid fa-lock" style="color:#dc2626;"></i> to manually close/reopen admission, <i class="fa-solid fa-pen-to-square" style="color:#0284c7;"></i> to edit name, validity, admission close date &amp; status, or &times; to delete.</div>
-          <div id="admin-rename-batch-inline-bar" style="display: none; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(2,132,199,0.08); border: 1px solid rgba(2,132,199,0.3);">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-              <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-pen-to-square" style="color:#0284c7;"></i> Edit Batch: <strong id="admin-rename-batch-old-label" style="color:#0284c7;"></strong></span>
-              <div style="display: flex; gap: 4px; flex-wrap: wrap; align-items: center;">
-                <span style="font-size: 10.5px; color: var(--text-muted); font-weight: 700;">Validity:</span>
+          <div style="font-size: 11.5px; color: var(--text-muted);">Click a batch name to filter students, use <strong>Close Adm / Reopen</strong> to toggle admissions, or <strong>Edit</strong> to update name, validity, and close date.</div>
+          <div id="admin-rename-batch-modal" class="rp-batch-modal-backdrop" style="display: none;" onclick="if(event.target===this) cancelRenameInstituteBatch();">
+            <div class="rp-batch-modal-card" onclick="event.stopPropagation()">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border); margin-bottom: 12px;">
+                <h4 style="margin: 0; font-size: 15px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-pen-to-square" style="color: var(--primary);"></i> Edit Batch: <strong id="admin-rename-batch-old-label" style="color: var(--primary);"></strong></h4>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="cancelRenameInstituteBatch()">&times;</button>
+              </div>
+              <div style="display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;">
+                <span style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Quick Validity:</span>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setRenameBatchValidityPresetDays==='function') window.setRenameBatchValidityPresetDays(30)">+30d</button>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setRenameBatchValidityPresetDays==='function') window.setRenameBatchValidityPresetDays(90)">+90d</button>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setRenameBatchValidityPresetDays==='function') window.setRenameBatchValidityPresetDays(180)">+6m</button>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setRenameBatchValidityPresetDays==='function') window.setRenameBatchValidityPresetDays(365)">+1yr</button>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setRenameBatchValidityPresetDays==='function') window.setRenameBatchValidityPresetDays(0)">Clear</button>
               </div>
-            </div>
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; align-items: end;">
-              <div>
-                <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 3px;">Batch Name</label>
-                <input type="text" id="admin-rename-batch-new-input" class="form-control" placeholder="New batch name..." style="min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRenameInstituteBatch();} else if(event.key==='Escape'){cancelRenameInstituteBatch();}">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 10px; align-items: end;">
+                <div>
+                  <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">Batch Name</label>
+                  <input type="text" id="admin-rename-batch-new-input" class="form-control" placeholder="New batch name..." style="min-height: 36px; font-size: 12.5px; margin: 0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRenameInstituteBatch();} else if(event.key==='Escape'){cancelRenameInstituteBatch();}">
+                </div>
+                <div>
+                  <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">Batch Valid Until</label>
+                  <input type="date" id="admin-rename-batch-validity-input" class="form-control" style="min-height: 36px; font-size: 12.5px; margin: 0; width: 100%;" onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRenameInstituteBatch();} else if(event.key==='Escape'){cancelRenameInstituteBatch();}">
+                </div>
+                <div>
+                  <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary); display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                    <span>Admission Close Date</span>
+                    <button type="button" class="rp-inline-link-btn" style="color:#dc2626;" onclick="const el=document.getElementById('admin-rename-batch-admission-close-date-input'); if(el) el.value='';">Clear</button>
+                  </label>
+                  <input type="date" id="admin-rename-batch-admission-close-date-input" class="form-control" style="min-height: 36px; font-size: 12.5px; margin: 0; width: 100%;" onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRenameInstituteBatch();} else if(event.key==='Escape'){cancelRenameInstituteBatch();}">
+                </div>
+                <div>
+                  <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">Admission Status</label>
+                  <select id="admin-rename-batch-enrollment-select" class="form-control" style="min-height: 36px; font-size: 12.5px; margin: 0; width: 100%;">
+                    <option value="Open">Open</option>
+                    <option value="Closed">Closed Manually</option>
+                  </select>
+                </div>
               </div>
-              <div>
-                <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 3px;">Batch Valid Until</label>
-                <input type="date" id="admin-rename-batch-validity-input" class="form-control" style="min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0; width: 100%; min-width: 0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRenameInstituteBatch();} else if(event.key==='Escape'){cancelRenameInstituteBatch();}">
+              <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="cancelRenameInstituteBatch()">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="confirmRenameInstituteBatch()"><i class="fa-solid fa-check"></i> Save Batch</button>
               </div>
-              <div>
-                <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px;">
-                  <span>Admission Close Date</span>
-                  <button type="button" style="border:none; background:transparent; color:#dc2626; font-size:10px; font-weight:700; cursor:pointer; padding:0;" onclick="const el=document.getElementById('admin-rename-batch-admission-close-date-input'); if(el) el.value='';">Clear</button>
-                </label>
-                <input type="date" id="admin-rename-batch-admission-close-date-input" class="form-control" style="min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0; width: 100%; min-width: 0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRenameInstituteBatch();} else if(event.key==='Escape'){cancelRenameInstituteBatch();}">
-              </div>
-              <div>
-                <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 3px;">Manual Admission Control</label>
-                <select id="admin-rename-batch-enrollment-select" class="form-control" style="min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0; width: 100%;">
-                  <option value="Open">Open (Follow Close Date if Set)</option>
-                  <option value="Closed">Closed Manually (Stop Immediately)</option>
-                </select>
-              </div>
-            </div>
-            <div style="display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap;">
-              <button type="button" class="btn btn-primary btn-sm" style="padding: 4px 12px; min-height: 30px; font-size: 11.5px;" onclick="confirmRenameInstituteBatch()"><i class="fa-solid fa-check"></i> Save Batch</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; min-height: 30px; font-size: 11.5px;" onclick="cancelRenameInstituteBatch()">Cancel</button>
             </div>
           </div>
           <div id="admin-batches-chips-bar" class="rp-admin-batch-dir-list"></div>
@@ -1513,20 +1550,21 @@
           <span id="admin-bulk-assign-selected-count" style="font-size: 12px; font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums;">0 Selected</span>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-          <select id="admin-bulk-assign-target-batch-select" class="form-control" style="flex: 1 1 min(100%, 210px); min-width: 0; max-width: 100%; min-height: 36px; font-size: 12.5px; margin: 0;">
+          <select id="admin-bulk-assign-target-batch-select" class="form-control" style="flex: 1 1 min(100%, 210px); min-width: 0; max-width: 100%; min-height: 36px; font-size: 12.5px; margin: 0;" onchange="if(typeof window.syncBulkAssignAndMonitorButtons==='function') window.syncBulkAssignAndMonitorButtons()">
             <option value="">-- 1. Select Target Batch --</option>
           </select>
           <input type="text" id="admin-bulk-assign-user-search" class="form-control" placeholder="Search students by name, ID, email..." style="flex: 1 1 min(100%, 190px); min-width: 0; min-height: 36px; font-size: 12.5px; margin: 0;" oninput="if(typeof window.renderBulkAssignMultiUserChecklist==='function') window.renderBulkAssignMultiUserChecklist()">
           <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.toggleAllBulkAssignUsers==='function') window.toggleAllBulkAssignUsers(true)">Select Visible</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.toggleAllBulkAssignUsers==='function') window.toggleAllBulkAssignUsers(false)">Clear</button>
         </div>
+        <div id="admin-bulk-assign-hint" style="font-size: 11px; color: var(--text-muted); font-weight: 600;"></div>
         <div id="admin-bulk-assign-users-checklist" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr)); gap: 7px; max-height: 230px; overflow-y: auto; padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;"></div>
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
           <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
             <input type="checkbox" id="admin-bulk-assign-apply-validity-chk" checked style="width: 15px; height: 15px;">
             <span>Apply this batch's expiry date to selected students</span>
           </label>
-          <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; padding: 7px 16px;" onclick="if(typeof window.executeBulkAssignSelectedUsers==='function') window.executeBulkAssignSelectedUsers()">
+          <button type="button" id="btn-bulk-assign-submit" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; padding: 7px 16px;" onclick="if(typeof window.executeBulkAssignSelectedUsers==='function') window.executeBulkAssignSelectedUsers()" disabled>
             <i class="fa-solid fa-user-check"></i> Assign Selected Students
           </button>
         </div>
@@ -1539,7 +1577,7 @@
             <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-user-tie" style="color: #d97706;"></i> B. Appoint Batch Monitors <span style="font-size: 11px; font-weight: 700; color: #b45309;">(Max 3 per Batch)</span></strong>
             <div style="font-size: 11.5px; color: var(--text-muted);">Choose a batch first, then pick an enrolled student from that batch to appoint as Monitor.</div>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" style="padding: 5px 11px; font-size: 11.5px;" onclick="autoAssignTopPerformerAsBatchMonitor()"><i class="fa-solid fa-ranking-star"></i> Auto-Pick Top Student</button>
+          <button type="button" id="btn-auto-pick-monitor" class="btn btn-secondary btn-sm" style="padding: 5px 11px; font-size: 11.5px;" onclick="autoAssignTopPerformerAsBatchMonitor()" disabled><i class="fa-solid fa-ranking-star"></i> Auto-Pick Top Student</button>
         </div>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px;">
           <div>
@@ -1550,7 +1588,7 @@
           </div>
           <div>
             <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">2. Choose Student in Batch <span class="required-star">*</span></label>
-            <select id="admin-appoint-monitor-user-select" class="form-control" style="min-height: 36px; font-size: 12.5px; margin: 0;" disabled>
+            <select id="admin-appoint-monitor-user-select" class="form-control" style="min-height: 36px; font-size: 12.5px; margin: 0;" onchange="if(typeof window.syncBulkAssignAndMonitorButtons==='function') window.syncBulkAssignAndMonitorButtons()" disabled>
               <option value="">-- Choose a Batch First --</option>
             </select>
           </div>
@@ -1563,7 +1601,7 @@
           </div>
         </div>
         <div style="display: flex; justify-content: flex-end;">
-          <button type="button" class="btn btn-primary btn-sm" style="background: #d97706; border-color: #d97706; padding: 7px 16px;" onclick="appointMonitorFromToolbar()"><i class="fa-solid fa-award"></i> Appoint Selected Monitor</button>
+          <button type="button" id="btn-appoint-monitor-submit" class="btn btn-primary btn-sm" style="background: #d97706; border-color: #d97706; padding: 7px 16px;" onclick="appointMonitorFromToolbar()" disabled><i class="fa-solid fa-award"></i> Appoint Selected Monitor</button>
         </div>
         <div>
           <div style="font-size: 11.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 5px;">Currently Appointed Monitors:</div>
@@ -1576,21 +1614,21 @@
   <!-- DEDICATED ADMIN SUBTAB: STUDENT MONTHLY ATTENDANCE & STREAK MATRIX -->
   <div id="admin-sub-attendance-matrix" class="admin-tab-body" style="display: none;">
     <div class="card" id="admin-users-attendance-section" style="margin-bottom: 16px; padding: 16px 18px; border-top: 3px solid #059669;">
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
-        <div>
+      <div class="rp-att-toolbar-single" style="margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
+        <div style="min-width: 220px;">
           <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-table-cells" style="color: #059669;"></i> Student Monthly Attendance &amp; Streak Matrix</h4>
-          <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Daily practice grid, active streaks, and monthly attendance ratio per student across every batch, exportable to CSV.</p>
+          <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Daily practice grid, streaks, and monthly attendance across batches.</p>
         </div>
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <input type="text" id="admin-attendance-search-input" class="form-control" placeholder="Search student / ID..." style="width: 170px; padding: 4px 10px; font-size: 12px; margin: 0;" oninput="debounceAdminAction('attendanceSearch', () => renderAdminMonthlyAttendanceMatrix(), 150)">
-          <input type="month" id="admin-attendance-month-picker" class="form-control" style="width: auto; padding: 4px 8px; font-size: 12px; margin: 0;" onchange="renderAdminMonthlyAttendanceMatrix()">
-          <select id="admin-attendance-batch-filter" class="form-control" style="width: auto; padding: 4px 8px; font-size: 12px; margin: 0;" onchange="renderAdminMonthlyAttendanceMatrix()">
+        <div class="rp-att-toolbar-controls">
+          <input type="text" id="admin-attendance-search-input" class="form-control" placeholder="Search student / ID..." style="width: 155px; min-height: 34px; padding: 4px 10px; font-size: 12px; margin: 0;" oninput="debounceAdminAction('attendanceSearch', () => renderAdminMonthlyAttendanceMatrix(), 150)">
+          <input type="month" id="admin-attendance-month-picker" class="form-control" style="width: auto; min-height: 34px; padding: 4px 8px; font-size: 12px; margin: 0;" onchange="renderAdminMonthlyAttendanceMatrix()">
+          <select id="admin-attendance-batch-filter" class="form-control" style="width: auto; min-height: 34px; padding: 4px 8px; font-size: 12px; margin: 0;" onchange="renderAdminMonthlyAttendanceMatrix()">
             <option value="ALL">All Batches</option>
           </select>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof loadAdminData==='function'){ loadAdminData(true, { forceFresh: true }).then(() => renderAdminMonthlyAttendanceMatrix()); } else { renderAdminMonthlyAttendanceMatrix(); }">
+          <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap;" onclick="if(typeof loadAdminData==='function'){ loadAdminData(true, { forceFresh: true }).then(() => renderAdminMonthlyAttendanceMatrix()); } else { renderAdminMonthlyAttendanceMatrix(); }">
             <i class="fa-solid fa-rotate"></i> Refresh
           </button>
-          <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="exportAdminMonthlyAttendanceMatrixCSV()">
+          <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; white-space:nowrap;" onclick="exportAdminMonthlyAttendanceMatrixCSV()">
             <i class="fa-solid fa-file-csv"></i> Export CSV
           </button>
         </div>
@@ -1607,14 +1645,14 @@
           <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-reply-all" style="color: #0d9488;"></i> Student Asked Outlines — Faculty Reply &amp; Publish Desk</h4>
           <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Reply to every tough word requested from the Words &amp; Outlines tab, attach an outline image URL, and publish directly to the portal dictionary.</p>
         </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+        <div style="display: flex; gap: 8px; flex-wrap: nowrap; align-items: center;">
           <select id="admin-outline-replies-status-filter" class="form-control" style="width: auto; min-height: 34px; font-size: 12px; margin: 0;" onchange="if(typeof window.renderAdminOutlineRepliesDesk==='function') window.renderAdminOutlineRepliesDesk(false)">
             <option value="all">All Requests</option>
             <option value="pending" selected>Pending Only</option>
             <option value="answered">Answered Only</option>
           </select>
           <input type="text" id="admin-outline-replies-search" class="form-control" placeholder="Search word or student..." style="width: 190px; min-height: 34px; font-size: 12px; margin: 0;" oninput="if(typeof window.renderAdminOutlineRepliesDesk==='function') window.renderAdminOutlineRepliesDesk(false)">
-          <button type="button" class="btn btn-primary btn-sm" style="background: #0d9488; border-color: #0d9488;" onclick="if(typeof window.renderAdminOutlineRepliesDesk==='function') window.renderAdminOutlineRepliesDesk(true)">
+          <button type="button" class="btn btn-primary btn-sm" style="background: #0d9488; border-color: #0d9488; white-space: nowrap; min-height: 34px;" onclick="if(typeof window.renderAdminOutlineRepliesDesk==='function') window.renderAdminOutlineRepliesDesk(true)">
             <i class="fa-solid fa-rotate"></i> Sync Requests
           </button>
         </div>
@@ -1729,19 +1767,17 @@
           </div>
         </div>
 
-        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex: 1; min-width: min(100%, 300px);">
-          <div style="width: 230px; max-width: 100%; flex-shrink: 0;">
-            <input type="text" id="admin-search-subtabs" class="form-control" placeholder="🔍 Search subtab name..." onclick="autoResetAdminFiltersOnSearch('admin-search-subtabs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-subtabs')" oninput="autoResetAdminFiltersOnSearch('admin-search-subtabs'); debounceAdminAction('subtabsSearch', () => { currentAdminSubtabPage = 1; renderAdminSubtabsTable(); }, 140);" style="width: 100%; min-height: 36px; padding: 6px 12px; font-size: 12.5px;">
-          </div>
-          <select id="admin-filter-subtab-type" class="form-control" onchange="currentAdminSubtabPage = 1; renderAdminSubtabsTable();" style="width: 185px; max-width: 100%; min-height: 36px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; flex-shrink: 0;">
-            <option value="ALL">🌐 All Material Types</option>
-            <option value="pdf">📄 PDF</option>
-            <option value="audio">🔉 Audio</option>
-            <option value="pitman">📖 Pitman Book</option>
-            <option value="typingtest">⌨️ Typing Test</option>
-            <option value="learningtyping">🎓 Learning Typing</option>
-            <option value="videocourse">🎬 Video Course</option>
-            <option value="cbttest">🖥️ CBT Mock Test</option>
+        <div style="display: flex; gap: 8px; flex-wrap: nowrap; align-items: center; justify-content: flex-end; flex-shrink: 0;">
+          <input type="text" id="admin-search-subtabs" class="form-control" placeholder="Search subtab name..." onclick="autoResetAdminFiltersOnSearch('admin-search-subtabs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-subtabs')" oninput="autoResetAdminFiltersOnSearch('admin-search-subtabs'); debounceAdminAction('subtabsSearch', () => { currentAdminSubtabPage = 1; renderAdminSubtabsTable(); }, 140);" style="width: 210px; min-height: 36px; padding: 6px 12px; font-size: 12.5px; margin: 0;">
+          <select id="admin-filter-subtab-type" class="form-control" onchange="currentAdminSubtabPage = 1; renderAdminSubtabsTable();" style="width: 180px; min-height: 36px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; margin: 0;">
+            <option value="ALL">All Material Types</option>
+            <option value="pdf">PDF Library</option>
+            <option value="audio">Audio Dictation</option>
+            <option value="pitman">Pitman Shorthand</option>
+            <option value="typingtest">Skill Typing</option>
+            <option value="learningtyping">Learning Typing</option>
+            <option value="videocourse">Video Course</option>
+            <option value="cbttest">CBT Mock Test</option>
           </select>
         </div>
       </div>
@@ -1792,47 +1828,47 @@
         <select id="saved-rules-quick-select" style="display: none;" onchange="loadSpecificSavedRule(this.value)"></select>
       </div>
 
-      <!-- Clean Step Progress Bar (Commission Rule Presets Removed per Requirement #5) -->
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 16px; padding: 10px 12px; border-radius: 12px; background: var(--background); border: 1px solid var(--border);">
-        <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface); border-left: 3px solid var(--primary);">
-          <span style="width: 22px; height: 22px; border-radius: 50%; background: rgba(37,99,235,0.14); color: var(--primary); font-size: 11px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center;">1</span>
-          <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">Target Tab &amp; Rule Name</span>
+      <!-- Clean 5-Step Single-Row Progress Bar -->
+      <div class="rp-eval-steps-row" style="margin-bottom: 16px;">
+        <div class="rp-eval-step-pill" style="border-left-color: var(--primary);">
+          <span class="rp-eval-step-num" style="background: rgba(37,99,235,0.14); color: var(--primary);">1</span>
+          <span>Target &amp; Name</span>
         </div>
-        <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface); border-left: 3px solid #2563eb;">
-          <span style="width: 22px; height: 22px; border-radius: 50%; background: rgba(37,99,235,0.14); color: #2563eb; font-size: 11px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center;">2</span>
-          <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">Duration &amp; Passing Cutoff</span>
+        <div class="rp-eval-step-pill" style="border-left-color: #2563eb;">
+          <span class="rp-eval-step-num" style="background: rgba(37,99,235,0.14); color: #2563eb;">2</span>
+          <span>Duration &amp; Cutoff</span>
         </div>
-        <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface); border-left: 3px solid #f59e0b;">
-          <span style="width: 22px; height: 22px; border-radius: 50%; background: rgba(245,158,11,0.16); color: #d97706; font-size: 11px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center;">3</span>
-          <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">Error Penalty Matrix</span>
+        <div class="rp-eval-step-pill" style="border-left-color: #f59e0b;">
+          <span class="rp-eval-step-num" style="background: rgba(245,158,11,0.16); color: #d97706;">3</span>
+          <span>Error Penalties</span>
         </div>
-        <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface); border-left: 3px solid #10b981;">
-          <span style="width: 22px; height: 22px; border-radius: 50%; background: rgba(16,185,129,0.16); color: #059669; font-size: 11px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center;">4</span>
-          <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">Word/Stroke Formula &amp; Grace</span>
+        <div class="rp-eval-step-pill" style="border-left-color: #10b981;">
+          <span class="rp-eval-step-num" style="background: rgba(16,185,129,0.16); color: #059669;">4</span>
+          <span>Speed &amp; Grace</span>
         </div>
-        <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface); border-left: 3px solid #8b5cf6;">
-          <span style="width: 22px; height: 22px; border-radius: 50%; background: rgba(139,92,246,0.16); color: #7c3aed; font-size: 11px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center;">5</span>
-          <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">Keyboard Lock &amp; Display</span>
+        <div class="rp-eval-step-pill" style="border-left-color: #8b5cf6;">
+          <span class="rp-eval-step-num" style="background: rgba(139,92,246,0.16); color: #7c3aed;">5</span>
+          <span>Keys &amp; Display</span>
         </div>
       </div>
 
       <!-- STEP 1: Target Tab + Saved Rule Selection / New Exam Name -->
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 16px; background: var(--background); padding: 14px; border-radius: 10px; border: 1.5px solid rgba(37,99,235,0.28);">
+      <div style="display: grid; grid-template-columns: minmax(220px, 0.85fr) minmax(300px, 1.45fr); gap: 12px; margin-bottom: 16px; background: var(--background); padding: 14px; border-radius: 10px; border: 1.5px solid rgba(37,99,235,0.28);">
         <div class="form-group" style="margin-bottom: 0;">
           <label style="color: var(--primary); font-weight: 800;">Step 1A. Select Target Tab Name <span class="required-star">*</span></label>
           <select id="eval-category-select" class="form-control" onchange="handleEvalCategoryChange()">
-            <option value="audio" selected>🔉 Audio Dictation Tab (Shown on Audio "Transcribe Now")</option>
-            <option value="pitman">📖 Pitman Book Tab (Shown on Pitman "Transcribe Now")</option>
+            <option value="audio" selected>🔉 Audio Dictation Tab</option>
+            <option value="pitman">📖 Pitman Book Tab</option>
             <option value="typingtest">⌨️ Typing Test Exam Tab</option>
-            <option value="cbttest">🖥️ CBT Exam Tab (Correct/Wrong Marks, Sectional/Full Timer &amp; Section Merger)</option>
+            <option value="cbttest">🖥️ CBT Exam Tab</option>
           </select>
         </div>
         <div class="form-group" id="group-eval-subtab" style="margin-bottom: 0;">
-          <label id="label-eval-step-1b" style="color: var(--primary); font-weight: 800;">Step 1B. Select Existing Rule &amp; Edit Rule Name (Or Create New) <span class="required-star">*</span></label>
+          <label id="label-eval-step-1b" style="color: var(--primary); font-weight: 800;">Step 1B. Select Existing Rule or Create New <span class="required-star">*</span></label>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-            <select id="eval-subtab-select" class="form-control" onchange="loadSelectedEvaluationRulesIntoForm()" style="flex: 1.1; min-width: 170px;"></select>
-            <input type="text" id="eval-custom-exam-name" class="form-control" placeholder="Rule Display Name (edit to rename selected rule, or type new name)..." style="flex: 1.2; min-width: 185px;">
-            <button type="button" id="btn-eval-create-new-rule" class="btn btn-secondary btn-sm" style="white-space: nowrap; min-height: 36px; font-weight: 800;" onclick="if(typeof window.startNewEvaluationRuleDraft==='function') window.startNewEvaluationRuleDraft()" title="Start a brand-new evaluation rule instead of renaming the currently selected rule">
+            <select id="eval-subtab-select" class="form-control" onchange="loadSelectedEvaluationRulesIntoForm()" style="flex: 1 1 220px; min-width: 210px;"></select>
+            <input type="text" id="eval-custom-exam-name" class="form-control" placeholder="Enter rule display name..." style="flex: 1.2 1 240px; min-width: 220px;">
+            <button type="button" id="btn-eval-create-new-rule" class="btn btn-secondary btn-sm" style="white-space: nowrap; min-height: 36px; font-weight: 700; border-style: dashed;" onclick="if(typeof window.startNewEvaluationRuleDraft==='function') window.startNewEvaluationRuleDraft()" title="Start a brand-new evaluation rule instead of renaming the currently selected rule">
               <i class="fa-solid fa-plus"></i> New Rule
             </button>
           </div>
@@ -1846,7 +1882,7 @@
         
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 14px; border-radius: 10px; background: var(--background); border: 1px dashed rgba(37,99,235,0.35);">
           <div style="font-size: 12px; color: var(--text-muted); font-weight: 600;">
-            <i class="fa-solid fa-sliders" style="color: var(--primary);"></i> Evaluation parameters are collapsed by default for a clean view.
+            <i class="fa-solid fa-sliders" style="color: var(--primary);"></i> <span id="eval-params-collapse-hint">Full parameters collapsed — click Show Full Parameters to customize.</span>
           </div>
           <button type="button" id="btn-admin-toggle-eval-full-params" class="btn btn-primary btn-sm" onclick="if(typeof window.toggleAdminEvalFullParameters==='function') window.toggleAdminEvalFullParameters()">
             <i class="fa-solid fa-eye"></i> Show Full Parameters
@@ -2019,7 +2055,7 @@
             <h5 style="margin: 0; color: var(--secondary); font-size: 13.5px; font-weight: 800;"><i class="fa-solid fa-calculator" style="color: #d97706;"></i> Step 3. Error Classification &amp; Penalty Marks Deduction Matrix</h5>
             <span style="font-size: 10.5px; font-weight: 800; color: #b45309; background: rgba(245,158,11,0.14); padding: 2px 8px; border-radius: 999px;">Full vs Half Mistake Weights</span>
           </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 12px;">
+          <div class="rp-eval-step3-grid">
             <div class="form-group" style="margin-bottom: 0;">
               <label>Spelling / Wrong Word Deduction</label>
               <input type="number" id="eval-deduct-wrong" class="form-control" value="" placeholder="e.g., 1.0" min="0" max="10" step="0.25">
@@ -2047,9 +2083,9 @@
             <div class="form-group" style="margin-bottom: 0;">
               <label>Punctuation Rule Mode (Steno)</label>
               <select id="eval-punct-rule-mode" class="form-control">
-                <option value="fullstop_only">Full Stop (.) Only in Error (Steno Mode)</option>
-                <option value="all">All Punctuation Marks Counted</option>
-                <option value="ignore">Ignore All Punctuation</option>
+                <option value="fullstop_only">Full Stop (.) Only</option>
+                <option value="all">All Punctuation</option>
+                <option value="ignore">Ignore Punctuation</option>
               </select>
             </div>
             <div class="form-group" style="margin-bottom: 0;">
@@ -2198,36 +2234,37 @@
 
         <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px;">
           <button type="submit" class="btn btn-primary" style="flex: 1.5; min-width: 210px;"><i class="fa-solid fa-floppy-disk"></i> Save / Upload Evaluation Rule</button>
+          <button type="button" class="btn btn-secondary" onclick="if(typeof window.resetEvaluationRuleFormBlank==='function') window.resetEvaluationRuleFormBlank(true)"><i class="fa-solid fa-rotate-left"></i> Reset Form</button>
           <button type="button" id="eval-rule-cancel-edit-btn" class="btn btn-secondary" style="display: none;" onclick="cancelEditEvaluationRule()"><i class="fa-solid fa-xmark"></i> Cancel Edit</button>
-          <button type="button" class="btn btn-danger" onclick="deleteSelectedEvaluationRules()"><i class="fa-solid fa-trash-can"></i> Delete / Reset Rule</button>
+          <button type="button" id="btn-eval-delete-rule" class="btn rp-soft-danger-btn" onclick="deleteSelectedEvaluationRules()" disabled title="Select a saved rule to delete it"><i class="fa-solid fa-trash-can"></i> Delete Rule</button>
         </div>
         </div>
       </form>
 
       <!-- Requirement #7: Merged Saved Evaluation Rules Directory inside the same unified Evaluation Rules Card -->
-      <div id="admin-eval-rules-directory-section" style="margin-top: 24px; padding-top: 18px; border-top: 2px solid var(--border);">
-        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px;">
-          <div>
+      <div id="admin-eval-rules-directory-section" style="display: none; margin-top: 24px; padding-top: 18px; border-top: 2px solid var(--border);">
+        <div style="display: flex; flex-wrap: nowrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px;" class="rp-eval-dir-toolbar">
+          <div style="min-width: 0;">
             <h5 style="color: var(--secondary); margin: 0; font-size: 14.5px; font-weight: 800;">
-              <i class="fa-solid fa-folder-tree" style="color: var(--primary);"></i> All Saved Evaluation Rules (Click Edit to Load Above)
+              <i class="fa-solid fa-folder-tree" style="color: var(--primary);"></i> All Saved Evaluation Rules
             </h5>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <input type="text" id="admin-search-eval-rules" class="form-control" placeholder="🔍 Search saved rules..." onclick="autoResetAdminFiltersOnSearch('admin-search-eval-rules')" onfocus="autoResetAdminFiltersOnSearch('admin-search-eval-rules')" oninput="autoResetAdminFiltersOnSearch('admin-search-eval-rules'); debounceAdminAction('evalRulesSearch', () => { currentEvalRulesPage = 1; renderAdminEvaluationRulesTable(); }, 140);" style="max-width: 220px;">
-            <select id="admin-filter-eval-category" class="form-control" onchange="currentEvalRulesPage = 1; renderAdminEvaluationRulesTable();" style="max-width: 180px;">
+          <div style="display: flex; gap: 8px; flex-wrap: nowrap; align-items: center; flex-shrink: 0;">
+            <input type="text" id="admin-search-eval-rules" class="form-control" placeholder="Search saved rules..." onclick="autoResetAdminFiltersOnSearch('admin-search-eval-rules')" onfocus="autoResetAdminFiltersOnSearch('admin-search-eval-rules')" oninput="autoResetAdminFiltersOnSearch('admin-search-eval-rules'); debounceAdminAction('evalRulesSearch', () => { currentEvalRulesPage = 1; renderAdminEvaluationRulesTable(); }, 140);" style="width: 220px; min-height: 34px; margin: 0;">
+            <select id="admin-filter-eval-category" class="form-control" onchange="currentEvalRulesPage = 1; renderAdminEvaluationRulesTable();" style="width: 170px; min-height: 34px; margin: 0;">
               <option value="ALL">All Categories</option>
-              <option value="audio">🔉 Audio Rules</option>
-              <option value="pitman">📖 Pitman Rules</option>
-              <option value="typingtest">⌨️ Typing Test Rules</option>
-              <option value="cbttest">🖥️ CBT Exam Rules</option>
+              <option value="audio">Audio Rules</option>
+              <option value="pitman">Pitman Rules</option>
+              <option value="typingtest">Typing Test Rules</option>
+              <option value="cbttest">CBT Exam Rules</option>
             </select>
           </div>
         </div>
         <div id="admin-eval-rules-table-container" style="overflow-x: auto; margin-top: 10px;"></div>
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="paginateEvalRules(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
+          <button type="button" id="admin-eval-rules-prev-btn" class="btn btn-secondary btn-sm" onclick="paginateEvalRules(-1)" disabled><i class="fa-solid fa-chevron-left"></i> Previous</button>
           <span id="admin-eval-rules-page-indicator" style="font-size: 13px; font-weight: 600; color: var(--text-muted);">Page 1 of 1</span>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="paginateEvalRules(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
+          <button type="button" id="admin-eval-rules-next-btn" class="btn btn-secondary btn-sm" onclick="paginateEvalRules(1)" disabled>Next <i class="fa-solid fa-chevron-right"></i></button>
         </div>
       </div>
     </div>
@@ -2257,7 +2294,7 @@
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
         <div>
           <h4 style="margin: 0; color: var(--secondary); display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800;">
-            <i class="fa-solid fa-tower-broadcast" style="color: #dc2626;"></i> Schedule Live Test (Audio, Pitman Book, Typing Test, CBT Exam)
+            <i class="fa-solid fa-tower-broadcast" style="color: #dc2626;"></i> Schedule Live Test (Audio, Pitman, Typing, CBT &amp; Multi-Stage)
           </h4>
           <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">
             Configure timed live exams for any batch or All-India open contests with countdown lobby and automatic merit list rankings.
@@ -2367,14 +2404,14 @@
             <option value="5">5 Mins Before Start</option>
             <option value="0">Off (No Pre-Exam Alert)</option>
           </select>
-          <small style="display: block; margin-top: 3px; font-size: 10.5px; color: var(--text-muted);">Sets how early before <strong>this</strong> test starts students get notified (background delivery runs via Admin → Maintenance).</small>
+          <small style="display: block; margin-top: 3px; font-size: 10.5px; color: var(--text-muted);">Sets how early before <strong>this</strong> test starts students get notified (background delivery runs via Admin → Alerts, Email &amp; Telegram).</small>
         </div>
         <div class="form-group">
           <label>11. Allow Reattempt Policy <span class="required-star">*</span></label>
           <select id="live-test-allow-reattempt" class="form-control" required>
-            <option value="off" selected>OFF — Single Attempt Only (Recommended)</option>
-            <option value="paid">ON — Allow Reattempts (Paid Batches Only)</option>
-            <option value="all">ON — Allow Reattempts (All Batches incl. Free Tier)</option>
+            <option value="off" selected>Single Attempt Only (Recommended)</option>
+            <option value="paid">Allow Reattempts (Paid Batches Only)</option>
+            <option value="all">Allow Reattempts (All Batches)</option>
           </select>
         </div>
         <div class="form-group" id="group-live-custom-publish-time" style="display: none; grid-column: 1 / -1;">
@@ -2511,15 +2548,11 @@
           <button type="button" class="btn btn-secondary" onclick="setLiveTestQuickNow()">Fill Start Now (+15 Mins)</button>
           <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: #059669; background: rgba(5,150,105,0.08); border: 1px solid rgba(5,150,105,0.3); padding: 6px 11px; border-radius: 8px; cursor: pointer; margin: 0;">
             <input type="checkbox" id="live-test-send-email-now">
-            <i class="fa-solid fa-envelope"></i> Remind on Email Immediately on Save
+            <i class="fa-solid fa-envelope"></i> Email
           </label>
           <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: #0284c7; background: rgba(2,132,199,0.08); border: 1px solid rgba(2,132,199,0.3); padding: 6px 11px; border-radius: 8px; cursor: pointer; margin: 0;">
             <input type="checkbox" id="live-test-send-telegram-now">
-            <i class="fa-brands fa-telegram"></i> Remind on Telegram Immediately on Save
-          </label>
-          <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: #7c3aed; background: rgba(124,58,237,0.08); border: 1px solid rgba(124,58,237,0.3); padding: 6px 11px; border-radius: 8px; cursor: pointer; margin: 0;">
-            <input type="checkbox" id="live-test-send-both-now">
-            <i class="fa-solid fa-bell"></i> Remind Both (Email + Telegram) Immediately on Save
+            <i class="fa-brands fa-telegram"></i> Telegram
           </label>
         </div>
       </form>
@@ -2605,7 +2638,7 @@
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
         <div>
           <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);">Banner, Dashboard Promo &amp; Maintenance Studio</h4>
-          <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Select one card at a time below to open and configure its settings. Nothing is pre-selected initially.</p>
+          <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Card 1 opens by default so you can edit immediately. Select any card below to switch modules.</p>
         </div>
         <div style="display: flex; gap: 8px; align-items: center;">
           <span id="admin-banner-selected-count" style="font-size: 12px; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums;">1 Card Active</span>
@@ -2613,7 +2646,7 @@
         </div>
       </div>
 
-      <div id="admin-banner-card-selector-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px;">
+      <div id="admin-banner-card-selector-grid" class="rp-banner-cards-2x2">
         <button type="button" class="rp-banner-select-card" id="banner-select-card-topbanner" data-banner-card="topbanner" onclick="if(typeof window.toggleBannerPromoCardSelection==='function') window.toggleBannerPromoCardSelection('topbanner')" style="text-align: left; padding: 14px; border-radius: 12px; border: 1.5px solid var(--primary); background: rgba(37, 99, 235, 0.06); cursor: pointer; display: flex; flex-direction: column; gap: 5px; transition: border-color 0.15s, background 0.15s;">
           <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
             <span style="font-size: 12px; font-weight: 700; color: #0d9488;"><i class="fa-solid fa-bullhorn"></i> Card 1</span>
@@ -2685,7 +2718,7 @@
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 5px; flex-wrap: wrap;">
             <label id="banner-logged-in-label" style="margin: 0; font-weight: 800; font-size: 12px; color: #047857;"><i class="fa-solid fa-user-check"></i> Logged-In Student Scrolling Banners <span class="required-star">*</span></label>
             <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 22px;" onclick="if(typeof window.appendAnotherBannerLine==='function') window.appendAnotherBannerLine('banner-text-input')">
-              <i class="fa-solid fa-plus"></i> Add Another Banner
+              <i class="fa-solid fa-plus"></i> Add Banner
             </button>
           </div>
           <textarea id="banner-text-input" class="form-control" rows="3" placeholder="Enter 1 or more scrolling banners (put each banner on a new line or separate with ||). All scroll on ONE single line with wide spacing..."></textarea>
@@ -2756,16 +2789,16 @@
         <div class="form-group" style="margin-bottom: 0;">
           <label style="font-weight: 700; font-size: 11.5px; color: var(--secondary);">Display Mode</label>
           <select id="dash-banner-mode-select" class="form-control" onchange="adjustDashboardBannerFormColumns()">
-            <option value="both">Multi-Image Carousel + Captions</option>
-            <option value="photo">Multi-Image Photo Carousel Only</option>
-            <option value="text">Text Promo Banner Only</option>
+            <option value="both">Photos + Caption Overlay</option>
+            <option value="photo">Full-Bleed Photos Only</option>
+            <option value="text">Announcement Cards</option>
             <option value="hidden">Hidden / Disabled</option>
           </select>
         </div>
         <div class="form-group" style="margin-bottom: 0;" id="dash-banner-schedule-col">
           <label style="font-weight: 700; font-size: 11.5px; color: var(--secondary);">Display Schedule</label>
           <select id="dash-banner-schedule-type" class="form-control" onchange="adjustDashboardBannerFormColumns()">
-            <option value="always">Everyday (Always Active)</option>
+            <option value="always">Every Day (Always Active)</option>
             <option value="specific_date">Specific Date Only</option>
           </select>
         </div>
@@ -2801,7 +2834,7 @@
                 <i class="fa-solid fa-upload"></i> Upload Image from Device
                 <input type="file" id="dash-banner-image-file-input" accept="image/*" style="display: none;" onchange="if(typeof handleDashboardBannerFileUpload==='function') handleDashboardBannerFileUpload(event)">
               </label>
-              <span style="font-size: 11px; color: var(--text-muted);">Auto-optimized for fast loading</span>
+              <span style="font-size: 11px; color: var(--text-muted);">Recommended ratio: <strong>16:5</strong> (e.g. 1600×500px)</span>
             </div>
             <div id="dash-banner-admin-photo-preview" style="display: none; margin-top: 8px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); max-height: 115px; background: #0f172a; text-align: center;"></div>
           </div>
@@ -2877,13 +2910,13 @@
         </label>
       </div>
 
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; margin-bottom: 14px;">
+      <div style="display: grid; grid-template-columns: minmax(min(100%, 340px), 1.4fr) repeat(2, minmax(min(100%, 190px), 1fr)); gap: 12px; margin-bottom: 14px;">
         <div class="form-group" style="margin-bottom: 0;">
           <label style="font-weight: 700; font-size: 12px;">Maintenance Scope / Mode</label>
-          <select id="maint-mode-select" class="form-control" onchange="toggleMaintenanceModeFieldsUI()">
-            <option value="full_site">🛑 Full Site Under Maintenance (Block All Student Tabs)</option>
-            <option value="only_selected_tabs_work">✅ Only Selected Tabs Will Work (Rest Under Maintenance)</option>
-            <option value="selected_tabs_under_maintenance">🛠️ Only Selected Tabs Under Maintenance (Rest Work Normally)</option>
+          <select id="maint-mode-select" class="form-control" style="min-width: 100%;" onchange="toggleMaintenanceModeFieldsUI()">
+            <option value="full_site">Full Site Under Maintenance (All Student Tabs)</option>
+            <option value="only_selected_tabs_work">Only Selected Tabs Work</option>
+            <option value="selected_tabs_under_maintenance">Selected Tabs Under Maintenance</option>
           </select>
         </div>
         <div class="form-group" style="margin-bottom: 0;">
@@ -3019,7 +3052,7 @@
             <div style="font-size: 13px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-box-archive" style="color: #7c3aed;"></i> History Archival</div>
             <span id="auto-status-testHistoryArchival" style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(148,163,184,0.18); color: var(--text-muted);">Auto: OFF</span>
           </div>
-          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Moves TEST_HISTORY rows older than 90 days into an archive sheet using fast batch write.</p>
+          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Moves test history records older than 90 days into an archive sheet using fast batch writes.</p>
           <div id="auto-lastrun-testHistoryArchival" style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Last run: Not yet</div>
           <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed; font-weight: 800;" onclick="runAdminTestHistoryArchival()">
             <i class="fa-solid fa-box-archive"></i> Archive History (&gt;90d)
@@ -3046,7 +3079,7 @@
             <div style="font-size: 13px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-calendar-check" style="color: #059669;"></i> Activity Archival</div>
             <span id="auto-status-activityLogArchival" style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(148,163,184,0.18); color: var(--text-muted);">Auto: OFF</span>
           </div>
-          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Archives old activity logs (&gt;90 days) into ACTIVITY_LOGS_ARCHIVE to keep reads fast.</p>
+          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Moves activity logs older than 90 days into the archive to keep reads fast.</p>
           <div id="auto-lastrun-activityLogArchival" style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Last run: Not yet</div>
           <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; font-weight: 800;" onclick="runAdminActivityLogArchival()">
             <i class="fa-solid fa-broom"></i> Archive Logs Now
@@ -3085,7 +3118,7 @@
           <h4 style="color: var(--secondary); margin: 0; font-size: 16.5px; font-weight: 800;">🏆 Admin Datewise &amp; Category-Wise Merit Leaderboard</h4>
           <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Analyze ranked candidate submissions, filter by exam stream, pass/fail status, or date, and export official merit sheets.</p>
         </div>
-        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; margin-left: auto;">
           <button type="button" class="btn btn-primary btn-sm" style="background: #2563eb; border-color: #2563eb; font-weight: 800;" onclick="window.openAdminLeaderboardCompleteSheet && window.openAdminLeaderboardCompleteSheet()">
             <i class="fa-solid fa-table-list"></i> Complete Result Sheet
           </button>
@@ -3147,15 +3180,21 @@
           <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">📅 Exam Date</label>
           <input type="date" id="admin-leaderboard-date" class="form-control" onchange="currentAdminLeaderboardPage = 1; renderAdminLeaderboard();">
         </div>
+        <div style="display: flex; align-items: flex-end; padding-bottom: 6px;">
+          <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+            <input type="checkbox" id="admin-lb-all-attempts-toggle" onchange="currentAdminLeaderboardPage = 1; renderAdminLeaderboard();" style="width: 15px; height: 15px; accent-color: #f59e0b;">
+            Show All Attempts
+          </label>
+        </div>
       </div>
 
       <div id="admin-leaderboard-container" style="overflow-x: auto; border-radius: 10px; border: 1px solid var(--border);">
         <p style="color: var(--text-muted); padding: 14px;">Loading leaderboard data...</p>
       </div>
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminLeaderboard(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
+        <button type="button" id="admin-lb-prev-btn" class="btn btn-secondary btn-sm" disabled onclick="paginateAdminLeaderboard(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
         <span id="admin-leaderboard-page-indicator" style="font-size: 13px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminLeaderboard(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
+        <button type="button" id="admin-lb-next-btn" class="btn btn-secondary btn-sm" disabled onclick="paginateAdminLeaderboard(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
   </div>
@@ -3172,10 +3211,13 @@
           <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Review student support tickets, send official mentor/admin responses, and track resolution rates.</p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof loadAdminData==='function'){ loadAdminData(true, { forceFresh: true }).then(() => renderAdminFeedback()); } else { renderAdminFeedback(); }">
+            <i class="fa-solid fa-rotate"></i> Refresh
+          </button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('admin-search-feedback').value=''; document.getElementById('admin-filter-feedback-status').value='ALL'; if(document.getElementById('admin-filter-feedback-category')) document.getElementById('admin-filter-feedback-category').value='ALL'; currentAdminFeedbackPage=1; renderAdminFeedback();">
             <i class="fa-solid fa-filter-circle-xmark"></i> Reset Filters
           </button>
-          <button type="button" class="btn btn-primary btn-sm" style="background: #0d9488; border-color: #0d9488;" onclick="exportAdminFeedbacksCSV()">
+          <button type="button" id="admin-feedback-export-csv-btn" class="btn btn-primary btn-sm" style="background: #0d9488; border-color: #0d9488;" onclick="exportAdminFeedbacksCSV()">
             <i class="fa-solid fa-file-csv"></i> Export Tickets CSV
           </button>
         </div>
@@ -3197,7 +3239,7 @@
         </div>
         <div style="padding: 10px 14px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); border-left: 4px solid #8b5cf6;">
           <div style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Resolution Rate</div>
-          <div id="adm-fb-kpi-rate" style="font-size: 18px; font-weight: 900; color: #7c3aed; margin-top: 2px;">100%</div>
+          <div id="adm-fb-kpi-rate" style="font-size: 18px; font-weight: 900; color: #7c3aed; margin-top: 2px;">—</div>
         </div>
       </div>
 
@@ -3277,32 +3319,61 @@
                 <i class="fa-solid fa-building-shield" style="color: #0d9488;"></i> Enterprise Operations &amp; Multi-Branch Command Center
               </h4>
               <p style="margin: 4px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
-                Manage Multi-Branch Centers and Bulk CSV Student Onboarding. (All Email, Telegram, WhatsApp &amp; Alert settings live in <strong>Alerts, Email &amp; Telegram</strong>; Fee Ledger lives in <strong>Fees &amp; Plans</strong>; Cloud Backup lives in <strong>Banner &amp; Maintenance → Card 4</strong>.)
+                Set up regional franchise centers, assign batches and center heads, and onboard students in bulk using CSV files with automatic duplicate checks.
               </p>
             </div>
           </div>
 
-          <div id="admin-enterprise-ops-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; align-items: start;">
-            <!-- 1. Enhanced Bulk Student CSV Onboarding & First-Login Email + Mobile Verification -->
-            <div id="admin-enterprise-onboarding-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
-                <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
-                  <i class="fa-solid fa-users-gear" style="color: #059669;"></i> 1. Bulk CSV Student Onboarding &amp; Verification Setup
+          <div id="admin-enterprise-ops-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start;">
+            <!-- 1. Multi-Branch Franchise Center Hub (Matches subtab #1) -->
+            <div id="admin-enterprise-branches-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+                <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
+                  <i class="fa-solid fa-sitemap" style="color: #7c3aed;"></i> 1. Multi-Branch Franchise Center Hub
                 </div>
-                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                  <label class="btn btn-secondary btn-sm" style="margin: 0; cursor: pointer; font-size: 11px; padding: 3px 9px;">
-                    <i class="fa-solid fa-file-csv"></i> Upload .CSV File
-                    <input type="file" id="suite-csv-file-input" accept=".csv,.txt" style="display: none;" onchange="if(typeof window.handleBulkCsvFileUpload==='function') window.handleBulkCsvFileUpload(this)">
-                  </label>
-                  <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 3px 9px;" onclick="if(typeof window.downloadBulkStudentSampleCsv==='function') window.downloadBulkStudentSampleCsv()">
-                    <i class="fa-solid fa-download"></i> Sample CSV
-                  </button>
-                </div>
+                <span id="admin-branch-kpi-pill" style="font-size: 10.5px; font-weight: 800; color: #7c3aed; background: rgba(124,58,237,0.1); border: 1px solid rgba(124,58,237,0.28); border-radius: 999px; padding: 2px 9px;">0 Branches · 0 Students</span>
               </div>
-              <p style="font-size: 11.5px; color: var(--text-muted); margin: 0 0 8px 0;">
-                Columns: <code>Full Name, Email, Mobile (10-digit), BatchName (optional), Branch (optional), Password (optional)</code>
-              </p>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; margin-bottom: 8px;">
+              <input type="hidden" id="admin-branch-edit-idx" value="">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 8px; margin-bottom: 8px;">
+                <input type="text" id="admin-branch-name-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Branch Name *">
+                <input type="text" id="admin-branch-city-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="City / Location *">
+                <input type="text" id="admin-branch-head-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Center Head / Manager">
+                <input type="text" id="admin-branch-contact-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Contact Phone / Email">
+                <input type="text" id="admin-branch-batches-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Assigned Batches">
+                <select id="admin-branch-status-select" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;">
+                  <option value="Active">Active Center</option>
+                  <option value="Inactive">Inactive / Paused</option>
+                </select>
+              </div>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px;">
+                <input type="text" id="admin-branch-address-input" class="form-control" style="flex: 1; min-width: min(100%, 170px); font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Full Center Address (Optional)">
+                <button type="button" id="admin-branch-save-btn" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed;" onclick="addAdminFranchiseBranch()"><i class="fa-solid fa-plus"></i> Add Branch</button>
+                <button type="button" id="admin-branch-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none;" onclick="cancelEditAdminFranchiseBranch()">Cancel</button>
+              </div>
+              <input type="text" id="admin-branch-search-input" class="form-control" style="font-size: 11.5px; padding: 4px 9px; min-height: 30px; margin-bottom: 8px;" placeholder="Filter branches by name, city, head or batch..." oninput="debounceAdminAction('branchSearch', () => { if(typeof window.filterAdminFranchiseBranches==='function') window.filterAdminFranchiseBranches(); }, 140)">
+              <div id="admin-enterprise-branches-list" style="display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto;">
+                <div style="font-size: 11.5px; color: var(--text-muted); padding: 6px; text-align: center;">No franchise branches configured yet.</div>
+              </div>
+            </div>
+
+            <!-- 2. Bulk Student CSV Onboarding (Matches subtab #2) -->
+            <div id="admin-enterprise-onboarding-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+                <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
+                  <i class="fa-solid fa-users-gear" style="color: #059669;"></i> 2. Bulk CSV Student Onboarding
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11.5px; padding: 4px 10px;" onclick="if(typeof window.downloadBulkStudentSampleCsv==='function') window.downloadBulkStudentSampleCsv()">
+                  <i class="fa-solid fa-download"></i> Sample CSV
+                </button>
+              </div>
+              <label class="rp-csv-dropzone" ondragover="event.preventDefault(); this.classList.add('is-dragover');" ondragleave="this.classList.remove('is-dragover');" ondrop="event.preventDefault(); this.classList.remove('is-dragover'); const fi=document.getElementById('suite-csv-file-input'); if(fi && event.dataTransfer.files.length){ fi.files=event.dataTransfer.files; if(typeof window.handleBulkCsvFileUpload==='function') window.handleBulkCsvFileUpload(fi); }">
+                <i class="fa-solid fa-cloud-arrow-up" style="font-size: 20px; color: #059669;"></i>
+                <span style="font-size: 12.5px; font-weight: 700; color: var(--secondary);">Drag &amp; drop a .CSV file here, or click to upload</span>
+                <span style="font-size: 11px; color: var(--text-muted);">Columns: Full Name, Email, Mobile (10-digit), BatchName, Branch, Password</span>
+                <span class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; margin-top: 4px;"><i class="fa-solid fa-file-csv"></i> Upload .CSV File</span>
+                <input type="file" id="suite-csv-file-input" accept=".csv,.txt" style="display: none;" onchange="if(typeof window.handleBulkCsvFileUpload==='function') window.handleBulkCsvFileUpload(this)">
+              </label>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; margin: 10px 0 8px 0;">
                 <div>
                   <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 2px;">Default Batch (If Blank)</label>
                   <select id="suite-csv-default-batch" class="form-control" style="font-size: 11.5px; padding: 4px 8px; min-height: 30px; margin: 0;" onchange="if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents()">
@@ -3344,39 +3415,6 @@
                 <span id="suite-csv-onboard-status" style="font-size: 11px; color: #059669; font-weight: 700;"></span>
               </div>
             </div>
-
-            <!-- Telegram, WhatsApp & OTP Gateway configuration moved to Admin -> Alerts, Email & Telegram (zero duplicates) -->
-
-            <!-- 2. Enhanced Multi-Branch Franchise Center Hub -->
-            <div id="admin-enterprise-branches-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-                <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
-                  <i class="fa-solid fa-sitemap" style="color: #7c3aed;"></i> Multi-Branch Franchise Center Hub
-                </div>
-                <span id="admin-branch-kpi-pill" style="font-size: 10.5px; font-weight: 800; color: #7c3aed; background: rgba(124,58,237,0.1); border: 1px solid rgba(124,58,237,0.28); border-radius: 999px; padding: 2px 9px;">0 Branches · 0 Students</span>
-              </div>
-              <input type="hidden" id="admin-branch-edit-idx" value="">
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 8px; margin-bottom: 8px;">
-                <input type="text" id="admin-branch-name-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Branch Name * (e.g. Main Campus)">
-                <input type="text" id="admin-branch-city-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="City / Location *">
-                <input type="text" id="admin-branch-head-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Center Head / Manager">
-                <input type="text" id="admin-branch-contact-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Contact Phone / Email">
-                <input type="text" id="admin-branch-batches-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Assigned Batches (comma-sep)">
-                <select id="admin-branch-status-select" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;">
-                  <option value="Active">Active Center</option>
-                  <option value="Inactive">Inactive / Paused</option>
-                </select>
-              </div>
-              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px;">
-                <input type="text" id="admin-branch-address-input" class="form-control" style="flex: 1; min-width: min(100%, 170px); font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Full Center Address (Optional)">
-                <button type="button" id="admin-branch-save-btn" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed;" onclick="addAdminFranchiseBranch()"><i class="fa-solid fa-plus"></i> Add Branch</button>
-                <button type="button" id="admin-branch-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none;" onclick="cancelEditAdminFranchiseBranch()">Cancel</button>
-              </div>
-              <input type="text" id="admin-branch-search-input" class="form-control" style="font-size: 11.5px; padding: 4px 9px; min-height: 30px; margin-bottom: 8px;" placeholder="🔍 Filter branches by name, city, head or batch..." oninput="debounceAdminAction('branchSearch', () => { if(typeof window.filterAdminFranchiseBranches==='function') window.filterAdminFranchiseBranches(); }, 140)">
-              <div id="admin-enterprise-branches-list" style="display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto;">
-                <div style="font-size: 11.5px; color: var(--text-muted); padding: 6px; text-align: center;">No franchise branches configured yet.</div>
-              </div>
-            </div>
           </div>
         </div>
       </div>
@@ -3406,13 +3444,13 @@
     <!-- Clean Inner Workspace Switcher -->
     <div class="rp-books-admin-workspace-bar">
       <div class="rp-books-admin-tabs" role="tablist" aria-label="Book Store Admin Sections">
-        <button type="button" class="btn btn-sm btn-primary rp-books-ws-btn is-active" data-books-sec="all" onclick="switchAdminBooksSection('all', this)">
+        <button type="button" class="btn btn-sm btn-secondary rp-books-ws-btn" data-books-sec="all" onclick="switchAdminBooksSection('all', this)">
           <i class="fa-solid fa-table-cells-large"></i> Overview (All)
         </button>
         <button type="button" class="btn btn-sm btn-secondary rp-books-ws-btn" data-books-sec="form" onclick="switchAdminBooksSection('form', this)">
           <i class="fa-solid fa-plus-circle"></i> 1. Add / Edit Book
         </button>
-        <button type="button" class="btn btn-sm btn-secondary rp-books-ws-btn" data-books-sec="catalog" onclick="switchAdminBooksSection('catalog', this)">
+        <button type="button" class="btn btn-sm btn-primary rp-books-ws-btn is-active" data-books-sec="catalog" onclick="switchAdminBooksSection('catalog', this)">
           <i class="fa-solid fa-book-open"></i> 2. Published Catalog
         </button>
         <button type="button" class="btn btn-sm btn-secondary rp-books-ws-btn" data-books-sec="orders" onclick="switchAdminBooksSection('orders', this)">
@@ -3428,7 +3466,7 @@
     </div>
 
     <!-- SECTION 1: ADD / EDIT BOOK STUDIO -->
-    <div id="admin-books-sec-form" class="card rp-books-admin-section" style="padding: 16px 18px; margin-bottom: 16px;">
+    <div id="admin-books-sec-form" class="card rp-books-admin-section" style="display: none; padding: 16px 18px; margin-bottom: 16px;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
         <div>
           <h4 style="margin: 0; color: var(--secondary); font-size: 15.5px; font-weight: 800; display: flex; align-items: center; gap: 8px;">
@@ -3518,23 +3556,23 @@
               <div class="form-group" style="margin:0;">
                 <label>Virtual eBook Availability</label>
                 <select id="admin-book-virtual-available" class="form-control">
-                  <option value="YES" selected>Available (Open for Digital Purchase)</option>
-                  <option value="NO">Unavailable (Temporarily Closed)</option>
+                  <option value="YES" selected>Available</option>
+                  <option value="NO">Unavailable</option>
                 </select>
               </div>
               <div class="form-group" style="margin:0;">
                 <label>Website Download Permission</label>
                 <select id="admin-book-virtual-downloadable" class="form-control">
-                  <option value="NO" selected>View Only in Website (No Download)</option>
-                  <option value="YES">Allow PDF Download in Website</option>
+                  <option value="NO" selected>View Only (No Download)</option>
+                  <option value="YES">Allow PDF Download</option>
                 </select>
               </div>
               <div class="form-group" style="margin:0;">
                 <label>Purchase Access Validity</label>
                 <select id="admin-book-virtual-validity-mode" class="form-control" onchange="toggleAdminBookVirtualValidityFields()">
-                  <option value="LIFETIME" selected>Lifetime-Unlocked (Never Expires)</option>
-                  <option value="DAYS">Valid for N Days After Purchase</option>
-                  <option value="DATE">Valid Till Specific Fixed Date</option>
+                  <option value="LIFETIME" selected>Lifetime Access</option>
+                  <option value="DAYS">Valid for N Days</option>
+                  <option value="DATE">Valid Till Fixed Date</option>
                 </select>
               </div>
               <div id="admin-book-virtual-validity-days-wrap" class="form-group" style="margin:0; display:none;">
@@ -3578,6 +3616,9 @@
             <option value="physical">Physical Only</option>
             <option value="virtual">Virtual Only</option>
           </select>
+          <button type="button" class="btn btn-primary btn-sm" style="white-space: nowrap;" onclick="if(typeof resetAdminBookForm==='function') resetAdminBookForm(); switchAdminBooksSection('form');">
+            <i class="fa-solid fa-plus"></i> Add New Book
+          </button>
         </div>
       </div>
       <div id="admin-books-low-stock-alert" style="display: none; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 9px; background: rgba(220,38,38,0.08); border: 1px solid rgba(220,38,38,0.35); color: #b91c1c; font-size: 12px;"></div>
@@ -3601,7 +3642,7 @@
     </div>
 
     <!-- SECTION 3: STUDENT BOOK ORDERS -->
-    <div id="admin-books-sec-orders" class="card rp-books-admin-section" style="padding: 16px 18px;">
+    <div id="admin-books-sec-orders" class="card rp-books-admin-section" style="display: none; padding: 16px 18px;">
       <div class="rp-books-section-toolbar">
         <h4 style="margin: 0; font-size: 15px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-truck-fast" style="color: var(--primary);"></i> 3. Student Book Orders (Shipping &amp; Digital Unlock)</h4>
         <div class="rp-books-filter-controls">
@@ -3637,7 +3678,7 @@
     </div>
 
     <!-- SECTION 4: BOOK STORE COUPONS MANAGER -->
-    <div id="admin-books-sec-coupons" class="card rp-books-admin-section" style="padding: 16px 18px; margin-top: 16px;">
+    <div id="admin-books-sec-coupons" class="card rp-books-admin-section" style="display: none; padding: 16px 18px; margin-top: 16px;">
       <div class="rp-books-section-toolbar">
         <div>
           <h4 style="margin: 0; font-size: 15px; font-weight: 800; color: var(--secondary);">
@@ -3654,21 +3695,21 @@
 
       <form id="admin-book-coupon-form" onsubmit="event.preventDefault(); handleSaveAdminBookCoupon();" style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; padding: 14px; border-radius: 12px; background: var(--background); border: 1px solid var(--border);">
         <input type="hidden" id="admin-book-coupon-edit-code" value="">
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 10px;">
+        <div class="rp-coupon-grid-3x3">
           <div class="form-group" style="margin: 0;">
             <label>Coupon Code <span class="required-star">*</span></label>
             <input type="text" id="admin-book-coupon-code" class="form-control" placeholder="e.g. BOOK25" style="text-transform: uppercase; font-weight: 700;" required>
           </div>
           <div class="form-group" style="margin: 0;">
             <label>Discount Type</label>
-            <select id="admin-book-coupon-type" class="form-control">
+            <select id="admin-book-coupon-type" class="form-control" onchange="if(typeof window.updateAdminBookCouponValuePlaceholder==='function') window.updateAdminBookCouponValuePlaceholder()">
               <option value="FLAT">Flat Discount (₹)</option>
               <option value="PERCENT">Percentage Discount (%)</option>
             </select>
           </div>
           <div class="form-group" style="margin: 0;">
-            <label>Discount Value <span class="required-star">*</span></label>
-            <input type="number" id="admin-book-coupon-value" class="form-control" min="0" step="1" placeholder="e.g. 50 or 20" required>
+            <label id="admin-book-coupon-value-label">Discount Value (₹) <span class="required-star">*</span></label>
+            <input type="number" id="admin-book-coupon-value" class="form-control" min="0" step="1" placeholder="e.g. 50 (Flat ₹ off)" required>
           </div>
           <div class="form-group" style="margin: 0;">
             <label>Applies To</label>

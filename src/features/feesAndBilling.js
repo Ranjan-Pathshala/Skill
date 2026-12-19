@@ -484,6 +484,13 @@ export function formatScopeSummary(scope, includedBatches, includeUpcoming) {
 export function formatReadableFeeDate(rawVal) {
     const s = String(rawVal || '').trim();
     if (!s || s === '-') return '-';
+    const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?/);
+    if (isoMatch) {
+      const dt = new Date(`${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}T${isoMatch[4] || '00:00'}:00`);
+      if (!isNaN(dt.getTime())) {
+        return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      }
+    }
     return formatHumanReadableDate(s) || s;
   }
 
@@ -4788,32 +4795,39 @@ export function renderAdminLedgerRowsOnly() {
       const safeRid = escapeHtml(receiptNo).replace(/'/g, "\\'");
       const stName = r.StudentName || r.UserName || r.UserID || '-';
       const isMem = String(r.FeeType || '').toLowerCase().includes('member');
-      const planCol = r.PlanName ? `${r.PlanName}${!isMem && r.Batch ? ' (' + r.Batch + ')' : ''}` : (isMem ? '★ Member Plan' : (r.Batch || '-'));
+      const rawPlanName = String(r.PlanName || '').trim();
+      const rawBatchName = String(r.Batch || '').trim();
+      const batchAlreadyInPlan = rawPlanName && rawBatchName && rawPlanName.toLowerCase().includes(rawBatchName.toLowerCase());
+      const planCol = rawPlanName
+        ? `${rawPlanName}${(!isMem && rawBatchName && !batchAlreadyInPlan) ? ' (' + rawBatchName + ')' : ''}`
+        : (isMem ? '★ Member Plan' : (rawBatchName || '-'));
       const instLabel = String(r.InstallmentLabel || r.InstallmentNo || '').trim();
       const couponCode = String(r.CouponCode || '').trim();
+      const hasCoupon = Boolean(couponCode && couponCode !== '-');
       const remBal = getEffectiveFeeRemainingBalance(r);
       const effAmt = getEffectiveFeeAmountPaid(r);
       const isApproved = normalizeFeeStatusDisplay(r.Status) === 'Approved';
+      const metaParts = [];
+      if (instLabel && instLabel !== '-') metaParts.push(escapeHtml(instLabel));
+      if (hasCoupon) metaParts.push(`Coupon: ${escapeHtml(couponCode)}`);
       return `
         <tr>
-          <td class="mono-num" style="font-weight:700;">${escapeHtml(receiptNo)}</td>
+          <td class="mono-num" style="font-weight:700; white-space:nowrap;">${escapeHtml(receiptNo)}</td>
           <td><strong>${escapeHtml(stName)}</strong> <span class="mono-num" style="font-size:11px; color:var(--text-muted);">(${escapeHtml(r.UserID || '-')})</span></td>
           <td>
             <div>${escapeHtml(planCol)}</div>
-            <div style="font-size:10.5px; color:var(--text-muted);">
-              ${instLabel && instLabel !== '-' ? escapeHtml(instLabel) : ''}${couponCode && couponCode !== '-' ? ` · Coupon: ${escapeHtml(couponCode)}` : ''}
-            </div>
+            ${metaParts.length ? `<div style="font-size:10.5px; color:var(--text-muted);">${metaParts.join(' · ')}</div>` : ''}
           </td>
-          <td class="mono-num">
+          <td class="mono-num" style="white-space:nowrap;">
             <div style="font-weight:800;">₹${effAmt.toLocaleString('en-IN')}</div>
             ${remBal > 0
               ? `<div style="font-size:10.5px; color:#b45309; font-weight:700;">Bal ₹${remBal.toLocaleString('en-IN')}</div>`
-              : (effAmt === 0 ? `<div style="font-size:10.5px; color:#047857; font-weight:700;">₹0 Paid (Free / Coupon)</div>` : '')}
+              : (effAmt === 0 && !hasCoupon ? `<div style="font-size:10.5px; color:#047857; font-weight:700;">Free Waiver</div>` : '')}
           </td>
           <td class="mono-num">${escapeHtml(r.UTR || r.PaymentMode || '-')}</td>
           <td>${renderFeeStatusBadgeHtml(r.Status)}</td>
-          <td class="mono-num" style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(formatReadableFeeDate(r.Timestamp || r.PaymentDate || '-'))}</td>
-          <td>${isApproved ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px; font-size:11px;" onclick="window.openPrintableFeeReceipt('${safeRid}')"><i class="fa-solid fa-file-pdf"></i> Receipt</button>` : '—'}</td>
+          <td class="mono-num" style="font-size:11.5px; color:var(--text-muted); white-space:nowrap;">${escapeHtml(formatReadableFeeDate(r.Timestamp || r.PaymentDate || '-'))}</td>
+          <td>${isApproved ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px; font-size:11px; white-space:nowrap;" onclick="window.openPrintableFeeReceipt('${safeRid}')"><i class="fa-solid fa-file-pdf"></i> Receipt</button>` : '—'}</td>
         </tr>
       `;
     }).join('');
@@ -4881,6 +4895,18 @@ function renderAdminUpiConfigInnerHtml(cfg) {
         </div>
       `;
     }
+    const viewerRole = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase();
+    const isSuperadminViewer = viewerRole === 'superadmin';
+    const rawUpiDisplay = String(cfg.upiId || '').trim();
+    const displayUpiId = rawUpiDisplay
+      ? (isSuperadminViewer ? rawUpiDisplay : (rawUpiDisplay.includes('@') ? `${rawUpiDisplay.slice(0, 2)}***@${rawUpiDisplay.split('@')[1]}` : rawUpiDisplay))
+      : 'Custom QR Only';
+    const cleanInstructions = (() => {
+      const s = String(cfg.paymentInstructions || '').trim();
+      if (!s) return '-';
+      const lowered = s.charAt(0).toUpperCase() + s.slice(1);
+      return lowered.replace(/\bUPI APP\b/gi, 'UPI app').replace(/\bUTR\b/g, 'UTR').replace(/\bQR\b/g, 'QR');
+    })();
     return `
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
@@ -4888,8 +4914,8 @@ function renderAdminUpiConfigInnerHtml(cfg) {
           <div>
             <h4 style="margin:0; font-size:14.5px; color:var(--secondary);"><i class="fa-solid fa-qrcode" style="color:var(--primary);"></i> Saved UPI / QR Payment Configuration</h4>
             <div style="font-size:12px; color:var(--text-muted); margin-top:4px; line-height:1.5;">
-              UPI ID: <strong class="mono-num" style="color:var(--primary);">${escapeHtml(cfg.upiId || 'Custom QR Only')}</strong> · Payee: <strong style="color:var(--secondary);">${escapeHtml(cfg.payeeName || 'Ranjan Pathshala')}</strong><br>
-              Instructions: <span>${escapeHtml(cfg.paymentInstructions || '-')}</span>
+              UPI ID: <strong class="mono-num" style="color:var(--primary); user-select:all;" title="${isSuperadminViewer ? 'Full UPI ID visible to Superadmins' : 'Masked for non-Superadmin roles'}">${escapeHtml(displayUpiId)}</strong> · Payee: <strong style="color:var(--secondary);">${escapeHtml(cfg.payeeName || 'Ranjan Pathshala')}</strong><br>
+              Instructions: <span>${escapeHtml(cleanInstructions)}</span>
             </div>
           </div>
         </div>
@@ -5107,7 +5133,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
           </div>
         </div>
 
-        <div class="rp-saas-kpi-grid" style="margin:0;">
+        <div class="rp-saas-kpi-grid rp-fee-kpi-grid-5" style="margin:0;">
           <div class="rp-saas-kpi-card" style="border-top:3px solid #2563eb;">
             <span class="rp-saas-kpi-label">Published Plans</span>
             <span id="adm-kpi-published-plans-count" class="rp-saas-kpi-val mono-num" style="color:#2563eb;">${initialPublishedPlansCount}</span>
@@ -5130,11 +5156,11 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
           </div>
         </div>
 
-        <div class="section-subtab-bar" id="admin-fee-inner-subtab-bar" style="margin:0;">
-          <span class="subtab-title-label">💳 Fee Workspace:</span>
-          <button type="button" class="section-subtab-btn ${activeFeeTab === 'approvals' ? 'active' : ''}" data-fee-sub="approvals" onclick="window.switchAdminFeeSectionTab('approvals')">⏳ Approvals &amp; Published (${pendingRows.length})</button>
+        <div class="section-subtab-bar rp-fee-subtabs-nowrap" id="admin-fee-inner-subtab-bar" style="margin:0;">
+          <span class="subtab-title-label" style="white-space:nowrap;">💳 Fee Workspace:</span>
+          <button type="button" class="section-subtab-btn ${activeFeeTab === 'approvals' ? 'active' : ''}" data-fee-sub="approvals" onclick="window.switchAdminFeeSectionTab('approvals')">⏳ Approvals &amp; Published (${pendingRows.length} pending)</button>
           <button type="button" class="section-subtab-btn ${activeFeeTab === 'plans' ? 'active' : ''}" data-fee-sub="plans" onclick="window.switchAdminFeeSectionTab('plans')">👑 Member &amp; Batch Plans</button>
-          <button type="button" class="section-subtab-btn ${activeFeeTab === 'upi' ? 'active' : ''}" data-fee-sub="upi" onclick="window.switchAdminFeeSectionTab('upi')">📲 UPI QR &amp; Promo Coupons</button>
+          <button type="button" class="section-subtab-btn ${activeFeeTab === 'upi' ? 'active' : ''}" data-fee-sub="upi" onclick="window.switchAdminFeeSectionTab('upi')">📲 UPI QR &amp; Coupons</button>
           <button type="button" class="section-subtab-btn ${activeFeeTab === 'ledger' ? 'active' : ''}" data-fee-sub="ledger" onclick="window.switchAdminFeeSectionTab('ledger')">🧾 Complete Fee Ledger</button>
           <button type="button" class="section-subtab-btn ${activeFeeTab === 'all' ? 'active' : ''}" data-fee-sub="all" onclick="window.switchAdminFeeSectionTab('all')">🌐 Show All</button>
         </div>
@@ -5206,18 +5232,19 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
             <div id="adm-coupons-list" style="display:flex; flex-direction:column; gap:8px;"></div>
           </div>
 
-          <div style="display:flex; justify-content:flex-end; margin-top:16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:16px; padding-top:12px; border-top:1px dashed var(--border);">
+            <span style="font-size:11.5px; color:var(--text-muted);"><i class="fa-solid fa-circle-info" style="color:var(--primary);"></i> Individual buttons above edit local drafts. Click <strong>Save UPI, Plans &amp; Coupons</strong> to publish all changes together.</span>
             <button type="button" id="adm-save-fee-config-btn" class="btn btn-primary" onclick="window.saveAdminFeeConfiguration()">
               <i class="fa-solid fa-floppy-disk"></i> Save UPI, Plans &amp; Coupons
             </button>
           </div>
         </div>
 
-        <!-- Complete Fee Ledger (with 1-by-1 Stream Refresh & Receipts) -->
+        <!-- Complete Fee Ledger -->
         <div id="admin-fee-sec-ledger" class="card" style="margin:0;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-            <h4 style="margin:0; font-size:15px; color:var(--secondary);"><i class="fa-solid fa-receipt"></i> Complete Fee Ledger (Synced with <code>FEE_LEDGER</code> Sheet)</h4>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="window.streamAdminFeeLedgerOneByOne()"><i class="fa-solid fa-stream"></i> Stream Ledger 1-by-1</button>
+            <h4 style="margin:0; font-size:15px; color:var(--secondary);"><i class="fa-solid fa-receipt"></i> Complete Fee Ledger</h4>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="window.streamAdminFeeLedgerOneByOne()"><i class="fa-solid fa-arrows-rotate"></i> Refresh Ledger</button>
           </div>
           <div class="table-responsive">
             <table class="data-table">

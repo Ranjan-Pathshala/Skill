@@ -3057,6 +3057,21 @@ export function parseAndApplyBulkCbtQuestions() {
 window.openSingleCbtQuestionBuilderModal = function() {
       let modal = document.getElementById('rp-single-cbt-q-builder-modal');
       if (modal) modal.remove();
+
+      const selectedRuleKey = String(document.getElementById('adm-upload-cbt-eval-rule')?.value || '').trim();
+      const selectedRule = (selectedRuleKey && portalState.allEvaluationRules) ? portalState.allEvaluationRules[selectedRuleKey] : null;
+      const ruleSections = [];
+      if (selectedRule && Array.isArray(selectedRule.cbtSectionGroups) && selectedRule.cbtSectionGroups.length > 0) {
+        selectedRule.cbtSectionGroups.forEach((g, idx) => {
+          const nm = String(g.displayName || g.sec1 || `Section ${idx + 1}`).trim();
+          if (nm && !ruleSections.includes(nm)) ruleSections.push(nm);
+        });
+      }
+      if (ruleSections.length === 0) {
+        ['General Intelligence & Reasoning', 'General Awareness', 'English Language & Comprehension', 'General'].forEach(s => ruleSections.push(s));
+      }
+      const sectionOptionsHtml = ruleSections.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+
       modal = document.createElement('div');
       modal.id = 'rp-single-cbt-q-builder-modal';
       modal.className = 'modal-backdrop';
@@ -3065,38 +3080,50 @@ window.openSingleCbtQuestionBuilderModal = function() {
         <div class="modal-content" style="max-width: 720px; width: 100%; max-height: 92dvh; overflow-y: auto; border-radius: 16px; padding: 18px 20px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 24px 60px rgba(0,0,0,0.45); display: flex; flex-direction: column; gap: 10px;">
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:10px;">
             <div>
-              <h4 style="margin:0; font-size:15.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-plus-circle" style="color:#0d9488;"></i> Add CBT Question (With Per-Question Split L/R Option)</h4>
-              <p style="margin:2px 0 0 0; font-size:11.5px; color:var(--text-muted);">Set whether this question displays as Standard Stacked or Split L/R (Passage / Cloze Left, Question &amp; Options Right).</p>
+              <h4 style="margin:0; font-size:15.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-plus-circle" style="color:#0d9488;"></i> Add CBT Question</h4>
+              <p style="margin:2px 0 0 0; font-size:11.5px; color:var(--text-muted);">Choose Standard Stacked or Split L/R layout, section, and optional Hindi translation.</p>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" id="rp-sq-close-btn">✕</button>
           </div>
           <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">
             <div>
               <label style="font-size:11.5px; font-weight:800; color:var(--secondary); display:block; margin-bottom:4px;">Section Name</label>
-              <input type="text" id="rp-sq-section" class="form-control" value="English Language & Comprehension" style="margin:0;">
+              <select id="rp-sq-section" class="form-control" style="margin:0; font-weight:700;">${sectionOptionsHtml}</select>
             </div>
             <div>
               <label style="font-size:11.5px; font-weight:800; color:#0d9488; display:block; margin-bottom:4px;"><i class="fa-solid fa-table-columns"></i> Question Display Layout</label>
               <select id="rp-sq-layout" class="form-control" style="margin:0; font-weight:700;">
                 <option value="standard">Standard (Question Top, Options Below)</option>
-                <option value="split">Split L/R (Passage / Question Left, Options Right)</option>
+                <option value="split">Split L/R (Passage Left, Options Right)</option>
               </select>
             </div>
           </div>
           <div>
-            <label style="font-size:11.5px; font-weight:800; color:var(--secondary); display:block; margin-bottom:4px;">Passage / Cloze Context (Optional — shown in Left Pane when Split L/R is enabled)</label>
-            <textarea id="rp-sq-passage" class="form-control" rows="3" placeholder="Paste comprehension passage or cloze paragraph here..." style="margin:0;"></textarea>
+            <label style="font-size:11.5px; font-weight:800; color:var(--secondary); display:block; margin-bottom:4px;">Passage / Cloze Context (Optional — Left Pane in Split L/R)</label>
+            <textarea id="rp-sq-passage" class="form-control" rows="2" placeholder="Paste comprehension passage or cloze paragraph here..." style="margin:0;"></textarea>
           </div>
           <div>
-            <label style="font-size:11.5px; font-weight:800; color:var(--secondary); display:block; margin-bottom:4px;">Question Text <span style="color:#ef4444;">*</span></label>
+            <label style="font-size:11.5px; font-weight:800; color:var(--secondary); display:block; margin-bottom:4px;">Question Text (English) <span style="color:#ef4444;">*</span></label>
             <textarea id="rp-sq-text" class="form-control" rows="2" placeholder="Enter question stem..." style="margin:0;"></textarea>
           </div>
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:8px;">
+          <div class="rp-cbt-opts-2x2">
             <input type="text" id="rp-sq-opt-0" class="form-control" placeholder="Option A *" style="margin:0;">
             <input type="text" id="rp-sq-opt-1" class="form-control" placeholder="Option B *" style="margin:0;">
             <input type="text" id="rp-sq-opt-2" class="form-control" placeholder="Option C" style="margin:0;">
             <input type="text" id="rp-sq-opt-3" class="form-control" placeholder="Option D" style="margin:0;">
           </div>
+          <details style="border:1px solid var(--border); border-radius:9px; padding:8px 10px; background:var(--background);">
+            <summary style="font-size:11.5px; font-weight:800; color:var(--secondary); cursor:pointer;">Optional Hindi Version (For Bilingual Exams)</summary>
+            <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">
+              <textarea id="rp-sq-text-hi" class="form-control" rows="2" placeholder="प्रश्न (हिंदी में — वैकल्पिक)" style="margin:0;"></textarea>
+              <div class="rp-cbt-opts-2x2">
+                <input type="text" id="rp-sq-opt-hi-0" class="form-control" placeholder="विकल्प A (हिंदी)" style="margin:0;">
+                <input type="text" id="rp-sq-opt-hi-1" class="form-control" placeholder="विकल्प B (हिंदी)" style="margin:0;">
+                <input type="text" id="rp-sq-opt-hi-2" class="form-control" placeholder="विकल्प C (हिंदी)" style="margin:0;">
+                <input type="text" id="rp-sq-opt-hi-3" class="form-control" placeholder="विकल्प D (हिंदी)" style="margin:0;">
+              </div>
+            </div>
+          </details>
           <div style="display:grid; grid-template-columns: 160px 1fr; gap:10px; align-items:center;">
             <div>
               <label style="font-size:11.5px; font-weight:800; color:var(--secondary); display:block; margin-bottom:4px;">Correct Option</label>
@@ -3114,7 +3141,7 @@ window.openSingleCbtQuestionBuilderModal = function() {
           </div>
           <div style="display:flex; justify-content:flex-end; gap:8px; padding-top:8px; border-top:1px solid var(--border);">
             <button type="button" class="btn btn-secondary btn-sm" id="rp-sq-cancel-btn">Cancel</button>
-            <button type="button" class="btn btn-primary btn-sm" id="rp-sq-add-btn" style="background:#0d9488; border-color:#0d9488; font-weight:800;"><i class="fa-solid fa-plus"></i> Append Question to JSON</button>
+            <button type="button" class="btn btn-primary btn-sm" id="rp-sq-add-btn" style="background:#0d9488; border-color:#0d9488; font-weight:800;"><i class="fa-solid fa-plus"></i> Add Question</button>
           </div>
         </div>
       `;
@@ -3124,11 +3151,18 @@ window.openSingleCbtQuestionBuilderModal = function() {
       modal.querySelector('#rp-sq-cancel-btn')?.addEventListener('click', closeM);
       modal.querySelector('#rp-sq-add-btn')?.addEventListener('click', () => {
         const qText = (modal.querySelector('#rp-sq-text')?.value || '').trim();
-        const opts = [0, 1, 2, 3].map(i => (modal.querySelector(`#rp-sq-opt-${i}`)?.value || '').trim()).filter(Boolean);
+        const optsRaw = [0, 1, 2, 3].map(i => (modal.querySelector(`#rp-sq-opt-${i}`)?.value || '').trim());
+        const opts = optsRaw.filter(Boolean);
         if (!qText || opts.length < 2) {
           showToast('Please enter Question Text and at least 2 Options.');
           return;
         }
+        const qHiText = (modal.querySelector('#rp-sq-text-hi')?.value || '').trim() || qText;
+        const optsHi = optsRaw.map((enVal, i) => {
+          if (!enVal) return '';
+          const hiVal = (modal.querySelector(`#rp-sq-opt-hi-${i}`)?.value || '').trim();
+          return hiVal || enVal;
+        }).filter(Boolean);
         const isSplit = modal.querySelector('#rp-sq-layout')?.value === 'split';
         const passage = (modal.querySelector('#rp-sq-passage')?.value || '').trim();
         const section = (modal.querySelector('#rp-sq-section')?.value || 'General').trim();
@@ -3144,9 +3178,9 @@ window.openSingleCbtQuestionBuilderModal = function() {
         const newQ = {
           section,
           qEn: qText,
-          qHi: qText,
+          qHi: qHiText,
           optionsEn: opts,
-          optionsHi: opts,
+          optionsHi: optsHi,
           correctIndex,
           explanation,
           splitLayout: isSplit,
@@ -3160,6 +3194,7 @@ window.openSingleCbtQuestionBuilderModal = function() {
         if (urlBox) {
           urlBox.value = JSON.stringify(list, null, 2);
           if (typeof autoCalculateWordsAndStrokes === 'function') autoCalculateWordsAndStrokes();
+          if (typeof window.syncAdminUploadSubmitButtonState === 'function') window.syncAdminUploadSubmitButtonState();
         }
         showToast(`Added Question #${list.length} (${isSplit ? 'Split L/R' : 'Standard'})!`);
         closeM();
@@ -4371,9 +4406,12 @@ window.cbtMarkForReviewAndNext = function() {
     }
   };
 
-export function buildCompleteRuleDetailsGridHtml(key, r) {
+export function buildCompleteRuleDetailsGridHtml(key, r, opts = {}) {
     if (!r) {
-      return '<div style="grid-column:1/-1; padding:14px; color:#dc2626; font-weight:800; text-align:center; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.25); border-radius:10px;">⚠️ No evaluation rule is uploaded for this section yet. Admin can upload/save a rule for this section in Admin → Evaluation Rules.</div>';
+      if (opts && opts.noRulesForCategory) {
+        return '<div style="grid-column:1/-1; padding:12px 14px; color:#b91c1c; font-weight:700; text-align:center; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.25); border-radius:10px;"><i class="fa-solid fa-triangle-exclamation"></i> No evaluation rule is uploaded for this category yet. Create one in Admin → Evaluation Rules.</div>';
+      }
+      return '<div style="grid-column:1/-1; padding:12px 14px; color:var(--text-muted); font-weight:600; text-align:center; background:var(--background); border:1px dashed var(--border); border-radius:10px;"><i class="fa-solid fa-circle-info" style="color:var(--primary); margin-right:6px;"></i>Select a category and rule above to inspect its specifications.</div>';
     }
     const dispName = escapeHtml(r.examDisplayName || r.examTitle || key || 'Evaluation Rule');
     const isCbt = String(r.tabType || '').toLowerCase() === 'cbttest' || String(key || '').toLowerCase().startsWith('cbttest');
@@ -4390,8 +4428,16 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
         : `Overall Exam Timer (${showVal(durVal, ' Mins')})`;
       const lockMode = String(r.cbtSectionLockMode || '').toLowerCase() === 'free' ? 'Free Section Switching' : 'Strict Sectional Lock (Submit Section First)';
       const secGroups = Array.isArray(r.cbtSectionGroups) ? r.cbtSectionGroups : [];
+      let secRangeCursor = 1;
       const secSummary = secGroups.length > 0
-        ? secGroups.map((g, i) => `${i + 1}. ${escapeHtml(g.displayName || g.sec1 || 'Section')}${g.sec2 ? ` + ${escapeHtml(g.sec2)}` : ''} (${showVal(g.questionCount || r.cbtQuestionsPerSection, 'Q')} · ${showVal(g.timeMinutes || perSecTime, 'm')})`).join(' | ')
+        ? secGroups.map((g, i) => {
+            const qCnt = Math.max(1, parseInt(g.questionCount || g.questionsCount || r.cbtQuestionsPerSection || 25, 10) || 25);
+            const startQ = secRangeCursor;
+            const endQ = startQ + qCnt - 1;
+            secRangeCursor = endQ + 1;
+            const tM = Math.max(1, parseInt(g.timeMinutes || g.durationMinutes || perSecTime || 15, 10) || 15);
+            return `${i + 1}. ${escapeHtml(g.displayName || g.sec1 || 'Section')}${g.sec2 ? ` + ${escapeHtml(g.sec2)}` : ''} (Q${startQ}–Q${endQ} · ${qCnt} Qs · ${tM}m)`;
+          }).join(' | ')
         : (r.cbtNumSections || r.cbtQuestionsPerSection
             ? `${showVal(r.cbtNumSections)} Sections × ${showVal(r.cbtQuestionsPerSection)} Qs (${showVal(perSecTime, 'm/Sec')})`
             : 'Not Configured');

@@ -143,12 +143,13 @@ window.populateAdminValidityTargetDropdown = function() {
         const sel = document.getElementById('admin-validity-target-select');
         const searchInp = document.getElementById('admin-validity-target-search');
         if (!sel) return;
-        const prevVal = sel.value || 'ALL_STUDENTS';
+        const prevVal = sel.value || '';
         const batches = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [];
         const users = (portalState.adminData && Array.isArray(portalState.adminData.users))
           ? portalState.adminData.users
           : ((window.adminData && Array.isArray(window.adminData.users)) ? window.adminData.users : []);
         const opts = [
+            { value: '', label: '-- Select Batch or Student --', search: '' },
             { value: 'ALL_STUDENTS', label: '🌐 All Active Students', search: 'all active students everyone' }
         ];
         batches.forEach(b => {
@@ -173,10 +174,11 @@ window.populateAdminValidityTargetDropdown = function() {
         if (matched) {
             sel.value = matched.value;
             if (searchInp && document.activeElement !== searchInp) {
-                searchInp.value = matched.label;
+                searchInp.value = matched.value ? matched.label : '';
             }
         }
         window.syncAdminValidityDatePreview();
+        if (typeof window.renderAdminValidityExpiryReport === 'function') window.renderAdminValidityExpiryReport();
     };
 
 window.renderAdminValidityTargetSuggestions = function(queryStr) {
@@ -185,10 +187,11 @@ window.renderAdminValidityTargetSuggestions = function(queryStr) {
         if (!_validityTargetOptionsCache.length) window.populateAdminValidityTargetDropdown();
         const q = String(queryStr || '').trim().toLowerCase();
         const sel = document.getElementById('admin-validity-target-select');
-        const currentVal = sel ? sel.value : 'ALL_STUDENTS';
+        const currentVal = sel ? sel.value : '';
+        const baseOpts = _validityTargetOptionsCache.filter(o => o.value !== '');
         const filtered = q
-            ? _validityTargetOptionsCache.filter(o => o.search.includes(q) || o.label.toLowerCase().includes(q))
-            : _validityTargetOptionsCache;
+            ? baseOpts.filter(o => o.search.includes(q) || o.label.toLowerCase().includes(q))
+            : baseOpts;
         const shown = filtered.slice(0, 80);
         if (shown.length === 0) {
             dd.innerHTML = `<div style="padding:8px 10px; font-size:11.5px; color:var(--text-muted);">No matching batch or student found for "${escapeHtml(q)}".</div>`;
@@ -311,8 +314,14 @@ window.syncAdminValidityDatePreview = function() {
         }
     };
 
-window.adminApplyEnrollmentValidity = async function() {
-        const targetVal = document.getElementById('admin-validity-target-select')?.value || 'ALL_STUDENTS';
+window.adminApplyEnrollmentValidity = async function(skipConfirm = false) {
+        const targetVal = String(document.getElementById('admin-validity-target-select')?.value || '').trim();
+        if (!targetVal) {
+            if (typeof showToast === 'function') showToast('Please select a target batch, student, or All Active Students first.', 'warning');
+            const inp = document.getElementById('admin-validity-target-search');
+            if (inp) inp.focus();
+            return;
+        }
         const daysVal = parseInt(document.getElementById('admin-validity-days-select')?.value || '90', 10);
         const todayIso = getLocalDateString();
         const yesterdayIso = getLocalDateString(new Date(Date.now() - 86400000));
@@ -324,13 +333,36 @@ window.adminApplyEnrollmentValidity = async function() {
         const isExpiredNow = daysVal === 0 || Boolean(customDate && customDate < todayIso);
         const label = isExpiredNow ? `Expired (${customDate}) → RP-Trial` : `Valid till ${customDate}`;
 
+        const users = (portalState.adminData && Array.isArray(portalState.adminData.users))
+          ? portalState.adminData.users
+          : ((window.adminData && Array.isArray(window.adminData.users)) ? window.adminData.users : []);
+        const affectedCount = users.filter(u => {
+            const uid = String(u.UserID || u.userId || '');
+            if (!uid) return false;
+            const uRoleLow = String(u.Role || u.role || '').toLowerCase();
+            if (uRoleLow === 'admin' || uRoleLow === 'superadmin') return false;
+            return (targetVal === 'ALL_STUDENTS')
+              || (targetVal.startsWith('BATCH::') && typeof userHasBatchAssigned === 'function' && userHasBatchAssigned(uid, targetVal.slice(7), u.Batch || u.batch || u.PreviousBatch || u.previousBatch))
+              || (targetVal === 'USER::' + uid);
+        }).length;
+
+        if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
+            const targetDesc = targetVal === 'ALL_STUDENTS'
+                ? 'All Active Students'
+                : (targetVal.startsWith('BATCH::') ? `Batch "${targetVal.slice(7)}"` : `User ${targetVal.slice(6)}`);
+            window.rpConfirmDelete({
+                title: isExpiredNow ? 'Expire Enrollment Validity?' : 'Apply Enrollment Validity?',
+                message: `Apply "${label}" to ${affectedCount} student account${affectedCount === 1 ? '' : 's'} (${targetDesc})?`,
+                confirmText: isExpiredNow ? 'Yes, Expire Now' : `Apply to ${affectedCount} Account${affectedCount === 1 ? '' : 's'}`,
+                onConfirm: () => window.adminApplyEnrollmentValidity(true)
+            });
+            return;
+        }
+
         try {
             const map = JSON.parse(localStorage.getItem('rp_admin_user_validity_map_v1') || '{}');
             const batchMap = typeof getUserBatchAssignmentsMap === 'function' ? { ...getUserBatchAssignmentsMap() } : {};
             let batchMapChanged = false;
-            const users = (portalState.adminData && Array.isArray(portalState.adminData.users))
-              ? portalState.adminData.users
-              : ((window.adminData && Array.isArray(window.adminData.users)) ? window.adminData.users : []);
             users.forEach(u => {
                 const uid = String(u.UserID || u.userId || '');
                 if (!uid) return;
@@ -414,6 +446,7 @@ window.adminApplyEnrollmentValidity = async function() {
                 if (res && res.success) {
                     resetCustomDateField();
                     if (noteEl) noteEl.textContent = `✅ ${res.message || ('Applied Enrollment Validity (' + label + ')')}`;
+                    if (typeof window.renderAdminValidityExpiryReport === 'function') window.renderAdminValidityExpiryReport();
                     if (typeof showToast === 'function') showToast(res.message || `✅ Enrollment Validity updated: ${label}`, 'success');
                     if (typeof loadAdminData === 'function') loadAdminData(true);
                     return;
@@ -423,7 +456,86 @@ window.adminApplyEnrollmentValidity = async function() {
 
         resetCustomDateField();
         if (noteEl) noteEl.textContent = `✅ Applied Enrollment Validity (${label}) for ${targetVal.replace('::', ': ')}`;
+        if (typeof window.renderAdminValidityExpiryReport === 'function') window.renderAdminValidityExpiryReport();
         if (typeof showToast === 'function') showToast(`✅ Enrollment Validity updated: ${label}`, 'success');
+    };
+
+window.renderAdminValidityExpiryReport = function() {
+        const tbody = document.getElementById('admin-validity-expiry-report-body');
+        if (!tbody) return;
+        const users = (portalState.adminData && Array.isArray(portalState.adminData.users))
+          ? portalState.adminData.users
+          : ((window.adminData && Array.isArray(window.adminData.users)) ? window.adminData.users : []);
+        const now = new Date();
+        now.setHours(0, 0, 0, 0);
+        const soonLimit = new Date(now.getTime() + 14 * 86400000);
+        const rows = [];
+        const _escJsHtmlAttr = (val) => String(val ?? '')
+            .replace(/\\/g, '\\\\')
+            .replace(/'/g, "\\'")
+            .replace(/\r/g, '\\r')
+            .replace(/\n/g, '\\n')
+            .replace(/\u2028/g, '\\u2028')
+            .replace(/\u2029/g, '\\u2029')
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+        const _parseValidityDate = (raw) => {
+            const s = String(raw || '').trim();
+            if (!s || s === '-' || /lifetime|permanent|unlimited|none|n\/a/i.test(s)) return null;
+            const isoMatch = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+            if (isoMatch) {
+                const d = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+                return isNaN(d.getTime()) ? null : d;
+            }
+            const dmyMatch = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+            if (dmyMatch) {
+                const d = new Date(Number(dmyMatch[3]), Number(dmyMatch[2]) - 1, Number(dmyMatch[1]));
+                return isNaN(d.getTime()) ? null : d;
+            }
+            const parsed = new Date(s);
+            if (isNaN(parsed.getTime())) return null;
+            parsed.setHours(0, 0, 0, 0);
+            return parsed;
+        };
+        users.forEach(u => {
+            const roleLow = String(u.Role || u.role || '').toLowerCase();
+            if (roleLow === 'admin' || roleLow === 'superadmin') return;
+            const uid = String(u.UserID || u.userId || '').trim();
+            const rawDate = String(u.EnrollmentValidUntil || u.enrollmentValidUntil || u.MembershipValidUntil || u.membershipValidUntil || '').trim();
+            const dt = _parseValidityDate(rawDate);
+            if (!dt) return;
+            const daysLeft = Math.round((dt.getTime() - now.getTime()) / 86400000);
+            if (dt <= soonLimit) {
+                rows.push({
+                    uid,
+                    name: String(u.Name || u.name || uid),
+                    batch: String(u.Batch || u.batch || 'RP-Trail'),
+                    dateStr: dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+                    daysLeft,
+                    isExpired: daysLeft < 0
+                });
+            }
+        });
+        rows.sort((a, b) => a.daysLeft - b.daysLeft);
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:14px; color:var(--text-muted); font-size:12px;">No accounts are expired or expiring within the next 14 days.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = rows.slice(0, 50).map(r => {
+            const safeUid = _escJsHtmlAttr(r.uid);
+            const safeName = _escJsHtmlAttr(r.name);
+            const badge = r.isExpired
+                ? `<span style="color:#dc2626; font-weight:800; font-size:11px; white-space:nowrap;">Expired (${Math.abs(r.daysLeft)}d ago)</span>`
+                : `<span style="color:#b45309; font-weight:800; font-size:11px; white-space:nowrap;">${r.daysLeft === 0 ? 'Expires Today' : `${r.daysLeft}d left`}</span>`;
+            return `<tr>
+                <td style="font-size:12px;"><strong style="color:var(--secondary);">${escapeHtml(r.name)}</strong><div class="mono-num" style="font-size:10.5px; color:var(--text-muted);">${escapeHtml(r.uid)}</div></td>
+                <td style="font-size:11.5px;">${escapeHtml(r.batch)}</td>
+                <td class="mono-num" style="font-size:11.5px; white-space:nowrap;">${escapeHtml(r.dateStr)}<div>${badge}</div></td>
+                <td style="white-space:nowrap;"><button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:11px;" onclick="promptAdminQuickExtendUserValidity('${safeUid}', '${safeName}')">Extend</button></td>
+            </tr>`;
+        }).join('');
     };
 
 window.promptAdminQuickExtendUserValidity = function(userId, userName) {
@@ -1354,37 +1466,59 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
                 dayMap = new Map();
                 perUserDates.set(key, dayMap);
             }
-            dayMap.set(iso, (dayMap.get(iso) || 0) + (Number(cnt) || 1));
+            const nextVal = Math.max(1, Number(cnt) || 1);
+            dayMap.set(iso, (dayMap.get(iso) || 0) + nextVal);
+        };
+        const setMinHit = (key, iso, cnt) => {
+            if (!key || !iso) return;
+            let dayMap = perUserDates.get(key);
+            if (!dayMap) {
+                dayMap = new Map();
+                perUserDates.set(key, dayMap);
+            }
+            dayMap.set(iso, Math.max(dayMap.get(iso) || 0, Math.max(1, Number(cnt) || 1)));
         };
 
+        // Always merge server attendance map AND history/logs using per-date Math.max
+        // so stale/partial server snapshots never mask real test submissions.
         if (serverAttMap && Object.keys(serverAttMap).length > 0) {
             Object.keys(serverAttMap).forEach(k => {
                 const daysObj = serverAttMap[k];
                 if (daysObj && typeof daysObj === 'object') {
-                    Object.keys(daysObj).forEach(iso => addHit(k.toLowerCase().trim(), iso, daysObj[iso]));
-                }
-            });
-        } else {
-            history.forEach(h => {
-                const iso = extractSafeIsoDate(h.Timestamp || h.timestamp || h.Date || h.date || h.TypingDate || '');
-                if (!iso) return;
-                const uNameKey = String(h.UserName || h.userName || h.Username || h.Name || '').toLowerCase().trim();
-                const uIdKey = String(h.UserID || h.userId || '').toLowerCase().trim();
-                if (uNameKey) addHit(uNameKey, iso, 1);
-                if (uIdKey && uIdKey !== uNameKey) addHit(uIdKey, iso, 1);
-            });
-            logs.forEach(l => {
-                const act = String(l.ActivityType || '').toUpperCase().trim();
-                if (act === 'LOGIN' || act === 'TEST_SUBMITTED' || act === 'PRACTICE_COMPLETE') {
-                    const iso = extractSafeIsoDate(l.Timestamp || l.Date || '');
-                    if (!iso) return;
-                    const uIdKey = String(l.UserID || l.userId || '').toLowerCase().trim();
-                    const uNameKey = String(l.UserName || '').replace(/\s*\([^)]*\)\s*$/, '').toLowerCase().trim();
-                    if (uIdKey) addHit(uIdKey, iso, 1);
-                    if (uNameKey && uNameKey !== uIdKey) addHit(uNameKey, iso, 1);
+                    Object.keys(daysObj).forEach(iso => setMinHit(k.toLowerCase().trim(), iso, daysObj[iso]));
                 }
             });
         }
+        const historyCounts = new Map();
+        const addHistCount = (key, iso) => {
+            if (!key || !iso) return;
+            let dm = historyCounts.get(key);
+            if (!dm) { dm = new Map(); historyCounts.set(key, dm); }
+            dm.set(iso, (dm.get(iso) || 0) + 1);
+        };
+        history.forEach(h => {
+            const iso = extractSafeIsoDate(h.Timestamp || h.timestamp || h.Date || h.date || h.TypingDate || '');
+            if (!iso) return;
+            const uNameKey = String(h.UserName || h.userName || h.Username || h.Name || '').replace(/\s*\([^)]*\)\s*$/, '').toLowerCase().trim();
+            const uIdKey = String(h.UserID || h.userId || '').toLowerCase().trim();
+            if (uNameKey) addHistCount(uNameKey, iso);
+            if (uIdKey && uIdKey !== uNameKey) addHistCount(uIdKey, iso);
+        });
+        logs.forEach(l => {
+            const act = String(l.ActivityType || '').toUpperCase().trim();
+            if (act === 'LOGIN' || act === 'TEST_SUBMITTED' || act === 'PRACTICE_COMPLETE') {
+                const iso = extractSafeIsoDate(l.Timestamp || l.Date || '');
+                if (!iso) return;
+                const uIdKey = String(l.UserID || l.userId || '').toLowerCase().trim();
+                const uNameKey = String(l.UserName || '').replace(/\s*\([^)]*\)\s*$/, '').toLowerCase().trim();
+                if (uIdKey) addHistCount(uIdKey, iso);
+                if (uNameKey && uNameKey !== uIdKey) addHistCount(uNameKey, iso);
+            }
+        });
+        historyCounts.forEach((dm, key) => {
+            dm.forEach((cnt, iso) => setMinHit(key, iso, cnt));
+        });
+        void addHit;
 
         const studentList = eligibleStudents.filter(u => {
             if (selectedBatch !== 'ALL') {
@@ -1407,9 +1541,16 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
         let totalPresentCells = 0;
         let topStreakOverall = 0;
 
+        const nowDt = new Date();
+        const isCurrentMonthView = nowDt.getFullYear() === year && (nowDt.getMonth() + 1) === month;
+        const todayDayNum = isCurrentMonthView ? nowDt.getDate() : -1;
+        const MONTH_SHORT_NAMES = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+        const monthShortLabel = MONTH_SHORT_NAMES[Math.max(0, Math.min(11, month - 1))] || String(month).padStart(2, '0');
+
         let dayHeaders = '';
         for (let d = 1; d <= daysInMonth; d++) {
-            dayHeaders += `<th style="text-align:center; min-width:26px;">${d}</th>`;
+            const isToday = d === todayDayNum;
+            dayHeaders += `<th${isToday ? ' class="rp-att-today-col"' : ''} style="text-align:center; min-width:28px;">${d}</th>`;
         }
 
         const computeStudentMonthStats = (u) => {
@@ -1467,10 +1608,11 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
             for (let d = 1; d <= daysInMonth; d++) {
                 const iso = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
                 const count = mergedDays.get(iso) || 0;
+                const isToday = d === todayDayNum;
                 if (count > 0) {
-                    cellsHtml += `<td style="text-align:center;"><span class="rp-att-day-pill is-present" title="${escSafe(uname)}: ${count} activity hit(s) on ${iso}">${count}</span></td>`;
+                    cellsHtml += `<td${isToday ? ' class="rp-att-today-col"' : ''} style="text-align:center;"><span class="rp-att-day-pill is-present" title="${escSafe(uname)}: ${count} activity hit(s) on ${iso}">${count}</span></td>`;
                 } else {
-                    cellsHtml += `<td style="text-align:center;"><span class="rp-att-day-pill is-absent" title="${escSafe(uname)}: Absent on ${iso}">·</span></td>`;
+                    cellsHtml += `<td${isToday ? ' class="rp-att-today-col"' : ''} style="text-align:center;"><span class="rp-att-day-pill is-absent" title="${escSafe(uname)}: Absent on ${iso}">·</span></td>`;
                 }
             }
 
@@ -1489,18 +1631,26 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
                 }
             }
 
+            const activeStreakCell = activeStreak > 0
+                ? `<span style="color:#ea580c; font-weight:800;">🔥 ${activeStreak}d</span>`
+                : `<span style="color:var(--text-muted); font-weight:700;">0d</span>`;
+
             return `
                 <tr>
                     <td class="rp-att-sticky-col">${escSafe(uname)}<div style="font-size:10px; font-weight:600; color:var(--text-muted);">${escSafe(u.UserID || u.userId || '')}</div></td>
                     <td style="white-space:nowrap; font-size:11px; font-weight:700; color:var(--text-muted);">${escSafe(batchLabel)}</td>
                     <td style="text-align:center; font-weight:800; color:#059669;">${presentDays}/${daysInMonth}</td>
-                    <td style="text-align:center; font-weight:800; color:#ea580c;">🔥 ${activeStreak}d</td>
+                    <td style="text-align:center;">${activeStreakCell}</td>
                     <td style="text-align:center; font-weight:800; color:#d97706;">${maxStreak}d</td>
                     ${cellsHtml}
                 </tr>
             `;
         }).join('');
 
+        const totalAllUsersCount = users.length;
+        const trackedSubtext = totalAllUsersCount !== studentList.length
+            ? `<div style="font-size:10.5px; color:var(--text-muted); font-weight:600; margin-top:2px;">of ${totalAllUsersCount} total accounts</div>`
+            : '';
         const avgPresentDays = (totalPresentCells / Math.max(1, studentList.length)).toFixed(1);
         const attPagerHtml = attTotalPages > 1
             ? `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px; font-size:12px;">
@@ -1517,6 +1667,7 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
                 <div class="rp-att-kpi-card">
                     <div class="rp-att-kpi-label">Students Tracked</div>
                     <div class="rp-att-kpi-val">${studentList.length}</div>
+                    ${trackedSubtext}
                 </div>
                 <div class="rp-att-kpi-card">
                     <div class="rp-att-kpi-label">Active This Month</div>
@@ -1532,13 +1683,13 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
                 </div>
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                <span style="font-size:11.5px; font-weight:700; color:var(--text-muted);"><i class="fa-solid fa-arrows-left-right" style="color:var(--primary);"></i> Scroll right or drag bottom scrollbar to inspect all days (1–${daysInMonth})</span>
+                <span style="font-size:11.5px; font-weight:700; color:var(--text-muted);"><i class="fa-solid fa-arrows-left-right" style="color:var(--primary);"></i> Scroll horizontally to inspect all days (1–${daysInMonth})${isCurrentMonthView ? ' · auto-focused on current week' : ''}</span>
                 <div style="display:inline-flex; gap:6px;">
                     <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px;" onclick="window.scrollAttendanceContainerHorizontally('admin-att-matrix-scroll-wrap', -320)"><i class="fa-solid fa-arrow-left"></i> Scroll Left</button>
                     <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px;" onclick="window.scrollAttendanceContainerHorizontally('admin-att-matrix-scroll-wrap', 320)">Scroll Right <i class="fa-solid fa-arrow-right"></i></button>
                 </div>
             </div>
-            <div id="admin-att-matrix-scroll-wrap" class="rp-att-scroll-wrap rp-visible-scrollbar" style="overflow-x:scroll; overflow-y:auto; max-height:480px; width:100%; border:1px solid var(--border); border-radius:10px; -webkit-overflow-scrolling:touch;">
+            <div id="admin-att-matrix-scroll-wrap" class="rp-att-scroll-wrap rp-visible-scrollbar" style="overflow-x:auto; overflow-y:auto; max-height:480px; width:100%; border:1px solid var(--border); border-radius:10px; -webkit-overflow-scrolling:touch;">
                 <table class="rp-att-matrix-table">
                     <thead>
                         <tr>
@@ -1546,7 +1697,7 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
                             <th>Batch</th>
                             <th style="text-align:center;">Present</th>
                             <th style="text-align:center;">Active Streak</th>
-                            <th style="text-align:center;">Best (${String(month).padStart(2, '0')})</th>
+                            <th style="text-align:center;">Best (${monthShortLabel})</th>
                             ${dayHeaders}
                         </tr>
                     </thead>
@@ -1556,14 +1707,25 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
             ${attPagerHtml}
         `;
         const scrollWrap = document.getElementById('admin-att-matrix-scroll-wrap');
-        if (scrollWrap && !scrollWrap.dataset.hWheelBound) {
-            scrollWrap.dataset.hWheelBound = '1';
-            scrollWrap.addEventListener('wheel', (ev) => {
-                if (ev.shiftKey || (Math.abs(ev.deltaY) > 0 && scrollWrap.scrollHeight <= scrollWrap.clientHeight + 2 && scrollWrap.scrollWidth > scrollWrap.clientWidth)) {
-                    ev.preventDefault();
-                    scrollWrap.scrollLeft += ev.deltaY;
-                }
-            }, { passive: false });
+        if (scrollWrap) {
+            if (!scrollWrap.dataset.hWheelBound) {
+                scrollWrap.dataset.hWheelBound = '1';
+                scrollWrap.addEventListener('wheel', (ev) => {
+                    if (ev.shiftKey || (Math.abs(ev.deltaY) > 0 && scrollWrap.scrollHeight <= scrollWrap.clientHeight + 2 && scrollWrap.scrollWidth > scrollWrap.clientWidth)) {
+                        ev.preventDefault();
+                        scrollWrap.scrollLeft += ev.deltaY;
+                    }
+                }, { passive: false });
+            }
+            if (isCurrentMonthView && todayDayNum > 7) {
+                requestAnimationFrame(() => {
+                    const todayCol = scrollWrap.querySelector('th.rp-att-today-col');
+                    if (todayCol) {
+                        const targetLeft = Math.max(0, todayCol.offsetLeft - 240);
+                        scrollWrap.scrollLeft = targetLeft;
+                    }
+                });
+            }
         }
     };
 
@@ -2525,11 +2687,11 @@ window.renderSavedTelegramConfigSummary = function() {
     const emailAutoEl = document.getElementById('suite-email-auto-send-toggle');
     if (emailAutoEl) emailAutoEl.checked = emailAutoEnabled;
     const tgStopBtn = document.getElementById('suite-telegram-auto-stop-btn');
-    if (tgStopBtn) tgStopBtn.textContent = autoEnabled ? 'Pause' : 'Restart';
+    if (tgStopBtn) tgStopBtn.textContent = autoEnabled ? 'Active' : 'Paused';
     const emStopBtn = document.getElementById('suite-email-auto-stop-btn');
-    if (emStopBtn) emStopBtn.textContent = emailAutoEnabled ? 'Pause' : 'Restart';
+    if (emStopBtn) emStopBtn.textContent = emailAutoEnabled ? 'Active' : 'Paused';
     if (badgeEl) {
-      badgeEl.innerText = autoEnabled ? '⚡ AUTO-DISPATCH ACTIVE' : '⏸️ AUTO-DISPATCH PAUSED';
+      badgeEl.innerText = autoEnabled ? '⚡ Telegram Auto-Dispatch On' : '⏸️ Telegram Auto-Dispatch Paused';
       badgeEl.style.background = autoEnabled ? 'rgba(16,185,129,0.15)' : 'rgba(148,163,184,0.2)';
       badgeEl.style.color = autoEnabled ? '#059669' : 'var(--text-muted)';
     }
@@ -2559,10 +2721,10 @@ window.renderSavedTelegramConfigSummary = function() {
               <div><strong>Chat ID:</strong> <code class="mono-num" style="background:var(--surface); padding:1px 6px; border-radius:5px; border:1px solid var(--border);">${safeChat}</code></div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-              <button type="button" class="btn btn-primary btn-sm" style="padding:5px 11px; font-size:11px; background:#0284c7; border-color:#0284c7;" onclick="window.editAdminTelegramChannelConfig()">
+              <button type="button" class="btn rp-outline-action-btn btn-sm" style="padding:5px 11px; font-size:11px;" onclick="window.editAdminTelegramChannelConfig()">
                 <i class="fa-solid fa-pen-to-square"></i> Edit
               </button>
-              <button type="button" class="btn btn-danger btn-sm" style="padding:5px 11px; font-size:11px;" onclick="window.clearAdminTelegramChannelConfig()">
+              <button type="button" class="btn rp-soft-danger-btn btn-sm" style="padding:5px 11px; font-size:11px;" onclick="window.clearAdminTelegramChannelConfig()">
                 <i class="fa-solid fa-trash-can"></i> Delete
               </button>
             </div>
@@ -2573,6 +2735,7 @@ window.renderSavedTelegramConfigSummary = function() {
 
     if (batchListBox) {
       const batchChannels = (cfg && Array.isArray(cfg.batchChannels)) ? cfg.batchChannels : [];
+      const commonChatNorm = String((cfg && cfg.chatId) || '').trim();
       if (batchChannels.length === 0) {
         batchListBox.innerHTML = `<div style="padding:9px 12px; border-radius:10px; border:1px dashed var(--border); font-size:11px; color:var(--text-muted); background:var(--bg);">No batch-specific Telegram channels configured yet. Select a batch above to link its dedicated Telegram channel or group.</div>`;
       } else {
@@ -2581,19 +2744,24 @@ window.renderSavedTelegramConfigSummary = function() {
           const bName = escapeHtml(String(ch.batchName || 'Batch'));
           const link = rpSanitizeUrl(String(ch.channelLink || '').trim());
           const safeLink = link ? escapeHtml(link) : '';
-          const chatId = escapeHtml(String(ch.chatId || '-'));
+          const rawChatId = String(ch.chatId || '').trim();
+          const chatId = escapeHtml(rawChatId || '-');
+          const isDuplicateCommon = Boolean(commonChatNorm && rawChatId && rawChatId === commonChatNorm);
           return `
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:9px 12px; border-radius:10px; border:1px solid rgba(79,70,229,0.28); background:linear-gradient(135deg, rgba(79,70,229,0.06), rgba(13,148,136,0.05)); font-size:11.5px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:9px 12px; border-radius:10px; border:1px solid ${isDuplicateCommon ? 'rgba(217,119,6,0.45)' : 'rgba(79,70,229,0.28)'}; background:${isDuplicateCommon ? 'rgba(245,158,11,0.06)' : 'linear-gradient(135deg, rgba(79,70,229,0.06), rgba(13,148,136,0.05))'}; font-size:11.5px;">
               <div style="min-width:min(100%, 190px); flex:1; line-height:1.5;">
-                <div style="font-weight:900; color:#4f46e5;"><i class="fa-solid fa-layer-group"></i> ${bName}</div>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-weight:900; color:#4f46e5;">
+                  <span><i class="fa-solid fa-layer-group"></i> ${bName}</span>
+                  ${isDuplicateCommon ? `<span class="rp-warn-chip" title="Same Chat ID as Common Channel may cause duplicate alerts"><i class="fa-solid fa-triangle-exclamation"></i> Same Chat ID as Common Channel</span>` : ''}
+                </div>
                 <div style="word-break:break-all;"><strong>Link:</strong> ${safeLink ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color:#0284c7; font-weight:700; text-decoration:underline;">${safeLink}</a>` : '<span style="color:var(--text-muted);">-</span>'}</div>
                 <div><strong>Chat ID:</strong> <code class="mono-num" style="background:var(--surface); padding:1px 6px; border-radius:5px; border:1px solid var(--border);">${chatId}</code></div>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-                <button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px; background:#4f46e5; border-color:#4f46e5;" onclick="window.editAdminBatchTelegramChannel('${safeIdJs}')">
+                <button type="button" class="btn rp-outline-action-btn btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.editAdminBatchTelegramChannel('${safeIdJs}')">
                   <i class="fa-solid fa-pen-to-square"></i> Edit
                 </button>
-                <button type="button" class="btn btn-danger btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.deleteAdminBatchTelegramChannel('${safeIdJs}')">
+                <button type="button" class="btn rp-soft-danger-btn btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.deleteAdminBatchTelegramChannel('${safeIdJs}')">
                   <i class="fa-solid fa-trash-can"></i> Delete
                 </button>
               </div>
@@ -2601,6 +2769,58 @@ window.renderSavedTelegramConfigSummary = function() {
           `;
         }).join('');
       }
+    }
+  };
+
+window.testAdminTelegramBotConnection = async function() {
+    const stEl = document.getElementById('suite-telegram-status');
+    const chatId = (document.getElementById('suite-telegram-chat-id')?.value || '').trim() || (window._rpTelegramChannelConfig?.chatId || '');
+    if (!chatId && !window._rpTelegramChannelConfig?.hasBotToken) {
+      if (typeof showToast === 'function') showToast('Enter a Chat ID and save your Bot Token first.', 'warning');
+      return;
+    }
+    if (stEl) { stEl.style.color = 'var(--primary)'; stEl.textContent = 'Sending test ping to Telegram bot…'; }
+    try {
+      const res = await apiCall('sendTelegramAlert', {
+        targetScope: 'COMMON',
+        chatId,
+        message: '✅ Test ping from RP Skill Admin Control Center — Telegram bot connection is active.'
+      }, false);
+      if (res && res.success) {
+        if (stEl) { stEl.style.color = '#059669'; stEl.textContent = 'Bot test succeeded — message delivered to Common Channel.'; }
+        if (typeof showToast === 'function') showToast('Telegram bot test message delivered.');
+      } else {
+        if (stEl) { stEl.style.color = '#dc2626'; stEl.textContent = (res && res.message) || 'Telegram test failed. Check Bot Token and Chat ID.'; }
+        if (typeof showToast === 'function') showToast((res && res.message) || 'Telegram bot test failed.', true);
+      }
+    } catch (_e) {
+      if (stEl) { stEl.style.color = '#dc2626'; stEl.textContent = 'Unable to reach Telegram test endpoint.'; }
+    }
+  };
+
+window.testAdminWebhookConnection = async function() {
+    const urlEl = document.getElementById('suite-whatsapp-webhook-url') || document.getElementById('suite-whatsapp-common-link');
+    const stEl = document.getElementById('suite-whatsapp-group-status');
+    const urlVal = (urlEl?.value || '').trim();
+    if (!urlVal) {
+      if (typeof showToast === 'function') showToast('Enter a WhatsApp / Webhook link first before testing.', 'warning');
+      return;
+    }
+    if (!/^https?:\/\//i.test(urlVal)) {
+      if (typeof showToast === 'function') showToast('Webhook / Link URL must start with https:// or http://', true);
+      return;
+    }
+    if (stEl) { stEl.style.color = 'var(--primary)'; stEl.textContent = 'Checking webhook URL reachability…'; }
+    try {
+      const res = await apiCall('testAlertWebhook', { webhookUrl: urlVal }, true);
+      if (res && res.success) {
+        if (stEl) { stEl.style.color = '#059669'; stEl.textContent = res.message || 'Webhook test responded successfully.'; }
+        if (typeof showToast === 'function') showToast('Webhook test succeeded.');
+      } else {
+        if (stEl) { stEl.style.color = '#d97706'; stEl.textContent = (res && res.message) || 'Link format is valid. Server webhook test returned no confirmation.'; }
+      }
+    } catch (_e) {
+      if (stEl) { stEl.style.color = '#d97706'; stEl.textContent = 'Link format is valid. Configure server webhook handler to verify delivery.'; }
     }
   };
 
@@ -3175,9 +3395,9 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
         batchListBox.innerHTML = `<div style="padding:8px 10px; border-radius:8px; border:1px dashed var(--border); font-size:11px; color:var(--text-muted); background:var(--bg);">No batch-specific WhatsApp group links configured yet.</div>`;
       } else {
         batchListBox.innerHTML = groups.map((g) => {
-          const safeIdJs = String(g.id || '').replace(/'/g, "\\'");
+          const safeIdJs = String(g.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
           const safeBatch = escapeHtml(String(g.batchName || 'Batch'));
-          const safeUrl = escapeHtml(String(g.groupLink || ''));
+          const safeUrl = typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(String(g.groupLink || '')) : escapeHtml(String(g.groupLink || ''));
           return `
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border-radius:9px; border:1px solid rgba(16,185,129,0.28); background:rgba(16,185,129,0.05); font-size:11.5px;">
               <div style="flex:1; min-width:170px; line-height:1.45; word-break:break-all;">
@@ -3690,9 +3910,10 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
           ${invites.map((inv) => {
             const isTg = inv.platform === 'telegram';
             const safeUrl = typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(inv.link) : escapeHtml(inv.link);
-            const safeKeyJs = String(inv.key).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            const safeLinkJs = String(inv.link || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            const safeScopeJs = String(inv.scope || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const _escInvJs = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const safeKeyJs = _escInvJs(inv.key);
+            const safeLinkJs = _escInvJs(inv.link || '');
+            const safeScopeJs = _escInvJs(inv.scope || '');
             const accent = isTg ? '#0284c7' : '#059669';
             const icon = isTg ? 'fa-brands fa-telegram' : 'fa-brands fa-whatsapp';
             const btnLabel = isTg ? 'Join' : 'Join';

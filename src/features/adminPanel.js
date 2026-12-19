@@ -742,7 +742,12 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
   }
 
   if (typeof logPortalAction === 'function') {
-    logPortalAction('ADMIN_SUBTAB_SWITCH', `Opened Admin Subtab: ${normalizedSub.toUpperCase()}`);
+    const _nowTs = Date.now();
+    if (window._lastAdminSubtabLogKey !== normalizedSub || (_nowTs - Number(window._lastAdminSubtabLogAt || 0)) > 2000) {
+      window._lastAdminSubtabLogKey = normalizedSub;
+      window._lastAdminSubtabLogAt = _nowTs;
+      logPortalAction('ADMIN_SUBTAB_SWITCH', `Opened Admin Subtab: ${normalizedSub.toUpperCase()}`);
+    }
   }
 
   document.querySelectorAll('.admin-tab-body').forEach(b => {
@@ -806,6 +811,7 @@ export function triggerAdminRenderer(subTab) {
     renderAdminLiveTestsTable();
   }
   if (subTab === 'books') {
+    if (typeof window.switchAdminBooksSection === 'function') window.switchAdminBooksSection(window._adminBooksActiveSection || 'catalog');
     if (typeof window.renderAdminBooksManager === 'function') window.renderAdminBooksManager();
   }
   if (subTab === 'leaderboard') renderAdminLeaderboard();
@@ -830,6 +836,9 @@ export function triggerAdminRenderer(subTab) {
   if (subTab === 'subtabs') renderAdminSubtabsTable();
   if (subTab === 'evaluation') {
     populateEvalCategoryDropdown();
+    if (typeof window.switchAdminInnerSubtab === 'function') {
+      window.switchAdminInnerSubtab('evaluation', 'builder', true);
+    }
     if (typeof window.startNewEvaluationRuleDraft === 'function') {
       window.startNewEvaluationRuleDraft({ silent: true, skipScroll: true });
     } else {
@@ -882,6 +891,7 @@ export function triggerAdminRenderer(subTab) {
 window.toggleAdminEvalFullParameters = function(forceOpen) {
   const wrap = document.getElementById('admin-eval-full-params-wrapper');
   const btn = document.getElementById('btn-admin-toggle-eval-full-params');
+  const hint = document.getElementById('eval-params-collapse-hint');
   if (!wrap) return;
   const currentlyOpen = wrap.style.display !== 'none';
   const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !currentlyOpen;
@@ -890,6 +900,11 @@ window.toggleAdminEvalFullParameters = function(forceOpen) {
     btn.innerHTML = nextOpen
       ? '<i class="fa-solid fa-eye-slash"></i> Hide Full Parameters'
       : '<i class="fa-solid fa-eye"></i> Show Full Parameters';
+  }
+  if (hint) {
+    hint.textContent = nextOpen
+      ? 'Showing all evaluation parameters below.'
+      : 'Full parameters collapsed — click Show Full Parameters to customize.';
   }
 };
 
@@ -1543,26 +1558,41 @@ export function renderAdminRealtimeNotifications() {
   }).join('');
 }
 
+export function formatAdminLeaderboardDateLabel(raw) {
+  const iso = formatLocalDate(raw);
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '-';
+  const d = new Date(`${iso}T00:00:00`);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
 export function getFilteredAdminLeaderboardList() {
   const dateInput = document.getElementById('admin-leaderboard-date');
   const searchInput = document.getElementById('admin-search-leaderboard');
   const statusFilterSelect = document.getElementById('admin-filter-leaderboard-status');
   const catFilterSelect = document.getElementById('admin-filter-leaderboard-category');
+  const allAttemptsChk = document.getElementById('admin-lb-all-attempts-toggle');
 
-  // Only default to today's date on initial page load if never initialized and no search is active
+  const allHistory = (portalState.adminData && Array.isArray(portalState.adminData.history) && portalState.adminData.history.length > 0)
+    ? portalState.adminData.history
+    : ((portalState.globalData && Array.isArray(portalState.globalData.history)) ? portalState.globalData.history : (portalState.allTestHistoryList || []));
+
+  // On initial load, auto-select the most recent date that actually has submissions (never an empty today screen)
   const search = searchInput ? searchInput.value.toLowerCase().trim() : '';
   if (dateInput && !dateInput.value && !dateInput.dataset.initializedOnce && !search) {
     dateInput.dataset.initializedOnce = 'true';
-    dateInput.value = getLocalDateString();
+    const availableDates = allHistory
+      .map(h => formatLocalDate(h.Date || h.date || h.typingDate || h.timestamp))
+      .filter(d => d && /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort()
+      .reverse();
+    dateInput.value = availableDates[0] || '';
   }
 
   const selectedDate = dateInput ? dateInput.value : '';
   const statusFilter = statusFilterSelect ? statusFilterSelect.value : 'ALL';
   const catFilter = catFilterSelect ? catFilterSelect.value : 'ALL';
-
-  const allHistory = (portalState.adminData && Array.isArray(portalState.adminData.history) && portalState.adminData.history.length > 0)
-    ? portalState.adminData.history
-    : ((portalState.globalData && Array.isArray(portalState.globalData.history)) ? portalState.globalData.history : (portalState.allTestHistoryList || []));
+  const showAllAttempts = Boolean(allAttemptsChk && allAttemptsChk.checked);
 
   let filtered = [...allHistory];
   if (!search && selectedDate) {
@@ -1598,6 +1628,7 @@ export function getFilteredAdminLeaderboardList() {
     filtered = filtered.filter(h => String(h.Status || h.status || '').toUpperCase() === statusFilter.toUpperCase());
   }
 
+  // Sort best attempt first (Marks -> Net WPM -> Accuracy)
   filtered.sort((a, b) => {
     const marksDiff = (parseFloat(b.MarksObtained ?? b.marksObtained ?? 0) || 0) - (parseFloat(a.MarksObtained ?? a.marksObtained ?? 0) || 0);
     if (marksDiff !== 0) return marksDiff;
@@ -1606,20 +1637,37 @@ export function getFilteredAdminLeaderboardList() {
     return (parseFloat(b.AccuracyPercentage ?? b.accuracyPercentage ?? 0) || 0) - (parseFloat(a.AccuracyPercentage ?? a.accuracyPercentage ?? 0) || 0);
   });
 
+  // Group by best attempt per candidate by default (Superadmin test attempts remain included)
+  if (!showAllAttempts) {
+    const seenCandidates = new Set();
+    const deduped = [];
+    for (const row of filtered) {
+      const cid = String(row.UserID || row.userId || row.UserName || row.userName || '').trim().toLowerCase();
+      if (!cid || !seenCandidates.has(cid)) {
+        if (cid) seenCandidates.add(cid);
+        deduped.push(row);
+      }
+    }
+    filtered = deduped;
+  }
+
   return filtered;
 }
 
 export function renderAdminLeaderboard() {
   const container = document.getElementById('admin-leaderboard-container');
   const pageIndicator = document.getElementById('admin-leaderboard-page-indicator');
+  const prevBtn = document.getElementById('admin-lb-prev-btn');
+  const nextBtn = document.getElementById('admin-lb-next-btn');
   const dateInput = document.getElementById('admin-leaderboard-date');
   if (!container) return;
 
   const filtered = getFilteredAdminLeaderboardList();
   window.__adminLeaderboardFilteredList = filtered;
-  const selectedDate = dateInput && dateInput.value ? dateInput.value : 'All Dates';
+  const selectedDateLabel = dateInput && dateInput.value
+    ? formatAdminLeaderboardDateLabel(dateInput.value)
+    : 'All Dates';
 
-  // Populate KPI Strip (Requirement #11)
   const kpiTotal = document.getElementById('adm-lb-kpi-total');
   const kpiPassed = document.getElementById('adm-lb-kpi-passrate') || document.getElementById('adm-lb-kpi-passed');
   const kpiWpm = document.getElementById('adm-lb-kpi-topwpm') || document.getElementById('adm-lb-kpi-wpm');
@@ -1646,14 +1694,26 @@ export function renderAdminLeaderboard() {
   const paginatedList = filtered.slice(startIndex, startIndex + ADMIN_LEADERBOARD_PER_PAGE);
 
   if (pageIndicator) {
-    pageIndicator.innerText = `Page ${portalState.currentAdminLeaderboardPage} of ${totalPages} (${filtered.length} ranked submissions)`;
+    pageIndicator.innerText = `Page ${portalState.currentAdminLeaderboardPage} of ${totalPages} (${filtered.length} ranked ${filtered.length === 1 ? 'entry' : 'entries'})`;
+  }
+  if (prevBtn) prevBtn.disabled = portalState.currentAdminLeaderboardPage <= 1 || filtered.length === 0;
+  if (nextBtn) nextBtn.disabled = portalState.currentAdminLeaderboardPage >= totalPages || filtered.length === 0;
+
+  // Also sync any unlabeled prev/next buttons inside the leaderboard pagination wrapper
+  const lbPagerWrap = pageIndicator?.parentElement;
+  if (lbPagerWrap) {
+    lbPagerWrap.querySelectorAll('button').forEach((b) => {
+      const txt = (b.textContent || '').toLowerCase();
+      if (txt.includes('prev')) b.disabled = portalState.currentAdminLeaderboardPage <= 1 || filtered.length === 0;
+      if (txt.includes('next')) b.disabled = portalState.currentAdminLeaderboardPage >= totalPages || filtered.length === 0;
+    });
   }
 
   if (paginatedList.length === 0) {
     container.innerHTML = `
       <div style="text-align: center; padding: 28px 18px; color: var(--text-muted); font-size: 13px;">
         <i class="fa-solid fa-trophy" style="font-size: 24px; color: #f59e0b; margin-bottom: 8px; display: block;"></i>
-        No test submissions found for <strong>${escapeHtml(selectedDate)}</strong> with the active filters.
+        No test submissions found for <strong>${escapeHtml(selectedDateLabel)}</strong> with the active filters.
         <div style="margin-top: 8px;">
           <button type="button" class="btn btn-sm btn-secondary" onclick="const d=document.getElementById('admin-leaderboard-date'); if(d){d.value='';} const s=document.getElementById('admin-filter-leaderboard-status'); if(s){s.value='ALL';} const c=document.getElementById('admin-filter-leaderboard-category'); if(c){c.value='ALL';} renderAdminLeaderboard();">
             <i class="fa-solid fa-globe"></i> Show All-Time Leaderboard Records
@@ -1666,7 +1726,7 @@ export function renderAdminLeaderboard() {
 
   let html = `
     <div class="table-container">
-    <table style="width:100%; min-width:880px; border-collapse:collapse; font-size:12.5px;">
+    <table style="width:100%; min-width:900px; border-collapse:collapse; font-size:12.5px;">
       <thead>
         <tr style="background: var(--background); border-bottom: 2px solid var(--border); text-align: left;">
           <th style="padding: 10px 12px;">Rank</th>
@@ -1684,6 +1744,7 @@ export function renderAdminLeaderboard() {
       <tbody>
   `;
 
+  let medalCounter = 0;
   paginatedList.forEach((h, index) => {
     const globalIdx = startIndex + index;
     const globalRank = globalIdx + 1;
@@ -1692,24 +1753,36 @@ export function renderAdminLeaderboard() {
     const dual = computeLeaderboardDualSpeeds(h);
     const eName = escapeHtml(dual.exerciseName || h.ExamName || h.examName || '-');
     const rName = escapeHtml(dual.ruleName || '');
-    const rawDate = h.Date || h.date || h.typingDate || '';
-    const dateStr = escapeHtml(formatLocalDate(rawDate) || '-');
-    const acc = parseFloat(h.AccuracyPercentage ?? h.accuracyPercentage ?? 0).toFixed(1);
-    const marks = escapeHtml(h.MarksObtained ?? h.marksObtained ?? '-');
+    const rawDate = h.Date || h.date || h.typingDate || h.timestamp || '';
+    const dateStr = escapeHtml(formatAdminLeaderboardDateLabel(rawDate));
+    const accNum = parseFloat(h.AccuracyPercentage ?? h.accuracyPercentage ?? 0) || 0;
+    const acc = accNum.toFixed(1);
+    const rawMarks = h.MarksObtained ?? h.marksObtained;
+    const marksNum = Number(rawMarks);
+    const marks = (rawMarks !== undefined && rawMarks !== null && rawMarks !== '' && !isNaN(marksNum)) ? marksNum.toFixed(2) : '0.00';
     const grossSpd = h.GrossSpeed ?? h.grossSpeed ?? dual.allottedSpeed;
     const status = String(h.Status || h.status || 'FAILED').toUpperCase();
     const isPassed = status === 'PASSED';
+    const elapsedSec = Number(h.TimeTakenSeconds ?? h.timeTakenSeconds ?? h.ElapsedSeconds ?? h.elapsedSeconds ?? h.DurationUsedSec ?? 0) || 0;
+    const subWpmNum = parseFloat(dual.submittedSpeed) || 0;
+    const isSuspicious = Boolean((subWpmNum >= 140 && elapsedSec > 0 && elapsedSec <= 30) || (subWpmNum >= 180 && elapsedSec > 0 && elapsedSec <= 60));
 
-    const rankBadge = globalRank === 1
-      ? `<span style="background:linear-gradient(135deg,#f59e0b,#d97706); color:#fff; padding:2px 9px; border-radius:999px; font-weight:900; white-space:nowrap; display:inline-flex; align-items:center; gap:3px;">🥇 #1</span>`
-      : (globalRank === 2
-        ? `<span style="background:#94a3b8; color:#fff; padding:2px 9px; border-radius:999px; font-weight:900; white-space:nowrap; display:inline-flex; align-items:center; gap:3px;">🥈 #2</span>`
-        : (globalRank === 3
-          ? `<span style="background:#b45309; color:#fff; padding:2px 9px; border-radius:999px; font-weight:900; white-space:nowrap; display:inline-flex; align-items:center; gap:3px;">🥉 #3</span>`
-          : `<strong class="mono-num" style="white-space:nowrap;">#${globalRank}</strong>`));
+    // Suppress Gold/Silver/Bronze medals on FAILED or 0% rows
+    const qualifiesForMedal = isPassed && accNum > 0 && !isSuspicious;
+    let rankBadge = `<strong class="mono-num" style="white-space:nowrap;">#${globalRank}</strong>`;
+    if (qualifiesForMedal && startIndex === 0 && medalCounter < 3) {
+      medalCounter++;
+      if (medalCounter === 1) {
+        rankBadge = `<span style="background:linear-gradient(135deg,#f59e0b,#d97706); color:#fff; padding:2px 9px; border-radius:999px; font-weight:900; white-space:nowrap; display:inline-flex; align-items:center; gap:3px;">🥇 #${globalRank}</span>`;
+      } else if (medalCounter === 2) {
+        rankBadge = `<span style="background:#94a3b8; color:#fff; padding:2px 9px; border-radius:999px; font-weight:900; white-space:nowrap; display:inline-flex; align-items:center; gap:3px;">🥈 #${globalRank}</span>`;
+      } else if (medalCounter === 3) {
+        rankBadge = `<span style="background:#b45309; color:#fff; padding:2px 9px; border-radius:999px; font-weight:900; white-space:nowrap; display:inline-flex; align-items:center; gap:3px;">🥉 #${globalRank}</span>`;
+      }
+    }
 
     html += `
-      <tr style="border-bottom: 1px solid var(--border); ${globalRank <= 3 ? 'background: rgba(245,158,11,0.04);' : ''}">
+      <tr style="border-bottom: 1px solid var(--border); ${qualifiesForMedal && globalRank <= 3 ? 'background: rgba(245,158,11,0.04);' : (isSuspicious ? 'background: rgba(220,38,38,0.04);' : '')}">
         <td style="padding: 9px 12px; white-space: nowrap;">${rankBadge}</td>
         <td style="padding: 9px 12px;">
           <strong style="color: var(--secondary);">${uName}</strong>
@@ -1721,20 +1794,23 @@ export function renderAdminLeaderboard() {
         </td>
         <td style="padding: 9px 12px; font-size: 11.5px; color: var(--text-muted); white-space: nowrap;" class="mono-num">${dateStr}</td>
         <td style="padding: 9px 12px;" class="mono-num">
-          <strong style="color: #0284c7;">${dual.submittedSpeed} WPM</strong>
+          <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+            <strong style="color: ${isSuspicious ? '#dc2626' : '#0284c7'};">${dual.submittedSpeed} WPM</strong>
+            ${isSuspicious ? `<span class="rp-suspicious-badge" title="Unusually high WPM in very short time — review before awarding rank"><i class="fa-solid fa-flag"></i> Review</span>` : ''}
+          </div>
           <div style="font-size: 10.5px; color: var(--text-muted);">${dual.timeUsedLabel !== '—' ? `Taken: ${escapeHtml(dual.timeUsedLabel)}` : 'User Time'}</div>
         </td>
         <td style="padding: 9px 12px;" class="mono-num">
           <strong style="color: var(--primary);">${dual.allottedSpeed} WPM</strong>
           <div style="font-size: 10.5px; color: var(--text-muted);">${dual.timeAllottedLabel !== '—' ? `Allotted: ${escapeHtml(dual.timeAllottedLabel)}` : `Gross: ${grossSpd}`}</div>
         </td>
-        <td style="padding: 9px 12px; font-weight: 800; color: ${parseFloat(acc) >= 92 ? '#059669' : '#d97706'};" class="mono-num">${acc}%</td>
+        <td style="padding: 9px 12px; font-weight: 800; color: ${accNum >= 92 ? '#059669' : '#d97706'};" class="mono-num">${acc}%</td>
         <td style="padding: 9px 12px; font-weight: 800;" class="mono-num">${marks}</td>
         <td style="padding: 9px 12px;">
           <span class="role-badge" style="background: ${isPassed ? 'rgba(16,185,129,0.14)' : 'rgba(239,68,68,0.14)'}; color: ${isPassed ? '#059669' : '#dc2626'}; border: 1px solid ${isPassed ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.35)'};">${escapeHtml(status)}</span>
         </td>
         <td style="padding: 9px 12px; text-align: right;">
-          <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 10px; font-size: 11px; font-weight: 800; white-space: nowrap; color: #0284c7; border-color: rgba(2,132,199,0.35);" onclick="openAdminLeaderboardRowResultSheet(${globalIdx})" title="Open Full Evaluated Scorecard & Passage Diff">
+          <button type="button" class="btn btn-sm rp-outline-action-btn" style="padding: 4px 10px; font-size: 11px; font-weight: 700; white-space: nowrap;" onclick="openAdminLeaderboardRowResultSheet(${globalIdx})" title="Open Full Evaluated Scorecard & Passage Diff">
             <i class="fa-solid fa-file-invoice"></i> View Sheet
           </button>
         </td>
@@ -4404,7 +4480,7 @@ export function renderAdminBatchDiscussionBoard(showSyncToast = false) {
                       <i class="fa-solid fa-thumbtack" style="${m.pinned ? 'color:#d97706;' : ''}"></i>
                     </button>
                   ` : ''}
-                  <button type="button" class="btn btn-sm btn-danger rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Delete Item" onclick="deleteBatchGroupMessageById('${safeId}', '${safeBatch}')">
+                  <button type="button" class="btn btn-sm rp-soft-danger-btn rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Delete Item" onclick="deleteBatchGroupMessageById('${safeId}', '${safeBatch}')">
                     <i class="fa-solid fa-trash"></i>
                   </button>
                 </div>
@@ -4468,6 +4544,23 @@ export function populateAllBatchSelectDropdowns(force = false) {
               }
             }
           }
+          const formatBatchReadableDate = (raw) => {
+            const s = String(raw || '').trim();
+            if (!s) return '';
+            const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (m) {
+              const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+              if (!isNaN(dt.getTime())) return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+            }
+            const parsed = new Date(s);
+            if (!isNaN(parsed.getTime())) return parsed.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+            return s;
+          };
+          const countBadgeEl = document.getElementById('admin-total-batches-count-badge');
+          if (countBadgeEl) {
+            const openCnt = visibleBatches.filter(b => !getBatchAdmissionState(b).isClosed).length;
+            countBadgeEl.textContent = `${visibleBatches.length} Total · ${openCnt} Open`;
+          }
           chipsBar.innerHTML = visibleBatches.map(b => {
             const count = batchUserCounts.get(String(b || '').trim().toLowerCase()) || 0;
             const safeB = escJsAttr(b);
@@ -4476,16 +4569,18 @@ export function populateAllBatchSelectDropdowns(force = false) {
             const isClosed = admState.isClosed;
             const closeDate = admState.admissionCloseDate;
             const validUntilDate = String(vMap[b] || '').trim();
+            const fmtCloseDate = formatBatchReadableDate(closeDate);
+            const fmtValidDate = formatBatchReadableDate(validUntilDate);
             const monList = getBatchMonitorsList(b, monitorsMap);
             const monSummary = monList.length > 0
               ? `Monitors (${monList.length}/${MAX_MONITORS_PER_BATCH}): ${monList.map(m => m.userName || m.userId).join(', ')}`
               : 'No monitor assigned';
             const statusLabel = isClosed
-              ? (admState.reason === 'date' && closeDate ? `Closed (${closeDate})` : 'Closed Manually')
-              : (closeDate ? `Open · Adm Closes ${closeDate}` : 'Admission Open');
+              ? (admState.reason === 'date' && fmtCloseDate ? `Closed (${fmtCloseDate})` : 'Closed Manually')
+              : (fmtCloseDate ? `Open · Adm Closes ${fmtCloseDate}` : 'Admission Open');
             const toggleTitle = isClosed
               ? (admState.reason === 'date'
-                  ? `Auto-Closed after ${closeDate} — Click to Reopen Admission Manually`
+                  ? `Auto-Closed after ${fmtCloseDate} — Click to Reopen Admission Manually`
                   : 'Manually Closed — Click to Reopen Admission')
               : 'Admission Open — Click to Close Admission Manually';
             return `
@@ -4495,15 +4590,15 @@ export function populateAllBatchSelectDropdowns(force = false) {
                     <button type="button" onclick="quickFilterAdminUsersByBatch('${safeB}')" title="Filter students in ${escapeHtml(b)}" style="background:none; border:none; padding:0; font:inherit; font-size:13.5px; font-weight:800; color:var(--secondary); cursor:pointer; text-align:left; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                       ${escapeHtml(b)}
                     </button>
-                    <span class="tabular-nums" style="font-size:11px; font-weight:800; color:#4f46e5; background:rgba(79,70,229,0.1); padding:2px 7px; border-radius:6px;">
+                    <span class="tabular-nums" style="font-size:11px; font-weight:800; color:#4f46e5; background:rgba(79,70,229,0.1); padding:2px 7px; border-radius:6px; white-space:nowrap;">
                       ${count} Student${count === 1 ? '' : 's'}
                     </span>
-                    <span class="tabular-nums" style="font-size:11px; font-weight:800; color:${isClosed ? '#dc2626' : (closeDate ? '#b45309' : '#059669')}; background:${isClosed ? 'rgba(220,38,38,0.12)' : (closeDate ? 'rgba(217,119,6,0.12)' : 'rgba(16,185,129,0.12)')}; padding:2px 7px; border-radius:6px;">
+                    <span class="tabular-nums" style="font-size:11px; font-weight:800; color:${isClosed ? '#dc2626' : (closeDate ? '#b45309' : '#059669')}; background:${isClosed ? 'rgba(220,38,38,0.12)' : (closeDate ? 'rgba(217,119,6,0.12)' : 'rgba(16,185,129,0.12)')}; padding:2px 7px; border-radius:6px; white-space:nowrap;">
                       ${escapeHtml(statusLabel)}
                     </span>
                   </div>
                   <div class="tabular-nums" style="font-size:11.5px; color:var(--text-muted); margin-top:4px; display:flex; gap:10px; flex-wrap:wrap;">
-                    <span><i class="fa-regular fa-calendar-check" style="color:var(--primary);"></i> Valid Until: <strong style="color:var(--secondary);">${escapeHtml(validUntilDate || (b === 'RP-Trail' ? 'Permanent Free' : 'No Expiry'))}</strong></span>
+                    <span style="white-space:nowrap;"><i class="fa-regular fa-calendar-check" style="color:var(--primary);"></i> Valid Until: <strong style="color:var(--secondary);">${escapeHtml(fmtValidDate || (b === 'RP-Trail' ? 'Permanent Free' : 'No Expiry'))}</strong></span>
                     <span><i class="fa-solid fa-user-shield" style="color:#d97706;"></i> ${escapeHtml(monSummary)}</span>
                   </div>
                 </div>
@@ -4518,7 +4613,7 @@ export function populateAllBatchSelectDropdowns(force = false) {
                     <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" title="Edit batch name, validity, admission close date & status" onclick="openRenameInstituteBatchInline('${safeB}')">
                       <i class="fa-solid fa-pen-to-square"></i> Edit
                     </button>
-                    <button type="button" class="btn btn-danger btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" title="Delete batch" onclick="deleteInstituteBatch('${safeB}')">
+                    <button type="button" class="btn btn-sm rp-soft-danger-btn" style="padding:4px 9px; font-size:11px; min-height:28px;" title="Delete batch" onclick="deleteInstituteBatch('${safeB}')">
                       <i class="fa-solid fa-trash"></i> Delete
                     </button>
                   ` : ''}
@@ -4897,7 +4992,7 @@ export function openRenameInstituteBatchInline(oldBatchName) {
         return;
       }
       _pendingRenameOldBatchName = cleanOld;
-      const bar = document.getElementById('admin-rename-batch-inline-bar');
+      const modal = document.getElementById('admin-rename-batch-modal') || document.getElementById('admin-rename-batch-inline-bar');
       const label = document.getElementById('admin-rename-batch-old-label');
       const inp = document.getElementById('admin-rename-batch-new-input');
       const valInp = document.getElementById('admin-rename-batch-validity-input');
@@ -4917,17 +5012,16 @@ export function openRenameInstituteBatchInline(oldBatchName) {
       if (statusSel) {
         statusSel.value = admState.isClosed ? 'Closed' : 'Open';
       }
-      if (bar) bar.style.display = 'flex';
+      if (modal) modal.style.display = 'flex';
       if (inp) {
-        inp.focus();
-        inp.select();
+        setTimeout(() => { inp.focus(); inp.select(); }, 30);
       }
     }
 
 export function cancelRenameInstituteBatch() {
       _pendingRenameOldBatchName = '';
-      const bar = document.getElementById('admin-rename-batch-inline-bar');
-      if (bar) bar.style.display = 'none';
+      const modal = document.getElementById('admin-rename-batch-modal') || document.getElementById('admin-rename-batch-inline-bar');
+      if (modal) modal.style.display = 'none';
     }
 
 export async function confirmRenameInstituteBatch() {
@@ -5419,19 +5513,19 @@ export function renderAdminUsers() {
           kpiStrip.dataset.rpKpiSig = kpiSig;
           kpiStrip.innerHTML = `
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByKpi('ALL', 'ALL')" style="cursor:pointer;">
-            <span class="rp-saas-kpi-label">Total Registered</span>
+            <span class="rp-saas-kpi-label">Total Users</span>
             <span class="rp-saas-kpi-value mono-num">${totalU}</span>
           </div>
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByKpi('superadmin', 'ALL')" style="cursor:pointer;">
-            <span class="rp-saas-kpi-label">Superadmins / Admins</span>
+            <span class="rp-saas-kpi-label">Super / Admin</span>
             <span class="rp-saas-kpi-value mono-num" style="color:var(--primary);">${superU} / ${adminU}</span>
           </div>
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByBatch('MONITORS_ONLY')" style="cursor:pointer;">
-            <span class="rp-saas-kpi-label">Batch Monitors</span>
+            <span class="rp-saas-kpi-label">Monitors</span>
             <span class="rp-saas-kpi-value mono-num" style="color:#b45309;">${appointedMonitorsCount}</span>
           </div>
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByKpi('ALL', 'active')" style="cursor:pointer;">
-            <span class="rp-saas-kpi-label">Active Users</span>
+            <span class="rp-saas-kpi-label">Active</span>
             <span class="rp-saas-kpi-value mono-num" style="color:#059669;">${activeU}</span>
           </div>
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByKpi('ALL', 'unverified')" style="cursor:pointer;">
@@ -5439,8 +5533,8 @@ export function renderAdminUsers() {
             <span class="rp-saas-kpi-value mono-num" style="color:#d97706;">${unverifiedU}</span>
           </div>
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByBatch('RP-Trail')" style="cursor:pointer;" title="All registered users have permanent RP-Trial access (${freeOnlyU} Free-Only, ${paidBatchU} also in Paid Batches)">
-            <span class="rp-saas-kpi-label">RP-Trial (All / Free-Only)</span>
-            <span class="rp-saas-kpi-value mono-num" style="color:#0284c7;">${rpTrailAllU} <span style="font-size:12px; font-weight:700; color:var(--text-muted);">(${freeOnlyU} Free · ${paidBatchU} Paid)</span></span>
+            <span class="rp-saas-kpi-label">RP-Trial / Free</span>
+            <span class="rp-saas-kpi-value mono-num" style="color:#0284c7;">${rpTrailAllU} <span style="font-size:11.5px; font-weight:700; color:var(--text-muted);">(${freeOnlyU} Free · ${paidBatchU} Paid)</span></span>
           </div>
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByKpi('ALL', 'blocked')" style="cursor:pointer;">
             <span class="rp-saas-kpi-label">Blocked</span>
@@ -5516,17 +5610,22 @@ export function renderAdminUsers() {
           ? `Showing All ${users.length} matching user${users.length === 1 ? '' : 's'}`
           : `Page ${portalState.currentAdminUserPage} of ${totalPages} (${users.length} matching users)`;
       }
+      const usersPrevBtn = document.getElementById('admin-users-prev-btn');
+      const usersNextBtn = document.getElementById('admin-users-next-btn');
+      if (usersPrevBtn) usersPrevBtn.disabled = isShowAll || portalState.currentAdminUserPage <= 1;
+      if (usersNextBtn) usersNextBtn.disabled = isShowAll || portalState.currentAdminUserPage >= totalPages;
 
       if (paginatedUsers.length === 0) {
         if (window._isLoadingAdminData && allUsersRaw.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px; color: var(--primary); font-weight: 700;"><span class="mini-spin"></span> Syncing registered users &amp; role permissions from server...</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 20px; color: var(--primary); font-weight: 700;"><span class="mini-spin"></span> Syncing registered users &amp; role permissions from server...</td></tr>`;
         } else {
-          tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px; color: var(--text-muted);">No users match the selected filters. <button type="button" class="btn btn-sm btn-secondary" style="margin-left:8px;" onclick="quickFilterAdminUsersByKpi('ALL', 'ALL')">Reset Filters</button></td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 20px; color: var(--text-muted);">No users match the selected filters. <button type="button" class="btn btn-sm btn-secondary" style="margin-left:8px;" onclick="quickFilterAdminUsersByKpi('ALL', 'ALL')">Reset Filters</button></td></tr>`;
         }
         return;
       }
 
       const isSuperAdmin = portalState.currentUser && String(portalState.currentUser.role || '').toLowerCase() === 'superadmin';
+      const currentActorId = String(portalState.currentUser?.userId || portalState.currentUser?.UserID || '').trim().toLowerCase();
       const isAdminOrSuper = portalState.currentUser && ['superadmin', 'admin'].includes(String(portalState.currentUser.role || '').toLowerCase());
       window.__adminSessionPasswordCache = window.__adminSessionPasswordCache || {};
       let localLocksMap = {};
@@ -5537,7 +5636,18 @@ export function renderAdminUsers() {
         try {
           const uId = String(u.UserID ?? '');
           const uName = String(u.Name ?? '');
-          const safeNameAttr = uName.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+          const _escUserJsAttr = (val) => String(val ?? '')
+            .replace(/\\/g, '\\\\')
+            .replace(/'/g, "\\'")
+            .replace(/\r/g, '\\r')
+            .replace(/\n/g, '\\n')
+            .replace(/\u2028/g, '\\u2028')
+            .replace(/\u2029/g, '\\u2029')
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+          const safeNameAttr = _escUserJsAttr(uName);
           const uEmail = String(u.Email ?? '-');
           const uMobile = String(u.Mobile ?? '-');
           const uRole = String(u.Role || u.role || 'user').toLowerCase();
@@ -5548,9 +5658,10 @@ export function renderAdminUsers() {
           const monitorBatchesForUser = typeof getUserMonitorBatchesList === 'function' ? getUserMonitorBatchesList(uId) : [];
           const canEditTarget = isAdminOrSuper && (isSuperAdmin || (uRole !== 'admin' && uRole !== 'superadmin'));
           const isAutoFreeTier = Boolean(u.AutoSwitchedToFreeTier || userBatchesList.every(b => String(b || '').toLowerCase() === 'rp-trail'));
-          const safeUidAttr = uId.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-          const safePermsAttr = String(uPerms || 'ALL').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-          const safeStudentPermsAttr = String(uStudentPerms || 'ALL').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+          const safeUidAttr = _escUserJsAttr(uId);
+          const safeStatusAttr = _escUserJsAttr(uStatus);
+          const safePermsAttr = _escUserJsAttr(uPerms || 'ALL');
+          const safeStudentPermsAttr = _escUserJsAttr(uStudentPerms || 'ALL');
           const parsedRowAdminPerms = uRole === 'admin' ? parseAdminPermissionConfig(getEffectiveAdminRawPermissionsString(u)) : null;
           const parentPreviewName = String(u.ParentName || u.parentName || '').trim();
           const parentPreviewMobile = String(u.ParentMobile || u.parentMobile || '').trim();
@@ -5577,22 +5688,27 @@ export function renderAdminUsers() {
                 ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:6px; font-size:10.5px; font-weight:800; background:rgba(190,18,60,0.12); color:#be123c; border:1px solid rgba(190,18,60,0.3); margin-top:4px;" title="All devices locked & active sessions terminated until unlocked"><i class="fa-solid fa-lock"></i> Locked</span>`
                 : `<span style="display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:6px; font-size:10.5px; font-weight:800; background:rgba(5,150,105,0.12); color:#059669; border:1px solid rgba(5,150,105,0.28); margin-top:4px;" title="Account is active and can sign in normally"><i class="fa-solid fa-circle-check"></i> Active</span>`);
 
+          const isSelfRow = Boolean(currentActorId && uId.toLowerCase() === currentActorId);
+          const roleDisabled = (!isSuperAdmin && (uRole === 'admin' || uRole === 'superadmin')) || isSelfRow;
+          const roleDisabledTitle = isSelfRow
+            ? 'You cannot change your own role'
+            : ((!isSuperAdmin && (uRole === 'admin' || uRole === 'superadmin')) ? 'Only Superadmin can modify Admin/Superadmin roles' : '');
           const tr = document.createElement('tr');
           tr.innerHTML = `
-            <td style="min-width: 112px; vertical-align: top;">
-              <div class="mono-num" style="font-weight:700; color:var(--secondary); line-height:1.25;">${safeEscape(uId)}</div>
-              <div>${statusBadgeHtml}</div>
-            </td>
-            <td>
+            <td class="rp-users-sticky-col" style="min-width: 215px; vertical-align: top;">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <strong style="color:var(--secondary); font-size:13px;">${safeEscape(uName)}</strong>
                 ${monitorBatchesForUser.length > 0 ? `<span style="background:rgba(245,158,11,0.16); color:#b45309; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">🎖️ Monitor</span>` : ''}
                 ${hasAllAccess ? `<span style="background:rgba(16,185,129,0.15); color:#047857; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">★ All-Access</span>` : ''}
                 ${feeStatusLabel ? `<span style="background:rgba(79,70,229,0.1); color:#4f46e5; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700;">${safeEscape(feeStatusLabel)}</span>` : ''}
               </div>
-              <div style="font-size:10.5px; color:${isAutoFreeTier ? '#d97706' : '#059669'}; font-weight:700; margin-top:2px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:3px;">
+                <span class="mono-num" style="font-size:11px; font-weight:700; color:var(--text-muted);">${safeEscape(uId)}</span>
+                ${statusBadgeHtml.replace('margin-top:4px;', 'margin-top:0;')}
+              </div>
+              <div style="font-size:10.5px; color:${isAutoFreeTier ? '#d97706' : '#059669'}; font-weight:700; margin-top:4px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <span><i class="fa-solid fa-calendar-check"></i> <strong id="user-validity-badge-${safeEscape(uId)}">${safeEscape(safeGetValidity(u))}</strong></span>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding:1px 6px; font-size:9.5px; font-weight:700;" onclick="promptAdminQuickExtendUserValidity('${safeUidAttr}', '${safeNameAttr}')">Edit Validity</button>
+                <button type="button" class="rp-inline-link-btn" onclick="promptAdminQuickExtendUserValidity('${safeUidAttr}', '${safeNameAttr}')">Edit Validity</button>
               </div>
               ${(() => {
                 const pNameLow = parentPreviewName.toLowerCase();
@@ -5607,24 +5723,24 @@ export function renderAdminUsers() {
                   (pEmailLow && pEmailLow !== sEmailLow)
                 );
                 if (!hasDiffParent) {
-                  return `<div style="font-size:10px; color:#059669; font-weight:700; margin-top:2px;" title="Parent details match student details"><i class="fa-solid fa-circle-check"></i> Parent: ✓ Same</div>`;
+                  return `<div style="font-size:10px; color:#059669; font-weight:700; margin-top:2px;" title="Parent details match student details"><i class="fa-solid fa-circle-check"></i> Parent: Same</div>`;
                 }
                 return `<div style="font-size:10px; color:var(--text-muted); font-weight:600; margin-top:2px;">Parent: <strong style="color:var(--secondary);">${safeEscape(parentPreviewName || '-')}</strong>${pMob10 ? ` · ${safeEscape(pMob10)}` : ''}</div>`;
               })()}
             </td>
-            <td style="min-width: 205px; word-break: break-word;">
+            <td style="min-width: 195px; vertical-align: top;">
               <div style="display:flex; flex-direction:column; gap:5px;">
                 <div>
-                  <div style="font-size:12px; font-weight:600; color:var(--secondary); word-break:break-all;"><i class="fa-regular fa-envelope" style="color:var(--primary); font-size:11px; margin-right:4px;"></i>${safeEscape(uEmail)}</div>
+                  <div style="font-size:12px; font-weight:600; color:var(--secondary); white-space:nowrap;" title="${safeEscape(uEmail)}"><i class="fa-regular fa-envelope" style="color:var(--primary); font-size:11px; margin-right:4px;"></i>${safeEscape(uEmail)}</div>
                   <div style="font-size:10px; font-weight:700; margin-top:1px; color:${isEmailVer ? '#059669' : '#d97706'};">${isEmailVer ? '✓ Email Verified' : '⏳ Pending Email'}</div>
                 </div>
                 <div style="border-top:1px dashed var(--border); padding-top:4px;">
-                  <div class="mono-num" style="font-size:12px; font-weight:700; color:var(--secondary);"><i class="fa-solid fa-phone" style="color:#0284c7; font-size:10.5px; margin-right:4px;"></i>${safeEscape(uMobile)}</div>
+                  <div class="mono-num" style="font-size:12px; font-weight:700; color:var(--secondary); white-space:nowrap;"><i class="fa-solid fa-phone" style="color:#0284c7; font-size:10.5px; margin-right:4px;"></i>${safeEscape(uMobile)}</div>
                   <div style="font-size:10px; font-weight:700; margin-top:1px; color:${isMobileVer ? '#059669' : '#d97706'};">${isMobileVer ? '✓ Mobile Verified' : '⏳ Pending Mobile'}</div>
                 </div>
               </div>
             </td>
-            <td style="min-width: 175px;">
+            <td style="min-width: 165px; vertical-align: top;">
               <div style="display:flex; flex-direction:column; gap:6px; align-items:flex-start;">
                 <div style="display:flex; flex-wrap:wrap; gap:4px;">${assignedBadgesHtml}</div>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; color:#4f46e5; border-color:rgba(79,70,229,0.35); white-space:nowrap;" onclick="openAdminUserBatchManagerModal('${safeUidAttr}')">
@@ -5632,13 +5748,14 @@ export function renderAdminUsers() {
                 </button>
               </div>
             </td>
-            <td style="min-width: 115px;">
-              <select class="form-control" style="padding:4px 8px; min-height:30px; min-width:105px; font-size:12px; font-weight:700; margin:0;" onchange="handleUserRoleSelectChange('${safeUidAttr}', this.value, '${uStatus}', '${safeNameAttr}', '${safePermsAttr}', '${safeStudentPermsAttr}')" ${(!isSuperAdmin && (uRole === 'admin' || uRole === 'superadmin')) ? 'disabled title="Only Superadmin can modify Admin/Superadmin roles"' : ''}>
+            <td style="min-width: 132px; vertical-align: top;">
+              <select class="form-control" style="padding:4px 8px; min-height:30px; min-width:124px; font-size:12px; font-weight:700; margin:0;" onchange="handleUserRoleSelectChange('${safeUidAttr}', this.value, '${safeStatusAttr}', '${safeNameAttr}', '${safePermsAttr}', '${safeStudentPermsAttr}')" ${roleDisabled ? `disabled title="${safeEscape(roleDisabledTitle)}"` : ''}>
                 <option value="user" ${uRole==='user'?'selected':''}>User</option>
                 <option value="member" ${uRole==='member'?'selected':''}>Member</option>
                 <option value="admin" ${uRole==='admin'?'selected':''}>Admin</option>
                 ${isSuperAdmin || uRole==='superadmin' ? `<option value="superadmin" ${uRole==='superadmin'?'selected':''}>Superadmin</option>` : ''}
               </select>
+              ${isSelfRow ? `<div style="font-size:10px; color:var(--text-muted); margin-top:3px;">Your account</div>` : ''}
               ${uRole === 'member' ? (() => {
                 const sc = String(u.MemberAccessScope || u.memberAccessScope || 'ALL_PAST_CURRENT_UPCOMING').toUpperCase();
                 const scMap = {
@@ -5653,28 +5770,28 @@ export function renderAdminUsers() {
                 </div>`;
               })() : ''}
             </td>
-            <td style="min-width: 205px;">
+            <td style="min-width: 150px; vertical-align: top;">
               ${(() => {
                 const isDevicesLocked = Boolean(u.AllDevicesLocked || u.allDevicesLocked || uStatus === 'locked' || (localLocksMap[uId] && localLocksMap[uId].locked));
-                const canBlockOrLock = canEditTarget && uRole !== 'superadmin';
+                const canBlockOrLock = canEditTarget && uRole !== 'superadmin' && !isSelfRow;
                 return `
-                  <div style="display:flex; flex-direction:column; gap:5px;">
-                    <div style="display:flex; gap:5px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
-                      ${canEditTarget ? `
-                        <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openAdminEditUserModal('${safeUidAttr}', false)" title="Edit Name, Email, Mobile, Parent Details & Password"><i class="fa-solid fa-user-pen"></i> Edit</button>
-                        ${isSuperAdmin ? `<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openSuperadminPermissionsModal('${safeUidAttr}', '${safeNameAttr}', '${uRole}', '${uStatus}', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="${(uRole === 'admin' || uRole === 'superadmin') ? 'Superadmin Only: Configure Portal Tabs, Admin Subtabs & Material Scope' : 'Superadmin Only: Configure Student Portal Tabs & Special Course Access'}"><i class="fa-solid fa-key"></i> Tabs</button>` : ''}
-                      ` : ''}
-                      ${canBlockOrLock ? (uStatus === 'blocked'
-                        ? `<button type="button" class="btn btn-success btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="updateUserRole('${safeUidAttr}', '${uRole}', 'active', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="Restore student account login access"><i class="fa-solid fa-unlock"></i> Unblock</button>`
-                        : `<button type="button" class="btn btn-danger btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="updateUserRole('${safeUidAttr}', '${uRole}', 'blocked', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="Suspend student account (prevents login & ends active sessions)"><i class="fa-solid fa-ban"></i> Block</button>`)
-                        : ''}
-                    </div>
+                  <div style="display:flex; gap:5px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
+                    ${canEditTarget ? `
+                      <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openAdminEditUserModal('${safeUidAttr}', false)" title="Edit Name, Email, Mobile, Parent Details & Password"><i class="fa-solid fa-user-pen"></i> Edit</button>
+                      ${isSuperAdmin ? `<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openSuperadminPermissionsModal('${safeUidAttr}', '${safeNameAttr}', '${uRole}', '${safeStatusAttr}', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="${(uRole === 'admin' || uRole === 'superadmin') ? 'Superadmin Only: Configure Portal Tabs, Admin Subtabs & Material Scope' : 'Superadmin Only: Configure Student Portal Tabs & Special Course Access'}"><i class="fa-solid fa-key"></i> Tabs</button>` : ''}
+                    ` : ''}
                     ${canBlockOrLock ? `
-                      <div style="display:flex; gap:4px; flex-wrap:wrap;">
-                        ${isDevicesLocked
-                          ? `<button type="button" class="btn btn-sm btn-success rp-cross-device-lock-btn" style="font-size:10px; padding:3px 8px; min-height:24px;" onclick="window.lockUserAcrossAllDevices('${safeUidAttr}', 'UNLOCK')" title="Allow this student to sign in on devices again"><i class="fa-solid fa-unlock"></i> Unlock Devices</button>`
-                          : `<button type="button" class="btn btn-sm btn-danger rp-cross-device-lock-btn" style="font-size:10px; padding:3px 8px; min-height:24px; background:#be123c;" onclick="window.lockUserAcrossAllDevices('${safeUidAttr}', 'LOCK_ALL')" title="Security lock: immediately log out every active phone/PC session and lock device access"><i class="fa-solid fa-mobile-screen-button"></i> Lock All Devices</button>`}
-                      </div>
+                      <details class="rp-action-menu">
+                        <summary class="btn btn-secondary btn-sm" style="padding:4px 8px; min-height:28px;" title="More security actions" aria-label="More actions for ${safeEscape(uName)}"><i class="fa-solid fa-ellipsis-vertical"></i></summary>
+                        <div class="rp-action-menu-list">
+                          ${uStatus === 'blocked'
+                            ? `<button type="button" onclick="this.closest('details').open=false; updateUserRole('${safeUidAttr}', '${uRole}', 'active', '${safePermsAttr}', '${safeStudentPermsAttr}')"><i class="fa-solid fa-unlock" style="color:#059669;"></i> Unblock Account</button>`
+                            : `<button type="button" class="is-danger" onclick="this.closest('details').open=false; rpConfirmDelete('Block User Account?', 'Suspend ${safeNameAttr} (${safeUidAttr})? They will not be able to sign in until unblocked.', () => updateUserRole('${safeUidAttr}', '${uRole}', 'blocked', '${safePermsAttr}', '${safeStudentPermsAttr}'))"><i class="fa-solid fa-ban"></i> Block Account</button>`}
+                          ${isDevicesLocked
+                            ? `<button type="button" onclick="this.closest('details').open=false; window.lockUserAcrossAllDevices('${safeUidAttr}', 'UNLOCK')"><i class="fa-solid fa-unlock" style="color:#059669;"></i> Unlock Devices</button>`
+                            : `<button type="button" class="is-danger" onclick="this.closest('details').open=false; rpConfirmDelete('Lock All Devices?', 'Log out every active session and lock device access for ${safeNameAttr}?', () => window.lockUserAcrossAllDevices('${safeUidAttr}', 'LOCK_ALL'))"><i class="fa-solid fa-mobile-screen-button"></i> Lock All Devices</button>`}
+                        </div>
+                      </details>
                     ` : ''}
                   </div>
                 `;
@@ -6064,15 +6181,21 @@ export function openAdminEditUserModal(userId, focusPassword) {
         if (nameEl) nameEl.value = u.Name || '';
         if (emailEl) emailEl.value = u.Email || '';
         if (mobEl) mobEl.value = String(u.Mobile || '').replace(/[^0-9]/g, '').slice(-10);
-        if (pNameEl) pNameEl.value = u.ParentName || u.parentName || u.Name || '';
-        if (pMobEl) pMobEl.value = String(u.ParentMobile || u.parentMobile || u.Mobile || '').replace(/[^0-9]/g, '').slice(-10);
-        if (pEmailEl) pEmailEl.value = u.ParentEmail || u.parentEmail || u.Email || '';
+        const stuName = String(u.Name || '').trim();
+        const stuMob = String(u.Mobile || '').replace(/[^0-9]/g, '').slice(-10);
+        const stuEmail = String(u.Email || '').trim().toLowerCase();
+        const rawPName = String(u.ParentName || u.parentName || '').trim();
+        const rawPMob = String(u.ParentMobile || u.parentMobile || '').replace(/[^0-9]/g, '').slice(-10);
+        const rawPEmail = String(u.ParentEmail || u.parentEmail || '').trim().toLowerCase();
+        if (pNameEl) pNameEl.value = (rawPName && rawPName.toLowerCase() !== stuName.toLowerCase()) ? rawPName : '';
+        if (pMobEl) pMobEl.value = (rawPMob && rawPMob !== stuMob) ? rawPMob : '';
+        if (pEmailEl) pEmailEl.value = (rawPEmail && rawPEmail !== stuEmail) ? rawPEmail : '';
         if (passInput) {
           passInput.value = '';
           passInput.type = 'password';
         }
         if (hint) {
-          hint.textContent = 'Current password: Your Preferred Password (securely hashed on server). Use Reset & Copy above or enter a custom password below.';
+          hint.textContent = 'Password is stored securely (hashed). Leave blank to keep unchanged.';
         }
         window.renderAdminEditModalTempPasswordBox(u.UserID || '', false);
         if (ev) {
@@ -6135,7 +6258,7 @@ export async function saveAdminEditedUserDetails() {
         if (!/^\d{10}$/.test(mobile)) return showToast('Please enter a valid 10-digit Mobile Number.');
         if (parentMobile && !/^\d{10}$/.test(parentMobile)) return showToast('Parent Mobile must be 10 digits (or leave blank to use student mobile).');
         if (parentEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail)) return showToast('Please enter a valid Parent Email ID (or leave blank).');
-        if (newPassword && newPassword.length < 6) return showToast('New password must be at least 6 characters long.');
+        if (newPassword && newPassword.length < 8) return showToast('New password must be at least 8 characters long.');
 
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mini-spin"></span> Saving...'; }
         const res = await apiCall('adminUpdateUserDetails', {
@@ -6550,36 +6673,79 @@ export function syncAdminUploadBatchCheckboxes(changedChk = null) {
       const allChk = grid.querySelector('.adm-upload-batch-chk[value="ALL"]');
       const batchChks = Array.from(grid.querySelectorAll('.adm-upload-batch-chk')).filter(c => c.value !== 'ALL');
 
-      if (changedChk && changedChk.value === 'ALL' && changedChk.checked) {
-        batchChks.forEach(c => { c.checked = false; });
-      } else if (changedChk && changedChk.value !== 'ALL' && changedChk.checked && allChk) {
-        allChk.checked = false;
+      const setBatchChkVisual = (chk, disabled) => {
+        chk.disabled = disabled;
+        const lbl = chk.closest('label');
+        if (lbl) {
+          lbl.style.opacity = disabled ? '0.6' : '1';
+          lbl.style.cursor = disabled ? 'not-allowed' : 'pointer';
+        }
+      };
+
+      if (changedChk && changedChk.value === 'ALL') {
+        if (changedChk.checked) {
+          batchChks.forEach(c => {
+            c.checked = true;
+            setBatchChkVisual(c, true);
+          });
+        } else {
+          batchChks.forEach(c => {
+            c.checked = false;
+            setBatchChkVisual(c, false);
+          });
+        }
+      } else if (changedChk && changedChk.value !== 'ALL') {
+        if (changedChk.checked && allChk) {
+          allChk.checked = false;
+          batchChks.forEach(c => setBatchChkVisual(c, false));
+        }
+      } else {
+        // Initial render / programmatic sync
+        if (allChk && allChk.checked) {
+          batchChks.forEach(c => {
+            c.checked = true;
+            setBatchChkVisual(c, true);
+          });
+        } else {
+          batchChks.forEach(c => setBatchChkVisual(c, false));
+        }
       }
 
-      const selectedBatches = batchChks.filter(c => c.checked).map(c => c.value);
-      let finalVal = 'ALL';
-      if (selectedBatches.length > 0) {
-        finalVal = selectedBatches.join(', ');
-      } else if (allChk) {
-        allChk.checked = true;
+      const isAllActive = Boolean(allChk && allChk.checked);
+      const selectedBatches = isAllActive ? [] : batchChks.filter(c => c.checked).map(c => c.value);
+      let finalVal = '';
+      if (isAllActive) {
         finalVal = 'ALL';
-      } else if (batchChks.length > 0) {
+      } else if (selectedBatches.length > 0) {
+        finalVal = selectedBatches.join(', ');
+      } else if (changedChk === null && allChk) {
+        allChk.checked = true;
+        batchChks.forEach(c => {
+          c.checked = true;
+          setBatchChkVisual(c, true);
+        });
+        finalVal = 'ALL';
+      } else if (changedChk === null && batchChks.length > 0) {
         batchChks[0].checked = true;
         finalVal = batchChks[0].value;
-      } else {
-        finalVal = '';
       }
 
       if (hiddenInp) hiddenInp.value = finalVal;
       if (badgeEl) {
         if (finalVal === 'ALL') {
           badgeEl.innerText = '🌐 All Batches';
+          badgeEl.style.color = 'var(--primary)';
         } else if (!finalVal) {
-          badgeEl.innerText = 'No Batch Selected';
+          badgeEl.innerText = 'Select at least 1 batch';
+          badgeEl.style.color = '#dc2626';
         } else {
           const count = selectedBatches.length || 1;
           badgeEl.innerText = count === 1 ? `👥 1 Batch: ${finalVal}` : `👥 ${count} Batches Selected`;
+          badgeEl.style.color = 'var(--primary)';
         }
+      }
+      if (typeof window.syncAdminUploadSubmitButtonState === 'function') {
+        window.syncAdminUploadSubmitButtonState();
       }
     }
 
@@ -6598,18 +6764,23 @@ export function setAdminUploadSelectedBatches(rawBatchStr = 'ALL') {
 
       if (isAll && allChk) {
         allChk.checked = true;
-        batchChks.forEach(c => { c.checked = false; });
+        batchChks.forEach(c => { c.checked = true; c.disabled = true; });
       } else {
         if (allChk) allChk.checked = false;
         let matchedAny = false;
         batchChks.forEach(c => {
+          c.disabled = false;
           const hit = targetLowerSet.has(c.value.toLowerCase());
           c.checked = hit;
           if (hit) matchedAny = true;
         });
         if (!matchedAny) {
-          if (allChk) allChk.checked = true;
-          else if (batchChks.length > 0) batchChks[0].checked = true;
+          if (allChk) {
+            allChk.checked = true;
+            batchChks.forEach(c => { c.checked = true; c.disabled = true; });
+          } else if (batchChks.length > 0) {
+            batchChks[0].checked = true;
+          }
         }
       }
       syncAdminUploadBatchCheckboxes(null);
@@ -6619,11 +6790,11 @@ export function getAdminUploadSelectedBatchesValue() {
       const grid = document.getElementById('adm-upload-batches-checkbox-grid');
       if (grid) {
         const allChk = grid.querySelector('.adm-upload-batch-chk[value="ALL"]');
+        if (allChk && allChk.checked) return 'ALL';
         const selected = Array.from(grid.querySelectorAll('.adm-upload-batch-chk'))
-          .filter(c => c.value !== 'ALL' && c.checked)
+          .filter(c => c.value !== 'ALL' && !c.disabled && c.checked)
           .map(c => c.value);
         if (selected.length > 0) return selected.join(', ');
-        if (allChk && allChk.checked) return 'ALL';
         return '';
       }
       return document.getElementById('adm-upload-batch')?.value || 'ALL';
@@ -6636,10 +6807,10 @@ export function selectAllSuperadminPermUploadBatches(selectAll = true) {
       const batchChks = Array.from(grid.querySelectorAll('.admin-upload-batch-perm-chk')).filter(c => c.value !== 'ALL');
       if (selectAll) {
         if (allChk) allChk.checked = true;
-        batchChks.forEach(c => { c.checked = false; });
+        batchChks.forEach(c => { c.checked = true; c.disabled = true; });
       } else {
         if (allChk) allChk.checked = false;
-        batchChks.forEach(c => { c.checked = false; });
+        batchChks.forEach(c => { c.checked = false; c.disabled = false; });
       }
     }
 
@@ -6648,10 +6819,15 @@ export function syncSuperadminPermUploadBatchChk(changedChk = null) {
       if (!grid || !changedChk) return;
       const allChk = grid.querySelector('.admin-upload-batch-perm-chk[value="ALL"]');
       const batchChks = Array.from(grid.querySelectorAll('.admin-upload-batch-perm-chk')).filter(c => c.value !== 'ALL');
-      if (changedChk.value === 'ALL' && changedChk.checked) {
-        batchChks.forEach(c => { c.checked = false; });
+      if (changedChk.value === 'ALL') {
+        if (changedChk.checked) {
+          batchChks.forEach(c => { c.checked = true; c.disabled = true; });
+        } else {
+          batchChks.forEach(c => { c.checked = false; c.disabled = false; });
+        }
       } else if (changedChk.value !== 'ALL' && changedChk.checked && allChk) {
         allChk.checked = false;
+        batchChks.forEach(c => { c.disabled = false; });
       }
     }
 
@@ -6706,8 +6882,12 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
       }
       if (modalSubtitleEl) {
         modalSubtitleEl.innerText = isAdminRole
-          ? 'Configure granular access across all 19 Portal Navigation Tabs, all 15 Admin Panel Subtabs, Upload Types, Upload Batches, and Material Viewing Scope.'
+          ? 'Configure granular access across all 19 Portal Navigation Tabs, all 16 Admin Panel Subtabs, Upload Types, Upload Batches, and Material Viewing Scope.'
           : 'Configure which of the 7 Core Special Courses and Companion Portal Tabs are unlocked for this student. (Weak Outline Vault, Touch-Typing Studio & CBT Revision are always available for all batches including Free Batch.)';
+      }
+      const lockedBanner = document.getElementById('superadmin-perm-locked-banner');
+      if (lockedBanner) {
+        lockedBanner.style.display = roleLower === 'superadmin' ? 'flex' : 'none';
       }
       if (label) {
         label.innerText = isAdminRole
@@ -6757,29 +6937,42 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
       });
 
       document.querySelectorAll('.admin-perm-chk').forEach(chk => {
-        chk.checked = isAdminRole ? adminList.includes(chk.value.toLowerCase()) : false;
+        if (roleLower === 'superadmin') {
+          chk.checked = true;
+          chk.disabled = true;
+        } else {
+          chk.disabled = false;
+          chk.checked = isAdminRole ? adminList.includes(chk.value.toLowerCase()) : false;
+        }
       });
 
       // 3. Populate Allowed Material Types for Upload
       const allowedTypesList = parsedPerms.uploadTypes === 'ALL' ? Array.from(ALL_ADMIN_UPLOAD_TYPES) : parsedPerms.uploadTypes;
       document.querySelectorAll('.admin-upload-type-chk').forEach(chk => {
         const normVal = normalizeUploadMaterialTypeKey(chk.value);
-        chk.checked = isAdminRole ? allowedTypesList.includes(normVal) : false;
+        if (roleLower === 'superadmin') {
+          chk.checked = true;
+          chk.disabled = true;
+        } else {
+          chk.disabled = false;
+          chk.checked = isAdminRole ? allowedTypesList.includes(normVal) : false;
+        }
       });
 
       // 4. Populate Allowed Batches for Material Upload
       const instituteBatches = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [];
       const batchesGrid = document.getElementById('superadmin-perm-upload-batches-grid');
       if (batchesGrid) {
-        const isAllBatchesAllowed = parsedPerms.uploadBatches === 'ALL';
+        const isAllBatchesAllowed = roleLower === 'superadmin' || parsedPerms.uploadBatches === 'ALL';
         const allowedBatchLowerSet = new Set(
           Array.isArray(parsedPerms.uploadBatches) ? parsedPerms.uploadBatches.map(b => b.toLowerCase()) : []
         );
-        const allChip = `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:4px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="admin-upload-batch-perm-chk" value="ALL" ${isAdminRole && isAllBatchesAllowed ? 'checked' : ''} onchange="syncSuperadminPermUploadBatchChk(this)"> 🌐 All Batches (Unrestricted)</label>`;
+        const allChip = `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:4px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="admin-upload-batch-perm-chk" value="ALL" ${isAdminRole && isAllBatchesAllowed ? 'checked' : ''} ${roleLower === 'superadmin' ? 'disabled' : ''} onchange="syncSuperadminPermUploadBatchChk(this)"> 🌐 All Batches (Unrestricted)</label>`;
         const batchChips = instituteBatches.map(b => {
           const safeB = escapeHtml(b);
-          const isChecked = isAdminRole && !isAllBatchesAllowed && allowedBatchLowerSet.has(String(b).toLowerCase());
-          return `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; cursor:pointer; padding:4px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="admin-upload-batch-perm-chk" value="${safeB}" ${isChecked ? 'checked' : ''} onchange="syncSuperadminPermUploadBatchChk(this)"> 👥 ${safeB}</label>`;
+          const isChecked = isAdminRole && (isAllBatchesAllowed || allowedBatchLowerSet.has(String(b).toLowerCase()));
+          const isDis = roleLower === 'superadmin' || (isAdminRole && isAllBatchesAllowed);
+          return `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; cursor:${isDis ? 'not-allowed' : 'pointer'}; opacity:${isDis ? '0.72' : '1'}; padding:4px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="admin-upload-batch-perm-chk" value="${safeB}" ${isChecked ? 'checked' : ''} ${isDis ? 'disabled' : ''} onchange="syncSuperadminPermUploadBatchChk(this)"> 👥 ${safeB}</label>`;
         }).join('');
         batchesGrid.innerHTML = allChip + batchChips;
       }
@@ -6829,6 +7022,12 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
         }).join('');
       }
       onSuperadminMatBatchModeChange();
+      if (allowFreeChk) allowFreeChk.disabled = (roleLower === 'superadmin');
+      if (allowMemberChk) allowMemberChk.disabled = (roleLower === 'superadmin');
+      if (matModeSel) matModeSel.disabled = (roleLower === 'superadmin');
+      document.querySelectorAll('#superadmin-perm-mat-member-sections-wrap .admin-mat-member-sec-chk, #superadmin-perm-mat-batches-grid .admin-mat-batch-chk').forEach(chk => {
+        chk.disabled = (roleLower === 'superadmin');
+      });
 
       modal.style.display = 'flex';
     }
@@ -7162,6 +7361,14 @@ export function renderAdminLogs() {
 
       if (pageIndicator) {
         pageIndicator.innerText = `Page ${portalState.logsPage} of ${totalPages} (${logs.length} total logs)`;
+        const logsPagerWrap = pageIndicator.parentElement;
+        if (logsPagerWrap) {
+          logsPagerWrap.querySelectorAll('button').forEach((b) => {
+            const txt = (b.textContent || '').toLowerCase();
+            if (txt.includes('prev')) b.disabled = portalState.logsPage <= 1 || logs.length === 0;
+            if (txt.includes('next')) b.disabled = portalState.logsPage >= totalPages || logs.length === 0;
+          });
+        }
       }
 
       const startIndex = (portalState.logsPage - 1) * ADMIN_LOGS_PER_PAGE;
@@ -7171,10 +7378,6 @@ export function renderAdminLogs() {
         tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No security or activity logs match your filter.</td></tr>`;
         return;
       }
-
-      const normActor = (rawVal, rawRole) => (typeof window.formatCanonicalActivityActor === 'function'
-        ? window.formatCanonicalActivityActor(rawVal, rawRole || '')
-        : String(rawVal || ''));
 
       const fmtSafeLogTs = (raw) => {
         if (!raw || raw === '-') return '-';
@@ -7186,16 +7389,53 @@ export function renderAdminLogs() {
         return `${dPart}, ${tPart}`;
       };
 
+      const usersList = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [];
       const logsFrag = document.createDocumentFragment();
       paginatedLogs.forEach(l => {
         const tr = document.createElement('tr');
         const tsDisplay = fmtSafeLogTs(l.Timestamp);
-        const roleLabel = String(l.UserRole || l.Role || '').trim();
-        const canonicalActor = normActor(l.UserName || '', roleLabel);
+        let rawName = String(l.UserName || '').trim();
+        let roleLabel = String(l.UserRole || l.Role || '').trim().toUpperCase();
+        const trailMatch = rawName.match(/\s*\(\s*(SUPERADMIN|ADMIN|MONITOR|USER|GUEST)\s*\)\s*$/i);
+        if (trailMatch) {
+          if (!roleLabel) roleLabel = trailMatch[1].toUpperCase();
+          rawName = rawName.slice(0, rawName.length - trailMatch[0].length).trim();
+        }
+        rawName = rawName.replace(/^(?:\[\s*[A-Za-z0-9_\- ]+\s*\]\s*)+/, '').trim();
+        if (!roleLabel && l.UserID && usersList.length > 0) {
+          const matchedUser = usersList.find(u => String(u.UserID || u.userId || '').trim() === String(l.UserID).trim());
+          if (matchedUser && (matchedUser.Role || matchedUser.role)) {
+            roleLabel = String(matchedUser.Role || matchedUser.role).trim().toUpperCase();
+          }
+        }
+        if (/^admin\/superadmin$/i.test(rawName) || !rawName) {
+          const matchedUser = l.UserID ? usersList.find(u => String(u.UserID || u.userId || '').trim() === String(l.UserID).trim()) : null;
+          rawName = matchedUser ? String(matchedUser.Name || matchedUser.Username || rawName || 'Admin') : (rawName || 'System');
+        }
+        const rawDetails = String(l.Details || '');
+        const metaChips = [];
+        let cleanedDetails = rawDetails;
+        const ipMatches = rawDetails.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g);
+        if (ipMatches) {
+          Array.from(new Set(ipMatches)).forEach(ip => {
+            metaChips.push(`<span class="rp-log-meta-chip"><i class="fa-solid fa-network-wired"></i> ${escapeHtml(ip)}</span>`);
+            cleanedDetails = cleanedDetails.replace(ip, '').replace(/\(\s*IP\s*:\s*\)/gi, '').replace(/\bIP\s*:\s*(?=[,;|]|$)/gi, '');
+          });
+        }
+        const idMatches = rawDetails.match(/\b(?:MAT|SUB|BOOK|ORD|LOG|PASS)-[A-Za-z0-9_-]{4,}\b/g);
+        if (idMatches) {
+          Array.from(new Set(idMatches)).forEach(mid => {
+            metaChips.push(`<span class="rp-log-meta-chip mono-num"><i class="fa-solid fa-hashtag"></i> ${escapeHtml(mid)}</span>`);
+          });
+        }
+        cleanedDetails = cleanedDetails.replace(/\s{2,}/g, ' ').replace(/^[,\s|·-]+|[,\s|·-]+$/g, '').trim() || rawDetails;
         tr.innerHTML = `
-          <td><strong>${escapeHtml(canonicalActor)}</strong>${roleLabel ? `<div style="font-size:10px; font-weight:800; color:var(--primary); text-transform:uppercase;">${escapeHtml(roleLabel)}</div>` : ''}</td>
+          <td><strong>${escapeHtml(rawName)}</strong>${roleLabel ? `<div style="font-size:10px; font-weight:800; color:${roleLabel === 'SUPERADMIN' ? '#7c3aed' : 'var(--primary)'}; text-transform:uppercase; margin-top:2px;">${escapeHtml(roleLabel)}</div>` : ''}</td>
           <td><span class="subtab-badge">${escapeHtml(l.ActivityType || '')}</span></td>
-          <td>${escapeHtml(l.Details || '')}</td>
+          <td>
+            <div>${escapeHtml(cleanedDetails)}</div>
+            ${metaChips.length ? `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">${metaChips.join('')}</div>` : ''}
+          </td>
           <td class="mono-num" style="white-space:nowrap;">${escapeHtml(tsDisplay)}</td>
         `;
         logsFrag.appendChild(tr);
@@ -7496,9 +7736,8 @@ export function renderAdminFeedback() {
       }).length
     : 0;
   const pendingAll = Math.max(0, totalAll - repliedAll);
-  const resRate = totalAll > 0 ? Math.round((repliedAll / totalAll) * 100) : 100;
+  const resRateText = totalAll > 0 ? `${Math.round((repliedAll / totalAll) * 100)}%` : '—';
 
-  // Populate KPI Strip (Requirement #11)
   const kpiTotal = document.getElementById('adm-fb-kpi-total');
   const kpiPending = document.getElementById('adm-fb-kpi-pending');
   const kpiReplied = document.getElementById('adm-fb-kpi-replied');
@@ -7506,9 +7745,25 @@ export function renderAdminFeedback() {
   if (kpiTotal) kpiTotal.innerText = String(totalAll);
   if (kpiPending) kpiPending.innerText = String(pendingAll);
   if (kpiReplied) kpiReplied.innerText = String(repliedAll);
-  if (kpiRate) kpiRate.innerText = `${resRate}%`;
+  if (kpiRate) kpiRate.innerText = resRateText;
+
+  const exportFbBtn = document.getElementById('admin-feedback-export-csv-btn');
+  if (exportFbBtn) exportFbBtn.disabled = totalAll === 0;
+  const pageIndicator = document.getElementById('admin-feedback-page-indicator');
+  const syncFbPagerDisabled = (curPage, totPages, count) => {
+    if (!pageIndicator) return;
+    const wrap = pageIndicator.parentElement;
+    if (!wrap) return;
+    wrap.querySelectorAll('button').forEach((b) => {
+      const t = (b.textContent || '').toLowerCase();
+      if (t.includes('prev')) b.disabled = curPage <= 1 || count === 0;
+      if (t.includes('next')) b.disabled = curPage >= totPages || count === 0;
+    });
+  };
 
   if (totalAll === 0) {
+    if (pageIndicator) pageIndicator.innerText = 'Page 1 of 1 (0 tickets)';
+    syncFbPagerDisabled(1, 1, 0);
     const scopeHint = adminBatchScope.isRestricted && adminBatchScope.allowedBatches.length > 0
       ? ` for your allowed batch${adminBatchScope.allowedBatches.length > 1 ? 'es' : ''} (${escapeHtml(adminBatchScope.allowedBatches.join(', '))})`
       : '';
@@ -7527,10 +7782,10 @@ export function renderAdminFeedback() {
   const startIndex = (portalState.currentAdminFeedbackPage - 1) * ADMIN_FEEDBACK_PER_PAGE;
   const paginatedFeedback = feedbackList.slice(startIndex, startIndex + ADMIN_FEEDBACK_PER_PAGE);
 
-  const pageIndicator = document.getElementById('admin-feedback-page-indicator');
   if (pageIndicator) {
     pageIndicator.innerText = `Page ${portalState.currentAdminFeedbackPage} of ${totalPages} (${feedbackList.length} matching feedbacks)`;
   }
+  syncFbPagerDisabled(portalState.currentAdminFeedbackPage, totalPages, feedbackList.length);
 
   if (paginatedFeedback.length === 0) {
     tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: var(--text-muted);">No feedback records match your active filters.</td></tr>`;
@@ -7715,6 +7970,43 @@ export function exportAdminFeedbacksCSV() {
       showToast(`✅ Exported ${list.length} feedback records to CSV!`);
     }
 
+function _computeCbtRuleSectionStats(r) {
+      const secGroups = Array.isArray(r?.cbtSectionGroups) ? r.cbtSectionGroups : [];
+      const fallbackPerSecQ = Number(r?.cbtQuestionsPerSection) || 25;
+      const fallbackPerSecT = Number(r?.cbtPerSectionTiming || r?.cbtDefaultSectionTime) || 15;
+      if (secGroups.length > 0) {
+        let cursor = 1;
+        let totalQs = 0;
+        let totalMins = 0;
+        const ranges = secGroups.map((g, i) => {
+          const qCount = Math.max(1, Number(g.questionCount) || fallbackPerSecQ);
+          const mins = Math.max(0, Number(g.timeMinutes) || fallbackPerSecT);
+          const qStart = cursor;
+          const qEnd = cursor + qCount - 1;
+          cursor = qEnd + 1;
+          totalQs += qCount;
+          totalMins += mins;
+          return {
+            index: i + 1,
+            displayName: g.displayName || g.sec1 || `Section ${i + 1}`,
+            sec1: g.sec1 || '',
+            sec2: g.sec2 || '',
+            questionCount: qCount,
+            timeMinutes: mins,
+            qStart,
+            qEnd
+          };
+        });
+        return { numSections: secGroups.length, totalQs, totalMins, ranges };
+      }
+      const numSec = Math.max(1, Number(r?.cbtNumSections) || 4);
+      const totalQs = numSec * fallbackPerSecQ;
+      const totalMins = (r?.cbtTimerMode === 'sectional')
+        ? (numSec * fallbackPerSecT)
+        : (Number(r?.timeLimit) || 60);
+      return { numSections: numSec, totalQs, totalMins, ranges: [] };
+    }
+
 export function populateUploadCbtEvalRulesDropdown(selectedKey = '') {
       const sel = document.getElementById('adm-upload-cbt-eval-rule');
       if (!sel) return;
@@ -7731,18 +8023,21 @@ export function populateUploadCbtEvalRulesDropdown(selectedKey = '') {
       if (cbtKeys.length === 0) {
         const opt = document.createElement('option');
         opt.value = '';
-        opt.innerText = 'No evaluation rule is there';
+        opt.innerText = 'No CBT evaluation rule configured yet';
         sel.appendChild(opt);
       } else {
         sel.innerHTML = '<option value="">-- Select Set CBT Evaluation Rule & Exam Pattern --</option>';
         cbtKeys.forEach(k => {
           const r = portalState.allEvaluationRules[k] || {};
           const name = r.examDisplayName || k.replace(/^cbttest_?/, '').replace(/_/g, ' ') || k;
-          const timerBadge = (r.cbtTimerMode === 'sectional') ? `Sectional Timer (${r.cbtPerSectionTiming || r.cbtDefaultSectionTime || 15}m/sec)` : `Full Timer (${r.timeLimit || 60}m)`;
+          const stats = _computeCbtRuleSectionStats(r);
+          const totalTimeLabel = (r.cbtTimerMode === 'sectional')
+            ? `${stats.totalMins}m total (Sectional)`
+            : `${r.timeLimit || stats.totalMins || 60}m total (Full)`;
           const uiBadge = (String(r.cbtInterfaceMode || 'ssc').toLowerCase() === 'tcs') ? 'TCS iON UI' : 'SSC UI';
           const opt = document.createElement('option');
           opt.value = k;
-          opt.innerText = `${name} [ ${uiBadge} | +${r.cbtCorrectMarks ?? 1} / -${r.cbtWrongMarks ?? 0.25} | Pass: ${r.cbtPassingMarks ?? r.passingMarks ?? 40} | ${r.cbtNumSections || 4} Sec × ${r.cbtQuestionsPerSection || 25} Qs | ${timerBadge} ]`;
+          opt.innerText = `${name} [ ${uiBadge} | +${r.cbtCorrectMarks ?? 1} / -${r.cbtWrongMarks ?? 0.25} | Pass: ${r.cbtPassingMarks ?? r.passingMarks ?? 40} | ${stats.numSections} Sec · ${stats.totalQs} Qs | ${totalTimeLabel} ]`;
           sel.appendChild(opt);
         });
       }
@@ -7759,15 +8054,18 @@ export function previewUploadSelectedCbtEvalRule(ruleKey) {
       const previewEl = document.getElementById('adm-upload-cbt-eval-rule-preview');
       if (!previewEl) return;
       if (!ruleKey || !portalState.allEvaluationRules[ruleKey]) {
-        previewEl.innerHTML = `<span style="color:#dc2626; font-weight:800;"><i class="fa-solid fa-triangle-exclamation"></i> No evaluation rule is there</span>`;
+        previewEl.innerHTML = `<span style="color:#dc2626; font-weight:800;"><i class="fa-solid fa-triangle-exclamation"></i> No CBT evaluation rule configured yet</span>`;
         return;
       }
       const r = portalState.allEvaluationRules[ruleKey] || {};
       const uiModeLabel = String(r.cbtInterfaceMode || 'ssc').toLowerCase() === 'tcs' ? 'TCS iON Exam Interface' : 'SSC Official Exam Interface';
-      const secGroups = Array.isArray(r.cbtSectionGroups) ? r.cbtSectionGroups : [];
-      const secSummary = secGroups.length > 0
-        ? secGroups.map((g, i) => `<span style="display:inline-block; background:rgba(2,132,199,0.1); color:#0284c7; padding:2px 8px; border-radius:999px; font-weight:700; font-size:10.5px; margin:2px 4px 2px 0;">${i + 1}. ${g.displayName || g.sec1}${g.sec2 ? ` (Combined: ${g.sec1} + ${g.sec2})` : ''} • ${g.questionCount || r.cbtQuestionsPerSection || 25} Qs • ${g.timeMinutes || r.cbtPerSectionTiming || 15}m</span>`).join('')
-        : `<span>Auto-split into <strong>${r.cbtNumSections || 4} Sections</strong> (New section after every <strong>${r.cbtQuestionsPerSection || 25} Questions</strong>, <strong>${r.cbtPerSectionTiming || r.cbtDefaultSectionTime || 15} Mins</strong> each)</span>`;
+      const stats = _computeCbtRuleSectionStats(r);
+      const secSummary = stats.ranges.length > 0
+        ? stats.ranges.map((g) => `<span style="display:inline-block; background:rgba(2,132,199,0.1); color:#0284c7; padding:2px 8px; border-radius:999px; font-weight:700; font-size:10.5px; margin:2px 4px 2px 0;">Section ${g.index}: ${escapeHtml(g.displayName)}${g.sec2 ? ` (${escapeHtml(g.sec1)} + ${escapeHtml(g.sec2)})` : ''} (Q${g.qStart}–Q${g.qEnd}) • ${g.questionCount} Qs • ${g.timeMinutes}m</span>`).join('')
+        : `<span>Auto-split into <strong>${stats.numSections} Sections</strong> (${stats.totalQs} Qs total, <strong>${r.cbtQuestionsPerSection || 25} Qs</strong>/sec, <strong>${r.cbtPerSectionTiming || r.cbtDefaultSectionTime || 15} Mins</strong> each)</span>`;
+      const timerBadge = (r.cbtTimerMode === 'sectional')
+        ? `🧩 Sectional Timer (${stats.totalMins}m total)`
+        : `⏱️ Full Timer (${r.timeLimit || stats.totalMins || 60} Mins)`;
 
       previewEl.innerHTML = `
         <div style="display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 4px;">
@@ -7776,24 +8074,65 @@ export function previewUploadSelectedCbtEvalRule(ruleKey) {
           <span><strong>Correct:</strong> <span style="color:#059669; font-weight:800;">+${r.cbtCorrectMarks ?? 1.0}</span></span>
           <span><strong>Wrong:</strong> <span style="color:#dc2626; font-weight:800;">-${r.cbtWrongMarks ?? 0.25}</span></span>
           <span><strong>Total Marks:</strong> ${r.totalMarks ?? 100}</span>
+          <span><strong>Total Qs:</strong> ${stats.totalQs}</span>
           <span><strong>Passing Marks:</strong> <span style="color:var(--primary); font-weight:800;">${r.cbtPassingMarks ?? r.passingMarks ?? 40}</span></span>
-          <span><strong>Timer Mode:</strong> ${(r.cbtTimerMode === 'sectional') ? `🧩 Sectional Timer (${r.cbtPerSectionTiming || r.cbtDefaultSectionTime || 15}m/sec)` : `⏱️ Full Timer (${r.timeLimit || 60} Mins)`}</span>
+          <span><strong>Timer Mode:</strong> ${timerBadge}</span>
         </div>
         <div style="margin-top: 4px;"><strong>Section Arrangement:</strong> ${secSummary}</div>
       `;
     }
 
+function _enforceSingleLineUrlEnterGuard() {
+      const urlEl = document.getElementById('adm-upload-url');
+      if (!urlEl || urlEl.dataset.singleLineGuardWired) return;
+      urlEl.dataset.singleLineGuardWired = '1';
+      urlEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && urlEl.classList.contains('rp-single-line-url')) {
+          e.preventDefault();
+        }
+      });
+    }
+
+export function syncAdminUploadSubmitButtonState() {
+      const btn = document.getElementById('adm-upload-submit-btn');
+      if (!btn) return;
+      const type = String(document.getElementById('adm-upload-type')?.value || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+      const title = String(document.getElementById('adm-upload-title')?.value || '').trim();
+      const url = String(document.getElementById('adm-upload-url')?.value || '').trim();
+      const hwDate = String(document.getElementById('adm-upload-date')?.value || '').trim();
+      const audioPassage = String(document.getElementById('adm-upload-audio-passage')?.value || '').trim();
+      const batchVal = getAdminUploadSelectedBatchesValue();
+
+      let ready = Boolean(type && title);
+      if (ready && type === 'homework' && !hwDate) ready = false;
+      if (ready && type === 'audio' && !url && !audioPassage) ready = false;
+      if (ready && !['homework', 'announcement', 'announcements', 'audio'].includes(type) && !url) ready = false;
+      if (ready && !batchVal) ready = false;
+
+      btn.disabled = !ready;
+    }
+window.syncAdminUploadSubmitButtonState = syncAdminUploadSubmitButtonState;
+
 export function adjustAdminUploadForm() {
       applyAdminUploadScopeRestrictions();
+      _enforceSingleLineUrlEnterGuard();
       const typeElem = document.getElementById('adm-upload-type');
       if (!typeElem) return;
 
       const type = typeElem.value;
       const normalizedType = type ? type.toLowerCase().replace(/[-_\s]/g, '').trim() : '';
+      const isEditing = Boolean(editingMaterialId);
 
+      const headingEl = document.getElementById('admin-content-upload-heading');
+      const hintEl = document.getElementById('adm-upload-select-type-hint');
       const titleLabel = document.getElementById('adm-title-label');
+      const titleInput = document.getElementById('adm-upload-title');
       const subtabLabel = document.getElementById('adm-subtab-label');
       const urlLabel = document.getElementById('adm-url-label');
+      const urlInput = document.getElementById('adm-upload-url');
+      const thumbLabel = document.querySelector('#group-adm-thumb > label');
+      const thumbInput = document.getElementById('adm-upload-thumb');
+      const driveUploaderLabel = document.getElementById('adm-drive-content-uploader-label');
       const timeLimitNote = document.getElementById('adm-time-limit-rule-note');
       const autoFetchVideoBtn = document.getElementById('adm-auto-fetch-video-dur-btn');
 
@@ -7802,11 +8141,15 @@ export function adjustAdminUploadForm() {
       const groupAudioMergerSec = document.getElementById('group-adm-audio-merger-section');
       const groupLogo = document.getElementById('group-adm-logo');
       const groupSubtab = document.getElementById('group-adm-subtab');
+      const groupTitle = document.getElementById('group-adm-title-container');
+      const groupContentUrl = document.getElementById('group-adm-content-url');
       const groupThumb = document.getElementById('group-adm-thumb');
       const groupVideoPdf = document.getElementById('group-adm-video-pdf');
       const groupTimeLimit = document.getElementById('group-adm-time-limit');
       const groupCategory = document.getElementById('group-adm-category');
       const groupTargetDate = document.getElementById('group-adm-target-date');
+      const groupTargetBatch = document.getElementById('group-adm-target-batch');
+      const groupScheduleWrap = document.getElementById('group-adm-schedule-wrapper');
       const groupMedium = document.getElementById('group-adm-medium');
       const groupDifficulty = document.getElementById('group-adm-difficulty');
       const groupExamDate = document.getElementById('group-adm-exam-date');
@@ -7814,7 +8157,65 @@ export function adjustAdminUploadForm() {
       const groupCbtEvalRule = document.getElementById('group-adm-cbt-eval-rule');
       const groupLearningStudioCfg = document.getElementById('group-adm-learning-studio-config');
 
+      const typeHeadingMap = {
+        pdf: 'PDF Document',
+        word: 'Word & Outline Material',
+        audio: 'Audio Dictation (RP Skill Mode)',
+        pitman: 'Pitman Book Exercise',
+        typingtest: 'Typing Test Exam',
+        learningtyping: 'Touch-Typing Studio Drill',
+        videocourse: 'Video Course Lecture',
+        cbttest: 'CBT Mock Test',
+        video: 'Reference Video',
+        homework: 'Homework Assignment',
+        announcement: 'Portal Announcement',
+        announcements: 'Portal Announcement'
+      };
+      if (headingEl) {
+        headingEl.textContent = normalizedType
+          ? `${isEditing ? 'Edit' : 'Upload'} ${typeHeadingMap[normalizedType] || type}`
+          : 'Upload / Edit Material Studio';
+      }
+
+      // Unconditionally reset Thumbnail label & placeholder so Pitman text never leaks to other types
+      if (thumbLabel) thumbLabel.textContent = 'Thumbnail / Cover Image URL (Optional)';
+      if (thumbInput) thumbInput.placeholder = 'Optional cover / thumbnail image URL (https://...)';
+
+      // Unconditionally reset Drive uploader label
+      if (driveUploaderLabel) {
+        if (normalizedType === 'homework' || normalizedType === 'announcement' || normalizedType === 'announcements') {
+          driveUploaderLabel.innerHTML = '<i class="fa-brands fa-google-drive" style="color: #2563eb;"></i> Optional Attachment Upload (Google Drive):';
+        } else {
+          driveUploaderLabel.innerHTML = '<i class="fa-brands fa-google-drive" style="color: #2563eb;"></i> Direct Google Drive File Upload (PDF / Audio / Image):';
+        }
+      }
+
+      // Empty initial state: hide all type-specific fields until a Material Type is chosen
+      if (!normalizedType) {
+        if (hintEl) hintEl.style.display = 'block';
+        [groupSubtab, groupCategory, groupTitle, groupTargetDate, groupContentUrl, groupThumb, groupLogo, groupAccess, groupTargetBatch, groupScheduleWrap, groupMedium, groupDifficulty, groupExamDate, groupAudioPassage, groupMediaClipMerge, groupAudioMergerSec, groupVideoPdf, groupTimeLimit, groupCbtEvalRule, groupLearningStudioCfg].forEach(el => {
+          if (el) el.style.display = 'none';
+        });
+        syncAdminUploadDownloadPermVisibility('');
+        if (autoFetchVideoBtn) autoFetchVideoBtn.style.display = 'none';
+        if (timeLimitNote) timeLimitNote.style.display = 'none';
+        syncAdminUploadSubmitButtonState();
+        return;
+      }
+
+      if (hintEl) hintEl.style.display = 'none';
+      if (groupTitle) groupTitle.style.display = 'block';
+      if (groupContentUrl) groupContentUrl.style.display = 'block';
+      if (groupTargetBatch) groupTargetBatch.style.display = 'block';
+      if (groupScheduleWrap) groupScheduleWrap.style.display = 'block';
+
       const isAudioOrVideoType = ['audio', 'videocourse', 'video', 'videos'].includes(normalizedType);
+      const isSingleLineUrlType = ['pdf', 'audio', 'videocourse', 'video', 'videos'].includes(normalizedType);
+      if (urlInput) {
+        urlInput.classList.toggle('rp-single-line-url', isSingleLineUrlType);
+        urlInput.rows = isSingleLineUrlType ? 1 : 3;
+      }
+
       if (groupAudioPassage) groupAudioPassage.style.display = (normalizedType === 'audio') ? 'block' : 'none';
       if (groupMediaClipMerge) groupMediaClipMerge.style.display = isAudioOrVideoType ? 'block' : 'none';
       if (groupAudioMergerSec) groupAudioMergerSec.style.display = (normalizedType === 'audio') ? 'block' : 'none';
@@ -7839,64 +8240,94 @@ export function adjustAdminUploadForm() {
       if (groupTimeLimit) groupTimeLimit.style.display = 'none';
       if (timeLimitNote) timeLimitNote.style.display = 'none';
 
+      // Restrict Thumbnail field strictly to Pitman (plate image) and relevant media/document types
+      const showThumbTypes = ['pitman', 'audio', 'videocourse', 'video', 'videos', 'pdf', 'word'];
+      if (groupThumb) groupThumb.style.display = showThumbTypes.includes(normalizedType) ? 'block' : 'none';
+
       if (normalizedType === 'typingtest' || normalizedType === 'learningtyping') {
         if (titleLabel) titleLabel.innerHTML = (normalizedType === 'learningtyping' ? 'Touch-Typing Studio / Lesson Drill Title' : 'Master Passage / Title') + ' <span class="required-star">*</span>';
-        if (urlLabel) urlLabel.innerHTML = (normalizedType === 'learningtyping' ? 'Touch-Typing Studio & Finger Guide Drill Text / Passage' : 'Master Passage Text') + ' <span class="required-star">*</span>';
+        if (titleInput) titleInput.placeholder = normalizedType === 'learningtyping' ? 'e.g. Home Row Keys (ASDF JKL;) Drill #1' : 'e.g. SSC CGL 2025 Dest Set 1';
+        if (urlLabel) urlLabel.innerHTML = (normalizedType === 'learningtyping' ? 'Drill Text / Lesson Passage' : 'Master Passage Text') + ' <span class="required-star">*</span>';
+        if (urlInput) urlInput.placeholder = normalizedType === 'learningtyping' ? 'Paste drill characters, words, or practice sentences...' : 'Paste complete typing exam master passage text here...';
         if (subtabLabel) subtabLabel.innerHTML = normalizedType === 'learningtyping' ? 'Touch-Typing Target Section / Subtab' : 'Subtab / Exam Name';
         if (groupSubtab) groupSubtab.style.display = 'block';
-        if (groupThumb) groupThumb.style.display = 'block';
-        if (groupCategory) groupCategory.style.display = 'none';
-        if (groupTargetDate) groupTargetDate.style.display = 'none';
         if (groupMedium) groupMedium.style.display = 'block';
         if (groupDifficulty) groupDifficulty.style.display = 'block';
-        if (groupExamDate) groupExamDate.style.display = 'block';
-      } else if (normalizedType === 'videocourse' || normalizedType === 'video') {
+        // Exam date is relevant for Typing Test Exams, hidden for Touch-Typing beginner drills
+        if (groupExamDate) groupExamDate.style.display = (normalizedType === 'typingtest') ? 'block' : 'none';
+      } else if (normalizedType === 'videocourse' || normalizedType === 'video' || normalizedType === 'videos') {
         if (titleLabel) titleLabel.innerHTML = (normalizedType === 'videocourse' ? 'Video Course Lecture Title' : 'Reference Video Title') + ' <span class="required-star">*</span>';
+        if (titleInput) titleInput.placeholder = normalizedType === 'videocourse' ? 'e.g. Lecture 01 — Strokes & Vowels Basics' : 'e.g. How to Hold a Steno Pencil';
         if (subtabLabel) subtabLabel.innerHTML = 'Course Subtab / Batch <span class="required-star">*</span>';
         if (urlLabel) urlLabel.innerHTML = 'Video URL (YouTube / Drive / MP4) <span class="required-star">*</span>';
+        if (urlInput) urlInput.placeholder = 'https://www.youtube.com/watch?v=... or Drive / MP4 URL';
         if (groupSubtab) groupSubtab.style.display = (normalizedType === 'videocourse') ? 'block' : 'none';
-        if (groupThumb) groupThumb.style.display = 'block';
         if (groupTimeLimit) groupTimeLimit.style.display = 'block';
         if (autoFetchVideoBtn) autoFetchVideoBtn.style.display = 'inline-flex';
         const tlInput = document.getElementById('adm-upload-time-limit');
         if (tlInput && (!editingMaterialId || tlInput.value === '5')) {
           tlInput.value = '';
-          tlInput.placeholder = 'Auto-fetched from Video URL (Mins)';
+          tlInput.placeholder = 'Auto-fetched from Video';
         }
       } else if (normalizedType === 'cbttest') {
-        if (titleLabel) titleLabel.innerHTML = 'CBT Exam Title (e.g. SSC Steno Mock #1) <span class="required-star">*</span>';
+        if (titleLabel) titleLabel.innerHTML = 'CBT Exam Title <span class="required-star">*</span>';
+        if (titleInput) titleInput.placeholder = 'e.g. SSC Steno Grade C & D Mock #1';
         if (subtabLabel) subtabLabel.innerHTML = 'CBT Exam Category / Subtab <span class="required-star">*</span>';
-        if (urlLabel) urlLabel.innerHTML = 'CBT Questions JSON Array <span class="required-star">*</span>';
+        if (urlLabel) urlLabel.innerHTML = 'CBT Questions JSON Array or Public JSON URL <span class="required-star">*</span>';
+        if (urlInput) urlInput.placeholder = 'Paste CBT questions JSON array [...] or public .json URL...';
         if (groupSubtab) groupSubtab.style.display = 'block';
-        if (groupThumb) groupThumb.style.display = 'block';
       } else if (normalizedType === 'audio') {
-        if (titleLabel) titleLabel.innerHTML = 'Title <span class="required-star">*</span>';
+        if (titleLabel) titleLabel.innerHTML = 'Dictation Title <span class="required-star">*</span>';
+        if (titleInput) titleInput.placeholder = 'e.g. KC Vol 1 — Transcription No. 4 (80 WPM)';
         if (subtabLabel) subtabLabel.innerHTML = 'Subtab <span class="required-star">*</span>';
         if (urlLabel) urlLabel.innerHTML = 'Audio Link / URL <span class="required-star">*</span>';
+        if (urlInput) urlInput.placeholder = 'https://... direct MP3 / WAV / Google Drive audio URL';
         if (groupSubtab) groupSubtab.style.display = 'block';
-        if (groupThumb) groupThumb.style.display = 'block';
       } else if (normalizedType === 'pitman') {
-        if (titleLabel) titleLabel.innerHTML = 'Title <span class="required-star">*</span>';
+        if (titleLabel) titleLabel.innerHTML = 'Exercise Title <span class="required-star">*</span>';
+        if (titleInput) titleInput.placeholder = 'e.g. Pitman Exercise 12 — Straight Strokes';
         if (subtabLabel) subtabLabel.innerHTML = 'Subtab <span class="required-star">*</span>';
         if (urlLabel) urlLabel.innerHTML = 'Master Passage / Transcription Text <span class="required-star">*</span>';
+        if (urlInput) urlInput.placeholder = 'Paste complete Pitman exercise transcription key...';
         if (groupSubtab) groupSubtab.style.display = 'block';
-        if (groupThumb) groupThumb.style.display = 'block';
         const logoLabel = document.querySelector('#group-adm-logo > label');
-        const thumbLabel = document.querySelector('#group-adm-thumb > label');
         const logoInput = document.getElementById('adm-upload-logo');
-        const thumbInput = document.getElementById('adm-upload-thumb');
         if (logoLabel) logoLabel.textContent = 'Card Thumbnail / Cover Logo URL (Optional — defaults to Portal Logo)';
         if (thumbLabel) thumbLabel.textContent = 'Pitman Material / Shorthand Plate Image URL (Shown inside Test)';
         if (logoInput) logoInput.placeholder = 'Optional Card Cover Thumbnail / Book Logo URL (shown on Pitman card)';
         if (thumbInput) thumbInput.placeholder = 'Pitman Shorthand Exercise Plate Image URL (shown inside Test workspace)';
+      } else if (normalizedType === 'pdf') {
+        if (titleLabel) titleLabel.innerHTML = 'PDF Title <span class="required-star">*</span>';
+        if (titleInput) titleInput.placeholder = 'e.g. SSC Steno Previous Year Paper (PDF)';
+        if (subtabLabel) subtabLabel.innerHTML = 'Subtab <span class="required-star">*</span>';
+        if (urlLabel) urlLabel.innerHTML = 'PDF URL <span class="required-star">*</span>';
+        if (urlInput) urlInput.placeholder = 'https://... Google Drive or direct PDF link';
+        if (groupSubtab) groupSubtab.style.display = 'block';
+      } else if (normalizedType === 'word') {
+        if (titleLabel) titleLabel.innerHTML = 'Word & Outline Title <span class="required-star">*</span>';
+        if (titleInput) titleInput.placeholder = 'e.g. Legal Vocabulary & Outlines — Set 4';
+        if (urlLabel) urlLabel.innerHTML = 'Vocabulary / Outline Content or URL <span class="required-star">*</span>';
+        if (urlInput) urlInput.placeholder = 'Paste words, outlines, notes, or image/PDF link...';
+        if (groupSubtab) groupSubtab.style.display = 'none';
+      } else if (normalizedType === 'homework') {
+        if (titleLabel) titleLabel.innerHTML = 'Homework Title <span class="required-star">*</span>';
+        if (titleInput) titleInput.placeholder = 'e.g. Daily Transcribe & Outline Drill — 18 Dec';
+        if (urlLabel) urlLabel.innerHTML = 'Homework Instructions / Content <span class="required-star">*</span>';
+        if (urlInput) urlInput.placeholder = 'Write homework tasks, passage instructions, or paste an optional Drive file link...';
+        if (groupSubtab) groupSubtab.style.display = 'none';
+      } else if (normalizedType === 'announcement' || normalizedType === 'announcements') {
+        if (titleLabel) titleLabel.innerHTML = 'Announcement Headline <span class="required-star">*</span>';
+        if (titleInput) titleInput.placeholder = 'e.g. Holiday Notice — Classes Resume Monday';
+        if (urlLabel) urlLabel.innerHTML = 'Announcement Message <span class="required-star">*</span>';
+        if (urlInput) urlInput.placeholder = 'Write the full announcement message for students...';
+        if (groupSubtab) groupSubtab.style.display = 'none';
       } else {
-        const thumbLabel = document.querySelector('#group-adm-thumb > label');
-        if (thumbLabel) thumbLabel.textContent = 'Thumbnail / Cover Image URL';
         if (titleLabel) titleLabel.innerHTML = 'Title <span class="required-star">*</span>';
+        if (titleInput) titleInput.placeholder = 'Enter title';
         if (subtabLabel) subtabLabel.innerHTML = 'Subtab <span class="required-star">*</span>';
         if (urlLabel) urlLabel.innerHTML = 'Material Passage / Transcription Text / URL <span class="required-star">*</span>';
+        if (urlInput) urlInput.placeholder = 'Paste content or URL here...';
         if (groupSubtab) groupSubtab.style.display = ['pdf', 'audio', 'pitman', 'videocourse', 'cbttest', 'learningtyping'].includes(normalizedType) ? 'block' : 'none';
-        if (groupThumb) groupThumb.style.display = ['pdf', 'audio', 'word', 'video', 'pitman', 'videocourse', 'cbttest', 'learningtyping', 'typingtest'].includes(normalizedType) ? 'block' : 'none';
       }
 
       if (groupCategory) groupCategory.style.display = (normalizedType === 'word') ? 'block' : 'none';
@@ -7909,6 +8340,7 @@ export function adjustAdminUploadForm() {
       }
 
       populateAdminSubtabsDropdown();
+      syncAdminUploadSubmitButtonState();
     }
 
 export let _videoDurationProbeTimer = null;
@@ -8113,9 +8545,9 @@ export function syncAdminUploadDownloadPermVisibility(explicitType = '') {
       const normalizedType = String(rawType).toLowerCase().replace(/[-_\s]/g, '').trim();
       const groupDlPerm = document.getElementById('group-adm-download-perm');
       if (!groupDlPerm) return;
-      const hideDlPermForTypes = ['homework', 'announcement', 'announcements'];
+      const hideDlPermForTypes = ['', 'homework', 'announcement', 'announcements', 'cbttest', 'typingtest', 'learningtyping'];
       const accessLevel = String(document.getElementById('adm-upload-access')?.value || 'user').toLowerCase().trim();
-      // Public materials are downloadable by all; only show role-based Download Permission selector for User/Member/Admin/Superadmin
+      // Public materials & non-downloadable interactive types hide the role-based Download Permission selector
       const shouldHideDl = hideDlPermForTypes.includes(normalizedType) || accessLevel === 'public';
       groupDlPerm.style.display = shouldHideDl ? 'none' : 'block';
     }
@@ -8867,7 +9299,11 @@ export function editMaterialItem(id) {
       if (document.getElementById('adm-upload-publish-at')) document.getElementById('adm-upload-publish-at').value = editPubVal;
       if (document.getElementById('adm-upload-expire-at')) document.getElementById('adm-upload-expire-at').value = editExpVal;
       if (document.getElementById('adm-upload-autodelete-days')) document.getElementById('adm-upload-autodelete-days').value = editAutoDelDays;
-      if (document.getElementById('adm-upload-autodelete-at')) document.getElementById('adm-upload-autodelete-at').value = editAutoDelAt;
+      const editAutoDelAtEl = document.getElementById('adm-upload-autodelete-at');
+      if (editAutoDelAtEl) {
+        editAutoDelAtEl.value = editAutoDelAt;
+        editAutoDelAtEl.disabled = Boolean(editAutoDelDays && editAutoDelDays !== 'custom');
+      }
       toggleAdminScheduleOptions(Boolean(editPubVal || editExpVal || editAutoDelDays || editAutoDelAt));
       if (document.getElementById('adm-upload-media-start')) {
         document.getElementById('adm-upload-media-start').value = normalizeMediaClipTimeValue(parsedMeta.MediaStartTime) || normalizeMediaClipTimeValue(item.MediaStartTime) || '';
@@ -8891,6 +9327,7 @@ export function editMaterialItem(id) {
       if (cancelBtn) cancelBtn.innerHTML = '<i class="fa-solid fa-xmark"></i> Cancel Edit';
       autoCalculateWordsAndStrokes();
       if (isAudioType && typeof autoCalculateAudioWordsAndStrokes === 'function') autoCalculateAudioWordsAndStrokes();
+      syncAdminUploadSubmitButtonState();
       document.getElementById('admin-content-upload-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       showToast(`Editing Material: ${item.Title || item.ID}`);
     }
@@ -8928,7 +9365,7 @@ export function onAdminUploadDownloadableChange() {
       const sel = document.getElementById('adm-upload-downloadable');
       const wrap = document.getElementById('adm-upload-download-roles-wrap');
       const val = String(sel?.value || 'No').trim();
-      if (wrap) wrap.style.display = 'flex';
+      if (wrap) wrap.style.display = (val === 'No') ? 'none' : 'flex';
       const chks = document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk');
       if (val === 'No') {
         chks.forEach(c => { c.checked = false; });
@@ -9016,7 +9453,7 @@ export function setAdminUploadDownloadableSpec(rawSpec) {
         chks.forEach(chk => { chk.checked = false; });
       }
       const wrap = document.getElementById('adm-upload-download-roles-wrap');
-      if (wrap) wrap.style.display = 'flex';
+      if (wrap) wrap.style.display = (parsed.mode === 'NO') ? 'none' : 'flex';
       _updateAdminUploadDlLiveBadgeAndSyncVideoPdf(getAdminUploadDownloadableSpec());
     }
 
@@ -9063,7 +9500,8 @@ export function cancelEditingMaterial(silent = false, _bypassUnsavedGuard = fals
       if (document.getElementById('adm-upload-publish-at')) document.getElementById('adm-upload-publish-at').value = '';
       if (document.getElementById('adm-upload-expire-at')) document.getElementById('adm-upload-expire-at').value = '';
       if (document.getElementById('adm-upload-autodelete-days')) document.getElementById('adm-upload-autodelete-days').value = '';
-      if (document.getElementById('adm-upload-autodelete-at')) document.getElementById('adm-upload-autodelete-at').value = '';
+      const resetAutoDelAt = document.getElementById('adm-upload-autodelete-at');
+      if (resetAutoDelAt) { resetAutoDelAt.value = ''; resetAutoDelAt.disabled = false; }
       if (document.getElementById('adm-upload-media-start')) document.getElementById('adm-upload-media-start').value = '';
       if (document.getElementById('adm-upload-media-end')) document.getElementById('adm-upload-media-end').value = '';
       if (document.getElementById('adm-upload-audio-base-wpm')) document.getElementById('adm-upload-audio-base-wpm').value = '';
@@ -9680,9 +10118,11 @@ export function syncAdminAutoDeleteDaysPreset(daysVal) {
       if (!dtInput) return;
       if (!daysVal) {
         dtInput.value = '';
+        dtInput.disabled = false;
         return;
       }
       if (daysVal === 'custom') {
+        dtInput.disabled = false;
         dtInput.focus();
         return;
       }
@@ -9691,8 +10131,21 @@ export function syncAdminAutoDeleteDaysPreset(daysVal) {
         const d = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
         const pad = n => String(n).padStart(2, '0');
         dtInput.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        dtInput.disabled = true;
       }
     }
+
+window.syncAdminAutoDeleteExactDateChange = function(val) {
+      const presetSel = document.getElementById('adm-upload-autodelete-days');
+      const dtInput = document.getElementById('adm-upload-autodelete-at');
+      if (dtInput) dtInput.disabled = false;
+      if (!presetSel) return;
+      if (String(val || '').trim()) {
+        presetSel.value = 'custom';
+      } else if (presetSel.value === 'custom') {
+        presetSel.value = '';
+      }
+    };
 
 portalState.currentAdminMaterialPage = 1;
 
@@ -9863,7 +10316,45 @@ export function hydrateAdminAutoDeletePolicyUI() {
       }
     }
 
-export async function saveAdminContentAutoDeletePolicy() {
+function _countCurrentlyDueAutoDeleteMaterials() {
+      const enabled = Boolean(document.getElementById('admin-autodelete-enable-chk')?.checked);
+      const defaultDays = Math.max(0, parseInt(document.getElementById('admin-autodelete-days-input')?.value || '0', 10) || 0);
+      const targetType = String(document.getElementById('admin-autodelete-type-select')?.value || 'all').toLowerCase();
+      const includeExpired = Boolean(document.getElementById('admin-autodelete-expired-chk')?.checked);
+      const allMats = (portalState.adminData && Array.isArray(portalState.adminData.materials)) ? portalState.adminData.materials : [];
+      const nowMs = Date.now();
+      let dueCount = 0;
+      allMats.forEach(m => {
+        const meta = getParsedMaterialExtraMeta(m);
+        const mType = String(m.Type || '').toLowerCase();
+        const typeMatch = targetType === 'all' || mType === targetType;
+        const autoDelAt = (m.AutoDeleteAt && m.AutoDeleteAt !== '-') ? m.AutoDeleteAt : (meta.AutoDeleteAt || '');
+        const autoDelDays = parseInt((m.AutoDeleteDays && m.AutoDeleteDays !== '-') ? m.AutoDeleteDays : (meta.AutoDeleteDays || ''), 10) || 0;
+        const createdRaw = m.UploadedDate || m.CreatedDate || m.PostedDate || m.CreatedAt || '';
+        const expAt = (m.ExpireAt && m.ExpireAt !== '-') ? m.ExpireAt : (meta.ExpireAt || '');
+        let itemDue = false;
+        if (autoDelAt && autoDelAt !== '-') {
+          const ms = new Date(autoDelAt).getTime();
+          if (!isNaN(ms) && nowMs >= ms) itemDue = true;
+        }
+        if (!itemDue && autoDelDays > 0 && createdRaw && createdRaw !== '-') {
+          const cMs = new Date(createdRaw).getTime();
+          if (!isNaN(cMs) && (nowMs - cMs) >= (autoDelDays * 86400000)) itemDue = true;
+        }
+        if (!itemDue && enabled && defaultDays > 0 && typeMatch && createdRaw && createdRaw !== '-') {
+          const cMs = new Date(createdRaw).getTime();
+          if (!isNaN(cMs) && (nowMs - cMs) >= (defaultDays * 86400000)) itemDue = true;
+        }
+        if (!itemDue && includeExpired && typeMatch && expAt && expAt !== '-') {
+          const eMs = new Date(expAt).getTime();
+          if (!isNaN(eMs) && nowMs >= eMs) itemDue = true;
+        }
+        if (itemDue) dueCount++;
+      });
+      return dueCount;
+    }
+
+export async function saveAdminContentAutoDeletePolicy(skipToast = false) {
       const enabled = Boolean(document.getElementById('admin-autodelete-enable-chk')?.checked);
       const defaultDays = Math.max(0, parseInt(document.getElementById('admin-autodelete-days-input')?.value || '0', 10) || 0);
       const targetType = document.getElementById('admin-autodelete-type-select')?.value || 'all';
@@ -9887,10 +10378,25 @@ export async function saveAdminContentAutoDeletePolicy() {
         saveFastPortalCache();
         hydrateAdminAutoDeletePolicyUI();
       }
-      showToast(res?.message || (res?.success ? 'Auto-Delete policy saved to Google Sheet.' : 'Failed to save Auto-Delete policy.'), !res?.success);
+      if (!skipToast) {
+        showToast(res?.message || (res?.success ? 'Auto-Delete policy saved.' : 'Failed to save Auto-Delete policy.'), !res?.success);
+      }
+      return res;
     }
 
-export async function runAutoDeleteExpiredMaterialsNow() {
+export async function runAutoDeleteExpiredMaterialsNow(skipConfirm = false) {
+      if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
+        const dueCount = _countCurrentlyDueAutoDeleteMaterials();
+        const confirmMsg = dueCount > 0
+          ? `Permanently delete ${dueCount} material${dueCount === 1 ? '' : 's'} currently due under your auto-delete / expiry policy? This cannot be undone.`
+          : 'No local items appear due right now, but running a server check may purge expired items. Run check now?';
+        window.rpConfirmDelete(
+          dueCount > 0 ? `Delete ${dueCount} Due Material${dueCount === 1 ? '' : 's'}?` : 'Run Auto-Delete Check?',
+          confirmMsg,
+          () => runAutoDeleteExpiredMaterialsNow(true)
+        );
+        return;
+      }
       const enabled = Boolean(document.getElementById('admin-autodelete-enable-chk')?.checked);
       const defaultDays = Math.max(0, parseInt(document.getElementById('admin-autodelete-days-input')?.value || '0', 10) || 0);
       const targetType = document.getElementById('admin-autodelete-type-select')?.value || 'all';
@@ -9931,7 +10437,7 @@ export async function runAutoDeleteExpiredMaterialsNow() {
       }
     }
 
-export async function scheduleDailyAutoDeleteTrigger() {
+export async function scheduleDailyAutoDeleteTrigger(skipToast = false) {
       const rawTime = String(document.getElementById('admin-autodelete-time-input')?.value || '01:00').trim();
       const scheduleTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : '01:00';
       const res = await apiCall('setupAutoDeleteMaterialsTrigger', { scheduleTime });
@@ -9944,8 +10450,33 @@ export async function scheduleDailyAutoDeleteTrigger() {
         saveFastPortalCache();
         hydrateAdminAutoDeletePolicyUI();
       }
-      showToast(res?.message || `Daily Auto-Delete trigger scheduled for ${scheduleTime}.`);
+      if (!skipToast) {
+        showToast(res?.message || `Daily Auto-Delete trigger scheduled for ${scheduleTime}.`);
+      }
+      return res;
     }
+
+window.saveAndScheduleAutoDeletePolicy = async function() {
+      const btn = document.getElementById('btn-save-schedule-autodelete');
+      if (btn) btn.disabled = true;
+      try {
+        const rawTime = String(document.getElementById('admin-autodelete-time-input')?.value || '01:00').trim();
+        const scheduleTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : '01:00';
+        const saveRes = await saveAdminContentAutoDeletePolicy(true);
+        if (!saveRes || !saveRes.success) {
+          showToast(saveRes?.message || 'Failed to save Auto-Delete policy.', true);
+          return;
+        }
+        const trigRes = await scheduleDailyAutoDeleteTrigger(true);
+        if (trigRes && trigRes.success) {
+          showToast(`✅ Auto-Delete policy saved & scheduled daily at ${scheduleTime}.`);
+        } else {
+          showToast(trigRes?.message || `Policy saved, but failed to update daily trigger for ${scheduleTime}.`, true);
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
 
 export function toggleAdminDeleteMaterialsTools() {
       const drawer = document.getElementById('admin-delete-materials-tools-drawer');
@@ -10570,6 +11101,8 @@ window.previewAdminMaterialItem = async function (id) {
 export function renderAdminMaterialsTable() {
       const container = document.getElementById('admin-materials-table-container');
       const pageIndicator = document.getElementById('admin-materials-page-indicator');
+      const prevBtn = document.getElementById('admin-materials-prev-btn');
+      const nextBtn = document.getElementById('admin-materials-next-btn');
 
       if (!container) return;
       hydrateAdminAutoDeletePolicyUI();
@@ -10588,6 +11121,8 @@ export function renderAdminMaterialsTable() {
       if (pageIndicator) {
         pageIndicator.innerText = `Page ${portalState.currentAdminMaterialPage} of ${totalPages} (${filtered.length} total items)`;
       }
+      if (prevBtn) prevBtn.disabled = portalState.currentAdminMaterialPage <= 1;
+      if (nextBtn) nextBtn.disabled = portalState.currentAdminMaterialPage >= totalPages;
 
       if (paginatedList.length === 0) {
         updateAdminMaterialsBulkBarUI();
@@ -10604,17 +11139,17 @@ export function renderAdminMaterialsTable() {
       let html = `<div class="table-container rp-admin-materials-scroll-wrap" style="width:100%; max-width:100%; min-width:0; overflow-x:auto; -webkit-overflow-scrolling:touch;"><table class="rp-admin-clean-table rp-admin-materials-table" border="1" borderColor="var(--border)" cellpadding="7" style="width:100%; border-collapse:collapse; font-size:12px;">
         <colgroup>
           <col style="width:36px;">
-          <col style="width:9%;">
-          <col style="width:23%;">
+          <col style="width:118px; min-width:108px;">
+          <col style="width:24%;">
           <col style="width:15%;">
-          <col style="width:11%;">
-          <col style="width:16%;">
-          <col style="width:22%; min-width:190px;">
+          <col style="width:12%;">
+          <col style="width:15%;">
+          <col style="width:20%; min-width:185px;">
         </colgroup>
         <thead>
           <tr style="background:var(--background); color:var(--secondary);">
             <th style="width:36px; text-align:center;"><input type="checkbox" id="admin-mat-select-all-page" ${allPageSelected ? 'checked' : ''} onchange="toggleAdminMaterialsSelectAllPage(this.checked)" title="Select all materials on this page" style="width:16px; height:16px; cursor:pointer;"></th>
-            <th>Type</th><th>Title / Master Passage</th><th>Subtab &amp; Batch</th><th>Schedule</th><th>Access</th><th>Actions</th>
+            <th style="white-space:nowrap;">Type</th><th>Title / Master Passage</th><th>Subtab &amp; Batch</th><th>Schedule</th><th>Access</th><th>Actions</th>
           </tr>
         </thead><tbody>`;
 
@@ -10622,11 +11157,17 @@ export function renderAdminMaterialsTable() {
         if (!raw || raw === '-') return '-';
         const d = new Date(String(raw).trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2'));
         if (isNaN(d.getTime())) return String(raw);
-        return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       };
+
+      const nonDownloadableTypes = new Set(['homework', 'announcement', 'announcements', 'cbttest', 'typingtest', 'learningtyping']);
+      const downloadableTypes = new Set(['pdf', 'word', 'audio', 'pitman', 'videocourse', 'video', 'videos']);
 
       paginatedList.forEach(m => {
         const mId = String(m.ID || '');
+        const normType = String(m.Type || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+        const isDownloadableType = downloadableTypes.has(normType);
+        const showDlDropdown = !nonDownloadableTypes.has(normType);
         const isChecked = selectedAdminMaterialIds.has(mId);
         const meta = getParsedMaterialExtraMeta(m);
         const autoDeleteAtVal = (m.AutoDeleteAt && m.AutoDeleteAt !== '-') ? m.AutoDeleteAt : meta.AutoDeleteAt;
@@ -10636,11 +11177,11 @@ export function renderAdminMaterialsTable() {
         if (autoDeleteAtVal) {
           const d = new Date(autoDeleteAtVal);
           const isDue = !isNaN(d.getTime()) && Date.now() >= d.getTime();
-          scheduleLabel = `<span style="color:${isDue ? '#dc2626' : '#d97706'}; font-weight:700;">${isDue ? 'Due Now' : ('Auto-Del: ' + escapeHtml(fmtMatDate(autoDeleteAtVal)))}</span>`;
+          scheduleLabel = `<span style="color:${isDue ? '#dc2626' : '#d97706'}; font-weight:700; white-space:nowrap;">${isDue ? 'Due Now' : ('Auto-Del: ' + escapeHtml(fmtMatDate(autoDeleteAtVal)))}</span>`;
         } else if (expireAtVal) {
-          scheduleLabel = `<span style="color:#64748b; font-weight:600;">Expires: ${escapeHtml(fmtMatDate(expireAtVal))}</span>`;
+          scheduleLabel = `<span style="color:#64748b; font-weight:600; white-space:nowrap;">Expires: ${escapeHtml(fmtMatDate(expireAtVal))}</span>`;
         } else if (publishAtVal) {
-          scheduleLabel = `<span style="color:#0284c7; font-weight:600;">Publishes: ${escapeHtml(fmtMatDate(publishAtVal))}</span>`;
+          scheduleLabel = `<span style="color:#0284c7; font-weight:600; white-space:nowrap;">Publishes: ${escapeHtml(fmtMatDate(publishAtVal))}</span>`;
         }
 
         const hasAttachedPdf = Boolean((m.AttachedPdfUrl && String(m.AttachedPdfUrl).trim() !== '' && String(m.AttachedPdfUrl).trim() !== '-') || m.HasAttachedPdf);
@@ -10669,7 +11210,7 @@ export function renderAdminMaterialsTable() {
           : '';
         html += `<tr>
           <td style="text-align:center;"><input type="checkbox" class="admin-mat-row-chk" value="${escapeHtml(mId)}" ${isChecked ? 'checked' : ''} onchange="toggleAdminMaterialRowSelect('${safeMidAttr}', this.checked)" style="width:16px; height:16px; cursor:pointer;"></td>
-          <td><span style="font-weight:700; text-transform:uppercase; font-size:10.5px; color:var(--primary); overflow-wrap:anywhere;">${escapeHtml(m.Type || '-')}</span></td>
+          <td style="white-space:nowrap;"><span class="rp-mat-type-badge">${escapeHtml(m.Type || '-')}</span></td>
           <td style="overflow-wrap:anywhere; word-break:break-word;">
             <div style="font-weight:700; color:var(--secondary); overflow-wrap:anywhere;">${escapeHtml(m.Title || '-')}</div>
             ${hasAttachedPdf ? `<div style="margin-top:3px; font-size:10px; font-weight:700; color:${isPdfDl ? '#059669' : '#b91c1c'};"><i class="fa-solid fa-file-pdf"></i> Lecture PDF (${escapeHtml(dlBadgeLabel)})</div>` : ''}
@@ -10678,10 +11219,10 @@ export function renderAdminMaterialsTable() {
             <div>${escapeHtml(m.Subtab || '-')}</div>
             <div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">Batch: <strong style="color:var(--secondary);">${escapeHtml(targetBatchDisplay)}</strong></div>
           </td>
-          <td class="mono-num" style="font-size:11px; overflow-wrap:anywhere;">${scheduleLabel}</td>
+          <td class="mono-num" style="font-size:11px; white-space:nowrap;">${scheduleLabel}</td>
           <td style="min-width:0;">
             <span style="font-weight:700; font-size:10.5px; text-transform:uppercase;">${escapeHtml(m.AccessLevel || 'user')}</span>
-            <div style="margin-top:4px;">
+            ${showDlDropdown ? `<div style="margin-top:4px;">
               <select class="form-control" style="padding:3px 5px; font-size:10.5px; font-weight:700; height:auto; width:100%; max-width:100%; min-width:0; box-sizing:border-box; border-color:${isPdfDl ? 'rgba(5,150,105,0.45)' : 'var(--border)'}; color:${isPdfDl ? '#059669' : 'var(--text-muted)'};" onchange="window.quickUpdateAdminMaterialDownloadPerm('${safeMidAttr}', this.value)" title="1-Click Change Download Permission">
                 <option value="No" ${currentDlSelectVal === 'No' ? 'selected' : ''}>🔒 View-Only</option>
                 <option value="Yes" ${currentDlSelectVal === 'Yes' ? 'selected' : ''}>⬇️ All Roles</option>
@@ -10691,14 +11232,14 @@ export function renderAdminMaterialsTable() {
                 <option value="ROLES:user" ${currentDlSelectVal === 'ROLES:user' ? 'selected' : ''}>⬇️ User Only</option>
                 ${extraDlOptHtml}
               </select>
-            </div>
+            </div>` : ''}
           </td>
           <td style="vertical-align:middle; padding:6px;">
             <div class="rp-admin-content-actions">
               <button type="button" class="btn btn-secondary btn-sm" onclick="window.previewAdminMaterialItem('${safeMidAttr}')" title="Preview complete material"><i class="fa-solid fa-eye"></i> Preview</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="color:#059669; border-color:rgba(5,150,105,0.4);" onclick="window.downloadAdminMaterialItem('${safeMidAttr}')" title="Download material directly"><i class="fa-solid fa-download"></i> Save</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="editMaterialItem('${safeMidAttr}')" title="Edit material"><i class="fa-solid fa-pen"></i> Edit</button>
-              <button type="button" class="btn btn-danger btn-sm" onclick="deleteMaterialItem('${safeMidAttr}')" title="Delete material"><i class="fa-solid fa-trash"></i> Del</button>
+              ${isDownloadableType ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:4px 8px; color:#059669; border-color:rgba(5,150,105,0.35);" onclick="window.downloadAdminMaterialItem('${safeMidAttr}')" title="Download file" aria-label="Download material"><i class="fa-solid fa-download"></i></button>` : ''}
+              <button type="button" class="btn btn-sm rp-outline-action-btn" onclick="editMaterialItem('${safeMidAttr}')" title="Edit material"><i class="fa-solid fa-pen"></i> Edit</button>
+              <button type="button" class="btn btn-sm rp-soft-danger-btn" onclick="deleteMaterialItem('${safeMidAttr}')" title="Delete material" aria-label="Delete material"><i class="fa-solid fa-trash"></i></button>
             </div>
           </td>
         </tr>`;
@@ -10941,6 +11482,14 @@ export function renderAdminSubtabsTable() {
 
       if (pageIndicator) {
         pageIndicator.innerText = `Page ${portalState.currentAdminSubtabPage} of ${totalPages} (${filtered.length} total subtabs)`;
+        const stPagerWrap = pageIndicator.parentElement;
+        if (stPagerWrap) {
+          stPagerWrap.querySelectorAll('button').forEach((b) => {
+            const t = (b.textContent || '').toLowerCase();
+            if (t.includes('prev')) b.disabled = portalState.currentAdminSubtabPage <= 1 || filtered.length === 0;
+            if (t.includes('next')) b.disabled = portalState.currentAdminSubtabPage >= totalPages || filtered.length === 0;
+          });
+        }
       }
 
       if (paginatedList.length === 0) {
@@ -10948,22 +11497,55 @@ export function renderAdminSubtabsTable() {
         return;
       }
 
+      const SUBTAB_TYPE_META = {
+        pdf: { label: 'PDF Library', color: '#dc2626', bg: 'rgba(220,38,38,0.1)' },
+        audio: { label: 'Audio Dictation', color: '#0284c7', bg: 'rgba(2,132,199,0.1)' },
+        pitman: { label: 'Pitman Shorthand', color: '#7c3aed', bg: 'rgba(124,58,237,0.1)' },
+        cbttest: { label: 'CBT Exam', color: '#d97706', bg: 'rgba(217,119,6,0.12)' },
+        cbt: { label: 'CBT Exam', color: '#d97706', bg: 'rgba(217,119,6,0.12)' },
+        videocourse: { label: 'Video Course', color: '#db2777', bg: 'rgba(219,39,119,0.1)' },
+        video: { label: 'Video Course', color: '#db2777', bg: 'rgba(219,39,119,0.1)' },
+        learningtyping: { label: 'Learning Typing', color: '#0d9488', bg: 'rgba(13,148,136,0.1)' },
+        typingtest: { label: 'Skill Typing', color: '#2563eb', bg: 'rgba(37,99,235,0.1)' },
+        typing: { label: 'Skill Typing', color: '#2563eb', bg: 'rgba(37,99,235,0.1)' },
+        words: { label: 'Words & Outlines', color: '#4f46e5', bg: 'rgba(79,70,229,0.1)' }
+      };
+      const allMats = [
+        ...((portalState.adminData && Array.isArray(portalState.adminData.materials)) ? portalState.adminData.materials : []),
+        ...((!portalState.adminData?.materials && Array.isArray(portalState.materialsData)) ? portalState.materialsData : [])
+      ];
+      const countSubtabItems = (t, sName) => {
+        const tk = String(t || '').toLowerCase().trim();
+        const sk = String(sName || '').toLowerCase().trim();
+        if (!sk) return 0;
+        return allMats.filter(m => {
+          const mt = String(m.Type || m.type || '').toLowerCase().trim();
+          const ms = String(m.Subtab || m.SubtabName || m.subtab || m.Category || m.category || '').toLowerCase().trim();
+          return ms === sk && (!tk || !mt || mt === tk || (tk === 'cbttest' && mt === 'cbt') || (tk === 'videocourse' && mt === 'video'));
+        }).length;
+      };
+
       window._adminPaginatedSubtabsRef = paginatedList;
-      let html = `<div class="table-container"><table border="1" borderColor="var(--border)" cellpadding="8" style="width:100%; min-width:420px; border-collapse:collapse; font-size:12px;">
-        <tr style="background:var(--border);"><th>Type</th><th>Subtab Name</th><th>Actions</th></tr>`;
+      let html = `<div class="table-container"><table class="rp-admin-clean-table" style="min-width:520px;">
+        <thead><tr><th>Category</th><th>Subtab Name</th><th style="text-align:center;">Items</th><th style="text-align:right;">Actions</th></tr></thead><tbody>`;
 
       paginatedList.forEach((stb, idx) => {
+        const tRaw = String(stb.Type || '-').trim().toLowerCase();
+        const meta = SUBTAB_TYPE_META[tRaw] || { label: String(stb.Type || '-').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()), color: 'var(--primary)', bg: 'rgba(37,99,235,0.1)' };
+        const itemCount = countSubtabItems(stb.Type, stb.SubtabName);
         html += `<tr>
-          <td>${escapeHtml(stb.Type || '-')}</td><td>${escapeHtml(stb.SubtabName || '-')}</td>
-          <td>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm" onclick="promptEditSubtabByIndex(${idx})">Edit</button>
-              <button type="button" class="btn btn-danger btn-sm" onclick="deleteSubtabByIndex(${idx})">Delete</button>
+          <td><span style="display:inline-flex; align-items:center; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:800; color:${meta.color}; background:${meta.bg}; white-space:nowrap;">${escapeHtml(meta.label)}</span></td>
+          <td style="font-weight:700; color:var(--secondary);">${escapeHtml(stb.SubtabName || '-')}</td>
+          <td style="text-align:center;" class="mono-num"><strong>${itemCount}</strong></td>
+          <td style="text-align:right;">
+            <div style="display:inline-flex; gap:6px; flex-wrap:nowrap;">
+              <button type="button" class="btn rp-outline-action-btn btn-sm" onclick="promptEditSubtabByIndex(${idx})"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
+              <button type="button" class="btn rp-soft-danger-btn btn-sm" onclick="deleteSubtabByIndex(${idx})" ${itemCount > 0 ? `title="Contains ${itemCount} item(s) — move or delete them first"` : ''}><i class="fa-solid fa-trash-can"></i> Delete</button>
             </div>
           </td>
         </tr>`;
       });
-      html += `</table></div>`;
+      html += `</tbody></table></div>`;
       container.innerHTML = html;
     }
 
@@ -11105,8 +11687,22 @@ export async function confirmInlineEditSubtab(oldTypeArg, oldSubtabNameArg) {
     }
 
 export async function deleteSubtabItem(type, subtabName, skipConfirm = false) {
+      const allMats = [
+        ...((portalState.adminData && Array.isArray(portalState.adminData.materials)) ? portalState.adminData.materials : []),
+        ...((!portalState.adminData?.materials && Array.isArray(portalState.materialsData)) ? portalState.materialsData : [])
+      ];
+      const tk = String(type || '').toLowerCase().trim();
+      const sk = String(subtabName || '').toLowerCase().trim();
+      const attachedCount = allMats.filter(m => {
+        const mt = String(m.Type || m.type || '').toLowerCase().trim();
+        const ms = String(m.Subtab || m.SubtabName || m.subtab || m.Category || m.category || '').toLowerCase().trim();
+        return ms === sk && (!tk || !mt || mt === tk || (tk === 'cbttest' && mt === 'cbt') || (tk === 'videocourse' && mt === 'video'));
+      }).length;
       if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
-        window.rpConfirmDelete('Delete Subtab Category?', `Delete category "${subtabName}"?`, () => deleteSubtabItem(type, subtabName, true));
+        const warnText = attachedCount > 0
+          ? `⚠️ "${subtabName}" currently contains ${attachedCount} uploaded file(s). Move or reassign them first, or confirm to delete this category anyway.`
+          : `Delete category "${subtabName}"?`;
+        window.rpConfirmDelete(attachedCount > 0 ? 'Subtab Still Contains Files' : 'Delete Subtab Category?', warnText, () => deleteSubtabItem(type, subtabName, true));
         return;
       }
       return rpWithActionLock(`del_subtab_${String(type || '')}_${String(subtabName || '')}`, null, async () => {
@@ -11359,6 +11955,24 @@ export function renderAdminBannersTable() {
         return `${d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`;
       };
 
+      // Pre-populate active banner values into the form inputs when not already being edited
+      const startInput = document.getElementById('banner-start-input');
+      const stopInput = document.getElementById('banner-stop-input');
+      const textInput = document.getElementById('banner-text-input');
+      const loggedOutTextInput = document.getElementById('banner-logged-out-text-input');
+      if (textInput && !textInput.value && banner.text && textInput !== document.activeElement) {
+        textInput.value = String(banner.text);
+      }
+      if (loggedOutTextInput && !loggedOutTextInput.value && banner.loggedOutText && loggedOutTextInput !== document.activeElement) {
+        loggedOutTextInput.value = String(banner.loggedOutText);
+      }
+      if (startInput && !startInput.value && banner.startTime && startInput !== document.activeElement) {
+        startInput.value = formatIsoForDatetimeLocal(banner.startTime);
+      }
+      if (stopInput && !stopInput.value && banner.stopTime && stopInput !== document.activeElement) {
+        stopInput.value = formatIsoForDatetimeLocal(banner.stopTime);
+      }
+
       container.innerHTML = `
         <div class="table-container" style="margin-top:10px; border:1px solid var(--border); border-radius:10px; overflow-x:auto;">
         <table class="rp-admin-clean-table">
@@ -11381,8 +11995,8 @@ export function renderAdminBannersTable() {
               <td style="min-width:170px;">${isSameMode ? (banner.text ? escapeHtml(String(banner.text)).replace(/\r?\n|\s*\|\|\s*/g, ' &nbsp;◆&nbsp; ') : '-') : (banner.loggedOutText ? escapeHtml(String(banner.loggedOutText)).replace(/\r?\n|\s*\|\|\s*/g, ' &nbsp;◆&nbsp; ') : '-')}</td>
               <td>
                 <div style="display:flex; gap:6px; flex-wrap:nowrap;">
-                  <button type="button" class="btn btn-secondary btn-sm" onclick="editActiveTopBanner()"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
-                  <button type="button" class="btn btn-danger btn-sm" onclick="deleteBannerItem('active')">Reset</button>
+                  <button type="button" class="btn rp-outline-action-btn btn-sm" onclick="editActiveTopBanner()"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
+                  <button type="button" class="btn rp-soft-danger-btn btn-sm" onclick="deleteBannerItem('active')">Reset</button>
                 </div>
               </td>
             </tr>
@@ -11505,7 +12119,7 @@ export function renderAdminDateBannersTable() {
       const container = document.getElementById('admin-date-banners-table-container');
       if (!container) return;
       const map = getDateSpecificBannersMap();
-      const keys = Object.keys(map).filter(k => !String(k).startsWith('__')).sort().reverse();
+      const keys = Object.keys(map).filter(k => !String(k).startsWith('__')).sort();
       const todayIso = getLocalDateString();
 
       if (keys.length === 0) {
@@ -11533,8 +12147,8 @@ export function renderAdminDateBannersTable() {
           <td style="min-width:190px;">${escapeHtml(entry.text || '-')}</td>
           <td>
             <div style="display:flex; gap:6px; flex-wrap:nowrap;">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="editDateSpecificBanner('${safeKey}')"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
-              <button type="button" class="btn btn-danger btn-sm" onclick="deleteDateSpecificBanner('${safeKey}')">Delete</button>
+              <button type="button" class="btn rp-outline-action-btn btn-sm" onclick="editDateSpecificBanner('${safeKey}')"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
+              <button type="button" class="btn rp-soft-danger-btn btn-sm" onclick="deleteDateSpecificBanner('${safeKey}')">Delete</button>
             </div>
           </td>
         </tr>`;
@@ -11646,15 +12260,15 @@ export function renderAdminDashBannerSlidesList() {
               <span class="mono-num" style="font-size:11px; font-weight:800; color:var(--primary); width:22px;">#${idx + 1}</span>
               ${thumb ? `<img src="${escapeHtml(thumb)}" alt="Slide ${idx + 1}" style="width:74px; height:42px; object-fit:cover; border-radius:6px; border:1px solid var(--border); cursor:pointer;" onclick="openEmbeddedImageModal('${safeThumbAttr}', 'Banner Slide #${idx + 1}')" onerror="this.style.opacity='0.25'">` : `<div style="width:74px; height:42px; border-radius:6px; border:1px dashed var(--border); display:flex; align-items:center; justify-content:center; font-size:10px; color:var(--text-muted);">Text Only</div>`}
               <div style="min-width:0;">
-                <div style="font-size:12.5px; font-weight:700; color:var(--secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px;">${escapeHtml(s.title || ('Slide ' + (idx + 1)))}</div>
-                <div style="font-size:11px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px;">${escapeHtml(s.text || s.imageUrl || '-')}</div>
+                <div style="font-size:12.5px; font-weight:700; color:var(--secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px;">${escapeHtml(s.title || ('Carousel Slide ' + (idx + 1)))}</div>
+                <div style="font-size:11px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px;">${escapeHtml(s.text || (thumb ? 'Image slide uploaded (click thumbnail to preview)' : 'Text slide'))}</div>
               </div>
             </div>
             <div style="display:flex; align-items:center; gap:5px;">
-              <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px;" onclick="editAdminDashBannerSlide(${idx})" title="Edit Slide"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
+              <button type="button" class="btn rp-outline-action-btn btn-sm" style="padding:3px 8px;" onclick="editAdminDashBannerSlide(${idx})" title="Edit Slide"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
               <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;" onclick="moveAdminDashBannerSlide(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Move Up"><i class="fa-solid fa-arrow-up"></i></button>
               <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;" onclick="moveAdminDashBannerSlide(${idx}, 1)" ${idx === slides.length - 1 ? 'disabled' : ''} title="Move Down"><i class="fa-solid fa-arrow-down"></i></button>
-              <button type="button" class="btn btn-danger btn-sm" style="padding:3px 8px;" onclick="removeAdminDashBannerSlide(${idx})" title="Remove Slide"><i class="fa-solid fa-trash-can"></i></button>
+              <button type="button" class="btn rp-soft-danger-btn btn-sm" style="padding:3px 8px;" onclick="removeAdminDashBannerSlide(${idx})" title="Remove Slide"><i class="fa-solid fa-trash-can"></i></button>
             </div>
           </div>
         `;
@@ -11991,7 +12605,7 @@ export function renderAdminDashboardBannersTable() {
         <div class="table-responsive">
           <table class="rp-admin-clean-table">
             <thead>
-              <tr><th>Status</th><th>Mode</th><th>Slides & Auto-Scroll</th><th>Schedule</th><th>Actions</th></tr>
+              <tr><th>Status</th><th>Mode</th><th>Slides &amp; Auto-Scroll</th><th>Schedule</th></tr>
             </thead>
             <tbody>
               <tr>
@@ -11999,12 +12613,6 @@ export function renderAdminDashboardBannersTable() {
                 <td><strong>${escapeHtml(modeLabels[cfg.mode] || cfg.mode)}</strong></td>
                 <td class="mono-num"><strong>${slidesCount} Slide${slidesCount === 1 ? '' : 's'}</strong> • Every ${Number(cfg.autoScrollSeconds) || 4}s</td>
                 <td>${cfg.targetDate ? `📅 ${escapeHtml(cfg.targetDate)}` : 'Every Day'}</td>
-                <td>
-                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                    <button type="button" class="btn btn-secondary btn-sm" onclick="editDashboardCustomBanner()"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
-                    <button type="button" class="btn btn-danger btn-sm" onclick="resetDashboardCustomBanner()"><i class="fa-solid fa-trash-can"></i> Clear</button>
-                  </div>
-                </td>
               </tr>
             </tbody>
           </table>
@@ -12170,6 +12778,11 @@ export function renderAdminMaintenanceStatusTable() {
         ? `${cfg.scheduledStart ? fmtMaintWin(cfg.scheduledStart) : 'Immediate'} → ${cfg.scheduledEnd ? fmtMaintWin(cfg.scheduledEnd) : 'Manual Exit'}`
         : 'Manual Toggle Only';
 
+      const blockedSummaryHtml = !cfg.enabled
+        ? '<span style="color:var(--text-muted);">None</span>'
+        : (cfg.mode === 'full_site' || blockedTabs.length >= ALL_STUDENT_PORTAL_TABS.length
+          ? `<span class="rp-soft-danger-badge">All ${ALL_STUDENT_PORTAL_TABS.length} Student Tabs</span>`
+          : escapeHtml(blockedTabs.join(', ') || 'None'));
       container.innerHTML = `
         <div class="table-container" style="border:1px solid var(--border); border-radius:10px; overflow-x:auto;">
         <table class="rp-admin-clean-table">
@@ -12185,7 +12798,7 @@ export function renderAdminMaintenanceStatusTable() {
               <td class="mono-num" style="font-size:11.5px; font-weight:700; color:var(--secondary); white-space:nowrap;">${escapeHtml(windowLabel)}</td>
               <td style="max-width:240px; min-width:160px;">${escapeHtml(cfg.message || '-')}</td>
               <td style="color:#16a34a; font-weight:700; min-width:140px;">${cfg.enabled ? escapeHtml(workingTabs.join(', ') || 'Admin Panel Only') : 'All Tabs Working'}</td>
-              <td style="color:#dc2626; font-weight:700; min-width:140px;">${cfg.enabled ? escapeHtml(blockedTabs.join(', ') || 'None') : 'None'}</td>
+              <td style="color:#dc2626; font-weight:700; min-width:140px;">${blockedSummaryHtml}</td>
             </tr>
           </tbody>
         </table>
@@ -13112,7 +13725,10 @@ window.renderAdminOutlineRepliesDesk = async function (fetchServer = false) {
     });
 
     if (filtered.length === 0) {
-      listEl.innerHTML = `<div style="padding: 28px; text-align: center; border: 1.5px dashed var(--border); border-radius: 10px; color: var(--text-muted); font-size: 13px;">No student outline requests match this filter yet.</div>`;
+      const emptyMsg = cachedAdminOutlineRequests.length === 0
+        ? 'No outline requests submitted yet.'
+        : 'No student outline requests match this filter.';
+      listEl.innerHTML = `<div style="padding: 28px; text-align: center; border: 1.5px dashed var(--border); border-radius: 10px; color: var(--text-muted); font-size: 13px;">${emptyMsg}</div>`;
       return;
     }
 
@@ -13135,9 +13751,18 @@ window.renderAdminOutlineRepliesDesk = async function (fetchServer = false) {
             </div>
             <span style="font-size: 11.5px; font-weight: 800; color: ${isAns ? '#059669' : '#d97706'};">${isAns ? '✓ Answered' : 'Pending Reply'}</span>
           </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; align-items: center;">
             <input type="text" id="adm-reply-note-${escapeHtml(rid)}" class="form-control" value="${escapeHtml(existingNote)}" placeholder="Type stroke explanation / Pitman rule reply..." style="font-size: 12px; min-height: 34px; margin: 0;">
-            <input type="text" id="adm-reply-img-${escapeHtml(rid)}" class="form-control" value="${escapeHtml(existingImg)}" placeholder="Outline Image URL (Drive / direct image link, optional)" style="font-size: 12px; min-height: 34px; margin: 0;">
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input type="text" id="adm-reply-img-${escapeHtml(rid)}" class="form-control" value="${escapeHtml(existingImg)}" placeholder="Outline Image URL (optional)" style="font-size: 12px; min-height: 34px; margin: 0; flex:1;">
+              <label class="btn btn-secondary btn-sm" style="margin:0; white-space:nowrap; min-height:34px; cursor:pointer;" title="Upload outline image file from device">
+                <i class="fa-solid fa-upload"></i> Upload
+                <input type="file" accept="image/*" style="display:none;" onchange="window.handleOutlineReplyImageFileUpload('${safeId}', this)">
+              </label>
+            </div>
+          </div>
+          <div id="adm-reply-img-preview-${escapeHtml(rid)}" style="${existingImg ? '' : 'display:none;'}">
+            ${existingImg ? `<img src="${escapeHtml(existingImg)}" alt="Outline preview" style="max-height:84px; border-radius:8px; border:1px solid var(--border); background:#fff; padding:3px;">` : ''}
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
             <label style="font-size: 11.5px; color: var(--text-muted); display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
@@ -13150,6 +13775,31 @@ window.renderAdminOutlineRepliesDesk = async function (fetchServer = false) {
         </div>
       `;
     }).join('');
+  };
+
+window.handleOutlineReplyImageFileUpload = function (reqId, inputEl) {
+    const file = inputEl?.files?.[0];
+    if (!file) return;
+    if (!/^image\//i.test(file.type)) {
+      if (typeof showToast === 'function') showToast('Please select a valid image file (PNG, JPG, or WebP).', true);
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      if (typeof showToast === 'function') showToast('Outline image must be under 2 MB.', true);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const urlInput = document.getElementById(`adm-reply-img-${reqId}`);
+      if (urlInput) urlInput.value = dataUrl;
+      const prev = document.getElementById(`adm-reply-img-preview-${reqId}`);
+      if (prev) {
+        prev.style.display = 'block';
+        prev.innerHTML = `<img src="${escapeHtml(dataUrl)}" alt="Outline preview" style="max-height:84px; border-radius:8px; border:1px solid var(--border); background:#fff; padding:3px;"> <span style="font-size:11px; color:#059669; font-weight:700; margin-left:6px;"><i class="fa-solid fa-check"></i> ${escapeHtml(file.name)}</span>`;
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
 window.submitAdminOutlineReplyToSheet = async function (reqId, wordText) {
@@ -13307,6 +13957,19 @@ window.createNewInstituteBatch = function () {
     safeNotify(`Created Batch "${newName}" (Valid until ${validityDate}${admissionCloseDate ? `, Adm Closes ${admissionCloseDate}` : ''}) & saved.`);
   };
 
+window.syncBulkAssignAndMonitorButtons = function () {
+    const targetBatch = String(document.getElementById('admin-bulk-assign-target-batch-select')?.value || '').trim();
+    const bulkBtn = document.getElementById('btn-bulk-assign-submit');
+    if (bulkBtn) bulkBtn.disabled = !targetBatch || selectedBulkUserIds.size === 0;
+
+    const monBatch = String(document.getElementById('admin-appoint-monitor-batch-select')?.value || '').trim();
+    const monUser = String(document.getElementById('admin-appoint-monitor-user-select')?.value || '').trim();
+    const appointBtn = document.getElementById('btn-appoint-monitor-submit');
+    const autoPickBtn = document.getElementById('btn-auto-pick-monitor');
+    if (appointBtn) appointBtn.disabled = !monBatch || !monUser;
+    if (autoPickBtn) autoPickBtn.disabled = !monBatch;
+  };
+
 window.populateMonitorCandidatesForSelectedBatch = function () {
     const batchSel = document.getElementById('admin-appoint-monitor-batch-select');
     const userSel = document.getElementById('admin-appoint-monitor-user-select');
@@ -13316,6 +13979,7 @@ window.populateMonitorCandidatesForSelectedBatch = function () {
     if (!chosenBatch) {
       userSel.disabled = true;
       userSel.innerHTML = '<option value="">-- Choose a Batch First --</option>';
+      window.syncBulkAssignAndMonitorButtons();
       return;
     }
 
@@ -13323,6 +13987,7 @@ window.populateMonitorCandidatesForSelectedBatch = function () {
     if (existingMons.length >= MAX_MONITORS_PER_BATCH) {
       userSel.disabled = true;
       userSel.innerHTML = `<option value="">Max ${MAX_MONITORS_PER_BATCH}/${MAX_MONITORS_PER_BATCH} Monitors already appointed for "${escapeHtml(chosenBatch)}"</option>`;
+      window.syncBulkAssignAndMonitorButtons();
       return;
     }
     const existingMonIds = new Set(existingMons.map(m => String(m.userId || '').trim().toLowerCase()));
@@ -13344,6 +14009,7 @@ window.populateMonitorCandidatesForSelectedBatch = function () {
     if (inBatch.length === 0) {
       userSel.disabled = true;
       userSel.innerHTML = `<option value="">No remaining candidates enrolled in "${escapeHtml(chosenBatch)}" (${existingMons.length}/${MAX_MONITORS_PER_BATCH} Monitors)</option>`;
+      window.syncBulkAssignAndMonitorButtons();
       return;
     }
 
@@ -13354,6 +14020,7 @@ window.populateMonitorCandidatesForSelectedBatch = function () {
         const uname = String(u.Name || u.name || uid);
         return `<option value="${escapeHtml(uid)}" data-uname="${escapeHtml(uname)}">${escapeHtml(uname)} (${escapeHtml(uid)})</option>`;
       }).join('');
+    window.syncBulkAssignAndMonitorButtons();
   };
 
 export const selectedBulkUserIds = new Set();
@@ -13364,6 +14031,7 @@ window.toggleBulkAssignSingleUser = function (uid, checked) {
     else selectedBulkUserIds.delete(String(uid));
     const badge = document.getElementById('admin-bulk-assign-selected-count');
     if (badge) badge.textContent = `${selectedBulkUserIds.size} Selected`;
+    if (typeof window.syncBulkAssignAndMonitorButtons === 'function') window.syncBulkAssignAndMonitorButtons();
   };
 
 window.renderBulkAssignMultiUserChecklist = function () {
@@ -13371,6 +14039,7 @@ window.renderBulkAssignMultiUserChecklist = function () {
     const searchEl = document.getElementById('admin-bulk-assign-user-search');
     const targetBatchSel = document.getElementById('admin-bulk-assign-target-batch-select');
     const countBadge = document.getElementById('admin-bulk-assign-selected-count');
+    const hintEl = document.getElementById('admin-bulk-assign-hint');
     if (!container) return;
 
     if (targetBatchSel && typeof getInstituteBatchesList === 'function') {
@@ -13384,7 +14053,9 @@ window.renderBulkAssignMultiUserChecklist = function () {
 
     const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
     const users = (typeof portalState.adminData !== 'undefined' && portalState.adminData && Array.isArray(portalState.adminData.users))
-      ? portalState.adminData.users.map((u) => (typeof normalizeUserRecord === 'function' ? normalizeUserRecord(u) : u))
+      ? portalState.adminData.users
+          .map((u) => (typeof normalizeUserRecord === 'function' ? normalizeUserRecord(u) : u))
+          .filter((u) => String(u.Role || u.role || '').toLowerCase() !== 'superadmin')
       : [];
 
     const visible = users.filter((u) => {
@@ -13393,9 +14064,15 @@ window.renderBulkAssignMultiUserChecklist = function () {
     });
 
     if (countBadge) countBadge.textContent = `${selectedBulkUserIds.size} Selected`;
+    if (hintEl) {
+      hintEl.textContent = visible.length > 12
+        ? `Showing ${visible.length} students — scroll inside the list or filter by name/ID.`
+        : `${visible.length} student${visible.length === 1 ? '' : 's'} shown (Superadmin accounts excluded).`;
+    }
 
     if (visible.length === 0) {
-      container.innerHTML = '<div style="grid-column: 1/-1; padding: 14px; text-align: center; font-size: 12px; color: var(--text-muted);">No users found to select.</div>';
+      container.innerHTML = '<div style="grid-column: 1/-1; padding: 14px; text-align: center; font-size: 12px; color: var(--text-muted);">No students found to select.</div>';
+      window.syncBulkAssignAndMonitorButtons();
       return;
     }
 
@@ -13413,6 +14090,7 @@ window.renderBulkAssignMultiUserChecklist = function () {
         </label>
       `;
     }).join('');
+    window.syncBulkAssignAndMonitorButtons();
   };
 
 window.toggleAllBulkAssignUsers = function (selectVisible) {
@@ -13676,14 +14354,36 @@ function renderAdminAutomationBadges(automations) {
         : 'var(--text-muted)';
     }
     if (lastRunEl) {
+      let lastTxt = 'Last run: Not yet';
       if (cfg.lastRunAt) {
         const ld = new Date(String(cfg.lastRunAt));
-        lastRunEl.textContent = !isNaN(ld.getTime())
+        lastTxt = !isNaN(ld.getTime())
           ? `Last run: ${ld.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} ${ld.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
           : `Last run: ${String(cfg.lastRunAt).slice(0, 16).replace('T', ' ')}`;
-      } else {
-        lastRunEl.textContent = 'Last run: Not yet';
       }
+      let nextTxt = 'Next scheduled run: Not scheduled';
+      if (isOn) {
+        if (cfg.nextRunAt) {
+          const nd = new Date(String(cfg.nextRunAt));
+          nextTxt = !isNaN(nd.getTime())
+            ? `Next scheduled run: ${nd.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} ${nd.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
+            : `Next scheduled run: ${String(cfg.nextRunAt).slice(0, 16).replace('T', ' ')}`;
+        } else if (cfg.frequency === 'manual_datetime' && cfg.manualDateTime) {
+          const md = new Date(String(cfg.manualDateTime));
+          nextTxt = !isNaN(md.getTime())
+            ? `Next scheduled run: ${md.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} ${md.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
+            : `Next scheduled run: ${String(cfg.manualDateTime).replace('T', ' ')}`;
+        } else if (cfg.frequency === 'weekly') {
+          nextTxt = 'Next scheduled run: Within 7 days';
+        } else if (cfg.frequency === 'monthly') {
+          nextTxt = 'Next scheduled run: Next monthly cycle';
+        } else if (cfg.frequency === 'every_15m') {
+          nextTxt = 'Next scheduled run: Within 15 min';
+        } else if (cfg.frequency === 'every_30m') {
+          nextTxt = 'Next scheduled run: Within 30 min';
+        }
+      }
+      lastRunEl.textContent = `${lastTxt} · ${nextTxt}`;
     }
     if (sel) {
       sel.value = isOn ? (cfg.frequency || 'monthly') : 'off';

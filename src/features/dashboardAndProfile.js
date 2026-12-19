@@ -1110,7 +1110,11 @@ export function renderDashboardUI() {
         topLevelState: portalState.globalData,
         hasAuthoritativeServerStats: Boolean(portalState.globalData?._authoritativeServerStats)
       });
-      if (document.getElementById('footer-active-users')) document.getElementById('footer-active-users').innerText = fmtStatNum(resolvedFooter.activeUsers);
+      const footerWrap = document.getElementById('footer-traffic-counters');
+      const curRole = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase();
+      if (footerWrap) footerWrap.style.display = (curRole === 'admin' || curRole === 'superadmin') ? '' : 'none';
+      const activeUsersDisplay = portalState.currentUser ? Math.max(1, Number(resolvedFooter.activeUsers || 0)) : Number(resolvedFooter.activeUsers || 0);
+      if (document.getElementById('footer-active-users')) document.getElementById('footer-active-users').innerText = fmtStatNum(activeUsersDisplay);
       if (document.getElementById('footer-total-users')) document.getElementById('footer-total-users').innerText = fmtStatNum(resolvedFooter.totalUsers);
       if (document.getElementById('footer-total-visits')) document.getElementById('footer-total-visits').innerText = fmtStatNum(resolvedFooter.totalVisits);
 
@@ -1205,15 +1209,23 @@ export function renderPromoBanner() {
       const isLoggedIn = Boolean(portalState.currentUser && portalState.currentUser.userId);
       const activeTopBanners = [];
 
-      // 1. Maintenance Mode Notice (if active)
+      // 1. Maintenance Mode Notice — render as a dedicated solid banner (never scrolled with regular promo tickers)
       const maintCfg = getMaintenanceConfig();
       if (maintCfg && maintCfg.enabled) {
-        const workingList = getWorkingTabsUnderMaintenance().map(t => TAB_DISPLAY_META[t]?.label || t).join(', ');
         const scopeInfo = maintCfg.mode === 'full_site'
-          ? 'FULL SITE UNDER MAINTENANCE'
-          : `ACTIVE WORKING TABS: ${workingList || 'None'}`;
-        activeTopBanners.push(`🛠️ [MAINTENANCE MODE — ${scopeInfo}] ${maintCfg.message}`);
+          ? 'Full Site Maintenance'
+          : `Partial Maintenance`;
+        const cleanMsg = String(maintCfg.message || 'Scheduled maintenance is in progress. Please check back shortly.').trim();
+        bannerElem.classList.add('rp-maint-solid-banner');
+        bannerElem.style.display = 'flex';
+        bannerElem.style.background = '#92400e';
+        bannerElem.style.borderBottom = '2px solid #f59e0b';
+        if (bannerTextElem) {
+          bannerTextElem.innerHTML = `<span class="rp-maint-solid-inner"><i class="fa-solid fa-triangle-exclamation"></i> <strong>${escapeHtml(scopeInfo)}:</strong> ${escapeHtml(cleanMsg)}</span>`;
+        }
+        return;
       }
+      bannerElem.classList.remove('rp-maint-solid-banner');
 
       // 2. Date-Specific Top Website Banner Matter
       const todayStr = getLocalDateString();
@@ -5233,9 +5245,14 @@ export function switchAdminInnerSubtab(sectionKey, subKey, _bypassUnsavedGuard =
         const bCard = document.getElementById('admin-eval-builder-card');
         const evalForm = document.getElementById('admin-eval-form') || (bCard ? bCard.querySelector('form') : null);
         const dirSec = document.getElementById('admin-eval-rules-directory-section') || document.getElementById('admin-eval-saved-card');
-        if (bCard) bCard.style.display = '';
-        if (evalForm) evalForm.style.display = (mode === 'all' || mode === 'builder') ? '' : 'none';
-        if (dirSec) dirSec.style.display = (mode === 'all' || mode === 'saved') ? '' : 'none';
+        const showBuilder = (mode === 'all' || mode === 'builder');
+        const showSaved = (mode === 'all' || mode === 'saved');
+        if (bCard) bCard.style.display = showBuilder ? '' : 'none';
+        if (evalForm) evalForm.style.display = showBuilder ? '' : 'none';
+        if (dirSec) dirSec.style.display = showSaved ? '' : 'none';
+        if (showSaved && typeof window.renderAdminEvaluationRulesTable === 'function') {
+          try { window.renderAdminEvaluationRulesTable(); } catch (_e) {}
+        }
       } else if (sectionKey === 'banner') {
         const dashCard = document.getElementById('admin-banner-dashpromo-card');
         const topCard = document.getElementById('admin-banner-top-card');
@@ -5267,7 +5284,7 @@ export function switchAdminInnerSubtab(sectionKey, subKey, _bypassUnsavedGuard =
 onDomReady(() => {
       try {
         switchDashboardFocusTab('overview');
-        switchAdminInnerSubtab('content', 'all');
+        switchAdminInnerSubtab('content', 'upload');
         switchAdminInnerSubtab('users', 'directory');
         switchAdminInnerSubtab('evaluation', 'all');
         if (typeof window.resetBannerPromoCardSelection === 'function') {

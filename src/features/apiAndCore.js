@@ -541,6 +541,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       .catch(() => {
         if (warmBootTimer) clearTimeout(warmBootTimer);
         // In an embedded iframe with blocked third-party cookies, cross-origin auth redirects throw TypeError — fall back directly to Apps Script
+        let isEmbeddedFrame = false;
+        try {
+          isEmbeddedFrame = window.self !== window.top;
+        } catch (_e) {
+          isEmbeddedFrame = true;
+        }
         if (isEmbeddedFrame) {
           window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
           window._rpGasProxyUnavailable = true;
@@ -2503,6 +2509,7 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
             }, 200);
           }
           if (pill) {
+            pill.style.pointerEvents = 'none';
             if (!forceReset && portalState.currentUser && pill.style.display !== 'none') {
               const iconEl = pill.querySelector('i');
               if (iconEl) iconEl.className = 'fa-solid fa-circle-check';
@@ -2513,7 +2520,7 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
                 if (activeBgSyncCount === 0 && pill) {
                   pill.style.display = 'none';
                 }
-              }, 160);
+              }, 1500);
             } else {
               pill.style.display = 'none';
             }
@@ -2660,7 +2667,12 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
               const actEl = document.getElementById('footer-active-users');
               const usrEl = document.getElementById('footer-total-users');
               const visEl = document.getElementById('footer-total-visits');
-              if (actEl) actEl.textContent = Number(resolvedDashStats.activeUsers || 0).toLocaleString('en-US');
+              const footerWrap = document.getElementById('footer-traffic-counters');
+              const cuRole = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase();
+              const isAdminViewer = cuRole === 'admin' || cuRole === 'superadmin';
+              if (footerWrap) footerWrap.style.display = isAdminViewer ? '' : 'none';
+              const minActive = portalState.currentUser ? Math.max(1, Number(resolvedDashStats.activeUsers || 0)) : Number(resolvedDashStats.activeUsers || 0);
+              if (actEl) actEl.textContent = minActive.toLocaleString('en-US');
               if (usrEl) usrEl.textContent = Number(resolvedDashStats.totalUsers || 0).toLocaleString('en-US');
               if (visEl) visEl.textContent = Number(resolvedDashStats.totalVisits || 0).toLocaleString('en-US');
             }
@@ -3150,7 +3162,11 @@ export async function fetchPublicFooterStats(force = false, cacheHydrateOnly = f
               portalState.globalData.activeUsers = hydrated.activeUsers;
               portalState.globalData.totalUsers = hydrated.totalUsers;
               portalState.globalData.totalVisits = hydrated.totalVisits;
-              if (activeElement) activeElement.textContent = Number(hydrated.activeUsers || 0).toLocaleString('en-US');
+              const footerWrap = document.getElementById('footer-traffic-counters');
+              const cuRole = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase();
+              if (footerWrap) footerWrap.style.display = (cuRole === 'admin' || cuRole === 'superadmin') ? '' : 'none';
+              const minActive = portalState.currentUser ? Math.max(1, Number(hydrated.activeUsers || 0)) : Number(hydrated.activeUsers || 0);
+              if (activeElement) activeElement.textContent = minActive.toLocaleString('en-US');
               if (userElement) userElement.textContent = Number(hydrated.totalUsers || 0).toLocaleString('en-US');
               if (visitElement) visitElement.textContent = Number(hydrated.totalVisits || 0).toLocaleString('en-US');
             }
@@ -3961,17 +3977,36 @@ export function formatCanonicalActivityActor(rawName, rawRole = '') {
     }
 window.formatCanonicalActivityActor = formatCanonicalActivityActor;
 
-export function logPortalAction(activityType, details, overrideUserId = null, overrideUserName = null) {
+export function logPortalAction(activityType, details, overrideUserId = null, overrideUserName = null, overrideUserRole = null) {
       const uid = overrideUserId || (portalState.currentUser ? portalState.currentUser.userId : 'GUEST');
-      const roleUpper = portalState.currentUser && portalState.currentUser.role
-        ? String(portalState.currentUser.role).trim().toUpperCase()
+      const currentRoleUpper = portalState.currentUser && (portalState.currentUser.role || portalState.currentUser.Role)
+        ? String(portalState.currentUser.role || portalState.currentUser.Role).trim().toUpperCase()
         : '';
-      const rawActor = overrideUserName || (portalState.currentUser ? (portalState.currentUser.name || 'User') : 'Guest');
-      const uname = formatCanonicalActivityActor(rawActor, overrideUserName ? '' : roleUpper);
+      // Resolve true role from override, matching user record, or current session
+      let resolvedRole = String(overrideUserRole || '').trim().toUpperCase();
+      if (!resolvedRole && overrideUserId && portalState.adminData && Array.isArray(portalState.adminData.users)) {
+        const matched = portalState.adminData.users.find(u => String(u.UserID || u.userId || '').trim() === String(overrideUserId).trim());
+        if (matched && (matched.Role || matched.role)) resolvedRole = String(matched.Role || matched.role).trim().toUpperCase();
+      }
+      if (!resolvedRole && (!overrideUserId || String(overrideUserId).trim() === String(portalState.currentUser?.userId || '').trim())) {
+        resolvedRole = currentRoleUpper;
+      }
+      const rawActorInput = String(overrideUserName || (portalState.currentUser ? (portalState.currentUser.name || portalState.currentUser.Name || 'User') : 'Guest')).trim();
+      const actorStripMatch = rawActorInput.match(/\s*\(\s*(SUPERADMIN|ADMIN|MONITOR|USER|GUEST)\s*\)\s*$/i);
+      if (!resolvedRole && actorStripMatch) resolvedRole = actorStripMatch[1].toUpperCase();
+      const cleanName = rawActorInput
+        .replace(/^(?:\[\s*[A-Za-z0-9_\- ]+\s*\]\s*)+/, '')
+        .replace(/(?:\s*\(\s*[A-Za-z0-9_\- ]+\s*\))+$/, '')
+        .trim();
+      const finalName = (!cleanName || /^admin\/superadmin$/i.test(cleanName))
+        ? (portalState.currentUser ? String(portalState.currentUser.name || portalState.currentUser.Name || 'Admin').trim() : 'Guest')
+        : cleanName;
+      const finalRole = resolvedRole || (uid === 'GUEST' ? 'GUEST' : 'USER');
       const entry = {
         LogID: 'LOG-' + Date.now() + '-' + Math.floor(Math.random() * 900 + 100),
         UserID: uid,
-        UserName: uname,
+        UserName: finalName,
+        UserRole: finalRole,
         ActivityType: activityType,
         Details: details,
         Timestamp: new Date().toISOString()
@@ -4011,8 +4046,8 @@ export function logPortalAction(activityType, details, overrideUserId = null, ov
       ) {
         apiCall('logActivity', {
           userId: uid,
-          userName: uname,
-          userRole: roleUpper,
+          userName: finalName,
+          userRole: finalRole,
           activityType: activityType,
           details: details
         }, true);
@@ -5661,7 +5696,7 @@ window.resetEvaluationRuleFormBlank = function(keepNewMode = false) {
   });
   const resetSelectDefaults = {
     'eval-backspace-mode': 'on',
-    'eval-copypaste-mode': 'yes',
+    'eval-copypaste-mode': 'no',
     'eval-func-keys-mode': 'yes',
     'eval-word-count-rule': '1word',
     'eval-cbt-interface-mode': 'ssc',
@@ -5715,6 +5750,11 @@ window.resetEvaluationRuleFormBlank = function(keepNewMode = false) {
   if (cancelBtn) {
     cancelBtn.style.display = keepNewMode ? 'inline-flex' : 'none';
   }
+  const delBtn = document.getElementById('btn-eval-delete-rule');
+  if (delBtn) {
+    delBtn.disabled = true;
+    delBtn.title = 'Select a saved rule to delete it';
+  }
 };
 
 window.startNewEvaluationRuleDraft = function(opts = {}) {
@@ -5747,8 +5787,14 @@ window.startNewEvaluationRuleDraft = function(opts = {}) {
   }
   const newBtn = document.getElementById('btn-eval-create-new-rule');
   if (newBtn) {
-    newBtn.className = 'btn btn-primary btn-sm';
-    newBtn.innerHTML = '<i class="fa-solid fa-sparkles"></i> Creating New';
+    newBtn.className = 'btn btn-secondary btn-sm';
+    newBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Creating New Rule';
+    newBtn.style.borderStyle = 'dashed';
+  }
+  const delBtnNew = document.getElementById('btn-eval-delete-rule');
+  if (delBtnNew) {
+    delBtnNew.disabled = true;
+    delBtnNew.title = 'Select a saved rule to delete it';
   }
   const cancelBtn = document.getElementById('eval-rule-cancel-edit-btn');
   if (cancelBtn) {
@@ -6164,16 +6210,26 @@ export function loadSelectedEvaluationRulesIntoForm() {
   if (newBtn) {
     newBtn.className = 'btn btn-secondary btn-sm';
     newBtn.innerHTML = '<i class="fa-solid fa-plus"></i> New Rule';
+    newBtn.style.borderStyle = '';
   }
   const cancelEditBtn = document.getElementById('eval-rule-cancel-edit-btn');
+  const delRuleBtn = document.getElementById('btn-eval-delete-rule');
   if (!selectedDropdownKey) {
     if (typeof window.resetEvaluationRuleFormBlank === 'function') {
       window.resetEvaluationRuleFormBlank(false);
     }
     if (cancelEditBtn) cancelEditBtn.style.display = 'none';
+    if (delRuleBtn) {
+      delRuleBtn.disabled = true;
+      delRuleBtn.title = 'Select a saved rule to delete it';
+    }
     return;
   }
   if (cancelEditBtn) cancelEditBtn.style.display = 'inline-flex';
+  if (delRuleBtn) {
+    delRuleBtn.disabled = false;
+    delRuleBtn.title = 'Permanently delete this saved evaluation rule';
+  }
   const key = selectedDropdownKey;
   if (!key) return;
 
@@ -6240,7 +6296,7 @@ export function loadSelectedEvaluationRulesIntoForm() {
   setVal('eval-deduct-para-not-changed', rules.deductParaNotChanged, '');
   setVal('eval-deduct-verb-form', rules.deductVerbForm, '');
   setVal('eval-deduct-singular-plural', rules.deductSingularPlural, '');
-  setVal('eval-copypaste-mode', rules.copyPasteMode, 'yes');
+  setVal('eval-copypaste-mode', rules.copyPasteMode, 'no');
   setVal('eval-func-keys-mode', rules.funcKeysMode, 'yes');
   setVal('eval-word-count-rule', rules.wordCountRule, '1word');
   setVal('eval-autoscroll-mode', rules.autoScrollMode, 'on');
@@ -6428,7 +6484,7 @@ export async function saveEvaluationRulesSettings() {
     deductParaNotChanged: getNumVal('eval-deduct-para-not-changed', 0),
     deductVerbForm: getNumVal('eval-deduct-verb-form', 0),
     deductSingularPlural: getNumVal('eval-deduct-singular-plural', 0),
-    copyPasteMode: document.getElementById('eval-copypaste-mode')?.value || 'yes',
+    copyPasteMode: document.getElementById('eval-copypaste-mode')?.value || 'no',
     funcKeysMode: document.getElementById('eval-func-keys-mode')?.value || 'yes',
     wordCountRule: document.getElementById('eval-word-count-rule')?.value || '1word',
     autoScrollMode: document.getElementById('eval-autoscroll-mode')?.value || 'on',
@@ -6477,6 +6533,7 @@ export async function saveEvaluationRulesSettings() {
     if (newBtnAfterSave) {
       newBtnAfterSave.className = 'btn btn-secondary btn-sm';
       newBtnAfterSave.innerHTML = '<i class="fa-solid fa-plus"></i> New Rule';
+      newBtnAfterSave.style.borderStyle = '';
     }
     if (customExamInput) {
       delete customExamInput.dataset.createNewMode;

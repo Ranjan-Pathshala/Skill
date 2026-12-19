@@ -600,3 +600,669 @@ body.dark-mode #view-admin #admin-main-subtab-bar .subtab-btn,
   cursor: pointer;
   transition: border-color 150ms ease, background 150ms ease;
 }
+
+/* =========================================================================
+   ADMIN CONTROL CENTER REFACTOR — BALANCED GRIDS, STICKY COLS & POLISH
+   ========================================================================= */
+
+/* 1. Balanced 5-card Fee KPI grid (single row on desktop, 3+2 on tablet) */
+.rp-fee-kpi-grid-5 {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+@media (max-width: 1100px) {
+  .rp-fee-kpi-grid-5 {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+@media (max-width: 640px) {
+  .rp-fee-kpi-grid-5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+.rp-fee-subtabs-nowrap {
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: thin;
+}
+.rp-fee-subtabs-nowrap .section-subtab-btn {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+
+/* 2. Attendance Matrix sticky STUDENT column, today highlight & single-row toolbar */
+.rp-att-toolbar-single {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rp-att-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.rp-att-matrix-table .rp-att-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: var(--surface, #ffffff);
+  min-width: 165px;
+  max-width: 210px;
+  box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.14);
+}
+.rp-att-matrix-table thead .rp-att-sticky-col {
+  z-index: 5;
+  background: var(--background, #f8fafc);
+}
+body.dark-mode .rp-att-matrix-table .rp-att-sticky-col,
+[data-theme="dark"] .rp-att-matrix-table .rp-att-sticky-col {
+  background: #0f172a;
+}
+.rp-att-matrix-table th.rp-att-today-col,
+.rp-att-matrix-table td.rp-att-today-col {
+  background: rgba(5, 150, 105, 0.10);
+}
+.rp-att-matrix-table th.rp-att-today-col {
+  color: #059669;
+  font-weight: 900;
+  border-bottom: 2px solid #059669;
+}
+
+/* 3. Edge fades on 16-module Admin horizontal subtab strip */
+#view-admin #admin-main-subtab-bar .rp-admin-tabs-grid {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18px, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 18px, #000 calc(100% - 18px), transparent 100%);
+  padding-left: 16px !important;
+  padding-right: 16px !important;
+}
+
+/* 4. Clean 2x2 Banner/Maintenance Card Selector Grid */
+.rp-banner-cards-2x2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 680px) {
+  .rp-banner-cards-2x2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 5. Clean CSS Toggle Switch (replaces triple checkbox + Pause link + pill) */
+.rp-toggle-input {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  cursor: pointer;
+  transition: background-color 0.18s ease;
+  flex-shrink: 0;
+  margin: 0;
+}
+.rp-toggle-input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transition: transform 0.18s ease;
+}
+.rp-toggle-input:checked {
+  background: #059669;
+}
+.rp-toggle-input:checked::after {
+  transform: translateX(15px);
+}
+body.dark-mode .rp-toggle-input,
+[data-theme="dark"] .rp-toggle-input {
+  background: #334155;
+}
+body.dark-mode .rp-toggle-input:checked,
+[data-theme="dark"] .rp-toggle-input:checked {
+  background: #10b981;
+}
+
+/* 6. Soft Outline & Danger Action Buttons */
+.rp-outline-action-btn {
+  background: transparent;
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  color: var(--primary, #2563eb);
+  font-weight: 700;
+}
+.rp-outline-action-btn:hover {
+  background: rgba(37, 99, 235, 0.08);
+  border-color: var(--primary, #2563eb);
+}
+.rp-soft-danger-btn {
+  background: rgba(220, 38, 38, 0.07);
+  border: 1px solid rgba(220, 38, 38, 0.28);
+  color: #b91c1c;
+  font-weight: 700;
+}
+.rp-soft-danger-btn:hover {
+  background: rgba(220, 38, 38, 0.14);
+  border-color: rgba(220, 38, 38, 0.5);
+}
+body.dark-mode .rp-soft-danger-btn,
+[data-theme="dark"] .rp-soft-danger-btn {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+/* 7. Small inline semantic chips (Instant, Warn, Suspicious, Log Meta, Maint Tab Badge) */
+.rp-instant-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #0369a1;
+  background: rgba(2, 132, 199, 0.1);
+  border: 1px solid rgba(2, 132, 199, 0.22);
+}
+.rp-warn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+.rp-suspicious-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #b91c1c;
+  background: rgba(220, 38, 38, 0.12);
+  border: 1px solid rgba(220, 38, 38, 0.3);
+}
+.rp-soft-danger-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #b91c1c;
+  background: rgba(220, 38, 38, 0.1);
+  border: 1px solid rgba(220, 38, 38, 0.28);
+}
+.rp-log-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--background);
+  border: 1px solid var(--border);
+}
+
+/* 8. Drag-and-drop CSV Onboarding Dropzone */
+.rp-csv-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 16px 12px;
+  border: 1.5px dashed rgba(5, 150, 105, 0.45);
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.05);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.rp-csv-dropzone:hover,
+.rp-csv-dropzone.is-dragover {
+  border-color: #059669;
+  background: rgba(16, 185, 129, 0.11);
+}
+
+/* 9. Solid non-scrolling Maintenance Banner */
+#announcement-banner.rp-maint-solid-banner {
+  justify-content: center !important;
+  text-align: center !important;
+  padding: 8px 16px !important;
+}
+#announcement-banner.rp-maint-solid-banner .banner-marquee-container {
+  animation: none !important;
+  transform: none !important;
+  padding-left: 0 !important;
+  white-space: normal !important;
+  justify-content: center;
+}
+.rp-maint-solid-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #fffbeb;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* 10. Non-blocking sync indicator */
+#bg-sync-pill,
+.bg-sync-pill {
+  pointer-events: none !important;
+}
+
+/* 11. Book Store KPI Shimmer Placeholder */
+.rp-skel-kpi {
+  display: inline-block;
+  width: 68px;
+  height: 24px;
+  border-radius: 6px;
+  vertical-align: middle;
+}
+
+/* 12. Users Directory 4+3 Balanced KPI Grid & Sticky First Column */
+.rp-users-kpi-grid-4-3 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 900px) {
+  .rp-users-kpi-grid-4-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.rp-users-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--surface, #ffffff);
+  box-shadow: 1px 0 0 var(--border, #e2e8f0);
+}
+thead th.rp-users-sticky-col {
+  z-index: 3;
+  background: var(--background, #f8fafc);
+}
+body.dark-mode .rp-users-sticky-col,
+[data-theme="dark"] .rp-users-sticky-col {
+  background: var(--surface, #1e293b);
+  box-shadow: 1px 0 0 var(--border, #334155);
+}
+body.dark-mode thead th.rp-users-sticky-col,
+[data-theme="dark"] thead th.rp-users-sticky-col {
+  background: var(--background, #0f172a);
+}
+
+/* 13. Compact Inline Link Button (Edit Validity, Clear) */
+.rp-inline-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: none;
+  background: transparent;
+  color: var(--primary, #2563eb);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  border-radius: 5px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.rp-inline-link-btn:hover {
+  background: rgba(37, 99, 235, 0.08);
+  text-decoration: underline;
+}
+body.dark-mode .rp-inline-link-btn,
+[data-theme="dark"] .rp-inline-link-btn {
+  color: #60a5fa;
+}
+
+/* 14. Users Table Overflow Action Menu (<details>) */
+.rp-action-menu {
+  position: relative;
+  display: inline-block;
+}
+.rp-action-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.rp-action-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.rp-action-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  min-width: 178px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #cbd5e1);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rp-action-menu-list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-main, #0f172a);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rp-action-menu-list button:hover {
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--primary, #2563eb);
+}
+.rp-action-menu-list button.is-danger,
+.rp-action-menu-list button[data-danger="true"] {
+  color: #b91c1c;
+}
+.rp-action-menu-list button.is-danger:hover,
+.rp-action-menu-list button[data-danger="true"]:hover {
+  background: rgba(220, 38, 38, 0.1);
+  color: #991b1b;
+}
+body.dark-mode .rp-action-menu-list,
+[data-theme="dark"] .rp-action-menu-list {
+  background: #1e293b;
+  border-color: #334155;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+body.dark-mode .rp-action-menu-list button,
+[data-theme="dark"] .rp-action-menu-list button {
+  color: #e2e8f0;
+}
+body.dark-mode .rp-action-menu-list button.is-danger,
+[data-theme="dark"] .rp-action-menu-list button.is-danger {
+  color: #fca5a5;
+}
+
+/* 15. Edit Batch Modal Overlay */
+.rp-batch-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(2px);
+}
+.rp-batch-modal-card {
+  width: min(560px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #cbd5e1);
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.28);
+}
+body.dark-mode .rp-batch-modal-card,
+[data-theme="dark"] .rp-batch-modal-card {
+  background: #1e293b;
+  border-color: #334155;
+}
+
+/* 16. Evaluation Rules Studio — Single-Row 5 Steps, 3x3 Grid, Compact Table & Toolbar */
+.rp-eval-steps-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 960px) {
+  .rp-eval-steps-row {
+    display: flex;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .rp-eval-step-pill {
+    flex: 0 0 auto;
+  }
+}
+.rp-eval-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--surface, #ffffff);
+  color: var(--text-main, #0f172a);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rp-eval-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--primary, #2563eb);
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+body.dark-mode .rp-eval-step-pill,
+[data-theme="dark"] .rp-eval-step-pill {
+  background: #0f172a;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+.rp-eval-step3-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .rp-eval-step3-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .rp-eval-step3-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.rp-eval-rules-compact-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.rp-eval-rules-compact-table th,
+.rp-eval-rules-compact-table td {
+  padding: 9px 10px;
+  vertical-align: middle;
+}
+.rp-eval-dir-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+@media (max-width: 720px) {
+  .rp-eval-dir-toolbar {
+    flex-wrap: wrap;
+  }
+}
+
+/* 17. Book Store Coupon Balanced 3x3 Grid */
+.rp-coupon-grid-3x3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .rp-coupon-grid-3x3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 580px) {
+  .rp-coupon-grid-3x3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 18. Access Control Modal — Sticky Header/Footer & Collapsible Accordions */
+.rp-perm-sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--surface, #ffffff);
+  border-bottom: 1px solid var(--border, #e2e8f0);
+}
+.rp-perm-sticky-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 18px;
+  background: var(--surface, #ffffff);
+  border-top: 1px solid var(--border, #e2e8f0);
+}
+.rp-perm-accordion {
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 11px;
+  background: var(--background, #f8fafc);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.rp-perm-accordion > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-main, #0f172a);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  background: var(--surface, #ffffff);
+}
+.rp-perm-accordion > summary::-webkit-details-marker {
+  display: none;
+}
+.rp-perm-accordion > summary::after {
+  content: '▾';
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--text-muted, #64748b);
+  transition: transform 0.16s ease;
+}
+.rp-perm-accordion:not([open]) > summary::after {
+  transform: rotate(-90deg);
+}
+.rp-perm-accordion[open] > summary {
+  border-bottom: 1px solid var(--border, #e2e8f0);
+}
+.rp-perm-accordion-body {
+  padding: 12px 14px;
+}
+body.dark-mode .rp-perm-sticky-header,
+body.dark-mode .rp-perm-sticky-footer,
+[data-theme="dark"] .rp-perm-sticky-header,
+[data-theme="dark"] .rp-perm-sticky-footer {
+  background: #1e293b;
+  border-color: #334155;
+}
+body.dark-mode .rp-perm-accordion,
+[data-theme="dark"] .rp-perm-accordion {
+  background: #0f172a;
+  border-color: #334155;
+}
+body.dark-mode .rp-perm-accordion > summary,
+[data-theme="dark"] .rp-perm-accordion > summary {
+  background: #1e293b;
+  color: #f1f5f9;
+  border-color: #334155;
+}
+
+.rp-cbt-opts-2x2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 520px) {
+  .rp-cbt-opts-2x2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.rp-mat-schedule-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 10px;
+}
+
+.rp-single-line-url {
+  height: 38px !important;
+  min-height: 38px !important;
+  max-height: 38px !important;
+  resize: none !important;
+  overflow: hidden !important;
+  white-space: nowrap !important;
+  line-height: 22px !important;
+}
+
+.rp-mat-type-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--primary);
+  background: rgba(37, 99, 235, 0.1);
+  border: 1px solid rgba(37, 99, 235, 0.2);
+}
