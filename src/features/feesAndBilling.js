@@ -199,9 +199,9 @@ function formatPlanReattemptCompareHtml(modulesSet, scopeLabel) {
     return `<span style="color:#dc2626; font-weight:700;"><i class="fa-solid fa-lock"></i> Locked (0 Test Sections Opened)</span>`;
   }
   if (unlocked.length < COMPARE_REATTEMPT_SECTIONS.length) {
-    return `<span style="color:#059669; font-weight:700;"><i class="fa-solid fa-rotate"></i> Opened Only: ${escapeHtml(unlocked.map((s) => s.label).join(', '))}</span><div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">Includes ${escapeHtml(scopeLabel)} + Free Batch (RP-Trail) + All-Batch · No reattempt in locked (${escapeHtml(locked.map((s) => s.label).join(', '))})</div>`;
+    return `<span style="color:#059669; font-weight:700;"><i class="fa-solid fa-rotate"></i> Opened Only: ${escapeHtml(unlocked.map((s) => s.label).join(', '))}</span><div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">Includes ${escapeHtml(scopeLabel)} + Free Batch (RP-Trial) + All-Batch · No reattempt in locked (${escapeHtml(locked.map((s) => s.label).join(', '))})</div>`;
   }
-  return `<span style="color:#059669; font-weight:700;"><i class="fa-solid fa-rotate"></i> Opened Sections: CBT, Typing, Pitman, Audio</span><div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">Includes ${escapeHtml(scopeLabel)} + Free Batch (RP-Trail) + All-Batch tests</div>`;
+  return `<span style="color:#059669; font-weight:700;"><i class="fa-solid fa-rotate"></i> Opened Sections: CBT, Typing, Pitman, Audio</span><div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">Includes ${escapeHtml(scopeLabel)} + Free Batch (RP-Trial) + All-Batch tests</div>`;
 }
 
 
@@ -1490,9 +1490,9 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
                  <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Included Batches Scope: <strong style="color:var(--secondary);">${escapeHtml(memberScopeText)}</strong>${activeCouponsCount > 0 ? ` · <button type="button" class="rp-promo-count-badge" onclick="window.toggleBuyPlansPromoDrawer()"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</button>` : ''}</div>`
               : (isMemberExpiredBanner
                   ? `<div style="font-size:13.5px; font-weight:800; color:#dc2626;"><i class="fa-solid fa-triangle-exclamation"></i> Member Plan Expired (${escapeHtml(cu.membershipPlan || 'Member Pass')} · ended ${escapeHtml(formattedMemExpired || memValidIsoBanner)})</div>
-                     <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Renew below to restore Member access. Permanent Free Batch <strong>RP-Trail (₹0)</strong> remains active.${formattedEnrollValid && formattedEnrollValid !== '-' ? ` Active Batch Valid till ${escapeHtml(formattedEnrollValid)}.` : ''}${activeCouponsCount > 0 ? ` · <button type="button" class="rp-promo-count-badge" onclick="window.toggleBuyPlansPromoDrawer()"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</button>` : ''}</div>`
+                     <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Renew below to restore Member access. Permanent Free Batch <strong>RP-Trial (₹0)</strong> remains active.${formattedEnrollValid && formattedEnrollValid !== '-' ? ` Active Batch Valid till ${escapeHtml(formattedEnrollValid)}.` : ''}${activeCouponsCount > 0 ? ` · <button type="button" class="rp-promo-count-badge" onclick="window.toggleBuyPlansPromoDrawer()"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</button>` : ''}</div>`
                   : `<div style="font-size:13.5px; font-weight:800; color:var(--secondary);">Your Current Batches: <span style="color:var(--primary);">${escapeHtml(userBatches.join(', '))}</span>${formattedEnrollValid && formattedEnrollValid !== '-' ? ` · Valid till ${escapeHtml(formattedEnrollValid)}` : ''}</div>
-                     <div style="font-size:12px; color:var(--text-muted); margin-top:3px; display:flex; align-items:center; flex-wrap:wrap; gap:6px;"><span>Permanent Free Tier <strong>RP-Trail (₹0)</strong> always stays active alongside any paid batch or membership.</span>${activeCouponsCount > 0 ? `<button type="button" class="rp-promo-count-badge" onclick="window.toggleBuyPlansPromoDrawer()"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</button>` : ''}</div>`)}
+                     <div style="font-size:12px; color:var(--text-muted); margin-top:3px; display:flex; align-items:center; flex-wrap:wrap; gap:6px;"><span>Permanent Free Tier <strong>RP-Trial (₹0)</strong> always stays active alongside any paid batch or membership.</span>${activeCouponsCount > 0 ? `<button type="button" class="rp-promo-count-badge" onclick="window.toggleBuyPlansPromoDrawer()"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</button>` : ''}</div>`)}
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             ${pendingRequestsCount > 0 ? `
@@ -1552,9 +1552,9 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             <span class="rp-plan-type-badge" style="color:#047857; background:rgba(16,185,129,0.1); border-color:rgba(16,185,129,0.28);"><i class="fa-solid fa-seedling"></i> Free Tier</span>
             <span style="font-size:11px; font-weight:800; color:#059669;"><i class="fa-solid fa-circle-check"></i> Active Always</span>
           </div>
-          <div style="font-size:16.5px; font-weight:900; color:var(--secondary); line-height:1.25;">RP-Trail (Free Forever)</div>
+          <div style="font-size:16.5px; font-weight:900; color:var(--secondary); line-height:1.25;">RP-Trial (Free Forever)</div>
           <div class="rp-plan-included-batches-box">
-            <div><strong>Included Tier:</strong> <span style="color:var(--secondary); font-weight:700;">RP-Trail Free Starter</span></div>
+            <div><strong>Included Tier:</strong> <span style="color:var(--secondary); font-weight:700;">RP-Trial Free Starter</span></div>
             <div style="margin-top:4px; font-size:11.5px; color:var(--text-muted); line-height:1.45;">
               Includes public Audio Dictations, Pitman Lessons, Skill Typing &amp; CBT Trial tests (1 free attempt on public test pool).
             </div>
@@ -1674,7 +1674,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       const isVagueOfflineNote = /^only\s+offline\s+class$/i.test(rawNote);
       const cleanedNote = isEnrollmentClosed || isVagueOfflineNote
         ? ''
-        : formatCleanPlanCopy(rawNote || 'Dedicated batch study material, dictations & tests + permanent RP-Trail free access.');
+        : formatCleanPlanCopy(rawNote || 'Dedicated batch study material, dictations & tests + permanent RP-Trial free access.');
 
       return `
         <div class="rp-plan-card ${alreadyEnrolled ? 'is-enrolled' : ''} ${pendingBatchReq ? 'is-pending-request' : ''} ${isEnrollmentClosed ? 'is-enrollment-closed' : ''}" data-plan-category="batch" data-buy-batch-card="${bIdx}" data-batch-name="${escapeHtml(bName)}" data-plan-title="${escapeHtml(String(bName || '').toLowerCase())}" data-min-price="${minBatchPrice}" data-sort-order="${totalMemberCount + bIdx}" style="--plan-accent:${theme.accent}; --plan-border:${isEnrollmentClosed ? 'rgba(220, 38, 38, 0.45)' : (pendingBatchReq ? 'rgba(245, 158, 11, 0.55)' : (alreadyEnrolled ? 'rgba(16, 185, 129, 0.5)' : theme.border))}; --plan-gradient:${theme.gradient}; --plan-bg:${theme.bg};">
@@ -1688,7 +1688,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
                 ${pendingBatchReq
                   ? '<span style="font-size:11px; font-weight:800; color:#d97706;"><i class="fa-solid fa-hourglass-half"></i> Approval Pending</span>'
                   : (alreadyEnrolled
-                      ? '<span style="font-size:11px; font-weight:800; color:#059669;"><i class="fa-solid fa-circle-check"></i> Unlocked</span>'
+                      ? '<span style="font-size:11px; font-weight:800; color:#059669;"><i class="fa-solid fa-circle-check"></i> Enrolled</span>'
                       : (!isEnrollmentClosed && plans.length > 0 ? `<span style="font-size:11px; font-weight:700; color:var(--text-muted);">${plans.length} Cycle${plans.length === 1 ? '' : 's'}</span>` : ''))}
               </div>
             </div>
@@ -1706,7 +1706,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
               </div>
             ` : ''}
             <div class="rp-plan-included-batches-box">
-              <div><strong>Included Batch:</strong> <span style="color:var(--secondary); font-weight:700;">${escapeHtml(bName)}</span> + RP-Trail (Free)</div>
+              <div><strong>Included Batch:</strong> <span style="color:var(--secondary); font-weight:700;">${escapeHtml(bName)}</span> + RP-Trial (Free)</div>
               <div class="rp-batch-courses-wrap">${renderSpecialCoursesBadgesHtml(batchAllowedMods)}</div>
               <div class="rp-batch-books-wrap">${renderIncludedBooksBadgesHtml(firstPlan.includedBooks)}</div>
             </div>
@@ -1816,13 +1816,13 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
     const compareCols = [
       {
         kind: 'free',
-        title: 'RP-Trail (Free)',
+        title: 'RP-Trial (Free)',
         categoryLabel: 'Permanent Free Tier',
         cyclesHtml: '<strong class="tabular-nums" style="color:#059669;">₹0</strong> (Free Forever)',
         validityText: 'Permanent',
         installmentsText: 'Not Needed',
         admissionHtml: '<span style="color:#059669; font-weight:700;"><i class="fa-solid fa-circle-check"></i> Open Always</span>',
-        batchesText: 'RP-Trail Free Tier Only',
+        batchesText: 'RP-Trial Free Tier Only',
         coursesSummaryText: 'Free / Public Pool Only',
         reattemptHtml: '<span style="color:#b45309; font-weight:700;"><i class="fa-solid fa-ban"></i> 1 Attempt Only</span>',
         booksSummaryText: 'None Included',
@@ -1925,7 +1925,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             : '-',
           installmentsText: isEnrollmentClosed ? 'Admissions Closed' : (anyInst ? '2-Part Split Available' : 'Full Payment'),
           admissionHtml,
-          batchesText: `${bName} + RP-Trail (Free)`,
+          batchesText: `${bName} + RP-Trial (Free)`,
           coursesSummaryText: `${unionMods.length} of ${SPECIAL_COURSE_MODULE_KEYS.length} Courses`,
           booksSummaryText: unionBooks.length > 0
             ? unionBooks.map((bk) => `${bk.title} (${bk.formatType === 'physical' ? 'Physical' : 'Virtual'})`).join(', ')
@@ -2084,7 +2084,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             </div>
           ` : `
             <div style="padding:22px; border-radius:12px; border:1px dashed var(--border); background:var(--background); text-align:center; font-size:13px; color:var(--text-muted);">
-              No Member Plans or paid batches published yet. You currently have permanent free access to <strong>RP-Trail</strong>.
+              No Member Plans or paid batches published yet. You currently have permanent free access to <strong>RP-Trial</strong>.
             </div>
           `}
           ${comparisonMatrixHtml}
@@ -2112,6 +2112,38 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       window.addEventListener('resize', () => {
         if (typeof window.syncPlanCompareScrollHint === 'function') window.syncPlanCompareScrollHint();
       });
+    }
+
+    // Highlight & scroll directly to the required batch when arriving from an item's Enroll button
+    const pendingBatchRaw = String(window._rpPendingEnrollBatch || '').trim();
+    if (pendingBatchRaw) {
+      window._rpPendingEnrollBatch = '';
+      const normTarget = pendingBatchRaw.replace(/^batch\s*:\s*/i, '').trim().toLowerCase();
+      if (normTarget) {
+        if (typeof window.filterMergedBuyPlansGrid === 'function') {
+          window.filterMergedBuyPlansGrid('batch');
+        }
+        const batchCards = Array.from(mount.querySelectorAll('.rp-plan-card[data-batch-name]'));
+        let matched = batchCards.find((el) => String(el.dataset.batchName || '').trim().toLowerCase() === normTarget);
+        if (!matched) {
+          matched = batchCards.find((el) => {
+            const dn = String(el.dataset.batchName || '').trim().toLowerCase();
+            return dn && (dn.includes(normTarget) || normTarget.includes(dn));
+          });
+        }
+        if (matched) {
+          setTimeout(() => {
+            try { matched.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_e) {}
+            matched.classList.add('rp-plan-target-highlight');
+            setTimeout(() => matched.classList.remove('rp-plan-target-highlight'), 4200);
+          }, 90);
+          if (typeof showToast === 'function') {
+            showToast(`Highlighted required batch: ${matched.dataset.batchName || pendingBatchRaw}`);
+          }
+        } else if (typeof window.filterMergedBuyPlansGrid === 'function') {
+          window.filterMergedBuyPlansGrid('all');
+        }
+      }
     }
   };
 
@@ -3202,7 +3234,7 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
           includedBatches: _selectedStudentFeePlan.includedBatches,
           includeUpcoming: _selectedStudentFeePlan.includeUpcoming
         }, getAllAvailableFeeBatches(cfg.batchPlans)).displayText
-      : `${batchName} + RP-Trail (Permanent Free)`;
+      : `${batchName} + RP-Trial (Permanent Free)`;
 
     const isInitiallyZero = _selectedStudentFeePlan.amount <= 0;
     const firstInstPct = _selectedStudentFeePlan.firstInstallmentPercent;
@@ -3975,7 +4007,7 @@ window.addNewBatchToFeeBuilder = function () {
     const inp = document.getElementById('adm-fee-custom-batch-name-input');
     const bName = String(inp ? inp.value : '').trim();
     if (!bName || bName.toLowerCase() === 'rp-trail') {
-      safeNotify('Enter a valid Batch name (RP-Trail is always permanent Free ₹0).');
+      safeNotify('Enter a valid Batch name (RP-Trial is always permanent Free ₹0).');
       return;
     }
     readAdminFeeBuilderInputsIntoState();
@@ -4199,7 +4231,7 @@ export function renderAdminPublishedPlansDirectory() {
             installments: Boolean(pl.allowInstallments && Number(pl.amount || 0) > 0)
           };
         }),
-        includedBatchesText: `${bName} (+ RP-Trail Permanent Free)`,
+        includedBatchesText: `${bName} (+ RP-Trial Permanent Free)`,
         includedBooksText: bpBooks.length > 0
           ? bpBooks.map((b) => `${b.title} (${b.formatType === 'both' ? 'Virtual + Physical' : (b.formatType === 'physical' ? 'Physical' : 'Virtual')})`).join(', ')
           : '',
@@ -4504,7 +4536,7 @@ export function renderAdminFeeBuildersOnly() {
                     ? `<span style="margin-left:6px; font-size:10.5px; font-weight:800; color:#dc2626; background:rgba(220,38,38,0.12); padding:2px 7px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${admState.reason === 'date' && admState.admissionCloseDate ? `Closed after ${escapeHtml(admState.admissionCloseDate)}` : 'Enrollment Closed'}</span>`
                     : (admState.admissionCloseDate ? `<span style="margin-left:6px; font-size:10.5px; font-weight:800; color:#b45309; background:rgba(245,158,11,0.12); padding:2px 7px; border-radius:6px;"><i class="fa-regular fa-calendar-xmark"></i> Adm Closes ${escapeHtml(admState.admissionCloseDate)}</span>` : '')}
                 </strong>
-                <div style="font-size:11px; color:var(--text-muted);">Includes batch: <strong style="color:var(--secondary);">${escapeHtml(bName)}</strong> + RP-Trail (Free)</div>
+                <div style="font-size:11px; color:var(--text-muted);">Includes batch: <strong style="color:var(--secondary);">${escapeHtml(bName)}</strong> + RP-Trial (Free)</div>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="window.addAdminBatchStandardTierPresetsByIdx(${bIdx})" title="Attach Monthly (30d), Quarterly (90d), and Annual (365d) cycles"><i class="fa-solid fa-wand-magic-sparkles"></i> + Monthly / Quarterly / Annual</button>
@@ -5153,10 +5185,10 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
           <div id="adm-fee-batch-plans-block" style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border);">
             <div style="margin-bottom:10px;">
               <div style="font-size:13.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Per-Batch Pricing Plans (Monthly / Quarterly / Annual Tiers &amp; 2-Part Installments)</div>
-              <div style="font-size:11.5px; color:var(--text-muted);">Configure one or more billing cycles per batch (or set ₹0 for Free batches). Each batch plan automatically unlocks its own batch plus RP-Trail.</div>
+              <div style="font-size:11.5px; color:var(--text-muted);">Configure one or more billing cycles per batch (or set ₹0 for Free batches). Each batch plan automatically unlocks its own batch plus RP-Trial.</div>
             </div>
             <div style="padding:10px 14px; border-radius:8px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.28); font-size:12px; margin-bottom:10px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
-              <span><strong style="color:#059669;">RP-Trail</strong> (Permanent Free Batch)</span>
+              <span><strong style="color:#059669;">RP-Trial</strong> (Permanent Free Batch)</span>
               <span class="mono-num" style="font-weight:800; color:#059669;">₹0 · Lifetime Free Access for Every Student</span>
             </div>
             <div id="adm-batch-plans-builder"></div>

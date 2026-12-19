@@ -194,7 +194,7 @@ test('Profile, Enrolled Batches, Buy Plans, Fee History & Receipt Modal refactor
 
   // Part 3: Buy Plans & Comparison Matrix
   assert.ok(compCss.includes('grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr))'));
-  assert.ok(feesJs.includes('RP-Trail (Free Forever)') && feesJs.includes('rp-trial'));
+  assert.ok(feesJs.includes('RP-Trial (Free Forever)') && feesJs.includes('rp-trial'));
   assert.ok(feesJs.includes('function formatCleanPlanCopy(') && feesJs.includes('function computeCycleSavingsPercent('));
   assert.ok(feesJs.includes('rp-promo-count-badge') && feesJs.includes('rp-buy-plans-promo-drawer'));
   assert.ok(feesJs.includes('window.syncPlanCompareScrollHint'));

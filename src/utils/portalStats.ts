@@ -117,6 +117,29 @@ export function parseDurationMinutesFromLabel(raw: unknown): number {
   return Number.isFinite(plain) && plain > 0 ? plain : 0;
 }
 
+export function formatCleanDurationLabel(raw: unknown, fallbackMins?: number): string {
+  const s = String(raw ?? '').trim();
+  const useFallback = (): string => {
+    if (typeof fallbackMins === 'number' && Number.isFinite(fallbackMins) && fallbackMins > 0) {
+      return `${Math.round(fallbackMins * 100) / 100} Mins`;
+    }
+    return '-';
+  };
+  if (!s || s === '-' || /^undefined$/i.test(s) || /^null$/i.test(s) || /^auto$/i.test(s) || /^nan\b/i.test(s)) {
+    return useFallback();
+  }
+  let cleaned = s.replace(/\s*\(Submitted\s+at[^)]*\)/gi, '').trim();
+  const autoMatch = cleaned.match(/^Auto\s*\(([^)]+?)\)$/i);
+  if (autoMatch && autoMatch[1]) {
+    cleaned = autoMatch[1].replace(/\s*User\s+Time\b/gi, '').trim();
+  }
+  if (!cleaned || /^auto$/i.test(cleaned) || /^nan\b/i.test(cleaned)) {
+    return useFallback();
+  }
+  cleaned = cleaned.replace(/^(\d+(?:\.\d+)?)\s*mins?\b/i, '$1 Mins');
+  return cleaned || useFallback();
+}
+
 export interface DualTimeSpeedSummary {
   adminMinutes: number;
   userMinutes: number;
@@ -181,10 +204,8 @@ export function computeDualTimeSpeedSummary(row: Record<string, unknown> | null 
     adminNetWpm,
     userGrossWpm,
     userNetWpm,
-    timeDurationLabel: String(rawDuration || `${adminMinutes} Mins`).trim() || `${adminMinutes} Mins`,
-    timeTakenLabel: String(rawTaken || '').trim() && String(rawTaken).trim() !== '-'
-      ? String(rawTaken).trim()
-      : `${Math.round(userMinutes * 100) / 100} mins`,
+    timeDurationLabel: formatCleanDurationLabel(rawDuration, adminMinutes),
+    timeTakenLabel: formatCleanDurationLabel(rawTaken, userMinutes),
   };
 }
 

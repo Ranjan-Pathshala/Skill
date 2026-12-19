@@ -146,7 +146,7 @@
                   <i class="fa-solid fa-calculator" style="color: #0284c7;"></i> Speed Calculation Formula
                 </label>
                 <select id="learning-studio-wordrule-select" class="form-control" style="margin: 0; font-size: 12.5px; font-weight: 700;" onchange="updateLearningStudioCompleteRules()">
-                  <option value="5stroke" selected>5 Strokes = 1 Word (SSC Standard)</option>
+                  <option value="5stroke" selected>5 Chars (Strokes) = 1 Word (SSC Standard)</option>
                   <option value="1word">1 Space = 1 Word (Actual Words)</option>
                 </select>
               </div>
@@ -196,11 +196,11 @@
         <div id="learning-studio-screen-practice" style="display: none; flex-direction: column; gap: 14px; min-width: 0; width: 100%; box-sizing: border-box;">
           <!-- Practice Screen Top Bar -->
           <div class="rp-learning-practice-topbar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: var(--background); padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border); min-width: 0;">
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="openLearningStudioSetupScreen()" style="font-weight: 800;">
-                <i class="fa-solid fa-arrow-left"></i> Back to Setup
+            <div class="rp-learning-practice-head-left" style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="openLearningStudioSetupScreen()" style="font-weight: 800; flex-shrink: 0;">
+                <i class="fa-solid fa-arrow-left"></i> <span>Back</span>
               </button>
-              <span class="rp-learning-practice-title" style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
+              <span class="rp-learning-practice-title" style="font-size: 13.5px; font-weight: 900; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;">
                 <i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Touch-Typing Drill
               </span>
             </div>
@@ -229,7 +229,7 @@
               <div>
                 <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Speed (WPM)</div>
                 <div id="learn-wpm" class="mono-num" style="font-size: 18px; font-weight: 900; color: var(--primary);">0</div>
-                <div id="learn-words-strokes-sub" style="font-size: 10px; font-weight: 700; color: var(--text-muted);">(0 Strokes/m)</div>
+                <div id="learn-words-strokes-sub" style="font-size: 10px; font-weight: 700; color: var(--text-muted);">(0 Chars/m)</div>
               </div>
               <i class="fa-solid fa-gauge-high" style="color: var(--primary); font-size: 16px; opacity: 0.75;"></i>
             </div>
@@ -242,10 +242,10 @@
             </div>
             <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;">
               <div>
-                <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Words &amp; Strokes</div>
+                <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Words &amp; Characters</div>
                 <div id="learn-strokes" class="mono-num" style="font-size: 12px; font-weight: 800; color: var(--secondary); line-height: 1.35;">
                   <div>Words: 0 / 0</div>
-                  <div>Strokes: 0 / 0</div>
+                  <div>Chars (Strokes): 0 / 0</div>
                 </div>
               </div>
               <i class="fa-solid fa-keyboard" style="color: var(--primary); font-size: 15px; opacity: 0.75;"></i>
@@ -333,13 +333,13 @@
       </div>
 
       <!-- SECTION 2: Uploaded Learning Passages (Timed & Custom Rule Practice) -->
-      <div id="learning-section-passages-card" class="card" style="display: none; flex-direction: column; gap: 12px; padding: 16px; border-top: 4px solid #10b981; box-shadow: 0 8px 24px var(--shadow);">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 12px;">
-          <div style="display: flex; align-items: center; gap: 10px;">
+      <div id="learning-section-passages-card" class="card rp-learning-passages-card rp-catalog-header-card" data-catalog-tab="learningtyping" style="display: none; flex-direction: column; gap: 12px; padding: 16px 16px max(24px, env(safe-area-inset-bottom, 0px)); border-top: 4px solid #10b981; box-shadow: 0 8px 24px var(--shadow);">
+        <div class="rp-learning-passages-head rp-catalog-head-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 12px;">
+          <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 220px;">
             <div style="width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, #10b981, #059669); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 16px; box-shadow: 0 4px 10px rgba(16,185,129,0.25); flex-shrink: 0;">
               <i class="fa-solid fa-sliders"></i>
             </div>
-            <div>
+            <div style="min-width: 0;">
               <h4 style="margin: 0; color: var(--secondary); font-size: 16px; font-weight: 800;">
                 Uploaded Learning Passages
               </h4>
@@ -348,19 +348,41 @@
               </p>
             </div>
           </div>
-          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex: 1 1 320px; justify-content: flex-end;">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <span id="learning-passages-count-badge" style="font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: rgba(16,185,129,0.12); color: #059669; white-space: nowrap;">0 Passages</span>
-            <input type="text" id="learning-passages-search-input" class="form-control" placeholder="Search passages..." oninput="renderLearningUploadedExercisesGrid()" style="flex: 1 1 170px; max-width: 240px; min-width: 130px; min-height: 34px; padding: 5px 10px; font-size: 12px; margin: 0;">
-            <select id="learning-passages-lang-filter" class="form-control" onchange="window.__activeLearningPassagesSubtab = this.value; renderLearningUploadedExercisesGrid()" style="width: 145px; min-height: 34px; padding: 5px 8px; font-size: 12px; font-weight: 700; margin: 0;">
-              <option value="ALL">All Languages</option>
-            </select>
-            <select id="learning-passages-sort-select" class="form-control" onchange="renderLearningUploadedExercisesGrid()" style="width: 140px; min-height: 34px; padding: 5px 8px; font-size: 12px; font-weight: 700; margin: 0;">
-              <option value="asc" selected>Sort: 1 → N</option>
-              <option value="latest">Sort: Latest First</option>
-            </select>
+            <button type="button" class="rp-mobile-filters-toggle-btn" id="learningtyping-filters-toggle-btn" aria-expanded="false" aria-controls="learningtyping-filters-panel" onclick="toggleCatalogFiltersDrawer('learningtyping', this)">
+              <i class="fa-solid fa-sliders" aria-hidden="true"></i> <span>Filters</span> <span class="rp-filters-active-count" id="learningtyping-filters-active-count" style="display:none;">0</span> <i class="fa-solid fa-chevron-down rp-filters-chevron" aria-hidden="true"></i>
+            </button>
           </div>
         </div>
-        <div class="subtab-bar" id="learning-passages-subtabs" style="margin-bottom: 4px;"></div>
+        <div id="learningtyping-mobile-active-chips" class="rp-mobile-active-chips" style="display:none;" aria-label="Active filters"></div>
+        <div class="rp-catalog-filters-panel" id="learningtyping-filters-panel">
+          <div class="rp-learning-passages-toolbar" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <div class="rp-search-wrap" style="flex: 1 1 200px; min-width: min(100%, 160px); max-width: 340px;">
+              <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
+              <input type="text" id="learning-passages-search-input" class="form-control rp-search-input" placeholder="Search passages..." oninput="renderLearningUploadedExercisesGrid(); syncCatalogSearchClearBtn(this);" style="min-height: 36px; font-size: 12px; margin: 0;">
+              <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
+              <button type="button" class="rp-search-clear-btn" aria-label="Clear search" onclick="clearCatalogSearch('learning-passages-search-input', 'learningtyping')" hidden>&times;</button>
+            </div>
+            <select id="learning-passages-sort-select" class="form-control" onchange="renderLearningUploadedExercisesGrid()" style="width: 152px; min-height: 36px; padding: 5px 8px; font-size: 12px; font-weight: 700; margin: 0;">
+              <option value="asc" selected>Sort: 1 → N</option>
+              <option value="latest">Sort: Latest First</option>
+              <option value="oldest">Sort: Oldest</option>
+              <option value="title_asc">Sort: Title A–Z</option>
+              <option value="shortest">Sort: Shortest</option>
+              <option value="longest">Sort: Longest</option>
+            </select>
+          </div>
+          <div class="subtab-bar rp-sticky-subtabs" id="learning-passages-subtabs" style="margin-bottom: 4px;"></div>
+          <div class="rp-enroll-filter-bar" id="learningtyping-enroll-filter-bar" role="group" aria-label="Filter learning passages by enrollment">
+            <span class="rp-enroll-filter-label"><i class="fa-solid fa-filter"></i> Access:</span>
+            <button type="button" class="rp-enroll-filter-pill active" data-enroll-tab="learningtyping" data-enroll-filter="ALL" onclick="setCatalogEnrollmentFilter('learningtyping', 'ALL', this)">All <span class="rp-ef-count"></span></button>
+            <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="learningtyping" data-enroll-filter="ENROLLED" onclick="setCatalogEnrollmentFilter('learningtyping', 'ENROLLED', this)">Enrolled <span class="rp-ef-count"></span></button>
+            <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="learningtyping" data-enroll-filter="FREE" onclick="setCatalogEnrollmentFilter('learningtyping', 'FREE', this)">Free <span class="rp-ef-count"></span></button>
+            <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="learningtyping" data-enroll-filter="NOT_ENROLLED" onclick="setCatalogEnrollmentFilter('learningtyping', 'NOT_ENROLLED', this)">Not Enrolled <span class="rp-ef-count"></span></button>
+            <button type="button" id="learningtyping-unattempted-toggle-btn" class="rp-enroll-filter-pill rp-extra-toggle-pill" aria-pressed="false" onclick="window.toggleUnattemptedOnlyFilter && window.toggleUnattemptedOnlyFilter('learningtyping', this)"><i class="fa-regular fa-circle-dot"></i> Unattempted</button>
+          </div>
+        </div>
         <div id="learning-uploaded-exercises-grid" class="grid-cards"></div>
       </div>
     </section>

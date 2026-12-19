@@ -356,7 +356,7 @@ export function syncProfileTabUI() {
         } else if (portalState.currentUser.enrollmentValidUntil) {
           valEl.textContent = `Batch valid till ${portalState.currentUser.enrollmentValidUntil}`;
         } else {
-          valEl.textContent = 'RP-Trail Free Access Active';
+          valEl.textContent = 'RP-Trial Free Access Active';
         }
       }
 
@@ -1110,6 +1110,7 @@ export function renderDashboardUI() {
         topLevelState: portalState.globalData,
         hasAuthoritativeServerStats: Boolean(portalState.globalData?._authoritativeServerStats)
       });
+      if (document.getElementById('footer-active-users')) document.getElementById('footer-active-users').innerText = fmtStatNum(resolvedFooter.activeUsers);
       if (document.getElementById('footer-total-users')) document.getElementById('footer-total-users').innerText = fmtStatNum(resolvedFooter.totalUsers);
       if (document.getElementById('footer-total-visits')) document.getElementById('footer-total-visits').innerText = fmtStatNum(resolvedFooter.totalVisits);
 
@@ -1158,8 +1159,8 @@ export function renderDashboardFreeTierNotice() {
         <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:240px;">
           <i class="fa-solid fa-hourglass-end" style="color:#d97706; font-size:18px;"></i>
           <div style="font-size:12.5px; color:var(--secondary); line-height:1.45;">
-            <strong style="color:#b45309;">RP-Trail (Free Batch) Active${validUntil ? ' — Batch Validity Expired (' + escapeHtml(validUntil) + ')' : ''}</strong><br>
-            <span style="color:var(--text-muted);">Your account has been automatically switched to <strong>RP-Trail</strong>${prevBatch ? ' (previous batch: ' + escapeHtml(prevBatch) + ')' : ''}. Free content remains accessible; contact your administrator to renew batch validity.</span>
+            <strong style="color:#b45309;">RP-Trial (Free Batch) Active${validUntil ? ' — Batch Validity Expired (' + escapeHtml(validUntil) + ')' : ''}</strong><br>
+            <span style="color:var(--text-muted);">Your account has been automatically switched to <strong>RP-Trial</strong>${prevBatch ? ' (previous batch: ' + escapeHtml(prevBatch) + ')' : ''}. Free content remains accessible; contact your administrator to renew batch validity.</span>
           </div>
         </div>
         <button type="button" class="btn btn-primary btn-sm" onclick="navigateTo('feedback', true, true)"><i class="fa-solid fa-headset"></i> Request Batch Renewal</button>
@@ -4401,21 +4402,41 @@ export function enhanceScrollableSubtabStrip(container) {
     shell.appendChild(rightBtn);
   }
   const syncOverflowState = () => {
+    if (!container.isConnected || !shell.isConnected || container.offsetParent === null) return;
     const canScrollRight = (container.scrollWidth - container.clientWidth - container.scrollLeft) > 8;
-    shell.classList.toggle('has-scroll-right', canScrollRight);
+    const hasClass = shell.classList.contains('has-scroll-right');
+    if (hasClass !== canScrollRight) {
+      shell.classList.toggle('has-scroll-right', canScrollRight);
+    }
     const btn = shell.querySelector('.rp-subtabs-scroll-btn.is-right');
-    if (btn) btn.style.display = canScrollRight ? 'inline-flex' : 'none';
+    const nextDisplay = canScrollRight ? 'inline-flex' : 'none';
+    if (btn && btn.style.display !== nextDisplay) {
+      btn.style.display = nextDisplay;
+    }
+  };
+  let rafId = 0;
+  let lastMetricKey = '';
+  const scheduleOverflowSync = (force = false) => {
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      if (!container.isConnected || !shell.isConnected || container.offsetParent === null) return;
+      const metricKey = `${container.clientWidth}|${container.scrollWidth}|${Math.round(container.scrollLeft)}`;
+      if (!force && metricKey === lastMetricKey) return;
+      lastMetricKey = metricKey;
+      syncOverflowState();
+    });
   };
   if (!container.dataset.rpScrollBound) {
     container.dataset.rpScrollBound = '1';
-    container.addEventListener('scroll', syncOverflowState, { passive: true });
+    container.addEventListener('scroll', () => scheduleOverflowSync(false), { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(syncOverflowState);
+      const ro = new ResizeObserver(() => scheduleOverflowSync(false));
       ro.observe(container);
     }
   }
   if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(syncOverflowState);
+    scheduleOverflowSync(true);
   } else {
     syncOverflowState();
   }

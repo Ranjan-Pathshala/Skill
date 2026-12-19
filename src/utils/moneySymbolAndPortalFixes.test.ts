@@ -83,7 +83,7 @@ test('All locked and open material cards show in catalogs and backend preserves 
 
   assert.ok(!typingJs.includes("isAdminViewer && (rawAccess === 'admin'"), 'renderMaterialsList must not hide admin/locked cards from students');
   assert.ok(!dashJs.includes("if (!isAdminViewer && (rawAcc === 'admin'"), 'renderSubtabs must include locked/admin cards in category counts');
-  assert.ok(videoJs.includes('studioEntries.sort') && videoJs.includes('Locked'), 'Studio catalog must render both unlocked and locked cards');
+  assert.ok(videoJs.includes('studioEntries.sort') && videoJs.includes('Not Enrolled'), 'Studio catalog must render both unlocked and not-enrolled cards');
   assert.ok(codeGs.includes('HasPassageContent: hasPassageContent') && codeGs.includes('WordCount: precomputedWords'), 'redactLockedMaterialForCaller_ must attach safe WordCount/StrokeCount for locked cards');
 });
 

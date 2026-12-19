@@ -10,7 +10,7 @@ import { sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, enhanceScrollableSubtabStrip, getThumbnailUrl, streamRenderCardsToContainer } from './dashboardAndProfile.js';
 import { configureActiveTestModalChrome, extractYouTubeVideoId, openLearningStudioSetupScreen, triggerExamHallKeyClick } from './mediaAndDictation.js';
 import { probeYouTubeVideoDuration } from './adminPanel.js';
-import { checkMaterialAccessPermissions, preparePassageForInitialWordsRule, startTestTimer, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
+import { applyCatalogEnrollmentFilter, checkMaterialAccessPermissions, getAttemptSummaryForItem, getBatchEnrollPreviewHint, getEnrollmentFilterBucket, preparePassageForInitialWordsRule, renderCatalogEmptyState, startTestTimer, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { buildProtectedMediaProxyUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { escapeHtml, formatHumanReadableDate, rpSanitizeUrl } from '../utils/formatting.ts';
 import { parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
@@ -67,8 +67,7 @@ export function formatStudentCourseAccessLabel(accessLevel, perms) {
       if (acc === 'public' || acc === 'free') return 'Free';
       if (acc === 'admin' || acc === 'superadmin') return 'Faculty Only';
       if (perms && perms.canView) return 'Enrolled';
-      if (acc === 'batch' || (perms && perms.targetBatch)) return 'Batch Access';
-      return 'Members Only';
+      return 'Not Enrolled';
     }
 
 export function renderVideoCourseList(subtab = 'ALL') {
@@ -96,6 +95,17 @@ export function renderVideoCourseList(subtab = 'ALL') {
         );
       }
 
+      list = applyCatalogEnrollmentFilter('videocourse', list, (m) => {
+        const acc = String(m.AccessLevel || 'user').toLowerCase();
+        return getEnrollmentFilterBucket(acc, checkMaterialAccessPermissions(acc, m));
+      });
+      if (typeof window.applyCatalogExtraFiltersAndSort === 'function') {
+        list = window.applyCatalogExtraFiltersAndSort('videocourse', list, { sortSelectId: 'videocourse-sort-select' });
+      }
+      if (typeof window.syncVideoAudioOnlyDefaultUI === 'function') {
+        window.syncVideoAudioOnlyDefaultUI();
+      }
+
       container.classList.toggle('is-few-items', list.length > 0 && list.length < 3);
 
       if (list.length === 0) {
@@ -103,12 +113,13 @@ export function renderVideoCourseList(subtab = 'ALL') {
         if (window.isPortalDataLoading) {
           container.appendChild(createInlineDataLoadStatusEl(true, true, container.id));
         } else {
-          container.innerHTML = `
-            <div style="grid-column: 1 / -1; text-align: center; padding: 34px 16px; border: 1px dashed var(--border); border-radius: 12px; color: var(--text-muted); background: var(--surface);">
-              <i class="fa-solid fa-clapperboard" style="font-size: 26px; opacity: 0.45; margin-bottom: 8px; display: block;"></i>
-              <strong style="color: var(--secondary); font-size: 14px;">No video courses available yet</strong>
-              <div style="font-size: 12px; margin-top: 4px;">Check back soon or try another category filter.</div>
-            </div>`;
+          const vcOffline = (typeof navigator !== 'undefined' && navigator.onLine === false) || Boolean(window._rpMaterialsLoadFailed);
+          const hasAnyMats = Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0;
+          if (vcOffline && !hasAnyMats && typeof window.renderCatalogRetryState === 'function') {
+            container.innerHTML = window.renderCatalogRetryState('videocourse');
+          } else {
+            container.innerHTML = renderCatalogEmptyState('videocourse', 'No matching video courses found', 'Try adjusting your search, category, or access filter.');
+          }
         }
         return;
       }
@@ -295,21 +306,32 @@ export function renderVideoCourseList(subtab = 'ALL') {
               <p class="rp-mat-card-meta">
                 <span>${safeMediumHtml}</span>
                 <span>•</span>
-                <span class="rp-mat-access-tag"><i class="fa-solid fa-circle-check"></i> ${safeAccessHtml}</span>
+                <span class="rp-enroll-badge ${safeAccessHtml === 'Free' ? 'is-free' : (safeAccessHtml === 'Enrolled' ? 'is-enrolled' : (safeAccessHtml === 'Faculty Only' ? 'is-faculty' : 'is-not-enrolled'))}"><i class="fa-solid ${safeAccessHtml === 'Free' ? 'fa-circle-check' : (safeAccessHtml === 'Enrolled' ? 'fa-user-check' : 'fa-lock')}"></i> ${safeAccessHtml}</span>
                 <span>${vcBatchLabel}</span>
               </p>
             </div>
-            <div class="rp-vc-actions-row">
+            <div class="rp-vc-actions-row" ${!vcPerms.canView && safeAccessHtml !== 'Faculty Only' ? 'style="flex-direction:column;"' : ''}>
               ${vcPerms.canView
-                ? `<button type="button" class="btn btn-primary btn-sm rp-vc-btn-play" ${isVcSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11px; padding: 5px 7px;" onclick="openReferenceVideoModal('${safeUrlOnClick}', '${safeTitleOnClick}', '${safePdfOnClick}', '${safeMatIdOnClick}')">
-                    ${isVcSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-circle-play"></i> Video'}
-                  </button>
+                ? `${(() => {
+                    const preferAudioOnly = typeof window.isVideoAudioOnlyDefault === 'function' && window.isVideoAudioOnlyDefault();
+                    const primaryOnClick = preferAudioOnly
+                      ? `window.openUniversalMediaViewer('${safeUrlOnClick}', '${safeTitleOnClick}', true, '${safeMatIdOnClick}')`
+                      : `openReferenceVideoModal('${safeUrlOnClick}', '${safeTitleOnClick}', '${safePdfOnClick}', '${safeMatIdOnClick}')`;
+                    const primaryIcon = preferAudioOnly ? 'fa-headphones' : 'fa-circle-play';
+                    const primaryLabel = preferAudioOnly ? 'Play Audio' : 'Video';
+                    const primaryTitle = preferAudioOnly ? 'Low-bandwidth Audio-Only default is enabled' : 'Watch Video Lecture';
+                    return `<button type="button" class="btn btn-primary btn-sm rp-vc-btn-play" ${isVcSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11px; padding: 5px 7px;" title="${primaryTitle}" onclick="${primaryOnClick}">
+                      ${isVcSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : `<i class="fa-solid ${primaryIcon}"></i> ${primaryLabel}`}
+                    </button>`;
+                  })()}
                   <button type="button" class="btn btn-secondary btn-sm rp-vc-btn-audio" style="font-size: 11px; padding: 5px 7px;" title="Audio-Only Mode with Interactive Timeline Seek Bar" onclick="window.openUniversalMediaViewer('${safeUrlOnClick}', '${safeTitleOnClick}', true, '${safeMatIdOnClick}')">
                     <i class="fa-solid fa-headphones"></i> Audio
                   </button>
                   ${hasAnyPdfBadge ? `<button type="button" class="btn btn-secondary btn-sm rp-vc-btn-pdf" style="font-size: 11px; padding: 5px 8px; color: #b91c1c; background: rgba(220,38,38,0.08); border-color: rgba(220,38,38,0.4); font-weight: 800;" title="Open Attached Lecture PDF" onclick="openPdfModal('${safePdfOnClick}', '${safeTitleOnClick} — Lecture PDF', '${escJsAttr(vcAccess)}', '${vcBatchSafe}', ${pdfOptsExpr})"><i class="fa-solid fa-file-pdf"></i> PDF</button>` : ''}
                   ${vcPerms.canDownload ? `<button type="button" class="btn btn-secondary btn-sm rp-vc-btn-dl" style="font-size: 11px; padding: 5px 7px;" title="Download Video" aria-label="Download Video" onclick="downloadItem('${safeUrlOnClick}', '${safeTitleOnClick}', '${escJsAttr(vcAccess)}', '${vcBatchSafe}', 'video', { materialId: '${safeMatIdOnClick}' })"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg></button>` : ''}`
-                : `<button type="button" class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:5px 7px; background:var(--border); color:var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked${hasAnyPdfBadge ? ' (Video + PDF)' : ''}</button>`}
+                : (safeAccessHtml === 'Faculty Only'
+                  ? `<button type="button" class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:5px 7px; background:var(--border); color:var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Faculty Only</button>`
+                  : `${getBatchEnrollPreviewHint(vcPerms.targetBatch, vcPerms.requiredRoleLabel)}<button type="button" class="btn btn-primary btn-sm" style="flex:1; width:100%; font-size:11px; padding:5px 8px; font-weight:700;" onclick="openEnrollForBatch('${vcBatchSafe}', '${safeRoleLabelJs}')"><i class="fa-solid fa-graduation-cap"></i> Enroll${hasAnyPdfBadge ? ' (Video + PDF)' : ''}</button>`)}
             </div>
           </div>
         `;
@@ -447,7 +469,7 @@ export function initLearningTypingTutor() {
         const uploadedOpts = studioCustomDrills.map(c => {
           const wCount = countMasterPassageWords(c.ContentOrUrl);
           const sCount = countMasterPassageStrokes(c.ContentOrUrl);
-          return `<option value="custom_${escapeHtml(String(c.ID || c.id || ''))}">${escapeHtml(c.Title || 'Lesson')} (${wCount} Words • ${sCount} Strokes)</option>`;
+          return `<option value="custom_${escapeHtml(String(c.ID || c.id || ''))}">${escapeHtml(c.Title || 'Lesson')} (${wCount} Words • ${sCount} Chars (Strokes))</option>`;
         }).join('');
         select.innerHTML = uploadedOpts
           ? `<optgroup label="Uploaded Portal Drills (${studioCustomDrills.length})">${uploadedOpts}</optgroup>`
@@ -591,15 +613,25 @@ export function renderLearningUploadedExercisesGrid() {
         );
       }
 
+      if (typeof window.applyCatalogExtraFiltersAndSort === 'function') {
+        exercises = window.applyCatalogExtraFiltersAndSort('learningtyping', exercises, {
+          sortSelectId: 'learning-passages-sort-select',
+          getLengthFn: (ex) => Number(ex.WordCount || 0) || String(ex.ContentOrUrl || '').split(/\s+/).filter(Boolean).length
+        });
+      }
+
       if (exercises.length === 0) {
         grid.innerHTML = '';
         if (window.isPortalDataLoading) {
           grid.appendChild(createInlineDataLoadStatusEl(true));
         } else {
-          grid.innerHTML = `<div class="card" style="grid-column: 1 / -1; text-align: center; padding: 28px 20px; border: 1.5px dashed var(--border); background: var(--background);">
-            <div style="font-size: 14px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">No matching learning passages found</div>
-            <div style="font-size: 12px; color: var(--text-muted);">${q ? 'Try another search keyword or switch category filter.' : 'Uploaded learning passages will appear here once published.'}</div>
-          </div>`;
+          const ltOffline = (typeof navigator !== 'undefined' && navigator.onLine === false) || Boolean(window._rpMaterialsLoadFailed);
+          const hasAnyLt = Array.isArray(allExercises) && allExercises.length > 0;
+          if (ltOffline && !hasAnyLt && typeof window.renderCatalogRetryState === 'function') {
+            grid.innerHTML = window.renderCatalogRetryState('learningtyping');
+          } else {
+            grid.innerHTML = renderCatalogEmptyState('learningtyping', 'No matching learning passages found', 'Try adjusting your search, category, or access filter.');
+          }
         }
         return;
       }
@@ -610,8 +642,13 @@ export function renderLearningUploadedExercisesGrid() {
         return { ex, accessLevel, perms };
       });
       studioEntries.sort((a, b) => (b.perms.canView ? 1 : 0) - (a.perms.canView ? 1 : 0));
+      const filteredStudioEntries = applyCatalogEnrollmentFilter('learningtyping', studioEntries, (entry) => getEnrollmentFilterBucket(entry.accessLevel, entry.perms));
+      if (filteredStudioEntries.length === 0 && !window.isPortalDataLoading) {
+        grid.innerHTML = renderCatalogEmptyState('learningtyping', 'No matching learning passages found', 'Try adjusting your search, category, or access filter.');
+        return;
+      }
 
-      streamRenderCardsToContainer(grid, studioEntries, (entry, idx) => {
+      streamRenderCardsToContainer(grid, filteredStudioEntries, (entry, idx) => {
         const { ex, accessLevel, perms } = entry;
         const canView = perms.canView;
         const text = String(ex.ContentOrUrl || '').trim();
@@ -631,6 +668,10 @@ export function renderLearningUploadedExercisesGrid() {
         const safeExIdAttr = escapeHtml(safeExIdJs);
         const safeRoleHtml = escapeHtml(perms.requiredRoleLabel || '');
         const safeRoleJs = escapeHtml(String(perms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const ltEnrollLabel = formatStudentCourseAccessLabel(accessLevel, perms);
+        const ltEnrollClass = ltEnrollLabel === 'Free' ? 'is-free' : (ltEnrollLabel === 'Enrolled' ? 'is-enrolled' : (ltEnrollLabel === 'Faculty Only' ? 'is-faculty' : 'is-not-enrolled'));
+        const ltEnrollIcon = ltEnrollLabel === 'Free' ? 'fa-circle-check' : (ltEnrollLabel === 'Enrolled' ? 'fa-user-check' : 'fa-lock');
+        const ltAttempt = getAttemptSummaryForItem(ex);
         return `
           <div class="card" style="display:flex; flex-direction:column; justify-content:space-between; gap:8px; padding:12px 14px; border-left: 3px solid ${canView ? '#10b981' : '#ef4444'};">
             <div style="display:flex; flex-direction:column; gap:6px;">
@@ -640,9 +681,14 @@ export function renderLearningUploadedExercisesGrid() {
               </div>
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
                 <span class="subtab-badge" style="font-size:10px; padding:2px 7px; margin:0; display:inline-flex; align-items:center; gap:4px;">#${idx + 1} · ${escapeHtml(categoryMeta)}</span>
+                <span class="rp-enroll-badge ${ltEnrollClass}"><i class="fa-solid ${ltEnrollIcon}"></i> ${escapeHtml(ltEnrollLabel)}</span>
+              </div>
+              <div style="display:flex; align-items:center; flex-wrap:wrap; gap:5px;">
                 <span style="background:rgba(16,185,129,0.14); color:#059669; border:1px solid rgba(16,185,129,0.35); padding:2px 7px; border-radius:999px; font-size:10px; font-weight:800;">
-                  ${wordsCount}W · ${strokesCount}S
+                  ${wordsCount.toLocaleString()} W · ${strokesCount.toLocaleString()} Chars
                 </span>
+                ${ltAttempt ? ltAttempt.html : ''}
+                ${perms.targetBatch ? `<span style="font-size:10px; color:var(--text-muted); font-weight:700;"><i class="fa-solid fa-layer-group" style="margin-right:3px;"></i>${escapeHtml(perms.targetBatch)}</span>` : ''}
               </div>
               <h4 style="margin:0; font-size:13.5px; line-height:1.34; font-weight:800; color:var(--secondary); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(ex.Title || 'Practice Exercise')}</h4>
               ${text ? `<p style="margin:0; font-size:11px; color:var(--text-muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.4;">${escapeHtml(text)}</p>` : ''}
@@ -655,9 +701,13 @@ export function renderLearningUploadedExercisesGrid() {
                   <button type="button" class="btn btn-primary btn-sm" style="flex:1 1 92px; min-width:0; font-size:11px; padding:6px 8px; white-space:normal; line-height:1.25; text-align:center; justify-content:center;" onclick="openLearningEphemeralRuleModal('${safeExIdAttr}')">
                     <i class="fa-solid fa-stopwatch"></i> Timed Test
                   </button>`
-                : `<button type="button" class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:6px 8px; background:var(--border); color:var(--text-muted); justify-content:center;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
-                    <i class="fa-solid fa-lock"></i> Locked
-                  </button>`}
+                : (ltEnrollLabel === 'Faculty Only'
+                  ? `<button type="button" class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:6px 8px; background:var(--border); color:var(--text-muted); justify-content:center;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
+                      <i class="fa-solid fa-lock"></i> Faculty Only
+                    </button>`
+                  : `${getBatchEnrollPreviewHint(perms.targetBatch, perms.requiredRoleLabel)}<button type="button" class="btn btn-primary btn-sm" style="flex:1; width:100%; font-size:11px; padding:6px 8px; font-weight:700; justify-content:center;" onclick="openEnrollForBatch('${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', '${safeRoleJs}')">
+                      <i class="fa-solid fa-graduation-cap"></i> Enroll
+                    </button>`)}
             </div>
           </div>
         `;
@@ -805,13 +855,22 @@ export async function openLearningEphemeralRuleModal(exId) {
 
         const titleEl = document.getElementById('learning-ephemeral-exercise-title');
         if (titleEl) {
-          titleEl.innerText = `Exercise: ${item.Title} (${item.Medium || 'English'})`;
+          const exText = String(item.ContentOrUrl || '').trim();
+          const exWords = exText ? exText.split(/\s+/).filter(Boolean).length : (Number(item.WordCount ?? item.wordCount ?? 0) || 0);
+          const exChars = exText ? exText.length : (Number(item.StrokeCount ?? item.strokeCount ?? 0) || 0);
+          const lenSuffix = (exWords > 0 || exChars > 0)
+            ? ` • ${exWords.toLocaleString()} Words • ${exChars.toLocaleString()} Chars`
+            : '';
+          titleEl.innerText = `Exercise: ${item.Title} (${item.Medium || 'English'}${lenSuffix})`;
         }
 
         const modal = document.getElementById('learning-ephemeral-rule-modal');
         if (modal) modal.style.display = 'flex';
         if (typeof enterImmersiveFullscreenLock === 'function') {
           enterImmersiveFullscreenLock('learning-rule-modal');
+        }
+        if (typeof window.requestExamNativeFullscreen === 'function' && !window._rpUserExitedCbtFullscreen) {
+          window.requestExamNativeFullscreen(false);
         }
       } finally {
         releaseMaterialOpenLock(lockKey);
@@ -1181,9 +1240,9 @@ export function loadLearningLesson(val) {
 
       const totalW = window.currentLearningTargetText ? window.currentLearningTargetText.split(/\s+/).filter(Boolean).length : 0;
       if (wpmEl) wpmEl.innerText = '0';
-      if (subWpmEl) subWpmEl.innerText = '(0 Strokes/m)';
+      if (subWpmEl) subWpmEl.innerText = '(0 Chars/m)';
       if (accEl) accEl.innerText = '—';
-      if (strEl) strEl.innerHTML = `<div>Words: 0 / ${totalW}</div><div>Strokes: 0 / ${window.currentLearningTargetText.length}</div>`;
+      if (strEl) strEl.innerHTML = `<div>Words: 0 / ${totalW}</div><div>Chars (Strokes): 0 / ${window.currentLearningTargetText.length}</div>`;
       if (bsEl) bsEl.innerText = '0';
       if (progBar) progBar.style.width = '0%';
       if (submitBtn) {
@@ -1473,7 +1532,7 @@ export function updateLearningDisplayAndKeyHighlight() {
       const totalWords = target.trim() ? target.trim().split(/\s+/).length : 0;
       const typedWords = typed.trim() ? typed.trim().split(/\s+/).length : 0;
       const strEl = document.getElementById('learn-strokes') || document.getElementById('learning-live-strokes');
-      if (strEl) strEl.innerHTML = `<div>Words: ${typedWords} / ${totalWords}</div><div>Strokes: ${typed.length} / ${target.length}</div>`;
+      if (strEl) strEl.innerHTML = `<div>Words: ${typedWords} / ${totalWords}</div><div>Chars (Strokes): ${typed.length} / ${target.length}</div>`;
 
       return { correctChars, typedLen: typed.length, targetLen: target.length, typedWords, totalWords };
     }
@@ -1540,9 +1599,9 @@ export function handleLearningTypingInput() {
       const submitBtn = document.getElementById('learn-submit-result-btn');
 
       if (wpmEl) wpmEl.innerText = stats.typedLen > 0 ? wpm : 0;
-      if (subWpmEl) subWpmEl.innerText = `(${cpm} Strokes/m)`;
+      if (subWpmEl) subWpmEl.innerText = `(${cpm} Chars/m)`;
       if (accEl) accEl.innerText = stats.typedLen > 0 ? `${acc}%` : '—';
-      if (strEl) strEl.innerHTML = `<div>Words: ${stats.typedWords} / ${stats.totalWords}</div><div>Strokes: ${stats.typedLen} / ${stats.targetLen}</div>`;
+      if (strEl) strEl.innerHTML = `<div>Words: ${stats.typedWords} / ${stats.totalWords}</div><div>Chars (Strokes): ${stats.typedLen} / ${stats.targetLen}</div>`;
       if (submitBtn) {
         const hasTyped = stats.typedLen > 0;
         submitBtn.disabled = !hasTyped;
@@ -1577,7 +1636,7 @@ export function handleLearningTypingInput() {
           portalState.learningTimerInterval = null;
         }
         if (statusBadge) statusBadge.innerText = 'DONE!';
-        showToast(`🎉 Lesson Completed! Speed: ${wpm} WPM (${cpm} Strokes/m) | Accuracy: ${acc}%`);
+        showToast(`🎉 Lesson Completed! Speed: ${wpm} WPM (${cpm} Chars/m) | Accuracy: ${acc}%`);
       }
     }
 

@@ -1072,7 +1072,7 @@ export function renderAdminPerformanceDashboard() {
     : rawLogs.filter(l => batchUserIds.has(String(l.UserID || l.userId || '').trim()));
 
   if (batchesSummaryEl) {
-    batchesSummaryEl.textContent = `${batchNamesSet.size} Batches · ${allUsers.length} RP-Trail (${freeOnlyCount} Free-Only)`;
+    batchesSummaryEl.textContent = `${batchNamesSet.size} Batches · ${allUsers.length} RP-Trial (${freeOnlyCount} Free-Only)`;
   }
 
   // Render Batch-Wise Performance Comparison Table in single O(users + history + batches) pass
@@ -4655,7 +4655,7 @@ export function populateAllBatchSelectDropdowns(force = false) {
               const safeB = escapeHtml(b);
               const isFree = String(b).toLowerCase() === 'rp-trail';
               const checked = !prevIsAll && (prevLowerSet.has(String(b).toLowerCase()) || (!canUseAllBatches && prevLowerSet.size === 0 && idx === 0));
-              return `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:5px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="${safeB}" ${checked ? 'checked' : ''} onchange="syncAdminUploadBatchCheckboxes(this)"> ${isFree ? '🆓 RP-Trail (Free Tier)' : '👥 ' + safeB}</label>`;
+              return `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:5px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="${safeB}" ${checked ? 'checked' : ''} onchange="syncAdminUploadBatchCheckboxes(this)"> ${isFree ? '🆓 RP-Trial (Free Tier)' : '👥 ' + safeB}</label>`;
             }).join('');
             if (canUseAllBatches && permittedBatches.length === 0) {
               chipsHtml += `<span style="font-size:11px; color:var(--text-muted); padding:4px 6px;">Create custom batches in <strong>Users &amp; Batches &rarr; Create &amp; Manage Batches</strong> to target specific paid batches.</span>`;
@@ -4664,7 +4664,7 @@ export function populateAllBatchSelectDropdowns(force = false) {
           uploadBatchesGrid.innerHTML = chipsHtml;
           syncAdminUploadBatchCheckboxes(null);
         } else if (uploadBatchHidden && uploadBatchHidden.tagName === 'SELECT') {
-          uploadBatchHidden.innerHTML = (canUseAllBatches ? `<option value="ALL">🌐 All Batches (Available to All Students)</option><option value="RP-Trail">🆓 RP-Trail (Free Tier)</option>` : '') +
+          uploadBatchHidden.innerHTML = (canUseAllBatches ? `<option value="ALL">🌐 All Batches (Available to All Students)</option><option value="RP-Trail">🆓 RP-Trial (Free Tier)</option>` : '') +
             permittedBatches.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
           if ([...uploadBatchHidden.options].some(o => o.value === prevUploadBatchVal)) uploadBatchHidden.value = prevUploadBatchVal;
         }
@@ -4692,7 +4692,7 @@ export function populateAllBatchSelectDropdowns(force = false) {
           if (suiteCsvBatchSel.tagName === 'SELECT') {
             suiteCsvBatchSel.innerHTML = orderedBatches.map(b => {
               const isFree = String(b).toLowerCase() === 'rp-trail';
-              return `<option value="${escapeHtml(b)}">${isFree ? 'RP-Trail (Free Tier)' : escapeHtml(b)}</option>`;
+              return `<option value="${escapeHtml(b)}">${isFree ? 'RP-Trial (Free Tier)' : escapeHtml(b)}</option>`;
             }).join('');
             if ([...suiteCsvBatchSel.options].some(o => o.value === prevCsvB)) {
               suiteCsvBatchSel.value = prevCsvB;
@@ -4718,7 +4718,7 @@ export function populateAllBatchSelectDropdowns(force = false) {
 export function deleteInstituteBatch(batchName, skipConfirm = false) {
       if (!batchName || batchName === 'RP-Trail') return;
       if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
-        window.rpConfirmDelete('Delete Institute Batch?', `Delete batch "${batchName}"? Assigned students will fall back to RP-Trail.`, () => deleteInstituteBatch(batchName, true));
+        window.rpConfirmDelete('Delete Institute Batch?', `Delete batch "${batchName}"? Assigned students will fall back to RP-Trial.`, () => deleteInstituteBatch(batchName, true));
         return;
       }
       const list = getInstituteBatchesList().filter(b => b !== batchName);
@@ -4838,7 +4838,7 @@ function _applyLocalBatchEnrollmentStatus(batchName, nextStatus, oldBatchName = 
 export async function toggleInstituteBatchEnrollment(batchName) {
       const cleanB = String(batchName || '').trim();
       if (!cleanB || cleanB.toLowerCase() === 'rp-trail') {
-        showToast('RP-Trail is the permanent free tier and always stays Open.');
+        showToast('RP-Trial is the permanent free tier and always stays Open.');
         return;
       }
       const prevAdmState = getBatchAdmissionState(cleanB);
@@ -4893,7 +4893,7 @@ window.toggleInstituteBatchEnrollment = toggleInstituteBatchEnrollment;
 export function openRenameInstituteBatchInline(oldBatchName) {
       const cleanOld = String(oldBatchName || '').trim();
       if (!cleanOld || cleanOld === 'RP-Trail') {
-        showToast('RP-Trail is the default free batch and cannot be edited.');
+        showToast('RP-Trial is the default free batch and cannot be edited.');
         return;
       }
       _pendingRenameOldBatchName = cleanOld;
@@ -5438,8 +5438,8 @@ export function renderAdminUsers() {
             <span class="rp-saas-kpi-label">Pending Verify</span>
             <span class="rp-saas-kpi-value mono-num" style="color:#d97706;">${unverifiedU}</span>
           </div>
-          <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByBatch('RP-Trail')" style="cursor:pointer;" title="All registered users have permanent RP-Trail access (${freeOnlyU} Free-Only, ${paidBatchU} also in Paid Batches)">
-            <span class="rp-saas-kpi-label">RP-Trail (All / Free-Only)</span>
+          <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByBatch('RP-Trail')" style="cursor:pointer;" title="All registered users have permanent RP-Trial access (${freeOnlyU} Free-Only, ${paidBatchU} also in Paid Batches)">
+            <span class="rp-saas-kpi-label">RP-Trial (All / Free-Only)</span>
             <span class="rp-saas-kpi-value mono-num" style="color:#0284c7;">${rpTrailAllU} <span style="font-size:12px; font-weight:700; color:var(--text-muted);">(${freeOnlyU} Free · ${paidBatchU} Paid)</span></span>
           </div>
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByKpi('ALL', 'blocked')" style="cursor:pointer;">
@@ -5878,7 +5878,7 @@ export function openAdminUserBatchManagerModal(userId) {
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding-bottom:12px; margin-bottom:14px; border-bottom:1px solid var(--border);">
             <div>
               <h4 style="margin:0; font-size:16px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:#4f46e5;"></i> Manage Student Batches &amp; Monitor Role</h4>
-              <div style="font-size:12px; color:var(--text-muted); margin-top:3px;"><strong>${escapeHtml(uName)}</strong> (${escapeHtml(uid)}) · RP-Trail (Free Tier) stays included automatically.</div>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:3px;"><strong>${escapeHtml(uName)}</strong> (${escapeHtml(uid)}) · RP-Trial (Free Tier) stays included automatically.</div>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="closeAdminUserBatchManagerModal()" style="padding:4px 9px;"><i class="fa-solid fa-xmark"></i></button>
           </div>
@@ -6303,7 +6303,7 @@ export function openAdminMemberAccessModal(userId, userName, opts = {}) {
         .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
       if (checklist) {
         if (allBatches.length === 0) {
-          checklist.innerHTML = '<div style="font-size:12px; color:var(--text-muted); padding:6px;">No custom batches created yet. Only permanent free batch <strong>RP-Trail</strong> exists.</div>';
+          checklist.innerHTML = '<div style="font-size:12px; color:var(--text-muted); padding:6px;">No custom batches created yet. Only permanent free batch <strong>RP-Trial</strong> exists.</div>';
         } else {
           checklist.innerHTML = allBatches.map(b => {
             const checked = existingIncluded.includes(b.toLowerCase()) ? 'checked' : '';
@@ -8588,14 +8588,41 @@ export async function handleAdminMaterialUpload() {
               announcement: 'dashboard',
               announcements: 'dashboard'
             };
+            const typeLabelMap = {
+              pdf: 'PDF Material',
+              audio: 'Audio Dictation',
+              pitman: 'Pitman Exercise',
+              word: 'Shorthand Word',
+              words: 'Shorthand Word',
+              typingtest: 'Typing Test',
+              learningtyping: 'Learning Passage',
+              cbttest: 'CBT Exam',
+              video: 'Video Lecture',
+              videos: 'Video Lecture',
+              homework: 'Homework',
+              announcement: 'Live Alert',
+              announcements: 'Live Alert'
+            };
             const targetTab = tabRouteMap[normalizedType] || 'dashboard';
+            const cleanTypeLabel = typeLabelMap[normalizedType] || 'Study Material';
+            const matIdStr = String(newMatObj.ID || '').trim();
+            if (!editIdSnapshot && matIdStr) {
+              try {
+                const nm = JSON.parse(localStorage.getItem('steno_notified_upload_ids_24h') || '{}') || {};
+                nm[matIdStr] = nowMs;
+                localStorage.setItem('steno_notified_upload_ids_24h', JSON.stringify(nm));
+              } catch (_nmErr) {}
+            }
+            const cleanCategory = (payload.subtab && payload.subtab !== '-') ? String(payload.subtab).trim() : 'General';
+            const cleanMedium = (payload.medium && payload.medium !== '-') ? String(payload.medium).trim() : '';
+            const metaLine = [cleanCategory, cleanMedium].filter(Boolean).join(' · ');
             pushPortalNotification({
-              id: `upload_${newMatObj.ID}_${nowMs}`,
+              id: editIdSnapshot ? `UP-EDIT-${matIdStr}-${nowMs}` : `UP-${matIdStr}`,
               type: 'upload',
               icon: 'fa-cloud-arrow-up',
               color: '#2563eb',
-              title: editIdSnapshot ? `🔄 Updated (${type.toUpperCase()}): ${payload.title}` : `📤 New Upload (${type.toUpperCase()}): ${payload.title}`,
-              body: `Subtab: ${payload.subtab || 'General'} • Medium: ${payload.medium || 'English'} • Click to open`,
+              title: editIdSnapshot ? `Updated ${cleanTypeLabel}: ${payload.title}` : `New ${cleanTypeLabel}: ${payload.title}`,
+              body: metaLine || 'Available now',
               targetTab: targetTab,
               createdAtMs: nowMs
             });
@@ -13233,7 +13260,7 @@ window.createNewInstituteBatch = function () {
       return;
     }
     if (newName.toLowerCase() === 'rp-trail' || newName.toLowerCase() === 'all') {
-      safeNotify('Reserved batch name ("RP-Trail" or "ALL") cannot be created.');
+      safeNotify('Reserved batch name ("RP-Trial" or "ALL") cannot be created.');
       return;
     }
     if (!validityDate) {

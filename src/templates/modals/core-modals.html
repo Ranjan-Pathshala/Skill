@@ -46,13 +46,13 @@
 <!-- Reader Modal (Slim Single-Row Bar with Direct Fullscreen for PDF & Detailed Scorecard) -->
   <div class="modal-backdrop" id="reader-modal" style="position: fixed; inset: 0; width: 100%; height: 100%; background: var(--background); z-index: 9999; display: none; align-items: center; justify-content: center; padding: 0;">
     <div class="modal-content watermark-text-container" id="modal-watermark-container" style="width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; border-radius: 0 !important; margin: 0 !important; display: flex; flex-direction: column; background: var(--background); position: relative; overflow: hidden; box-sizing: border-box;">
-      <div id="reader-modal-top-bar" class="modal-header rp-compact-viewer-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; min-height: 40px; border-bottom: 1px solid var(--border); background: var(--surface); z-index: 25; flex-shrink: 0; gap: 6px; flex-wrap: nowrap;">
-        <span id="modal-title" style="font-weight: 800; font-size: 12.5px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 120px;">Viewer</span>
-        <div id="reader-modal-inline-controls" style="display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none;"></div>
-        <div id="reader-modal-right-actions" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
-          <button type="button" class="btn btn-sm rp-exit-fs-btn" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" aria-label="Exit Fullscreen" style="border-radius: 14px; padding: 3px 10px; min-height: 28px; font-size: 11px; white-space: nowrap; flex-shrink: 0;"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label rp-mobile-hide-label">Exit Fullscreen</span></button>
-          <button type="button" id="reader-hide-bar-btn" class="rp-viewer-ico-btn rp-hide-bar-btn" onclick="window.toggleCompactViewerChrome('reader', true)" title="Hide Top Bar (Maximize View)" aria-label="Hide Top Bar" style="width: auto; border-radius: 10px; padding: 0 9px; gap: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; flex-shrink: 0;"><i class="fa-solid fa-eye-slash"></i> <span class="rp-hide-bar-label">Hide Bar</span></button>
-          <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeModal()" title="Close Viewer" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      <div id="reader-modal-top-bar" class="modal-header rp-compact-viewer-bar rp-pdf-reader-topbar" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; min-height: 44px; border-bottom: 1px solid var(--border); background: var(--surface); z-index: 25; flex-shrink: 0; gap: 8px; flex-wrap: nowrap;">
+        <span id="modal-title" style="font-weight: 800; font-size: 13px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 130px; letter-spacing: -0.01em;">Viewer</span>
+        <div id="reader-modal-inline-controls" class="rp-pdf-inline-controls" style="display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none;"></div>
+        <div id="reader-modal-right-actions" class="rp-pdf-right-actions" style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+          <button type="button" class="btn btn-sm rp-exit-fs-btn" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" aria-label="Exit Fullscreen" style="border-radius: 9px; padding: 0 10px; min-height: 30px; font-size: 11px; font-weight: 700; white-space: nowrap; flex-shrink: 0;"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label rp-mobile-hide-label">Exit Fullscreen</span></button>
+          <button type="button" id="reader-hide-bar-btn" class="rp-viewer-ico-btn rp-hide-bar-btn" onclick="window.toggleCompactViewerChrome('reader', true)" title="Hide Top Bar (Maximize View)" aria-label="Hide Top Bar" style="width: auto; border-radius: 9px; padding: 0 9px; gap: 5px; min-height: 30px; font-size: 11px; font-weight: 700; white-space: nowrap; flex-shrink: 0;"><i class="fa-solid fa-eye-slash"></i> <span class="rp-hide-bar-label">Hide Bar</span></button>
+          <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeModal()" title="Close Viewer" aria-label="Close" style="min-height: 30px; border-radius: 9px;"><i class="fa-solid fa-xmark"></i></button>
         </div>
       </div>
       <div id="reader-restore-pill" class="rp-viewer-restore-pill" style="display: none;">
@@ -98,17 +98,19 @@
     </div>
   </div>
 
-  <!-- Exam Selection Modal when clicking "Transcribe Now" (Spacious Full-Height Flex Layout with Top CTA) -->
-  <div class="modal-backdrop" id="transcribe-exam-select-modal" style="background: rgba(15, 23, 42, 0.88); z-index: 6200; display: none; align-items: center; justify-content: center; padding: 8px;">
-    <div class="modal-content" style="background: var(--surface); width: 96vw; max-width: 1040px; height: 92dvh; max-height: 94dvh; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; border-radius: 14px; padding: 10px 14px; box-shadow: 0 24px 60px rgba(0,0,0,0.45); border: 1px solid var(--border); gap: 8px;">
+  <!-- Exam Selection Modal when clicking "Transcribe Now" (Fullscreen F11-Style Layout with Top CTA) -->
+  <div class="modal-backdrop" id="transcribe-exam-select-modal" style="background: var(--background, #f8fafc); z-index: 99998; display: none; align-items: stretch; justify-content: stretch; padding: 0;">
+    <div class="modal-content" style="background: var(--surface); width: 100vw; max-width: 100%; height: var(--rp-vvh, 100dvh); max-height: var(--rp-vvh, 100dvh); display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; border-radius: 0; padding: 12px 16px 24px; box-shadow: none; border: none; gap: 10px; box-sizing: border-box;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-shrink: 0; gap: 8px;">
-        <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-width: 0; flex: 1 1 190px;">
-          <h4 style="margin: 0; color: var(--secondary); font-size: 14px; font-weight: 800; display: inline-flex; align-items: center; gap: 7px; line-height: 1.3; white-space: normal;">
+        <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; flex: 1 1 210px;">
+          <h4 style="margin: 0; color: var(--secondary); font-size: 15px; font-weight: 800; display: inline-flex; align-items: center; gap: 7px; line-height: 1.3; white-space: normal;">
             <i class="fa-solid fa-file-signature" style="color: var(--primary); flex-shrink: 0;"></i> <span>Select Evaluation Rule</span>
           </h4>
           <span id="transcribe-rule-match-count" style="font-size: 11px; font-weight: 700; color: var(--text-muted); white-space: nowrap;">0 rules</span>
+          <span id="transcribe-rule-passage-stats" class="mono-num" style="display: none; font-size: 11px; font-weight: 800; color: var(--primary); background: rgba(37,99,235,0.1); border: 1px solid rgba(37,99,235,0.24); padding: 2px 8px; border-radius: 999px; white-space: nowrap;"></span>
         </div>
-        <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto;">
+        <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto; flex-wrap: wrap;">
+          <button type="button" class="btn btn-sm rp-exit-fs-btn" style="padding: 5px 10px; min-height: 30px; font-size: 11px; font-weight: 700; border-radius: 8px; white-space: nowrap;" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label">Exit Fullscreen</span></button>
           <button type="button" class="btn btn-success btn-sm" style="padding: 6px 14px; font-size: 12px; font-weight: 800; box-shadow: 0 4px 12px rgba(16,185,129,0.28);" onclick="confirmExamAndStartTranscription()">
             <i class="fa-solid fa-keyboard"></i> Transcribe Now &rarr;
           </button>
@@ -162,6 +164,8 @@
         <div id="active-test-header-right-controls" style="display: flex; align-items: center; gap: 6px; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; min-width: 0;">
           <div id="test-header-live-progress" style="display: none; align-items: center; gap: 6px; background: var(--background); border: 1px solid var(--border); padding: 2px 9px; border-radius: 14px; font-size: 11px; font-weight: 800; color: var(--secondary); white-space: nowrap;">
             <span id="test-header-inline-words" class="mono-num" style="color: var(--primary);">0 / 0 W</span>
+            <span id="test-header-inline-chars-sep" style="color: var(--border);">|</span>
+            <span id="test-header-inline-chars" class="mono-num" style="color: var(--secondary);">0 Chars</span>
             <span id="test-header-inline-wpm-sep" style="color: var(--border); display: none;">|</span>
             <span id="test-header-inline-wpm" class="mono-num" style="color: #059669; display: none;">0 WPM</span>
           </div>
@@ -199,10 +203,10 @@
           </div>
           <span style="color: var(--border);">|</span>
           <span id="live-stat-available-wrap" style="display: inline-flex; align-items: center; gap: 4px; background: rgba(37,99,235,0.1); border: 1px solid rgba(37,99,235,0.28); padding: 2px 8px; border-radius: 999px; color: var(--primary); font-size: 10.5px; font-weight: 800;">
-            Available: <strong id="live-stat-total-words" class="mono-num">0</strong> W • <strong id="live-stat-total-strokes" class="mono-num">0</strong> Str
+            Available: <strong id="live-stat-total-words" class="mono-num">0</strong> W • <strong id="live-stat-total-strokes" class="mono-num">0</strong> Chars (Strokes)
           </span>
           <span id="live-stat-words-wrap">Words: <strong id="live-stat-words" style="color: var(--primary);">0</strong></span>
-          <span id="live-stat-strokes-wrap">Strokes: <strong id="live-stat-strokes" style="color: var(--secondary);">0</strong></span>
+          <span id="live-stat-strokes-wrap">Chars (Strokes): <strong id="live-stat-strokes" style="color: var(--secondary);">0</strong></span>
           <span id="live-stat-wpm-wrap" style="display: none;">Speed: <strong id="live-stat-wpm" style="color: #10b981;">0 WPM</strong></span>
           <span id="live-stat-bs-wrap">BS: <strong id="live-stat-backspaces" style="color: #ef4444;">0 / Unlim</strong></span>
           <div id="test-split-ratio-wrap" style="display: none; align-items: center; gap: 5px; background: var(--surface); border: 1px solid var(--border); padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: var(--secondary);">
@@ -368,13 +372,13 @@
 
   <!-- 👉 UPGRADED: COMPLETE TOPPERS LEADERBOARD MODAL (Today, Weekly & All-Time + Category Filters) -->
   <div class="modal-backdrop" id="today-full-leaderboard-modal" style="z-index: 6200; display: none; padding: 10px;">
-    <div class="modal-content" style="max-width: 1440px; width: 98vw; height: 94dvh; max-height: 94dvh; border-radius: 16px; padding: 20px 24px; background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 14px; box-sizing: border-box;">
-      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; flex-wrap: wrap; gap: 10px;">
-        <div>
-          <h3 style="margin: 0; color: var(--primary); font-size: 18px;"><i class="fa-solid fa-ranking-star"></i> Complete Toppers Leaderboard (Weekly, All-Time &amp; Today)</h3>
-          <p style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">Rankings across Typing Test, Stenography (Audio &amp; Pitman), Learning Typing, and CBT Exams</p>
+    <div class="modal-content rp-full-lb-modal" style="max-width: 1440px; width: 98vw; height: 94dvh; max-height: 94dvh; border-radius: 16px; padding: 18px 22px; background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px; box-sizing: border-box;">
+      <div class="rp-full-lb-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 10px; flex-wrap: wrap; gap: 10px; flex-shrink: 0;">
+        <div class="rp-full-lb-title-col" style="min-width: 0; flex: 1 1 220px;">
+          <h3 style="margin: 0; color: var(--primary); font-size: 18px; line-height: 1.25;"><i class="fa-solid fa-ranking-star"></i> Complete Toppers Leaderboard</h3>
+          <p class="rp-full-lb-subtitle" style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">Rankings across Typing Test, Stenography (Audio &amp; Pitman), Learning Typing, and CBT Exams</p>
         </div>
-        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+        <div class="rp-full-lb-header-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex-shrink: 0;">
           <div style="display: inline-flex; background: var(--background); padding: 3px; border-radius: 8px; border: 1px solid var(--border); gap: 4px;" id="modal-lb-timeframe-group">
             <button type="button" class="btn btn-sm btn-primary" data-modaltf="weekly" onclick="switchModalLeaderboardTimeframe('weekly', this)" style="font-size: 11px; padding: 4px 10px;">📆 Weekly</button>
             <button type="button" class="btn btn-sm btn-secondary" data-modaltf="alltime" onclick="switchModalLeaderboardTimeframe('alltime', this)" style="font-size: 11px; padding: 4px 10px;">🏆 All-Time</button>
@@ -383,7 +387,7 @@
           <button type="button" class="btn btn-danger btn-sm" onclick="document.getElementById('today-full-leaderboard-modal').style.display='none'"><i class="fa-solid fa-xmark"></i> Close</button>
         </div>
       </div>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <div class="rp-full-lb-cat-row" style="display: flex; gap: 8px; flex-wrap: wrap; flex-shrink: 0;">
         <button type="button" class="btn btn-sm btn-primary today-lb-tab-btn" data-lbtab="ALL" onclick="renderTodayFullLeaderboardModalTable('ALL', this)">🏆 All Categories</button>
         <button type="button" class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="typing" onclick="renderTodayFullLeaderboardModalTable('typing', this)">⌨️ Typing Rankers</button>
         <button type="button" class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="pitman" onclick="renderTodayFullLeaderboardModalTable('pitman', this)">📖 Pitman Rankers</button>
@@ -391,8 +395,8 @@
         <button type="button" class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="learning" onclick="renderTodayFullLeaderboardModalTable('learning', this)">🎓 Learning Typing Rankers</button>
         <button type="button" class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="cbt" onclick="renderTodayFullLeaderboardModalTable('cbt', this)">🖥️ CBT Exam Rankers</button>
       </div>
-      <div id="today-full-leaderboard-my-summary" style="background: rgba(79,70,229,0.08); border: 1px solid rgba(79,70,229,0.25); padding: 10px 14px; border-radius: 10px; font-size: 12px; font-weight: 700; color: var(--secondary);"></div>
-      <div id="today-full-leaderboard-table-wrap" style="overflow-y: auto; flex: 1; border: 1px solid var(--border); border-radius: 10px;"></div>
+      <div id="today-full-leaderboard-my-summary" class="rp-full-lb-summary" style="background: rgba(79,70,229,0.08); border: 1px solid rgba(79,70,229,0.25); padding: 9px 14px; border-radius: 10px; font-size: 12px; font-weight: 700; color: var(--secondary); flex-shrink: 0;"></div>
+      <div id="today-full-leaderboard-table-wrap" class="rp-full-lb-table-wrap" style="overflow: auto; flex: 1 1 auto; min-height: 0; border: 1px solid var(--border); border-radius: 10px;"></div>
     </div>
   </div>
 
@@ -575,7 +579,7 @@
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-bottom: 10px;">
           <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; padding: 7px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);">
             <input type="checkbox" id="admin-mat-allow-free" checked>
-            <span><i class="fa-solid fa-gift" style="color: #059669;"></i> Allow Free / Public / RP-Trail Materials</span>
+            <span><i class="fa-solid fa-gift" style="color: #059669;"></i> Allow Free / Public / RP-Trial Materials</span>
           </label>
           <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; padding: 7px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);">
             <input type="checkbox" id="admin-mat-allow-member" checked onchange="onSuperadminMatMemberToggleChange()">

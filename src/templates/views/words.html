@@ -1,7 +1,7 @@
 <section id="view-words" class="app-view" style="display: none;">
-      <div class="card" style="margin-bottom: 16px; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-          <div>
+      <div class="card rp-catalog-header-card" data-catalog-tab="words" style="margin-bottom: 16px; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px;">
+        <div class="rp-catalog-head-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+          <div style="min-width: 0;">
             <h3 style="margin: 0; font-size: 16.5px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
               <i class="fa-solid fa-pen-nib" style="color: var(--primary);"></i> Words &amp; Outlines
             </h3>
@@ -16,31 +16,55 @@
                 <i class="fa-solid fa-reply-all"></i> Asked Outlines &amp; Replies <span id="words-outline-req-count-badge" style="font-weight: 800; margin-left: 4px; color: inherit; opacity: 0.92;">(0)</span>
               </button>
             </div>
+            <button type="button" class="rp-mobile-filters-toggle-btn" id="words-filters-toggle-btn" aria-expanded="false" aria-controls="words-filters-panel" onclick="toggleCatalogFiltersDrawer('words', this)">
+              <i class="fa-solid fa-sliders" aria-hidden="true"></i> <span>Filters</span> <span class="rp-filters-active-count" id="words-filters-active-count" style="display:none;">0</span> <i class="fa-solid fa-chevron-down rp-filters-chevron" aria-hidden="true"></i>
+            </button>
           </div>
         </div>
 
         <!-- SUBTAB 1: DICTIONARY CONTROLS -->
         <div id="words-subpanel-dict-controls" style="display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-            <select id="words-category-filter" class="form-control" onchange="renderWords()" style="max-width: 185px; margin: 0;">
-              <option value="ALL">All Categories</option>
-            </select>
-            <input type="text" id="words-search" class="form-control" placeholder="Search Word ..." oninput="activateAllSubtabs('word')" style="flex: 1; min-width: min(100%, 180px); margin: 0;">
-          </div>
-          <div class="alphabet-bar" id="alphabet-bar" style="margin-bottom: 0;"></div>
-
-          <!-- DIRECT JUMP TO WORD # & QUICK RANGE NAVIGATOR (Handles large 1,000+ word dictionaries instantaneously) -->
-          <div id="words-jump-toolbar" class="rp-words-jump-bar" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);">
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <span id="words-count-summary-badge" class="mono-num" style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">0 Words (0 Unlocked)</span>
-              <div id="words-quick-jump-chips" style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;"></div>
+          <div id="words-mobile-active-chips" class="rp-mobile-active-chips" style="display:none;" aria-label="Active filters"></div>
+          <div class="rp-catalog-filters-panel" id="words-filters-panel">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+              <select id="words-category-filter" class="form-control" onchange="renderWords()" style="max-width: 185px; margin: 0;">
+                <option value="ALL">All Categories</option>
+              </select>
+              <div class="rp-search-wrap" style="flex: 1; min-width: min(100%, 180px);">
+                <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
+                <input type="text" id="words-search" class="form-control rp-search-input" placeholder="Search Word ..." oninput="activateAllSubtabs('word'); syncCatalogSearchClearBtn(this);" style="margin: 0;">
+                <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
+                <button type="button" class="rp-search-clear-btn" aria-label="Clear search" onclick="clearCatalogSearch('words-search', 'words')" hidden>&times;</button>
+              </div>
+              <select id="words-sort-select" class="form-control" onchange="renderWords()" style="width: auto; min-width: 136px; margin: 0; font-size: 12px; font-weight: 700;" aria-label="Sort words">
+                <option value="default" selected>Sort: Default</option>
+                <option value="title_asc">Sort: A–Z</option>
+                <option value="oldest">Sort: Reverse</option>
+              </select>
             </div>
-            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-              <label for="words-jump-input" style="font-size: 11.5px; font-weight: 800; color: var(--text-muted); margin: 0;">Jump to Word #:</label>
-              <input type="number" id="words-jump-input" class="form-control mono-num" min="1" placeholder="e.g. 250" style="width: 104px; min-height: 32px; padding: 4px 8px; font-size: 12px; margin: 0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.jumpToWordNumber && window.jumpToWordNumber(this.value);}">
-              <button type="button" class="btn btn-primary btn-sm" style="min-height: 32px; padding: 4px 11px; font-size: 11.5px;" onclick="window.jumpToWordNumber && window.jumpToWordNumber(document.getElementById('words-jump-input')?.value)">
-                <i class="fa-solid fa-location-arrow"></i> Go
-              </button>
+            <div class="alphabet-bar rp-sticky-subtabs" id="alphabet-bar" style="margin-bottom: 0;"></div>
+            <div class="rp-enroll-filter-bar" id="words-enroll-filter-bar" role="group" aria-label="Filter words by enrollment">
+              <span class="rp-enroll-filter-label"><i class="fa-solid fa-filter"></i> Access:</span>
+              <button type="button" class="rp-enroll-filter-pill active" data-enroll-tab="words" data-enroll-filter="ALL" onclick="setCatalogEnrollmentFilter('words', 'ALL', this)">All <span class="rp-ef-count"></span></button>
+              <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="words" data-enroll-filter="ENROLLED" onclick="setCatalogEnrollmentFilter('words', 'ENROLLED', this)">Enrolled <span class="rp-ef-count"></span></button>
+              <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="words" data-enroll-filter="FREE" onclick="setCatalogEnrollmentFilter('words', 'FREE', this)">Free <span class="rp-ef-count"></span></button>
+              <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="words" data-enroll-filter="NOT_ENROLLED" onclick="setCatalogEnrollmentFilter('words', 'NOT_ENROLLED', this)">Not Enrolled <span class="rp-ef-count"></span></button>
+              <button type="button" id="words-saved-toggle-btn" class="rp-enroll-filter-pill rp-extra-toggle-pill" aria-pressed="false" onclick="window.toggleSavedOnlyFilter && window.toggleSavedOnlyFilter('words', this)"><i class="fa-solid fa-bookmark"></i> Saved</button>
+            </div>
+
+            <!-- DIRECT JUMP TO WORD # & QUICK RANGE NAVIGATOR (Handles large 1,000+ word dictionaries instantaneously) -->
+            <div id="words-jump-toolbar" class="rp-words-jump-bar" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span id="words-count-summary-badge" class="mono-num" style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">0 Words</span>
+                <div id="words-quick-jump-chips" style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;"></div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <label for="words-jump-input" style="font-size: 11.5px; font-weight: 800; color: var(--text-muted); margin: 0;">Jump to Word #:</label>
+                <input type="number" id="words-jump-input" class="form-control mono-num" min="1" placeholder="e.g. 250" style="width: 104px; min-height: 32px; padding: 4px 8px; font-size: 12px; margin: 0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.jumpToWordNumber && window.jumpToWordNumber(this.value);}">
+                <button type="button" class="btn btn-primary btn-sm" style="min-height: 32px; padding: 4px 11px; font-size: 11.5px;" onclick="window.jumpToWordNumber && window.jumpToWordNumber(document.getElementById('words-jump-input')?.value)">
+                  <i class="fa-solid fa-location-arrow"></i> Go
+                </button>
+              </div>
             </div>
           </div>
           <div id="words-window-nav-banner" style="display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 7px 12px; border-radius: 9px; background: var(--primary-soft, rgba(37,99,235,0.1)); border: 1px solid rgba(37,99,235,0.28); font-size: 12px; font-weight: 700; color: var(--secondary);">

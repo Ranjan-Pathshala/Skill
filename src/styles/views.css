@@ -521,6 +521,10 @@ body:not(.rp-authenticated) footer,
     pointer-events: auto !important;
   }
 
+body.rp-authenticated #nav-public-theme-toggle-btn {
+    display: none !important;
+  }
+
 /* 2. Dashboard: Hide Subsection Filter Organizer Bar & Show All Sections Together */
   #dashboard-subview-organizer-card,
   #dashboard-subview-tabs-bar,

@@ -5797,13 +5797,16 @@ function handleLogout(payload) {
   }
   if (cache) {
     try {
+      var ssLogoutTag = DbConnectionManager.getSpreadsheetCacheTag();
       cache.removeAll([
         'ACTIVE_SESS_' + userId,
         'ACTIVE_DEV_' + userId,
         'SESS_META_' + userId,
+        'ACTIVE_PING_' + String(userId).toLowerCase().trim(),
         'MFA_OTP_' + userId,
         'PROFILE_OTP_' + userId,
-        'FORGET_OTP_' + userId
+        'FORGET_OTP_' + userId,
+        'RP_PUBLIC_STATS_V1_' + ssLogoutTag
       ]);
     } catch (e2) {}
   }
@@ -5951,10 +5954,12 @@ function handleLogin(payload, isInternalTrustedCall) {
       var loginCache = DbConnectionManager.getCache();
       if (loginCache) {
         try {
-          loginCache.removeAll(['BLOCKED_USER_' + user.UserID, 'LOCKED_USER_' + user.UserID]);
+          var ssLoginTag = DbConnectionManager.getSpreadsheetCacheTag();
+          loginCache.removeAll(['BLOCKED_USER_' + user.UserID, 'LOCKED_USER_' + user.UserID, 'RP_PUBLIC_STATS_V1_' + ssLoginTag]);
           var sessPutBatch = {};
           sessPutBatch['ACTIVE_SESS_' + user.UserID] = sessionToken;
           if (incomingDeviceId) sessPutBatch['ACTIVE_DEV_' + user.UserID] = incomingDeviceId;
+          sessPutBatch['ACTIVE_PING_' + String(user.UserID || '').toLowerCase().trim()] = '1';
           sessPutBatch['SESS_META_' + user.UserID] = JSON.stringify({
             token: sessionToken,
             deviceId: incomingDeviceId || userPrefs.activeDeviceId || 'WEB-PRIMARY',
@@ -5967,7 +5972,7 @@ function handleLogin(payload, isInternalTrustedCall) {
             allDevicesLocked: false,
             deviceBindingStrict: Boolean(userPrefs.deviceBindingStrict)
           });
-          loginCache.putAll(sessPutBatch, 600);
+          loginCache.putAll(sessPutBatch, 1800);
           var longSessBatch = {};
           longSessBatch['ACTIVE_SESS_' + user.UserID] = sessionToken;
           if (incomingDeviceId) longSessBatch['ACTIVE_DEV_' + user.UserID] = incomingDeviceId;
@@ -5989,8 +5994,10 @@ function handleLogin(payload, isInternalTrustedCall) {
           DbConnectionManager.markDirty('USERS');
           if (loginCache) {
             try {
-              var usersCacheKeyWarm = 'SHEET_CACHE_V38_' + DbConnectionManager.getSpreadsheetCacheTag() + '_USERS';
+              var ssWarmTag = DbConnectionManager.getSpreadsheetCacheTag();
+              var usersCacheKeyWarm = 'SHEET_CACHE_V38_' + ssWarmTag + '_USERS';
               cachePutChunked(loginCache, usersCacheKeyWarm, JSON.stringify(users), 300);
+              loginCache.remove('RP_PUBLIC_STATS_V1_' + ssWarmTag);
             } catch (_warmUsrErr) {
               invalidateSheetCache('USERS');
             }
@@ -6094,7 +6101,7 @@ function handleLogin(payload, isInternalTrustedCall) {
         mobileVerificationRequired: !isMobileVerified,
         otpSent: otpMailSent,
         message: validityCheck.switched
-          ? 'Your batch validity expired, so your account was automatically switched to RP-Trail (Free Batch).'
+          ? 'Your batch validity expired, so your account was automatically switched to RP-Trial (Free Batch).'
           : ((isEmailVerified && isMobileVerified)
               ? 'Login successful!'
               : ('A 6-digit verification OTP has been dispatched to ' + user.Email + '. Please verify your Email & Mobile Number to continue.')),
@@ -6922,6 +6929,9 @@ function handleGetDashboardData(payload) {
   var requestUidFast = verifiedOwnUidFast || ((verifiedRoleFast === 'admin' || verifiedRoleFast === 'superadmin') ? String(payload.userId || '').trim() : '');
   try {
     dashCache = DbConnectionManager.getCache();
+    if (dashCache && requestUidFast && String(requestUidFast).toUpperCase() !== 'GUEST') {
+      try { dashCache.put('ACTIVE_PING_' + requestUidFast.toLowerCase(), '1', 1800); } catch (_pingErr) {}
+    }
     if (dashCache && requestUidFast) {
       var ssTagDash = DbConnectionManager.getSpreadsheetCacheTag();
       var uidDashKeyPart = requestUidFast.slice(0, 24);
@@ -6933,6 +6943,22 @@ function handleGetDashboardData(payload) {
       if (cachedDashRaw) {
         var parsedDashCached = JSON.parse(cachedDashRaw);
         if (parsedDashCached && parsedDashCached.success) {
+          try {
+            if (!parsedDashCached.stats || typeof parsedDashCached.stats !== 'object') {
+              parsedDashCached.stats = {};
+            }
+            var cachedPubStatsRaw = dashCache.get('RP_PUBLIC_STATS_V1_' + ssTagDash);
+            if (cachedPubStatsRaw) {
+              var parsedPubStats = JSON.parse(cachedPubStatsRaw);
+              if (parsedPubStats && parsedPubStats.stats) {
+                parsedDashCached.stats.activeUsers = parsedPubStats.stats.activeUsers;
+                parsedDashCached.stats.totalUsers = parsedPubStats.stats.totalUsers;
+                parsedDashCached.stats.totalVisits = parsedPubStats.stats.totalVisits;
+              }
+            } else {
+              parsedDashCached.stats.totalVisits = getFastTotalVisitsCount();
+            }
+          } catch (_dsRefErr) {}
           return parsedDashCached;
         }
       }
@@ -7092,7 +7118,7 @@ function handleGetDashboardData(payload) {
         memberIncludedBatches: String(uPrefs.memberIncludedBatches || (uRow.MemberIncludedBatches && uRow.MemberIncludedBatches !== '-' ? uRow.MemberIncludedBatches : '') || ''),
         memberIncludeUpcoming: Boolean(uPrefs.memberIncludeUpcoming === true || String(uRow.MemberIncludeUpcoming || '').toLowerCase() === 'yes'),
         memberJoinDate: String(uPrefs.memberJoinDate || (uRow.MemberJoinDate && uRow.MemberJoinDate !== '-' ? uRow.MemberJoinDate : '') || ''),
-        feeStatus: String(uPrefs.feeStatus || uRow.FeeStatus || (memberAllAccess ? 'Member Active' : 'Free (RP-Trail)')),
+        feeStatus: String(uPrefs.feeStatus || uRow.FeeStatus || (memberAllAccess ? 'Member Active' : 'Free (RP-Trial)')),
         enrollmentValidUntil: String(uPrefs.enrollmentValidUntil || uRow.BatchValidUntil || ''),
         autoSwitchedToFreeTier: Boolean(uPrefs.autoSwitchedToFreeTier),
         previousBatch: uPrefs.previousBatch || '',
@@ -7237,20 +7263,24 @@ function handleGetDashboardData(payload) {
     batchMetaMap: batchMetaMap,
     feeConfig: feeConfig,
     userFeeReceipts: userFeeReceipts,
-    stats: {
-      totalPdfs: matCounts.pdf,
-      totalWords: matCounts.word,
-      totalAudios: matCounts.audio,
-      totalTypingTests: matCounts.typingtest,
-      totalPitmanBooks: matCounts.pitman,
-      totalVideoCourses: matCounts.videocourse,
-      totalLearningDrills: matCounts.learningtyping,
-      totalCbtTests: matCounts.cbttest,
-      totalTestsGiven: allHistory.length,
-      userTestsGiven: userHistoryFull.length,
-      totalUsers: countEligibleTrackedStudents_(usersList),
-      totalVisits: totalVisitsCount
-    },
+    stats: (function() {
+      var dashUsersSummary = computePortalActiveAndTotalUsersSummary_(usersList);
+      return {
+        activeUsers: dashUsersSummary.activeUsers,
+        totalPdfs: matCounts.pdf,
+        totalWords: matCounts.word,
+        totalAudios: matCounts.audio,
+        totalTypingTests: matCounts.typingtest,
+        totalPitmanBooks: matCounts.pitman,
+        totalVideoCourses: matCounts.videocourse,
+        totalLearningDrills: matCounts.learningtyping,
+        totalCbtTests: matCounts.cbttest,
+        totalTestsGiven: allHistory.length,
+        userTestsGiven: userHistoryFull.length,
+        totalUsers: dashUsersSummary.totalUsers,
+        totalVisits: totalVisitsCount
+      };
+    })(),
     banner: banner,
     dashboardCustomBanner: dashboardCustomBanner,
     maintenance: maintenance,
@@ -7324,6 +7354,88 @@ function countEligibleTrackedStudents_(usersList) {
   return count;
 }
 
+function computePortalActiveAndTotalUsersSummary_(usersList) {
+  usersList = Array.isArray(usersList) ? usersList : [];
+  var eligibleStudentsMap = {};
+  var eligibleCanonicalByKey = {};
+  var canonicalUidList = [];
+  var excludedUidMap = {};
+  var activeUsersMap = {};
+  var activeCutoffMs = Date.now() - (30 * 60 * 1000);
+  for (var au = 0; au < usersList.length; au++) {
+    var uRow = usersList[au];
+    if (!uRow) continue;
+    var uidRaw = String(uRow.UserID || uRow.userId || '').trim().toLowerCase();
+    var emailRaw = String(uRow.Email || uRow.email || '').trim().toLowerCase();
+    if (!_isEligibleTrackedStudentRow_(uRow)) {
+      if (uidRaw) excludedUidMap[uidRaw] = true;
+      if (emailRaw) excludedUidMap[emailRaw] = true;
+      continue;
+    }
+    var canonicalKey = uidRaw || emailRaw || ('row_' + au);
+    if (!eligibleStudentsMap[canonicalKey]) {
+      eligibleStudentsMap[canonicalKey] = true;
+      if (uidRaw) canonicalUidList.push({ canon: canonicalKey, pingKey: 'ACTIVE_PING_' + uidRaw });
+    }
+    if (uidRaw) eligibleCanonicalByKey[uidRaw] = canonicalKey;
+    if (emailRaw) eligibleCanonicalByKey[emailRaw] = canonicalKey;
+    var sessTok = String(uRow.SessionToken || '').trim();
+    var hasLiveSession = Boolean(sessTok && sessTok !== '-');
+    var lastActRaw = uRow.LastActiveAt || uRow.LastSeenAt || uRow.LastLoginAt || '';
+    var lastActMs = lastActRaw ? new Date(lastActRaw).getTime() : 0;
+    if (lastActMs && !isNaN(lastActMs) && lastActMs >= activeCutoffMs && (hasLiveSession || !uRow.SessionToken)) {
+      activeUsersMap[canonicalKey] = true;
+    }
+  }
+  var totalTrackedStudents = Object.keys(eligibleStudentsMap).length;
+  try {
+    var pCache = DbConnectionManager.getCache();
+    if (pCache && canonicalUidList.length > 0) {
+      for (var cStart = 0; cStart < canonicalUidList.length; cStart += 80) {
+        var chunk = canonicalUidList.slice(cStart, cStart + 80);
+        var pingKeysBatch = [];
+        for (var kIdx = 0; kIdx < chunk.length; kIdx++) {
+          if (!activeUsersMap[chunk[kIdx].canon]) pingKeysBatch.push(chunk[kIdx].pingKey);
+        }
+        if (pingKeysBatch.length > 0) {
+          var pingRes = pCache.getAll(pingKeysBatch) || {};
+          for (var pIdx = 0; pIdx < chunk.length; pIdx++) {
+            if (pingRes[chunk[pIdx].pingKey] === '1') {
+              activeUsersMap[chunk[pIdx].canon] = true;
+            }
+          }
+        }
+      }
+    }
+  } catch (_pingChkErr) {}
+  try {
+    var recentActs = getLastSheetRowsFast_('ACTIVITY_LOGS', 120);
+    for (var ra = 0; ra < recentActs.length; ra++) {
+      var actRow = recentActs[ra];
+      var actTypeUpper = String(actRow.ActivityType || '').toUpperCase().trim();
+      var actTsRaw = actRow.Timestamp || actRow.Date || actRow.CreatedAt || '';
+      var actMs = actTsRaw ? new Date(actTsRaw).getTime() : 0;
+      if (actMs && !isNaN(actMs) && actMs >= activeCutoffMs) {
+        var actUid = String(actRow.UserID || '').trim().toLowerCase();
+        if (actUid && actUid !== 'guest' && actUid !== 'system' && actUid !== 'system_trigger' && !excludedUidMap[actUid]) {
+          var mappedCanon = eligibleCanonicalByKey[actUid] || '';
+          if (mappedCanon && actTypeUpper !== 'LOGOUT') {
+            activeUsersMap[mappedCanon] = true;
+          }
+        }
+      }
+    }
+  } catch (_actCountErr) {}
+  var activeUsersCount = Object.keys(activeUsersMap).length;
+  if (activeUsersCount > totalTrackedStudents) {
+    activeUsersCount = totalTrackedStudents;
+  }
+  return {
+    activeUsers: activeUsersCount,
+    totalUsers: totalTrackedStudents
+  };
+}
+
 function handleGetPublicStats(payload) {
   var pubCacheKey = '';
   var pubCache = null;
@@ -7354,53 +7466,7 @@ function handleGetPublicStats(payload) {
   var telegramConfig = parseTelegramConfigSettings(settings);
 
   var adminContacts = buildAdminContactsFromUsersList(usersList);
-
-  var eligibleStudentsMap = {};
-  var eligibleCanonicalByKey = {};
-  var excludedUidMap = {};
-  var activeUsersMap = {};
-  var activeCutoffMs = Date.now() - (30 * 60 * 1000);
-  for (var au = 0; au < usersList.length; au++) {
-    var uRow = usersList[au];
-    var uidRaw = String(uRow.UserID || '').trim().toLowerCase();
-    var emailRaw = String(uRow.Email || '').trim().toLowerCase();
-    if (!_isEligibleTrackedStudentRow_(uRow)) {
-      if (uidRaw) excludedUidMap[uidRaw] = true;
-      if (emailRaw) excludedUidMap[emailRaw] = true;
-      continue;
-    }
-    var canonicalKey = uidRaw || emailRaw || ('row_' + au);
-    eligibleStudentsMap[canonicalKey] = true;
-    if (uidRaw) eligibleCanonicalByKey[uidRaw] = canonicalKey;
-    if (emailRaw) eligibleCanonicalByKey[emailRaw] = canonicalKey;
-    var lastActRaw = uRow.LastActiveAt || uRow.LastSeenAt || uRow.LastLoginAt || '';
-    var lastActMs = lastActRaw ? new Date(lastActRaw).getTime() : 0;
-    if (lastActMs && !isNaN(lastActMs) && lastActMs >= activeCutoffMs) {
-      activeUsersMap[canonicalKey] = true;
-    }
-  }
-  var totalTrackedStudents = Object.keys(eligibleStudentsMap).length;
-  try {
-    var recentActs = getLastSheetRowsFast_('ACTIVITY_LOGS', 120);
-    for (var ra = 0; ra < recentActs.length; ra++) {
-      var actRow = recentActs[ra];
-      var actTsRaw = actRow.Timestamp || actRow.Date || actRow.CreatedAt || '';
-      var actMs = actTsRaw ? new Date(actTsRaw).getTime() : 0;
-      if (actMs && !isNaN(actMs) && actMs >= activeCutoffMs) {
-        var actUid = String(actRow.UserID || '').trim().toLowerCase();
-        if (actUid && actUid !== 'guest' && actUid !== 'system' && actUid !== 'system_trigger' && !excludedUidMap[actUid]) {
-          var mappedCanon = eligibleCanonicalByKey[actUid] || '';
-          if (mappedCanon) {
-            activeUsersMap[mappedCanon] = true;
-          }
-        }
-      }
-    }
-  } catch (_actCountErr) {}
-  var activeUsersCount = Object.keys(activeUsersMap).length;
-  if (activeUsersCount > totalTrackedStudents) {
-    activeUsersCount = totalTrackedStudents;
-  }
+  var pubUsersSummary = computePortalActiveAndTotalUsersSummary_(usersList);
 
   var publicStatsResp = {
     success: true,
@@ -7413,8 +7479,8 @@ function handleGetPublicStats(payload) {
     dateSpecificBanners: dateSpecificBanners,
     scheduledLiveTests: scheduledLiveTests,
     stats: {
-      activeUsers: activeUsersCount,
-      totalUsers: totalTrackedStudents,
+      activeUsers: pubUsersSummary.activeUsers,
+      totalUsers: pubUsersSummary.totalUsers,
       totalVisits: totalVisitsCount
     }
   };
@@ -7422,10 +7488,10 @@ function handleGetPublicStats(payload) {
     if (pubCache && pubCacheKey) {
       var serializedPub = JSON.stringify(publicStatsResp);
       if (serializedPub && serializedPub.length < 95000) {
-        pubCache.put(pubCacheKey, serializedPub, 90);
+        pubCache.put(pubCacheKey, serializedPub, 25);
       }
     }
-  } catch (_pubCacheWriteErr) {}
+  } catch (_pubCachePutErr) {}
   return publicStatsResp;
 }
 
@@ -13973,7 +14039,15 @@ function handleSaveScheduledLiveTests(payload) {
     if (ov.voiceMode) outOverrides.voiceMode = String(ov.voiceMode).trim();
     if (ov.speedWpm !== undefined && ov.speedWpm !== null && String(ov.speedWpm) !== '') outOverrides.speedWpm = Number(ov.speedWpm);
     if (ov.fluctuationMode) outOverrides.fluctuationMode = String(ov.fluctuationMode).trim();
+    if (ov.readingTimeSeconds !== undefined && ov.readingTimeSeconds !== null && String(ov.readingTimeSeconds).trim() !== '') {
+      var parsedReadSecs = Number(ov.readingTimeSeconds);
+      if (!isNaN(parsedReadSecs) && parsedReadSecs >= 0) outOverrides.readingTimeSeconds = Math.round(parsedReadSecs);
+    }
     if (ov.readingTimeMinutes !== undefined && ov.readingTimeMinutes !== null && String(ov.readingTimeMinutes) !== '') outOverrides.readingTimeMinutes = Number(ov.readingTimeMinutes);
+    else if (outOverrides.readingTimeSeconds !== undefined) outOverrides.readingTimeMinutes = Number((outOverrides.readingTimeSeconds / 60).toFixed(4));
+    if (ov.allowSkipReadingTime !== undefined && ov.allowSkipReadingTime !== null && String(ov.allowSkipReadingTime).trim() !== '') {
+      outOverrides.allowSkipReadingTime = (ov.allowSkipReadingTime === true || String(ov.allowSkipReadingTime).toLowerCase() === 'true');
+    }
     if (ov.wordFrom !== undefined && ov.wordFrom !== null && String(ov.wordFrom) !== '') outOverrides.wordFrom = Number(ov.wordFrom);
     if (ov.wordTo !== undefined && ov.wordTo !== null && String(ov.wordTo) !== '') outOverrides.wordTo = Number(ov.wordTo);
     if (ov.mediaStartTime !== undefined && ov.mediaStartTime !== null && String(ov.mediaStartTime) !== '') outOverrides.mediaStartTime = String(ov.mediaStartTime).trim();
@@ -13993,6 +14067,8 @@ function handleSaveScheduledLiveTests(payload) {
     var extraOvJsonStr = '-';
     try {
       var extraOvCompact = {};
+      if (outOverrides.readingTimeSeconds !== undefined) extraOvCompact.readingTimeSeconds = outOverrides.readingTimeSeconds;
+      if (outOverrides.allowSkipReadingTime !== undefined) extraOvCompact.allowSkipReadingTime = outOverrides.allowSkipReadingTime;
       if (outOverrides.mediaStartTime) extraOvCompact.mediaStartTime = outOverrides.mediaStartTime;
       if (outOverrides.mediaEndTime) extraOvCompact.mediaEndTime = outOverrides.mediaEndTime;
       if (outOverrides.mergedAudioTracks) extraOvCompact.mergedAudioTracks = outOverrides.mergedAudioTracks;
@@ -14316,7 +14392,7 @@ function handleRenameInstituteBatch(payload) {
     return { success: false, message: 'Batch name is required.' };
   }
   if (oldName.toLowerCase() === 'rp-trail') {
-    return { success: false, message: 'The default RP-Trail Free Batch cannot be edited.' };
+    return { success: false, message: 'The default RP-Trial Free Batch cannot be edited.' };
   }
   var isSameName = (oldName === newName);
   if (isSameName && !hasValidityParam && !hasStatusParam && !hasAdmissionCloseParam) {
@@ -14513,7 +14589,7 @@ function handleToggleBatchEnrollment(payload) {
     return { success: false, message: 'Batch name is required.' };
   }
   if (batchName.toLowerCase() === 'rp-trail') {
-    return { success: false, message: 'RP-Trail is the permanent free batch and cannot be closed.' };
+    return { success: false, message: 'RP-Trial is the permanent free batch and cannot be closed.' };
   }
   var existingSettings = getSheetData('SETTINGS');
   var batches = parseInstituteBatchesSettings(existingSettings);
@@ -17760,7 +17836,7 @@ function enforceBatchValidityAutoFreeTierForRow(userRow, rowIndex, userSheet, us
             userId: targetUid,
             userName: String(userRow.Name || 'Student'),
             activityType: 'BATCH_VALIDITY_AUTO_FREE_TIER',
-            details: 'Enrollment validity (' + validUntil + ') expired. Auto-switched from "' + currentBatch + '" to "RP-Trail".'
+            details: 'Enrollment validity (' + validUntil + ') expired. Auto-switched from "' + currentBatch + '" to "RP-Trial".'
           });
         } catch (e2) {}
       };
@@ -17875,7 +17951,7 @@ function handleApplyEnrollmentValidity(payload) {
 
     if (isExpiredNow) {
       prefs.manuallyExpiredByAdmin = true;
-      prefs.feeStatus = 'Expired (' + validUntilIso + ') → RP-Trail';
+      prefs.feeStatus = 'Expired (' + validUntilIso + ') → RP-Trial';
       if (autoFreeTier) {
         if (curBatch.toLowerCase() !== 'rp-trail') {
           prefs.previousBatch = curBatch;
@@ -17910,7 +17986,7 @@ function handleApplyEnrollmentValidity(payload) {
     userId: String(payload._verifiedUserId || 'ADMIN'),
     userName: String(payload.actorName || 'Admin'),
     activityType: 'ENROLLMENT_VALIDITY_UPDATE',
-    details: 'Applied validity until ' + validUntilIso + ' to ' + updatedCount + ' student(s) (Target: ' + target + ', Auto-RP-Trail switched: ' + autoFreeCount + ').'
+    details: 'Applied validity until ' + validUntilIso + ' to ' + updatedCount + ' student(s) (Target: ' + target + ', Auto-RP-Trial switched: ' + autoFreeCount + ').'
   });
 
   return {
@@ -17920,7 +17996,7 @@ function handleApplyEnrollmentValidity(payload) {
     validUntil: validUntilIso,
     isExpiredNow: isExpiredNow,
     message: isExpiredNow
-      ? ('Validity expired (' + validUntilIso + ') for ' + updatedCount + ' student(s)' + (autoFreeCount > 0 ? (' — ' + autoFreeCount + ' account(s) switched to RP-Trail Free Tier.') : '.'))
+      ? ('Validity expired (' + validUntilIso + ') for ' + updatedCount + ' student(s)' + (autoFreeCount > 0 ? (' — ' + autoFreeCount + ' account(s) switched to RP-Trial Free Tier.') : '.'))
       : ('Validity set until ' + validUntilIso + ' for ' + updatedCount + ' student(s).')
   };
 }
@@ -21801,7 +21877,7 @@ function handleGetStreamRecord(payload) {
       safeU.MemberJoinDate = String(prefs.memberJoinDate || '');
       safeU.MembershipPlan = String(prefs.membershipPlan || (safeU.Role === 'member' ? 'Member All-Access Pass' : 'Standard'));
       safeU.MembershipValidUntil = String(prefs.membershipValidUntil || '');
-      safeU.FeeStatus = String(prefs.feeStatus || 'Free (RP-Trail)');
+      safeU.FeeStatus = String(prefs.feeStatus || 'Free (RP-Trial)');
       return safeU;
     });
   } else if (collection === 'admin_logs') {

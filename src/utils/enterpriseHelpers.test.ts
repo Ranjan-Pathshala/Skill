@@ -233,7 +233,7 @@ test('formatTypingPassageOptionLabel strips Master Passage prefix cleanly', () =
     ' • Batch A'
   );
   assert.ok(!label.includes('Master Passage'), `Unexpected prefix in: ${label}`);
-  assert.equal(label, '🔒 Parliament Editorial 04 (420 Words • 2180 Strokes • Hard • Batch A)');
+  assert.equal(label, '🔒 Parliament Editorial 04 (420 Words • 2180 Chars (Strokes) • Hard • Batch A)');
 });
 
 test('parseDurationToSeconds & formatDurationClock parse flexible time formats cleanly', () => {

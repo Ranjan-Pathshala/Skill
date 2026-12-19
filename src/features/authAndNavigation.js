@@ -1685,6 +1685,9 @@ export async function handleSignupSubmit() {
         const res = await apiCall('signup', { name, email, mobile, password }, false, 0);
         if (res && res.success) {
           signupSucceeded = true;
+          if (typeof fetchPublicFooterStats === 'function') {
+            setTimeout(() => fetchPublicFooterStats(true), 400);
+          }
           if (errBox) {
             errBox.style.display = 'none';
             errBox.textContent = '';
@@ -2117,7 +2120,7 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
         try { renderUnsyncedTestRetryBanner(); } catch (e) {}
       }, 120);
       setTimeout(() => {
-        try { pushPortalNotification('🔐 Secure Session Active', `Welcome back, ${portalState.currentUser.name || 'Candidate'}! Single-device & live block protection active.`, 'security'); } catch (e) {}
+        try { pushPortalNotification('Secure Session Active', `Welcome back, ${portalState.currentUser.name || 'Candidate'}! Single-device & live block protection active.`, 'security'); } catch (e) {}
       }, 900);
       if (typeof window.retryFailedTestSubmissionsNow === 'function') {
         setTimeout(() => { try { window.retryFailedTestSubmissionsNow(true); } catch (e) {} }, 2200);
@@ -2185,6 +2188,7 @@ export async function handleLoginSubmit() {
       }
 
       try {
+        if (typeof window.startSlowBackendGuard === 'function') window.startSlowBackendGuard('login');
         // Fast single-attempt login (no 40s retry cascade)
         const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, deviceName: CLIENT_DEVICE_NAME, requireMfa: false, mfaVerified: false }, true, 0, 220);
 
@@ -2264,6 +2268,9 @@ export async function handleLoginSubmit() {
           }
 
           completePortalLoginSuccess(candidateUser, password, true);
+          if (typeof fetchPublicFooterStats === 'function') {
+            setTimeout(() => fetchPublicFooterStats(true), 600);
+          }
           return;
         }
 
@@ -2297,6 +2304,7 @@ export async function handleLoginSubmit() {
         }
         showToast(`⚠️ ${errText}`);
       } finally {
+        if (typeof window.clearSlowBackendGuard === 'function') window.clearSlowBackendGuard('login');
         portalState._loginInProgress = false;
         if (loginBtn) {
           loginBtn.disabled = false;
@@ -2622,17 +2630,130 @@ portalState._sessionEngagementTimer = null;
 
 export let _sessionStartedAtMs = Date.now();
 
+const _NOTIF_TYPE_LABELS = {
+  AUDIO: 'Audio Dictation',
+  PDF: 'PDF Material',
+  PITMAN: 'Pitman Exercise',
+  TYPINGTEST: 'Typing Test',
+  TYPING: 'Typing Test',
+  LEARNINGTYPING: 'Learning Passage',
+  CBTTEST: 'CBT Exam',
+  CBT: 'CBT Exam',
+  VIDEOCOURSE: 'Video Lecture',
+  VIDEO: 'Video Lecture',
+  VIDEOS: 'Video Lecture',
+  WORD: 'Shorthand Word',
+  WORDS: 'Shorthand Word'
+};
+
+export function formatCleanAlertTimestamp(rawMs, fallback = '') {
+  const ms = Number(rawMs || 0);
+  if (!ms || Number.isNaN(ms)) return String(fallback || '').trim();
+  try {
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return String(fallback || '').trim();
+    const day = d.getDate();
+    const month = d.toLocaleString('en-US', { month: 'short' });
+    const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+    return `${day} ${month}, ${time}`;
+  } catch (_e) {
+    return String(fallback || '').trim();
+  }
+}
+
+function _stripAlertLeadingEmoji(str) {
+  return String(str || '')
+    .replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\s]+/gu, '')
+    .trim();
+}
+
+function _normalizeAlertTitle(rawTitle) {
+  let title = _stripAlertLeadingEmoji(rawTitle);
+  // Normalize legacy duplicate templates: "New Upload (AUDIO): Title" or "New AUDIO Uploaded: Title"
+  const mNew1 = title.match(/^New\s+Upload\s*\(([^)]+)\)\s*:\s*(.+)$/i);
+  if (mNew1) {
+    const key = mNew1[1].replace(/[-_\s]/g, '').toUpperCase();
+    const label = _NOTIF_TYPE_LABELS[key] || mNew1[1].trim();
+    title = `New ${label}: ${mNew1[2].trim()}`;
+  }
+  const mNew2 = title.match(/^New\s+([A-Za-z_-]+)\s+Uploaded\s*:\s*(.+)$/i);
+  if (mNew2) {
+    const key = mNew2[1].replace(/[-_\s]/g, '').toUpperCase();
+    const label = _NOTIF_TYPE_LABELS[key] || mNew2[1].trim();
+    title = `New ${label}: ${mNew2[2].trim()}`;
+  }
+  const mUpd = title.match(/^Updated\s*\(([^)]+)\)\s*:\s*(.+)$/i);
+  if (mUpd) {
+    const key = mUpd[1].replace(/[-_\s]/g, '').toUpperCase();
+    const label = _NOTIF_TYPE_LABELS[key] || mUpd[1].trim();
+    title = `Updated ${label}: ${mUpd[2].trim()}`;
+  }
+  title = title.replace(/^Live Alert\s*\/\s*Announcement\s*:/i, 'Live Alert:');
+  title = title.replace(/^New Homework Assigned\s*:/i, 'New Homework:');
+  return title.trim() || 'Portal Alert';
+}
+
+function _normalizeAlertBody(rawBody) {
+  return String(rawBody || '')
+    .replace(/\s*\(?\s*Auto-removes\s+after\s+7\s+days\.?\s*\)?\.?/gi, '')
+    .replace(/\s*\(?\s*7-Day\s+TTL\s*\)?/gi, '')
+    .replace(/\s*[•·|]\s*Click to open\s*/gi, '')
+    .replace(/\s*[•·|]\s*Available now\s*$/gi, '')
+    .replace(/\bSubtab:\s*/gi, '')
+    .replace(/\bMedium:\s*/gi, '')
+    .replace(/\s*[•|]\s*/g, ' · ')
+    .replace(/(?:\s*·\s*){2,}/g, ' · ')
+    .replace(/^[\s·]+|[\s·]+$/g, '')
+    .trim();
+}
+
+function _getAlertDedupeKey(n) {
+  if (!n || typeof n !== 'object') return '';
+  const idStr = String(n.id || '').trim();
+  const upMatch = idStr.match(/^(?:UP-|upload_)([^_]+)(?:_\d+)?$/i);
+  if (upMatch && upMatch[1]) {
+    return `mat:${upMatch[1].toLowerCase()}`;
+  }
+  const normTitle = _normalizeAlertTitle(n.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const cat = String(n.category || n.type || '').toLowerCase();
+  const bucket2Min = Math.floor(Number(n.createdAtMs || 0) / (2 * 60 * 1000));
+  return `${cat}:${normTitle}:${bucket2Min}`;
+}
+
+function _dedupeNotificationsList(list) {
+  if (!Array.isArray(list) || list.length <= 1) return Array.isArray(list) ? list : [];
+  const seenKeys = new Map();
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const raw = list[i];
+    if (!raw || typeof raw !== 'object') continue;
+    // Skip legacy TG link alert cards; Telegram links live compactly in the drawer footer
+    if (String(raw.id || '').startsWith('TG-NOTIF-')) continue;
+    const key = _getAlertDedupeKey(raw);
+    if (key && seenKeys.has(key)) {
+      const existingIdx = seenKeys.get(key);
+      // Preserve read status if either copy was already read
+      if (raw.read && out[existingIdx]) out[existingIdx].read = true;
+      continue;
+    }
+    if (key) seenKeys.set(key, out.length);
+    out.push(raw);
+  }
+  return out;
+}
+
 export function filterValid24hNotifications(list) {
       if (!Array.isArray(list)) return [];
       const now = Date.now();
-      return list.filter(n => {
+      return _dedupeNotificationsList(list.filter(n => {
         if (!n || typeof n !== 'object') return false;
+        if (String(n.id || '').startsWith('TG-NOTIF-')) return false;
         const createdMs = Number(n.createdAtMs || n._createdAtMs || 0);
         if (createdMs > 0 && (now - createdMs) > NOTIFICATION_TTL_24H_MS) {
           return false;
         }
         return true;
-      });
+      }));
     }
 
 export function pruneExpiredNotifications24h() {
@@ -2691,12 +2812,12 @@ export function pushPortalNotification(titleOrObj, message = '', category = 'inf
         const createdMs = Number(titleOrObj.createdAtMs || nowMs);
         if ((nowMs - createdMs) > NOTIFICATION_TTL_24H_MS) return;
         const id = titleOrObj.id || ('notif_' + nowMs + '_' + Math.random().toString(36).slice(2, 6));
+        if (String(id).startsWith('TG-NOTIF-')) return;
         if (list.some(x => x.id === id)) return;
-        const d = new Date(createdMs);
         item = {
           id: id,
-          title: String(titleOrObj.title || 'Portal Alert').trim(),
-          message: String(titleOrObj.body || titleOrObj.message || '').trim(),
+          title: _normalizeAlertTitle(titleOrObj.title || 'Portal Alert'),
+          message: _normalizeAlertBody(titleOrObj.body || titleOrObj.message || ''),
           category: titleOrObj.type || titleOrObj.category || 'upload',
           icon: titleOrObj.icon || '',
           color: titleOrObj.color || '',
@@ -2704,23 +2825,26 @@ export function pushPortalNotification(titleOrObj, message = '', category = 'inf
           actionUrl: String(titleOrObj.actionUrl || '').trim(),
           actionLabel: String(titleOrObj.actionLabel || '').trim(),
           createdAtMs: createdMs,
-          timestamp: d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' • ' + d.toLocaleDateString(),
+          timestamp: formatCleanAlertTimestamp(createdMs),
           read: false
         };
       } else {
         item = {
           id: 'notif_' + nowMs + '_' + Math.random().toString(36).slice(2, 6),
-          title: String(titleOrObj || 'Portal Alert').trim(),
-          message: String(message || '').trim(),
+          title: _normalizeAlertTitle(titleOrObj || 'Portal Alert'),
+          message: _normalizeAlertBody(message || ''),
           category: category || 'info',
           actionTab: actionTab || '',
           actionUrl: '',
           actionLabel: '',
           createdAtMs: nowMs,
-          timestamp: new Date(nowMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' • ' + new Date(nowMs).toLocaleDateString(),
+          timestamp: formatCleanAlertTimestamp(nowMs),
           read: false
         };
       }
+
+      const itemKey = _getAlertDedupeKey(item);
+      if (itemKey && list.some(x => _getAlertDedupeKey(x) === itemKey)) return;
 
       list.unshift(item);
       savePortalNotificationsList(list);
@@ -2735,6 +2859,7 @@ export function pushPortalNotificationsBatch(items) {
       if (!Array.isArray(items) || items.length === 0) return 0;
       const list = getPortalNotificationsList();
       const existingIds = new Set(list.map(x => String(x && x.id || '')));
+      const existingKeys = new Set(list.map(x => _getAlertDedupeKey(x)).filter(Boolean));
       const nowMs = Date.now();
       let addedCount = 0;
 
@@ -2744,13 +2869,12 @@ export function pushPortalNotificationsBatch(items) {
         const createdMs = Number(titleOrObj.createdAtMs || nowMs);
         if ((nowMs - createdMs) > NOTIFICATION_TTL_24H_MS) continue;
         const id = String(titleOrObj.id || ('notif_' + nowMs + '_' + i + '_' + Math.random().toString(36).slice(2, 6)));
+        if (id.startsWith('TG-NOTIF-')) continue;
         if (existingIds.has(id)) continue;
-        existingIds.add(id);
-        const d = new Date(createdMs);
-        list.unshift({
+        const nextItem = {
           id: id,
-          title: String(titleOrObj.title || 'Portal Alert').trim(),
-          message: String(titleOrObj.body || titleOrObj.message || '').trim(),
+          title: _normalizeAlertTitle(titleOrObj.title || 'Portal Alert'),
+          message: _normalizeAlertBody(titleOrObj.body || titleOrObj.message || ''),
           category: titleOrObj.type || titleOrObj.category || 'upload',
           icon: titleOrObj.icon || '',
           color: titleOrObj.color || '',
@@ -2758,9 +2882,14 @@ export function pushPortalNotificationsBatch(items) {
           actionUrl: String(titleOrObj.actionUrl || '').trim(),
           actionLabel: String(titleOrObj.actionLabel || '').trim(),
           createdAtMs: createdMs,
-          timestamp: d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' • ' + d.toLocaleDateString(),
+          timestamp: formatCleanAlertTimestamp(createdMs),
           read: false
-        });
+        };
+        const dedupeKey = _getAlertDedupeKey(nextItem);
+        if (dedupeKey && existingKeys.has(dedupeKey)) continue;
+        existingIds.add(id);
+        if (dedupeKey) existingKeys.add(dedupeKey);
+        list.unshift(nextItem);
         addedCount++;
       }
 
@@ -2781,7 +2910,7 @@ export function renderNotificationCenterUI() {
       const badgeMenu = document.getElementById('menu-notification-unread-badge');
       const drawerCountPill = document.getElementById('notif-drawer-count-pill');
       if (drawerCountPill) {
-        drawerCountPill.innerText = `${unreadCount} Unread`;
+        drawerCountPill.innerText = unreadCount > 0 ? `${unreadCount} Unread` : '0';
       }
       [badgeHeader, badgeMenu].forEach(b => {
         if (!b) return;
@@ -2794,54 +2923,57 @@ export function renderNotificationCenterUI() {
       });
 
       const listEl = document.getElementById('notification-center-list');
+      const footerEl = document.getElementById('notification-center-footer');
       if (!listEl) return;
 
-      // Build pinned Telegram quick-links & active Live Test alerts header for Notification Center
-      let pinnedBannerHtml = '';
-      try {
-        const cu = portalState.currentUser || {};
-        const isAdminUser = ['admin', 'superadmin'].includes(String(cu.role || '').toLowerCase());
-        const myBatchSet = new Set(String(cu.batch || cu.Batch || 'RP-Trail').split(/[,;|]+/).map(b => b.trim().toLowerCase()).filter(Boolean));
-        let tgCfg = window._rpTelegramChannelConfig || null;
-        if (!tgCfg) {
-          try { tgCfg = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}'); } catch (_e) { tgCfg = {}; }
-        }
-        const tgLinks = [];
-        if (tgCfg && tgCfg.channelLink && String(tgCfg.channelLink).trim()) {
-          tgLinks.push({ label: 'Official Telegram', url: String(tgCfg.channelLink).trim() });
-        }
-        if (tgCfg && Array.isArray(tgCfg.batchChannels)) {
-          tgCfg.batchChannels.forEach((bc) => {
-            const bName = String(bc && bc.batchName || '').trim();
-            const bUrl = String(bc && bc.channelLink || '').trim();
-            if (!bName || !bUrl || bc.enabled === false) return;
-            if (!isAdminUser && !myBatchSet.has(bName.toLowerCase())) return;
-            tgLinks.push({ label: `${bName} Telegram`, url: bUrl });
-          });
-        }
-        if (tgLinks.length > 0) {
-          const sanitizeUrl = (u) => (typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(u) : escapeHtml(u));
-          pinnedBannerHtml += `
-            <div style="padding:10px 12px; border-radius:10px; border:1px solid rgba(2,132,199,0.28); background:rgba(2,132,199,0.06); margin-bottom:10px;">
-              <div style="font-size:11.5px; font-weight:800; color:#0284c7; margin-bottom:6px; display:flex; align-items:center; gap:6px;">
-                <i class="fa-brands fa-telegram"></i> Official Telegram Channels
+      const sanitizeUrl = (u) => (typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(u) : escapeHtml(u));
+
+      // Compact Official Telegram links inside slim drawer footer bar so alerts show immediately at top
+      if (footerEl) {
+        try {
+          const cu = portalState.currentUser || {};
+          const isAdminUser = ['admin', 'superadmin'].includes(String(cu.role || '').toLowerCase());
+          const myBatchSet = new Set(String(cu.batch || cu.Batch || 'RP-Trail').split(/[,;|]+/).map(b => b.trim().toLowerCase()).filter(Boolean));
+          let tgCfg = window._rpTelegramChannelConfig || null;
+          if (!tgCfg) {
+            try { tgCfg = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}'); } catch (_e) { tgCfg = {}; }
+          }
+          const tgLinks = [];
+          if (tgCfg && tgCfg.channelLink && String(tgCfg.channelLink).trim()) {
+            tgLinks.push({ label: 'Official Channel', url: String(tgCfg.channelLink).trim() });
+          }
+          if (tgCfg && Array.isArray(tgCfg.batchChannels)) {
+            tgCfg.batchChannels.forEach((bc) => {
+              const bName = String(bc && bc.batchName || '').trim();
+              const bUrl = String(bc && bc.channelLink || '').trim();
+              if (!bName || !bUrl || bc.enabled === false) return;
+              if (!isAdminUser && !myBatchSet.has(bName.toLowerCase())) return;
+              tgLinks.push({ label: bName, url: bUrl });
+            });
+          }
+          if (tgLinks.length > 0) {
+            footerEl.style.display = 'flex';
+            footerEl.innerHTML = `
+              <span class="rp-notif-tg-label"><i class="fa-brands fa-telegram" aria-hidden="true"></i> Telegram:</span>
+              <div class="rp-notif-tg-links">
+                ${tgLinks.map((t) => `<a href="${sanitizeUrl(t.url)}" target="_blank" rel="noopener noreferrer" class="rp-notif-tg-link">${escapeHtml(t.label)}</a>`).join('')}
               </div>
-              <div style="display:flex; flex-wrap:wrap; gap:6px;">
-                ${tgLinks.map((t) => `<a href="${sanitizeUrl(t.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:#0284c7; border-color:#0284c7; padding:4px 9px; font-size:11px; font-weight:700; text-decoration:none;"><i class="fa-brands fa-telegram"></i> ${escapeHtml(t.label)}</a>`).join('')}
-              </div>
-            </div>
-          `;
+            `;
+          } else {
+            footerEl.style.display = 'none';
+            footerEl.innerHTML = '';
+          }
+        } catch (_tgErr) {
+          footerEl.style.display = 'none';
         }
-      } catch (_tgErr) {}
+      }
 
       if (list.length === 0) {
-        listEl.innerHTML = pinnedBannerHtml + `<div style="padding: 28px; text-align: center; color: var(--text-muted); font-size: 12.5px;"><i class="fa-regular fa-bell-slash" style="font-size: 24px; margin-bottom: 8px; display: block; opacity: 0.6;"></i>No active notifications from the last 7 days.<br><span style="font-size: 11px;">Whenever new study material, dictation audio, live tests, homework, or alerts are posted, you will be notified here automatically (auto-removed after 7 days).</span></div>`;
+        listEl.innerHTML = `<div class="rp-notif-empty"><i class="fa-regular fa-bell-slash" aria-hidden="true"></i><strong>No recent alerts</strong><span>New study material, dictations, live tests, and notices appear here.</span></div>`;
         return;
       }
 
-      const nowMs = Date.now();
-      const sanitizeUrl = (u) => (typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(u) : escapeHtml(u));
-      listEl.innerHTML = pinnedBannerHtml + list.map(n => {
+      listEl.innerHTML = list.map(n => {
         const iconMap = {
           upload: 'fa-cloud-arrow-up" style="color:#2563eb;',
           security: 'fa-shield-halved" style="color:#10b981;',
@@ -2855,37 +2987,31 @@ export function renderNotificationCenterUI() {
         const rawIcon = String(n.icon || '').trim();
         let iconHtml = '';
         if (rawIcon && /^fa[- ]/i.test(rawIcon)) {
-          iconHtml = `<i class="fa-solid ${escapeHtml(rawIcon)}" style="color:${escapeHtml(n.color || 'var(--primary)')};"></i>`;
-        } else if (rawIcon) {
-          iconHtml = `<span style="font-size:13px; line-height:1;">${escapeHtml(rawIcon)}</span>`;
+          iconHtml = `<i class="fa-solid ${escapeHtml(rawIcon)}" style="color:${escapeHtml(n.color || 'var(--primary)')};" aria-hidden="true"></i>`;
         } else {
           const fallbackClass = iconMap[n.category] || iconMap.info;
-          iconHtml = `<i class="fa-solid ${fallbackClass}"></i>`;
+          iconHtml = `<i class="fa-solid ${fallbackClass}" aria-hidden="true"></i>`;
         }
-        const createdMs = Number(n.createdAtMs || nowMs);
-        const remMs = Math.max(3600000, NOTIFICATION_TTL_24H_MS - (nowMs - createdMs));
-        const remDays = Math.floor(remMs / (24 * 60 * 60 * 1000));
-        const remHours = Math.max(1, Math.ceil((remMs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000)));
-        const remLabel = remDays > 0 ? `${remDays}d ${remHours}h` : `${remHours}h`;
+        const cleanTitle = _normalizeAlertTitle(n.title || '');
+        const cleanBody = _normalizeAlertBody(n.message || '');
+        const cleanTime = formatCleanAlertTimestamp(n.createdAtMs, n.timestamp || '');
         const safeIdJs = String(n.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         const safeTabJs = String(n.actionTab || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         const actionUrlHtml = n.actionUrl
-          ? `<div style="margin-top:7px;"><a href="${sanitizeUrl(n.actionUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation(); markSingleNotificationRead('${safeIdJs}', '')" class="btn btn-primary btn-sm" style="background:#0284c7; border-color:#0284c7; padding:4px 10px; font-size:11px; font-weight:700; text-decoration:none;"><i class="fa-solid fa-arrow-up-right-from-square"></i> ${escapeHtml(n.actionLabel || 'Open Link')}</a></div>`
+          ? `<div class="rp-notif-item-action"><a href="${sanitizeUrl(n.actionUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation(); markSingleNotificationRead('${safeIdJs}', '')" class="btn btn-primary btn-sm" style="background:#0284c7; border-color:#0284c7; padding:3px 9px; font-size:11px; font-weight:700; text-decoration:none;"><i class="fa-solid fa-arrow-up-right-from-square"></i> ${escapeHtml(n.actionLabel || 'Open Link')}</a></div>`
           : '';
         return `
-          <div onclick="markSingleNotificationRead('${safeIdJs}', '${safeTabJs}')" style="padding: 11px 13px; border-radius: 10px; border: 1px solid ${n.read ? 'var(--border)' : 'rgba(79,70,229,0.35)'}; background: ${n.read ? 'var(--background)' : 'rgba(79,70,229,0.06)'}; cursor: pointer; transition: 0.15s;">
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px;">
-              <span style="font-size: 12.5px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 6px;">
-                ${iconHtml} ${escapeHtml(n.title)}
+          <div class="rp-notif-item ${n.read ? 'is-read' : 'is-unread'}" onclick="markSingleNotificationRead('${safeIdJs}', '${safeTabJs}')">
+            <div class="rp-notif-item-head">
+              <span class="rp-notif-item-title">
+                <span class="rp-notif-item-ico">${iconHtml}</span>
+                <span class="rp-notif-item-title-text">${escapeHtml(cleanTitle)}</span>
               </span>
-              ${!n.read ? `<span style="width: 8px; height: 8px; border-radius: 50%; background: #ef4444; display: inline-block; flex-shrink: 0;"></span>` : ''}
+              ${!n.read ? `<span class="rp-notif-unread-dot" aria-label="Unread"></span>` : ''}
             </div>
-            <div style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">${escapeHtml(n.message)}</div>
+            ${cleanBody ? `<div class="rp-notif-item-body">${escapeHtml(cleanBody)}</div>` : ''}
             ${actionUrlHtml}
-            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: var(--text-muted); margin-top: 6px; font-weight: 700;">
-              <span>${escapeHtml(n.timestamp || '')}</span>
-              <span style="color: #6366f1;"><i class="fa-regular fa-clock"></i> Auto-removes in ${remLabel} (7-Day TTL)</span>
-            </div>
+            ${cleanTime ? `<div class="rp-notif-item-time">${escapeHtml(cleanTime)}</div>` : ''}
           </div>
         `;
       }).join('');
@@ -3661,19 +3787,39 @@ let _showcaseViewportBound = false;
 
 let _showcaseVisBound = false;
 
+function _isShowcaseMobileSnapMode() {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.matchMedia === 'function') {
+    return window.matchMedia('(max-width: 768px)').matches;
+  }
+  return window.innerWidth <= 768;
+}
+
 function _ensureShowcaseAutoScrollLoop() {
   if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
   if (!_showcaseVisBound && typeof document !== 'undefined') {
     _showcaseVisBound = true;
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && !_showcaseAutoScrollPaused) {
+      if (!document.hidden && !_showcaseAutoScrollPaused && !_isShowcaseMobileSnapMode()) {
         const authView = document.getElementById('view-auth');
         if (authView && authView.style.display !== 'none') {
           _ensureShowcaseAutoScrollLoop();
         }
       }
     });
+    window.addEventListener('resize', () => {
+      if (_isShowcaseMobileSnapMode()) {
+        if (_showcaseRafId) {
+          window.cancelAnimationFrame(_showcaseRafId);
+          _showcaseRafId = 0;
+        }
+      } else if (!_showcaseAutoScrollPaused) {
+        _ensureShowcaseAutoScrollLoop();
+      }
+    }, { passive: true });
   }
+  // On mobile viewports, use native snap-to-card horizontal scrolling instead of continuous marquee auto-scroll
+  if (_isShowcaseMobileSnapMode()) return;
   if (_showcaseRafId || document.hidden || _showcaseAutoScrollPaused) return;
   const authViewCheck = document.getElementById('view-auth');
   if (authViewCheck && (authViewCheck.style.display === 'none' || authViewCheck.offsetParent === null)) {
@@ -3687,7 +3833,7 @@ function _ensureShowcaseAutoScrollLoop() {
     const rail = document.getElementById('rp-showcase-marquee-rail');
     const authView = document.getElementById('view-auth');
     const isAuthVisible = !authView || (authView.style.display !== 'none' && authView.offsetParent !== null);
-    if (!viewport || !rail || !document.body.contains(viewport) || !isAuthVisible || document.hidden || _showcaseAutoScrollPaused) {
+    if (!viewport || !rail || !document.body.contains(viewport) || !isAuthVisible || document.hidden || _showcaseAutoScrollPaused || _isShowcaseMobileSnapMode()) {
       _showcaseRafId = 0;
       return;
     }
@@ -3783,17 +3929,20 @@ export function buildAuthShowcaseMarquee(trackKey = _activeShowcaseTrackKey) {
 
     if (cardsHtmlList.length === 0) return;
 
-    // Ensure enough cards exist for seamless looping even when filtering a single 4-card track on wide monitors
+    // On mobile snap mode, show exact unique cards without duplication; on desktop marquee, ensure enough cards for seamless loop
+    const mobileSnap = _isShowcaseMobileSnapMode();
     let repeatedCards = cardsHtmlList.slice();
-    while (repeatedCards.length < 8) {
-      repeatedCards = repeatedCards.concat(cardsHtmlList);
+    if (!mobileSnap) {
+      while (repeatedCards.length < 8) {
+        repeatedCards = repeatedCards.concat(cardsHtmlList);
+      }
     }
     const singleSetHtml = repeatedCards.join('');
     rail.innerHTML = `<div class="rp-showcase-marquee-group">${singleSetHtml}</div><div class="rp-showcase-marquee-group" aria-hidden="true">${singleSetHtml}</div>`;
 
     viewport.scrollLeft = 0;
     _showcaseSubPixelCarry = 0;
-    rail.classList.toggle('is-paused', _showcaseAutoScrollPaused);
+    rail.classList.toggle('is-paused', _showcaseAutoScrollPaused || mobileSnap);
     viewport.classList.add('is-ready');
     _bindShowcaseViewportInteractions(viewport);
     _ensureShowcaseAutoScrollLoop();
@@ -3804,6 +3953,15 @@ export function stepAuthShowcaseMarquee(direction = 1) {
     const rail = document.getElementById('rp-showcase-marquee-rail');
     if (!viewport || !rail) return;
     _showcaseTouchPausedUntil = Date.now() + 2200;
+    const isMobile = _isShowcaseMobileSnapMode();
+    const firstCard = rail.querySelector('.rp-marquee-feature-card');
+    if (isMobile && firstCard) {
+      const cardStep = firstCard.getBoundingClientRect().width + 14;
+      const maxScroll = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const target = Math.max(0, Math.min(maxScroll, viewport.scrollLeft + (direction >= 0 ? cardStep : -cardStep)));
+      viewport.scrollTo({ left: target, behavior: 'smooth' });
+      return;
+    }
     const firstGroup = rail.querySelector('.rp-showcase-marquee-group');
     const loopWidth = firstGroup ? firstGroup.offsetWidth : Math.floor(rail.scrollWidth / 2);
     const stepPx = Math.min(340, Math.max(260, Math.floor(viewport.clientWidth * 0.72)));

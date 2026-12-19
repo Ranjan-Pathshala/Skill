@@ -20,7 +20,7 @@ import { areHomophones, buildEvaluationTokens, computeStenoAlignmentDpAsync, com
 import { cleanPdfAsciiText, computeTypingHighlightSegments, hasUnsupportedPdfScript, shouldFetchHistoryDetail, shouldRecordProctoringViolation, shouldTryDirectCorsBeforeGasRelay } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { computeBatchAndAllIndiaPercentile, computeSkillTypingMinGrossStrokes, computeTopMistakeAndAccuracySummary, computeWordsQuickJumpIntervals, extractPureDurationLabel, formatCleanSubmissionTimestamp, formatSingleSubmissionDateTime, formatTypingPassageOptionLabel, formatTypingWizardDateLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors, stripRedundantWeakSourcePrefix } from '../utils/enterpriseHelpers.ts';
-import { aggregateMinuteTelemetryCheckpoints, computeCompletionRateSummary, computeDualTimeSpeedSummary } from '../utils/portalStats.ts';
+import { aggregateMinuteTelemetryCheckpoints, computeCompletionRateSummary, computeDualTimeSpeedSummary, formatCleanDurationLabel } from '../utils/portalStats.ts';
 import { hasPdfMagic, stampTopWatermarkOnImageBytes, stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 import { createSmoothSubmissionProgressController } from '../utils/submissionProgress.ts';
 import { getCachedMaterialBytes, putCachedMaterialBytes } from '../utils/materialCache.ts';
@@ -369,6 +369,9 @@ export async function initTypingTestWizard() {
         }
       }
 
+      if (typeof window.closeTypingStep2RuleFullscreen === 'function') {
+        window.closeTypingStep2RuleFullscreen();
+      }
       ['typing-step-2', 'typing-step-3', 'typing-step-4', 'typing-step-5', 'typing-reset-wizard-btn'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
@@ -848,7 +851,7 @@ export function onTypingPassageSelected() {
                 <div><strong>Medium:</strong> ${escapeHtml(portalState.selectedTypingPassage.Medium || 'English')}</div>
                 <div style="grid-column: 1 / -1;"><strong>Passage:</strong> ${escapeHtml(cleanPassageTitle)}</div>
                 <div><strong>Date:</strong> ${escapeHtml(readableDate)}</div>
-                <div><strong>Length:</strong> ${totalWords} Words • ${text.length} Strokes</div>
+                <div><strong>Length:</strong> ${totalWords.toLocaleString()} Words · ${text.length.toLocaleString()} Chars</div>
                 <div><strong>Duration:</strong> ${totalDuration} Mins (Lock: ${rules.minTimeSeconds || 0}s)</div>
                 <div><strong>Initial View:</strong> ${initWordsLabel}</div>
               </div>
@@ -1560,6 +1563,7 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
       }
       portalState.testBackspaces = 0;
       portalState.testStartTime = 0;
+      resetTypingStaminaTracker(0);
       assignFreshAttemptToken({ materialId: item.ID || item.id, title: item.Title || item.title, moduleType: 'typingtest' });
       if (typeof window.resetActiveTestKeystrokeTelemetry === 'function') {
         window.resetActiveTestKeystrokeTelemetry();
@@ -1743,6 +1747,109 @@ window.toggleWordsFullscreenMode = function() {
 
 export let typingStatusIdleTimeout = null;
 
+let _rpStaminaTracker = { startTime: 0, lastMinuteRecorded: 0, lastWords: 0, lastChars: 0, samples: [] };
+let _rpLastTypingStamina = null;
+const _rpTypingStaminaByAttempt = new Map();
+
+function resetTypingStaminaTracker(startTime = 0) {
+  _rpStaminaTracker = {
+    startTime: Number(startTime) || 0,
+    lastMinuteRecorded: 0,
+    lastWords: 0,
+    lastChars: 0,
+    samples: []
+  };
+  if (typeof window !== 'undefined') {
+    window._rpTypingMinuteSamples = _rpStaminaTracker.samples;
+  }
+}
+
+function recordTypingStaminaProgress(words, chars) {
+  const startMs = Number(portalState.testStartTime || 0);
+  if (startMs <= 0 || portalState.isTestPaused) return;
+  if (_rpStaminaTracker.startTime !== startMs) {
+    resetTypingStaminaTracker(startMs);
+  }
+  const elapsedSec = Math.max(0, (Date.now() - startMs) / 1000);
+  const completedMins = Math.floor(elapsedSec / 60);
+  if (completedMins <= _rpStaminaTracker.lastMinuteRecorded) return;
+  const minsSpan = completedMins - _rpStaminaTracker.lastMinuteRecorded;
+  const deltaWords = Math.max(0, Number(words || 0) - _rpStaminaTracker.lastWords);
+  const deltaChars = Math.max(0, Number(chars || 0) - _rpStaminaTracker.lastChars);
+  const perMinWords = deltaWords / minsSpan;
+  const perMinChars = deltaChars / minsSpan;
+  for (let m = _rpStaminaTracker.lastMinuteRecorded + 1; m <= completedMins; m++) {
+    _rpStaminaTracker.samples.push({
+      minute: m,
+      wpm: Math.max(0, Math.round(perMinWords)),
+      chars: Math.max(0, Math.round(perMinChars))
+    });
+  }
+  _rpStaminaTracker.lastMinuteRecorded = completedMins;
+  _rpStaminaTracker.lastWords = Number(words || 0);
+  _rpStaminaTracker.lastChars = Number(chars || 0);
+  if (typeof window !== 'undefined') {
+    window._rpTypingMinuteSamples = _rpStaminaTracker.samples.slice();
+  }
+}
+
+function finalizeTypingStaminaSummary(finalWords, finalChars, totalElapsedSec, attemptKeys = [], submissionTime = '') {
+  const startMs = Number(_rpStaminaTracker.startTime || portalState.testStartTime || 0);
+  if (startMs <= 0) return null;
+  const elapsedSec = Math.max(0, Number(totalElapsedSec || 0));
+  const fullMins = Math.floor(elapsedSec / 60);
+  if (fullMins > _rpStaminaTracker.lastMinuteRecorded) {
+    recordTypingStaminaProgress(finalWords, finalChars);
+  }
+  const samples = _rpStaminaTracker.samples.slice();
+  const remSec = elapsedSec - (_rpStaminaTracker.lastMinuteRecorded * 60);
+  if (remSec >= 20) {
+    const remWords = Math.max(0, Number(finalWords || 0) - _rpStaminaTracker.lastWords);
+    const remChars = Math.max(0, Number(finalChars || 0) - _rpStaminaTracker.lastChars);
+    samples.push({
+      minute: _rpStaminaTracker.lastMinuteRecorded + 1,
+      wpm: Math.max(0, Math.round((remWords / remSec) * 60)),
+      chars: Math.max(0, Math.round((remChars / remSec) * 60)),
+      partial: true
+    });
+  }
+  if (samples.length < 2) {
+    _rpLastTypingStamina = null;
+    if (typeof window !== 'undefined') window._rpLastTypingStamina = null;
+    return null;
+  }
+  let fastest = samples[0];
+  let slowest = samples[0];
+  let sumWpm = 0;
+  for (const s of samples) {
+    sumWpm += s.wpm;
+    if (s.wpm > fastest.wpm) fastest = s;
+    if (s.wpm < slowest.wpm) slowest = s;
+  }
+  const summary = {
+    minutesCount: samples.length,
+    fastestMin: fastest.minute,
+    fastestWpm: fastest.wpm,
+    slowestMin: slowest.minute,
+    slowestWpm: slowest.wpm,
+    dropOff: fastest.wpm - slowest.wpm,
+    avgWpm: Math.round(sumWpm / samples.length),
+    submissionTime: String(submissionTime || ''),
+    samples
+  };
+  _rpLastTypingStamina = summary;
+  if (typeof window !== 'undefined') window._rpLastTypingStamina = summary;
+  if (_rpTypingStaminaByAttempt.size > 50) {
+    const oldestKey = _rpTypingStaminaByAttempt.keys().next().value;
+    if (oldestKey !== undefined) _rpTypingStaminaByAttempt.delete(oldestKey);
+  }
+  for (const k of attemptKeys) {
+    const cleanK = String(k || '').trim();
+    if (cleanK) _rpTypingStaminaByAttempt.set(cleanK, summary);
+  }
+  return summary;
+}
+
 export function updateLiveTypingStatusBar(statusText = 'Typing...') {
       const rules = window.currentExamRules || getEvaluationRulesForTab(portalState.activeTestSubtabKey) || {};
       const userInput = document.getElementById('test-user-input');
@@ -1755,6 +1862,9 @@ export function updateLiveTypingStatusBar(statusText = 'Typing...') {
 
       const elapsedMins = portalState.testStartTime > 0 ? Math.max(0.05, (Date.now() - portalState.testStartTime) / 60000) : 0.05;
       const liveWpm = portalState.testStartTime > 0 ? Math.round(words / elapsedMins) : 0;
+      if (portalState.testStartTime > 0 && typed.length > 0 && !portalState.isTestPaused) {
+        recordTypingStaminaProgress(words, strokes);
+      }
 
       const ind = document.getElementById('live-typing-indicator');
       if (ind) {
@@ -1791,6 +1901,13 @@ export function updateLiveTypingStatusBar(statusText = 'Typing...') {
         headerWordsEl.innerText = targetWordsLive > 0
           ? `${Math.round(words)} / ${targetWordsLive} W`
           : `${Math.round(words)} W`;
+      }
+      const headerCharsEl = document.getElementById('test-header-inline-chars');
+      if (headerCharsEl) {
+        const refCharsLive = refStrLive ? refStrLive.length : 0;
+        headerCharsEl.innerText = refCharsLive > 0
+          ? `${strokes.toLocaleString()} / ${refCharsLive.toLocaleString()} Chars`
+          : `${strokes.toLocaleString()} Chars`;
       }
       const allowLiveWpm = !(rules.showLiveWpm === false || rules.hideLiveWpm === true || rules.liveWpmMode === 'off' || Boolean(window.activeScheduledLiveTestObj));
       const headerWpmEl = document.getElementById('test-header-inline-wpm');
@@ -1962,6 +2079,7 @@ export function handleTypingInputProgress() {
       if (!portalState.isTypingTimerStarted) {
         portalState.isTypingTimerStarted = true;
         portalState.testStartTime = Date.now();
+        resetTypingStaminaTracker(portalState.testStartTime);
         startTestTimer(portalState.testDurationMinutes * 60);
       }
 
@@ -2068,6 +2186,485 @@ export function handleTypingInputProgress() {
       }
     }
 
+const _RP_ENROLL_FILTER_STORE_KEY = 'rp_enroll_filters_v1';
+
+function _loadEnrollFilterStore() {
+      if (portalState.enrollmentFilterByTab && typeof portalState.enrollmentFilterByTab === 'object') {
+        return portalState.enrollmentFilterByTab;
+      }
+      let parsed = {};
+      try {
+        const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(_RP_ENROLL_FILTER_STORE_KEY) : '';
+        if (raw) {
+          const obj = JSON.parse(raw);
+          if (obj && typeof obj === 'object') parsed = obj;
+        }
+      } catch (_e) {}
+      portalState.enrollmentFilterByTab = parsed;
+      return parsed;
+    }
+
+function _saveEnrollFilterStore(store) {
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem(_RP_ENROLL_FILTER_STORE_KEY, JSON.stringify(store || {}));
+        }
+      } catch (_e) {}
+    }
+
+export function getCatalogEnrollmentFilter(tabKey) {
+      const store = _loadEnrollFilterStore();
+      const val = String(store[String(tabKey || '').toLowerCase()] || 'ALL').toUpperCase();
+      return ['ALL', 'ENROLLED', 'FREE', 'NOT_ENROLLED'].includes(val) ? val : 'ALL';
+    }
+
+export function getEnrollmentFilterBucket(accessLevel, perms) {
+      const acc = String(accessLevel || 'public').toLowerCase().trim();
+      if (acc === 'public' || acc === 'free') return 'FREE';
+      if (perms && perms.canView) return 'ENROLLED';
+      return 'NOT_ENROLLED';
+    }
+
+export function openEnrollForBatch(batchName, fallbackRoleLabel = 'this content') {
+      const isLoggedIn = typeof portalState.currentUser === 'object' && Boolean(portalState.currentUser);
+      if (!isLoggedIn) {
+        showToast(`Please log in to enroll and access ${fallbackRoleLabel || 'this content'}.`);
+        return;
+      }
+      const cleanBatch = String(batchName || '').replace(/^batch\s*:\s*/i, '').trim();
+      window._rpPendingEnrollBatch = cleanBatch;
+      if (typeof navigateTo === 'function') {
+        navigateTo('buy-plans');
+      } else if (typeof window.navigateTo === 'function') {
+        window.navigateTo('buy-plans');
+      }
+    }
+
+export function renderCatalogEmptyState(tabKey, titleText = 'No matching items found', subtitleText = 'Try adjusting your search keyword, category, or access filter.') {
+      const key = String(tabKey || '').toLowerCase().trim();
+      return `<div class="card rp-catalog-empty-card" style="grid-column: 1 / -1; text-align: center; padding: 30px 18px; border: 1.5px dashed var(--border); background: var(--background);">
+        <div style="font-size: 14.5px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">${escapeHtml(titleText)}</div>
+        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">${escapeHtml(subtitleText)}</div>
+        <button type="button" class="btn btn-secondary btn-sm" style="font-weight: 700;" onclick="resetCatalogFilters('${escapeHtml(key)}')">
+          <i class="fa-solid fa-rotate-left"></i> Reset Search &amp; Filters
+        </button>
+      </div>`;
+    }
+
+export function resetCatalogFilters(tabKey) {
+      const key = String(tabKey || '').toLowerCase().trim();
+      const store = _loadEnrollFilterStore();
+      store[key] = 'ALL';
+      _saveEnrollFilterStore(store);
+
+      if (key === 'audio' || key === 'pdf' || key === 'pitman' || key === 'videocourse' || key === 'cbttest') {
+        const searchEl = document.getElementById(`${key}-search-input`);
+        if (searchEl) { searchEl.value = ''; syncCatalogSearchClearBtn(searchEl); }
+      } else if (key === 'words') {
+        const ws = document.getElementById('words-search');
+        if (ws) { ws.value = ''; syncCatalogSearchClearBtn(ws); }
+        const wc = document.getElementById('words-category-filter');
+        if (wc) wc.value = 'ALL';
+        portalState.selectedAlphabet = 'ALL';
+        portalState.selectedCategoryFilter = 'ALL';
+        document.querySelectorAll('#alphabet-bar .alpha-btn').forEach((b) => {
+          b.classList.toggle('active', String(b.textContent || '').trim().toUpperCase() === 'ALL');
+        });
+      } else if (key === 'learningtyping') {
+        const ls = document.getElementById('learning-passages-search-input');
+        if (ls) { ls.value = ''; syncCatalogSearchClearBtn(ls); }
+        window.__activeLearningPassagesSubtab = 'ALL';
+      }
+
+      if (portalState.currentSubtabFilter && (key === 'audio' || key === 'pdf' || key === 'pitman' || key === 'videocourse')) {
+        portalState.currentSubtabFilter[key] = 'ALL';
+        const subBar = document.getElementById(`${key}-subtabs`);
+        if (subBar) {
+          subBar.querySelectorAll('.subtab-btn').forEach((b, idx) => b.classList.toggle('active', idx === 0));
+        }
+      }
+      if (typeof window.clearExtraCatalogToggleFilters === 'function') {
+        window.clearExtraCatalogToggleFilters(key);
+      }
+      const sortEl = document.getElementById(key === 'learningtyping' ? 'learning-passages-sort-select' : `${key}-sort-select`);
+      if (sortEl && sortEl.options && sortEl.options.length > 0) {
+        sortEl.selectedIndex = 0;
+      }
+      if (key === 'cbttest' && typeof window.filterCbtCatalogByCategory === 'function') {
+        window.filterCbtCatalogByCategory('ALL');
+        return;
+      }
+      setCatalogEnrollmentFilter(key, 'ALL');
+    }
+
+const _RP_SEARCH_INPUT_MAP = {
+      audio: 'audio-search-input',
+      pdf: 'pdf-search-input',
+      pitman: 'pitman-search-input',
+      words: 'words-search',
+      learningtyping: 'learning-passages-search-input',
+      cbttest: 'cbttest-search-input',
+      videocourse: 'videocourse-search-input'
+    };
+
+export function syncCatalogSearchClearBtn(inputEl) {
+      if (!inputEl) return;
+      const wrap = inputEl.closest ? inputEl.closest('.rp-search-wrap') : null;
+      if (!wrap) return;
+      const hasVal = String(inputEl.value || '').length > 0;
+      wrap.classList.toggle('has-value', hasVal);
+      const clearBtn = wrap.querySelector('.rp-search-clear-btn');
+      if (clearBtn) clearBtn.hidden = !hasVal;
+    }
+
+export function clearCatalogSearch(inputId, tabKey) {
+      const inputEl = document.getElementById(inputId);
+      if (!inputEl) return;
+      inputEl.value = '';
+      syncCatalogSearchClearBtn(inputEl);
+      const key = String(tabKey || '').toLowerCase().trim();
+      if (key === 'audio' || key === 'pdf' || key === 'pitman' || key === 'videocourse') {
+        if (typeof window.activateAllSubtabs === 'function') {
+          window.activateAllSubtabs(key);
+        } else if (key === 'audio' || key === 'pdf') {
+          renderMaterialsList(key, (portalState.currentSubtabFilter && portalState.currentSubtabFilter[key]) || 'ALL');
+        } else if (key === 'pitman') {
+          renderPitmanList((portalState.currentSubtabFilter && portalState.currentSubtabFilter.pitman) || 'ALL');
+        } else if (typeof window.renderVideoCourseList === 'function') {
+          window.renderVideoCourseList((portalState.currentSubtabFilter && portalState.currentSubtabFilter.videocourse) || 'ALL');
+        }
+      } else if (key === 'words') {
+        if (typeof window.activateAllSubtabs === 'function') window.activateAllSubtabs('word');
+        else renderWords(false, false);
+      } else if (key === 'learningtyping' && typeof window.renderLearningUploadedExercisesGrid === 'function') {
+        window.renderLearningUploadedExercisesGrid();
+      } else if (key === 'cbttest' && typeof window.renderCbtTestCatalog === 'function') {
+        window.renderCbtTestCatalog();
+      }
+      try { inputEl.focus(); } catch (_e) {}
+    }
+
+export function toggleCatalogFiltersDrawer(tabKey, btnEl, forceOpen) {
+      const key = String(tabKey || '').toLowerCase().trim();
+      const card = document.querySelector(`.rp-catalog-header-card[data-catalog-tab="${key}"]`);
+      if (!card) return false;
+      const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : !card.classList.contains('is-filters-open');
+      card.classList.toggle('is-filters-open', shouldOpen);
+      const toggleBtn = btnEl || document.getElementById(`${key}-filters-toggle-btn`);
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+      return shouldOpen;
+    }
+
+export function updateCatalogMobileFilterCount(tabKey) {
+      const key = String(tabKey || '').toLowerCase().trim();
+      const badgeEl = document.getElementById(`${key}-filters-active-count`);
+      if (!badgeEl) return 0;
+      let count = 0;
+      const searchId = _RP_SEARCH_INPUT_MAP[key];
+      const searchEl = searchId ? document.getElementById(searchId) : null;
+      if (searchEl && String(searchEl.value || '').trim().length > 0) count++;
+      if (getCatalogEnrollmentFilter(key) !== 'ALL') count++;
+      if (key === 'words') {
+        const catVal = document.getElementById('words-category-filter')?.value || 'ALL';
+        if (catVal && catVal !== 'ALL') count++;
+        if (portalState.selectedAlphabet && portalState.selectedAlphabet !== 'ALL') count++;
+      } else if (key === 'learningtyping') {
+        const ltSub = String(window.__activeLearningPassagesSubtab || 'ALL').toUpperCase();
+        if (ltSub !== 'ALL') count++;
+      } else if (key === 'cbttest') {
+        const cbtSub = String(window.__activeCbtCategoryFilter || portalState.currentSubtabFilter?.cbttest || 'ALL').toUpperCase();
+        if (cbtSub !== 'ALL') count++;
+      } else if (portalState.currentSubtabFilter && portalState.currentSubtabFilter[key] && String(portalState.currentSubtabFilter[key]).toUpperCase() !== 'ALL') {
+        count++;
+      }
+      if (typeof window.isUnattemptedOnlyFilterActive === 'function' && window.isUnattemptedOnlyFilterActive(key)) {
+        count++;
+      }
+      if (typeof window.isSavedOnlyFilterActive === 'function' && window.isSavedOnlyFilterActive(key)) {
+        count++;
+      }
+      badgeEl.textContent = String(count);
+      badgeEl.style.display = count > 0 ? 'inline-flex' : 'none';
+      if (typeof window.renderMobileActiveFilterChips === 'function') {
+        window.renderMobileActiveFilterChips(key);
+      }
+      return count;
+    }
+
+let _rpSrAnnounceTimer = null;
+const _rpSrLastMessageByTab = {};
+const _RP_TAB_NOUN_MAP = {
+      audio: 'audio dictations',
+      pdf: 'PDFs',
+      pitman: 'Pitman exercises',
+      words: 'words',
+      learningtyping: 'typing passages',
+      cbttest: 'CBT mock exams',
+      videocourse: 'video courses'
+    };
+
+export function announceCatalogResultCount(tabKey, visibleCount, totalCount) {
+      if (typeof document === 'undefined') return;
+      const key = String(tabKey || '').toLowerCase().trim();
+      const noun = _RP_TAB_NOUN_MAP[key] || 'items';
+      const vis = Math.max(0, Number(visibleCount) || 0);
+      const tot = Math.max(vis, Number(totalCount) || 0);
+      const msg = vis === 0
+        ? `No ${noun} match the current filters.`
+        : (vis === tot
+            ? `Showing all ${vis.toLocaleString()} ${noun}.`
+            : `Showing ${vis.toLocaleString()} of ${tot.toLocaleString()} ${noun}.`);
+      if (_rpSrLastMessageByTab[key] === msg) return;
+      _rpSrLastMessageByTab[key] = msg;
+      let region = document.getElementById('rp-sr-catalog-announcer');
+      if (!region && document.body) {
+        region = document.createElement('div');
+        region.id = 'rp-sr-catalog-announcer';
+        region.className = 'rp-sr-only';
+        region.setAttribute('role', 'status');
+        region.setAttribute('aria-live', 'polite');
+        region.setAttribute('aria-atomic', 'true');
+        document.body.appendChild(region);
+      }
+      if (!region) return;
+      if (_rpSrAnnounceTimer) clearTimeout(_rpSrAnnounceTimer);
+      _rpSrAnnounceTimer = setTimeout(() => {
+        region.textContent = '';
+        requestAnimationFrame(() => { region.textContent = msg; });
+      }, 180);
+    }
+
+export function getBatchEnrollPreviewHint(batchName, fallbackRoleLabel = '') {
+      const cfg = (typeof window !== 'undefined' && typeof window.getResolvedFeeConfig === 'function')
+        ? window.getResolvedFeeConfig()
+        : (portalState.globalData && portalState.globalData.feeConfig ? portalState.globalData.feeConfig : null);
+      if (!cfg || typeof cfg !== 'object') return '';
+      const cleanBatch = String(batchName || fallbackRoleLabel || '').replace(/^batch\s*:\s*/i, '').trim();
+      const cleanKey = cleanBatch.toLowerCase();
+      let minPlan = null;
+      const batchPlansObj = cfg.batchPlans && typeof cfg.batchPlans === 'object' ? cfg.batchPlans : {};
+      const planKeys = Object.keys(batchPlansObj);
+      let matchedPlans = [];
+      if (cleanKey) {
+        const exactKey = planKeys.find((k) => k.trim().toLowerCase() === cleanKey);
+        const fuzzyKey = exactKey || planKeys.find((k) => k.trim().toLowerCase().includes(cleanKey) || cleanKey.includes(k.trim().toLowerCase()));
+        if (fuzzyKey && Array.isArray(batchPlansObj[fuzzyKey])) matchedPlans = batchPlansObj[fuzzyKey];
+      }
+      for (let i = 0; i < matchedPlans.length; i++) {
+        const p = matchedPlans[i];
+        const amt = Math.max(0, Number(p && p.amount) || 0);
+        if (!minPlan || (amt > 0 && (minPlan.amount <= 0 || amt < minPlan.amount))) {
+          minPlan = { amount: amt, days: Math.max(1, Number(p && p.validityDays) || 0) };
+        }
+      }
+      const memberPlans = Array.isArray(cfg.memberPlans) ? cfg.memberPlans : [];
+      const includedInMemberPass = memberPlans.some((mp) => {
+        const scope = String(mp && mp.accessScope || '').toUpperCase();
+        if (scope === 'ALL_PAST_CURRENT_UPCOMING' || scope === 'CURRENT_AND_UPCOMING') return true;
+        if (!cleanKey) return false;
+        const incList = Array.isArray(mp && mp.includedBatchesList) ? mp.includedBatchesList : [];
+        return incList.some((b) => String(b || '').trim().toLowerCase() === cleanKey);
+      });
+      const formatValidity = (days) => {
+        if (!days || days <= 0) return '';
+        if (days === 365 || days === 366) return '1 Yr';
+        if (days % 30 === 0 && days >= 30 && days < 360) return `${days / 30} Mo`;
+        return `${days}d`;
+      };
+      const parts = [];
+      if (minPlan && minPlan.amount > 0) {
+        const valStr = formatValidity(minPlan.days);
+        parts.push(`From \u20B9${minPlan.amount.toLocaleString('en-IN')}${valStr ? ' · ' + valStr : ''}`);
+      } else if (minPlan && minPlan.amount === 0 && matchedPlans.length > 0) {
+        parts.push('Free Trial Available');
+      }
+      if (includedInMemberPass) {
+        parts.push(parts.length > 0 ? 'or Member Pass' : 'Included in Member Pass');
+      }
+      if (parts.length === 0) return '';
+      return `<div class="rp-batch-preview-hint"><i class="fa-solid fa-tag" aria-hidden="true"></i><span>${escapeHtml(parts.join(' · '))}</span></div>`;
+    }
+
+function _ensureCatalogSearchSlashShortcut() {
+      if (typeof document === 'undefined' || window._rpCatalogSlashBound) return;
+      window._rpCatalogSlashBound = true;
+      document.addEventListener('keydown', (ev) => {
+        const target = ev.target;
+        const tag = target && target.tagName ? target.tagName.toUpperCase() : '';
+        // #15 Smart catalog "Reset Only Search": Escape inside any of the 7 catalog search boxes clears only search text
+        if (ev.key === 'Escape' && tag === 'INPUT' && target && target.id) {
+          const matchedEntry = Object.entries(_RP_SEARCH_INPUT_MAP).find(([, id]) => id === target.id);
+          if (matchedEntry && String(target.value || '').length > 0) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            clearCatalogSearch(target.id, matchedEntry[0]);
+            return;
+          }
+        }
+        if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (target && target.isContentEditable)) return;
+        if (window.isCbtExamActive || document.body.classList.contains('cbt-exam-fullscreen-lock') || document.body.classList.contains('rp-modal-scroll-locked')) return;
+        const activeTab = String(portalState.activeTab || '').toLowerCase().trim();
+        const inputId = _RP_SEARCH_INPUT_MAP[activeTab];
+        if (!inputId) return;
+        const inputEl = document.getElementById(inputId);
+        if (!inputEl) return;
+        // On mobile with collapsed Filters drawer, open it before focusing
+        const headerCard = document.querySelector(`.rp-catalog-header-card[data-catalog-tab="${activeTab}"]`);
+        if (headerCard && window.innerWidth <= 640 && !headerCard.classList.contains('is-filters-open')) {
+          toggleCatalogFiltersDrawer(activeTab, null, true);
+        }
+        // On Touch-Typing, skip if Uploaded Passages section is hidden
+        if (activeTab === 'learningtyping') {
+          const sec = document.getElementById('learning-section-passages-card');
+          if (!sec || sec.style.display === 'none') return;
+        }
+        ev.preventDefault();
+        try {
+          inputEl.focus({ preventScroll: false });
+          inputEl.select();
+        } catch (_e) {}
+      });
+    }
+if (typeof window !== 'undefined') {
+      window.syncCatalogSearchClearBtn = syncCatalogSearchClearBtn;
+      window.clearCatalogSearch = clearCatalogSearch;
+      window.toggleCatalogFiltersDrawer = toggleCatalogFiltersDrawer;
+      window.updateCatalogMobileFilterCount = updateCatalogMobileFilterCount;
+      window.announceCatalogResultCount = announceCatalogResultCount;
+      window.getBatchEnrollPreviewHint = getBatchEnrollPreviewHint;
+      window.openEnrollForBatch = openEnrollForBatch;
+      window.resetCatalogFilters = resetCatalogFilters;
+      window.getAttemptSummaryForItem = getAttemptSummaryForItem;
+      window.getCatalogEnrollmentFilter = getCatalogEnrollmentFilter;
+      window.setCatalogEnrollmentFilter = setCatalogEnrollmentFilter;
+      _ensureCatalogSearchSlashShortcut();
+    }
+
+let _rpAttemptIndexCache = { len: -1, lastSig: '', byId: new Map(), byTitle: new Map() };
+
+function _ensureAttemptIndex() {
+      const hist = Array.isArray(portalState.globalData?.testHistory)
+        ? portalState.globalData.testHistory
+        : (Array.isArray(portalState.testHistoryData) ? portalState.testHistoryData : []);
+      const last = hist.length > 0 ? hist[hist.length - 1] : null;
+      const lastSig = last ? `${last.HistoryID || last.historyId || ''}|${last.Date || last.date || ''}|${last.AccuracyPercentage || last.Accuracy || ''}` : '';
+      if (_rpAttemptIndexCache.len === hist.length && _rpAttemptIndexCache.lastSig === lastSig) {
+        return _rpAttemptIndexCache;
+      }
+      const byId = new Map();
+      const byTitle = new Map();
+      const upsert = (map, k, acc, spd) => {
+        if (!k) return;
+        const prev = map.get(k);
+        if (!prev) {
+          map.set(k, { count: 1, bestAccuracy: acc, bestSpeed: spd });
+        } else {
+          prev.count += 1;
+          if (acc !== null && (prev.bestAccuracy === null || acc > prev.bestAccuracy)) prev.bestAccuracy = acc;
+          if (spd !== null && (prev.bestSpeed === null || spd > prev.bestSpeed)) prev.bestSpeed = spd;
+        }
+      };
+      for (let i = 0; i < hist.length; i++) {
+        const h = hist[i];
+        if (!h) continue;
+        const rawAcc = parseFloat(String(h.AccuracyPercentage ?? h.accuracyPercentage ?? h.Accuracy ?? h.accuracy ?? '').replace(/[^0-9.\-]/g, ''));
+        const acc = Number.isFinite(rawAcc) && rawAcc >= 0 && rawAcc <= 100 ? Math.round(rawAcc * 10) / 10 : null;
+        const rawSpd = parseFloat(String(h.NetSpeed ?? h.netSpeed ?? h.NetWPM ?? h.netWpm ?? '').replace(/[^0-9.\-]/g, ''));
+        const spd = Number.isFinite(rawSpd) && rawSpd >= 0 ? Math.round(rawSpd) : null;
+        const mId = String(h.MaterialID || h.materialId || '').trim().toLowerCase();
+        if (mId && mId !== '-') upsert(byId, mId, acc, spd);
+        const titleKey = String(h.PassageTitle || h.passageTitle || h.Title || '').replace(/^master\s+passage:\s*/i, '').trim().toLowerCase();
+        if (titleKey && titleKey !== '-') upsert(byTitle, titleKey, acc, spd);
+      }
+      _rpAttemptIndexCache = { len: hist.length, lastSig, byId, byTitle };
+      return _rpAttemptIndexCache;
+    }
+
+export function getAttemptSummaryForItem(item) {
+      if (!item) return null;
+      const idx = _ensureAttemptIndex();
+      const idKey = String(item.ID || item.id || '').trim().toLowerCase();
+      const titleKey = String(item.Title || item.title || item.Name || '').replace(/^master\s+passage:\s*/i, '').trim().toLowerCase();
+      const rec = (idKey && idx.byId.get(idKey)) || (titleKey && idx.byTitle.get(titleKey)) || null;
+      if (!rec || rec.count <= 0) return null;
+      const label = rec.bestAccuracy !== null
+        ? `Attempted · ${rec.bestAccuracy}%`
+        : (rec.count > 1 ? `Attempted (${rec.count}×)` : 'Attempted');
+      return {
+        count: rec.count,
+        bestAccuracy: rec.bestAccuracy,
+        bestSpeed: rec.bestSpeed,
+        label,
+        html: `<span class="rp-attempted-badge" title="Best Accuracy: ${rec.bestAccuracy !== null ? rec.bestAccuracy + '%' : 'N/A'} · Attempts: ${rec.count}"><i class="fa-solid fa-circle-check"></i> ${escapeHtml(label)}</span>`
+      };
+    }
+
+export function applyCatalogEnrollmentFilter(tabKey, list, getBucketFn) {
+      const key = String(tabKey || '').toLowerCase();
+      const activeFilter = getCatalogEnrollmentFilter(key);
+      const arr = Array.isArray(list) ? list : [];
+      const counts = { ALL: arr.length, ENROLLED: 0, FREE: 0, NOT_ENROLLED: 0 };
+      const filtered = [];
+      for (let i = 0; i < arr.length; i++) {
+        const entry = arr[i];
+        const bucket = getBucketFn(entry);
+        if (bucket === 'FREE') counts.FREE++;
+        else if (bucket === 'ENROLLED') counts.ENROLLED++;
+        else counts.NOT_ENROLLED++;
+        if (activeFilter === 'ALL' || activeFilter === bucket) {
+          filtered.push(entry);
+        }
+      }
+      const bar = document.getElementById(`${key}-enroll-filter-bar`);
+      if (bar) {
+        bar.querySelectorAll('.rp-enroll-filter-pill').forEach((btn) => {
+          const f = String(btn.dataset.enrollFilter || 'ALL').toUpperCase();
+          btn.classList.toggle('active', f === activeFilter);
+          const countEl = btn.querySelector('.rp-ef-count');
+          if (countEl && typeof counts[f] === 'number') {
+            countEl.textContent = `(${counts[f].toLocaleString()})`;
+          }
+        });
+      }
+      updateCatalogMobileFilterCount(key);
+      announceCatalogResultCount(key, filtered.length, arr.length);
+      return filtered;
+    }
+
+export function setCatalogEnrollmentFilter(tabKey, filterVal, btnEl) {
+      const key = String(tabKey || '').toLowerCase().trim();
+      const val = String(filterVal || 'ALL').toUpperCase().trim();
+      const normalized = ['ALL', 'ENROLLED', 'FREE', 'NOT_ENROLLED'].includes(val) ? val : 'ALL';
+      const store = _loadEnrollFilterStore();
+      store[key] = normalized;
+      _saveEnrollFilterStore(store);
+      const bar = document.getElementById(`${key}-enroll-filter-bar`);
+      if (bar) {
+        bar.querySelectorAll('.rp-enroll-filter-pill').forEach((b) => {
+          b.classList.toggle('active', String(b.dataset.enrollFilter || '').toUpperCase() === normalized);
+        });
+      } else if (btnEl) {
+        btnEl.classList.add('active');
+      }
+      if (key === 'audio' || key === 'pdf') {
+        const sub = (portalState.currentSubtabFilter && portalState.currentSubtabFilter[key]) || 'ALL';
+        renderMaterialsList(key, sub);
+      } else if (key === 'pitman') {
+        const sub = (portalState.currentSubtabFilter && portalState.currentSubtabFilter.pitman) || 'ALL';
+        renderPitmanList(sub);
+      } else if (key === 'words') {
+        renderWords(false, false);
+      } else if (key === 'videocourse' && typeof window.renderVideoCourseList === 'function') {
+        const sub = (portalState.currentSubtabFilter && portalState.currentSubtabFilter.videocourse) || 'ALL';
+        window.renderVideoCourseList(sub);
+      } else if (key === 'learningtyping' && typeof window.renderLearningUploadedExercisesGrid === 'function') {
+        window.renderLearningUploadedExercisesGrid();
+      } else if (key === 'cbttest' && typeof window.renderCbtTestCatalog === 'function') {
+        window.renderCbtTestCatalog();
+      }
+    }
+
 export function renderPitmanList(filterSubtab = 'ALL') {
       const grid = document.getElementById('pitman-grid');
       if (!grid) return;
@@ -2088,7 +2685,27 @@ export function renderPitmanList(filterSubtab = 'ALL') {
       }
 
       items = sortMaterialsLatestFirst(items);
+      items = applyCatalogEnrollmentFilter('pitman', items, (m) => {
+        const acc = String(m.AccessLevel || 'public').toLowerCase();
+        return getEnrollmentFilterBucket(acc, checkMaterialAccessPermissions(acc, m));
+      });
+      if (typeof window.applyCatalogExtraFiltersAndSort === 'function') {
+        items = window.applyCatalogExtraFiltersAndSort('pitman', items, {
+          sortSelectId: 'pitman-sort-select',
+          getLengthFn: (m) => countMasterPassageWords(m.ContentOrUrl) || Number(m.WordCount ?? m.wordCount ?? 0) || 0
+        });
+      }
       grid.classList.toggle('rp-single-card-grid', items.length === 1);
+      if (items.length === 0 && !window.isPortalDataLoading) {
+        const pitEmptyOffline = (typeof navigator !== 'undefined' && navigator.onLine === false) || Boolean(window._rpMaterialsLoadFailed);
+        const hasAnyMaterials = Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0;
+        if (pitEmptyOffline && !hasAnyMaterials && typeof window.renderCatalogRetryState === 'function') {
+          grid.innerHTML = window.renderCatalogRetryState('pitman');
+        } else {
+          grid.innerHTML = renderCatalogEmptyState('pitman', 'No matching Pitman exercises found', 'Try adjusting your search, category, or access filter.');
+        }
+        return;
+      }
 
       streamRenderCardsToContainer(grid, items, (item) => {
         const card = document.createElement('div');
@@ -2119,19 +2736,36 @@ export function renderPitmanList(filterSubtab = 'ALL') {
         const safeUrl = escapeHtml(rawPitmanDlUrl.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         const isPitmanSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(item, 'pitman');
 
+        const pitmanEnrollLabel = getStudentMaterialAccessLabel(item.AccessLevel, perms);
+        const pitmanEnrollClass = pitmanEnrollLabel === 'Free' ? 'is-free' : (pitmanEnrollLabel === 'Enrolled' ? 'is-enrolled' : (pitmanEnrollLabel === 'Faculty Only' ? 'is-faculty' : 'is-not-enrolled'));
+        const pitmanEnrollIcon = pitmanEnrollLabel === 'Free' ? 'fa-circle-check' : (pitmanEnrollLabel === 'Enrolled' ? 'fa-user-check' : 'fa-lock');
+
+        const pitmanAttempt = getAttemptSummaryForItem(item);
+        const pitmanPracticed = Boolean(pitmanAttempt && pitmanAttempt.count > 0);
+        if (pitmanPracticed) card.classList.add('is-practiced');
+        const pitmanDoneCheckHtml = pitmanPracticed
+          ? `<span class="rp-pitman-done-check" title="Practiced ${pitmanAttempt.count} time${pitmanAttempt.count === 1 ? '' : 's'}" aria-label="Completed"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></span>`
+          : '';
         card.innerHTML = `
           <div class="rp-thumb-frame" style="${perms.canView ? '' : 'cursor:pointer; position:relative;'}" ${perms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"`}>
             <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="${perms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
             ${perms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:4px; background:rgba(15,23,42,0.42);"><span style="color:#fff; font-weight:700; font-size:10px; line-height:1.2; text-align:center; max-width:100%; white-space:normal; background:rgba(220,38,38,0.92); padding:3px 7px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeRoleLabelHtml}</span></div>`}
           </div>
-          <strong class="rp-mat-card-title" style="margin: 2px 0; color: var(--secondary); font-size: 13.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeTitleHtml}</strong>
-          <span class="subtab-badge" style="font-size: 10.5px; padding: 2px 8px;">${safeSubtabHtml}${batchBadgeStr}</span>
-          <span class="subtab-badge" style="margin-top: 2px; font-size: 10.5px; padding: 2px 8px; background: rgba(16, 185, 129, 0.12); color: #059669; font-weight: 800;">${pitmanWordsCount} W · ${pitmanStrokesCount} Strokes</span>
+          <strong class="rp-mat-card-title" style="margin: 2px 0; color: var(--secondary); font-size: 13.5px; line-height: 1.35; display: flex; align-items: flex-start; gap: 5px;">${pitmanDoneCheckHtml}<span style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeTitleHtml}</span></strong>
+          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:4px 6px;">
+            <span class="subtab-badge" style="font-size: 10.5px; padding: 2px 8px;">${safeSubtabHtml}${batchBadgeStr}</span>
+            <span class="rp-enroll-badge ${pitmanEnrollClass}"><i class="fa-solid ${pitmanEnrollIcon}"></i> ${escapeHtml(pitmanEnrollLabel)}</span>
+            ${pitmanAttempt ? pitmanAttempt.html : ''}
+            ${typeof window.renderSaveBookmarkButtonHtml === 'function' ? window.renderSaveBookmarkButtonHtml('pitman', item.ID || item.id) : ''}
+          </div>
+          <span class="subtab-badge" style="margin-top: 2px; font-size: 10.5px; padding: 2px 8px; background: rgba(16, 185, 129, 0.12); color: #059669; font-weight: 800;">${pitmanWordsCount.toLocaleString()} W · ${pitmanStrokesCount.toLocaleString()} Chars</span>
           <div class="rp-mat-card-actions" style="display:flex; gap:6px; flex-wrap:wrap; margin-top: 6px; width: 100%;">
             ${perms.canView
               ? `<button class="btn btn-primary btn-sm" ${isPitmanSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11.5px; padding: 6px 10px;" onclick='startPitmanTestById("${pitmanMatId}")'><i class="fa-solid fa-book-open"></i> Transcribe</button>
                  ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11.5px; padding: 6px 10px;" title="Download Shorthand Plate" aria-label="Download Shorthand Plate" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(String(item.AccessLevel || 'public').toLowerCase())}', '${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', 'image', { materialId: '${escapeHtml(String(item.ID || item.id || '')).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' })"><i class="fa-solid fa-download"></i></button>` : ''}`
-              : `<button class="btn btn-secondary btn-sm" style="flex: 1; width: 100%; font-size: 11.5px; padding: 6px 10px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
+              : (pitmanEnrollLabel === 'Faculty Only'
+                  ? `<button class="btn btn-secondary btn-sm" style="flex: 1; width: 100%; font-size: 11.5px; padding: 6px 10px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Faculty Only</button>`
+                  : `${getBatchEnrollPreviewHint(perms.targetBatch, perms.requiredRoleLabel)}<button type="button" class="btn btn-primary btn-sm" style="flex: 1; width: 100%; font-size: 11.5px; padding: 6px 10px; font-weight: 700;" onclick="openEnrollForBatch('${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', '${safeRoleLabelJs}')"><i class="fa-solid fa-graduation-cap"></i> Enroll</button>`)}
           </div>
         `;
         return card;
@@ -2170,6 +2804,9 @@ export async function startPitmanTestById(id) {
         if (typeof window.resetViewerAndExamScrollPositions === 'function') window.resetViewerAndExamScrollPositions();
         portalState.pendingAudioDictationItem = item;
         window.pendingPitmanDirectLaunch = true;
+        if (typeof window.recordRecentOpenedItem === 'function') {
+          window.recordRecentOpenedItem({ type: 'pitman', id: cleanId, title: item?.Title || 'Pitman Exercise' });
+        }
         openTranscribeExamSelector('pitman');
       } finally {
         releaseMaterialOpenLock(lockKey);
@@ -2255,6 +2892,7 @@ export async function startPitmanTest(item, overrideRuleKey) {
       }
       portalState.testBackspaces = 0;
       portalState.testStartTime = Date.now();
+      resetTypingStaminaTracker(portalState.testStartTime);
       assignFreshAttemptToken({ materialId: item.ID || item.id, title: item.Title || item.title, moduleType: 'pitman' });
       if (typeof window.resetActiveTestKeystrokeTelemetry === 'function') {
         window.resetActiveTestKeystrokeTelemetry();
@@ -2377,6 +3015,7 @@ export async function startPitmanTest(item, overrideRuleKey) {
       triggerRuleReadingTimeBeforeTest(rules, () => {
         portalState.isTypingTimerStarted = true;
         portalState.testStartTime = Date.now();
+        resetTypingStaminaTracker(portalState.testStartTime);
         startTestTimer(portalState.testDurationMinutes * 60);
         updateLiveTypingStatusBar('Live');
         const inputEl = document.getElementById('test-user-input');
@@ -2520,6 +3159,9 @@ export function renderWords(debounced = false, preserveWindow = false) {
     }
 
     // Always place UNLOCKED (accessible) words first on top, followed by locked words below
+    if (typeof window.applyCatalogExtraFiltersAndSort === 'function') {
+      words = window.applyCatalogExtraFiltersAndSort('words', words, { sortSelectId: 'words-sort-select' });
+    }
     const unlockedEntries = [];
     const lockedEntries = [];
     const wordPermsMemo = new Map();
@@ -2537,15 +3179,20 @@ export function renderWords(debounced = false, preserveWindow = false) {
       if (perms.canView) unlockedEntries.push(entry);
       else lockedEntries.push(entry);
     }
-    const orderedEntries = [...unlockedEntries, ...lockedEntries];
+    const orderedEntries = applyCatalogEnrollmentFilter(
+      'words',
+      [...unlockedEntries, ...lockedEntries],
+      (entry) => getEnrollmentFilterBucket(entry.accessLevel, entry.perms)
+    );
     const totalWordsCount = orderedEntries.length;
-    const unlockedCount = unlockedEntries.length;
+    const unlockedCount = orderedEntries.filter(e => e.perms.canView).length;
+    const lockedCount = totalWordsCount - unlockedCount;
     window._rpWordsFilteredTotalCount = totalWordsCount;
 
     // Update Jump-to-Word toolbar stats & dynamic quick jump range chips
     const summaryBadge = document.getElementById('words-count-summary-badge');
     if (summaryBadge) {
-      summaryBadge.textContent = `${totalWordsCount.toLocaleString()} Word${totalWordsCount === 1 ? '' : 's'} (${unlockedCount.toLocaleString()} Unlocked)`;
+      summaryBadge.textContent = `${totalWordsCount.toLocaleString()} Word${totalWordsCount === 1 ? '' : 's'}`;
     }
     const jumpInput = document.getElementById('words-jump-input');
     if (jumpInput) {
@@ -2615,6 +3262,16 @@ export function renderWords(debounced = false, preserveWindow = false) {
 
     const visibleEntries = startIndex > 0 ? orderedEntries.slice(startIndex) : orderedEntries;
     const highlightSerial = Number(window._rpWordsHighlightSerial || 0);
+    if (visibleEntries.length === 0 && !window.isPortalDataLoading) {
+      const wordsOffline = (typeof navigator !== 'undefined' && navigator.onLine === false) || Boolean(window._rpMaterialsLoadFailed);
+      const hasAnyWords = Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0;
+      if (wordsOffline && !hasAnyWords && typeof window.renderCatalogRetryState === 'function') {
+        grid.innerHTML = window.renderCatalogRetryState('words');
+      } else {
+        grid.innerHTML = renderCatalogEmptyState('words', 'No matching words or outlines found', 'Try adjusting your letter, category, search, or access filter.');
+      }
+      return;
+    }
 
     // Stream cards progressively in lightweight chunks (16 initially, bottom-loaded via IntersectionObserver)
     streamRenderCardsToContainer(grid, visibleEntries, (entry, relIndex) => {
@@ -2648,6 +3305,16 @@ export function renderWords(debounced = false, preserveWindow = false) {
       const thumbUrl = getUniversalUrl(thumbTarget, 'image') || DEFAULT_LOGO_URL;
       const fullContentUrl = getUniversalUrl(fullTarget, 'image') || DEFAULT_LOGO_URL;
 
+      const isAdminOnlyWord = accessLevel === 'admin' || accessLevel === 'superadmin';
+      const studentWordAccessLabel = getStudentMaterialAccessLabel(accessLevel, perms);
+      const safeRoleJs = String(perms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      const wordBadgeClass = studentWordAccessLabel === 'Free' ? 'is-free' : (studentWordAccessLabel === 'Enrolled' ? 'is-enrolled' : (studentWordAccessLabel === 'Faculty Only' ? 'is-faculty' : 'is-not-enrolled'));
+      const wordBadgeIcon = studentWordAccessLabel === 'Free' ? 'fa-circle-check' : (studentWordAccessLabel === 'Enrolled' ? 'fa-user-check' : 'fa-lock');
+      const wordStatusBadgeHtml = `<span class="rp-enroll-badge ${wordBadgeClass}"><i class="fa-solid ${wordBadgeIcon}"></i> ${escapeHtml(studentWordAccessLabel)}</span>`;
+      const wordBatchMetaHtml = perms.targetBatch
+        ? `<div style="font-size:10.5px; color:var(--text-muted); font-weight:600; margin-bottom:4px; position:relative; z-index:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><i class="fa-solid fa-layer-group" style="margin-right:3px; opacity:0.8;"></i>${escapeHtml(perms.targetBatch)}</div>`
+        : '';
+
       let thumbHtml = '';
       let actionBtnHtml = '';
       if (canView) {
@@ -2670,19 +3337,28 @@ export function renderWords(debounced = false, preserveWindow = false) {
         `;
       } else {
         thumbHtml = `
-          <div class="rp-thumb-frame" style="cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${perms.requiredRoleLabel.replace(/'/g, "\\'")}')">
+          <div class="rp-thumb-frame" style="cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
             <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="filter: blur(6px); opacity: 0.7;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
             <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; padding: 4px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.34);">
               <span style="color: #fff; font-weight: 700; font-size: 10px; line-height: 1.2; text-align: center; max-width: 100%; white-space: normal; background: rgba(239,68,68,0.9); padding: 3px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;">
-                <i class="fa-solid fa-lock"></i> ${perms.requiredRoleLabel}
+                <i class="fa-solid fa-lock"></i> ${escapeHtml(perms.requiredRoleLabel || 'Not Enrolled')}
               </span>
             </div>
           </div>
         `;
-        actionBtnHtml = `
-          <div class="rp-mat-card-actions" style="margin-top: auto;">
-            <button type="button" class="btn btn-secondary btn-sm" style="width: 100%; padding: 5px 8px; font-size: 11px; position: relative; z-index: 1;" onclick="showToast('Access Denied: Restricted to ${perms.requiredRoleLabel.replace(/'/g, "\\'")}')">
-              <i class="fa-solid fa-lock"></i> Locked
+        actionBtnHtml = isAdminOnlyWord
+          ? `
+          <div class="rp-mat-card-actions" style="margin-top: auto; position: relative; z-index: 1;">
+            <button type="button" class="btn btn-secondary btn-sm" style="width: 100%; padding: 5px 8px; font-size: 11px;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
+              <i class="fa-solid fa-lock"></i> Faculty Only
+            </button>
+          </div>
+        `
+          : `
+          <div class="rp-mat-card-actions" style="display:flex; flex-direction:column; margin-top: auto; padding-top:4px; position: relative; z-index: 1;">
+            ${getBatchEnrollPreviewHint(perms.targetBatch, perms.requiredRoleLabel)}
+            <button type="button" class="btn btn-primary btn-sm" style="flex: 1; width: 100%; padding: 5px 8px; font-size: 11px; font-weight: 700;" onclick="openEnrollForBatch('${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', '${safeRoleJs}')">
+              <i class="fa-solid fa-graduation-cap"></i> Enroll
             </button>
           </div>
         `;
@@ -2690,11 +3366,14 @@ export function renderWords(debounced = false, preserveWindow = false) {
 
       card.innerHTML = `
         ${thumbHtml}
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:2px; position:relative; z-index:1;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px 6px; margin-bottom:3px; position:relative; z-index:1;">
           <span class="mono-num" style="font-size: 10.5px; font-weight: 800; color: var(--primary);">#${serialNo}</span>
-          <span class="subtab-badge" style="font-size: 9.5px; padding: 1px 6px;">${escapeHtml(w.Category || 'General')}</span>
+          ${wordStatusBadgeHtml}
+          <span class="subtab-badge" style="font-size: 9.5px; padding: 1px 6px; margin-left:auto;">${escapeHtml(w.Category || 'General')}</span>
+          ${typeof window.renderSaveBookmarkButtonHtml === 'function' ? window.renderSaveBookmarkButtonHtml('words', w.ID || w.id) : ''}
         </div>
-        <strong style="font-size: 13px; margin-bottom: 4px; line-height: 1.32; min-height: 34px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; position: relative; z-index: 1; color: var(--secondary);">${safeTitle}</strong>
+        <strong style="font-size: 13px; margin-bottom: 3px; line-height: 1.32; min-height: 34px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; position: relative; z-index: 1; color: var(--secondary);">${safeTitle}</strong>
+        ${wordBatchMetaHtml}
         ${actionBtnHtml}
       `;
       return card;
@@ -2990,8 +3669,7 @@ function getStudentMaterialAccessLabel(accessLevel, perms) {
     if (acc === 'public' || acc === 'free') return 'Free';
     if (acc === 'admin' || acc === 'superadmin') return 'Faculty Only';
     if (perms && perms.canView) return 'Enrolled';
-    if (acc === 'batch' || (perms && perms.targetBatch)) return 'Batch Access';
-    return 'Members Only';
+    return 'Not Enrolled';
   }
 
 function getMaterialCategoryTint(categoryLabel, materialType) {
@@ -3054,6 +3732,12 @@ export function renderMaterialsList(type, filterSubtab) {
     } else {
       items = sortMaterialsLatestFirst(items);
     }
+    if (typeof window.applyCatalogExtraFiltersAndSort === 'function') {
+      items = window.applyCatalogExtraFiltersAndSort(normalizedTargetType, items, {
+        sortSelectId: normalizedTargetType === 'audio' ? 'audio-sort-select' : 'pdf-sort-select',
+        getLengthFn: (m) => Number(m.WordCount ?? m.wordCount ?? 0) || countMasterPassageWords(extractAudioTranscriptText(m))
+      });
+    }
     // Always display EVERY card irrespective of locked/open, showing accessible items before locked ones
     const permsByItem = new Map();
     const getCachedPerms = (m) => {
@@ -3067,6 +3751,24 @@ export function renderMaterialsList(type, filterSubtab) {
       const bOpen = getCachedPerms(b).canView ? 1 : 0;
       return bOpen - aOpen;
     });
+    items = applyCatalogEnrollmentFilter(normalizedTargetType, items, (m) => {
+      const acc = String(m.AccessLevel || 'public').toLowerCase();
+      return getEnrollmentFilterBucket(acc, getCachedPerms(m));
+    });
+    if (items.length === 0 && !window.isPortalDataLoading) {
+      const matOffline = (typeof navigator !== 'undefined' && navigator.onLine === false) || Boolean(window._rpMaterialsLoadFailed);
+      const hasAnyMats = Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0;
+      if (matOffline && !hasAnyMats && typeof window.renderCatalogRetryState === 'function') {
+        grid.innerHTML = window.renderCatalogRetryState(normalizedTargetType);
+      } else {
+        grid.innerHTML = renderCatalogEmptyState(
+          normalizedTargetType,
+          `No matching ${normalizedTargetType === 'audio' ? 'audio dictations' : 'PDFs'} found`,
+          'Try adjusting your search, category, or access filter.'
+        );
+      }
+      return;
+    }
 
     streamRenderCardsToContainer(grid, items, (item) => {
       const accessLevel = String(item.AccessLevel || 'public').toLowerCase();
@@ -3177,10 +3879,19 @@ export function renderMaterialsList(type, filterSubtab) {
             </div>
           </div>
         `;
-        actionButtonsHtml = `
+        actionButtonsHtml = studentAccessLabel === 'Faculty Only'
+          ? `
           <div class="rp-mat-card-actions">
             <button type="button" class="btn btn-secondary btn-sm" style="width:100%; font-size:11px; padding:6px 10px; background: var(--border); color: var(--text-muted); cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
-              <i class="fa-solid fa-lock"></i> Locked
+              <i class="fa-solid fa-lock"></i> Faculty Only
+            </button>
+          </div>
+        `
+          : `
+          <div class="rp-mat-card-actions" style="flex-direction:column;">
+            ${getBatchEnrollPreviewHint(perms.targetBatch, perms.requiredRoleLabel)}
+            <button type="button" class="btn btn-primary btn-sm" style="width:100%; font-size:11px; padding:6px 10px; font-weight:700;" onclick="openEnrollForBatch('${batchTagSafe}', '${safeRoleJs}')">
+              <i class="fa-solid fa-graduation-cap"></i> Enroll
             </button>
           </div>
         `;
@@ -3188,10 +3899,12 @@ export function renderMaterialsList(type, filterSubtab) {
 
       let audioMasterWordsBadgeHtml = '';
       if (materialType === 'audio') {
-        audioMasterWordsBadgeHtml = `<span class="subtab-badge" style="position:relative; z-index:1; margin-top:2px; font-size:10px; padding:2px 7px; background:rgba(37,99,235,0.12); color:var(--primary); font-weight:800;"><i class="fa-solid fa-keyboard" style="margin-right:4px;"></i>${audioMasterWordsCount} W · ${audioMasterStrokesCount} Strokes</span>`;
+        audioMasterWordsBadgeHtml = `<span class="subtab-badge" style="position:relative; z-index:1; margin-top:2px; font-size:10px; padding:2px 7px; background:rgba(37,99,235,0.12); color:var(--primary); font-weight:800;"><i class="fa-solid fa-keyboard" style="margin-right:4px;"></i>${audioMasterWordsCount.toLocaleString()} W · ${audioMasterStrokesCount.toLocaleString()} Chars</span>`;
       }
+      const matAttempt = materialType === 'audio' ? getAttemptSummaryForItem(item) : null;
 
-      const accessIcon = studentAccessLabel === 'Free' ? 'fa-circle-check' : (perms.targetBatch || studentAccessLabel === 'Enrolled' ? 'fa-user-check' : 'fa-lock');
+      const accessIcon = studentAccessLabel === 'Free' ? 'fa-circle-check' : (studentAccessLabel === 'Enrolled' ? 'fa-user-check' : 'fa-lock');
+      const accessClass = studentAccessLabel === 'Free' ? 'is-free' : (studentAccessLabel === 'Enrolled' ? 'is-enrolled' : (studentAccessLabel === 'Faculty Only' ? 'is-faculty' : 'is-not-enrolled'));
       const batchMetaHtml = perms.targetBatch ? `<span>&middot;</span><span><i class="fa-solid fa-layer-group" style="margin-right:3px;"></i>${escapeHtml(perms.targetBatch)}</span>` : '';
       const categoryMetaHtml = (materialType === 'audio' && isFallbackLogoThumb)
         ? ''
@@ -3203,8 +3916,10 @@ export function renderMaterialsList(type, filterSubtab) {
           <strong class="rp-mat-card-title">${safeTitleHtml}</strong>
           <div class="rp-mat-card-meta">
             ${categoryMetaHtml}
-            <span class="rp-mat-access-tag"><i class="fa-solid ${accessIcon}"></i> ${escapeHtml(studentAccessLabel)}</span>
+            <span class="rp-enroll-badge ${accessClass}"><i class="fa-solid ${accessIcon}"></i> ${escapeHtml(studentAccessLabel)}</span>
+            ${matAttempt ? matAttempt.html : ''}
             ${batchMetaHtml}
+            ${materialType === 'audio' && typeof window.renderSaveBookmarkButtonHtml === 'function' ? window.renderSaveBookmarkButtonHtml('audio', item.ID || item.id) : ''}
           </div>
           ${audioMasterWordsBadgeHtml}
         </div>
@@ -4233,7 +4948,7 @@ export function getUniversalUrl(url, type = 'default') {
         if (type === 'image') {
           return `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
         }
-        return `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1`;
+        return `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&enablejsapi=1&modestbranding=1&rel=0&iv_load_policy=3`;
       }
     }
 
@@ -4570,7 +5285,8 @@ export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your 
           <i id="rp-submit-prog-icon" class="fa-solid fa-paper-plane fa-beat-fade"></i>
         </div>
         <h3 id="rp-submit-prog-title" style="margin:0 0 6px 0; font-size:17px; font-weight:900; color:var(--secondary, #0f172a);">Submitting Your Test...</h3>
-        <p id="rp-submit-prog-sub" style="margin:0 0 16px 0; font-size:12.5px; color:var(--text-muted, #64748b); line-height:1.5;">Please wait while your response is evaluated and saved.</p>
+        <p id="rp-submit-prog-sub" style="margin:0 0 12px 0; font-size:12.5px; color:var(--text-muted, #64748b); line-height:1.5;">Please wait while your response is evaluated and saved.</p>
+        <div id="rp-submit-prog-stats" class="mono-num" style="display:none; margin:0 auto 14px auto; padding:5px 12px; border-radius:999px; background:rgba(37,99,235,0.1); border:1px solid rgba(37,99,235,0.24); color:var(--primary,#2563eb); font-size:12px; font-weight:800; width:fit-content; max-width:100%;"></div>
         <div style="width:100%; height:11px; border-radius:999px; background:rgba(148,163,184,0.22); overflow:hidden; margin-bottom:8px; border:1px solid rgba(148,163,184,0.25);">
           <div id="rp-submit-prog-bar" style="height:100%; width:1%; border-radius:999px; background:linear-gradient(90deg, #2563eb, #06b6d4, #10b981); transition:width 45ms linear;"></div>
         </div>
@@ -4604,6 +5320,11 @@ export function hideTestSubmissionProgressOverlay() {
   _rpSmoothSubmitProgress.reset();
   const overlay = document.getElementById('rp-test-submit-progress-overlay');
   if (overlay) overlay.style.display = 'none';
+  const statsEl = document.getElementById('rp-submit-prog-stats');
+  if (statsEl) {
+    statsEl.textContent = '';
+    statsEl.style.display = 'none';
+  }
 }
 window.hideTestSubmissionProgressOverlay = hideTestSubmissionProgressOverlay;
 
@@ -4651,10 +5372,125 @@ export function computeRuleMistakeTotals(counts = {}, weights = {}) {
 }
 if (typeof window !== 'undefined') window.computeRuleMistakeTotals = computeRuleMistakeTotals;
 
+function closePreSubmitSummaryModal() {
+  if (typeof window !== 'undefined' && window._rpPreSubmitKeyGuard) {
+    document.removeEventListener('keydown', window._rpPreSubmitKeyGuard, true);
+    window._rpPreSubmitKeyGuard = null;
+  }
+  const modal = document.getElementById('rp-pre-submit-confirm-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+function openPreSubmitSummaryModal({ words, chars, elapsedSec, backspaces, onConfirm }) {
+  let modal = document.getElementById('rp-pre-submit-confirm-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'rp-pre-submit-confirm-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'rp-pre-submit-title');
+    modal.style.cssText = 'position:fixed; inset:0; z-index:100005; display:none; align-items:center; justify-content:center; padding:16px; background:rgba(15,23,42,0.72); backdrop-filter:blur(4px);';
+    document.body.appendChild(modal);
+  }
+  const mins = Math.floor(elapsedSec / 60);
+  const secs = elapsedSec % 60;
+  const elapsedLabel = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const zeroWarnHtml = words === 0
+    ? `<div style="margin-bottom:12px; padding:8px 11px; border-radius:9px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.4); color:#b45309; font-size:12px; font-weight:700;"><i class="fa-solid fa-triangle-exclamation"></i> You have not typed any words yet. Are you sure you want to submit?</div>`
+    : '';
+  modal.innerHTML = `
+    <div style="width:100%; max-width:430px; background:var(--surface, #fff); color:var(--text, #0f172a); border:1px solid var(--border, #e2e8f0); border-radius:18px; padding:20px; box-shadow:0 24px 60px rgba(15,23,42,0.42);">
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+        <div style="width:38px; height:38px; border-radius:11px; background:rgba(37,99,235,0.12); color:var(--primary, #2563eb); display:flex; align-items:center; justify-content:center; font-size:16px; flex-shrink:0;">
+          <i class="fa-solid fa-clipboard-check"></i>
+        </div>
+        <div>
+          <h3 id="rp-pre-submit-title" style="margin:0; font-size:16px; font-weight:900; color:var(--secondary, #0f172a);">Confirm Test Submission</h3>
+          <div style="font-size:12px; color:var(--text-muted, #64748b);">Review your progress before locking in this attempt.</div>
+        </div>
+      </div>
+      ${zeroWarnHtml}
+      <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; margin-bottom:16px;">
+        <div style="background:var(--background, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:10px; padding:10px 12px;">
+          <div style="font-size:10.5px; font-weight:800; color:var(--text-muted, #64748b); text-transform:uppercase;">Words Typed</div>
+          <div class="mono-num" style="font-size:18px; font-weight:900; color:var(--primary, #2563eb); margin-top:2px;">${words.toLocaleString()}</div>
+        </div>
+        <div style="background:var(--background, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:10px; padding:10px 12px;">
+          <div style="font-size:10.5px; font-weight:800; color:var(--text-muted, #64748b); text-transform:uppercase;">Characters Typed</div>
+          <div class="mono-num" style="font-size:18px; font-weight:900; color:var(--secondary, #0f172a); margin-top:2px;">${chars.toLocaleString()}</div>
+        </div>
+        <div style="background:var(--background, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:10px; padding:10px 12px;">
+          <div style="font-size:10.5px; font-weight:800; color:var(--text-muted, #64748b); text-transform:uppercase;">Time Elapsed</div>
+          <div class="mono-num" style="font-size:18px; font-weight:900; color:#0284c7; margin-top:2px;">${elapsedLabel}</div>
+        </div>
+        <div style="background:var(--background, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:10px; padding:10px 12px;">
+          <div style="font-size:10.5px; font-weight:800; color:var(--text-muted, #64748b); text-transform:uppercase;">Backspaces Used</div>
+          <div class="mono-num" style="font-size:18px; font-weight:900; color:#dc2626; margin-top:2px;">${backspaces.toLocaleString()}</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
+        <button type="button" id="rp-pre-submit-cancel-btn" class="btn btn-secondary" style="flex:1 1 130px; justify-content:center; font-weight:700;">
+          <i class="fa-solid fa-pen"></i> Keep Typing
+        </button>
+        <button type="button" id="rp-pre-submit-confirm-btn" class="btn btn-primary" style="flex:1 1 150px; justify-content:center; font-weight:800;">
+          <i class="fa-solid fa-paper-plane"></i> Confirm &amp; Submit
+        </button>
+      </div>
+    </div>
+  `;
+  modal.style.display = 'flex';
+  const cancelBtn = modal.querySelector('#rp-pre-submit-cancel-btn');
+  const confirmBtn = modal.querySelector('#rp-pre-submit-confirm-btn');
+  const keyGuard = (ev) => {
+    if (modal.style.display === 'none') return;
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closePreSubmitSummaryModal();
+      const inputEl = document.getElementById('test-user-input');
+      if (inputEl && !inputEl.disabled && !inputEl.readOnly) {
+        try { inputEl.focus(); } catch (_e) {}
+      }
+    } else if (ev.key === 'Enter' && document.activeElement !== confirmBtn) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+  };
+  if (window._rpPreSubmitKeyGuard) {
+    document.removeEventListener('keydown', window._rpPreSubmitKeyGuard, true);
+  }
+  window._rpPreSubmitKeyGuard = keyGuard;
+  document.addEventListener('keydown', keyGuard, true);
+  const cleanupAndClose = () => {
+    document.removeEventListener('keydown', keyGuard, true);
+    if (window._rpPreSubmitKeyGuard === keyGuard) window._rpPreSubmitKeyGuard = null;
+    closePreSubmitSummaryModal();
+  };
+  if (cancelBtn) {
+    cancelBtn.onclick = () => {
+      cleanupAndClose();
+      const inputEl = document.getElementById('test-user-input');
+      if (inputEl && !inputEl.disabled && !inputEl.readOnly) {
+        try { inputEl.focus(); } catch (_e) {}
+      }
+    };
+    setTimeout(() => { try { cancelBtn.focus({ preventScroll: true }); } catch (_e) {} }, 20);
+  }
+  if (confirmBtn) {
+    confirmBtn.onclick = () => {
+      cleanupAndClose();
+      if (typeof onConfirm === 'function') onConfirm();
+    };
+  }
+}
+
 export async function submitStenoTest(event) {
   try { portalHooks.emit('beforeStenoTestSubmit', ...arguments); } catch (_hk) {}
 
   if (event) event.preventDefault();
+  const bypassConfirm = Boolean(window._rpBypassPreSubmitConfirm);
+  window._rpBypassPreSubmitConfirm = false;
+  if (!event) closePreSubmitSummaryModal();
   if (window._rpStenoSubmitting) {
     showToast('⏳ Submission already in progress, please wait...');
     return;
@@ -4707,6 +5543,25 @@ export async function submitStenoTest(event) {
     return;
   }
 
+  // Show pre-submit summary confirmation on manual click so students don't accidentally submit early
+  if (event && !bypassConfirm) {
+    const preRawTyped = userInputElem ? String(userInputElem.value || '').replace(/\r\n/g, '\n') : '';
+    const preWords = typedText ? typedText.split(/\s+/).filter(Boolean).length : 0;
+    const preChars = preRawTyped.length;
+    const preBackspaces = Number(portalState.testBackspaces || 0) || 0;
+    openPreSubmitSummaryModal({
+      words: preWords,
+      chars: preChars,
+      elapsedSec: currentElapsedSec,
+      backspaces: preBackspaces,
+      onConfirm: () => {
+        window._rpBypassPreSubmitConfirm = true;
+        submitStenoTest();
+      }
+    });
+    return;
+  }
+
   if (activeAttemptToken) _submittedAttemptTokens.add(activeAttemptToken);
   markAttemptSubmittedLocally({ materialId: attemptMatId, title: attemptTitleStr });
   const _subBtnNow = document.getElementById('test-submit-btn');
@@ -4720,8 +5575,16 @@ export async function submitStenoTest(event) {
       setTimeout(resolve, 0);
     }
   });
+  const rawTypedForStats = userInputElem ? String(userInputElem.value || '').replace(/\r\n/g, '\n') : '';
+  const submitTypedCharsCount = rawTypedForStats.length;
+  const submitTypedWordsCount = typedText ? typedText.split(/\s+/).filter(Boolean).length : 0;
   try {
   showTestSubmissionProgressOverlay('Submitting Your Test...', 1, 'Locking your script and preparing commission evaluation...');
+  const submitStatsEl = document.getElementById('rp-submit-prog-stats');
+  if (submitStatsEl) {
+    submitStatsEl.textContent = `Typed: ${submitTypedWordsCount.toLocaleString()} Words · ${submitTypedCharsCount.toLocaleString()} Characters`;
+    submitStatsEl.style.display = 'inline-block';
+  }
   await _yieldFrame();
   showTestSubmissionProgressOverlay('Submitting Your Test...', 12, 'Tokenizing master passage & your typed script...');
 
@@ -4742,6 +5605,9 @@ export async function submitStenoTest(event) {
   const timeUsedMinutes = (timeElapsedSeconds / 60).toFixed(2);
   const durationMins = Math.max(0.01, timeElapsedSeconds / 60);
   const submissionTimeFormatted = new Date().toLocaleTimeString();
+  const is5StrokeForStamina = rules.wordCountRule === '5stroke';
+  const staminaFinalWords = is5StrokeForStamina ? Number((submitTypedCharsCount / 5).toFixed(1)) : submitTypedWordsCount;
+  finalizeTypingStaminaSummary(staminaFinalWords, submitTypedCharsCount, timeElapsedSeconds, [activeAttemptToken], submissionTimeFormatted);
 
   const adminDurationMins = Math.max(1, parseFloat(portalState.testDurationMinutes || rules.timeLimit || 5));
 
@@ -5204,8 +6070,8 @@ export async function submitStenoTest(event) {
 
   const grossSpeed = Math.round(totalTypedWords / effectiveDurationMinsForSpeed);
   const netSpeed = Math.round(matchingWords / effectiveDurationMinsForSpeed);
-  const userTimeGrossSpeed = Math.round(totalTypedWords / durationMins);
-  const userTimeNetSpeed = Math.round(matchingWords / durationMins);
+  const userTimeGrossSpeed = Math.round((totalTypedWords / durationMins) * 10) / 10;
+  const userTimeNetSpeed = Math.round((matchingWords / durationMins) * 10) / 10;
 
   const activeLiveTestObj = window.activeScheduledLiveTestObj
     || (portalState.pendingAudioDictationItem && portalState.pendingAudioDictationItem._liveTestObj)
@@ -5315,9 +6181,9 @@ export async function submitStenoTest(event) {
     ExamName: resolvedExamTitle,
     passageTitle: resolvedPassageTitle,
     PassageTitle: resolvedPassageTitle,
-    timeDuration: isLearningCountUp ? `Auto (${timeUsedMinutes} Mins User Time)` : `${portalState.testDurationMinutes} Mins`,
+    timeDuration: isLearningCountUp ? `${timeUsedMinutes} Mins` : `${portalState.testDurationMinutes} Mins`,
     typingDate: getLocalDateString(),
-    timeTaken: `${timeUsedMinutes} mins`,
+    timeTaken: `${timeUsedMinutes} Mins`,
     errorRelaxed: `${ignoreErrorPct}%`,
     penaltyWord: `${penaltyValue}`,
     date: getLocalDateString(),
@@ -5368,7 +6234,7 @@ export async function submitStenoTest(event) {
     TotalMistakes: mistakeTotals.totalWeightedMistakes,
     totalErrorCount: mistakeTotals.totalWeightedMistakes,
     status: isPassed ? 'PASSED' : 'FAILED',
-    timeUsed: `${timeUsedMinutes} mins`,
+    timeUsed: `${timeUsedMinutes} Mins`,
     userTranscription: typedText || '-',
     referenceText: referenceText || '-',
     evaluationRules: rules,
@@ -5667,6 +6533,7 @@ export async function submitStenoTest(event) {
           <h3 style="color:var(--secondary); margin-bottom:8px;">Your Live Test Response Has Been Recorded!</h3>
           <p style="font-size:14px; color:var(--text-muted); line-height:1.6; margin-bottom:16px;">
             Exam: <strong>${escapeHtml(payload.examName || 'Live Test')}</strong><br>
+            Typed: <strong class="mono-num">${submitTypedWordsCount.toLocaleString()} Words · ${submitTypedCharsCount.toLocaleString()} Characters</strong><br>
             Submitted At: <strong>${escapeHtml(submissionTimeFormatted)}</strong>
           </p>
           <div style="background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); color:#b45309; padding:12px 18px; border-radius:10px; font-size:13px; font-weight:700; margin-bottom:20px;">
@@ -5741,6 +6608,7 @@ export async function submitStenoTest(event) {
     referenceText: String(payload.referenceText || '-').slice(0, 44000),
     _keepAliveOnNav: true
   };
+  if (typeof window.startSlowBackendGuard === 'function') window.startSlowBackendGuard('submit');
   const stenoSavePromise = apiCall('saveTestHistory', safeSheetPayload, true).then((res) => {
     if (res && res.duplicateBlocked) {
       portalState.allTestHistoryList = portalState.allTestHistoryList.filter((r) => r && r.historyId !== generatedHistoryId);
@@ -5783,6 +6651,8 @@ export async function submitStenoTest(event) {
   }).catch(() => {
     showToast('✅ Test evaluated locally — saved offline for sync.');
     return { success: false };
+  }).finally(() => {
+    if (typeof window.clearSlowBackendGuard === 'function') window.clearSlowBackendGuard('submit');
   });
 
   // Give live/normal test save a brief guaranteed window before releasing submit flow
@@ -5915,6 +6785,9 @@ export function loadTestHistory(silent = true) {
 }
 
 export function renderTestHistoryTable() {
+  if (typeof window.renderDashboardDailyGoalRing === 'function') window.renderDashboardDailyGoalRing();
+  if (typeof window.renderDashboardContinueStrip === 'function') window.renderDashboardContinueStrip();
+  if (typeof window.renderDashboardInsightsAndChecklist === 'function') window.renderDashboardInsightsAndChecklist();
   const container = document.getElementById('test-history-container');
   if (!container) return;
 
@@ -6452,10 +7325,27 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     window.filterHistoryCbtReviewCards = function(mode, btnEl) {
       const wrap = document.getElementById('rp-history-cbt-review-list');
       if (!wrap) return;
+      let visibleCount = 0;
       wrap.querySelectorAll('.rp-history-cbt-q-card').forEach(card => {
         const st = card.getAttribute('data-q-status') || 'all';
-        card.style.display = (mode === 'all' || st === mode) ? 'block' : 'none';
+        const show = (mode === 'all' || st === mode);
+        card.style.display = show ? 'block' : 'none';
+        if (show) visibleCount++;
       });
+      let emptyNotice = document.getElementById('rp-history-cbt-filter-empty');
+      if (visibleCount === 0) {
+        if (!emptyNotice) {
+          emptyNotice = document.createElement('div');
+          emptyNotice.id = 'rp-history-cbt-filter-empty';
+          emptyNotice.style.cssText = 'text-align:center; padding:18px; border-radius:10px; border:1px dashed var(--border); color:var(--text-muted); font-size:12.5px; font-weight:700;';
+          wrap.appendChild(emptyNotice);
+        }
+        const labelMap = { skipped: 'unanswered / skipped', wrong: 'wrong', correct: 'correct' };
+        emptyNotice.textContent = `No ${labelMap[mode] || 'matching'} questions in this exam.`;
+        emptyNotice.style.display = 'block';
+      } else if (emptyNotice) {
+        emptyNotice.style.display = 'none';
+      }
       const bar = document.getElementById('rp-history-cbt-filter-bar');
       if (bar && btnEl) {
         bar.querySelectorAll('button').forEach(b => {
@@ -6498,6 +7388,10 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       const calcGuessWrong = savedAnalytics ? savedAnalytics.guessWrong : reviewItems.filter(q => q.confidenceTag === 'guess' && getCbtUserChoice(q) !== -1 && getCbtUserChoice(q) !== getCbtCorrectAns(q)).length;
       const corrTimes = reviewItems.filter(q => getCbtUserChoice(q) !== -1 && getCbtUserChoice(q) === getCbtCorrectAns(q) && Number.isFinite(Number(q.timeSpentSec))).map(q => Number(q.timeSpentSec));
       const wrongTimes = reviewItems.filter(q => getCbtUserChoice(q) !== -1 && getCbtUserChoice(q) !== getCbtCorrectAns(q) && Number.isFinite(Number(q.timeSpentSec))).map(q => Number(q.timeSpentSec));
+      const allTimedValues = reviewItems.map(q => Number(q.timeSpentSec)).filter(v => Number.isFinite(v) && v > 0);
+      const overallAvgQTimeSec = allTimedValues.length > 0
+        ? Math.round(allTimedValues.reduce((a, b) => a + b, 0) / allTimedValues.length)
+        : 0;
       const calcAvgTimeCorrect = savedAnalytics ? savedAnalytics.avgTimeCorrect : (corrTimes.length ? Math.round(corrTimes.reduce((a, b) => a + b, 0) / corrTimes.length) : 0);
       const calcAvgTimeWrong = savedAnalytics ? savedAnalytics.avgTimeWrong : (wrongTimes.length ? Math.round(wrongTimes.reduce((a, b) => a + b, 0) / wrongTimes.length) : 0);
       const showIntelBanner = Boolean(savedAnalytics || corrTimes.length > 0 || wrongTimes.length > 0 || calcSureCorrect || calcSureWrong || calcGuessCorrect || calcGuessWrong);
@@ -6523,7 +7417,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               </div>
               <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
                 <span style="padding: 8px 18px; border-radius: 999px; font-size: 13px; font-weight: 900; letter-spacing: 0.05em; background: ${cbtPass ? 'linear-gradient(135deg, #10b981, #059669)' : 'linear-gradient(135deg, #ef4444, #dc2626)'}; color: #ffffff; box-shadow: 0 8px 20px rgba(0,0,0,0.22);">
-                  ${cbtPass ? '🏆 ' : '⚠️ '}${escapeHtml(status)} • ${escapeHtml(window._lastEvaluatedSheetExportData.marksObtained)} / ${escapeHtml(window._lastEvaluatedSheetExportData.totalMarks)} Marks
+                  ${cbtPass ? '🏆 ' : '⚠️ '}${escapeHtml(status)} • ${Math.max(0, Math.round((Number(window._lastEvaluatedSheetExportData.marksObtained || 0) / Math.max(1, Number(window._lastEvaluatedSheetExportData.totalMarks || 1))) * 100))}%
                 </span>
                 <span style="font-size: 12px; color: rgba(255,255,255,0.86); font-weight: 700;">
                   Category: ${escapeHtml(passageTitle)} • Duration: ${escapeHtml(timeDuration)}
@@ -6592,9 +7486,9 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               ${totalReviewed > 0 ? `
                 <div id="rp-history-cbt-filter-bar" style="display:flex; gap:6px; flex-wrap:wrap;">
                   <button type="button" class="btn btn-sm btn-primary" onclick="filterHistoryCbtReviewCards('all', this)">All (${totalReviewed})</button>
-                  <button type="button" class="btn btn-sm btn-secondary" onclick="filterHistoryCbtReviewCards('correct', this)">✔ Correct (${revCorrectCnt})</button>
                   <button type="button" class="btn btn-sm btn-secondary" onclick="filterHistoryCbtReviewCards('wrong', this)">✖ Wrong (${revWrongCnt})</button>
-                  <button type="button" class="btn btn-sm btn-secondary" onclick="filterHistoryCbtReviewCards('skipped', this)">⚪ Unanswered (${revSkippedCnt})</button>
+                  <button type="button" class="btn btn-sm btn-secondary" onclick="filterHistoryCbtReviewCards('skipped', this)">⚪ Skipped (${revSkippedCnt})</button>
+                  <button type="button" class="btn btn-sm btn-secondary" onclick="filterHistoryCbtReviewCards('correct', this)">✔ Correct (${revCorrectCnt})</button>
                 </div>
               ` : ''}
             </div>
@@ -6610,14 +7504,19 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
                   const confBadge = qItem.confidenceTag === 'guess'
                     ? ' • 🤔 50-50 Guess'
                     : (qItem.confidenceTag === 'sure' ? ' • ✅ Sure Shot' : '');
+                  const qTimeSec = Number(qItem.timeSpentSec);
+                  const isSlowQ = overallAvgQTimeSec > 0 && Number.isFinite(qTimeSec) && qTimeSec > overallAvgQTimeSec * 2;
                   const timeBadge = qItem.timeSpentSec !== undefined ? ` • ⏱️ ${qItem.timeSpentSec}s` : '';
-                  const statusLabel = (isUnanswered ? '⚪ Unanswered (0)' : (isCorrect ? '✔ Correct (+Marks)' : '✖ Wrong (-Negative)')) + confBadge + timeBadge;
+                  const slowBadgeHtml = isSlowQ
+                    ? ` <span class="rp-cbt-slow-q-badge" title="Took over 2x the average time (${overallAvgQTimeSec}s/question)"><i class="fa-regular fa-clock" aria-hidden="true"></i> &gt;2× avg (${overallAvgQTimeSec}s)</span>`
+                    : '';
+                  const statusLabel = (isUnanswered ? '⚪ Skipped (0)' : (isCorrect ? '✔ Correct (+Marks)' : '✖ Wrong (-Negative)')) + confBadge + timeBadge;
                   const qPromptText = qItem.q || qItem.qText || qItem.qEn || qItem.question || '';
                   return `
                     <div class="rp-history-cbt-q-card" data-q-status="${statusKey}" style="border: 1px solid var(--border); border-left: 4px solid ${borderColor}; border-radius: 8px; padding: 12px 14px; background: var(--background);">
                       <div style="display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 800; flex-wrap: wrap;">
                         <span style="color: var(--primary);">Q${qIdx + 1}. [${escapeHtml(qItem.section || 'General')}]</span>
-                        <span style="color: ${borderColor};">${statusLabel}</span>
+                        <span style="color: ${borderColor}; display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px;">${statusLabel}${slowBadgeHtml}</span>
                       </div>
                       <div style="font-size: 13.5px; font-weight: 700; color: var(--secondary); margin-bottom: 8px; white-space: pre-wrap;">${escapeHtml(qPromptText)}</div>
                       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; font-size: 12px; margin-bottom: 8px;">
@@ -7352,8 +8251,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       titleEl.innerText = `Detailed Scorecard : ${displayExamTitle}${passageTitle && passageTitle !== displayExamTitle ? ' — ' + passageTitle : ''} (${dateVal || '-'})`;
     }
 
-    const timeDuration = extractPureDurationLabel(historyItem.TimeDuration || historyItem.timeDuration || (rules.timeLimit ? `${rules.timeLimit} Mins` : '10 Mins'));
-    const timeTaken = extractPureDurationLabel(historyItem.TimeTaken || historyItem.timeTaken || historyItem.TimeUsed || historyItem.timeUsed || '-');
+    const timeDuration = formatCleanDurationLabel(extractPureDurationLabel(historyItem.TimeDuration || historyItem.timeDuration || (rules.timeLimit ? `${rules.timeLimit} Mins` : '10 Mins')), 10);
+    const timeTaken = formatCleanDurationLabel(extractPureDurationLabel(historyItem.TimeTaken || historyItem.timeTaken || historyItem.TimeUsed || historyItem.timeUsed || '-'), 0);
     const submittedTimeStr = formatSingleSubmissionDateTime(
       historyItem.TypingDate || historyItem.typingDate || historyItem.Date || historyItem.date || dateVal,
       historyItem.submissionTime || historyItem.SubmissionTime || historyItem.TimeUsed || historyItem.timeUsed,
@@ -7651,7 +8550,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
                 <span>${scIsPassed ? 'QUALIFIED / PASSED' : 'NEEDS IMPROVEMENT (' + escapeHtml(status) + ')'}</span>
               </div>
               <span class="mono-num" style="font-size: 11.5px; color: #cbd5e1; font-weight: 700;">
-                Cutoff: ${passingCutoffPct}% Accuracy · ${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'}
+                ${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'}
               </span>
             </div>
           </div>
@@ -7659,7 +8558,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           <!-- Precision Progress Meter -->
           <div style="position: relative; z-index: 1; margin-top: 16px;">
             <div style="display:flex; justify-content:space-between; font-size:11.5px; font-weight:700; color:#e2e8f0; margin-bottom:6px; flex-wrap:wrap; gap:6px;">
-              <span><i class="fa-solid fa-bullseye" style="color:#38bdf8;"></i> Precision Meter — ${matchingWords} exact / ${totalWordsMaterial} evaluated words (${escapeHtml(topStats.accurateWordsPct)} exact)${compUnreachedCount > 0 ? ` · ${compUnreachedCount} of ${fullPassageWordsOriginalCount} unreached` : ''}</span>
+              <span><i class="fa-solid fa-bullseye" style="color:#38bdf8;"></i> Precision Meter${compUnreachedCount > 0 ? ` · ${compUnreachedCount} of ${fullPassageWordsOriginalCount} unreached` : ''}</span>
               <span class="mono-num">${scAccNum.toFixed(2)}% Rule Accuracy (Cutoff ${passingCutoffPct}%)</span>
             </div>
             <div style="height: 8px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden;">
@@ -7686,18 +8585,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           </div>
         </div>
 
-        <!-- 2. HIGH-CONTRAST PRIMARY KPI DECK (Balanced 4x2 Desktop Grid) -->
-        <div class="rp-sc-kpi-row" style="margin-bottom: 0;">
-          <div class="rp-sc-kpi-tile" style="--sc-accent: #10b981;">
-            <div class="rp-sc-kpi-label">Accurate Words</div>
-            <div class="rp-sc-kpi-value" style="color: #059669;">${topStats.accurateWordsCount} <small style="font-size:13px; font-weight:700; opacity:0.8;">/ ${topStats.totalMasterWords}</small></div>
-            <div class="rp-sc-kpi-sub mono-num">${escapeHtml(topStats.accurateWordsPct)} exact words matched</div>
-          </div>
-          <div class="rp-sc-kpi-tile" style="--sc-accent: #d97706;">
-            <div class="rp-sc-kpi-label">Highest Mistake Words (Lower Skipped)</div>
-            <div class="rp-sc-kpi-value" style="color: #b45309;">${topStats.highestMistakeWordsCount}</div>
-            <div class="rp-sc-kpi-sub mono-num">2+ mistakes, lower skipped</div>
-          </div>
+        <!-- 2. HIGH-CONTRAST PRIMARY KPI DECK (Balanced 3x2 Non-Overlapping Grid) -->
+        <div class="rp-sc-kpi-row rp-sc-kpi-deck-6" style="margin-bottom: 0;">
           <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-emerald);">
             <div class="rp-sc-kpi-label">Net Speed (Rule Time)</div>
             <div class="rp-sc-kpi-value">${netAdmin} <small style="font-size:13px; font-weight:700; opacity:0.8;">WPM</small></div>
@@ -7718,10 +8607,10 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             <div class="rp-sc-kpi-value">${scTotalMistakesCount}</div>
             <div class="rp-sc-kpi-sub mono-num">Full ${scReconciled.fullMistakes} · Half ${scReconciled.halfMistakes}</div>
           </div>
-          <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-violet);">
-            <div class="rp-sc-kpi-label">Completion Rate</div>
-            <div class="rp-sc-kpi-value">${scCompletionLabel}</div>
-            <div class="rp-sc-kpi-sub mono-num">${completionSummary.matchedWords} / ${scTargetPassageWords} passage words${compUnreachedCount > 0 ? ` · ${compUnreachedCount} unreached` : ''}</div>
+          <div class="rp-sc-kpi-tile" style="--sc-accent: #10b981;">
+            <div class="rp-sc-kpi-label">Exact Words &amp; Completion</div>
+            <div class="rp-sc-kpi-value" style="color: #059669;">${topStats.accurateWordsCount} <small style="font-size:13px; font-weight:700; opacity:0.8;">/ ${topStats.totalMasterWords}</small></div>
+            <div class="rp-sc-kpi-sub mono-num">${escapeHtml(topStats.accurateWordsPct)} exact · ${scCompletionLabel} reached${compUnreachedCount > 0 ? ` (${compUnreachedCount} unreached)` : ''}</div>
           </div>
           <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-amber);">
             <div class="rp-sc-kpi-label">Backspaces</div>
@@ -7729,6 +8618,46 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             <div class="rp-sc-kpi-sub">Rule: ${escapeHtml(resolvedBackspaceRuleLabel)}</div>
           </div>
         </div>
+        ${(() => {
+          const staminaLookupKeys = [
+            historyItem.attemptToken,
+            historyItem.HistoryID,
+            historyItem.historyId,
+            historyItem.AttemptToken
+          ].map((k) => String(k || '').trim()).filter(Boolean);
+          let scStamina = null;
+          for (const k of staminaLookupKeys) {
+            if (_rpTypingStaminaByAttempt.has(k)) {
+              scStamina = _rpTypingStaminaByAttempt.get(k);
+              break;
+            }
+          }
+          if (!scStamina && _rpLastTypingStamina && submittedTimeStr && _rpLastTypingStamina.submissionTime === submittedTimeStr) {
+            scStamina = _rpLastTypingStamina;
+          }
+          if (!scStamina || !Array.isArray(scStamina.samples) || scStamina.samples.length < 2) return '';
+          const dropNum = Number(scStamina.dropOff || 0);
+          const dropBadgeText = dropNum === 0 ? 'Steady Pace' : `−${dropNum} WPM drop`;
+          const maxSampleWpm = Math.max(1, ...scStamina.samples.map((s) => s.wpm || 0));
+          const barsHtml = scStamina.samples.map((s) => {
+            const pct = Math.max(14, Math.round(((s.wpm || 0) / maxSampleWpm) * 100));
+            const cls = s.minute === scStamina.fastestMin ? 'is-fast' : (s.minute === scStamina.slowestMin && dropNum > 0 ? 'is-slow' : '');
+            return `<span class="rp-stamina-bar-col" title="Minute ${s.minute}${s.partial ? ' (partial)' : ''}: ${s.wpm} WPM"><span class="rp-stamina-bar-val">${s.wpm}</span><span class="rp-stamina-bar-track"><span class="rp-stamina-bar-fill ${cls}" style="height:${pct}%"></span></span><span class="rp-stamina-bar-lbl">M${s.minute}</span></span>`;
+          }).join('');
+          return `
+            <div class="rp-stamina-strip" aria-label="Typing stamina summary">
+              <div class="rp-stamina-head">
+                <div class="rp-stamina-title"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i> Typing Stamina &amp; Pacing (${scStamina.minutesCount} mins)</div>
+                <div class="rp-stamina-metrics">
+                  <span class="rp-stamina-chip is-fast">Fastest: Min ${scStamina.fastestMin} (${scStamina.fastestWpm} WPM)</span>
+                  <span class="rp-stamina-chip is-slow">Slowest: Min ${scStamina.slowestMin} (${scStamina.slowestWpm} WPM)</span>
+                  <span class="rp-stamina-chip is-drop">${escapeHtml(dropBadgeText)}</span>
+                </div>
+              </div>
+              <div class="rp-stamina-bars">${barsHtml}</div>
+            </div>
+          `;
+        })()}
 
         <!-- 3. BALANCED 2-COLUMN OVERVIEW GRID (Volume + Transcript Left | Error Matrix Right) -->
         <div class="rp-sc-overview-grid">
@@ -7740,9 +8669,9 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               </span>
             </div>
             <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;" id="modal-summary-metrics-grid">
-              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluated Master</span><strong class="mono-num rp-sc-stat-v">${totalWordsMaterial}w${compUnreachedCount > 0 ? ` / ${fullPassageWordsOriginalCount}w` : ''} · ${effectiveTotalStrokesMaterial} ch</strong></div>
-              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Typed Volume</span><strong class="mono-num rp-sc-stat-v">${totalWordsUser}w · ${totalStrokesUser} ch</strong></div>
-              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Accurate Strokes</span><strong class="mono-num rp-sc-stat-v" style="color: #10b981;">${correctStrokesUser} / ${totalStrokesUser}</strong></div>
+              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluated Master</span><strong class="mono-num rp-sc-stat-v">${totalWordsMaterial}w${compUnreachedCount > 0 ? ` / ${fullPassageWordsOriginalCount}w` : ''} · ${effectiveTotalStrokesMaterial} Chars</strong></div>
+              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Typed Volume</span><strong class="mono-num rp-sc-stat-v">${totalWordsUser}w · ${totalStrokesUser} Chars</strong></div>
+              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Accurate Chars (Strokes)</span><strong class="mono-num rp-sc-stat-v" style="color: #10b981;">${correctStrokesUser} / ${totalStrokesUser}</strong></div>
               <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluation Scope</span><strong class="rp-sc-stat-v">${compShouldExcludeUnreached ? 'Up to Last Reached' : (compHasExplicitWordLimit ? 'Target Limit' : 'Full Passage')}</strong></div>
             </div>
             <div style="margin-top: 10px; padding: 9px 11px; border-radius: 9px; background: rgba(37,99,235,0.06); border: 1px solid rgba(37,99,235,0.2); font-size: 11px; line-height: 1.5; color: var(--text);">
@@ -7770,9 +8699,6 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           <div class="rp-sc-panel-card rp-sc-mistakes-panel">
             <div class="rp-sc-panel-head">
               <h4><i class="fa-solid fa-list-check" style="color: #dc2626;"></i> Category-Wise Mistake Breakdown</h4>
-              <span class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">
-                Highest-Mistake Rule (${skippedLowerMistakesCount} lower skipped)
-              </span>
             </div>
             <div class="rp-scorecard-breakdown-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;">
               <div class="rp-sc-err-tile${spellingWordsCount === 0 ? ' is-zero' : ''}" style="--err-accent: var(--danger);">
@@ -7869,14 +8795,14 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             <div class="rp-sc-passage-pane">
               <div class="rp-sc-passage-pane-head">
                 <h4><i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Your Transcription (Annotated)</h4>
-                <span class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">${userTokens.length} Words · ${totalStrokesUser} Strokes${isStrictAudioComparison ? ' · Click mistake for audio' : ''}</span>
+                <span class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">${userTokens.length} Words · ${totalStrokesUser} Chars (Strokes)${isStrictAudioComparison ? ' · Click mistake for audio' : ''}</span>
               </div>
               <div class="watermark-text-container" style="flex: 1; background: var(--background); border: 1px solid rgba(37,99,235,0.28); border-top: 3px solid var(--primary); padding: 15px 16px; border-radius: 10px; min-height: 210px; max-height: 470px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedUserHtml.length ? annotatedUserHtml.join(' ') : '<span style="color:var(--text-muted);">(No typed transcription recorded for this attempt)</span>'}</div>
             </div>
             <div class="rp-sc-passage-pane">
               <div class="rp-sc-passage-pane-head">
                 <h4><i class="fa-solid fa-file-lines" style="color: #10b981;"></i> Official Master Passage</h4>
-                <span class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">${compShouldExcludeUnreached && compUnreachedCount > 0 ? compEffectiveReached : fullRefTokens.length} Words · ${effectiveTotalStrokesMaterial} Strokes${isStrictAudioComparison ? ' · Click word for audio' : ''}</span>
+                <span class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">${compShouldExcludeUnreached && compUnreachedCount > 0 ? compEffectiveReached : fullRefTokens.length} Words · ${effectiveTotalStrokesMaterial} Chars (Strokes)${isStrictAudioComparison ? ' · Click word for audio' : ''}</span>
               </div>
               <div class="watermark-text-container" style="flex: 1; background: var(--background); border: 1px solid var(--border); border-top: 3px solid #10b981; padding: 15px 16px; border-radius: 10px; min-height: 210px; max-height: 470px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedRefHtml.length ? annotatedRefHtml.join(' ') : '<span style="color:var(--text-muted);">(Reference passage text not available for this record)</span>'}</div>
             </div>
@@ -8260,14 +9186,6 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
             Categories with zero mistakes are summarized below; full comparison tables appear for categories with mistakes.
           </div>
         </div>
-        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-          <span style="background: rgba(239,68,68,0.14); color: ${isPdfMode ? '#b91c1c' : '#f87171'}; border: 1px solid rgba(239,68,68,0.35); padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;">
-            ❌ Total Section Mistakes: ${totalMistakeItems}
-          </span>
-          <span style="background: rgba(16,185,129,0.14); color: ${isPdfMode ? '#047857' : '#34d399'}; border: 1px solid rgba(16,185,129,0.35); padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;">
-            ✅ Total Exact Correct Words: ${correctList.length}
-          </span>
-        </div>
       </div>
       ${zeroPillsRowHtml}
       ${nonZeroSections.length > 0 ? `
@@ -8317,7 +9235,7 @@ export function toggleModalSpeedView() {
   if (!historyItem) return;
 
   const dual = computeDualTimeSpeedSummary(historyItem);
-  const submittedFull = extractPureDurationLabel(historyItem.TimeUsed || historyItem.timeUsed || dual.timeTakenLabel);
+  const submittedFull = formatCleanDurationLabel(extractPureDurationLabel(historyItem.TimeUsed || historyItem.timeUsed || dual.timeTakenLabel), 0);
 
   const ruleSpeedEl = document.getElementById('comp-metric-gross');
   const userSpeedEl = document.getElementById('comp-metric-net');
@@ -8618,7 +9536,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     : '';
   const htmlTopStats = computeTopMistakeAndAccuracySummary(d);
   const htmlSubmittedSingle = formatSingleSubmissionDateTime(d.dateVal, d.submittedTimeStr, d.timestamp || d.Timestamp);
-  const htmlTimeTakenClean = extractPureDurationLabel(d.timeTaken || '-');
+  const htmlTimeTakenClean = formatCleanDurationLabel(extractPureDurationLabel(d.timeTaken || '-'), 0);
 
   const safeRefHtml = resolvePdfColorVars(d.annotatedRefHtmlStr || '<span style="color:#64748b;">(Reference passage not available)</span>');
   const safeUserHtml = resolvePdfColorVars(d.annotatedUserHtmlStr || '<span style="color:#64748b;">(No text typed during this test)</span>');
@@ -8728,7 +9646,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   <div class="sec-title">2. Detailed Mistake Classification &amp; Volume Breakdown</div>
   <table class="grid-tbl">
     <tr>
-      <td style="width:25%; background:#eff6ff; border-color:#93c5fd;"><span class="m-card-title" style="color:#1d4ed8;">Master Passage</span><div class="m-line">Words: <strong>${escapeHtml(d.totalWordsMaterial)}</strong></div><div class="m-line">Strokes: <strong>${escapeHtml(d.totalStrokesMaterial)}</strong></div></td>
+      <td style="width:25%; background:#eff6ff; border-color:#93c5fd;"><span class="m-card-title" style="color:#1d4ed8;">Master Passage</span><div class="m-line">Words: <strong>${escapeHtml(d.totalWordsMaterial)}</strong></div><div class="m-line">Chars (Strokes): <strong>${escapeHtml(d.totalStrokesMaterial)}</strong></div></td>
       <td style="width:25%; background:#f0fdf4; border-color:#86efac;"><span class="m-card-title" style="color:#15803d;">Typed Volume</span><div class="m-line">Words: <strong>${escapeHtml(d.totalWordsUser)}</strong></div><div class="m-line">Matched: <strong>${escapeHtml(d.matchingWords)}</strong></div></td>
       <td style="width:25%; border-top:3px solid #dc2626; background:#ffffff;"><span class="m-card-title" style="color:#dc2626;">Spelling Mistakes</span><div class="m-line">Count: <strong>${escapeHtml(d.spellingWordsCount ?? d.wrongWordsCount ?? 0)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.spellingDeduction ?? '0.00')}</strong></div></td>
       <td style="width:25%; border-top:3px solid #9333ea; background:#ffffff;"><span class="m-card-title" style="color:#9333ea;">Wrong Words (Extra Rule)</span><div class="m-line">Count: <strong>${escapeHtml(d.wrongWordsCount ?? 0)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.wrongDeduction ?? '0.00')}</strong></div></td>
@@ -9785,7 +10703,7 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     // 2. Detailed Mistake Breakdown (2x4 grid — clean, zero overflow)
     drawSectionBar('2. Detailed Mistake Classification & Volume Breakdown');
     const mistakeCards = [
-      { t: 'MASTER PASSAGE', l1: `Words: ${safeNum(d.totalWordsMaterial, 0)}`, l2: `Strokes: ${safeNum(d.totalStrokesMaterial, 0)}`, c: [29, 78, 216] },
+      { t: 'MASTER PASSAGE', l1: `Words: ${safeNum(d.totalWordsMaterial, 0)}`, l2: `Chars (Strokes): ${safeNum(d.totalStrokesMaterial, 0)}`, c: [29, 78, 216] },
       { t: 'TYPED VOLUME', l1: `Words: ${safeNum(d.totalWordsUser, 0)}`, l2: `Matched: ${safeNum(d.matchingWords, 0)}`, c: [21, 128, 61] },
       { t: 'SPELLING', l1: `Count: ${safeNum(d.spellingWordsCount, 0)}`, l2: `Deducted: -${safeNum(d.spellingDeduction, 0)}`, c: [220, 38, 38] },
       { t: 'WRONG (EXTRA RULE)', l1: `Count: ${safeNum(d.wrongWordsCount, 0)}`, l2: `Deducted: -${safeNum(d.wrongDeduction, 0)}`, c: [147, 51, 234] },
@@ -10527,6 +11445,28 @@ window.toggleElementFullScreenMode = function(elemId) {
     }
   };
 
+window.openTypingStep2RuleFullscreen = function() {
+    const step2 = document.getElementById('typing-step-2');
+    if (!step2 || portalState.activeTab === 'admin') return;
+    step2.classList.add('rp-eval-rule-fs-open');
+    if (typeof window.enterImmersiveFullscreenLock === 'function') {
+      window.enterImmersiveFullscreenLock('typing-rule-modal');
+    }
+    if (typeof window.requestExamNativeFullscreen === 'function' && !window._rpUserExitedCbtFullscreen) {
+      window.requestExamNativeFullscreen(false);
+    }
+  };
+
+window.closeTypingStep2RuleFullscreen = function() {
+    const step2 = document.getElementById('typing-step-2');
+    if (step2) step2.classList.remove('rp-eval-rule-fs-open');
+    if (typeof window.exitImmersiveFullscreenLock === 'function') {
+      window.exitImmersiveFullscreenLock('typing-rule-modal');
+    }
+    const openBtn = document.getElementById('typing-step2-open-fs-btn');
+    if (openBtn) openBtn.style.display = 'inline-flex';
+  };
+
 export function renderTypingStep2RuleCards() {
     purgeFakeInjectedRules();
     const step2 = document.getElementById('typing-step-2');
@@ -10575,6 +11515,7 @@ export function renderTypingStep2RuleCards() {
     let typingRuleSearchQuery = '';
 
     const paintTypingCards = () => {
+      const isFsOpen = step2.classList.contains('rp-eval-rule-fs-open');
       const q = typingRuleSearchQuery.trim().toLowerCase();
       const pinnedList = typeof window.getPinnedEvaluationRules === 'function' ? window.getPinnedEvaluationRules() : [];
       const filteredEntries = typingRuleEntries.filter(e => {
@@ -10593,16 +11534,26 @@ export function renderTypingStep2RuleCards() {
       });
 
       mount.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-          <span style="font-size:12px; font-weight:800; color:var(--primary);">Evaluation Rules for Skill Typing Test (${filteredEntries.length} of ${typingRuleEntries.length})</span>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; padding-bottom:${isFsOpen ? '10px' : '0'}; border-bottom:${isFsOpen ? '1px solid var(--border)' : 'none'};">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:${isFsOpen ? '15px' : '12px'}; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-file-signature" style="color:var(--primary); margin-right:5px;"></i>Select Evaluation Rule (${filteredEntries.length} of ${typingRuleEntries.length})</span>
+            ${selectedEntry ? `<span class="mono-num" style="font-size:11px; font-weight:700; color:#059669; background:rgba(16,185,129,0.12); padding:2px 8px; border-radius:999px;">Selected: ${escapeHtml(selectedEntry.name)}</span>` : ''}
+          </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
             <input type="text" id="typing-rule-search-input" class="form-control" value="${escapeHtml(typingRuleSearchQuery)}" placeholder="Search typing rule..." style="width: 190px; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">
-            <button type="button" id="typing-step2-toggle-params-btn" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:700;" onclick="const d=document.getElementById('typing-step2-selected-rule-all-details'); if(d){const open=d.style.display==='none'; d.style.display=open?'grid':'none'; this.innerHTML=open?'Hide Full Parameters':'Show Full Parameters';}">
-              ${showTypingCompleteRuleDetails ? 'Hide Full Parameters' : 'Show Full Parameters'}
+            <button type="button" id="typing-step2-toggle-params-btn" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:800; border-color:var(--primary); color:var(--primary);" onclick="window.__toggleTypingStep2RuleDetails && window.__toggleTypingStep2RuleDetails()">
+              <i class="fa-solid ${showTypingCompleteRuleDetails ? 'fa-eye-slash' : 'fa-eye'}"></i> ${showTypingCompleteRuleDetails ? 'Hide Rule' : 'View Rule'}
             </button>
+            ${isFsOpen ? `
+              <button type="button" class="btn btn-sm rp-exit-fs-btn" style="font-size:11px; font-weight:700; border-radius:8px; padding:5px 10px;" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label">Exit Fullscreen</span></button>
+              <button type="button" class="btn btn-sm btn-success" style="font-size:11.5px; font-weight:800;" onclick="if(typeof window.onTypingExamSelected==='function') window.onTypingExamSelected(); window.closeTypingStep2RuleFullscreen();"><i class="fa-solid fa-arrow-right"></i> Continue</button>
+              <button type="button" class="btn btn-sm btn-secondary" style="font-size:11px;" onclick="window.closeTypingStep2RuleFullscreen()" title="Close fullscreen rule picker">✕</button>
+            ` : `
+              <button type="button" id="typing-step2-open-fs-btn" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:700;" onclick="window.openTypingStep2RuleFullscreen()" title="Open Rule Selection in Fullscreen"><i class="fa-solid fa-expand"></i> Fullscreen</button>
+            `}
           </div>
         </div>
-        <div class="eval-rule-cards-grid" style="max-height: 280px; overflow-y: auto; padding: 2px;">
+        <div class="eval-rule-cards-grid" style="${isFsOpen ? 'max-height:none; overflow-y:visible;' : 'max-height: 280px; overflow-y: auto;'} padding: 2px;">
           ${typingRuleEntries.length === 0 ? `
             <div style="grid-column:1/-1; padding:14px; border-radius:10px; background:rgba(245,158,11,0.1); border:1px dashed #f59e0b; color:#b45309; font-weight:700; text-align:center;">
               No Typing Test Evaluation Rule uploaded yet. Configure one in Admin &rarr; Evaluation Rules (Target Tab: Skill Typing Test).
@@ -10681,6 +11632,14 @@ export function renderTypingStep2RuleCards() {
       });
     };
 
+    window.__toggleTypingStep2RuleDetails = () => {
+      showTypingCompleteRuleDetails = !showTypingCompleteRuleDetails;
+      paintTypingCards();
+    };
+
+    if (portalState.activeTab !== 'admin' && typeof window.openTypingStep2RuleFullscreen === 'function') {
+      window.openTypingStep2RuleFullscreen();
+    }
     paintTypingCards();
   }
 

@@ -1818,7 +1818,7 @@ interface GasProxyCacheEntry {
 }
 
 const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
-  getPublicStats: { ttlMs: 15000, swrMs: 60000 },
+  getPublicStats: { ttlMs: 8000, swrMs: 15000 },
   getHelpContacts: { ttlMs: 60000, swrMs: 300000 },
   getEvaluationRules: { ttlMs: 60000, swrMs: 300000 },
   getFeeConfig: { ttlMs: 60000, swrMs: 300000 },
@@ -2000,7 +2000,15 @@ function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_share
   if (action === 'logout' || action === 'login' || action === 'verifyMfaOtp' || action === 'signup' || action === 'blockUser' || action === 'lockUserDevices' || action === 'deleteUser' || action === 'updateUser' || scope === 'global') {
     SESSION_VERIFY_CACHE.clear();
   }
-  if (action === 'signup') {
+  if (
+    action === 'signup' ||
+    action === 'login' ||
+    action === 'logout' ||
+    action === 'blockUser' ||
+    action === 'lockUserDevices' ||
+    action === 'deleteUser' ||
+    action === 'updateUser'
+  ) {
     for (const key of Array.from(GAS_PROXY_READ_CACHE.keys())) {
       if (key.includes('::pub::getPublicStats::')) {
         GAS_PROXY_READ_CACHE.delete(key);

@@ -38,25 +38,28 @@
     <i class="fa-solid fa-xmark" style="cursor: pointer; margin-left: 12px; z-index: 5; flex-shrink: 0;" onclick="document.getElementById('announcement-banner').style.display='none'"></i>
   </div>
 
-  <!-- Real-Time Notification Center Drawer (Auto-Removes Notifications After 7 Days) -->
-  <div id="notification-center-drawer" style="display: none; position: fixed; top: 62px; right: 16px; width: min(420px, calc(100vw - 24px)); max-height: 80vh; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 20px 45px rgba(0,0,0,0.28); z-index: 9200; flex-direction: column; overflow: hidden;">
-    <div style="padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: linear-gradient(135deg, rgba(37,99,235,0.08), rgba(16,185,129,0.06)); flex-wrap: wrap; gap: 8px;">
-      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-        <i class="fa-solid fa-bell" style="color: var(--primary);"></i>
-        <div>
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <strong style="font-size: 13.5px; color: var(--secondary);">Upload &amp; Live Alerts</strong>
-            <span id="notif-drawer-count-pill" style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: var(--primary); color: #fff;">0</span>
+  <!-- Real-Time Notification Center Drawer (Auto-Cleared After 7 Days) -->
+  <div id="notification-center-drawer" class="rp-notif-drawer" style="display: none;">
+    <div class="rp-notif-drawer-head">
+      <div class="rp-notif-drawer-title-wrap">
+        <span class="rp-notif-drawer-bell-ico" aria-hidden="true"><i class="fa-solid fa-bell"></i></span>
+        <div class="rp-notif-drawer-title-text">
+          <div class="rp-notif-drawer-title-row">
+            <strong>Upload &amp; Live Alerts</strong>
+            <span id="notif-drawer-count-pill" class="rp-notif-count-pill">0</span>
           </div>
-          <div style="font-size: 10px; color: var(--text-muted); font-weight: 700;">⏱️ Auto-removes notifications &amp; live alerts after 7 days</div>
+          <div class="rp-notif-retention-note">Auto-cleared after 7 days</div>
         </div>
       </div>
-      <div style="display: flex; gap: 6px; align-items: center;">
-        <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px; min-height: 26px;" onclick="markAllNotificationsRead()">Mark Read</button>
-        <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px; min-height: 26px;" onclick="toggleNotificationCenterDrawer(false)">✕</button>
+      <div class="rp-notif-drawer-actions">
+        <button type="button" class="btn btn-secondary btn-sm rp-notif-mark-read-btn" onclick="markAllNotificationsRead()">Mark Read</button>
+        <button type="button" class="rp-notif-close-btn" onclick="toggleNotificationCenterDrawer(false)" aria-label="Close alerts" title="Close">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
       </div>
     </div>
-    <div id="notification-center-list" style="padding: 12px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; max-height: 62vh;"></div>
+    <div id="notification-center-list" class="rp-notif-drawer-list"></div>
+    <div id="notification-center-footer" class="rp-notif-drawer-footer" style="display: none;"></div>
   </div>
 
 <div class="nav-menu-backdrop" id="nav-menu-backdrop" onclick="closeAllDeviceNavMenu()"></div>
@@ -75,8 +78,12 @@
         </div>
 
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; flex-shrink: 0;">
+          <button type="button" id="nav-public-theme-toggle-btn" class="rp-auth-theme-btn rp-nav-public-theme-btn" onclick="toggleAppTheme()" title="Switch Light / Dark Mode" aria-label="Switch Light or Dark Mode">
+            <i id="nav-public-theme-toggle-icon" class="fa-solid fa-moon" aria-hidden="true"></i>
+            <span id="nav-public-theme-toggle-label">Dark</span>
+          </button>
           <!-- Notification Bell Icon with 7-Day Upload & Live Alerts (Visible Only When Logged In) -->
-          <button type="button" id="header-notification-bell-btn" class="rp-notif-bell-btn" style="display: none;" onclick="toggleNotificationCenterDrawer()" title="Upload & Live Alerts (Auto-removed after 7 days)" aria-label="Notifications">
+          <button type="button" id="header-notification-bell-btn" class="rp-notif-bell-btn" style="display: none;" onclick="toggleNotificationCenterDrawer()" title="Upload & Live Alerts (Auto-cleared after 7 days)" aria-label="Notifications">
             <svg class="rp-notif-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M5.2 5.8C3.8 7.3 3 9.2 3 11.3" stroke="#FEF08A" stroke-width="1.9" stroke-linecap="round"/>
               <path d="M18.8 5.8C20.2 7.3 21 9.2 21 11.3" stroke="#FEF08A" stroke-width="1.9" stroke-linecap="round"/>

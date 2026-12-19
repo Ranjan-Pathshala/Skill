@@ -110,27 +110,27 @@ window.getUserEnrollmentValidityLabel = function(userObj) {
         const memValid = String(userObj.MembershipValidUntil || userObj.membershipValidUntil || '').trim().slice(0, 10);
         if (roleLow === 'member' && memValid && /^\d{4}-\d{2}-\d{2}$/.test(memValid)) {
             return memValid < todayIso
-              ? `Expired (${memValid}) → RP-Trail`
+              ? `Expired (${memValid}) → RP-Trial`
               : `Member Valid till ${memValid}`;
         }
         const batchLower = String(userObj.Batch || userObj.batch || '').toLowerCase();
         if (userObj.AutoSwitchedToFreeTier || batchLower === 'free tier' || batchLower === 'rp-trail') {
-            return userObj.EnrollmentValidUntil ? `Expired (${userObj.EnrollmentValidUntil}) → RP-Trail` : 'RP-Trail (Free Batch)';
+            return userObj.EnrollmentValidUntil ? `Expired (${userObj.EnrollmentValidUntil}) → RP-Trial` : 'RP-Trial (Free Batch)';
         }
         if (userObj.EnrollmentValidUntil && /^\d{4}-\d{2}-\d{2}$/.test(String(userObj.EnrollmentValidUntil))) {
             return String(userObj.EnrollmentValidUntil) < todayIso
-              ? `Expired (${userObj.EnrollmentValidUntil}) → RP-Trail`
+              ? `Expired (${userObj.EnrollmentValidUntil}) → RP-Trial`
               : `Valid till ${userObj.EnrollmentValidUntil}`;
         }
         try {
             const map = JSON.parse(localStorage.getItem('rp_admin_user_validity_map_v1') || '{}');
-            if (uid && map[uid]) return map[uid];
+            if (uid && map[uid]) return String(map[uid]).replace(/RP-Trail/g, 'RP-Trial');
         } catch (e) {}
         if (userObj.UserPreferencesJson && userObj.UserPreferencesJson !== '-') {
             try {
                 const p = JSON.parse(String(userObj.UserPreferencesJson));
                 const d = p && (p.enrollmentValidUntil || p.validityUntil);
-                if (d) return d < todayIso ? `Expired (${d}) → RP-Trail` : `Valid till ${d}`;
+                if (d) return d < todayIso ? `Expired (${d}) → RP-Trial` : `Valid till ${d}`;
             } catch (e) {}
         }
         return 'Active Pass';
@@ -322,7 +322,7 @@ window.adminApplyEnrollmentValidity = async function() {
           : (rawCustomDate || getLocalDateString(new Date(Date.now() + Math.max(0, daysVal) * 86400000)));
         const autoFreeTier = document.getElementById('admin-validity-auto-freetier-chk') ? document.getElementById('admin-validity-auto-freetier-chk').checked : true;
         const isExpiredNow = daysVal === 0 || Boolean(customDate && customDate < todayIso);
-        const label = isExpiredNow ? `Expired (${customDate}) → RP-Trail` : `Valid till ${customDate}`;
+        const label = isExpiredNow ? `Expired (${customDate}) → RP-Trial` : `Valid till ${customDate}`;
 
         try {
             const map = JSON.parse(localStorage.getItem('rp_admin_user_validity_map_v1') || '{}');
@@ -2301,12 +2301,27 @@ onDomReady(function() {
           if (_savedScrollY === null) {
             _savedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
           }
+          const active = document.activeElement;
+          if (active && active !== document.body && active !== document.documentElement && typeof active.focus === 'function') {
+            window._rpLastModalTriggerEl = active;
+          }
           document.documentElement.style.overflow = 'hidden';
           document.body.style.overflow = 'hidden';
         } else {
           document.documentElement.style.overflow = '';
           document.body.style.overflow = '';
           _savedScrollY = null;
+          const prevTrigger = window._rpLastModalTriggerEl;
+          window._rpLastModalTriggerEl = null;
+          if (prevTrigger && prevTrigger.isConnected && typeof prevTrigger.focus === 'function' && !document.body.classList.contains('cbt-exam-fullscreen-lock')) {
+            requestAnimationFrame(() => {
+              try {
+                if (prevTrigger.isConnected && (prevTrigger.offsetParent !== null || prevTrigger.getClientRects().length > 0)) {
+                  prevTrigger.focus({ preventScroll: true });
+                }
+              } catch (_e) {}
+            });
+          }
         }
       }
     };
@@ -4384,10 +4399,21 @@ window.syncFooterActiveAndTotalUsers = function() {
       ? portalState.globalData.stats
       : null;
 
+    const eligibleUsersList = allUsers.filter((u) => {
+      if (!u || typeof u !== 'object') return false;
+      const st = String(u.Status || u.status || '').toLowerCase().trim();
+      if (st === 'blocked' || st === 'disabled' || st === 'deleted') return false;
+      if (u.Blocked === true || String(u.Blocked || u.blocked || '').toLowerCase().trim() === 'true') return false;
+      const uidLow = String(u.UserID || u.userId || '').toLowerCase().trim();
+      if (uidLow === 'guest' || uidLow === 'system' || uidLow === 'system_trigger') return false;
+      return true;
+    });
+
     const recentCutoffMs = Date.now() - (30 * 60 * 1000);
-    const recentlyActiveFromList = allUsers.filter((u) => {
-      if (String(u.Status || u.status || '').toLowerCase().trim() === 'blocked') return false;
-      const lastRaw = u.LastActiveAt || u.lastActiveAt || u.LastLoginAt || u.lastLoginAt || '';
+    const recentlyActiveFromList = eligibleUsersList.filter((u) => {
+      const sessTok = String(u.SessionToken || u.sessionToken || '').trim();
+      if (sessTok === '-') return false;
+      const lastRaw = u.LastActiveAt || u.lastActiveAt || u.LastSeenAt || u.lastSeenAt || u.LastLoginAt || u.lastLoginAt || '';
       if (!lastRaw) return false;
       const ms = new Date(lastRaw).getTime();
       return !isNaN(ms) && ms >= recentCutoffMs;
@@ -4397,7 +4423,7 @@ window.syncFooterActiveAndTotalUsers = function() {
       serverStats: statsObj,
       topLevelState: portalState.globalData,
       cachedStats,
-      loadedUsersCount: allUsers.length,
+      loadedUsersCount: eligibleUsersList.length,
       recentlyActiveFromList,
       hasAuthoritativeServerStats: Boolean(portalState.globalData?._authoritativeServerStats)
     });
@@ -4590,11 +4616,13 @@ window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSub
           </div>
         `;
       } else if (typingInputEl && !typingInputEl.disabled) {
-        const typedWords = String(typingInputEl.value || '').trim().split(/\s+/).filter(Boolean).length;
+        const rawTypedVal = String(typingInputEl.value || '').replace(/\r\n/g, '\n');
+        const typedWords = rawTypedVal.trim() ? rawTypedVal.trim().split(/\s+/).filter(Boolean).length : 0;
+        const typedChars = rawTypedVal.length;
         attemptSummaryHtml = `
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; border-radius:10px; background:var(--background,#f8fafc); border:1px solid var(--border,#e2e8f0); margin-bottom:14px; font-size:12.5px; font-weight:700;">
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 10px; padding:8px 12px; border-radius:10px; background:var(--background,#f8fafc); border:1px solid var(--border,#e2e8f0); margin-bottom:14px; font-size:12.5px; font-weight:700;">
             <span style="color:var(--text-muted);"><i class="fa-solid fa-keyboard" style="color:var(--primary); margin-right:5px;"></i> Current Progress</span>
-            <span class="mono-num" style="color:var(--secondary); font-weight:900;">${typedWords} word${typedWords === 1 ? '' : 's'} typed</span>
+            <span class="mono-num" style="color:var(--secondary); font-weight:900;">${typedWords.toLocaleString()} word${typedWords === 1 ? '' : 's'} · ${typedChars.toLocaleString()} character${typedChars === 1 ? '' : 's'} typed</span>
           </div>
         `;
       }

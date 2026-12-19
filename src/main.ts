@@ -24,6 +24,8 @@ import { installAntiNewTabMaterialGuards } from './utils/mediaProxy.ts';
 import { initUniversalSearchableSelects } from './utils/searchableSelect.ts';
 import { initGlobalUnsavedGuard } from './core/unsavedGuard.ts';
 import { diffHeaderViewportMetrics, type HeaderViewportMetrics } from './utils/performanceHelpers.ts';
+import './utils/catalogUxHelpers.js';
+import './utils/studentPortalEnhancements.js';
 
 mountPortalShell();
 bindStateToWindow();
@@ -306,8 +308,42 @@ function initGlobalCrashRecoveryBoundary(): void {
       ? reason
       : String((reason && reason.message) || reason || '');
     const name = typeof reason === 'object' && reason ? String(reason.name || '') : '';
+    // Prevent stale dynamic-import chunk rejections on GitHub Pages from blanking the screen
+    if (/dynamically imported module|failed to fetch dynamically imported|loading chunk|loading css chunk/i.test(msg)) {
+      try {
+        if (!sessionStorage.getItem('rp_preload_reload_once')) {
+          sessionStorage.setItem('rp_preload_reload_once', '1');
+          window.location.reload();
+          return;
+        }
+      } catch {
+        // ignore storage restrictions
+      }
+    }
     recoverUiFromUnexpectedCrash(msg, name);
   });
+
+  // Vite fires vite:preloadError when a newly deployed GitHub Pages build removes old hashed chunks
+  window.addEventListener('vite:preloadError', (event: Event) => {
+    try {
+      event.preventDefault();
+      if (!sessionStorage.getItem('rp_preload_reload_once')) {
+        sessionStorage.setItem('rp_preload_reload_once', '1');
+        window.location.reload();
+        return;
+      }
+    } catch {
+      // fall through to safe recovery UI
+    }
+    recoverUiFromUnexpectedCrash('Chunk load failed after update', 'ChunkLoadError');
+  });
+
+  // Clear one-shot reload guard cleanly once page finishes loading
+  window.addEventListener('load', () => {
+    setTimeout(() => {
+      try { sessionStorage.removeItem('rp_preload_reload_once'); } catch {}
+    }, 3000);
+  }, { once: true });
 }
 
 initGlobalCrashRecoveryBoundary();

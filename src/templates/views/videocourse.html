@@ -1,22 +1,49 @@
 <section id="view-videocourse" class="app-view" style="display: none;">
-      <div class="card" style="margin-bottom: 16px; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-          <div>
+      <div class="card rp-catalog-header-card" data-catalog-tab="videocourse" style="margin-bottom: 16px; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px;">
+        <div class="rp-catalog-head-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+          <div style="min-width: 0;">
             <h3 style="margin: 0; font-size: 17px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
               <i class="fa-solid fa-clapperboard" style="color: var(--primary);"></i> Video Courses
             </h3>
             <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Select a course category below or search by chapter, name, or topic.</p>
           </div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; justify-content: flex-end; min-width: min(100%, 280px);">
-            <div style="min-width: min(100%, 220px); flex: 1; max-width: 360px;">
-              <input type="text" id="videocourse-search-input" class="form-control" placeholder="Search video courses, chapters, or topics..." oninput="activateAllSubtabs('videocourse')" style="width: 100%;">
-            </div>
-            <button type="button" id="videocourse-refresh-btn" class="btn btn-secondary btn-sm" style="min-height: 40px; padding: 7px 13px; white-space: nowrap;" onclick="if(typeof loadMaterials==='function') loadMaterials('videocourse', false); else if(typeof renderVideoCourseView==='function') renderVideoCourseView();">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <button type="button" id="videocourse-refresh-btn" class="btn btn-secondary btn-sm" style="min-height: 36px; padding: 6px 12px; white-space: nowrap;" onclick="if(typeof loadMaterials==='function') loadMaterials('videocourse', false); else if(typeof renderVideoCourseView==='function') renderVideoCourseView();">
               <i class="fa-solid fa-rotate"></i> Refresh
+            </button>
+            <button type="button" class="rp-mobile-filters-toggle-btn" id="videocourse-filters-toggle-btn" aria-expanded="false" aria-controls="videocourse-filters-panel" onclick="toggleCatalogFiltersDrawer('videocourse', this)">
+              <i class="fa-solid fa-sliders" aria-hidden="true"></i> <span>Filters</span> <span class="rp-filters-active-count" id="videocourse-filters-active-count" style="display:none;">0</span> <i class="fa-solid fa-chevron-down rp-filters-chevron" aria-hidden="true"></i>
             </button>
           </div>
         </div>
-        <div class="subtab-bar" id="videocourse-subtabs" style="margin-bottom: 0;"></div>
+        <div id="videocourse-mobile-active-chips" class="rp-mobile-active-chips" style="display:none;" aria-label="Active filters"></div>
+        <div class="rp-catalog-filters-panel" id="videocourse-filters-panel">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div class="rp-search-wrap" style="flex: 1; min-width: min(100%, 200px); max-width: 460px;">
+              <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
+              <input type="text" id="videocourse-search-input" class="form-control rp-search-input" placeholder="Search video courses, chapters, or topics..." oninput="activateAllSubtabs('videocourse'); syncCatalogSearchClearBtn(this);" style="margin: 0;">
+              <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
+              <button type="button" class="rp-search-clear-btn" aria-label="Clear search" onclick="clearCatalogSearch('videocourse-search-input', 'videocourse')" hidden>&times;</button>
+            </div>
+            <select id="videocourse-sort-select" class="form-control" onchange="window.renderVideoCourseList && window.renderVideoCourseList((window.portalState && window.portalState.currentSubtabFilter && window.portalState.currentSubtabFilter.videocourse) || 'ALL')" style="width: auto; min-width: 142px; margin: 0; font-size: 12px; font-weight: 700;" aria-label="Sort video courses">
+              <option value="newest" selected>Sort: Newest</option>
+              <option value="oldest">Sort: Oldest</option>
+              <option value="title_asc">Sort: Title A–Z</option>
+            </select>
+            <label class="rp-audio-default-toggle" title="Open video lectures in Audio-Only mode by default to save mobile data">
+              <input type="checkbox" id="videocourse-audio-only-default-chk" onchange="window.toggleVideoAudioOnlyDefault && window.toggleVideoAudioOnlyDefault(this.checked)">
+              <span><i class="fa-solid fa-headphones" aria-hidden="true"></i> Audio-only default</span>
+            </label>
+          </div>
+          <div class="subtab-bar rp-sticky-subtabs" id="videocourse-subtabs" style="margin-bottom: 0;"></div>
+          <div class="rp-enroll-filter-bar" id="videocourse-enroll-filter-bar" role="group" aria-label="Filter video courses by enrollment">
+            <span class="rp-enroll-filter-label"><i class="fa-solid fa-filter"></i> Access:</span>
+            <button type="button" class="rp-enroll-filter-pill active" data-enroll-tab="videocourse" data-enroll-filter="ALL" onclick="setCatalogEnrollmentFilter('videocourse', 'ALL', this)">All <span class="rp-ef-count"></span></button>
+            <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="videocourse" data-enroll-filter="ENROLLED" onclick="setCatalogEnrollmentFilter('videocourse', 'ENROLLED', this)">Enrolled <span class="rp-ef-count"></span></button>
+            <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="videocourse" data-enroll-filter="FREE" onclick="setCatalogEnrollmentFilter('videocourse', 'FREE', this)">Free <span class="rp-ef-count"></span></button>
+            <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="videocourse" data-enroll-filter="NOT_ENROLLED" onclick="setCatalogEnrollmentFilter('videocourse', 'NOT_ENROLLED', this)">Not Enrolled <span class="rp-ef-count"></span></button>
+          </div>
+        </div>
       </div>
       <div id="videocourse-grid" class="grid-cards"></div>
     </section>

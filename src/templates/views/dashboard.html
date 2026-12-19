@@ -104,6 +104,23 @@
       <!-- Fee / Subscription Expiry & Batch Access Automation Banner -->
       <div id="subscription-expiry-reminder-banner" style="display: none; margin-bottom: 14px; padding: 12px 16px; border-radius: 12px; border: 1px solid rgba(245,158,11,0.45); background: rgba(245,158,11,0.08); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;"></div>
 
+      <!-- Daily Study Goal Ring & Continue Where You Left Off -->
+      <div id="rp-dashboard-personal-hub" class="rp-dash-personal-hub">
+        <div class="card rp-hub-card">
+          <div class="rp-hub-head">
+            <span><i class="fa-solid fa-bullseye" style="color: var(--primary);"></i> Daily Study Goal</span>
+          </div>
+          <div id="rp-dashboard-goal-body" class="rp-goal-body"></div>
+        </div>
+        <div class="card rp-hub-card">
+          <div class="rp-hub-head">
+            <span><i class="fa-solid fa-clock-rotate-left" style="color: #059669;"></i> Continue Where You Left Off</span>
+            <button type="button" class="rp-hub-clear-link" onclick="window.clearRecentOpenedItems && window.clearRecentOpenedItems()">Clear</button>
+          </div>
+          <div id="rp-dashboard-continue-body" class="rp-resume-list"></div>
+        </div>
+      </div>
+
       <!-- SECTION 01: PORTAL CONTENT & ACTIVITY OVERVIEW -->
       <div class="rp-dash-section-head">
         <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">01</span> Content &amp; Activity Overview</span>
@@ -208,13 +225,13 @@
           </div>
         </div>
         <button type="button" class="btn btn-primary btn-sm" style="padding: 4px 10px; font-size: 11px; min-height: 26px; font-weight: 700;" onclick="navigateTo('livetests', true, true)">
-          <i class="fa-solid fa-tower-broadcast"></i> Open Live Tests
+          <i class="fa-solid fa-arrow-right"></i> View All
         </button>
       </div>
 
       <!-- SECTION 03: COMPACT TOP REPEATED MISTAKES (MY MISTAKES + OVERALL USERS) -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">03</span> Top Repeated Mistakes</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">03</span> Weekly Error Insights</span>
         <span id="weekly-error-trend-sync-badge" class="rp-trend-window-tag"><i class="fa-regular fa-clock"></i> Last 7 Days</span>
       </div>
 

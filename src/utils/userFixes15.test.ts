@@ -1,0 +1,388 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { buildAllowedDictationWpmOptions, clampDictationWpmForSource } from './performanceHelpers.ts';
+
+const read = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+test('Dictation WPM selector and clamping snap strictly to multiples of 5 while keeping exact baseWpm', () => {
+  const yt97 = buildAllowedDictationWpmOptions(97, true, false);
+  assert.equal(yt97.baseWpm, 97);
+  assert.equal(yt97.defaultWpm, 95);
+  assert.equal(yt97.maxWpm, 190);
+  assert.ok(yt97.options.every((w) => w % 5 === 0), `Expected all options multiples of 5: ${yt97.options.join(', ')}`);
+  assert.ok(!yt97.options.includes(97), 'Non-multiple-of-5 base WPM 97 must not appear in selector');
+  assert.ok(!yt97.options.includes(194), 'Non-multiple-of-5 YouTube 2x cap 194 must not appear in selector');
+
+  const direct97 = buildAllowedDictationWpmOptions(97, false, false);
+  assert.equal(direct97.baseWpm, 97);
+  assert.equal(direct97.defaultWpm, 95);
+  assert.equal(direct97.maxWpm, 320);
+  assert.ok(direct97.options.every((w) => w % 5 === 0));
+
+  const yt98 = buildAllowedDictationWpmOptions(98, true, false);
+  assert.equal(yt98.defaultWpm, 100);
+  assert.equal(yt98.maxWpm, 195);
+
+  assert.equal(clampDictationWpmForSource(97, 97, false, false), 95);
+  assert.equal(clampDictationWpmForSource(102, 97, false, false), 100);
+  assert.equal(clampDictationWpmForSource(103, 97, false, false), 105);
+  assert.equal(clampDictationWpmForSource(194, 97, true, false), 190);
+});
+
+test('All 7 student tabs render unified Enrolled / Not Enrolled badges without combining Enrolled and Unlocked', () => {
+  const wordsHtml = read('src/templates/views/words.html');
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const videoJs = read('src/features/videoAndTutor.js');
+  const cbtJs = read('src/features/cbtArena.js');
+  const polishCss = read('src/styles/theme-polish.css');
+
+  assert.ok(wordsHtml.includes('id="words-count-summary-badge"') && wordsHtml.includes('0 Words'));
+  assert.ok(!evalJs.includes('Unlocked · Enrolled'));
+  assert.ok(!videoJs.includes('Unlocked · Enrolled'));
+  assert.ok(!cbtJs.includes('Unlocked · Enrolled'));
+
+  assert.ok(evalJs.includes('rp-enroll-badge') && evalJs.includes('Not Enrolled') && evalJs.includes('Enrolled'));
+  assert.ok(videoJs.includes('rp-enroll-badge') && videoJs.includes('Not Enrolled') && videoJs.includes('Enrolled'));
+  assert.ok(cbtJs.includes('rp-enroll-badge') && cbtJs.includes('Not Enrolled') && cbtJs.includes('Enrolled'));
+
+  assert.ok(polishCss.includes('.rp-enroll-badge.is-enrolled') && polishCss.includes('.rp-enroll-badge.is-not-enrolled'));
+  assert.ok(polishCss.includes('.rp-enroll-badge.is-free') && polishCss.includes('.rp-enroll-badge.is-faculty'));
+});
+
+test('Submission screens display number of characters typed alongside words typed', () => {
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const commJs = read('src/features/communityAndAnalytics.js');
+
+  assert.ok(evalJs.includes('rp-submit-prog-stats'));
+  assert.ok(evalJs.includes('submitTypedCharsCount'));
+  assert.ok(evalJs.includes('Characters'));
+  assert.ok(commJs.includes('character${typedChars === 1 ? \'\' : \'s\'} typed'));
+});
+
+test('Evaluation rule pickers open fullscreen (non-admin) with full rules hidden by default and char counts shown', () => {
+  const modalsHtml = read('src/templates/modals/core-modals.html');
+  const examsCss = read('src/styles/exams.css');
+  const mediaJs = read('src/features/mediaAndDictation.js');
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const videoJs = read('src/features/videoAndTutor.js');
+
+  assert.ok(modalsHtml.includes('id="transcribe-rule-passage-stats"'));
+  assert.ok(modalsHtml.includes('id="test-header-inline-chars"'));
+  assert.ok(examsCss.includes('#typing-step-2.rp-eval-rule-fs-open'));
+  assert.ok(examsCss.includes('var(--rp-vvh, 100dvh)'));
+
+  assert.ok(mediaJs.includes('let showTranscribeFullRuleDetails = false;'));
+  assert.ok(mediaJs.includes('id="btn-toggle-transcribe-full-rule"'));
+  assert.ok(mediaJs.includes("enterImmersiveFullscreenLock('transcribe-rule-modal')"));
+  assert.ok(mediaJs.includes("Chars"));
+
+  assert.ok(evalJs.includes('openTypingStep2RuleFullscreen'));
+  assert.ok(evalJs.includes("portalState.activeTab !== 'admin'"));
+  assert.ok(evalJs.includes('let showTypingCompleteRuleDetails = false;'));
+  assert.ok(evalJs.includes("getElementById('test-header-inline-chars')"));
+  assert.ok(videoJs.includes('Chars'));
+});
+
+test('Batch Leaderboard controls use responsive non-overlapping layout for search and refresh', () => {
+  const lbHtml = read('src/templates/views/batch-leaderboard.html');
+  const polishCss = read('src/styles/theme-polish.css');
+
+  assert.ok(lbHtml.includes('rp-batch-lb-controls'));
+  assert.ok(lbHtml.includes('rp-batch-lb-search-row'));
+  assert.ok(lbHtml.includes('id="batch-lb-refresh-btn"'));
+  assert.ok(!lbHtml.includes('flex-wrap: nowrap; align-items: center; overflow-x: auto;'));
+  assert.ok(polishCss.includes('.rp-batch-lb-search-row') && polishCss.includes('grid-column: 1 / -1;'));
+});
+
+test('All 7 student catalog tabs include enrollment filter pills (All / Enrolled / Free / Not Enrolled)', () => {
+  const tabs = ['audio', 'pdf', 'pitman', 'words', 'learningtyping', 'cbttest', 'videocourse'];
+  for (const tab of tabs) {
+    const html = read(`src/templates/views/${tab}.html`);
+    assert.ok(html.includes(`id="${tab}-enroll-filter-bar"`), `Missing filter bar in ${tab}.html`);
+    assert.ok(html.includes(`data-enroll-filter="ENROLLED"`), `Missing Enrolled pill in ${tab}.html`);
+    assert.ok(html.includes(`data-enroll-filter="FREE"`), `Missing Free pill in ${tab}.html`);
+    assert.ok(html.includes(`data-enroll-filter="NOT_ENROLLED"`), `Missing Not Enrolled pill in ${tab}.html`);
+  }
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const videoJs = read('src/features/videoAndTutor.js');
+  const cbtJs = read('src/features/cbtArena.js');
+  assert.ok(evalJs.includes('export function setCatalogEnrollmentFilter'));
+  assert.ok(evalJs.includes("applyCatalogEnrollmentFilter('pitman'"));
+  assert.ok(evalJs.includes("applyCatalogEnrollmentFilter(\n      'words'"));
+  assert.ok(evalJs.includes('applyCatalogEnrollmentFilter(normalizedTargetType'));
+  assert.ok(videoJs.includes("applyCatalogEnrollmentFilter('videocourse'"));
+  assert.ok(videoJs.includes("applyCatalogEnrollmentFilter('learningtyping'"));
+  assert.ok(cbtJs.includes("applyCatalogEnrollmentFilter('cbttest'"));
+});
+
+test('Pre-submit summary confirmation modal shows words, characters, elapsed time, and backspaces', () => {
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  assert.ok(evalJs.includes('rp-pre-submit-confirm-modal'));
+  assert.ok(evalJs.includes('openPreSubmitSummaryModal'));
+  assert.ok(evalJs.includes('Words Typed') && evalJs.includes('Characters Typed'));
+  assert.ok(evalJs.includes('Time Elapsed') && evalJs.includes('Backspaces Used'));
+  assert.ok(evalJs.includes('window._rpBypassPreSubmitConfirm = true'));
+});
+
+test('Characters and Strokes labels are standardized across active test bar, scorecard, and Touch-Typing Studio', () => {
+  const modalsHtml = read('src/templates/modals/core-modals.html');
+  const ltHtml = read('src/templates/views/learningtyping.html');
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const videoJs = read('src/features/videoAndTutor.js');
+  assert.ok(modalsHtml.includes('Chars (Strokes):'));
+  assert.ok(ltHtml.includes('5 Chars (Strokes) = 1 Word (SSC Standard)'));
+  assert.ok(ltHtml.includes('(0 Chars/m)'));
+  assert.ok(evalJs.includes('Accurate Chars (Strokes)'));
+  assert.ok(evalJs.includes('Chars (Strokes)'));
+  assert.ok(videoJs.includes('Chars/m') && videoJs.includes('Chars (Strokes):'));
+});
+
+test('Enroll pre-selects target batch, enrollment filters persist in sessionStorage, empty states reset filters, and Attempted badges render', () => {
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const videoJs = read('src/features/videoAndTutor.js');
+  const cbtJs = read('src/features/cbtArena.js');
+  const billingJs = read('src/features/feesAndBilling.js');
+  const polishCss = read('src/styles/theme-polish.css');
+
+  // Batch pre-selection & highlight
+  assert.ok(evalJs.includes('export function openEnrollForBatch'));
+  assert.ok(evalJs.includes('window._rpPendingEnrollBatch'));
+  assert.ok(billingJs.includes('window._rpPendingEnrollBatch'));
+  assert.ok(billingJs.includes('rp-plan-target-highlight'));
+  assert.ok(polishCss.includes('.rp-plan-card.rp-plan-target-highlight'));
+  assert.ok(videoJs.includes('openEnrollForBatch('));
+  assert.ok(cbtJs.includes('openEnrollForBatch('));
+
+  // sessionStorage persistence for enrollment filters
+  assert.ok(evalJs.includes("rp_enroll_filters_v1"));
+  assert.ok(evalJs.includes('_loadEnrollFilterStore') && evalJs.includes('_saveEnrollFilterStore'));
+
+  // Unified empty states & Reset Search & Filters
+  assert.ok(evalJs.includes('export function renderCatalogEmptyState'));
+  assert.ok(evalJs.includes('export function resetCatalogFilters'));
+  assert.ok(evalJs.includes('Reset Search &amp; Filters') || evalJs.includes('Reset Search & Filters'));
+  assert.ok(videoJs.includes('renderCatalogEmptyState('));
+  assert.ok(cbtJs.includes('renderCatalogEmptyState('));
+
+  // Attempted badges
+  assert.ok(evalJs.includes('export function getAttemptSummaryForItem'));
+  assert.ok(evalJs.includes('rp-attempted-badge'));
+  assert.ok(polishCss.includes('.rp-attempted-badge'));
+  assert.ok(videoJs.includes('getAttemptSummaryForItem('));
+  assert.ok(cbtJs.includes('getAttemptSummaryForItem('));
+
+  // Pre-submit keyboard guards
+  assert.ok(evalJs.includes('window._rpPreSubmitKeyGuard'));
+  assert.ok(evalJs.includes("ev.key === 'Escape'") && evalJs.includes("ev.key === 'Enter'"));
+  assert.ok(evalJs.includes("document.activeElement !== confirmBtn"));
+});
+
+test('Duplicate student-facing buttons and repeated info are removed', () => {
+  const ltHtml = read('src/templates/views/learningtyping.html');
+  const wordsHtml = read('src/templates/views/words.html');
+  const dashHtml = read('src/templates/views/dashboard.html');
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const videoJs = read('src/features/videoAndTutor.js');
+  const cbtJs = read('src/features/cbtArena.js');
+
+  assert.ok(!ltHtml.includes('id="learning-passages-lang-filter"'));
+  assert.ok(!wordsHtml.includes('0 Available · 0 Not Enrolled'));
+  assert.ok(dashHtml.includes('Weekly Error Insights'));
+  assert.ok(!dashHtml.includes('Open Live Tests'));
+  assert.ok(dashHtml.includes('View All'));
+  assert.ok(!evalJs.includes('View enrollment info') && !evalJs.includes('View enrollment details'));
+  assert.ok(!videoJs.includes('View enrollment info') && !videoJs.includes('View enrollment details'));
+  assert.ok(!cbtJs.includes('View enrollment info') && !cbtJs.includes('View enrollment details'));
+});
+
+test('All 7 catalog tabs support search clear button, / shortcut, mobile Filters drawer, batch preview hints, and sr-only + focus polish', () => {
+  const tabs = ['audio', 'pdf', 'pitman', 'words', 'learningtyping', 'cbttest', 'videocourse'];
+  for (const tab of tabs) {
+    const html = read(`src/templates/views/${tab}.html`);
+    assert.ok(html.includes('rp-search-wrap'), `Missing search wrap in ${tab}.html`);
+    assert.ok(html.includes('rp-search-clear-btn'), `Missing search clear button in ${tab}.html`);
+    assert.ok(html.includes('rp-search-kbd-hint'), `Missing / hint in ${tab}.html`);
+    assert.ok(html.includes(`id="${tab}-filters-toggle-btn"`), `Missing mobile Filters toggle in ${tab}.html`);
+    assert.ok(html.includes(`id="${tab}-filters-panel"`), `Missing mobile Filters panel in ${tab}.html`);
+    assert.ok(html.includes(`id="${tab}-filters-active-count"`), `Missing active count badge in ${tab}.html`);
+  }
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const videoJs = read('src/features/videoAndTutor.js');
+  const cbtJs = read('src/features/cbtArena.js');
+  const commJs = read('src/features/communityAndAnalytics.js');
+  const polishCss = read('src/styles/theme-polish.css');
+
+  assert.ok(evalJs.includes('export function syncCatalogSearchClearBtn'));
+  assert.ok(evalJs.includes('export function clearCatalogSearch'));
+  assert.ok(evalJs.includes('export function toggleCatalogFiltersDrawer'));
+  assert.ok(evalJs.includes('export function updateCatalogMobileFilterCount'));
+  assert.ok(evalJs.includes('export function announceCatalogResultCount'));
+  assert.ok(evalJs.includes('export function getBatchEnrollPreviewHint'));
+  assert.ok(evalJs.includes("rp-sr-catalog-announcer") && evalJs.includes('aria-live'));
+  assert.ok(evalJs.includes('_ensureCatalogSearchSlashShortcut'));
+  assert.ok(evalJs.includes('getBatchEnrollPreviewHint('));
+  assert.ok(videoJs.includes('getBatchEnrollPreviewHint('));
+  assert.ok(cbtJs.includes('getBatchEnrollPreviewHint('));
+  assert.ok(commJs.includes('_rpLastModalTriggerEl'));
+  assert.ok(polishCss.includes('.rp-mobile-filters-toggle-btn') && polishCss.includes('.rp-batch-preview-hint') && polishCss.includes('.rp-sr-only'));
+});
+
+test('GitHub Pages anti-blank-screen guards and Turn 9 UX improvements are wired (skipping #2, #12, #13)', () => {
+  const indexHtml = read('index.html');
+  const mainTs = read('src/main.ts');
+  const swJs = read('public/sw.js');
+  const helperJs = read('src/utils/catalogUxHelpers.js');
+  const dashHtml = read('src/templates/views/dashboard.html');
+  const vcHtml = read('src/templates/views/videocourse.html');
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const videoJs = read('src/features/videoAndTutor.js');
+  const cbtJs = read('src/features/cbtArena.js');
+  const mediaJs = read('src/features/mediaAndDictation.js');
+  const polishCss = read('src/styles/theme-polish.css');
+
+  // Anti-freeze / anti-blank-screen guards for GitHub Pages + GAS
+  assert.ok(indexHtml.includes('rp-boot-recovery-box') && indexHtml.includes('rp-boot-recover-btn'));
+  assert.ok(mainTs.includes('vite:preloadError') && mainTs.includes('rp_preload_reload_once'));
+  assert.ok(mainTs.includes("./utils/catalogUxHelpers.js"));
+  assert.ok(swJs.includes('NAVIGATE_NETWORK_TIMEOUT_MS = 1800'));
+
+  // Implemented UX helpers & UI hooks (#1, #3, #4, #5, #6, #7, #8, #9, #10, #11, #14, #15)
+  assert.ok(helperJs.includes('rp_unattempted_only_v1') && helperJs.includes('toggleUnattemptedOnlyFilter'));
+  assert.ok(helperJs.includes('rp_recent_items_v1') && helperJs.includes('renderDashboardContinueStrip'));
+  assert.ok(helperJs.includes('rp_saved_bookmarks_v1') && helperJs.includes('renderSaveBookmarkButtonHtml'));
+  assert.ok(helperJs.includes('rp_daily_goal_v1') && helperJs.includes('renderDashboardDailyGoalRing'));
+  assert.ok(helperJs.includes('rp_vc_audio_only_default_v1') && helperJs.includes('isVideoAudioOnlyDefault'));
+  assert.ok(helperJs.includes('rp-audio-best-score-chip') && helperJs.includes('renderAudioBestScoreChipInPlayer'));
+  assert.ok(helperJs.includes('renderCatalogRetryState') && helperJs.includes('rp-back-to-top-btn'));
+  assert.ok(dashHtml.includes('rp-dashboard-personal-hub') && dashHtml.includes('rp-dashboard-goal-body') && dashHtml.includes('rp-dashboard-continue-body'));
+  assert.ok(vcHtml.includes('videocourse-audio-only-default-chk'));
+
+  // All 7 tabs have mobile active filter chips, sort select, and sticky subtab bar
+  const tabs = ['audio', 'pdf', 'pitman', 'words', 'learningtyping', 'cbttest', 'videocourse'];
+  for (const tab of tabs) {
+    const html = read(`src/templates/views/${tab}.html`);
+    assert.ok(html.includes(`id="${tab}-mobile-active-chips"`), `Missing mobile active chips in ${tab}.html`);
+    assert.ok(html.includes('rp-sticky-subtabs'), `Missing sticky subtabs in ${tab}.html`);
+    const sortId = tab === 'learningtyping' ? 'learning-passages-sort-select' : `${tab}-sort-select`;
+    assert.ok(html.includes(`id="${sortId}"`), `Missing sort select in ${tab}.html`);
+  }
+
+  // Wiring in feature modules & window exports
+  assert.ok(evalJs.includes('window.getAttemptSummaryForItem = getAttemptSummaryForItem'));
+  assert.ok(evalJs.includes('window.getCatalogEnrollmentFilter = getCatalogEnrollmentFilter'));
+  assert.ok(evalJs.includes('applyCatalogExtraFiltersAndSort('));
+  assert.ok(evalJs.includes('renderCatalogRetryState('));
+  assert.ok(evalJs.includes('renderSaveBookmarkButtonHtml('));
+  assert.ok(evalJs.includes('renderDashboardDailyGoalRing'));
+  assert.ok(videoJs.includes('isVideoAudioOnlyDefault') && videoJs.includes('studioEntries.sort'));
+  assert.ok(cbtJs.includes('applyCatalogExtraFiltersAndSort(') && cbtJs.includes('renderCatalogRetryState('));
+  assert.ok(mediaJs.includes('recordRecentOpenedItem') && mediaJs.includes('renderAudioBestScoreChipInPlayer'));
+  // #8 Words keyboard/swipe already active
+  assert.ok(mediaJs.includes('touchstart') && mediaJs.includes('ArrowRight'));
+  assert.ok(polishCss.includes('.rp-dash-personal-hub') && polishCss.includes('.rp-back-to-top-btn') && polishCss.includes('.rp-sticky-subtabs'));
+
+  // Verify explicitly skipped items #2, #12, #13 were NOT added
+  assert.ok(!helperJs.includes('rp_last_subtab_resume'));
+  assert.ok(!helperJs.includes('shareScorecardImage'));
+  assert.ok(!helperJs.includes('cbtShortcutOverlay'));
+});
+
+test('Turn 10 student-portal enhancements are wired with zero state stored in HTML (skipping #5, #9)', () => {
+  const enhJs = read('src/utils/studentPortalEnhancements.js');
+  const mainTs = read('src/main.ts');
+  const authJs = read('src/features/authAndNavigation.js');
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const cbtJs = read('src/features/cbtArena.js');
+  const mediaJs = read('src/features/mediaAndDictation.js');
+  const polishCss = read('src/styles/theme-polish.css');
+
+  assert.ok(mainTs.includes("./utils/studentPortalEnhancements.js"));
+  // #1 Connectivity banner + #2 12s slow-backend timeout guard
+  assert.ok(enhJs.includes('updateLiveConnectivityBanner') && enhJs.includes('rp-net-status-banner'));
+  assert.ok(enhJs.includes('startSlowBackendGuard') && enhJs.includes('12000'));
+  assert.ok(authJs.includes("startSlowBackendGuard('login')") && authJs.includes("clearSlowBackendGuard('login')"));
+  assert.ok(evalJs.includes("startSlowBackendGuard('submit')") && evalJs.includes("clearSlowBackendGuard('submit')"));
+  assert.ok(cbtJs.includes("startSlowBackendGuard('cbt-submit')") && cbtJs.includes("clearSlowBackendGuard('cbt-submit')"));
+
+  // #3 Weekly sparkline + #4 Streaks + #15 First-time 3-step checklist
+  assert.ok(enhJs.includes('computeStudyStreaks') && enhJs.includes('_buildWeeklySparklineSvg'));
+  assert.ok(enhJs.includes('rp-onboard-checklist-card') && enhJs.includes('dismissOnboardingChecklist'));
+  assert.ok(evalJs.includes('renderDashboardInsightsAndChecklist'));
+
+  // #6 Optional 3-2-1 cue + #7 Audio speed/volume prefs
+  assert.ok(enhJs.includes('runOptional321CueThen') && enhJs.includes('rp_dictation_321_cue_v1'));
+  assert.ok(enhJs.includes('bindAudioPrefsToElement') && enhJs.includes('rp_audio_prefs_v1'));
+  assert.ok(mediaJs.includes('runOptional321CueThen') && mediaJs.includes('cancel321Cue'));
+
+  // #8 Mistake filter + #10 PDF resume + #11 Video speed/resume
+  assert.ok(enhJs.includes('applyScorecardMistakeFilter') && enhJs.includes('rp-sc-mistake-filter-bar'));
+  assert.ok(enhJs.includes('savePdfLastPage') && enhJs.includes('getSavedPdfResumePage') && mediaJs.includes('getSavedPdfResumePage(') && mediaJs.includes('savePdfLastPage('));
+  assert.ok(enhJs.includes('attachVideoSpeedAndResume') && mediaJs.includes('attachVideoSpeedAndResume(') && mediaJs.includes('saveVideoSpeedPref('));
+
+  // #12 CBT section-jump pills + #13 Flagged Only review + #14 Font-size presets
+  assert.ok(cbtJs.includes('rp-cbt-sec-pill') && cbtJs.includes('updateCbtFlaggedReviewButton'));
+  assert.ok(enhJs.includes('updateCbtFlaggedReviewButton') && enhJs.includes('rp-cbt-flagged-jump-btn'));
+  assert.ok(enhJs.includes('applyReadingPreset') && enhJs.includes('rp_reading_preset_v1'));
+  assert.ok(polishCss.includes('.rp-net-status-banner') && polishCss.includes('.rp-mf-bar') && polishCss.includes('.rp-read-preset-bar'));
+
+  // Zero-HTML-storage check: no hidden inputs or data-* state attributes created in studentPortalEnhancements.js
+  assert.ok(!enhJs.includes('type="hidden"') && !enhJs.includes("type='hidden'"));
+  assert.ok(!enhJs.includes('dataset.') && !enhJs.includes('setAttribute(\'data-'));
+
+  // Skipped items #5 (Audio WPM quick chips) and #9 (60s warm-up drill) NOT added
+  assert.ok(!enhJs.includes('warmupDrill') && !enhJs.includes('audioWpmQuickChips'));
+});
+
+test('Turn 11 requested items (#7, #8, #9, #11, #14) are implemented with zero HTML storage', () => {
+  const enhJs = read('src/utils/studentPortalEnhancements.js');
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const polishCss = read('src/styles/theme-polish.css');
+
+  // #7 Today vs 7-Day Avg delta badge
+  assert.ok(enhJs.includes('Today vs. 7-day avg:') && enhJs.includes('rp-delta-pill'));
+  // #8 CBT question time-spent >2x avg indicator
+  assert.ok(evalJs.includes('overallAvgQTimeSec') && evalJs.includes('rp-cbt-slow-q-badge'));
+  // #9 CBT post-exam review filter (All / Wrong / Skipped / Correct + empty state)
+  assert.ok(evalJs.includes("filterHistoryCbtReviewCards('skipped', this)") && evalJs.includes('rp-history-cbt-filter-empty'));
+  // #11 Pitman exercise completion checkmark
+  assert.ok(evalJs.includes('rp-pitman-done-check') && evalJs.includes("card.classList.add('is-practiced')"));
+  // #14 Auto-clear stale offline drafts (>14 days old)
+  assert.ok(enhJs.includes('pruneStaleOfflineDrafts(14)') && enhJs.includes('rp_active_cbt_autosave_v1') && enhJs.includes('rp_active_test_autosave_v1'));
+  // Ensure queue of real pending submissions is never pruned as a stale draft
+  assert.ok(enhJs.includes("k !== 'steno_pending_submission'"));
+  assert.ok(polishCss.includes('.rp-delta-pill') && polishCss.includes('.rp-cbt-slow-q-badge') && polishCss.includes('.rp-pitman-done-check'));
+});
+
+test('Turn 12 requested items (#5, #10, #11, #15) are implemented with zero HTML storage', () => {
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const mediaJs = read('src/features/mediaAndDictation.js');
+  const polishCss = read('src/styles/theme-polish.css');
+
+  // #5 Real typing stamina / fatigue summary (only shown for >= 2 sampled minutes)
+  assert.ok(evalJs.includes('recordTypingStaminaProgress') && evalJs.includes('finalizeTypingStaminaSummary'));
+  assert.ok(evalJs.includes('if (samples.length < 2)') && evalJs.includes('rp-stamina-strip'));
+  assert.ok(evalJs.includes('Fastest: Min') && evalJs.includes('Slowest: Min'));
+
+  // #10 PDF Fit Width / Fit Page toggle
+  assert.ok(mediaJs.includes("rp_pdf_fit_mode_v1") && mediaJs.includes('export function togglePdfFitMode'));
+  assert.ok(mediaJs.includes("pdfFitMode === 'width' ? fitWidthScale : Math.min(fitWidthScale, fitHeightScale)"));
+  assert.ok(mediaJs.includes('id="rp-pdf-fit-mode-btn"'));
+
+  // #11 Video -10s / +10s quick skip for HTML5 + double-tap left/right gesture for both players
+  assert.ok(mediaJs.includes('mountHtml5VideoSkipControls') && mediaJs.includes('rp-html5-skip-bar'));
+  assert.ok(mediaJs.includes('window.skipActiveRefVideoByOffset') && mediaJs.includes('bindVideoDoubleTapSeek(playerHost)'));
+  assert.ok(mediaJs.includes('showVideoSkipRipple') && mediaJs.includes('rp-vid-tap-ripple'));
+
+  // #15 Escape inside any of the 7 catalog search boxes clears only search text
+  assert.ok(evalJs.includes("ev.key === 'Escape'") && evalJs.includes('clearCatalogSearch(target.id, matchedEntry[0])'));
+
+  // CSS styles present
+  assert.ok(
+    polishCss.includes('.rp-pdf-fit-btn') &&
+    polishCss.includes('.rp-html5-skip-bar') &&
+    polishCss.includes('.rp-vid-tap-ripple') &&
+    polishCss.includes('.rp-stamina-strip')
+  );
+});

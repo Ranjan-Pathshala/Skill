@@ -287,18 +287,21 @@ export function buildAllowedDictationWpmOptions(
     : 80;
   const minWpm = 40;
   const isYouTubeCapped = Boolean(isYouTube && !isTtsMode);
-  const maxWpm = isYouTubeCapped
+  const rawMaxWpm = isYouTubeCapped
     ? Math.min(320, Math.max(minWpm, Math.round(safeBase * 2)))
     : (isTtsMode ? 250 : 320);
+  const maxWpm = Math.max(minWpm, Math.floor(rawMaxWpm / 5) * 5);
+  const roundedBase = Math.round(safeBase / 5) * 5;
+  const defaultWpm = Math.max(minWpm, Math.min(maxWpm, roundedBase));
 
   const optSet = new Set<number>();
   for (const w of STANDARD_DICTATION_WPM_PRESETS) {
-    if (w >= minWpm && w <= maxWpm) optSet.add(w);
+    if (w >= minWpm && w <= maxWpm && w % 5 === 0) optSet.add(w);
   }
-  if (safeBase >= minWpm && safeBase <= maxWpm) {
-    optSet.add(safeBase);
+  if (defaultWpm >= minWpm && defaultWpm <= maxWpm && defaultWpm % 5 === 0) {
+    optSet.add(defaultWpm);
   }
-  if (maxWpm >= minWpm) {
+  if (maxWpm >= minWpm && maxWpm % 5 === 0) {
     optSet.add(maxWpm);
   }
   const options = Array.from(optSet).sort((a, b) => a - b);
@@ -306,14 +309,14 @@ export function buildAllowedDictationWpmOptions(
     baseWpm: safeBase,
     minWpm,
     maxWpm,
-    defaultWpm: Math.max(minWpm, Math.min(maxWpm, safeBase)),
+    defaultWpm,
     isYouTubeCapped,
     options,
   };
 }
 
 /**
- * Clamps any requested WPM into playable bounds for the active source.
+ * Clamps any requested WPM into playable multiple-of-5 bounds for the active source.
  */
 export function clampDictationWpmForSource(
   requestedWpm: number,
@@ -324,7 +327,8 @@ export function clampDictationWpmForSource(
   const bounds = buildAllowedDictationWpmOptions(baseWpm, isYouTube, isTtsMode);
   const parsed = Number(requestedWpm);
   if (!Number.isFinite(parsed) || parsed <= 0) return bounds.defaultWpm;
-  return Math.max(bounds.minWpm, Math.min(bounds.maxWpm, Math.round(parsed)));
+  const snapped = Math.round(parsed / 5) * 5;
+  return Math.max(bounds.minWpm, Math.min(bounds.maxWpm, snapped));
 }
 
 // Genuine non-Latin writing scripts that standard PDF Helvetica/Courier cannot render natively

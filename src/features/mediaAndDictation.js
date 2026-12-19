@@ -347,6 +347,50 @@ function _ensureCombinedStudioDelegatedListener() {
       panel.addEventListener('change', onFieldEdit);
     }
 
+function _readLiveReadingTimeFields(ruleObj = null) {
+      const minsRaw = String(document.getElementById('live-test-custom-reading-time')?.value ?? '').trim();
+      const secsRaw = String(document.getElementById('live-test-custom-reading-secs')?.value ?? '').trim();
+      const skipChk = document.getElementById('live-test-allow-skip-reading');
+      const allowSkipReadingTime = skipChk ? Boolean(skipChk.checked) : true;
+      let readingTimeMinutes = null;
+      let readingTimeSeconds = null;
+      if (minsRaw !== '' || secsRaw !== '') {
+        const wholeM = Math.max(0, parseFloat(minsRaw || '0') || 0);
+        const extraS = Math.max(0, Math.min(59, parseInt(secsRaw || '0', 10) || 0));
+        const totalSec = Math.max(0, Math.round(wholeM * 60) + extraS);
+        readingTimeSeconds = totalSec;
+        readingTimeMinutes = Number((totalSec / 60).toFixed(4));
+      } else if (ruleObj && (ruleObj.readingTimeSeconds !== undefined || ruleObj.readingTimeMinutes !== undefined)) {
+        const baseSec = ruleObj.readingTimeSeconds !== undefined && ruleObj.readingTimeSeconds !== null
+          ? Math.max(0, Math.round(Number(ruleObj.readingTimeSeconds) || 0))
+          : Math.max(0, Math.round((Number(ruleObj.readingTimeMinutes) || 0) * 60));
+        readingTimeSeconds = baseSec;
+        readingTimeMinutes = Number((baseSec / 60).toFixed(4));
+      }
+      return { readingTimeMinutes, readingTimeSeconds, allowSkipReadingTime };
+    }
+
+function _populateLiveReadingTimeInputs(totalMinsVal, totalSecsVal = null, allowSkipVal = true) {
+      const minsEl = document.getElementById('live-test-custom-reading-time');
+      const secsEl = document.getElementById('live-test-custom-reading-secs');
+      const skipEl = document.getElementById('live-test-allow-skip-reading');
+      const hasSecs = totalSecsVal !== undefined && totalSecsVal !== null && String(totalSecsVal).trim() !== '';
+      const hasMins = totalMinsVal !== undefined && totalMinsVal !== null && String(totalMinsVal).trim() !== '';
+      if (!hasSecs && !hasMins) {
+        if (minsEl) minsEl.value = '';
+        if (secsEl) secsEl.value = '';
+      } else {
+        const resolvedSec = hasSecs
+          ? Math.max(0, Math.round(Number(totalSecsVal) || 0))
+          : Math.max(0, Math.round((Number(totalMinsVal) || 0) * 60));
+        if (minsEl) minsEl.value = String(Math.floor(resolvedSec / 60));
+        if (secsEl) secsEl.value = String(resolvedSec % 60);
+      }
+      if (skipEl) {
+        skipEl.checked = allowSkipVal !== false;
+      }
+    }
+
 function _readStudioInputsForCategory(stageCat) {
       const cat = String(stageCat || '').toLowerCase();
       const val = (id) => String(document.getElementById(id)?.value || '').trim();
@@ -355,12 +399,6 @@ function _readStudioInputsForCategory(stageCat) {
         if (raw === '') return null;
         const v = parseFloat(raw);
         return Number.isFinite(v) && v > 0 ? v : null;
-      };
-      const numZeroOk = (id) => {
-        const raw = val(id);
-        if (raw === '') return null;
-        const v = parseFloat(raw);
-        return Number.isFinite(v) && v >= 0 ? v : null;
       };
       if (!cat || cat === 'cbttest') return null;
       if (cat === 'typingtest') {
@@ -372,20 +410,27 @@ function _readStudioInputsForCategory(stageCat) {
         return Object.values(ov).some(v => v !== null && v !== '') ? ov : null;
       }
       if (cat === 'pitman') {
+        const rtFields = _readLiveReadingTimeFields();
         const ov = {
           pitmanImageUrl: val('live-test-custom-pitman-image-url'),
           passageText: val('live-test-custom-passage'),
+          readingTimeMinutes: rtFields.readingTimeMinutes,
+          readingTimeSeconds: rtFields.readingTimeSeconds,
+          allowSkipReadingTime: rtFields.allowSkipReadingTime,
           wordFrom: numOrNull('live-test-custom-word-from'),
           wordTo: numOrNull('live-test-custom-word-to')
         };
-        return Object.values(ov).some(v => v !== null && v !== '') ? ov : null;
+        return Object.values(ov).some(v => v !== null && v !== '' && v !== true) ? ov : null;
       }
+      const rtFields = _readLiveReadingTimeFields();
       const ov = {
         passageText: val('live-test-custom-passage'),
         voiceMode: val('live-test-custom-voice-mode') || 'cloud_url',
         speedWpm: numOrNull('live-test-custom-speed-wpm'),
         fluctuationMode: val('live-test-custom-fluctuation') || 'off',
-        readingTimeMinutes: numZeroOk('live-test-custom-reading-time'),
+        readingTimeMinutes: rtFields.readingTimeMinutes,
+        readingTimeSeconds: rtFields.readingTimeSeconds,
+        allowSkipReadingTime: rtFields.allowSkipReadingTime,
         wordFrom: numOrNull('live-test-custom-word-from'),
         wordTo: numOrNull('live-test-custom-word-to')
       };
@@ -516,7 +561,7 @@ window.selectCombinedLiveTestStudioStage = function(stageIdx, forceRecopyOrigina
           setVal('live-test-custom-voice-mode', savedOv.voiceMode || 'cloud_url');
           setVal('live-test-custom-speed-wpm', savedOv.speedWpm ?? '');
           setVal('live-test-custom-fluctuation', savedOv.fluctuationMode || 'off');
-          setVal('live-test-custom-reading-time', savedOv.readingTimeMinutes ?? '');
+          _populateLiveReadingTimeInputs(savedOv.readingTimeMinutes, savedOv.readingTimeSeconds, savedOv.allowSkipReadingTime);
           const wc = countMasterPassageWords(savedOv.passageText || '');
           const sc = countMasterPassageStrokes(savedOv.passageText || '');
           if (matSummaryEl) {
@@ -535,10 +580,19 @@ window.selectCombinedLiveTestStudioStage = function(stageIdx, forceRecopyOrigina
             const stageBaseWpm = detectBaseWpmFromAudioItem(foundMat, 0);
             setVal('live-test-custom-speed-wpm', stageBaseWpm || 80);
             setVal('live-test-custom-fluctuation', 'off');
-            setVal('live-test-custom-reading-time', foundRule && foundRule.readingTimeMinutes !== undefined ? foundRule.readingTimeMinutes : 2);
+            _populateLiveReadingTimeInputs(
+              foundRule && foundRule.readingTimeMinutes !== undefined ? foundRule.readingTimeMinutes : 2,
+              foundRule && foundRule.readingTimeSeconds !== undefined ? foundRule.readingTimeSeconds : null,
+              true
+            );
             setVal('live-test-custom-word-from', 1);
             setVal('live-test-custom-word-to', wCount > 0 ? wCount : '');
           } else {
+            _populateLiveReadingTimeInputs(
+              foundRule && foundRule.readingTimeMinutes !== undefined ? foundRule.readingTimeMinutes : '',
+              foundRule && foundRule.readingTimeSeconds !== undefined ? foundRule.readingTimeSeconds : null,
+              true
+            );
             setVal('live-test-custom-word-from', '');
             setVal('live-test-custom-word-to', '');
           }
@@ -1122,10 +1176,12 @@ export function editScheduledLiveTest(id) {
       window.__rpEditingOriginalLiveTest = { ...item };
 
       // Reset stale override inputs from previous edits before loading baseline material/rule and customOverrides
-      ['live-test-custom-speed-wpm', 'live-test-custom-reading-time', 'live-test-custom-word-from', 'live-test-custom-word-to', 'live-test-custom-pitman-image-url', 'live-test-custom-passage'].forEach((idToClear) => {
+      ['live-test-custom-speed-wpm', 'live-test-custom-reading-time', 'live-test-custom-reading-secs', 'live-test-custom-word-from', 'live-test-custom-word-to', 'live-test-custom-pitman-image-url', 'live-test-custom-passage'].forEach((idToClear) => {
         const el = document.getElementById(idToClear);
         if (el) el.value = '';
       });
+      const skipReadResetEl = document.getElementById('live-test-allow-skip-reading');
+      if (skipReadResetEl) skipReadResetEl.checked = true;
 
       // Load original material/rule details first synchronously, then apply saved customOverrides on top!
       if (typeof window.loadSelectedMaterialAndRuleIntoLiveOverrides === 'function') {
@@ -1146,6 +1202,8 @@ export function editScheduledLiveTest(id) {
         speedWpm: pickVal(rawOv.speedWpm, item.speedWpm, item.SpeedWpm),
         fluctuationMode: pickVal(rawOv.fluctuationMode, item.fluctuationMode, item.FluctuationMode),
         readingTimeMinutes: pickVal(rawOv.readingTimeMinutes, item.readingTimeMinutes, item.ReadingTimeMins),
+        readingTimeSeconds: pickVal(rawOv.readingTimeSeconds, item.readingTimeSeconds),
+        allowSkipReadingTime: rawOv.allowSkipReadingTime !== undefined ? rawOv.allowSkipReadingTime : item.allowSkipReadingTime,
         wordFrom: pickVal(rawOv.wordFrom, item.wordFrom, item.WordFrom),
         wordTo: pickVal(rawOv.wordTo, item.wordTo, item.WordTo),
         pitmanImageUrl: pickVal(rawOv.pitmanImageUrl, item.pitmanImageUrl, item.PitmanImageUrl, item.thumbnailUrl, item.ThumbnailUrl),
@@ -1162,9 +1220,11 @@ export function editScheduledLiveTest(id) {
       setVal('live-test-custom-voice-mode', ov.voiceMode || 'cloud_url');
       if (ov.speedWpm !== null) setVal('live-test-custom-speed-wpm', ov.speedWpm);
       setVal('live-test-custom-fluctuation', ov.fluctuationMode || 'off');
-      if (ov.readingTimeMinutes !== null) {
-        const rtEl = document.getElementById('live-test-custom-reading-time');
-        if (rtEl) rtEl.value = String(ov.readingTimeMinutes);
+      if (ov.readingTimeMinutes !== null || ov.readingTimeSeconds !== null) {
+        _populateLiveReadingTimeInputs(ov.readingTimeMinutes, ov.readingTimeSeconds, ov.allowSkipReadingTime);
+      } else if (ov.allowSkipReadingTime !== undefined) {
+        const skipEl = document.getElementById('live-test-allow-skip-reading');
+        if (skipEl) skipEl.checked = ov.allowSkipReadingTime !== false;
       }
       if (ov.wordFrom !== null) setVal('live-test-custom-word-from', ov.wordFrom);
       if (ov.wordTo !== null) setVal('live-test-custom-word-to', ov.wordTo);
@@ -1295,7 +1355,11 @@ window.loadSelectedMaterialAndRuleIntoLiveOverrides = function(forceOverwrite = 
           const matBaseWpm = detectBaseWpmFromAudioItem(foundMat, 0);
           setIf('live-test-custom-speed-wpm', matBaseWpm || 80);
           setIf('live-test-custom-fluctuation', 'off');
-          setIf('live-test-custom-reading-time', foundRule && foundRule.readingTimeMinutes !== undefined ? foundRule.readingTimeMinutes : 2);
+          _populateLiveReadingTimeInputs(
+            foundRule && foundRule.readingTimeMinutes !== undefined ? foundRule.readingTimeMinutes : 2,
+            foundRule && foundRule.readingTimeSeconds !== undefined ? foundRule.readingTimeSeconds : null,
+            true
+          );
           setIf('live-test-custom-word-from', 1);
           setIf('live-test-custom-word-to', wCount > 0 ? wCount : '');
           if (matSummaryEl) {
@@ -1354,20 +1418,27 @@ function _readLiveTestCustomOverridesFromForm() {
         return Object.values(overrides).some(v => v !== null && v !== '') ? overrides : null;
       }
       if (cat === 'pitman') {
+        const rtFields = _readLiveReadingTimeFields();
         const overrides = {
           pitmanImageUrl: val('live-test-custom-pitman-image-url'),
           passageText: val('live-test-custom-passage'),
+          readingTimeMinutes: rtFields.readingTimeMinutes,
+          readingTimeSeconds: rtFields.readingTimeSeconds,
+          allowSkipReadingTime: rtFields.allowSkipReadingTime,
           wordFrom: numOrNull('live-test-custom-word-from'),
           wordTo: numOrNull('live-test-custom-word-to')
         };
         return Object.values(overrides).some(v => v !== null && v !== '') ? overrides : null;
       }
+      const rtFields = _readLiveReadingTimeFields();
       const overrides = {
         passageText: val('live-test-custom-passage'),
         voiceMode: val('live-test-custom-voice-mode') || 'cloud_url',
         speedWpm: numOrNull('live-test-custom-speed-wpm'),
         fluctuationMode: val('live-test-custom-fluctuation') || 'off',
-        readingTimeMinutes: numZeroOk('live-test-custom-reading-time'),
+        readingTimeMinutes: rtFields.readingTimeMinutes,
+        readingTimeSeconds: rtFields.readingTimeSeconds,
+        allowSkipReadingTime: rtFields.allowSkipReadingTime,
         wordFrom: numOrNull('live-test-custom-word-from'),
         wordTo: numOrNull('live-test-custom-word-to')
       };
@@ -1378,12 +1449,14 @@ function _readLiveTestCustomOverridesFromForm() {
 function _clearLiveTestCustomOverridesForm() {
       [
         'live-test-custom-voice-mode', 'live-test-custom-speed-wpm', 'live-test-custom-fluctuation',
-        'live-test-custom-reading-time', 'live-test-custom-word-from', 'live-test-custom-word-to',
+        'live-test-custom-reading-time', 'live-test-custom-reading-secs', 'live-test-custom-word-from', 'live-test-custom-word-to',
         'live-test-custom-pitman-image-url', 'live-test-custom-passage'
       ].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
       });
+      const skipChk = document.getElementById('live-test-allow-skip-reading');
+      if (skipChk) skipChk.checked = true;
       const pitWrap = document.getElementById('live-test-custom-pitman-image-preview-wrap');
       if (pitWrap) pitWrap.style.display = 'none';
       const adjBox = document.getElementById('live-test-adjusted-passage-box');
@@ -2406,14 +2479,19 @@ function _resolveDurationFromStageOrTest(catKey, ruleObj, ovObj, ltObj, matObj) 
       let readingMins = 0;
       if (cat === 'audio' || cat === 'pitman') {
         const hasVal = (v) => v !== undefined && v !== null && String(v).trim() !== '' && !isNaN(Number(v));
-        const rawRead = hasVal(ov.readingTimeMinutes)
-          ? ov.readingTimeMinutes
-          : (hasVal(lt.readingTimeMinutes)
-            ? lt.readingTimeMinutes
-            : (rule && hasVal(rule.readingTimeMinutes)
-              ? rule.readingTimeMinutes
-              : (rule ? 2 : 0)));
-        readingMins = Math.max(0, Number(rawRead) || 0);
+        if (hasVal(ov.readingTimeSeconds)) {
+          readingMins = Math.max(0, Number(ov.readingTimeSeconds) / 60);
+        } else if (hasVal(ov.readingTimeMinutes)) {
+          readingMins = Math.max(0, Number(ov.readingTimeMinutes) || 0);
+        } else if (hasVal(lt.readingTimeSeconds)) {
+          readingMins = Math.max(0, Number(lt.readingTimeSeconds) / 60);
+        } else if (hasVal(lt.readingTimeMinutes)) {
+          readingMins = Math.max(0, Number(lt.readingTimeMinutes) || 0);
+        } else if (rule && hasVal(rule.readingTimeSeconds)) {
+          readingMins = Math.max(0, Number(rule.readingTimeSeconds) / 60);
+        } else {
+          readingMins = Math.max(0, Number(rule && hasVal(rule.readingTimeMinutes) ? rule.readingTimeMinutes : (rule ? 2 : 0)) || 0);
+        }
       }
 
       const totalMins = Math.max(0, Number((writingMins + readingMins).toFixed(1)));
@@ -3162,7 +3240,9 @@ export function renderDedicatedLiveTestsTab() {
             actionHtml = `${reattemptBtnHtml}<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result on ${escapeHtml(announceState.publishTimeLabel)}</button>`;
           }
         } else if (isLive) {
-          statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px; display:inline-flex; align-items:center; gap:4px;"><i class="fa-solid fa-circle" style="font-size:8px;"></i>LIVE NOW</span>`;
+          const secsRemainingLive = Math.max(0, Math.floor((eMs - nowMs) / 1000));
+          const liveRemLabel = formatLiveTestCountdown(secsRemainingLive);
+          statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px; display:inline-flex; align-items:center; gap:4px;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="● LIVE · Ends in " data-lt-suffix="">● LIVE · Ends in ${liveRemLabel}</span>`;
           actionHtml = isMetaStillLoading
             ? disabledLoadingLiveBtnHtml
             : `
@@ -3355,14 +3435,53 @@ export function renderLiveTestsEverywhere() {
         dashLiveNowLtEl.textContent = String(liveNowItems.length);
       }
 
-      // Dashboard keeps Live Test cards hidden so the home screen stays uncluttered; full Live Contests live in the dedicated Live Tests tab.
+      // Show a compact Live Exam countdown strip on Dashboard whenever an exam is LIVE or starting soon
       const dashStripEl = document.getElementById('dashboard-live-tests-strip');
       if (dashStripEl) {
-        if (dashStripEl.dataset.rpRenderSig !== 'EMPTY' || dashStripEl.innerHTML !== '') {
-          dashStripEl.dataset.rpRenderSig = 'EMPTY';
-          dashStripEl.innerHTML = '';
+        const soonCutoffMs = nowMs + (24 * 60 * 60 * 1000);
+        const dashFeatured = [
+          ...liveNowItems,
+          ...upcomingItems.filter(lt => {
+            const sMs = new Date(lt.startTime).getTime();
+            return !isNaN(sMs) && sMs <= soonCutoffMs;
+          })
+        ].slice(0, 3);
+        if (dashFeatured.length === 0) {
+          if (dashStripEl.dataset.rpRenderSig !== 'EMPTY' || dashStripEl.innerHTML !== '') {
+            dashStripEl.dataset.rpRenderSig = 'EMPTY';
+            dashStripEl.innerHTML = '';
+          }
+          dashStripEl.style.display = 'none';
+        } else {
+          const renderSig = dashFeatured.map(lt => {
+            const sMs = new Date(lt.startTime).getTime();
+            const isLive = nowMs >= sMs;
+            return `${lt.id}:${isLive ? 'L' : 'U'}:${isBatchLockedDash(lt) ? '1' : '0'}`;
+          }).join('|');
+          if (dashStripEl.dataset.rpRenderSig !== renderSig) {
+            dashStripEl.dataset.rpRenderSig = renderSig;
+            dashStripEl.innerHTML = dashFeatured.map(lt => {
+              const sMs = new Date(lt.startTime).getTime();
+              const eMs = new Date(lt.endTime).getTime();
+              const isLive = nowMs >= sMs && nowMs < eMs;
+              const secs = Math.max(0, Math.floor(((isLive ? eMs : sMs) - nowMs) / 1000));
+              const countdownText = `${isLive ? 'Ends in ' : 'Starts in '}${formatLiveTestCountdown(secs)}`;
+              const safeTitle = escapeHtml(lt.title || 'Live Exam');
+              return `
+                <div class="rp-dash-live-countdown-chip${isLive ? ' is-live' : ''}" data-lt-card="1" data-lt-start="${sMs}" data-lt-end="${eMs}" data-lt-mode="${isLive ? 'live' : 'upcoming'}" onclick="navigateTo('livetests', true, true)" role="button" tabindex="0">
+                  <div class="rp-dash-live-chip-main">
+                    <span class="rp-dash-live-badge">${isLive ? 'LIVE NOW' : 'UPCOMING'}</span>
+                    <strong class="rp-dash-live-title">${safeTitle}</strong>
+                  </div>
+                  <div class="rp-dash-live-timer mono-num" data-lt-countdown="1" data-lt-start="${sMs}" data-lt-end="${eMs}" data-lt-mode="${isLive ? 'live' : 'upcoming'}">${escapeHtml(countdownText)}</div>
+                </div>
+              `;
+            }).join('');
+          } else {
+            _updateLiveTestCountdownsInPlace(dashStripEl, nowMs);
+          }
+          dashStripEl.style.display = 'grid';
         }
-        dashStripEl.style.display = 'none';
       }
 
       if (portalState.activeTab === 'livetests') {
@@ -3429,11 +3548,19 @@ export function renderLiveTestsEverywhere() {
             if (tickRes.phaseChanged || tickRes.count === 0 || (_ltTickCounter % 15 === 0)) {
               renderLiveTestsEverywhere();
             }
-          } else if (_ltTickCounter % 5 === 0) {
-            if (portalState.activeTab === 'dashboard') {
-              try { renderLiveTestsEverywhere(); } catch (e) {}
-            } else {
-              try { checkAndRenderLiveTestAutoReminders(); } catch (e) {}
+          } else {
+            const dashRoot = document.getElementById('dashboard-live-tests-strip');
+            const remBanner = document.getElementById('dashboard-live-test-reminder-banner');
+            const remToast = document.getElementById('global-live-test-reminder-toast');
+            const r1 = dashRoot ? _updateLiveTestCountdownsInPlace(dashRoot, tickNow) : { phaseChanged: false, count: 0 };
+            const r2 = remBanner ? _updateLiveTestCountdownsInPlace(remBanner, tickNow) : { phaseChanged: false, count: 0 };
+            const r3 = remToast ? _updateLiveTestCountdownsInPlace(remToast, tickNow) : { phaseChanged: false, count: 0 };
+            if (r1.phaseChanged || r2.phaseChanged || r3.phaseChanged || (_ltTickCounter % 5 === 0)) {
+              if (portalState.activeTab === 'dashboard') {
+                try { renderLiveTestsEverywhere(); } catch (e) {}
+              } else {
+                try { checkAndRenderLiveTestAutoReminders(); } catch (e) {}
+              }
             }
           }
         }, 1000);
@@ -3673,7 +3800,7 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
       questionCount: meta?.questionCount
     });
     const countdownText = isLive
-      ? `LIVE NOW`
+      ? `LIVE · Ends in ${formatLiveTestCountdown(secsLeftInExam)}`
       : `Starts in ${formatLiveTestCountdown(secsUntilStart)}`;
     const startClock = new Date(sMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const primaryBtn = isLive
@@ -3693,7 +3820,7 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
               <span class="rp-live-reminder-status-tag">${isLive ? 'LIVE EXAM STARTED' : 'AUTO-REMINDER ALERT'}</span>
               <span class="rp-live-reminder-cat-tag">${safeCat}</span>
               ${isLive
-                ? `<span class="rp-live-reminder-timer mono-num">${countdownText}</span>`
+                ? `<span class="rp-live-reminder-timer mono-num" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="LIVE · Ends in " data-lt-suffix="">${countdownText}</span>`
                 : `<span class="rp-live-reminder-timer mono-num" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="upcoming" data-lt-target-ms="${sMs}" data-lt-prefix="Starts in " data-lt-suffix="">${countdownText}</span>`}
             </div>
             <div class="rp-live-reminder-title">${safeTitle}</div>
@@ -3879,7 +4006,7 @@ export async function launchScheduledLiveTest(liveTestId) {
         if (existingAttempt.attempted && !canReattemptThisLiveTest) {
           const ann = getLiveTestResultAnnouncementState(lt);
           if (isFreeTierUser && lt.reattemptScope !== 'all') {
-            showToast('Free Tier (RP-Trail) allows 1 attempt per Live Test unless Admin enables "All Batches" reattempt. Showing your Live Result.');
+            showToast('Free Tier (RP-Trial) allows 1 attempt per Live Test unless Admin enables "All Batches" reattempt. Showing your Live Result.');
           } else if (nowMs < eMs && !lt.allowReattempt) {
             showToast('Reattempt is disabled by Admin for this Live Test. Showing your submission status.');
           } else if (ann.announced) {
@@ -4009,12 +4136,16 @@ export async function launchScheduledLiveTest(liveTestId) {
         const baseRuleObj = (resolvedRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[resolvedRuleKey])
           ? portalState.allEvaluationRules[resolvedRuleKey]
           : null;
-        const isAudioLiveCat = ltCat === 'audio';
+        const isAudioOrPitmanLiveCat = ltCat === 'audio' || ltCat === 'pitman';
         const clonedRule = baseRuleObj ? {
           ...baseRuleObj,
-          ...(isAudioLiveCat && ov.readingTimeMinutes !== null && ov.readingTimeMinutes !== undefined && String(ov.readingTimeMinutes) !== ''
+          ...(isAudioOrPitmanLiveCat && ov.readingTimeMinutes !== null && ov.readingTimeMinutes !== undefined && String(ov.readingTimeMinutes) !== ''
             ? { readingTimeMinutes: Number(ov.readingTimeMinutes) }
-            : {})
+            : {}),
+          ...(isAudioOrPitmanLiveCat && ov.readingTimeSeconds !== null && ov.readingTimeSeconds !== undefined && String(ov.readingTimeSeconds) !== ''
+            ? { readingTimeSeconds: Number(ov.readingTimeSeconds) }
+            : {}),
+          ...(ov.allowSkipReadingTime !== undefined ? { allowSkipReadingTime: Boolean(ov.allowSkipReadingTime) } : {})
         } : null;
 
         const slicePassageByWordRange = (text, wordFrom, wordTo) => {
@@ -4348,9 +4479,13 @@ export async function launchCombinedLiveTestStage(stageIdx) {
       const clonedStageRule = baseRuleObj ? {
         ...baseRuleObj,
         ...(effectiveStageMinutes !== null ? { timeLimit: effectiveStageMinutes, durationMinutes: effectiveStageMinutes } : {}),
-        ...(stageCat === 'audio' && stageOv && stageOv.readingTimeMinutes !== null && stageOv.readingTimeMinutes !== undefined && String(stageOv.readingTimeMinutes) !== ''
+        ...((stageCat === 'audio' || stageCat === 'pitman') && stageOv && stageOv.readingTimeMinutes !== null && stageOv.readingTimeMinutes !== undefined && String(stageOv.readingTimeMinutes) !== ''
           ? { readingTimeMinutes: Number(stageOv.readingTimeMinutes) }
-          : {})
+          : {}),
+        ...((stageCat === 'audio' || stageCat === 'pitman') && stageOv && stageOv.readingTimeSeconds !== null && stageOv.readingTimeSeconds !== undefined && String(stageOv.readingTimeSeconds) !== ''
+          ? { readingTimeSeconds: Number(stageOv.readingTimeSeconds) }
+          : {}),
+        ...(stageOv && stageOv.allowSkipReadingTime !== undefined ? { allowSkipReadingTime: Boolean(stageOv.allowSkipReadingTime) } : {})
       } : null;
       window.activeScheduledLiveTestObj = {
         ...stageLt,
@@ -4580,6 +4715,9 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
           return;
         }
 
+        if (typeof window.recordRecentOpenedItem === 'function') {
+          window.recordRecentOpenedItem({ type: 'video', id: cleanMatId || cleanRawUrl, title: cleanTitle || 'Video Lecture', url: cleanRawUrl, pdfUrl: String(attachedPdfUrl || '') });
+        }
         // Close #reader-modal if switching from Audio-Only mode so two fullscreen overlays never collide on mobile
         const readerModal = document.getElementById('reader-modal');
         if (readerModal && readerModal.style.display && readerModal.style.display !== 'none') {
@@ -4702,7 +4840,7 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
             <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 28px;" onclick="window.seekActiveMediaPlayerToInput('ref-video-jump-time-input')">Go</button>
             <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#cbd5e1; margin:0 0 0 4px;">
               Speed:
-              <select id="ref-video-speed-select" onchange="window.setActiveRefVideoSpeed && window.setActiveRefVideoSpeed(this.value)" title="${isRefVideoYouTube ? 'YouTube Playback Speed (up to 2.0x)' : 'Video Playback Speed (up to 4.0x)'}" style="width: 74px; padding: 3px 6px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #fff; font-size: 11.5px; font-weight: 800; margin: 0; min-height: 28px;">
+              <select id="ref-video-speed-select" onchange="window.setActiveRefVideoSpeed && window.setActiveRefVideoSpeed(this.value)" title="${isRefVideoYouTube ? 'Stream Playback Speed (up to 2.0x)' : 'Video Playback Speed (up to 4.0x)'}" style="width: 74px; padding: 3px 6px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #fff; font-size: 11.5px; font-weight: 800; margin: 0; min-height: 28px;">
                 <option value="0.5">0.5x</option>
                 <option value="0.75">0.75x</option>
                 <option value="1" selected>1.0x</option>
@@ -4737,10 +4875,54 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         const safeYtId = String(videoId || '').replace(/[^a-zA-Z0-9_-]/g, '');
 
         if (safeYtId) {
+          const stealthClipEnd = (clipCfg.endSec && clipCfg.endSec > 0) ? `&end=${Math.floor(clipCfg.endSec)}` : '';
+          const stealthClipStart = (clipCfg.startSec && clipCfg.startSec > 0) ? `&start=${Math.floor(clipCfg.startSec)}` : '';
           mediaHtml = `
-            <div style="position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; min-height: 0;">
+            <div class="rp-stealth-video-wrap" oncontextmenu="return false;">
               ${jumpBarHtml}
-              <iframe id="ref-youtube-video-iframe" data-yt-id="${escapeHtml(safeYtId)}" src="https://www.youtube.com/embed/${encodeURIComponent(safeYtId)}?autoplay=1&enablejsapi=1&playsinline=1${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:100%; flex:1; min-height:0; border:none;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+              <div class="rp-stealth-stage">
+                <iframe id="ref-youtube-video-iframe" class="rp-stealth-iframe" data-yt-id="${escapeHtml(safeYtId)}" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(safeYtId)}?autoplay=1&enablejsapi=1&playsinline=1&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&fs=0&cc_load_policy=0${stealthClipStart}${stealthClipEnd}&origin=${encodeURIComponent(window.location.origin)}" allow="accelerometer; autoplay; encrypted-media; gyroscope" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+                <div class="rp-stealth-edge-mask-top" aria-hidden="true"></div>
+                <div class="rp-stealth-edge-mask-bottom" aria-hidden="true"></div>
+                <div class="rp-stealth-shield" onclick="window.toggleStealthRefVideoPlayPause && window.toggleStealthRefVideoPlayPause()" oncontextmenu="return false;" title="Tap to Play / Pause"></div>
+                <div id="rp-stealth-pause-curtain" class="rp-stealth-pause-curtain" onclick="window.toggleStealthRefVideoPlayPause && window.toggleStealthRefVideoPlayPause()" oncontextmenu="return false;">
+                  <div class="rp-stealth-play-orb" aria-hidden="true"><i class="fa-solid fa-play"></i></div>
+                  <div class="rp-stealth-curtain-title">${escapeHtml(cleanTitle || 'RP Skill Course Lecture')}</div>
+                  <div class="rp-stealth-curtain-sub">Tap anywhere to play / resume course stream</div>
+                </div>
+              </div>
+              <div class="rp-stealth-ctrl-bar">
+                <div class="rp-stealth-seek-row">
+                  <span id="rp-stealth-cur-time" class="mono-num rp-stealth-time">00:00</span>
+                  <input type="range" id="rp-stealth-seek" class="rp-stealth-seek" min="0" max="${initialHintDurationSec > 0 ? Math.floor(initialHintDurationSec) : 100}" value="0" aria-label="Seek lecture timeline"
+                    onpointerdown="window.__rpStealthScrubbing=true"
+                    onpointerup="window.__rpStealthScrubbing=false"
+                    onpointercancel="window.__rpStealthScrubbing=false"
+                    oninput="window.seekStealthRefVideoTo(this.value)"
+                    onchange="window.__rpStealthScrubbing=false; window.seekStealthRefVideoTo(this.value)">
+                  <span id="rp-stealth-tot-time" class="mono-num rp-stealth-time is-total">${initialHintDurationSec > 0 ? escapeHtml(formatAudioTimeMmSs(initialHintDurationSec)) : '--:--'}</span>
+                </div>
+                <div class="rp-stealth-ctrl-row">
+                  <div class="rp-stealth-ctrl-group">
+                    <button type="button" id="rp-stealth-play-btn" class="rp-stealth-btn is-primary" onclick="window.toggleStealthRefVideoPlayPause()" title="Play / Pause" aria-label="Play or Pause"><i class="fa-solid fa-pause"></i></button>
+                    <button type="button" class="rp-stealth-btn" onclick="window.seekStealthRefVideoByOffset(-10)" title="Rewind 10s">-10s</button>
+                    <button type="button" class="rp-stealth-btn" onclick="window.seekStealthRefVideoByOffset(10)" title="Forward 10s">+10s</button>
+                  </div>
+                  <div class="rp-stealth-ctrl-group">
+                    <select class="rp-stealth-speed-sel" onchange="window.setActiveRefVideoSpeed && window.setActiveRefVideoSpeed(this.value)" title="Playback Speed (0.5x – 2.0x)">
+                      <option value="0.5">0.5x</option>
+                      <option value="0.75">0.75x</option>
+                      <option value="1" selected>1.0x</option>
+                      <option value="1.25">1.25x</option>
+                      <option value="1.5">1.5x</option>
+                      <option value="1.75">1.75x</option>
+                      <option value="2">2.0x</option>
+                    </select>
+                    <button type="button" id="rp-stealth-mute-btn" class="rp-stealth-btn" onclick="window.toggleStealthRefVideoMute()" title="Mute / Unmute" aria-label="Mute or Unmute"><i class="fa-solid fa-volume-high"></i></button>
+                    <button type="button" class="rp-stealth-btn" onclick="togglePortalFullscreen()" title="Fullscreen" aria-label="Fullscreen"><i class="fa-solid fa-expand"></i></button>
+                  </div>
+                </div>
+              </div>
             </div>
           `;
         }
@@ -4780,6 +4962,7 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
       }
 
       playerHost.innerHTML = mediaHtml;
+      bindVideoDoubleTapSeek(playerHost);
       const toggleJumpBtn = document.getElementById('ref-video-toggle-jump-btn');
       if (toggleJumpBtn) {
         const hasJumpBar = Boolean(document.getElementById('ref-video-jump-toolbar'));
@@ -4793,6 +4976,10 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
       // Automatically sync video duration from loaded video metadata & enforce Start/End clip bounds
       const html5Vid = document.getElementById('ref-html5-video-player');
       if (html5Vid) {
+        mountHtml5VideoSkipControls(html5Vid);
+        if (typeof window.attachVideoSpeedAndResume === 'function') {
+          window.attachVideoSpeedAndResume(html5Vid, cleanMatId || cleanRawUrl);
+        }
         if (typeof window.bindHtml5MediaClipBounds === 'function') {
           window.bindHtml5MediaClipBounds(html5Vid, clipCfg.startSec, clipCfg.endSec);
         }
@@ -4813,9 +5000,17 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         });
       } else if (url.includes('youtube.com') || url.includes('youtu.be')) {
         const ytId = extractYouTubeVideoId(url);
+        if (typeof window.initStealthRefVideoSync === 'function') {
+          window.initStealthRefVideoSync(initialHintDurationSec);
+        }
         if (ytId && typeof probeYouTubeVideoDuration === 'function') {
           probeYouTubeVideoDuration(ytId, (durSec) => {
             if (durSec && durSec > 0) {
+              window.__rpStealthDurationSec = durSec;
+              const seekEl = document.getElementById('rp-stealth-seek');
+              const totEl = document.getElementById('rp-stealth-tot-time');
+              if (seekEl) seekEl.max = String(Math.max(1, Math.floor(durSec)));
+              if (totEl) totEl.textContent = formatAudioTimeMmSs(durSec);
               if (typeof window.updateRefVideoJumpPresets === 'function') {
                 window.updateRefVideoJumpPresets(durSec);
               }
@@ -4945,6 +5140,7 @@ window.downloadActiveRefVideo = function() {
 
 window.setActiveRefVideoSpeed = function(rawRate) {
       const rate = Math.max(0.5, Math.min(4.0, parseFloat(rawRate) || 1.0));
+      if (typeof window.saveVideoSpeedPref === 'function') window.saveVideoSpeedPref(rate);
       const html5Vid = document.getElementById('ref-html5-video-player');
       if (html5Vid) {
         try {
@@ -4961,10 +5157,280 @@ window.setActiveRefVideoSpeed = function(rawRate) {
       if (ytFrame && ytFrame.contentWindow) {
         const ytSafe = Math.max(0.25, Math.min(2.0, rate));
         ytFrame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setPlaybackRate', args: [ytSafe] }), '*');
+        document.querySelectorAll('#ref-video-speed-select, .rp-stealth-speed-sel').forEach((sel) => {
+          if (sel && String(sel.value) !== String(ytSafe)) sel.value = String(ytSafe);
+        });
         if (rate > 2.0 && typeof showToast === 'function') {
-          showToast('YouTube embeds support up to 2.0x natively; uploaded/proxied videos support up to 4.0x.');
+          showToast('Stream playback supports up to 2.0x; uploaded course videos support up to 4.0x.');
         }
       }
+    };
+
+window.initStealthRefVideoSync = function(hintSec = 0) {
+      if (window.__rpStealthVideoTimer) {
+        clearInterval(window.__rpStealthVideoTimer);
+        window.__rpStealthVideoTimer = null;
+      }
+      window.__rpStealthPlaying = false;
+      window.__rpStealthMuted = false;
+      window.__rpStealthCurSec = 0;
+      window.__rpStealthDurationSec = Math.max(0, Number(hintSec || 0));
+
+      const syncUi = () => {
+        const playBtn = document.getElementById('rp-stealth-play-btn');
+        const curtain = document.getElementById('rp-stealth-pause-curtain');
+        const muteBtn = document.getElementById('rp-stealth-mute-btn');
+        const curEl = document.getElementById('rp-stealth-cur-time');
+        const totEl = document.getElementById('rp-stealth-tot-time');
+        const seekEl = document.getElementById('rp-stealth-seek');
+        if (playBtn) {
+          playBtn.innerHTML = window.__rpStealthPlaying
+            ? '<i class="fa-solid fa-pause"></i>'
+            : '<i class="fa-solid fa-play"></i>';
+        }
+        if (curtain) {
+          curtain.classList.toggle('is-playing', Boolean(window.__rpStealthPlaying));
+        }
+        if (muteBtn) {
+          muteBtn.innerHTML = window.__rpStealthMuted
+            ? '<i class="fa-solid fa-volume-xmark"></i>'
+            : '<i class="fa-solid fa-volume-high"></i>';
+        }
+        if (curEl) curEl.textContent = formatAudioTimeMmSs(window.__rpStealthCurSec || 0);
+        if (totEl && window.__rpStealthDurationSec > 0) totEl.textContent = formatAudioTimeMmSs(window.__rpStealthDurationSec);
+        if (seekEl && !window.__rpStealthScrubbing) {
+          if (window.__rpStealthDurationSec > 0) seekEl.max = String(Math.floor(window.__rpStealthDurationSec));
+          seekEl.value = String(Math.floor(window.__rpStealthCurSec || 0));
+        }
+      };
+
+      if (!window.__rpStealthYtMsgBound) {
+        window.__rpStealthYtMsgBound = true;
+        window.addEventListener('message', (evt) => {
+          try {
+            if (!evt || typeof evt.data !== 'string' || !evt.origin) return;
+            const host = new URL(evt.origin).hostname.toLowerCase();
+            if (host !== 'www.youtube.com' && host !== 'youtube.com' && host !== 'www.youtube-nocookie.com' && host !== 'youtube-nocookie.com') return;
+            const parsed = JSON.parse(evt.data);
+            if (!parsed || !parsed.info) return;
+            if (!document.getElementById('ref-youtube-video-iframe')) return;
+            if (typeof parsed.info.currentTime === 'number' && parsed.info.currentTime >= 0) {
+              window.__rpStealthCurSec = parsed.info.currentTime;
+              window.__lastMediaSeekSec = parsed.info.currentTime;
+            }
+            if (typeof parsed.info.duration === 'number' && parsed.info.duration > 0) {
+              window.__rpStealthDurationSec = parsed.info.duration;
+            }
+            if (typeof parsed.info.playerState === 'number') {
+              if (parsed.info.playerState === 1) window.__rpStealthPlaying = true;
+              else if (parsed.info.playerState === 2 || parsed.info.playerState === 0 || parsed.info.playerState === 5) window.__rpStealthPlaying = false;
+            }
+            if (typeof parsed.info.muted === 'boolean') {
+              window.__rpStealthMuted = parsed.info.muted;
+            }
+            syncUi();
+          } catch (_e) {}
+        });
+      }
+
+      const sendListenHandshake = () => {
+        const ifr = document.getElementById('ref-youtube-video-iframe');
+        if (ifr && ifr.contentWindow) {
+          try { ifr.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 2, channel: 'widget' }), '*'); } catch (_e) {}
+        }
+      };
+      setTimeout(sendListenHandshake, 400);
+      setTimeout(sendListenHandshake, 1300);
+      setTimeout(() => {
+        const ifr = document.getElementById('ref-youtube-video-iframe');
+        if (!ifr || !ifr.contentWindow) return;
+        const vKey = window._activeRefVideoDownloadMeta?.materialId || window._activeRefVideoDownloadMeta?.url || '';
+        const prefSpeed = (typeof window.getSavedVideoSpeedPref === 'function') ? Math.max(0.25, Math.min(2.0, window.getSavedVideoSpeedPref())) : 1;
+        if (prefSpeed !== 1) {
+          try { ifr.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setPlaybackRate', args: [prefSpeed] }), '*'); } catch (_e) {}
+        }
+        const savedSec = (vKey && typeof window.getSavedVideoResumeTimestamp === 'function') ? window.getSavedVideoResumeTimestamp(vKey) : 0;
+        if (savedSec > 10 && (!window.__rpStealthDurationSec || savedSec < window.__rpStealthDurationSec - 15)) {
+          try {
+            ifr.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [savedSec, true] }), '*');
+            window.__rpStealthCurSec = savedSec;
+            if (typeof window.showToast === 'function') {
+              const m = Math.floor(savedSec / 60);
+              const s = String(Math.floor(savedSec % 60)).padStart(2, '0');
+              window.showToast(`Resumed lecture at ${m}:${s} (${prefSpeed}x).`);
+            }
+          } catch (_e) {}
+        }
+      }, 1500);
+
+      window.__rpStealthVideoTimer = setInterval(() => {
+        if (!document.getElementById('ref-youtube-video-iframe')) {
+          clearInterval(window.__rpStealthVideoTimer);
+          window.__rpStealthVideoTimer = null;
+          return;
+        }
+        if (window.__rpStealthPlaying && !window.__rpStealthScrubbing) {
+          window.__rpStealthCurSec = (window.__rpStealthCurSec || 0) + 0.5;
+          if (window.__rpStealthDurationSec > 0 && window.__rpStealthCurSec > window.__rpStealthDurationSec) {
+            window.__rpStealthCurSec = window.__rpStealthDurationSec;
+          }
+          window.__lastMediaSeekSec = window.__rpStealthCurSec;
+          const vKey = window._activeRefVideoDownloadMeta?.materialId || window._activeRefVideoDownloadMeta?.url || '';
+          if (vKey && typeof window.saveVideoResumeTimestamp === 'function') {
+            window.saveVideoResumeTimestamp(vKey, window.__rpStealthCurSec);
+          }
+          syncUi();
+        }
+      }, 500);
+      syncUi();
+    };
+
+window.toggleStealthRefVideoPlayPause = function() {
+      const ifr = document.getElementById('ref-youtube-video-iframe');
+      if (!ifr || !ifr.contentWindow) return;
+      const nextPlay = !window.__rpStealthPlaying;
+      window.__rpStealthPlaying = nextPlay;
+      try {
+        ifr.contentWindow.postMessage(JSON.stringify({ event: 'command', func: nextPlay ? 'playVideo' : 'pauseVideo', args: [] }), '*');
+      } catch (_e) {}
+      const playBtn = document.getElementById('rp-stealth-play-btn');
+      const curtain = document.getElementById('rp-stealth-pause-curtain');
+      if (playBtn) playBtn.innerHTML = nextPlay ? '<i class="fa-solid fa-pause"></i>' : '<i class="fa-solid fa-play"></i>';
+      if (curtain) curtain.classList.toggle('is-playing', nextPlay);
+    };
+
+window.seekStealthRefVideoTo = function(rawSec) {
+      const sec = Math.max(0, Math.floor(Number(rawSec) || 0));
+      window.__rpStealthCurSec = sec;
+      window.__lastMediaSeekSec = sec;
+      const curEl = document.getElementById('rp-stealth-cur-time');
+      const seekEl = document.getElementById('rp-stealth-seek');
+      if (curEl) curEl.textContent = formatAudioTimeMmSs(sec);
+      if (seekEl) seekEl.value = String(sec);
+      const ifr = document.getElementById('ref-youtube-video-iframe');
+      if (ifr && ifr.contentWindow) {
+        try {
+          ifr.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [sec, true] }), '*');
+        } catch (_e) {}
+      }
+    };
+
+window.seekStealthRefVideoByOffset = function(deltaSec) {
+      const next = Math.max(0, Math.floor((Number(window.__rpStealthCurSec || 0)) + Number(deltaSec || 0)));
+      window.seekStealthRefVideoTo(next);
+    };
+
+function showVideoSkipRipple(host, deltaSec) {
+      if (!host) return;
+      const old = host.querySelector('.rp-vid-tap-ripple');
+      if (old) old.remove();
+      const pill = document.createElement('div');
+      pill.className = `rp-vid-tap-ripple ${deltaSec < 0 ? 'is-left' : 'is-right'}`;
+      pill.setAttribute('aria-hidden', 'true');
+      pill.innerHTML = deltaSec < 0
+        ? `<i class="fa-solid fa-rotate-left"></i><span>−${Math.abs(deltaSec)}s</span>`
+        : `<span>+${Math.abs(deltaSec)}s</span><i class="fa-solid fa-rotate-right"></i>`;
+      host.appendChild(pill);
+      setTimeout(() => { try { pill.remove(); } catch (_e) {} }, 650);
+    }
+
+window.skipActiveRefVideoByOffset = function(deltaSec) {
+      const delta = Number(deltaSec || 0);
+      if (!delta) return;
+      const html5Vid = document.getElementById('ref-html5-video-player');
+      const host = document.getElementById('ref-video-player-host');
+      if (html5Vid) {
+        const cur = Number(html5Vid.currentTime || 0);
+        const dur = Number(html5Vid.duration);
+        const maxDur = Number.isFinite(dur) && dur > 0 ? dur : Infinity;
+        const next = Math.max(0, Math.min(maxDur, cur + delta));
+        try { html5Vid.currentTime = next; } catch (_e) {}
+        if (host) showVideoSkipRipple(host, delta);
+        return;
+      }
+      if (typeof window.seekStealthRefVideoByOffset === 'function') {
+        window.seekStealthRefVideoByOffset(delta);
+        if (host) showVideoSkipRipple(host, delta);
+      }
+    };
+
+function mountHtml5VideoSkipControls(html5Vid) {
+      if (!html5Vid || !html5Vid.parentElement) return;
+      if (document.getElementById('rp-html5-skip-bar')) return;
+      const bar = document.createElement('div');
+      bar.id = 'rp-html5-skip-bar';
+      bar.className = 'rp-html5-skip-bar';
+      bar.setAttribute('role', 'group');
+      bar.setAttribute('aria-label', 'Quick video skip controls');
+      bar.innerHTML = `
+        <button type="button" class="rp-html5-skip-btn" onclick="window.skipActiveRefVideoByOffset && window.skipActiveRefVideoByOffset(-10)" title="Rewind 10 seconds" aria-label="Rewind 10 seconds"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> -10s</button>
+        <span class="rp-html5-skip-hint">Double-tap left / right to skip</span>
+        <button type="button" class="rp-html5-skip-btn" onclick="window.skipActiveRefVideoByOffset && window.skipActiveRefVideoByOffset(10)" title="Forward 10 seconds" aria-label="Forward 10 seconds">+10s <i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+      `;
+      html5Vid.parentElement.appendChild(bar);
+    }
+
+let _rpVidLastTapTime = 0;
+let _rpVidLastTapSide = '';
+function bindVideoDoubleTapSeek(playerHost) {
+      if (!playerHost || window._rpVidDoubleTapHost === playerHost) return;
+      window._rpVidDoubleTapHost = playerHost;
+      const isInteractiveTarget = (el) => {
+        if (!el || typeof el.closest !== 'function') return false;
+        return Boolean(el.closest('button, input, select, textarea, a, .rp-stealth-ctrl-bar, .rp-html5-skip-bar, #ref-video-jump-toolbar'));
+      };
+      const handleSideSeek = (clientX, clientY, allowBottomControlsGap) => {
+        const rect = playerHost.getBoundingClientRect();
+        if (!rect || rect.width < 40 || rect.height < 40) return false;
+        if (allowBottomControlsGap && clientY > rect.bottom - 56) return false;
+        const relX = (clientX - rect.left) / rect.width;
+        if (relX <= 0.4) {
+          window.skipActiveRefVideoByOffset(-10);
+          return true;
+        }
+        if (relX >= 0.6) {
+          window.skipActiveRefVideoByOffset(10);
+          return true;
+        }
+        return false;
+      };
+      playerHost.addEventListener('touchend', (ev) => {
+        if (isInteractiveTarget(ev.target)) return;
+        const touch = ev.changedTouches && ev.changedTouches[0];
+        if (!touch) return;
+        const rect = playerHost.getBoundingClientRect();
+        if (!rect || rect.width < 40) return;
+        if (touch.clientY > rect.bottom - 56) return;
+        const relX = (touch.clientX - rect.left) / rect.width;
+        const side = relX <= 0.4 ? 'left' : (relX >= 0.6 ? 'right' : '');
+        if (!side) return;
+        const now = Date.now();
+        if (_rpVidLastTapSide === side && (now - _rpVidLastTapTime) <= 320) {
+          _rpVidLastTapTime = 0;
+          _rpVidLastTapSide = '';
+          ev.preventDefault();
+          handleSideSeek(touch.clientX, touch.clientY, true);
+        } else {
+          _rpVidLastTapTime = now;
+          _rpVidLastTapSide = side;
+        }
+      }, { passive: false });
+      playerHost.addEventListener('dblclick', (ev) => {
+        if (isInteractiveTarget(ev.target)) return;
+        handleSideSeek(ev.clientX, ev.clientY, true);
+      });
+    }
+
+window.toggleStealthRefVideoMute = function() {
+      const ifr = document.getElementById('ref-youtube-video-iframe');
+      if (!ifr || !ifr.contentWindow) return;
+      const nextMuted = !window.__rpStealthMuted;
+      window.__rpStealthMuted = nextMuted;
+      try {
+        ifr.contentWindow.postMessage(JSON.stringify({ event: 'command', func: nextMuted ? 'mute' : 'unMute', args: [] }), '*');
+      } catch (_e) {}
+      const muteBtn = document.getElementById('rp-stealth-mute-btn');
+      if (muteBtn) muteBtn.innerHTML = nextMuted ? '<i class="fa-solid fa-volume-xmark"></i>' : '<i class="fa-solid fa-volume-high"></i>';
     };
 
 window.fallbackRefDriveVideoToPreview = function(previewUrl) {
@@ -5081,6 +5547,10 @@ window.toggleCompactViewerChrome = function(viewerType, hideBar) {
     };
 
 export function closeReferenceVideoModal() {
+      if (window.__rpStealthVideoTimer) {
+        clearInterval(window.__rpStealthVideoTimer);
+        window.__rpStealthVideoTimer = null;
+      }
       const modal = document.getElementById('reference-video-modal');
       const playerHost = document.getElementById('ref-video-player-host');
       const viewport = document.getElementById('ref-video-modal-viewport');
@@ -5345,8 +5815,8 @@ export function syncDictationWpmOptionsAndBounds(opts = {}) {
       currentDictationWpm = targetWpm;
 
       const buildOptionSet = (listBounds) => {
-        const set = new Set(listBounds.options);
-        if (targetWpm >= listBounds.minWpm && targetWpm <= listBounds.maxWpm) {
+        const set = new Set(listBounds.options.filter((w) => w % 5 === 0));
+        if (targetWpm % 5 === 0 && targetWpm >= listBounds.minWpm && targetWpm <= listBounds.maxWpm) {
           set.add(targetWpm);
         }
         return Array.from(set).sort((a, b) => a - b);
@@ -5360,7 +5830,7 @@ export function syncDictationWpmOptionsAndBounds(opts = {}) {
           .join('');
         mainSelect.value = String(targetWpm);
         mainSelect.title = bounds.isYouTubeCapped
-          ? `YouTube supports up to 2.0x (${bounds.maxWpm} WPM for ${bounds.baseWpm} WPM base)`
+          ? `Stream audio supports up to 2.0x (${bounds.maxWpm} WPM for ${bounds.baseWpm} WPM base)`
           : `Target Dictation Speed (up to ${bounds.maxWpm} WPM)`;
       }
 
@@ -5459,7 +5929,7 @@ export function updateSyncAudioWpmUI() {
       const headerSelect = document.getElementById('audio-tab-target-wpm-select');
       if (headerSelect) {
         const hasOpt = Array.from(headerSelect.options).some(o => parseInt(o.value, 10) === targetWpm);
-        if (!hasOpt && targetWpm >= bounds.minWpm && targetWpm <= bounds.maxWpm) {
+        if (!hasOpt && targetWpm % 5 === 0 && targetWpm >= bounds.minWpm && targetWpm <= bounds.maxWpm) {
           const opt = document.createElement('option');
           opt.value = String(targetWpm);
           opt.textContent = `${targetWpm} WPM`;
@@ -5700,7 +6170,10 @@ if (typeof window !== 'undefined' && !window.__rpAudioVisibilityGuardBound) {
 export function setAudioSpeed(rate, btn, wpmLabel = null, opts = {}) {
       const silent = Boolean(opts && opts.silent);
       const baseWpm = (window.isAudioSpeedSyncedWithWpm !== false && window.detectedSourceAudioBaseWpm) ? window.detectedSourceAudioBaseWpm : 80;
-      const computedWpm = wpmLabel || Math.max(40, Math.min(320, Math.round((Number(rate) || 1.0) * baseWpm)));
+      const rawComputedWpm = wpmLabel || Math.max(40, Math.min(320, Math.round((Number(rate) || 1.0) * baseWpm)));
+      const computedWpm = window.isAudioSpeedSyncedWithWpm !== false
+        ? Math.max(40, Math.min(320, Math.round(rawComputedWpm / 5) * 5))
+        : rawComputedWpm;
       currentDictationWpm = computedWpm;
       const surgeDelta = window.isVariableSpeedDictationEnabled ? (Number(window._activeSurgeWpmDelta) || 0) : 0;
       const effectiveWpm = Math.max(40, Math.min(320, computedWpm + surgeDelta));
@@ -5841,12 +6314,12 @@ export function restartYouTubeAudio(videoId, startSec = 0) {
             setTimeout(() => sendYouTubeAudioCommand('setPlaybackRate', [ytRate]), ms);
           });
         } else {
-          iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
+          iframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&enablejsapi=1&modestbranding=1&rel=0&iv_load_policy=3&origin=${encodeURIComponent(window.location.origin)}`;
           [400, 1000, 1800].forEach((ms) => {
             setTimeout(() => sendYouTubeAudioCommand('setPlaybackRate', [ytRate]), ms);
           });
         }
-        showToast('YouTube Audio restarted.');
+        showToast('Dictation audio restarted.');
       }
     }
 
@@ -6219,6 +6692,56 @@ export function closeEmbeddedImageModal() {
 
 export let pdfZoomLevel = 1.0;
 
+let pdfFitMode = (() => {
+  try {
+    return (typeof localStorage !== 'undefined' && localStorage.getItem('rp_pdf_fit_mode_v1') === 'width') ? 'width' : 'page';
+  } catch (_e) {
+    return 'page';
+  }
+})();
+
+export function getPdfFitMode() {
+  return pdfFitMode;
+}
+
+function syncPdfFitModeButton() {
+  const btn = document.getElementById('rp-pdf-fit-mode-btn');
+  if (!btn) return;
+  const isWidth = pdfFitMode === 'width';
+  btn.classList.toggle('is-width', isWidth);
+  btn.setAttribute('aria-pressed', isWidth ? 'true' : 'false');
+  btn.title = isWidth ? 'Currently Fit Width — click for Fit Page' : 'Currently Fit Page — click for Fit Width';
+  btn.setAttribute('aria-label', isWidth ? 'Fit Width active. Switch to Fit Page' : 'Fit Page active. Switch to Fit Width');
+  btn.innerHTML = isWidth
+    ? '<i class="fa-solid fa-arrows-left-right" aria-hidden="true"></i> <span>Fit Width</span>'
+    : '<i class="fa-regular fa-file" aria-hidden="true"></i> <span>Fit Page</span>';
+}
+
+export function togglePdfFitMode() {
+  pdfFitMode = pdfFitMode === 'width' ? 'page' : 'width';
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('rp_pdf_fit_mode_v1', pdfFitMode);
+    }
+  } catch (_e) {}
+  pdfZoomLevel = 1.0;
+  syncPdfFitModeButton();
+  if (customPdfDoc) {
+    renderCustomPdfPage(customPdfPageNum);
+  } else {
+    applyFallbackPdfZoomLayout();
+  }
+  updateCustomPdfIndicatorOnly();
+  if (typeof showToast === 'function') {
+    showToast(pdfFitMode === 'width' ? 'PDF view: Fit Width' : 'PDF view: Fit Page');
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.getPdfFitMode = getPdfFitMode;
+  window.togglePdfFitMode = togglePdfFitMode;
+}
+
 export let customPdfDoc = null;
 
 export let customPdfPageNum = 1;
@@ -6580,6 +7103,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         : (typeof opts === 'string' && opts.trim() ? { materialId: opts.trim() } : null);
       const optMatId = normalizedOpts?.materialId ? String(normalizedOpts.materialId).trim() : '';
       const initialNormalizedUrl = _normalizeExternalDocUrlForReader(pdfUrl);
+      if (typeof window.recordRecentOpenedItem === 'function' && !normalizedOpts?.isAudioMode && docTitle && (optMatId || initialNormalizedUrl)) {
+        window.recordRecentOpenedItem({ type: 'pdf', id: optMatId || initialNormalizedUrl, title: docTitle, url: String(pdfUrl || ''), accessLevel: String(accessLevel || 'public'), targetBatch: String(targetBatch || '') });
+      }
       const findOptMat = () => {
         const allKnownMatsForPdf = [
           ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
@@ -6759,17 +7285,23 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       const inlineControls = document.getElementById('reader-modal-inline-controls');
       if (inlineControls) {
         inlineControls.innerHTML = `
-          <button type="button" class="rp-viewer-ico-btn" id="pdf-prev-page-btn" onclick="changeCustomPdfPage(-1)" title="Previous Page" aria-label="Previous Page"><i class="fa-solid fa-chevron-left"></i></button>
-          <label id="custom-pdf-page-jump-wrap" class="mono-num rp-pdf-page-jump-pill" title="Click to jump directly to a page" onclick="const inp=document.getElementById('custom-pdf-page-input'); if(inp){inp.focus(); inp.select();}">
-            <input type="number" id="custom-pdf-page-input" min="1" value="1" aria-label="Jump to page" onchange="jumpToCustomPdfPage(this.value)" onkeydown="if(event.key==='Enter'){jumpToCustomPdfPage(this.value);this.blur();}" onfocus="this.select()">
-            <span id="custom-pdf-page-indicator">/ 1 · 100%</span>
-          </label>
-          <button type="button" class="rp-viewer-ico-btn" id="pdf-next-page-btn" onclick="changeCustomPdfPage(1)" title="Next Page" aria-label="Next Page"><i class="fa-solid fa-chevron-right"></i></button>
-          <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(-0.2)" title="Zoom Out (-)" aria-label="Zoom Out">${zoomOutSvg}</button>
-          <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(0.2)" title="Zoom In (+)" aria-label="Zoom In">${zoomInSvg}</button>
-          <button type="button" class="rp-viewer-ico-btn" onclick="resetPdfZoom()" title="Reset Zoom (100%)" aria-label="Reset Zoom"><i class="fa-solid fa-compress"></i></button>
+          <div class="rp-pdf-toolbar-cluster" role="group" aria-label="Page navigation">
+            <button type="button" class="rp-viewer-ico-btn" id="pdf-prev-page-btn" onclick="changeCustomPdfPage(-1)" title="Previous Page" aria-label="Previous Page"><i class="fa-solid fa-chevron-left"></i></button>
+            <label id="custom-pdf-page-jump-wrap" class="mono-num rp-pdf-page-jump-pill" title="Click to jump directly to a page" onclick="const inp=document.getElementById('custom-pdf-page-input'); if(inp){inp.focus(); inp.select();}">
+              <input type="number" id="custom-pdf-page-input" min="1" value="1" aria-label="Jump to page" onchange="jumpToCustomPdfPage(this.value)" onkeydown="if(event.key==='Enter'){jumpToCustomPdfPage(this.value);this.blur();}" onfocus="this.select()">
+              <span id="custom-pdf-page-indicator">/ 1 · 100%</span>
+            </label>
+            <button type="button" class="rp-viewer-ico-btn" id="pdf-next-page-btn" onclick="changeCustomPdfPage(1)" title="Next Page" aria-label="Next Page"><i class="fa-solid fa-chevron-right"></i></button>
+          </div>
+          <div class="rp-pdf-toolbar-cluster" role="group" aria-label="Zoom controls">
+            <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(-0.2)" title="Zoom Out (-)" aria-label="Zoom Out">${zoomOutSvg}</button>
+            <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(0.2)" title="Zoom In (+)" aria-label="Zoom In">${zoomInSvg}</button>
+            <button type="button" class="rp-viewer-ico-btn" onclick="resetPdfZoom()" title="Reset Zoom (100%)" aria-label="Reset Zoom"><i class="fa-solid fa-compress"></i></button>
+            <button type="button" id="rp-pdf-fit-mode-btn" class="rp-pdf-fit-btn" onclick="togglePdfFitMode()" title="Toggle Fit Width / Fit Page" aria-pressed="false"></button>
+          </div>
           ${downloadBtnHtml}
         `;
+        syncPdfFitModeButton();
       }
       if (typeof window.toggleCompactViewerChrome === 'function') {
         window.toggleCompactViewerChrome('reader', false);
@@ -7706,7 +8238,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
             const rawNumPages = customPdfDoc.numPages || 1;
             const previewCap = Number(window.__activeReaderDocMeta?.maxPreviewPages || 0);
             customPdfTotalPages = previewCap > 0 ? Math.min(rawNumPages, previewCap) : rawNumPages;
-            customPdfPageNum = 1;
+            customPdfPageNum = (typeof window.getSavedPdfResumePage === 'function' && customPdfTotalPages > 1)
+              ? window.getSavedPdfResumePage(customPdfTotalPages)
+              : 1;
             customPdfFallbackUnbounded = false;
             customPdfFallbackIsDrivePreview = false;
             if (typeof window.__rpSetActivePdfProgressUi === 'function') {
@@ -8019,6 +8553,7 @@ export function updateCustomPdfIndicatorOnly() {
           ? (previewCap > 0 && customPdfPageNum >= previewCap)
           : (customPdfPageNum >= customPdfTotalPages);
       }
+      syncPdfFitModeButton();
     }
 
 export function jumpToCustomPdfPage(rawPage) {
@@ -8079,7 +8614,8 @@ function applyFallbackPdfZoomLayout() {
       const containerH = (scrollContainer && scrollContainer.clientHeight > 120) ? scrollContainer.clientHeight : ((window.innerHeight || 640) - topBarH);
       const baseWidth = Math.max(240, containerW - 14);
       const baseHeight = Math.max(180, containerH - 14);
-      const zoomedWidth = Math.round(baseWidth * pdfZoomLevel);
+      const effectiveBaseWidth = pdfFitMode === 'width' ? Math.max(baseWidth, containerW - 6) : baseWidth;
+      const zoomedWidth = Math.round(effectiveBaseWidth * pdfZoomLevel);
       const zoomedHeight = Math.round(baseHeight * pdfZoomLevel);
 
       fallbackEl.style.maxWidth = 'none';
@@ -8106,6 +8642,7 @@ export async function renderCustomPdfPage(pageNum) {
       }
       customPdfRendering = true;
       _customPdfPendingPage = null;
+      if (typeof window.savePdfLastPage === 'function') window.savePdfLastPage(pageNum);
       try {
         const page = await customPdfDoc.getPage(pageNum);
         let scrollContainer = document.getElementById('custom-pdf-scroll-container');
@@ -8120,8 +8657,8 @@ export async function renderCustomPdfPage(pageNum) {
         const containerAvailH = Math.max(260, ((scrollContainer && scrollContainer.clientHeight > 120) ? scrollContainer.clientHeight : ((window.innerHeight || 640) - topBarH)) - 24);
         const fitWidthScale = containerAvailW / Math.max(1, unscaledViewport.width);
         const fitHeightScale = containerAvailH / Math.max(1, unscaledViewport.height);
-        // True Fit-to-Screen: fits full page width & height inside the screen on open across mobile, tablet & desktop
-        const fitScale = Math.min(fitWidthScale, fitHeightScale);
+        // #10 Fit Width / Fit Page toggle: 'width' fills available horizontal width; 'page' fits whole page inside screen
+        const fitScale = pdfFitMode === 'width' ? fitWidthScale : Math.min(fitWidthScale, fitHeightScale);
         const effectiveScale = Math.max(0.25, Math.min(4.5, fitScale * pdfZoomLevel));
         const viewport = page.getViewport({ scale: effectiveScale });
 
@@ -8773,10 +9310,10 @@ export function renderAdminEvaluationRulesTable() {
               : (rule.backspaceMode === 'until_space' ? 'UNTIL SPACEBAR' : (rule.backspaceMode || 'on').toUpperCase()));
         const wordRuleDisplay = isCbtRule
           ? `<span style="color:#16a34a;font-weight:800;">+${rule.cbtCorrectMarks ?? 1}</span> / <span style="color:#dc2626;font-weight:800;">-${rule.cbtWrongMarks ?? 0.25}</span>${Array.isArray(rule.cbtSectionGroups) && rule.cbtSectionGroups.length > 0 ? `<div style="font-size:10.5px;color:var(--text-muted);">${rule.cbtSectionGroups.length} Sec Group(s)</div>` : ''}`
-          : (rule.wordCountRule === '5stroke' ? '5 Strokes = 1 Word' : '1 Space = 1 Word');
+          : (rule.wordCountRule === '5stroke' ? '5 Chars (Strokes) = 1 Word' : '1 Space = 1 Word');
         const effInitMode = rule.initialWordsMode || rule.minInitialWordsMode || 'all';
         const effInitWords = parseInt(rule.initialWords ?? rule.minInitialWords) || 0;
-        const initUnit = rule.wordCountRule === '5stroke' ? 'Strokes' : 'Words';
+        const initUnit = rule.wordCountRule === '5stroke' ? 'Chars (Strokes)' : 'Words';
         const initWordsLabel = isCbtRule
           ? `${rule.timeLimit || 20}m (${rule.cbtTimerMode === 'sectional' ? `Sec: ${rule.cbtDefaultSectionTime || 20}m` : 'Full Exam'})`
           : ((effInitMode === 'all' || effInitMode === 'complete' || effInitWords <= 0)
@@ -10469,8 +11006,8 @@ function _syncActiveWordRangeToLiveReadAloudAndClock() {
         const activeW = rangeInfo.sliceWords.length;
         const activeS = rangeInfo.sliceText.length;
         statsBadge.textContent = (rangeInfo.isPartialRange && !window.activeScheduledLiveTestObj)
-          ? `Words ${rangeInfo.fromW}–${rangeInfo.toW} · ${activeW} Words · ${activeS} Strokes`
-          : `${activeW} Words · ${activeS} Strokes`;
+          ? `Words ${rangeInfo.fromW}–${rangeInfo.toW} · ${activeW.toLocaleString()} Words · ${activeS.toLocaleString()} Chars`
+          : `${activeW.toLocaleString()} Words · ${activeS.toLocaleString()} Chars`;
       }
       if (st && !st.active && rangeInfo.sliceWords.length > 0) {
         st.words = rangeInfo.sliceWords;
@@ -11541,6 +12078,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       }
 
       if (action === 'stop') {
+        if (typeof window.cancel321Cue === 'function') window.cancel321Cue();
         window.__rpAudioPlaybackToken = (window.__rpAudioPlaybackToken || 0) + 1;
         window.__rpTtsSessionToken = (window.__rpTtsSessionToken || 0) + 1;
         if (window.__rpTtsQueueState) window.__rpTtsQueueState.active = false;
@@ -11592,6 +12130,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       }
 
       if (action === 'pause') {
+        if (typeof window.cancel321Cue === 'function') window.cancel321Cue();
         window.__rpAudioPlaybackToken = (window.__rpAudioPlaybackToken || 0) + 1;
         cancelPreAudioStartAutoBeep();
         stopWordPauseYouTubeTimer();
@@ -11639,6 +12178,12 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
             statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Playing (${currentDictationWpm || 80} WPM)`;
           }
           return;
+        }
+        if (!fromWordEngine && !options._after321Cue && typeof window.isDictation321CueEnabled === 'function' && window.isDictation321CueEnabled() && typeof window.runOptional321CueThen === 'function') {
+          const startedCue = window.runOptional321CueThen(() => {
+            playOrVerifyStenoshalaDictationAudio('play', { ...options, _after321Cue: true });
+          });
+          if (startedCue) return;
         }
       }
 
@@ -11906,7 +12451,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
         if (statusBadge) {
           statusBadge.style.color = '#16a34a';
-          statusBadge.innerHTML = `<i class="fa-brands fa-youtube"></i> Audio Playing (${currentDictationWpm || 80} WPM)`;
+          statusBadge.innerHTML = `<i class="fa-solid fa-headphones"></i> Audio Playing (${currentDictationWpm || 80} WPM)`;
         }
         return;
       }
@@ -12129,7 +12674,7 @@ export function classifyAndConvertVoiceMediaUrl(rawInputUrl) {
           isDrive: false,
           driveId: '',
           ytVideoId: ytId,
-          streamUrl: ytId ? `https://www.youtube.com/embed/${ytId}?autoplay=0&enablejsapi=1&vq=tiny&playsinline=1&controls=0&rel=0&origin=${encodeURIComponent(window.location.origin)}` : '',
+          streamUrl: ytId ? `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=0&enablejsapi=1&vq=tiny&playsinline=1&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&origin=${encodeURIComponent(window.location.origin)}` : '',
           label: 'Audio'
         };
       }
@@ -12241,11 +12786,34 @@ export function configureActiveTestModalChrome(mode) {
         window.pushActiveExamHistoryGuard();
       }
 
+      if (window.__rpDictationLiveTimerInterval) {
+        clearInterval(window.__rpDictationLiveTimerInterval);
+        window.__rpDictationLiveTimerInterval = null;
+      }
+
       if (isDictationRoom) {
-        // Step 1 Dictation Room: clean header with title + direct Fullscreen button + Exit button (no Tools button/drawer)
+        // Step 1 Dictation Room: clean header with title + direct Fullscreen button + Exit button (and live exam countdown pill if running inside a scheduled live exam)
         document.body.classList.remove('reading-time-fullscreen-lock');
         if (zoomWrap) zoomWrap.style.display = 'none';
-        if (timerWrap) timerWrap.style.display = 'none';
+        const hasActiveLiveEnd = Boolean(window.activeScheduledLiveTestEndTime && window.activeScheduledLiveTestEndTime > Date.now());
+        if (timerWrap) {
+          timerWrap.style.display = hasActiveLiveEnd ? 'inline-flex' : 'none';
+          if (hasActiveLiveEnd) {
+            const syncDictLiveClock = () => {
+              const modalEl = document.getElementById('active-test-modal');
+              const timerTextEl = document.getElementById('test-timer');
+              if (!modalEl || modalEl.style.display === 'none' || !window.activeScheduledLiveTestEndTime) {
+                clearInterval(window.__rpDictationLiveTimerInterval);
+                window.__rpDictationLiveTimerInterval = null;
+                return;
+              }
+              const secsLeft = Math.max(0, Math.floor((window.activeScheduledLiveTestEndTime - Date.now()) / 1000));
+              if (timerTextEl) timerTextEl.textContent = `Live ${formatLiveTestCountdown(secsLeft)}`;
+            };
+            syncDictLiveClock();
+            window.__rpDictationLiveTimerInterval = setInterval(syncDictLiveClock, 1000);
+          }
+        }
         if (liveHeaderWrap) liveHeaderWrap.style.display = 'none';
         if (inlineWords) inlineWords.style.display = 'none';
         if (toolsToggleBtn) toolsToggleBtn.style.display = 'none';
@@ -12369,11 +12937,14 @@ export function triggerRuleReadingTimeBeforeTest(rules, onUnlockStartTimer) {
       const ruleLabel = document.getElementById('mandatory-reading-rule-label');
       const inputEl = document.getElementById('test-user-input');
 
-      const readingMins = (rules && rules.readingTimeMinutes !== undefined && !isNaN(rules.readingTimeMinutes))
-        ? Math.max(0, Number(rules.readingTimeMinutes))
-        : 2;
+      let totalSec = 120;
+      if (rules && rules.readingTimeSeconds !== undefined && rules.readingTimeSeconds !== null && !isNaN(rules.readingTimeSeconds)) {
+        totalSec = Math.max(0, Math.round(Number(rules.readingTimeSeconds)));
+      } else if (rules && rules.readingTimeMinutes !== undefined && !isNaN(rules.readingTimeMinutes)) {
+        totalSec = Math.max(0, Math.round(Number(rules.readingTimeMinutes) * 60));
+      }
 
-      if (readingMins <= 0 || !readingBanner || !timerDisplay) {
+      if (totalSec <= 0 || !readingBanner || !timerDisplay) {
         document.body.classList.remove('reading-time-fullscreen-lock');
         if (readingBanner) {
           readingBanner.classList.add('hidden');
@@ -12388,7 +12959,14 @@ export function triggerRuleReadingTimeBeforeTest(rules, onUnlockStartTimer) {
         return;
       }
 
-      const totalSec = Math.max(1, Math.round(readingMins * 60));
+      const formatReadDurationLabel = (secs) => {
+        const s = Math.max(1, Math.round(secs));
+        if (s < 60) return `${s} Sec`;
+        const m = Math.floor(s / 60);
+        const rem = s % 60;
+        return rem === 0 ? `${m} Min` : `${m}m ${rem}s`;
+      };
+      const readLabelText = formatReadDurationLabel(totalSec);
       let remainingSec = totalSec;
       __pendingReadingUnlockCallback = onUnlockStartTimer;
 
@@ -12411,10 +12989,13 @@ export function triggerRuleReadingTimeBeforeTest(rules, onUnlockStartTimer) {
       }
       const skipReadingBtn = document.getElementById('mandatory-reading-skip-btn');
       const liveStrictNote = document.getElementById('mandatory-reading-strict-note');
-      const isStrictLiveReading = Boolean(
-        window.activeScheduledLiveTestObj &&
-        window.activeScheduledLiveTestObj.customOverrides?.allowSkipReadingTime !== true
-      );
+      const liveOvAllowSkip = window.activeScheduledLiveTestObj?.customOverrides?.allowSkipReadingTime;
+      const allowSkipLiveReading = !window.activeScheduledLiveTestObj
+        ? (rules?.allowSkipReadingTime !== false)
+        : (liveOvAllowSkip !== undefined
+            ? (liveOvAllowSkip === true || String(liveOvAllowSkip).toLowerCase() === 'true')
+            : (rules?.allowSkipReadingTime !== false));
+      const isStrictLiveReading = !allowSkipLiveReading;
       if (skipReadingBtn) {
         skipReadingBtn.style.display = isStrictLiveReading ? 'none' : 'inline-flex';
         skipReadingBtn.disabled = isStrictLiveReading;
@@ -12423,10 +13004,10 @@ export function triggerRuleReadingTimeBeforeTest(rules, onUnlockStartTimer) {
         liveStrictNote.style.display = isStrictLiveReading ? 'inline-flex' : 'none';
       }
       if (headingEl) {
-        headingEl.innerText = `${rules.examDisplayName || 'Commission Skill Test'} — ${readingMins} Min Reading Time`;
+        headingEl.innerText = `${rules.examDisplayName || 'Commission Skill Test'} — ${readLabelText} Reading Time`;
       }
       if (ruleLabel) {
-        ruleLabel.innerText = `${readingMins}-minute shorthand read-back phase for ${rules.examDisplayName || 'this evaluation rule'}. Review your shorthand outlines peacefully before the transcription timer begins.`;
+        ruleLabel.innerText = `${readLabelText} shorthand read-back phase for ${rules.examDisplayName || 'this evaluation rule'}. Review your shorthand outlines peacefully before the transcription timer begins.`;
       }
 
       // Lock entire screen so ONLY the animated Reading Time screen is visible
@@ -12756,6 +13337,13 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
       stopAllPortalAudioAndMediaPlayback();
 
       portalState.pendingAudioDictationItem = item;
+      window._rpActiveAudioDictationItem = item;
+      if (typeof window.recordRecentOpenedItem === 'function') {
+        window.recordRecentOpenedItem({ type: 'audio', id: cleanId || String(item.ID || item.id || ''), title: item?.Title || 'Audio Dictation' });
+      }
+      if (typeof window.renderAudioBestScoreChipInPlayer === 'function') {
+        window.renderAudioBestScoreChipInPlayer(item);
+      }
       window.pendingPitmanDirectLaunch = false;
       if (!isLiveLaunch && !window.activeScheduledLiveTestObj) {
         if (typeof window.captureOriginTabForModal === 'function') window.captureOriginTabForModal('audio');
@@ -12943,7 +13531,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
                 <span aria-hidden="true">·</span>
                 <span style="color:#e2e8f0;">${escapeHtml(item.Subtab || 'General')}</span>
                 <span aria-hidden="true">·</span>
-                <span id="dictation-studio-word-stroke-stats" class="mono-num" style="color: #7dd3fc;">${refWordsCount} Words · ${refStrokesCount} Strokes</span>
+                <span id="dictation-studio-word-stroke-stats" class="mono-num" style="color: #7dd3fc;">${refWordsCount.toLocaleString()} Words · ${refStrokesCount.toLocaleString()} Chars</span>
               </div>
               <h3 class="rp-dictation-step1-title">${escapeHtml(item.Title || 'Audio Dictation')}</h3>
             </div>
@@ -12992,7 +13580,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
               <!-- Hidden Native Audio Engine -->
               <div id="stenoshala-dynamic-media-mount" style="position:relative; height:0; overflow:hidden;">
                 ${isYouTube && ytVideoId ? `
-                  <iframe id="stenoshala-youtube-audio" data-yt-id="${ytVideoId}" src="https://www.youtube.com/embed/${ytVideoId}?autoplay=0&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
+                  <iframe id="stenoshala-youtube-audio" data-yt-id="${ytVideoId}" src="https://www.youtube-nocookie.com/embed/${ytVideoId}?autoplay=0&enablejsapi=1&vq=tiny&playsinline=1&controls=0&modestbranding=1&rel=0&iv_load_policy=3${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
                 ` : `
                   <audio id="stenoshala-dictation-audio" preload="auto" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" ${!isDirectMediaUrl ? 'data-use-tts-fallback="true"' : ''} controlsList="nodownload" oncontextmenu="return false;" style="display:none;">
                     ${isDirectMediaUrl ? `<source src="${escapeHtml(activeTrack._cachedDataUrl || (window.rpAudioCacheManager && typeof window.rpAudioCacheManager.getCachedBlobUrl === 'function' && window.rpAudioCacheManager.getCachedBlobUrl(audioFileUrl)) || audioFileUrl)}">` : ''}
@@ -13018,7 +13606,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
                   <div id="rp-dictation-wpm-stepper-box" style="display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; background: var(--background); padding: 3px 6px; border-radius: 8px; border: 1px solid var(--border); max-width: 100%;">
                     <input type="checkbox" id="audio-tab-sync-wpm-toggle" ${window.isAudioSpeedSyncedWithWpm !== false ? 'checked' : ''} onchange="toggleSyncAudioSpeedWithWpm(this.checked)" style="width: 14px; height: 14px; accent-color: var(--primary); margin: 0;" title="Sync playback speed to Target WPM">
                     <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(-5)" style="padding: 3px 7px; min-height: 28px; font-size: 11px; font-weight: 800;">-5</button>
-                    <select id="audio-tab-target-wpm-select" onchange="window.__rpUserManuallyChangedWpm=true; setSyncedTargetWpmPace(this.value); if(typeof window.updatePyramidConfigFromInputs==='function') window.updatePyramidConfigFromInputs();" title="${initialWpmBounds.isYouTubeCapped ? `YouTube supports up to 2.0x (${initialWpmBounds.maxWpm} WPM for ${initialWpmBounds.baseWpm} WPM base)` : 'Target Dictation Speed'}" style="width: 92px; margin: 0; padding: 3px 5px; min-height: 28px; font-size: 11.5px; font-weight: 800;">
+                    <select id="audio-tab-target-wpm-select" onchange="window.__rpUserManuallyChangedWpm=true; setSyncedTargetWpmPace(this.value); if(typeof window.updatePyramidConfigFromInputs==='function') window.updatePyramidConfigFromInputs();" title="${initialWpmBounds.isYouTubeCapped ? `Stream supports up to 2.0x (${initialWpmBounds.maxWpm} WPM for ${initialWpmBounds.baseWpm} WPM base)` : 'Target Dictation Speed'}" style="width: 92px; margin: 0; padding: 3px 5px; min-height: 28px; font-size: 11.5px; font-weight: 800;">
                       ${initialWpmBounds.options.map(w => `<option value="${w}" ${currentDictationWpm === w ? 'selected' : ''}>${w} WPM</option>`).join('')}
                     </select>
                     <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(5)" style="padding: 3px 7px; min-height: 28px; font-size: 11px; font-weight: 800;">+5</button>
@@ -13362,7 +13950,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
           if (statsBadge && rangeInfoLive && rangeInfoLive.sliceText) {
             const activeW = rangeInfoLive.sliceWords.length;
             const activeS = rangeInfoLive.sliceText.length;
-            statsBadge.textContent = `${activeW} Words · ${activeS} Strokes`;
+            statsBadge.textContent = `${activeW.toLocaleString()} Words · ${activeS.toLocaleString()} Chars`;
           }
         }
         // 2. Apply Admin pre-chosen WPM Speed (clamped to playable source bounds if Official Audio is YouTube)
@@ -13633,7 +14221,7 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
         if (mediaInfo.isYouTube && mediaInfo.ytVideoId) {
           window.__rpYtDictationPlaying = Boolean(autoPlayNow);
           mount.innerHTML = `
-            <iframe id="stenoshala-youtube-audio" data-yt-id="${mediaInfo.ytVideoId}" src="https://www.youtube.com/embed/${mediaInfo.ytVideoId}?autoplay=${autoPlayNow ? '1' : '0'}&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
+            <iframe id="stenoshala-youtube-audio" data-yt-id="${mediaInfo.ytVideoId}" src="https://www.youtube-nocookie.com/embed/${mediaInfo.ytVideoId}?autoplay=${autoPlayNow ? '1' : '0'}&enablejsapi=1&vq=tiny&playsinline=1&controls=0&modestbranding=1&rel=0&iv_load_policy=3${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
           `;
           if (autoPlayNow) {
             startWordPauseYouTubeTimer();
@@ -13814,7 +14402,7 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
 
       const mediaInfo = classifyAndConvertVoiceMediaUrl(rawUrl);
       if (!mediaInfo.isValidMedia) {
-        showToast('⚠️ Invalid URL. Paste a valid https:// link from YouTube, Drive, GitHub, Supabase, or direct audio/video.');
+        showToast('⚠️ Invalid URL. Paste a valid https:// video/audio link from Drive, GitHub, cloud storage, or direct media.');
         return;
       }
 
@@ -13850,7 +14438,7 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
         stopOtherDictationSources('none');
         if (mediaInfo.isYouTube && mediaInfo.ytVideoId) {
           mount.innerHTML = `
-            <iframe id="stenoshala-youtube-audio" data-yt-id="${mediaInfo.ytVideoId}" src="https://www.youtube.com/embed/${mediaInfo.ytVideoId}?autoplay=${autoPlayNow ? '1' : '0'}&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
+            <iframe id="stenoshala-youtube-audio" data-yt-id="${mediaInfo.ytVideoId}" src="https://www.youtube-nocookie.com/embed/${mediaInfo.ytVideoId}?autoplay=${autoPlayNow ? '1' : '0'}&enablejsapi=1&vq=tiny&playsinline=1&controls=0&modestbranding=1&rel=0&iv_load_policy=3${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
           `;
           window.__rpYtDictationPlaying = Boolean(autoPlayNow);
           window.__rpYtAdvancingTrack = null;
@@ -13952,6 +14540,9 @@ export let pendingTranscriptionSourceType = 'audio';
 export function closeTranscribeExamSelector() {
       const modal = document.getElementById('transcribe-exam-select-modal');
       if (modal) modal.style.display = 'none';
+      if (typeof window.exitImmersiveFullscreenLock === 'function') {
+        window.exitImmersiveFullscreenLock('transcribe-rule-modal');
+      }
     }
 
 export let currentDictationWpm = 80;
@@ -14293,7 +14884,8 @@ export function startTtsDictationSpeech(options = {}) {
       const statusBadge = document.getElementById('tts-live-status-badge');
 
       const voiceMode = modeSelect ? modeSelect.value : 'human';
-      const targetWpm = Math.max(40, Math.min(250, wpmSelect ? (parseInt(wpmSelect.value) || 80) : (currentDictationWpm || 80)));
+      const rawTtsWpm = wpmSelect ? (parseInt(wpmSelect.value, 10) || 80) : (currentDictationWpm || 80);
+      const targetWpm = Math.max(40, Math.min(250, Math.round(rawTtsWpm / 5) * 5));
       currentDictationWpm = targetWpm;
 
       if (!skipAutoBeep) {
@@ -14603,9 +15195,15 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
         if (inputEl) {
           inputEl.value = '';
           inputEl.style.fontSize = (rules.defaultTextSize || 16) + 'px';
-          inputEl.focus();
         }
-        startTestTimer(portalState.testDurationMinutes * 60);
+        triggerRuleReadingTimeBeforeTest(rules, () => {
+          const inp = document.getElementById('test-user-input');
+          if (inp) {
+            inp.disabled = false;
+            inp.focus();
+          }
+          startTestTimer(portalState.testDurationMinutes * 60);
+        });
         showToast(`Pitman Exam Rule applied: ${ruleDisplay}`);
         return;
       }
@@ -16149,7 +16747,37 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
     const countBadge = document.getElementById('transcribe-rule-match-count');
     if (!modal || !select) return;
 
-    modal.style.cssText = 'position:fixed; inset:0; z-index:99998; display:flex; align-items:center; justify-content:center; padding:8px; background:rgba(15,23,42,0.78); backdrop-filter:blur(4px);';
+    modal.style.cssText = 'position:fixed; inset:0; width:100vw; height:var(--rp-vvh, 100dvh); z-index:99998; display:flex; align-items:stretch; justify-content:stretch; padding:0; margin:0; background:var(--background, #f8fafc);';
+    if (typeof window.enterImmersiveFullscreenLock === 'function') {
+      window.enterImmersiveFullscreenLock('transcribe-rule-modal');
+    }
+    if (typeof window.requestExamNativeFullscreen === 'function' && !window._rpUserExitedCbtFullscreen) {
+      window.requestExamNativeFullscreen(false);
+    }
+
+    const passageStatsBadge = document.getElementById('transcribe-rule-passage-stats');
+    if (passageStatsBadge) {
+      const activeRange = (typeof _getSelectedDictationRangeInfo === 'function') ? _getSelectedDictationRangeInfo() : null;
+      const refRaw = (activeRange && activeRange.sliceText)
+        ? String(activeRange.sliceText)
+        : String(portalState.currentReferenceText || '');
+      const refW = (activeRange && activeRange.sliceWords && activeRange.sliceWords.length)
+        ? activeRange.sliceWords.length
+        : (refRaw.trim() ? refRaw.trim().split(/\s+/).filter(Boolean).length : 0);
+      const refC = refRaw.length;
+      if (refW > 0 || refC > 0) {
+        passageStatsBadge.textContent = `${refW.toLocaleString()} Words · ${refC.toLocaleString()} Chars`;
+        passageStatsBadge.style.display = 'inline-flex';
+      } else {
+        passageStatsBadge.style.display = 'none';
+      }
+    }
+    if (typeof window.renderAudioBestScoreChipInPlayer === 'function') {
+      window.renderAudioBestScoreChipInPlayer(portalState.pendingAudioDictationItem || window._rpActiveAudioDictationItem || null);
+    }
+
+    let showTranscribeFullRuleDetails = false;
+    window.__showTranscribeFullRuleDetails = false;
 
     select.innerHTML = '';
     const rawPrimaryKeys = window.getSectionEvaluationRuleKeys(pendingTranscriptionSourceType);
@@ -16279,11 +16907,12 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
             const isSel = k === activeKey;
             const isPinned = pinnedList.includes(k);
             const bsShort = String(r.backspaceMode || 'on').toLowerCase() === 'on' ? 'BS On' : 'BS Limited';
-            const readMins = (r.readingTimeMinutes !== undefined && r.readingTimeMinutes !== null && !isNaN(r.readingTimeMinutes))
-              ? Math.max(0, Number(r.readingTimeMinutes))
-              : 2;
-            const readBadgeHtml = readMins > 0
-              ? `<span>&middot;</span><span style="color:#d97706; font-weight:700;">+ ${readMins}m Read</span>`
+            const readSecs = (r.readingTimeSeconds !== undefined && r.readingTimeSeconds !== null && !isNaN(r.readingTimeSeconds))
+              ? Math.max(0, Math.round(Number(r.readingTimeSeconds)))
+              : Math.max(0, Math.round(((r.readingTimeMinutes !== undefined && r.readingTimeMinutes !== null && !isNaN(r.readingTimeMinutes)) ? Number(r.readingTimeMinutes) : 2) * 60));
+            const readFmt = readSecs < 60 ? `${readSecs}s` : (readSecs % 60 === 0 ? `${Math.round(readSecs / 60)}m` : `${Math.floor(readSecs / 60)}m ${readSecs % 60}s`);
+            const readBadgeHtml = readSecs > 0
+              ? `<span>&middot;</span><span style="color:#d97706; font-weight:700;">+ ${readFmt} Read</span>`
               : '';
             return `
               <div class="eval-rule-select-card ${isSel ? 'selected' : ''}" data-rule-key="${escapeHtml(k)}" title="Click to select & view evaluation rule parameters">
@@ -16328,6 +16957,8 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
               if (k) {
                 activeKey = k;
                 select.value = k;
+                showTranscribeFullRuleDetails = false;
+                window.__showTranscribeFullRuleDetails = false;
                 renderCardsAndDetails();
               }
             };
@@ -16345,10 +16976,13 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
           preview.style.maxHeight = 'none';
           preview.style.overflowY = 'visible';
           preview.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border);">
-              <strong style="font-size:12.5px; color:var(--secondary);"><i class="fa-solid fa-sliders" style="color:var(--primary); margin-right:5px;"></i>${escapeHtml((r && (r.examDisplayName || r.examTitle)) || activeKey || 'Selected Rule')} — Parameters</strong>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; ${showTranscribeFullRuleDetails ? 'margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border);' : ''}">
+              <strong style="font-size:12.5px; color:var(--secondary);"><i class="fa-solid fa-sliders" style="color:var(--primary); margin-right:5px;"></i>${escapeHtml((r && (r.examDisplayName || r.examTitle)) || activeKey || 'Selected Rule')}</strong>
+              <button type="button" id="btn-toggle-transcribe-full-rule" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:800; border-color:var(--primary); color:var(--primary);" onclick="window.__toggleTranscribeRuleFullParams && window.__toggleTranscribeRuleFullParams()">
+                <i class="fa-solid ${showTranscribeFullRuleDetails ? 'fa-eye-slash' : 'fa-eye'}"></i> ${showTranscribeFullRuleDetails ? 'Hide Rule' : 'View Rule'}
+              </button>
             </div>
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; width:100%; box-sizing:border-box;">
+            <div id="transcribe-rule-full-details-grid" style="display:${showTranscribeFullRuleDetails ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; width:100%; box-sizing:border-box;">
               ${buildCompleteRuleDetailsGridHtml(activeKey, r)}
             </div>
           `;
@@ -16371,6 +17005,8 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
     if (sortSelect) sortSelect.onchange = renderCardsAndDetails;
 
     window.__toggleTranscribeRuleFullParams = () => {
+      showTranscribeFullRuleDetails = !showTranscribeFullRuleDetails;
+      window.__showTranscribeFullRuleDetails = showTranscribeFullRuleDetails;
       renderCardsAndDetails();
     };
     renderCardsAndDetails();
@@ -16386,14 +17022,18 @@ window.previewSelectedTranscribeExamRule = function() {
       preview.style.display = 'none';
       return;
     }
+    const isExpanded = Boolean(window.__showTranscribeFullRuleDetails);
     preview.style.display = 'block';
     preview.style.maxHeight = 'none';
     preview.style.overflowY = 'visible';
     preview.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border);">
-        <strong style="font-size:12.5px; color:var(--secondary);"><i class="fa-solid fa-sliders" style="color:var(--primary); margin-right:5px;"></i>${escapeHtml((r && (r.examDisplayName || r.examTitle)) || key || 'Selected Rule')} — Parameters</strong>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; ${isExpanded ? 'margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border);' : ''}">
+        <strong style="font-size:12.5px; color:var(--secondary);"><i class="fa-solid fa-sliders" style="color:var(--primary); margin-right:5px;"></i>${escapeHtml((r && (r.examDisplayName || r.examTitle)) || key || 'Selected Rule')}</strong>
+        <button type="button" id="btn-toggle-transcribe-full-rule" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:800; border-color:var(--primary); color:var(--primary);" onclick="window.__showTranscribeFullRuleDetails=!window.__showTranscribeFullRuleDetails; window.previewSelectedTranscribeExamRule();">
+          <i class="fa-solid ${isExpanded ? 'fa-eye-slash' : 'fa-eye'}"></i> ${isExpanded ? 'Hide Rule' : 'View Rule'}
+        </button>
       </div>
-      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; width:100%; box-sizing:border-box;">
+      <div id="transcribe-rule-full-details-grid" style="display:${isExpanded ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; width:100%; box-sizing:border-box;">
         ${buildCompleteRuleDetailsGridHtml(key, r)}
       </div>
     `;
@@ -16743,7 +17383,7 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
             </div>
 
             ${ytId ? `
-              <iframe id="hidden-youtube-audio" src="https://www.youtube.com/embed/${encodeURIComponent(String(ytId).replace(/[^a-zA-Z0-9_-]/g, ''))}?autoplay=0&enablejsapi=1&playsinline=1&vq=tiny&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay; encrypted-media"></iframe>
+              <iframe id="hidden-youtube-audio" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(String(ytId).replace(/[^a-zA-Z0-9_-]/g, ''))}?autoplay=0&enablejsapi=1&playsinline=1&vq=tiny&controls=0&modestbranding=1&rel=0&iv_load_policy=3${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay; encrypted-media"></iframe>
             ` : `
               <audio id="universal-audio-player" preload="metadata" controlsList="nodownload" oncontextmenu="return false;" style="display:none;"
                      onplay="if(typeof window.syncUniversalAudioPlayPauseUI==='function') window.syncUniversalAudioPlayPauseUI(true)"
@@ -16753,7 +17393,7 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
             `}
 
             <!-- Live Time & Progress Scrubber Bar -->
-            <div style="width:100%; background:rgba(15,23,42,0.82); border:1px solid #334155; border-radius:12px; padding:12px 14px; display:flex; align-items:center; gap:12px; box-sizing:border-box;">
+            <div class="rp-audio-scrubber-box" style="width:100%; background:rgba(15,23,42,0.82); border:1px solid #334155; border-radius:12px; padding:12px 14px; display:flex; align-items:center; gap:12px; box-sizing:border-box;">
               <span id="universal-audio-cur-time" class="mono-num" style="font-size:12.5px; font-weight:800; color:#38bdf8; min-width:44px;">00:00</span>
               <div style="position:relative; flex:1; height:24px; display:flex; align-items:center;">
                 <div style="position:absolute; left:0; right:0; height:7px; border-radius:999px; background:rgba(148,163,184,0.28); overflow:hidden; pointer-events:none;">
@@ -16771,11 +17411,11 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
             </div>
 
             <!-- Unified Single Play/Pause Toggle + Skip & Speed Controls -->
-            <div style="display:flex; gap:10px; justify-content:center; align-items:center; flex-wrap:wrap; width:100%;">
+            <div class="rp-audio-controls-row" style="display:flex; gap:10px; justify-content:center; align-items:center; flex-wrap:wrap; width:100%;">
               <button type="button" class="btn btn-sm rp-video-jump-pill" style="padding:7px 13px; min-height:36px; font-size:12px;" onclick="skipUniversalAudioSeconds(-10)" title="Rewind 10 seconds"><i class="fa-solid fa-backward"></i> -10s</button>
               <button type="button" id="vc-audio-play-pause-btn" data-playing="0" class="btn btn-success btn-sm" style="min-width:124px; padding:8px 22px; min-height:38px; border-radius:10px; font-weight:800; font-size:13px;" onclick="window.toggleUniversalAudioModePlayPause()"><i class="fa-solid fa-play"></i> Play</button>
               <button type="button" class="btn btn-sm rp-video-jump-pill" style="padding:7px 13px; min-height:36px; font-size:12px;" onclick="skipUniversalAudioSeconds(10)" title="Forward 10 seconds">+10s <i class="fa-solid fa-forward"></i></button>
-              <select onchange="const rate=Math.max(0.5,Math.min(4.0,parseFloat(this.value)||1)); const a=document.getElementById('universal-audio-player'); if(a){try{if('preservesPitch' in a)a.preservesPitch=true;a.playbackRate=rate;}catch(_e){a.playbackRate=Math.min(2.0,rate);}} else {sendYouTubeAudioCommand('setPlaybackRate',[Math.min(2.0,rate)]);}" title="${ytId ? 'YouTube Playback Speed (up to 2.0x)' : 'Playback Speed (up to 4.0x)'}" style="width:82px; margin:0; padding:7px 8px; min-height:36px; border-radius:9px; background:#1e293b; color:#fff; border:1px solid #475569; font-size:12px; font-weight:800; flex-shrink:0;">
+              <select onchange="const rate=Math.max(0.5,Math.min(4.0,parseFloat(this.value)||1)); const a=document.getElementById('universal-audio-player'); if(a){try{if('preservesPitch' in a)a.preservesPitch=true;a.playbackRate=rate;}catch(_e){a.playbackRate=Math.min(2.0,rate);}} else {sendYouTubeAudioCommand('setPlaybackRate',[Math.min(2.0,rate)]);}" title="${ytId ? 'Playback Speed (up to 2.0x)' : 'Playback Speed (up to 4.0x)'}" style="width:82px; margin:0; padding:7px 8px; min-height:36px; border-radius:9px; background:#1e293b; color:#fff; border:1px solid #475569; font-size:12px; font-weight:800; flex-shrink:0;">
                 <option value="0.5">0.5x</option>
                 <option value="0.75">0.75x</option>
                 <option value="1" selected>1.0x</option>
@@ -16809,22 +17449,22 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
 
           <!-- Lecture Details & Study Notes Panel Underneath -->
           <div class="rp-audio-only-notes">
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
-              <div>
-                <div style="font-size:11px; font-weight:800; color:#38bdf8; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:4px;">Lecture Overview</div>
-                <div style="font-size:14px; font-weight:700; color:#f1f5f9;">${escapeHtml(title || 'Audio Lecture')}</div>
-                <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:6px; font-size:12px; color:#94a3b8;">
+            <div class="rp-audio-notes-head">
+              <div class="rp-audio-notes-meta-col">
+                <div class="rp-audio-notes-kicker">Lecture Overview</div>
+                <div class="rp-audio-notes-title">${escapeHtml(title || 'Audio Lecture')}</div>
+                <div class="rp-audio-notes-meta">
                   ${matCategory ? `<span><i class="fa-solid fa-folder-open" style="color:#38bdf8;"></i> ${escapeHtml(matCategory)}</span>` : ''}
                   ${matBatch ? `<span><i class="fa-solid fa-layer-group" style="color:#34d399;"></i> ${escapeHtml(matBatch)}</span>` : ''}
                   ${matDateLabel ? `<span><i class="fa-regular fa-calendar" style="color:#fbbf24;"></i> ${escapeHtml(matDateLabel)}</span>` : ''}
                   <span><i class="fa-regular fa-clock" style="color:#a78bfa;"></i> Duration: <strong id="vc-audio-meta-duration" class="mono-num" style="color:#e2e8f0;">${hintedAudioSec > 0 ? escapeHtml(formatAudioTimeMmSs(hintedAudioSec)) : 'Detecting...'}</strong></span>
                 </div>
               </div>
-              <button type="button" class="btn btn-sm rp-video-jump-pill" onclick="openReferenceVideoModal('${safeUrlJs}', '${safeTitleJs}', '', '${safeMatIdJs}')">
+              <button type="button" class="btn btn-sm rp-video-jump-pill rp-audio-switch-video-btn" onclick="openReferenceVideoModal('${safeUrlJs}', '${safeTitleJs}', '', '${safeMatIdJs}')">
                 <i class="fa-solid fa-film"></i> Watch Video Version
               </button>
             </div>
-            ${validMatNotes ? `<p style="margin:10px 0 0 0; padding-top:10px; border-top:1px solid rgba(148,163,184,0.14); font-size:12.5px; color:#cbd5e1; line-height:1.55;">${escapeHtml(validMatNotes)}</p>` : ''}
+            ${validMatNotes ? `<p class="rp-audio-notes-body">${escapeHtml(validMatNotes)}</p>` : ''}
           </div>
         </div>
       `;

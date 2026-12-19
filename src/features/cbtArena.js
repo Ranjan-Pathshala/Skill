@@ -9,7 +9,7 @@ import { portalHooks } from '../core/hooks.ts';
 import { DEFAULT_LOGO_URL, apiCall, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, renderGlobalWatermark, resolveOrHydrateMaterialRecord, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { closeAllDeviceNavMenu, isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { createInlineDataLoadStatusEl, getThumbnailUrl, isCbtSectionAutoLockActive, streamRenderCardsToContainer } from './dashboardAndProfile.js';
-import { checkMaterialAccessPermissions, getUniversalUrl, renderTestHistoryTable } from './typingAndEvaluation.js';
+import { applyCatalogEnrollmentFilter, checkMaterialAccessPermissions, getAttemptSummaryForItem, getBatchEnrollPreviewHint, getEnrollmentFilterBucket, getUniversalUrl, renderCatalogEmptyState, renderTestHistoryTable } from './typingAndEvaluation.js';
 import { escapeHtml, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
 import { autoCalculateWordsAndStrokes, checkAndTriggerHighScoreNotification, pushAdminRealtimeNotification } from './adminPanel.js';
@@ -590,16 +590,30 @@ export function renderCbtTestCatalog() {
         );
       }
 
+      tests = applyCatalogEnrollmentFilter('cbttest', tests, (t) => {
+        const acc = String(t.AccessLevel || t.accessLevel || 'public').toLowerCase();
+        return getEnrollmentFilterBucket(acc, checkMaterialAccessPermissions(acc, t));
+      });
+      if (typeof window.applyCatalogExtraFiltersAndSort === 'function') {
+        tests = window.applyCatalogExtraFiltersAndSort('cbttest', tests, {
+          sortSelectId: 'cbttest-sort-select',
+          getLengthFn: (t) => Number(t.totalQuestions || (Array.isArray(t.questions) ? t.questions.length : 0)) || 0
+        });
+      }
+
       if (tests.length === 0) {
         container.classList.remove('rp-single-card-grid');
         container.innerHTML = '';
         if (window.isPortalDataLoading) {
           container.appendChild(createInlineDataLoadStatusEl(true));
         } else {
-          container.innerHTML = `<div class="card" style="grid-column: 1 / -1; text-align: center; padding: 28px 20px; border: 1.5px dashed var(--border); background: var(--background);">
-            <div style="font-size: 14px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">No matching CBT mock exams found</div>
-            <div style="font-size: 12px; color: var(--text-muted);">${query ? 'Try a different search keyword or switch category filter.' : 'New CBT mock exams will appear here once published.'}</div>
-          </div>`;
+          const cbtOffline = (typeof navigator !== 'undefined' && navigator.onLine === false) || Boolean(window._rpMaterialsLoadFailed);
+          const hasAnyCbt = Array.isArray(allTests) && allTests.length > 0;
+          if (cbtOffline && !hasAnyCbt && typeof window.renderCatalogRetryState === 'function') {
+            container.innerHTML = window.renderCatalogRetryState('cbttest');
+          } else {
+            container.innerHTML = renderCatalogEmptyState('cbttest', 'No matching CBT mock exams found', 'Try adjusting your search, category, or access filter.');
+          }
         }
         return;
       }
@@ -639,6 +653,14 @@ export function renderCbtTestCatalog() {
         const qCountKnown = (t.questions && t.questions.length > 0) ? t.questions.length : (Number(t.QuestionsCount || t.questionsCount || 0) || 0);
         const mcqBadgeStr = qCountKnown > 0 ? `${qCountKnown} MCQs` : (t.remoteQuestionsUrl ? 'Cloud JSON' : (t.Locked ? 'Protected MCQs' : '0 MCQs'));
         const mcqMetaStr = qCountKnown > 0 ? `${qCountKnown} Qs${uniqueSections.length > 0 ? ` (${uniqueSections.length} Sec)` : ''}` : (t.remoteQuestionsUrl ? 'Loads on Start' : (t.Locked ? 'Protected Exam' : 'Check Questions JSON'));
+        const cbtAccRaw = String(t.AccessLevel || t.accessLevel || 'public').toLowerCase().trim();
+        const cbtEnrollLabel = (cbtAccRaw === 'public' || cbtAccRaw === 'free')
+          ? 'Free'
+          : ((cbtAccRaw === 'admin' || cbtAccRaw === 'superadmin')
+              ? 'Faculty Only'
+              : (cbtPerms.canView ? 'Enrolled' : 'Not Enrolled'));
+        const cbtEnrollClass = cbtEnrollLabel === 'Free' ? 'is-free' : (cbtEnrollLabel === 'Enrolled' ? 'is-enrolled' : (cbtEnrollLabel === 'Faculty Only' ? 'is-faculty' : 'is-not-enrolled'));
+        const cbtEnrollIcon = cbtEnrollLabel === 'Free' ? 'fa-circle-check' : (cbtEnrollLabel === 'Enrolled' ? 'fa-user-check' : 'fa-lock');
         return `
         <div class="card rp-cbt-catalog-card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 8px; padding: 12px 13px; border-top: 3px solid #0284c7;">
           <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
@@ -650,6 +672,7 @@ export function renderCbtTestCatalog() {
               <span style="background: rgba(14,165,233,0.12); color: #0369a1; border: 1px solid rgba(14,165,233,0.28); padding: 2px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 800; max-width: 100%; overflow-wrap: break-word;">
                 🖥️ ${safeCbtCatHtml}
               </span>
+              <span class="rp-enroll-badge ${cbtEnrollClass}"><i class="fa-solid ${cbtEnrollIcon}"></i> ${escapeHtml(cbtEnrollLabel)}</span>
               <span style="background: rgba(15,23,42,0.08); color: var(--secondary); padding: 2px 7px; border-radius: 6px; font-size: 9.5px; font-weight: 800;">
                 ${escapeHtml(mcqBadgeStr)}
               </span>
@@ -666,6 +689,7 @@ export function renderCbtTestCatalog() {
               <span style="color: var(--primary); font-weight: 800;">${escapeHtml(timerBadge)}</span>
               <span><i class="fa-solid fa-language"></i> EN ⇄ HI</span>
             </div>
+            ${(() => { const att = getAttemptSummaryForItem(t); return att ? `<div style="margin-top:2px;">${att.html}</div>` : ''; })()}
             ${windowBanner}
           </div>
           ${cbtPerms.canView
@@ -675,9 +699,13 @@ export function renderCbtTestCatalog() {
                   ${isCbtHydrating ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-desktop"></i> Start CBT Exam'}
                 </button>`;
               })()
-            : `<button class="btn btn-secondary btn-sm" style="width: 100%; font-size: 12px; padding: 8px 12px; margin-top: 4px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeCbtRoleJs}')">
-                <i class="fa-solid fa-lock"></i> Locked (${safeCbtRoleHtml})
-              </button>`}
+            : (cbtEnrollLabel === 'Faculty Only'
+                ? `<button class="btn btn-secondary btn-sm" style="width: 100%; font-size: 12px; padding: 8px 12px; margin-top: 4px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeCbtRoleJs}')">
+                    <i class="fa-solid fa-lock"></i> Faculty Only
+                  </button>`
+                : `<div style="margin-top:4px;">${getBatchEnrollPreviewHint(cbtPerms.targetBatch, cbtPerms.requiredRoleLabel)}<button type="button" class="btn btn-primary btn-sm" style="width: 100%; font-size: 12px; padding: 8px 12px; font-weight: 800;" onclick="openEnrollForBatch('${String(cbtPerms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', '${safeCbtRoleJs}')">
+                    <i class="fa-solid fa-graduation-cap"></i> Enroll
+                  </button></div>`)}
         </div>
       `;
       });
@@ -1588,6 +1616,15 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       window.toggleCbtHeaderToolsBar(false);
       // Show Question Palette open by default on desktop; keep collapsed on mobile/narrow screens so full question area is visible
       window.toggleCbtPaletteDrawer(typeof window !== 'undefined' ? window.innerWidth >= 1024 : true);
+      if (!window.__rpCbtMobileResizeBound && typeof window !== 'undefined') {
+        window.__rpCbtMobileResizeBound = true;
+        window.addEventListener('resize', () => {
+          if (!window.isCbtExamActive) return;
+          if (typeof window.syncCbtSubmitButtonsState === 'function') {
+            window.syncCbtSubmitButtonsState();
+          }
+        });
+      }
       document.body.classList.add('cbt-exam-fullscreen-lock');
       if (typeof window.enterImmersiveFullscreenLock === 'function') {
         window.enterImmersiveFullscreenLock('cbt-exam');
@@ -2674,6 +2711,7 @@ export async function submitCbtExam(forceAutoSubmit = false) {
 
       logPortalAction('SUBMIT_CBT_EXAM', `Submitted CBT Exam: ${portalState.activeCbtTest.title} | Score: ${netScore}/${maxMarks}`);
 
+      if (typeof window.startSlowBackendGuard === 'function') window.startSlowBackendGuard('cbt-submit');
       const cbtSavePromise = apiCall('saveTestHistory', cbtSavePayload, true).then((res) => {
         if (res && res.duplicateBlocked) {
           try { localStorage.removeItem('steno_pending_submission'); } catch (_rmErr) {}
@@ -2702,7 +2740,9 @@ export async function submitCbtExam(forceAutoSubmit = false) {
           }
         }
         return res;
-      }).catch(() => ({ success: false }));
+      }).catch(() => ({ success: false })).finally(() => {
+        if (typeof window.clearSlowBackendGuard === 'function') window.clearSlowBackendGuard('cbt-submit');
+      });
 
       // Wait briefly so Live CBT submissions finish reaching Google Sheets before user exits or closes the tab
       await Promise.race([
@@ -3927,6 +3967,7 @@ window.syncCbtSubmitButtonsState = function() {
     const bottomSecSubmitBtn = document.getElementById('cbt-bottom-submit-section-btn');
     const mobSecSubmitBtn = document.getElementById('cbt-mobile-submit-section-btn');
     const paletteAside = document.getElementById('cbt-palette-aside');
+    const cbtIfaceEl = document.getElementById('cbt-active-interface');
     const paletteCollapsed = Boolean(
       paletteAside && (
         paletteAside.classList.contains('is-collapsed') ||
@@ -3934,6 +3975,9 @@ window.syncCbtSubmitButtonsState = function() {
         (typeof window !== 'undefined' && window.getComputedStyle(paletteAside).display === 'none')
       )
     );
+    if (cbtIfaceEl) {
+      cbtIfaceEl.classList.toggle('rp-cbt-palette-hidden', paletteCollapsed);
+    }
     const showSecSubmit = isMultiSection && strictLock && submittedCount < sections.length;
     // Strictly show ONLY ONE Submit Section button at a time (Palette when open, Bottom Bar only when Palette is collapsed)
     if (secSubmitBtn) {
@@ -4000,8 +4044,18 @@ window.renderCbtSectionsBar = function() {
 
     const isTcsSecMode = window._rpActiveCbtInterfaceTheme === 'tcs';
     bar.innerHTML = sections.map((sec, sIdx) => {
-      const firstIdx = portalState.activeCbtTest.questions.findIndex(q => (String(q.section || 'General').trim() || 'General').toLowerCase() === sec.toLowerCase());
-      const secCount = portalState.activeCbtTest.questions.filter(q => (String(q.section || 'General').trim() || 'General').toLowerCase() === sec.toLowerCase()).length;
+      const secIndices = [];
+      let secAnswered = 0;
+      portalState.activeCbtTest.questions.forEach((q, qi) => {
+        if ((String(q.section || 'General').trim() || 'General').toLowerCase() === sec.toLowerCase()) {
+          secIndices.push(qi);
+          const st = cbtQuestionStatus[qi];
+          if (st === 'answered' || st === 'answered_review') secAnswered++;
+        }
+      });
+      const firstIdx = secIndices.length > 0 ? secIndices[0] : 0;
+      const secCount = secIndices.length;
+      const secLeft = Math.max(0, secCount - secAnswered);
       const isActive = sec.toLowerCase() === currentSec.toLowerCase();
       const remSec = cbtSectionTimersMap[sec];
       const isSubmitted = window.cbtSubmittedSectionsSet.has(sec.toLowerCase());
@@ -4009,10 +4063,11 @@ window.renderCbtSectionsBar = function() {
       const isLockedOther = isExpired || (strictLock && !isActive);
 
       const lockIcon = isSubmitted ? '✅ ' : (isLockedOther ? '🔒 ' : '');
-      const partLabel = `PART-${String.fromCharCode(65 + (sIdx % 26))} (${secCount}Q)`;
-      const displayLabel = isTcsSecMode ? escapeHtml(sec) : partLabel;
+      const progPill = `<span class="rp-cbt-sec-pill mono-num" title="${secAnswered} answered, ${secLeft} remaining">${secAnswered}/${secCount}${secLeft > 0 ? ` · ${secLeft} left` : ''}</span>`;
+      const partLabel = `PART-${String.fromCharCode(65 + (sIdx % 26))} ${progPill}`;
+      const displayLabel = isTcsSecMode ? `${escapeHtml(sec)} ${progPill}` : partLabel;
       const disabledAttr = (isLockedOther || isSubmitted) ? 'disabled aria-disabled="true"' : '';
-      return `<button type="button" class="btn btn-sm ${isActive && !isSubmitted ? 'btn-primary' : 'btn-secondary'}" ${disabledAttr} title="${escapeHtml(sec)}" style="flex:0 0 auto; white-space:nowrap; ${(isLockedOther || isSubmitted) ? 'opacity:0.58; cursor:not-allowed;' : ''}" onclick="jumpToCbtQuestion(${firstIdx})">${lockIcon}${displayLabel}</button>`;
+      return `<button type="button" class="btn btn-sm ${isActive && !isSubmitted ? 'btn-primary' : 'btn-secondary'}" ${disabledAttr} title="${escapeHtml(sec)} (${secAnswered}/${secCount} answered)" style="flex:0 0 auto; white-space:nowrap; display:inline-flex; align-items:center; gap:5px; ${(isLockedOther || isSubmitted) ? 'opacity:0.58; cursor:not-allowed;' : ''}" onclick="jumpToCbtQuestion(${firstIdx})">${lockIcon}${displayLabel}</button>`;
     }).join('');
 
     window.syncCbtSubmitButtonsState();
@@ -4174,6 +4229,9 @@ window.renderCbtPalette = function() {
       palButtonsHtml.push(`<button type="button" class="rp-cbt-pal-btn ${shapeClass}${activeCls}" ${disabledAttr} onclick="jumpToCbtQuestion(${idx})" title="${isOtherSecLocked ? 'Locked — submit current section first' : `Q${idx + 1} (${escapeHtml(qSec)})`}" style="background: ${bg}; color: ${txtCol}; border: ${borderStyle}; font-weight: 800; font-size: 12px; cursor: ${isOtherSecLocked ? 'not-allowed' : 'pointer'}; opacity: ${isOtherSecLocked ? '0.42' : '1'}; position: relative;">${idx + 1}<sup style="font-size:8px;">${confDot}</sup></button>`);
     });
     grid.innerHTML = palButtonsHtml.join('');
+    if (typeof window.updateCbtFlaggedReviewButton === 'function') {
+      window.updateCbtFlaggedReviewButton(cbtQuestionStatus, activeCbtQIndex, portalState.activeCbtTest.questions, strictLock, curSec);
+    }
 
     const elAns = document.getElementById('cbt-count-answered');
     const elNotAns = document.getElementById('cbt-count-not-answered');
@@ -4362,11 +4420,20 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
     const bsInfo = r.backspaceMode === 'limited'
       ? 'Limited (' + showVal(r.backspaceLimit) + ' Max)'
       : (r.backspaceMode === 'until_space' ? 'Current Word Only (Until Space)' : String(r.backspaceMode || 'Not Set').toUpperCase());
-    const wordMode = r.wordCountRule === '5stroke' ? '5 Strokes = 1 Word' : (r.wordCountRule ? '1 Space = 1 Word (Actual Words)' : 'Not Set');
+    const wordMode = r.wordCountRule === '5stroke' ? '5 Chars (Strokes) = 1 Word' : (r.wordCountRule ? '1 Space = 1 Word (Actual Words)' : 'Not Set');
     const punctMode = getPunctRuleModeLabel(r.punctRuleMode, false);
     const minInitialVal = parseInt(r.minInitialWordsShown || r.initialWords, 10) || 0;
-    const minInitialUnit = r.wordCountRule === '5stroke' ? 'Strokes' : 'Words';
+    const minInitialUnit = r.wordCountRule === '5stroke' ? 'Chars (Strokes)' : 'Words';
     const minInitialLabel = minInitialVal > 0 ? ('First ' + minInitialVal + ' ' + minInitialUnit) : 'Complete Passage';
+    const rawReadSec = (r.readingTimeSeconds !== undefined && r.readingTimeSeconds !== null && Number(r.readingTimeSeconds) >= 0)
+      ? Math.round(Number(r.readingTimeSeconds))
+      : Math.round((Number(r.readingTimeMinutes) || 0) * 60);
+    const readDurLabel = rawReadSec <= 0
+      ? '0 Sec'
+      : (rawReadSec < 60
+        ? `${rawReadSec} Sec`
+        : (rawReadSec % 60 === 0 ? `${Math.round(rawReadSec / 60)} Mins` : `${Math.floor(rawReadSec / 60)}m ${rawReadSec % 60}s`));
+    const isAudioOrPitmanRule = String(r.tabType || '').toLowerCase() === 'audio' || String(r.tabType || '').toLowerCase() === 'pitman' || String(key || '').toLowerCase().startsWith('audio_') || String(key || '').toLowerCase().startsWith('pitman_');
 
     return `
       <div style="grid-column: 1 / -1; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid rgba(79,70,229,0.25); padding-bottom:8px; margin-bottom:4px;">
@@ -4379,7 +4446,7 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
         </span>
       </div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam Name:</strong> ${dispName}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Duration:</strong> ${showVal(r.timeLimit, ' Mins')}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Duration:</strong> ${showVal(r.timeLimit, ' Mins')}${isAudioOrPitmanRule ? ` · Read: ${escapeHtml(readDurLabel)}` : ''}</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Word Count Rule:</strong> ${escapeHtml(wordMode)}</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${showVal(r.totalMarks)} / ${showVal(r.passingMarks)} Marks</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Passing Accuracy:</strong> ${showVal(r.passingAccuracy, '%')} (Ignored Error Grace: ${showVal(r.ignoredErrorPct ?? r.ignoreErrorPct ?? 0, '%')})</div>

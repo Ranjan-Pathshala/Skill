@@ -572,7 +572,7 @@
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <label for="admin-batch-discussion-batch-select" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted); margin: 0;">Active Batch:</label>
           <select id="admin-batch-discussion-batch-select" class="form-control" style="width: auto; min-width: 210px; padding: 6px 10px; font-size: 12px; font-weight: 700; min-height: 34px;" onchange="renderAdminBatchDiscussionBoard()">
-            <option value="RP-Trail">RP-Trail (Free)</option>
+            <option value="RP-Trail">RP-Trial (Free)</option>
             <option value="ALL_BATCHES">All Batches (Broadcast)</option>
           </select>
           <button type="button" class="btn btn-secondary btn-sm" onclick="renderAdminBatchDiscussionBoard(true)" title="Sync live batch discussion feed">
@@ -1885,8 +1885,15 @@
               <input type="number" id="eval-min-time" class="form-control" value="" min="0" placeholder="0 = Submit allowed anytime">
             </div>
             <div class="form-group" style="margin-bottom: 0;">
-              <label>Reading Time Before Transcription (Minutes)</label>
-              <input type="number" id="eval-reading-time-mins" class="form-control" value="" min="0" max="30" step="1" placeholder="e.g., 2 (0 = None)">
+              <label>Reading Time Before Transcription (Min : Sec)</label>
+              <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px;">
+                <input type="number" id="eval-reading-time-mins" class="form-control" value="" min="0" max="60" step="1" placeholder="Min (0 = Sec)" title="Minutes before transcription begins">
+                <input type="number" id="eval-reading-time-secs" class="form-control" value="" min="0" max="59" step="1" placeholder="Sec (1–59)" title="Extra seconds (can set as low as 0m 1s)">
+              </div>
+              <label style="display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); cursor: pointer;">
+                <input type="checkbox" id="eval-allow-skip-reading" checked style="width: auto; margin: 0;">
+                Allow students to skip Reading Timer
+              </label>
             </div>
           </div>
         </div>
@@ -2436,8 +2443,17 @@
                 </select>
               </div>
               <div class="form-group" style="margin: 0;">
-                <label style="font-size: 11.5px;">Pre-Set Reading Time (Mins)</label>
-                <input type="number" id="live-test-custom-reading-time" class="form-control" min="0" max="60" step="0.5" placeholder="e.g. 5">
+                <label style="font-size: 11.5px;">Reading Time (Min : Sec)</label>
+                <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px;">
+                  <input type="number" id="live-test-custom-reading-time" class="form-control" min="0" max="60" step="1" placeholder="Min">
+                  <input type="number" id="live-test-custom-reading-secs" class="form-control" min="0" max="59" step="1" placeholder="Sec (1–59)">
+                </div>
+              </div>
+              <div class="form-group" style="margin: 0; display: flex; align-items: flex-end;">
+                <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 800; color: var(--secondary); cursor: pointer; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; min-height: 36px; width: 100%; box-sizing: border-box; margin: 0;">
+                  <input type="checkbox" id="live-test-allow-skip-reading" checked style="width: 15px; height: 15px; accent-color: #059669; margin: 0; flex-shrink: 0;">
+                  <span>Allow Skip Reading Timer</span>
+                </label>
               </div>
             </div>
 
@@ -3290,7 +3306,7 @@
                 <div>
                   <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 2px;">Default Batch (If Blank)</label>
                   <select id="suite-csv-default-batch" class="form-control" style="font-size: 11.5px; padding: 4px 8px; min-height: 30px; margin: 0;" onchange="if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents()">
-                    <option value="RP-Trail" selected>RP-Trail (Free Tier)</option>
+                    <option value="RP-Trail" selected>RP-Trial (Free Tier)</option>
                   </select>
                 </div>
                 <div>

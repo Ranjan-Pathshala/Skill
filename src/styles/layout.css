@@ -437,22 +437,86 @@ body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
     }
 
 @media (max-width: 768px) {
-  #learning-studio-screen-practice .rp-learning-practice-topbar {
-    padding: 8px 10px !important;
+  #view-learningtyping {
+    padding-bottom: max(76px, calc(48px + env(safe-area-inset-bottom, 0px))) !important;
+  }
+  #learning-section-passages-card {
+    padding: 12px 12px max(48px, calc(28px + env(safe-area-inset-bottom, 0px))) !important;
+  }
+  #learning-uploaded-exercises-grid {
+    padding-bottom: max(28px, calc(16px + env(safe-area-inset-bottom, 0px))) !important;
+  }
+  .rp-learning-passages-head {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    padding-bottom: 10px !important;
+  }
+  .rp-learning-passages-toolbar {
+    width: 100% !important;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 6px !important;
   }
+  .rp-learning-passages-toolbar #learning-passages-count-badge {
+    grid-column: 1 / -1 !important;
+    justify-self: start !important;
+  }
+  .rp-learning-passages-toolbar #learning-passages-search-input {
+    grid-column: 1 / -1 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+  .rp-learning-passages-toolbar > select {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  #learning-studio-screen-practice {
+    padding-bottom: max(72px, calc(44px + env(safe-area-inset-bottom, 0px))) !important;
+  }
+  #learning-studio-screen-practice .rp-learning-practice-topbar {
+    padding: 7px 10px !important;
+    gap: 6px !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    border-radius: 12px !important;
+  }
+  #learning-studio-screen-practice .rp-learning-practice-head-left {
+    width: 100% !important;
+    justify-content: space-between !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+  }
   #learning-studio-screen-practice .rp-learning-practice-title {
-    font-size: 12px !important;
+    font-size: 12.5px !important;
+    font-weight: 800 !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   #learning-studio-screen-practice .rp-learning-practice-actions {
-    width: 100%;
-    gap: 5px !important;
+    width: 100% !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px !important;
+    padding-bottom: 2px;
+  }
+  #learning-studio-screen-practice .rp-learning-practice-actions::-webkit-scrollbar {
+    display: none;
   }
   #learning-studio-screen-practice .rp-learning-practice-actions .btn {
-    padding: 5px 8px !important;
+    padding: 5px 10px !important;
     font-size: 11px !important;
     min-height: 30px !important;
-    flex: 1 1 auto;
+    flex: 0 0 auto !important;
+    white-space: nowrap !important;
+    border-radius: 8px !important;
   }
   #learning-studio-screen-practice .rp-learning-telemetry-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
@@ -468,7 +532,7 @@ body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
     max-height: 130px !important;
   }
   #learning-studio-screen-practice .rp-learning-keyboard-card {
-    padding: 8px 6px !important;
+    padding: 8px 6px max(24px, calc(12px + env(safe-area-inset-bottom, 0px))) !important;
   }
   #learning-view-section-tabs {
     width: 100% !important;

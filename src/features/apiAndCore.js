@@ -560,10 +560,10 @@ export function applyAppTheme(theme) {
       }
       localStorage.setItem('steno_theme', normalized);
 
-      ['theme-toggle-icon', 'header-theme-toggle-icon', 'auth-theme-toggle-icon', 'header-public-theme-icon'].forEach(id => {
+      ['theme-toggle-icon', 'header-theme-toggle-icon', 'auth-theme-toggle-icon', 'header-public-theme-icon', 'nav-public-theme-toggle-icon'].forEach(id => {
         const icon = document.getElementById(id);
         if (icon) {
-          icon.className = normalized === 'dark' ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
+          icon.className = normalized === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
           icon.style.color = normalized === 'dark' ? '#fbbf24' : '#d97706';
         }
       });
@@ -577,7 +577,7 @@ export function applyAppTheme(theme) {
       if (menuThemeBtn) {
         menuThemeBtn.setAttribute('aria-checked', normalized === 'dark' ? 'true' : 'false');
       }
-      ['auth-theme-toggle-label', 'header-public-theme-label'].forEach(id => {
+      ['auth-theme-toggle-label', 'header-public-theme-label', 'nav-public-theme-toggle-label'].forEach(id => {
         const label = document.getElementById(id);
         if (label) {
           label.textContent = normalized === 'dark' ? 'Light' : 'Dark';
@@ -605,13 +605,13 @@ export function initAppTheme() {
 
 export function syncPublicHeaderThemeToggle(themeName) {
       const isDark = themeName === 'dark';
-      ['header-public-theme-icon', 'auth-theme-toggle-icon'].forEach(id => {
+      ['header-public-theme-icon', 'auth-theme-toggle-icon', 'nav-public-theme-toggle-icon'].forEach(id => {
         const iconEl = document.getElementById(id);
         if (iconEl) iconEl.className = isDark ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
       });
       const menuIconEl = document.getElementById('theme-toggle-icon');
       if (menuIconEl) menuIconEl.className = isDark ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
-      ['header-public-theme-label', 'auth-theme-toggle-label'].forEach(id => {
+      ['header-public-theme-label', 'auth-theme-toggle-label', 'nav-public-theme-toggle-label'].forEach(id => {
         const labelEl = document.getElementById(id);
         if (labelEl) labelEl.textContent = isDark ? 'Light' : 'Dark';
       });
@@ -2092,6 +2092,19 @@ export function scanAndNotifyRecentUploads24h(dashRes) {
       let addedNew = false;
       const pendingAlerts = [];
 
+      const formatMaterialTypeLabel = (t) => {
+        const norm = String(t || '').toLowerCase().replace(/[-_\s]/g, '');
+        if (norm.includes('audio')) return 'Audio Dictation';
+        if (norm.includes('pitman')) return 'Pitman Exercise';
+        if (norm.includes('learning')) return 'Learning Passage';
+        if (norm.includes('typing')) return 'Typing Test';
+        if (norm.includes('cbt')) return 'CBT Exam';
+        if (norm.includes('video')) return 'Video Lecture';
+        if (norm.includes('word')) return 'Shorthand Word';
+        if (norm.includes('pdf')) return 'PDF Material';
+        return 'Study Material';
+      };
+
       // 1. Check uploaded Materials (within last 7 days)
       if (Array.isArray(dashRes.materials)) {
         dashRes.materials.forEach(m => {
@@ -2101,14 +2114,17 @@ export function scanAndNotifyRecentUploads24h(dashRes) {
           if (tMs > 0 && (nowMs - tMs) <= NOTIFICATION_TTL_7D_MS) {
             notifiedMap[id] = tMs;
             addedNew = true;
-            const matType = String(m.Type || m.type || 'Material').toUpperCase();
+            const typeLabel = formatMaterialTypeLabel(m.Type || m.type);
+            const categoryLabel = (m.Subtab && m.Subtab !== '-') ? String(m.Subtab).trim() : 'General';
+            const mediumLabel = (m.Medium && m.Medium !== '-') ? String(m.Medium).trim() : '';
+            const metaParts = [categoryLabel, mediumLabel].filter(Boolean).join(' · ');
             pendingAlerts.push({
               id: 'UP-' + id,
               type: 'upload',
               icon: 'fa-cloud-arrow-up',
               color: '#2563eb',
-              title: `New ${matType} Uploaded: ${m.Title || 'Study Material'}`,
-              body: `Subtab: ${m.Subtab && m.Subtab !== '-' ? m.Subtab : 'General'} • Available now (Auto-removes after 7 days).`,
+              title: `New ${typeLabel}: ${m.Title || 'Study Material'}`,
+              body: metaParts || 'Available now',
               targetTab: mapTypeToTab(m.Type || m.type),
               createdAtMs: tMs
             });
@@ -2130,8 +2146,8 @@ export function scanAndNotifyRecentUploads24h(dashRes) {
               type: 'homework',
               icon: 'fa-book-open',
               color: '#10b981',
-              title: `New Homework Assigned: ${h.Title || 'Daily Practice'}`,
-              body: `${h.Details && h.Details !== '-' ? String(h.Details).slice(0, 90) : 'Check Dashboard Homework Tracer.'} (Auto-removes after 7 days)`,
+              title: `New Homework: ${h.Title || 'Daily Practice'}`,
+              body: `${h.Details && h.Details !== '-' ? String(h.Details).slice(0, 90) : 'Check Dashboard Homework Tracer.'}`,
               targetTab: 'dashboard',
               createdAtMs: tMs
             });
@@ -2153,8 +2169,8 @@ export function scanAndNotifyRecentUploads24h(dashRes) {
               type: 'announcement',
               icon: 'fa-bullhorn',
               color: '#f59e0b',
-              title: `Live Alert / Announcement: ${a.Title || 'Notice'}`,
-              body: `${a.Content && a.Content !== '-' ? String(a.Content).slice(0, 90) : 'View on Dashboard Notice Board.'} (Auto-removes after 7 days)`,
+              title: `Live Alert: ${a.Title || 'Notice'}`,
+              body: `${a.Content && a.Content !== '-' ? String(a.Content).slice(0, 90) : 'View on Dashboard Notice Board.'}`,
               targetTab: 'dashboard',
               createdAtMs: tMs
             });
@@ -2205,52 +2221,7 @@ export function scanAndNotifyRecentUploads24h(dashRes) {
         });
       }
 
-      // 5. Surface Official & Batch Telegram Channel Links directly in Notification Center
-      let tgCfg = (dashRes && dashRes.telegramConfig) || window._rpTelegramChannelConfig || null;
-      if (!tgCfg) {
-        try { tgCfg = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}'); } catch (_e) { tgCfg = {}; }
-      }
-      if (tgCfg && typeof tgCfg === 'object') {
-        const tgLinksToNotify = [];
-        if (tgCfg.channelLink && String(tgCfg.channelLink).trim()) {
-          tgLinksToNotify.push({
-            key: 'TG-NOTIF-COMMON',
-            title: 'Official Telegram Channel',
-            body: 'Join our official Telegram channel for instant Live Test schedules, dictations, and merit lists.',
-            link: String(tgCfg.channelLink).trim()
-          });
-        }
-        const batchChs = Array.isArray(tgCfg.batchChannels) ? tgCfg.batchChannels : [];
-        batchChs.forEach((bc) => {
-          const bName = String(bc && bc.batchName || '').trim();
-          const bLink = String(bc && bc.channelLink || '').trim();
-          if (!bName || !bLink || bc.enabled === false) return;
-          if (!isAdminUser && !myBatchSet.has(bName.toLowerCase())) return;
-          tgLinksToNotify.push({
-            key: `TG-NOTIF-BATCH-${bName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
-            title: `${bName} · Batch Telegram Channel`,
-            body: `Join the ${bName} Telegram channel for batch Live Test alerts, rank lists, and study updates.`,
-            link: bLink
-          });
-        });
-        tgLinksToNotify.forEach((item) => {
-          if (notifiedMap[item.key]) return;
-          notifiedMap[item.key] = nowMs;
-          addedNew = true;
-          pendingAlerts.push({
-            id: item.key,
-            type: 'telegram',
-            icon: 'fa-paper-plane',
-            color: '#0284c7',
-            title: item.title,
-            body: item.body,
-            actionUrl: item.link,
-            actionLabel: 'Join Telegram',
-            targetTab: 'dashboard',
-            createdAtMs: nowMs
-          });
-        });
-      }
+      // Telegram links are displayed compactly in the notification drawer footer bar instead of flooding the alert list.
 
       if (pendingAlerts.length > 0) {
         if (typeof pushPortalNotificationsBatch === 'function') {
@@ -3195,15 +3166,24 @@ export async function fetchPublicFooterStats(force = false, cacheHydrateOnly = f
       if (_publicFooterStatsInFlight) {
         return _publicFooterStatsInFlight;
       }
-      if (!force && _lastPublicFooterStatsFetchAt > 0 && (Date.now() - _lastPublicFooterStatsFetchAt) < 15000) {
+      if (!force && _lastPublicFooterStatsFetchAt > 0 && (Date.now() - _lastPublicFooterStatsFetchAt) < 12000) {
         if (typeof renderPromoBanner === 'function') renderPromoBanner();
         return null;
+      }
+
+      if (typeof window !== 'undefined' && !window.__rpFooterStatsIntervalStarted) {
+        window.__rpFooterStatsIntervalStarted = true;
+        setInterval(() => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+            fetchPublicFooterStats(true);
+          }
+        }, 45000);
       }
 
       _lastPublicFooterStatsFetchAt = Date.now();
       _publicFooterStatsInFlight = (async () => {
         try {
-          const res = await apiCall('getPublicStats', {}, true);
+          const res = await apiCall('getPublicStats', force ? { forceFresh: true } : {}, true);
       if (res && res.success) {
         const rawStats = (res.stats && typeof res.stats === 'object') ? res.stats : res;
         const authoritative = resolveAuthoritativeFooterStats({
@@ -3212,6 +3192,7 @@ export async function fetchPublicFooterStats(force = false, cacheHydrateOnly = f
         });
         if (!portalState.globalData) portalState.globalData = {};
         portalState.globalData._authoritativeServerStats = true;
+        portalState.globalData._authoritativeServerStatsAt = Date.now();
         portalState.globalData.stats = {
           ...(portalState.globalData.stats || {}),
           ...(res.stats && typeof res.stats === 'object' ? res.stats : {}),
@@ -3225,9 +3206,9 @@ export async function fetchPublicFooterStats(force = false, cacheHydrateOnly = f
         try {
           localStorage.setItem('rp_public_footer_stats_cache_v1', JSON.stringify(authoritative));
         } catch (e) {}
-        if (activeElement) activeElement.textContent = String(authoritative.activeUsers);
-        if (userElement) userElement.textContent = String(authoritative.totalUsers);
-        if (visitElement) visitElement.textContent = String(authoritative.totalVisits);
+        if (activeElement) activeElement.textContent = Number(authoritative.activeUsers || 0).toLocaleString('en-US');
+        if (userElement) userElement.textContent = Number(authoritative.totalUsers || 0).toLocaleString('en-US');
+        if (visitElement) visitElement.textContent = Number(authoritative.totalVisits || 0).toLocaleString('en-US');
 
         const contacts = res.adminContacts || (res.stats && res.stats.adminContacts);
         if (Array.isArray(contacts) && contacts.length > 0) {
@@ -6199,7 +6180,7 @@ export function loadSelectedEvaluationRulesIntoForm() {
   const existingRule = getEvaluationRulesForTab(key);
   const allNumericRuleIds = [
     'eval-time-limit', 'eval-total-marks', 'eval-passing-accuracy', 'eval-passing-marks',
-    'eval-min-gross-stroke-pct', 'eval-min-time', 'eval-reading-time-mins',
+    'eval-min-gross-stroke-pct', 'eval-min-time', 'eval-reading-time-mins', 'eval-reading-time-secs',
     'eval-backspace-limit', 'eval-default-text-size', 'eval-initial-words',
     'eval-ignore-error-pct', 'eval-penalty-value',
     'eval-deduct-wrong', 'eval-deduct-omission', 'eval-deduct-extra-word',
@@ -6273,7 +6254,22 @@ export function loadSelectedEvaluationRulesIntoForm() {
   setVal('eval-initial-words', initWordsMode === 'all' ? '' : initWordsVal, '');
   syncInitialWordsOrStrokesFieldUI();
   setVal('eval-min-time', rules.minTimeSeconds, '');
-  setVal('eval-reading-time-mins', rules.readingTimeMinutes, '');
+  const totalEvalReadSec = (rules.readingTimeSeconds !== undefined && rules.readingTimeSeconds !== '' && !isNaN(Number(rules.readingTimeSeconds)))
+    ? Math.max(0, Math.round(Number(rules.readingTimeSeconds)))
+    : ((rules.readingTimeMinutes !== undefined && rules.readingTimeMinutes !== '' && !isNaN(Number(rules.readingTimeMinutes)))
+      ? Math.max(0, Math.round(Number(rules.readingTimeMinutes) * 60))
+      : null);
+  if (totalEvalReadSec !== null) {
+    setVal('eval-reading-time-mins', Math.floor(totalEvalReadSec / 60), '');
+    setVal('eval-reading-time-secs', totalEvalReadSec % 60, '');
+  } else {
+    setVal('eval-reading-time-mins', '', '');
+    setVal('eval-reading-time-secs', '', '');
+  }
+  const evalSkipChk = document.getElementById('eval-allow-skip-reading');
+  if (evalSkipChk) {
+    evalSkipChk.checked = rules.allowSkipReadingTime !== false;
+  }
   setVal('eval-ignore-error-pct', rules.ignoreErrorPct, '');
   setVal('eval-penalty-value', rules.penaltyValue, '');
 
@@ -6442,7 +6438,9 @@ export async function saveEvaluationRulesSettings() {
     initialWordsMode: initialWordsModeVal,
     initialWords: effectiveInitialWords,
     minTimeSeconds: getNumVal('eval-min-time', 0),
-    readingTimeMinutes: getNumVal('eval-reading-time-mins', 0),
+    readingTimeSeconds: Math.max(0, Math.round((getNumVal('eval-reading-time-mins', 0) * 60) + getNumVal('eval-reading-time-secs', 0))),
+    readingTimeMinutes: Number((((getNumVal('eval-reading-time-mins', 0) * 60) + getNumVal('eval-reading-time-secs', 0)) / 60).toFixed(4)),
+    allowSkipReadingTime: document.getElementById('eval-allow-skip-reading') ? Boolean(document.getElementById('eval-allow-skip-reading').checked) : true,
     ignoreErrorPct: getNumVal('eval-ignore-error-pct', 0),
     penaltyValue: getNumVal('eval-penalty-value', 0),
     cbtCorrectMarks: getNumVal('eval-cbt-correct-marks', 0),

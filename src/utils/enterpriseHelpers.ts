@@ -102,8 +102,14 @@ export function formatCleanSubmissionTimestamp(raw: unknown): string {
 
 export function extractPureDurationLabel(raw: unknown): string {
   const s = String(raw ?? '').trim();
-  if (!s || s === '-' || s === 'undefined' || s === 'null') return '-';
-  const cleaned = s.replace(/\s*\(Submitted\s+at[^)]*\)/gi, '').trim();
+  if (!s || s === '-' || /^undefined$/i.test(s) || /^null$/i.test(s) || /^auto$/i.test(s) || /^nan\b/i.test(s)) return '-';
+  let cleaned = s.replace(/\s*\(Submitted\s+at[^)]*\)/gi, '').trim();
+  const autoMatch = cleaned.match(/^Auto\s*\(([^)]+?)\)$/i);
+  if (autoMatch && autoMatch[1]) {
+    cleaned = autoMatch[1].replace(/\s*User\s+Time\b/gi, '').trim();
+  }
+  if (!cleaned || /^auto$/i.test(cleaned) || /^nan\b/i.test(cleaned)) return '-';
+  cleaned = cleaned.replace(/^(\d+(?:\.\d+)?)\s*mins?\b/i, '$1 Mins');
   return cleaned || '-';
 }
 
@@ -670,7 +676,7 @@ export function formatTypingPassageOptionLabel(
 ): string {
   const cleanTitle = String(title || 'Untitled Passage').replace(/^Master\s+Passage:\s*/i, '').trim();
   const cleanDiff = String(difficulty || 'Medium').trim();
-  return `${lockPrefix}${cleanTitle} (${wordsCount} Words • ${strokesCount} Strokes • ${cleanDiff}${batchSuffix})`;
+  return `${lockPrefix}${cleanTitle} (${wordsCount} Words • ${strokesCount} Chars (Strokes) • ${cleanDiff}${batchSuffix})`;
 }
 
 /**
