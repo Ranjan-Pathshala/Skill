@@ -170,24 +170,40 @@ function normalizeScheduledLiveTestRecord(lt) {
       };
     }
 
+function dedupeScheduledLiveTests(list) {
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!item) continue;
+    const idKey = String(item.id || '').trim().toLowerCase();
+    const fallbackKey = `${String(item.title || '').trim().toLowerCase()}|${String(item.startTime || '').trim()}|${String(item.endTime || '').trim()}`;
+    const key = idKey ? `id:${idKey}` : `fb:${fallbackKey}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
 export function getScheduledLiveTestsList() {
       try {
         const raw = localStorage.getItem(LIVE_SCHEDULED_TESTS_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed.map(normalizeScheduledLiveTestRecord).filter(Boolean);
+            return dedupeScheduledLiveTests(parsed.map(normalizeScheduledLiveTestRecord).filter(Boolean));
           }
         }
       } catch (e) {}
       if (typeof portalState.globalData !== 'undefined' && portalState.globalData && Array.isArray(portalState.globalData.scheduledLiveTests) && portalState.globalData.scheduledLiveTests.length > 0) {
-        return portalState.globalData.scheduledLiveTests.map(normalizeScheduledLiveTestRecord).filter(Boolean);
+        return dedupeScheduledLiveTests(portalState.globalData.scheduledLiveTests.map(normalizeScheduledLiveTestRecord).filter(Boolean));
       }
       return [];
     }
 
 export function saveScheduledLiveTestsList(list, syncToServer = true) {
-      const normalized = (Array.isArray(list) ? list : []).map(normalizeScheduledLiveTestRecord).filter(Boolean);
+      const normalized = dedupeScheduledLiveTests((Array.isArray(list) ? list : []).map(normalizeScheduledLiveTestRecord).filter(Boolean));
       try {
         localStorage.setItem(LIVE_SCHEDULED_TESTS_STORAGE_KEY, JSON.stringify(normalized));
       } catch (e) {}
@@ -3459,53 +3475,14 @@ export function renderLiveTestsEverywhere() {
         dashLiveNowLtEl.textContent = String(liveNowItems.length);
       }
 
-      // Show a compact Live Exam countdown strip on Dashboard whenever an exam is LIVE or starting soon
+      // Keep Dashboard live-test cards strip hidden (Section 02 Overview Bar + dedicated Live Tests tab handle live tests without duplicates)
       const dashStripEl = document.getElementById('dashboard-live-tests-strip');
       if (dashStripEl) {
-        const soonCutoffMs = nowMs + (24 * 60 * 60 * 1000);
-        const dashFeatured = [
-          ...liveNowItems,
-          ...upcomingItems.filter(lt => {
-            const sMs = new Date(lt.startTime).getTime();
-            return !isNaN(sMs) && sMs <= soonCutoffMs;
-          })
-        ].slice(0, 3);
-        if (dashFeatured.length === 0) {
-          if (dashStripEl.dataset.rpRenderSig !== 'EMPTY' || dashStripEl.innerHTML !== '') {
-            dashStripEl.dataset.rpRenderSig = 'EMPTY';
-            dashStripEl.innerHTML = '';
-          }
-          dashStripEl.style.display = 'none';
-        } else {
-          const renderSig = dashFeatured.map(lt => {
-            const sMs = new Date(lt.startTime).getTime();
-            const isLive = nowMs >= sMs;
-            return `${lt.id}:${isLive ? 'L' : 'U'}:${isBatchLockedDash(lt) ? '1' : '0'}`;
-          }).join('|');
-          if (dashStripEl.dataset.rpRenderSig !== renderSig) {
-            dashStripEl.dataset.rpRenderSig = renderSig;
-            dashStripEl.innerHTML = dashFeatured.map(lt => {
-              const sMs = new Date(lt.startTime).getTime();
-              const eMs = new Date(lt.endTime).getTime();
-              const isLive = nowMs >= sMs && nowMs < eMs;
-              const secs = Math.max(0, Math.floor(((isLive ? eMs : sMs) - nowMs) / 1000));
-              const countdownText = `${isLive ? 'Ends in ' : 'Starts in '}${formatLiveTestCountdown(secs)}`;
-              const safeTitle = escapeHtml(lt.title || 'Live Exam');
-              return `
-                <div class="rp-dash-live-countdown-chip${isLive ? ' is-live' : ''}" data-lt-card="1" data-lt-start="${sMs}" data-lt-end="${eMs}" data-lt-mode="${isLive ? 'live' : 'upcoming'}" onclick="navigateTo('livetests', true, true)" role="button" tabindex="0">
-                  <div class="rp-dash-live-chip-main">
-                    <span class="rp-dash-live-badge">${isLive ? 'LIVE NOW' : 'UPCOMING'}</span>
-                    <strong class="rp-dash-live-title">${safeTitle}</strong>
-                  </div>
-                  <div class="rp-dash-live-timer mono-num" data-lt-countdown="1" data-lt-start="${sMs}" data-lt-end="${eMs}" data-lt-mode="${isLive ? 'live' : 'upcoming'}">${escapeHtml(countdownText)}</div>
-                </div>
-              `;
-            }).join('');
-          } else {
-            _updateLiveTestCountdownsInPlace(dashStripEl, nowMs);
-          }
-          dashStripEl.style.display = 'grid';
+        if (dashStripEl.dataset.rpRenderSig !== 'EMPTY' || dashStripEl.innerHTML !== '') {
+          dashStripEl.dataset.rpRenderSig = 'EMPTY';
+          dashStripEl.innerHTML = '';
         }
+        dashStripEl.style.display = 'none';
       }
 
       if (portalState.activeTab === 'livetests') {
@@ -3872,7 +3849,7 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
   const dashStripEl = document.getElementById('dashboard-live-tests-strip');
   const dashStripAlreadyShowing = Boolean(dashStripEl && dashStripEl.style.display !== 'none' && dashStripEl.innerHTML.trim() !== '');
   if (dashBanner) {
-    // Prevent duplicating the exact same live test as two tall stacked banners on Dashboard
+    // Show at most ONE top reminder on Dashboard (never stack duplicate/multiple live test banners above the hero)
     if (dashStripAlreadyShowing && portalState.activeTab === 'dashboard') {
       if (dashBanner.dataset.rpRenderSig !== 'EMPTY') {
         dashBanner.dataset.rpRenderSig = 'EMPTY';
@@ -3880,14 +3857,20 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
         dashBanner.innerHTML = '';
       }
     } else {
+      const topAlert = urgentAlerts[0];
+      const extraCount = Math.max(0, urgentAlerts.length - 1);
+      const topSig = `${topAlert.lt.id}:${topAlert.phase}:${topAlert.lt.title}:${extraCount}`;
       dashBanner.style.display = 'flex';
       dashBanner.style.flexDirection = 'column';
       dashBanner.style.gap = '6px';
-      if (dashBanner.dataset.rpRenderSig === alertsSig) {
+      if (dashBanner.dataset.rpRenderSig === topSig) {
         _updateLiveTestCountdownsInPlace(dashBanner, nowMs);
       } else {
-        dashBanner.dataset.rpRenderSig = alertsSig;
-        dashBanner.innerHTML = urgentAlerts.map(a => buildAlertCardHtml(a, true)).join('');
+        dashBanner.dataset.rpRenderSig = topSig;
+        const moreNote = extraCount > 0
+          ? `<button type="button" class="btn btn-secondary btn-sm" style="align-self:flex-start; font-size:11px; padding:3px 10px; min-height:26px;" onclick="navigateTo('livetests', true, true)">+${extraCount} more live test reminder${extraCount > 1 ? 's' : ''} — View All</button>`
+          : '';
+        dashBanner.innerHTML = buildAlertCardHtml(topAlert, true) + moreNote;
       }
     }
   }

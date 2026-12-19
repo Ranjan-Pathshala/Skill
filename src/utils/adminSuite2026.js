@@ -1053,23 +1053,239 @@ function buildSupportGovernanceSection() {
 }
 
 // ---------------------------------------------------------------------------
-// Main Power Suite Renderer
+// Staff-Friendly Power Suite Directory & Main Renderer
 // ---------------------------------------------------------------------------
+const SUITE_SECTIONS_META = [
+  {
+    id: 'alerts-ops',
+    label: 'Alerts & Messages',
+    icon: 'fa-bell',
+    hint: 'Check email quota, delivery history, opt-out overrides, and test message previews before sending.'
+  },
+  {
+    id: 'students-access',
+    label: 'Students & Roles',
+    icon: 'fa-users-viewfinder',
+    hint: 'Look up any student in 360° view, spot inactive learners, compare staff roles, and manage attendance.'
+  },
+  {
+    id: 'content-commerce',
+    label: 'Content & Orders',
+    icon: 'fa-layer-group',
+    hint: 'Approve uploads, restore versions, spot duplicates, track book stock, couriers, fees, and refunds.'
+  },
+  {
+    id: 'support-gov',
+    label: 'Helpdesk & Reports',
+    icon: 'fa-shield-halved',
+    hint: 'Manage ticket response times, saved replies, batch comparisons, trash bin recovery, and audit exports.'
+  },
+  {
+    id: 'growth-ops',
+    label: 'Batch & Growth Tools',
+    icon: 'fa-wand-magic-sparkles',
+    hint: 'Transfer batches, analyze coupons, manage waitlists, validate CSV imports, check schedules, and verify links.'
+  },
+  {
+    id: 'ops-v2',
+    label: 'Automation & Safety',
+    icon: 'fa-sliders',
+    hint: 'Schedule drip content, fee reminders, dual-approval rules, audit history, holidays, copy edits, and sandbox.'
+  }
+];
+
+const SUITE_TOOL_INDEX = [
+  { section: 'alerts-ops', title: 'Email Quota & Delivery Logs', desc: 'Track daily email limits and retry failed messages.' },
+  { section: 'alerts-ops', title: 'User Opt-Out Overrides', desc: 'Block specific users from Email or Telegram alerts.' },
+  { section: 'alerts-ops', title: 'Test Preview Sandbox', desc: 'Preview and test an alert message safely.' },
+  { section: 'alerts-ops', title: 'Maintenance Windows', desc: 'Schedule planned downtime notices.' },
+  { section: 'students-access', title: 'Student 360° Profile Drawer', desc: 'See tests, fees, orders, and tickets for any student.' },
+  { section: 'students-access', title: 'Inactive Student Risk Board', desc: 'Spot students who stopped practicing recently.' },
+  { section: 'students-access', title: 'Role & Permission Comparison', desc: 'Compare admin roles and apply quick templates.' },
+  { section: 'students-access', title: 'Manual Bulk Attendance Override', desc: 'Mark present/holiday across a whole batch at once.' },
+  { section: 'students-access', title: 'Live Test Integrity Summary', desc: 'Review flagged test attempts and anomalies.' },
+  { section: 'content-commerce', title: 'Upload Approval Workflow', desc: 'Review and approve sub-admin material uploads.' },
+  { section: 'content-commerce', title: 'Material Version History', desc: 'Track changes and roll back previous versions.' },
+  { section: 'content-commerce', title: 'Duplicate Material Detector', desc: 'Find repeated titles or passages.' },
+  { section: 'content-commerce', title: 'Fee Reconciliation & Aging', desc: 'See overdue fee balances by age bucket.' },
+  { section: 'content-commerce', title: 'Book Low-Stock Threshold Rules', desc: 'Get warned when book inventory runs low.' },
+  { section: 'content-commerce', title: 'Courier Tracking Sync', desc: 'Manage book delivery tracking updates.' },
+  { section: 'content-commerce', title: 'Refund SLA Escalation Timer', desc: 'Flag pending refunds nearing 48 hours.' },
+  { section: 'support-gov', title: 'Feedback & Outline Ticket SLA', desc: 'Track overdue student support tickets.' },
+  { section: 'support-gov', title: 'Canned Reply Templates', desc: 'Create reusable replies for common questions.' },
+  { section: 'support-gov', title: 'Cohort & Batch Comparison', desc: 'Compare batch averages side by side.' },
+  { section: 'support-gov', title: 'Monthly Executive Snapshot', desc: 'Configure monthly summary email settings.' },
+  { section: 'support-gov', title: 'Soft-Delete Trash Bin', desc: 'Restore deleted items within 30 days.' },
+  { section: 'support-gov', title: 'Compliance & Audit Export', desc: 'Download JSON or CSV audit bundles.' },
+  { section: 'growth-ops', title: 'Batch Transfer & Upgrade Wizard', desc: 'Move students between batches cleanly.' },
+  { section: 'growth-ops', title: 'Coupon & Promo ROI Analytics', desc: 'Track discounts used and revenue impact.' },
+  { section: 'growth-ops', title: 'Staff Shift & Activity Heatmap', desc: 'View when staff members are most active.' },
+  { section: 'growth-ops', title: 'Automated Seat-Cap Waitlist', desc: 'Queue students when a batch reaches full seats.' },
+  { section: 'growth-ops', title: 'Bulk CSV Student Importer', desc: 'Validate CSV rows before importing students.' },
+  { section: 'growth-ops', title: 'Exam Calendar Conflict Detector', desc: 'Catch overlapping live test schedules.' },
+  { section: 'growth-ops', title: 'Session & Device Security Console', desc: 'Inspect active staff sessions and devices.' },
+  { section: 'growth-ops', title: 'Announcement A/B Tracker', desc: 'Compare clicks on two banner variants.' },
+  { section: 'growth-ops', title: 'Broken-Media Link Checker', desc: 'Find missing or invalid audio/PDF links.' },
+  { section: 'ops-v2', title: 'Demo / Staging Data Sandbox', desc: 'Test admin tools safely with sample records.' },
+  { section: 'ops-v2', title: 'Batch Drip-Content Scheduler', desc: 'Unlock content gradually on a schedule.' },
+  { section: 'ops-v2', title: 'Fee Partial-Payment Cadence', desc: 'Configure automatic installment reminders.' },
+  { section: 'ops-v2', title: 'Passage Readability Analyzer', desc: 'Measure word length and difficulty score.' },
+  { section: 'ops-v2', title: 'Two-Person Action Approval', desc: 'Require a second admin for sensitive actions.' },
+  { section: 'ops-v2', title: 'Global Audit Diff Viewer', desc: 'Search before/after history of changes.' },
+  { section: 'ops-v2', title: 'Live Test Proctor Snapshots', desc: 'Review captured exam monitoring snapshots.' },
+  { section: 'ops-v2', title: 'Auto-Archive Old Tests & Logs', desc: 'Keep sheets fast by archiving old records.' },
+  { section: 'ops-v2', title: 'Multi-Language Copy Editor', desc: 'Customize English and Hindi UI text.' },
+  { section: 'ops-v2', title: 'Holiday & Academic Calendar Sync', desc: 'Sync holidays into batch attendance rules.' },
+  { section: 'ops-v2', title: 'Device Compatibility Telemetry', desc: 'Check student browser and screen support.' }
+];
+
+let _psSearchQuery = '';
+let _psShowDirectory = false;
+let _psFocusToolTitle = '';
+
+window.asSetPowerSuiteSearch = function (val) {
+  _psSearchQuery = String(val || '').trim();
+  const clearBtn = document.getElementById('rp-ps-search-clear');
+  if (clearBtn) clearBtn.style.display = _psSearchQuery ? 'inline-flex' : 'none';
+  const dirBox = document.getElementById('rp-ps-directory-results');
+  if (!dirBox) return;
+  if (!_psSearchQuery && !_psShowDirectory) {
+    dirBox.style.display = 'none';
+    dirBox.innerHTML = '';
+    return;
+  }
+  const q = _psSearchQuery.toLowerCase();
+  const matches = SUITE_TOOL_INDEX.filter((item) => {
+    if (!q) return true;
+    const secLabel = (SUITE_SECTIONS_META.find((s) => s.id === item.section)?.label || '').toLowerCase();
+    return item.title.toLowerCase().includes(q) || item.desc.toLowerCase().includes(q) || secLabel.includes(q);
+  });
+  dirBox.style.display = 'block';
+  if (matches.length === 0) {
+    dirBox.innerHTML = `<div style="padding:12px; font-size:12.5px; color:var(--text-muted); text-align:center;">No tools matched "<strong>${esc(_psSearchQuery)}</strong>". Try words like <em>fee</em>, <em>coupon</em>, <em>refund</em>, <em>attendance</em>, or <em>backup</em>.</div>`;
+    return;
+  }
+  dirBox.innerHTML = `
+    <div style="font-size:11px; font-weight:800; color:var(--primary); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:8px;">
+      ${q ? `Matching Tools (${matches.length})` : `All Power Suite Tools (${matches.length})`} — Click any tool to open it
+    </div>
+    <div class="rp-ps-dir-grid">
+      ${matches.map((item) => {
+        const sec = SUITE_SECTIONS_META.find((s) => s.id === item.section);
+        const safeTitle = esc(item.title).replace(/'/g, '&#39;');
+        return `
+          <button type="button" class="rp-ps-dir-card" onclick="window.asJumpToSuiteTool('${item.section}', '${safeTitle}')">
+            <div style="font-size:10px; font-weight:800; color:var(--primary); text-transform:uppercase;">${esc(sec ? sec.label : item.section)}</div>
+            <div style="font-size:12.5px; font-weight:800; color:var(--secondary);">${esc(item.title)}</div>
+            <div style="font-size:11px; color:var(--text-muted); line-height:1.35;">${esc(item.desc)}</div>
+          </button>
+        `;
+      }).join('')}
+    </div>
+  `;
+};
+
+window.asTogglePowerSuiteDirectory = function () {
+  _psShowDirectory = !_psShowDirectory;
+  const btn = document.getElementById('rp-ps-dir-toggle-btn');
+  if (btn) btn.classList.toggle('btn-primary', _psShowDirectory);
+  if (btn) btn.classList.toggle('btn-secondary', !_psShowDirectory);
+  window.asSetPowerSuiteSearch(_psSearchQuery);
+};
+
+window.asJumpToSuiteTool = function (sectionId, toolTitle) {
+  _psShowDirectory = false;
+  _psSearchQuery = '';
+  _psFocusToolTitle = String(toolTitle || '').toLowerCase();
+  window.renderAdminPowerSuite(sectionId);
+};
+
+window.asToggleAllSuiteCards = function (expand) {
+  document.querySelectorAll('#rp-ps-section-body details.rp-ps-tool-details').forEach((d) => {
+    d.open = Boolean(expand);
+  });
+};
+
+function enhancePowerSuiteCardsForStaff(bodyEl) {
+  if (!bodyEl) return;
+  const cards = Array.from(bodyEl.children).filter(
+    (el) => el.tagName === 'DIV' && el.querySelector('h5') && !el.classList.contains('rp-ps-tool-card')
+  );
+  const focusQuery = _psFocusToolTitle.trim();
+  const focusWords = focusQuery ? focusQuery.split(/\s+/).filter((w) => w.length > 2) : [];
+
+  let matchedIdx = -1;
+  if (focusQuery) {
+    cards.forEach((card, idx) => {
+      if (matchedIdx !== -1) return;
+      const h5 = card.querySelector('h5');
+      const title = String(h5?.textContent || '').replace(/^\s*\d+\.\s+/, '').trim().toLowerCase();
+      if (title.includes(focusQuery) || focusQuery.includes(title) || (focusWords.length >= 2 && focusWords.slice(0, 2).every((w) => title.includes(w)))) {
+        matchedIdx = idx;
+      }
+    });
+    if (matchedIdx === -1 && focusWords.length > 0) {
+      matchedIdx = cards.findIndex((card) => {
+        const title = String(card.querySelector('h5')?.textContent || '').toLowerCase();
+        return focusWords.some((w) => title.includes(w));
+      });
+    }
+  }
+
+  cards.forEach((card, cardIdx) => {
+    const h5 = card.querySelector('h5');
+    if (!h5 || card.children.length < 2) return;
+
+    // Clean confusing leftover numeric prefixes like "1. ", "4. ", "12. "
+    const icon = h5.querySelector('i');
+    const iconHtml = icon ? icon.outerHTML + ' ' : '';
+    const cleanedTitle = String(h5.textContent || '').replace(/^\s*\d+\.\s+/, '').trim();
+    if (cleanedTitle) h5.innerHTML = `${iconHtml}${esc(cleanedTitle)}`;
+
+    const isTarget = matchedIdx !== -1 && cardIdx === matchedIdx;
+    const shouldOpen = focusQuery ? isTarget : cardIdx < 2;
+    const headerWrap = h5.closest('div[style*="justify-content:space-between"]') || h5.parentElement;
+    const summaryText = cleanedTitle || 'Tool Panel';
+
+    const details = document.createElement('details');
+    details.className = 'rp-ps-tool-details';
+    details.open = shouldOpen;
+    const summary = document.createElement('summary');
+    summary.className = 'rp-ps-tool-summary';
+    summary.innerHTML = `<span class="rp-ps-tool-title">${iconHtml}${esc(summaryText)}</span><i class="fa-solid fa-chevron-down rp-ps-tool-chevron" aria-hidden="true"></i>`;
+    details.appendChild(summary);
+
+    const contentWrap = document.createElement('div');
+    contentWrap.className = 'rp-ps-tool-content';
+    // Move all original card children into details body while preserving IDs/handlers
+    while (card.firstChild) {
+      contentWrap.appendChild(card.firstChild);
+    }
+    if (headerWrap && headerWrap.contains(h5)) {
+      h5.style.display = 'none';
+      if (headerWrap.textContent.trim() === '' && headerWrap.querySelectorAll('button, input, select, a').length === 0) {
+        headerWrap.style.display = 'none';
+      }
+    }
+    details.appendChild(contentWrap);
+    card.appendChild(details);
+    card.classList.add('rp-ps-tool-card');
+    if (isTarget) {
+      setTimeout(() => {
+        details.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
+    }
+  });
+  _psFocusToolTitle = '';
+}
+
 window.renderAdminPowerSuite = function (sectionKey) {
   const mount = document.getElementById('admin-power-suite-mount');
   if (!mount) return;
   if (sectionKey) activeSuiteSection = sectionKey;
   hydrateAdminSuitePrefsFromCloud();
 
-  const tabs = [
-    { id: 'alerts-ops', label: 'Alerts & Quota', icon: 'fa-bell' },
-    { id: 'students-access', label: 'Students & Integrity', icon: 'fa-users-viewfinder' },
-    { id: 'content-commerce', label: 'Content & Commerce', icon: 'fa-layer-group' },
-    { id: 'support-gov', label: 'Support & Compliance', icon: 'fa-shield-halved' },
-    { id: 'growth-ops', label: 'Batch, Media & Growth (9)', icon: 'fa-wand-magic-sparkles' },
-    { id: 'ops-v2', label: 'Automation & Ops+ (11)', icon: 'fa-sliders' }
-  ];
-
+  const activeMeta = SUITE_SECTIONS_META.find((t) => t.id === activeSuiteSection) || SUITE_SECTIONS_META[0];
   let bodyHtml = '';
   if (activeSuiteSection === 'students-access') bodyHtml = buildStudentsAccessSection();
   else if (activeSuiteSection === 'content-commerce') bodyHtml = buildContentCommerceSection();
@@ -1079,20 +1295,45 @@ window.renderAdminPowerSuite = function (sectionKey) {
   else bodyHtml = buildAlertsOpsSection();
 
   mount.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-      <div style="display:flex; gap:6px; flex-wrap:wrap;">
-        ${tabs.map((t) => `
-          <button type="button" class="btn btn-sm ${activeSuiteSection === t.id ? 'btn-primary' : 'btn-secondary'}" onclick="window.renderAdminPowerSuite('${t.id}')">
-            <i class="fa-solid ${t.icon}"></i> ${t.label}
-          </button>
-        `).join('')}
+    <div class="rp-toolbar-wrap" style="justify-content:space-between; margin-bottom:10px;">
+      <div class="rp-search-wrap" style="flex:1 1 240px; min-width:min(100%, 200px); max-width:460px;">
+        <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
+        <input type="text" id="rp-ps-search-input" class="form-control rp-search-input" style="margin:0; min-height:36px;" placeholder="Find a tool (e.g. refund, coupon, waitlist, attendance)..." value="${esc(_psSearchQuery)}" oninput="window.asSetPowerSuiteSearch(this.value)">
+        <button type="button" id="rp-ps-search-clear" class="rp-search-clear-btn" style="display:${_psSearchQuery ? 'inline-flex' : 'none'};" aria-label="Clear tool search" onclick="window.asSetPowerSuiteSearch(''); const i=document.getElementById('rp-ps-search-input'); if(i) i.value='';">&times;</button>
       </div>
-      <button type="button" class="btn btn-secondary btn-sm" onclick="window.openAdminCommandPalette()">
-        <i class="fa-solid fa-magnifying-glass"></i> Command Palette <kbd style="font-size:10px; margin-left:4px; opacity:0.8;">Ctrl+K</kbd>
-      </button>
+      <div class="rp-toolbar-wrap">
+        <button type="button" id="rp-ps-dir-toggle-btn" class="btn btn-sm ${_psShowDirectory ? 'btn-primary' : 'btn-secondary'}" onclick="window.asTogglePowerSuiteDirectory()">
+          <i class="fa-solid fa-table-cells"></i> All Tools (${SUITE_TOOL_INDEX.length})
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asToggleAllSuiteCards(true)" title="Open every tool in this category">
+          <i class="fa-solid fa-angles-down"></i> Expand All
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asToggleAllSuiteCards(false)" title="Collapse every tool in this category">
+          <i class="fa-solid fa-angles-up"></i> Collapse All
+        </button>
+      </div>
     </div>
-    ${bodyHtml}
+
+    <div id="rp-ps-directory-results" style="display:none; padding:12px; margin-bottom:12px; border-radius:10px; background:var(--background); border:1px solid var(--border);"></div>
+
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+      ${SUITE_SECTIONS_META.map((t) => `
+        <button type="button" class="btn btn-sm ${activeSuiteSection === t.id ? 'btn-primary' : 'btn-secondary'}" onclick="window.renderAdminPowerSuite('${t.id}')">
+          <i class="fa-solid ${t.icon}"></i> ${t.label}
+        </button>
+      `).join('')}
+    </div>
+
+    <div class="rp-ps-section-hint">
+      <i class="fa-solid ${activeMeta.icon}" style="color:var(--primary);"></i>
+      <span><strong>${esc(activeMeta.label)}:</strong> ${esc(activeMeta.hint)}</span>
+    </div>
+
+    <div id="rp-ps-section-body">${bodyHtml}</div>
   `;
+
+  enhancePowerSuiteCardsForStaff(document.getElementById('rp-ps-section-body'));
+  if (_psSearchQuery || _psShowDirectory) window.asSetPowerSuiteSearch(_psSearchQuery);
 
   if (activeSuiteSection === 'alerts-ops' && typeof window.asRenderSandboxPreview === 'function') {
     window.asRenderSandboxPreview();

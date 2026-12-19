@@ -118,8 +118,8 @@ test('UserFix14 Regression Guard: stealth curtain CSS, duration extraction, live
   // Item 4: Full leaderboard excluded from mobile modal clamps
   assert.ok(polishCss.includes('.rp-full-lb-table-wrap'));
 
-  // Item 5: Restored live exam countdown chip inside dashboard strip
-  assert.ok(mediaJs.includes('rp-dash-live-countdown-chip'));
+  // Item 5: Keep duplicate dashboard live-test strip hidden (Section 02 Overview & Live Tests tab show live tests once)
+  assert.ok(mediaJs.includes("dashStripEl.style.display = 'none';"));
   assert.ok(polishCss.includes('.rp-dash-live-countdown-chip'));
 
   // Item 6: Evaluation rules skip reading time checkbox & Pitman bypass fix
