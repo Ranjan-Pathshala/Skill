@@ -568,7 +568,10 @@
                   <option value="">-- Select Batch --</option>
                 </select>
                 <input type="url" id="suite-telegram-batch-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Batch Channel Link (https://t.me/...)">
-                <input type="text" id="suite-telegram-batch-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Chat ID (@batch or -100...)">
+                <input type="text" id="suite-telegram-batch-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Chat ID (@batch or -100...)" oninput="checkAdminBatchTelegramDupWarning(this)">
+              </div>
+              <div id="suite-telegram-batch-dup-warn" style="display:none; font-size:11px; font-weight:700; color:#b45309; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.35); border-radius:7px; padding:5px 8px; margin-bottom:6px;">
+                <i class="fa-solid fa-triangle-exclamation"></i> This Chat ID matches your Common Channel ID — using a separate channel avoids duplicate Telegram alerts.
               </div>
               <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end;">
                 <button type="button" id="suite-telegram-batch-cancel-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="cancelEditAdminBatchTelegramChannel()">
@@ -1999,7 +2002,7 @@
         
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 14px; border-radius: 10px; background: var(--background); border: 1px dashed rgba(37,99,235,0.35);">
           <div style="font-size: 12px; color: var(--text-muted); font-weight: 600;">
-            <i class="fa-solid fa-sliders" style="color: var(--primary);"></i> <span id="eval-params-collapse-hint">Full parameters collapsed — click Show Full Parameters to customize.</span>
+            <i class="fa-solid fa-sliders" style="color: var(--primary);"></i> <span id="eval-params-collapse-hint">Advanced rule parameters are collapsed.</span>
           </div>
           <button type="button" id="btn-admin-toggle-eval-full-params" class="btn btn-primary btn-sm" onclick="if(typeof window.toggleAdminEvalFullParameters==='function') window.toggleAdminEvalFullParameters()">
             <i class="fa-solid fa-eye"></i> Show Full Parameters
@@ -2630,7 +2633,7 @@
                 <input type="url" id="live-test-custom-pitman-image-url" class="form-control" placeholder="Auto-copied from Pitman Exercise Image URL (Google Drive / Direct Image Link)..." oninput="window.updateLiveTestPitmanImagePreview && window.updateLiveTestPitmanImagePreview()">
               </div>
               <div id="live-test-custom-pitman-image-preview-wrap" style="display: none; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 9px; background: var(--background); border: 1px dashed var(--border);">
-                <img id="live-test-custom-pitman-image-preview" src="" alt="Pitman Plate Preview" referrerpolicy="no-referrer" style="width: 96px; height: 72px; object-fit: contain; border-radius: 7px; border: 1px solid var(--border); background: #fff; padding: 2px;">
+                <img id="live-test-custom-pitman-image-preview" src="" alt="Pitman Plate Preview" loading="lazy" decoding="async" referrerpolicy="no-referrer" style="width: 96px; height: 72px; object-fit: contain; border-radius: 7px; border: 1px solid var(--border); background: #fff; padding: 2px;">
                 <div style="font-size: 11.5px; color: var(--text-muted); line-height: 1.4;">
                   <strong style="color: var(--secondary); display: block;">Pitman Shorthand Plate Preview</strong>
                   <span>Students will see this plate image side-by-side during the Live Pitman Transcription Exam.</span>

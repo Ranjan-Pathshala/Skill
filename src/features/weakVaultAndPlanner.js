@@ -799,6 +799,8 @@ window.syncWeeklyErrorTrendToBackend = function(vaultList, immediate = false) {
                 }, true).catch(() => {});
             }
             if (window.location && /^https?:$/i.test(window.location.protocol) && !window._rpGasProxyUnavailable && !isKnownStaticHost()) {
+                const wtCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const wtTimer = wtCtrl ? setTimeout(() => { try { wtCtrl.abort(); } catch (_e) {} }, 8000) : null;
                 fetch('/api/weekly-error-trend', {
                     method: 'POST',
                     headers: {
@@ -812,8 +814,9 @@ window.syncWeeklyErrorTrendToBackend = function(vaultList, immediate = false) {
                         authSessionToken: sessionToken,
                         isStaffOrMonitor: isStaffOrMon,
                         entries: payloadEntries
-                    })
-                }).catch(() => {});
+                    }),
+                    ...(wtCtrl ? { signal: wtCtrl.signal } : {})
+                }).finally(() => { if (wtTimer) clearTimeout(wtTimer); }).catch(() => {});
             }
         };
 
@@ -899,15 +902,19 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
             if (!window.location || !/^https?:$/i.test(window.location.protocol) || window._rpGasProxyUnavailable || isKnownStaticHost()) {
                 return Promise.resolve(false);
             }
+            const wtGetCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const wtGetTimer = wtGetCtrl ? setTimeout(() => { try { wtGetCtrl.abort(); } catch (_e) {} }, 8000) : null;
             return fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}&includeOverall=true&refresh=1`, {
                 method: 'GET',
                 headers: {
                     'x-rp-user-id': uid,
                     'x-rp-session-token': sessionToken
-                }
+                },
+                ...(wtGetCtrl ? { signal: wtGetCtrl.signal } : {})
             })
                 .then(r => (r.ok ? r.json() : null))
                 .then(resData => applyTrendData(resData))
+                .finally(() => { if (wtGetTimer) clearTimeout(wtGetTimer); })
                 .catch(() => false);
         };
 

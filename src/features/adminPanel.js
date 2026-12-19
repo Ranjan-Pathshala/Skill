@@ -7607,14 +7607,22 @@ export async function refreshAdminLiveProctoringMonitor() {
         }
         const u = portalState.currentUser;
         if (!u || !u.userId || !u.sessionToken) return;
-        const resp = await fetch('/api/proctoring-heartbeat', {
-          credentials: 'same-origin',
-          headers: {
-            'x-rp-user-id': String(u.userId),
-            'x-rp-session-token': String(u.sessionToken)
-          }
-        });
-        if (!resp.ok) {
+        const hbCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const hbTimer = hbCtrl ? setTimeout(() => { try { hbCtrl.abort(); } catch (_e) {} }, 8000) : null;
+        let resp;
+        try {
+          resp = await fetch('/api/proctoring-heartbeat', {
+            credentials: 'same-origin',
+            headers: {
+              'x-rp-user-id': String(u.userId),
+              'x-rp-session-token': String(u.sessionToken)
+            },
+            ...(hbCtrl ? { signal: hbCtrl.signal } : {})
+          });
+        } finally {
+          if (hbTimer) clearTimeout(hbTimer);
+        }
+        if (!resp || !resp.ok) {
           badge.textContent = 'Auth Required';
           return;
         }

@@ -3739,6 +3739,8 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
         const startLabel = new Date(sMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
         if (!window._rpGasProxyUnavailable && typeof window.isKnownStaticHost === 'function' && !window.isKnownStaticHost()) {
           _RP_SERVER_DISPATCHED_REMINDERS.add(serverKey);
+          const remCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const remTimer = remCtrl ? setTimeout(() => { try { remCtrl.abort(); } catch (_e) {} }, 8000) : null;
           fetch('/api/live-test-reminders', {
             method: 'POST',
             headers: {
@@ -3757,8 +3759,9 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
               authUserId: uid,
               authSessionToken: sessionToken,
               dispatchTelegram: isAdmin
-            })
-          }).catch(() => {});
+            }),
+            ...(remCtrl ? { signal: remCtrl.signal } : {})
+          }).finally(() => { if (remTimer) clearTimeout(remTimer); }).catch(() => {});
         } else if (isAdmin && typeof apiCall === 'function') {
           _RP_SERVER_DISPATCHED_REMINDERS.add(serverKey);
           apiCall('dispatchLiveTestAutoReminder', {
@@ -9187,6 +9190,8 @@ function _sendLiveExamProctorBeat(statusVal = 'active') {
     const u = portalState.currentUser;
     const lt = _rpProctorHbCtx || window.activeScheduledLiveTestObj;
     if (!u || !u.userId || u.userId === 'GUEST' || !u.sessionToken || !lt) return;
+    const pCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const pTimer = pCtrl ? setTimeout(() => { try { pCtrl.abort(); } catch (_e) {} }, 8000) : null;
     fetch('/api/proctoring-heartbeat', {
       method: 'POST',
       credentials: 'same-origin',
@@ -9204,8 +9209,9 @@ function _sendLiveExamProctorBeat(statusVal = 'active') {
         examType: String(lt.category || 'Exam'),
         tabSwitches: Number(window._rpExamTabSwitchCount || 0),
         status: statusVal
-      })
-    }).catch(() => {});
+      }),
+      ...(pCtrl ? { signal: pCtrl.signal } : {})
+    }).finally(() => { if (pTimer) clearTimeout(pTimer); }).catch(() => {});
   } catch (_e) {}
 }
 

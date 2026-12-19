@@ -591,6 +591,8 @@ function dispatchPortalAction(action, payload) {
       'getGranularAuditDiffs': true,
       'bulkOnboardStudentsCsv': true,
       'sendTelegramBatchWebhookAlert': true,
+      'sendTelegramAlert': true,
+      'testAlertWebhook': true,
       'saveTelegramWebhookConfig': true,
       'saveFranchiseBranches': true,
       'saveSettings': true,
@@ -1018,6 +1020,18 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'sendTelegramBatchWebhookAlert':
         response = handleSendTelegramBatchWebhookAlert(payload);
+        break;
+      case 'sendTelegramAlert':
+        response = handleSendTelegramBatchWebhookAlert({
+          deliveryChannel: payload.deliveryChannel || 'telegram',
+          chatId: payload.chatId,
+          channelLink: payload.channelLink,
+          targetBatch: payload.targetBatch || payload.targetScope || 'COMMON',
+          text: payload.text || payload.messageText || payload.message || ''
+        });
+        break;
+      case 'testAlertWebhook':
+        response = handleTestAlertWebhook(payload);
         break;
       case 'sendScorecardPdf':
         response = handleSendScorecardPdf(payload);
@@ -2444,7 +2458,11 @@ function defaultDash(val) {
   if (val === undefined || val === null || String(val).trim() === '') return '-';
   if (typeof val === 'string') {
     var cleaned = val.replace(/\t+/g, ' ');
-    if (cleaned.length > 48500) return cleaned.substring(0, 48500);
+    if (cleaned.length > 48500) cleaned = cleaned.substring(0, 48500);
+    var trimmedCheck = cleaned.trim();
+    if (/^[=+\-@]/.test(trimmedCheck) && trimmedCheck !== '-') {
+      return "'" + cleaned;
+    }
     return cleaned;
   }
   return val;
@@ -5444,11 +5462,17 @@ function parseBannerSettings(settingsData) {
         var sheet = DbConnectionManager.getSheet('SETTINGS');
         if (sheet) {
           var sData = sheet.getDataRange().getValues();
+          var bannerRowIdx = -1;
           for (var i = 1; i < sData.length; i++) {
             if (String(sData[i][0]).toUpperCase().trim() === 'BANNER_ENABLED' && sData[i][1] !== false) {
-              sheet.getRange(i + 1, 2).setValue(false);
-              invalidateSheetCache('SETTINGS');
+              bannerRowIdx = i + 1;
+              break;
             }
+          }
+          if (bannerRowIdx !== -1) {
+            sheet.getRange(bannerRowIdx, 2).setValue(false);
+            DbConnectionManager.markDirty('SETTINGS');
+            invalidateSheetCache('SETTINGS');
           }
         }
       }
@@ -8344,7 +8368,6 @@ function handleUpdateMaterial(payload) {
         }
 
         DbConnectionManager.markDirty(sheetNames[s]);
-        try { SpreadsheetApp.flush(); } catch (flushErr) {}
         invalidateSheetCache(sheetNames[s]);
         handleLogActivity({
           userId: payload.actorId || 'ADMIN',
@@ -8601,7 +8624,7 @@ function handleSaveContentAutoDeletePolicy(payload) {
     'AUTODELETE_UPDATED_AT': policy.updatedAt
   });
   removeSettingsKey('CONTENT_AUTO_DELETE_POLICY');
-  try { SpreadsheetApp.flush(); } catch (flushErr) {}
+  DbConnectionManager.markDirty('SETTINGS');
   handleLogActivity({
     userId: payload.actorId || payload._verifiedUserId || 'ADMIN',
     userName: payload.actorName || 'Admin/Superadmin',
@@ -9676,8 +9699,15 @@ function handleUpdateUserRoleStatus(payload) {
       }
       var currentTargetRole = isTargetPrimarySuper ? 'superadmin' : String(users[i].Role || 'user').toLowerCase().trim();
       var requesterRole = String(payload._verifiedRole || 'user').toLowerCase().trim();
+      var requesterUid = String(payload._verifiedUserId || '').trim();
       if (requesterRole !== 'admin' && requesterRole !== 'superadmin') {
         return { success: false, message: 'Unauthorized: Only an Admin or Superadmin can update user accounts.' };
+      }
+      // Protect ANY Superadmin (and caller's own account) from self-demotion, self-blocking, or lockout
+      if (requesterUid && String(targetUserId) === requesterUid) {
+        if ((newRole && newRole !== requesterRole) || newStatus === 'blocked' || payload.allDevicesLocked === true) {
+          return { success: false, message: 'For safety, you cannot downgrade, block, or lock your own account.' };
+        }
       }
       // Strict RBAC: Non-Superadmins can NEVER promote/demote/block/lock or modify any Admin/Superadmin account, even if batch/tab fields are included
       var touchesPrivilegedAccount = (currentTargetRole === 'admin' || currentTargetRole === 'superadmin');
@@ -10086,7 +10116,7 @@ function handleUpdateBannerSettings(payload) {
     'BANNER_STOP_TIME': stopTime
   });
 
-  try { SpreadsheetApp.flush(); } catch (flushErr) {}
+  DbConnectionManager.markDirty('SETTINGS');
   handleLogActivity({
     userId: payload.actorId || 'ADMIN',
     userName: payload.actorName || 'Admin/Superadmin',
@@ -10325,24 +10355,33 @@ function handleSaveTestHistory(payload) {
   
   var timestamp = payload.timestamp || payload.Timestamp || Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd HH:mm:ss');
   var rawAcc = payload.accuracyPercentage !== undefined ? payload.accuracyPercentage : (payload.AccuracyPercentage !== undefined ? payload.AccuracyPercentage : (payload.accuracy !== undefined ? payload.accuracy : 0));
-  var accuracy = parseFloat(rawAcc) || 0;
+  var parsedAccRaw = parseFloat(rawAcc) || 0;
+  var accuracy = Math.max(0, Math.min(100, parsedAccRaw));
   var rawTotalMarks = payload.totalMarks !== undefined ? payload.totalMarks : (payload.TotalMarks !== undefined ? payload.TotalMarks : 100);
-  var totalMarks = parseFloat(rawTotalMarks) || 100;
+  var totalMarks = Math.max(0, parseFloat(rawTotalMarks) || 100);
   var rawMarksObt = payload.marksObtained !== undefined ? payload.marksObtained : (payload.MarksObtained !== undefined ? payload.MarksObtained : accuracy);
-  var marksObtained = parseFloat(rawMarksObt) || 0;
+  var marksObtained = Math.max(-totalMarks, Math.min(totalMarks, parseFloat(rawMarksObt) || 0));
+
+  var rawGrossVal = parseFloat(payload.grossSpeed !== undefined ? payload.grossSpeed : (payload.GrossSpeed !== undefined ? payload.GrossSpeed : 0)) || 0;
+  var rawNetVal = parseFloat(payload.netSpeed !== undefined ? payload.netSpeed : (payload.NetSpeed !== undefined ? payload.NetSpeed : 0)) || 0;
+  var speedTamperFlagged = (rawGrossVal > 250 || rawNetVal > 250 || parsedAccRaw > 100 || parsedAccRaw < 0 || rawGrossVal < 0 || rawNetVal < 0);
 
   payload.userId = payload.userId || payload.UserID || 'STUDENT';
   payload.userName = payload.userName || payload.UserName || 'Student';
   payload.examName = payload.examName || payload.ExamName || 'Skill Test';
   payload.passageTitle = payload.passageTitle || payload.PassageTitle || '-';
   payload.date = payload.date || payload.Date || getScriptLocalDate();
-  payload.grossSpeed = payload.grossSpeed !== undefined ? payload.grossSpeed : (payload.GrossSpeed !== undefined ? payload.GrossSpeed : 0);
-  payload.netSpeed = payload.netSpeed !== undefined ? payload.netSpeed : (payload.NetSpeed !== undefined ? payload.NetSpeed : 0);
-  payload.totalWord = payload.totalWord !== undefined ? payload.totalWord : (payload.TotalWord !== undefined ? payload.TotalWord : 0);
-  payload.totalCharacter = payload.totalCharacter !== undefined ? payload.totalCharacter : (payload.TotalCharacter !== undefined ? payload.TotalCharacter : 0);
-  payload.totalTypedCharacter = payload.totalTypedCharacter !== undefined ? payload.totalTypedCharacter : (payload.TotalTypedCharacter !== undefined ? payload.TotalTypedCharacter : 0);
-  payload.totalTypedWords = payload.totalTypedWords !== undefined ? payload.totalTypedWords : (payload.TotalTypedWords !== undefined ? payload.TotalTypedWords : 0);
-  payload.totalBackspace = payload.totalBackspace !== undefined ? payload.totalBackspace : (payload.TotalBackspace !== undefined ? payload.TotalBackspace : 0);
+  payload.grossSpeed = Math.max(0, Math.min(250, rawGrossVal));
+  payload.netSpeed = Math.max(0, Math.min(250, rawNetVal));
+  payload.accuracyPercentage = accuracy;
+  payload.totalWord = Math.max(0, parseInt(payload.totalWord !== undefined ? payload.totalWord : (payload.TotalWord !== undefined ? payload.TotalWord : 0), 10) || 0);
+  payload.totalCharacter = Math.max(0, parseInt(payload.totalCharacter !== undefined ? payload.totalCharacter : (payload.TotalCharacter !== undefined ? payload.TotalCharacter : 0), 10) || 0);
+  payload.totalTypedCharacter = Math.max(0, parseInt(payload.totalTypedCharacter !== undefined ? payload.totalTypedCharacter : (payload.TotalTypedCharacter !== undefined ? payload.TotalTypedCharacter : 0), 10) || 0);
+  payload.totalTypedWords = Math.max(0, parseInt(payload.totalTypedWords !== undefined ? payload.totalTypedWords : (payload.TotalTypedWords !== undefined ? payload.TotalTypedWords : 0), 10) || 0);
+  payload.totalBackspace = Math.max(0, parseInt(payload.totalBackspace !== undefined ? payload.totalBackspace : (payload.TotalBackspace !== undefined ? payload.TotalBackspace : 0), 10) || 0);
+  if (speedTamperFlagged) {
+    payload.serverIntegrityFlag = 'METRICS_CLAMPED';
+  }
   payload.status = payload.status || payload.Status || 'Completed';
   payload.timeUsed = payload.timeUsed || payload.TimeUsed || payload.timeTaken || payload.TimeTaken || '-';
   payload.userTranscription = payload.userTranscription || payload.UserTranscription || payload.typedText || payload.TypedText || '-';
@@ -10397,6 +10436,7 @@ function handleSaveTestHistory(payload) {
     lineSkipCount: Number(payload.lineSkipCount) || 0,
     proctoringViolations: Number(payload.proctoringViolations) || 0,
     proctoringIntegrityScore: payload.proctoringIntegrityScore !== undefined ? payload.proctoringIntegrityScore : 100,
+    serverIntegrityFlag: payload.serverIntegrityFlag || undefined,
     focusLossCount: Number(payload.focusLossCount) || 0,
     fullscreenExitCount: Number(payload.fullscreenExitCount) || 0,
     minuteByMinuteSlices: Array.isArray(payload.minuteByMinuteSlices) ? payload.minuteByMinuteSlices : undefined,
@@ -25408,6 +25448,238 @@ function handleGetBookReviews(payload) {
   }
   var avgRating = out.length > 0 ? Math.round((ratingSum / out.length) * 10) / 10 : 0;
   return { success: true, reviews: out.reverse(), avgRating: avgRating, count: out.length };
+}
+
+// ============================================================================
+// CHUNKED SCRIPTCACHE HELPERS (<90KB/key for Apps Script 100KB limit)
+// ============================================================================
+var RP_CHUNK_SIZE_ = 85000;
+
+function putChunkedScriptCache_(baseKey, jsonString, ttlSeconds) {
+  try {
+    var cache = CacheService.getScriptCache();
+    if (!cache || !baseKey || typeof jsonString !== 'string') return false;
+    var ttl = Math.max(30, Math.min(21600, Number(ttlSeconds) || 300));
+    var totalLen = jsonString.length;
+    if (totalLen <= RP_CHUNK_SIZE_) {
+      cache.put(baseKey + '__META', JSON.stringify({ n: 1, t: Date.now() }), ttl);
+      cache.put(baseKey + '__0', jsonString, ttl);
+      return true;
+    }
+    var count = Math.ceil(totalLen / RP_CHUNK_SIZE_);
+    if (count > 20) return false;
+    var payload = {};
+    payload[baseKey + '__META'] = JSON.stringify({ n: count, t: Date.now() });
+    for (var i = 0; i < count; i++) {
+      payload[baseKey + '__' + i] = jsonString.slice(i * RP_CHUNK_SIZE_, (i + 1) * RP_CHUNK_SIZE_);
+    }
+    cache.putAll(payload, ttl);
+    return true;
+  } catch (_ccErr) {
+    return false;
+  }
+}
+
+function getChunkedScriptCache_(baseKey) {
+  try {
+    var cache = CacheService.getScriptCache();
+    if (!cache || !baseKey) return null;
+    var metaRaw = cache.get(baseKey + '__META');
+    if (!metaRaw) return null;
+    var meta = JSON.parse(metaRaw);
+    var count = Number(meta && meta.n) || 0;
+    if (count <= 0 || count > 20) return null;
+    var keys = [];
+    for (var i = 0; i < count; i++) keys.push(baseKey + '__' + i);
+    var chunks = cache.getAll(keys);
+    var out = '';
+    for (var j = 0; j < count; j++) {
+      var part = chunks[baseKey + '__' + j];
+      if (part === undefined || part === null) return null;
+      out += part;
+    }
+    return out;
+  } catch (_gcErr) {
+    return null;
+  }
+}
+
+function removeChunkedScriptCache_(baseKey) {
+  try {
+    var cache = CacheService.getScriptCache();
+    if (!cache || !baseKey) return;
+    var keys = [baseKey + '__META'];
+    for (var i = 0; i < 20; i++) keys.push(baseKey + '__' + i);
+    cache.removeAll(keys);
+  } catch (_rcErr) {}
+}
+
+// ============================================================================
+// PERSISTENT ASYNC NOTIFICATION QUEUE (Non-Blocking Emails & Telegram Alerts)
+// Run installAsyncQueueTrigger() once or create a 5-min trigger calling:
+//   processAsyncNotificationQueue()
+// ============================================================================
+var RP_ASYNC_QUEUE_PROP_ = 'RP_ASYNC_QUEUE_V1';
+var RP_ASYNC_QUEUE_MAX_ = 60;
+
+function enqueueAsyncQueueJob_(jobType, jobPayload) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    if (!props) return { queued: false, reason: 'no_props' };
+    var raw = props.getProperty(RP_ASYNC_QUEUE_PROP_) || '[]';
+    var queue = [];
+    try { queue = JSON.parse(raw); } catch (_pErr) { queue = []; }
+    if (!Array.isArray(queue)) queue = [];
+    if (queue.length >= RP_ASYNC_QUEUE_MAX_) {
+      queue = queue.slice(queue.length - (RP_ASYNC_QUEUE_MAX_ - 1));
+    }
+    var job = {
+      id: 'AQ-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+      type: String(jobType || 'email').toLowerCase(),
+      payload: jobPayload || {},
+      retries: 0,
+      createdAt: new Date().toISOString()
+    };
+    queue.push(job);
+    props.setProperty(RP_ASYNC_QUEUE_PROP_, JSON.stringify(queue));
+    return { queued: true, jobId: job.id, depth: queue.length };
+  } catch (qErr) {
+    return { queued: false, reason: String(qErr || 'enqueue_error') };
+  }
+}
+
+function processAsyncNotificationQueue() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return { processed: 0, skipped: 'locked' };
+  var props = PropertiesService.getScriptProperties();
+  var processed = 0;
+  var failed = 0;
+  try {
+    var raw = props.getProperty(RP_ASYNC_QUEUE_PROP_) || '[]';
+    var queue = [];
+    try { queue = JSON.parse(raw); } catch (_pErr) { queue = []; }
+    if (!Array.isArray(queue) || queue.length === 0) return { processed: 0, remaining: 0 };
+
+    var remaining = [];
+    var batchLimit = Math.min(queue.length, 12);
+    for (var i = 0; i < queue.length; i++) {
+      var job = queue[i];
+      if (i >= batchLimit) {
+        remaining.push(job);
+        continue;
+      }
+      var ok = false;
+      try {
+        if (job.type === 'email' && job.payload && job.payload.to) {
+          if (MailApp.getRemainingDailyQuota() <= 2) {
+            remaining.push(job);
+            continue;
+          }
+          var mailOpts = {
+            to: String(job.payload.to),
+            subject: String(job.payload.subject || 'RP Skill Notification'),
+            body: String(job.payload.body || '')
+          };
+          if (job.payload.htmlBody) mailOpts.htmlBody = String(job.payload.htmlBody);
+          MailApp.sendEmail(mailOpts);
+          ok = true;
+        } else if (job.type === 'telegram' && job.payload && job.payload.chatId && job.payload.text) {
+          var tgToken = getSecureTelegramBotToken();
+          if (tgToken) {
+            var tgResp = UrlFetchApp.fetch('https://api.telegram.org/bot' + tgToken + '/sendMessage', {
+              method: 'post',
+              contentType: 'application/json',
+              payload: JSON.stringify({
+                chat_id: String(job.payload.chatId),
+                text: String(job.payload.text),
+                parse_mode: job.payload.parseMode || 'HTML',
+                disable_web_page_preview: true
+              }),
+              muteHttpExceptions: true
+            });
+            var code = tgResp ? tgResp.getResponseCode() : 0;
+            ok = code >= 200 && code < 300;
+          }
+        }
+      } catch (_jobErr) {
+        ok = false;
+      }
+      if (ok) {
+        processed++;
+      } else {
+        job.retries = (Number(job.retries) || 0) + 1;
+        if (job.retries < 3) {
+          remaining.push(job);
+        } else {
+          failed++;
+        }
+      }
+    }
+    props.setProperty(RP_ASYNC_QUEUE_PROP_, JSON.stringify(remaining));
+    return { processed: processed, failed: failed, remaining: remaining.length };
+  } finally {
+    try { lock.releaseLock(); } catch (_ulErr) {}
+  }
+}
+
+function handleTestAlertWebhook(payload) {
+  payload = payload || {};
+  var rawUrl = String(payload.webhookUrl || payload.url || '').trim();
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+    return { success: false, message: 'Webhook URL must start with https:// or http://' };
+  }
+  var hostMatch = rawUrl.match(/^https?:\/\/([^\/:?#]+)/i);
+  var host = hostMatch && hostMatch[1] ? String(hostMatch[1]).toLowerCase() : '';
+  if (!host) {
+    return { success: false, message: 'Invalid webhook host.' };
+  }
+  // Block loopback, link-local, and private network ranges
+  if (
+    host === 'localhost' ||
+    host === '::1' ||
+    host === '0.0.0.0' ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  ) {
+    return { success: false, message: 'Private or loopback webhook URLs are not permitted.' };
+  }
+  try {
+    var resp = UrlFetchApp.fetch(rawUrl, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({
+        event: 'RP_SKILL_WEBHOOK_PING',
+        message: 'Test connectivity ping from RP Skill Admin Control Center.',
+        timestamp: new Date().toISOString()
+      }),
+      muteHttpExceptions: true,
+      followRedirects: false
+    });
+    var code = resp ? resp.getResponseCode() : 0;
+    if (code >= 200 && code < 400) {
+      return { success: true, statusCode: code, message: 'Webhook endpoint responded cleanly (HTTP ' + code + ').' };
+    }
+    return { success: false, statusCode: code, message: 'Webhook endpoint returned HTTP ' + code + '.' };
+  } catch (err) {
+    return { success: false, message: 'Unable to reach webhook URL: ' + String(err && err.message ? err.message : err).slice(0, 140) };
+  }
+}
+
+function installAsyncQueueTrigger() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'processAsyncNotificationQueue') {
+      return { success: true, alreadyInstalled: true };
+    }
+  }
+  ScriptApp.newTrigger('processAsyncNotificationQueue')
+    .timeBased()
+    .everyMinutes(5)
+    .create();
+  return { success: true, installed: true };
 }
 
 

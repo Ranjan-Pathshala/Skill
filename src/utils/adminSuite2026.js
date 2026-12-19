@@ -2614,7 +2614,7 @@ function buildOpsV2Section() {
           <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-code-compare" style="color:#0284c7;"></i> 5. Global Searchable Audit Diff Viewer</h5>
           <div style="font-size:11.5px; color:var(--text-muted);">${diffs.length} before/after field changes tracked.</div>
         </div>
-        <input type="text" class="form-control" value="${esc(diffSearchTerm)}" placeholder="Search actor, field, value..." oninput="window.asSearchAuditDiffs(this.value)" style="max-width:220px; margin:0; min-height:32px; font-size:12px;">
+        <input id="as-audit-diff-search-input" type="text" class="form-control" value="${esc(diffSearchTerm)}" placeholder="Search actor, field, value..." oninput="window.asSearchAuditDiffs(this.value)" style="max-width:220px; margin:0; min-height:32px; font-size:12px;">
       </div>
       ${filteredDiffs.length === 0 ? `<div style="font-size:12px; color:var(--text-muted);">No matching diff entries yet. Changes made in Power Suite tools record exact before/after diffs here automatically.</div>` : `
         <div style="max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:5px;">
@@ -2794,12 +2794,13 @@ window.asRunReadabilityAnalysis = function () {
   if (!box) return;
   const res = analyzePassageReadability(text);
   if (!res) { box.innerHTML = '<div style="font-size:12px; color:#d97706;">Paste a passage first.</div>'; return; }
-  box.innerHTML = `<div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid ${res.tier.color}; font-size:12px;">
+  const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(String(res.tier.color || '')) ? res.tier.color : '#2563eb';
+  box.innerHTML = `<div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid ${safeColor}; font-size:12px;">
     <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:5px;">
-      <span>Difficulty: <strong style="color:${res.tier.color};">${esc(res.tier.label)} (${res.score}/100)</strong></span>
+      <span>Difficulty: <strong style="color:${safeColor};">${esc(res.tier.label)} (${Number(res.score) || 0}/100)</strong></span>
       <span>Recommended Target: <strong style="color:var(--primary);">${esc(res.tier.recWpm)}</strong></span>
     </div>
-    <div style="color:var(--text-muted);">${res.wordCount} words · ${res.sentenceCount} sentence(s) · Avg word ${res.avgWordLen} chars · Long words (8+ chars): ${res.longWordPct}%</div>
+    <div style="color:var(--text-muted);">${Number(res.wordCount) || 0} words · ${Number(res.sentenceCount) || 0} sentence(s) · Avg word ${Number(res.avgWordLen) || 0} chars · Long words (8+ chars): ${Number(res.longWordPct) || 0}%</div>
     ${res.sampleJargon.length ? `<div style="margin-top:4px; font-size:11px;">Complex terms: <strong>${res.sampleJargon.map(esc).join(', ')}</strong></div>` : ''}
   </div>`;
 };
@@ -2834,9 +2835,18 @@ window.asResolveTwoPerson = function (id, status) {
   window.renderAdminPowerSuite('ops-v2');
 };
 
+let _asDiffSearchTimer = null;
 window.asSearchAuditDiffs = function (q) {
   diffSearchTerm = String(q || '');
-  window.renderAdminPowerSuite('ops-v2');
+  if (_asDiffSearchTimer) clearTimeout(_asDiffSearchTimer);
+  _asDiffSearchTimer = setTimeout(() => {
+    window.renderAdminPowerSuite('ops-v2');
+    const el = document.getElementById('as-audit-diff-search-input');
+    if (el) {
+      el.focus();
+      try { el.setSelectionRange(el.value.length, el.value.length); } catch (_e) {}
+    }
+  }, 180);
 };
 
 window.asFilterProctor = function (f) {

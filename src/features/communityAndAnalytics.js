@@ -3061,6 +3061,16 @@ window.clearAdminTelegramChannelConfig = function(skipConfirm = false) {
     if (typeof showToast === 'function') showToast('🗑️ Common Telegram channel deleted.');
   };
 
+window.checkAdminBatchTelegramDupWarning = function(el) {
+  try {
+    const warnEl = document.getElementById('suite-telegram-batch-dup-warn');
+    if (!warnEl) return;
+    const commonId = String(document.getElementById('suite-telegram-chat-id')?.value || '').trim().toLowerCase();
+    const batchId = String((el && el.value) || '').trim().toLowerCase();
+    warnEl.style.display = (batchId && commonId && batchId === commonId) ? 'block' : 'none';
+  } catch (_e) {}
+};
+
 window.saveAdminBatchTelegramChannel = async function() {
     return rpWithActionLock('adm_save_batch_tg', null, async () => {
     const editIdEl = document.getElementById('suite-telegram-batch-edit-id');

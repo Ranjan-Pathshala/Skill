@@ -1532,7 +1532,7 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
       window.isCountUpTimerMode = false;
       window.currentExamRules = rules;
       window.isBackspaceAllowed = (rules.backspaceMode !== 'off');
-      const _cpStartMode = String(rules.copyPasteMode || (rules.copyPasteRestricted === true ? 'no' : 'yes')).toLowerCase();
+      const _cpStartMode = String(rules.copyPasteMode || (rules.copyPasteRestricted === false ? 'yes' : 'no')).toLowerCase();
       window.isCopyPasteBlocked = (_cpStartMode === 'no');
       window.showingCompletePassageOverride = false;
       // Preload & cache active test snapshot locally so the test completes reliably even offline

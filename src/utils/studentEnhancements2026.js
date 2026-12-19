@@ -514,7 +514,9 @@ window.openLivePreExamHardwareCheck = function () {
   const netEl = document.getElementById('rp-hw-net-status');
   if (online && netEl) {
     const t0 = performance.now();
-    fetch('./manifest.json', { cache: 'no-store' })
+    const pingCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const pingTimer = pingCtrl ? setTimeout(() => { try { pingCtrl.abort(); } catch (_e) {} }, 5000) : null;
+    fetch('./manifest.json', { cache: 'no-store', ...(pingCtrl ? { signal: pingCtrl.signal } : {}) })
       .then(() => {
         const ms = Math.round(performance.now() - t0);
         netEl.textContent = `Connected (${ms} ms)`;
@@ -523,6 +525,9 @@ window.openLivePreExamHardwareCheck = function () {
       .catch(() => {
         netEl.textContent = 'Online (Ping restricted)';
         netEl.style.color = '#d97706';
+      })
+      .finally(() => {
+        if (pingTimer) clearTimeout(pingTimer);
       });
   }
 
