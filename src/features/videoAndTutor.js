@@ -571,8 +571,12 @@ export function renderLearningUploadedExercisesGrid() {
       }
 
       if (subtabBar) {
+        const subtabShell = subtabBar.parentElement && subtabBar.parentElement.classList.contains('rp-subtabs-scroll-shell')
+          ? subtabBar.parentElement
+          : null;
         subtabBar.innerHTML = '';
         if (subtabList.length > 1) {
+          if (subtabShell) subtabShell.style.display = 'flex';
           subtabBar.style.display = 'flex';
           subtabList.forEach(stName => {
             const btn = document.createElement('button');
@@ -590,6 +594,7 @@ export function renderLearningUploadedExercisesGrid() {
           });
         } else {
           subtabBar.style.display = 'none';
+          if (subtabShell) subtabShell.style.display = 'none';
         }
       }
 
@@ -823,9 +828,6 @@ export function closeLearningEphemeralRuleModal() {
       if (typeof window.exitImmersiveFullscreenLock === 'function') {
         window.exitImmersiveFullscreenLock('learning-rule-modal');
       }
-      if (typeof window.exitExamNativeFullscreen === 'function') {
-        window.exitExamNativeFullscreen();
-      }
     }
 if (typeof window !== 'undefined') {
       window.closeLearningEphemeralRuleModal = closeLearningEphemeralRuleModal;
@@ -866,12 +868,6 @@ export async function openLearningEphemeralRuleModal(exId) {
 
         const modal = document.getElementById('learning-ephemeral-rule-modal');
         if (modal) modal.style.display = 'flex';
-        if (typeof enterImmersiveFullscreenLock === 'function') {
-          enterImmersiveFullscreenLock('learning-rule-modal');
-        }
-        if (typeof window.requestExamNativeFullscreen === 'function' && !window._rpUserExitedCbtFullscreen) {
-          window.requestExamNativeFullscreen(false);
-        }
       } finally {
         releaseMaterialOpenLock(lockKey);
         if (typeof window.hideInstantPortalActionLoader === 'function') {
@@ -1251,6 +1247,8 @@ export function loadLearningLesson(val) {
         submitBtn.style.cursor = 'not-allowed';
       }
 
+      const targetDisp = document.getElementById('learning-target-display');
+      if (targetDisp) targetDisp.scrollTop = 0;
       refreshLearningStudioAvailableTotals();
       updateLearningDisplayAndKeyHighlight();
     }
@@ -1276,12 +1274,10 @@ export function resetLearningLesson() {
 export function applyLearningStudioLayoutPosition(pos) {
       const splitWrap = document.getElementById('learning-studio-workspace-split');
       if (!splitWrap) return;
-      if (pos === 'left') {
-        splitWrap.style.flexDirection = 'row';
-        splitWrap.style.flexWrap = 'wrap';
-      } else {
-        splitWrap.style.flexDirection = 'column';
-      }
+      const isSide = String(pos || '').toLowerCase() === 'left';
+      splitWrap.classList.toggle('rp-learning-split-side', isSide);
+      splitWrap.style.flexDirection = '';
+      splitWrap.style.flexWrap = '';
     }
 
 export function speakStudioTextUtterance(textToSpeak, rate = 1.0) {
@@ -1476,7 +1472,7 @@ export function updateLearningDisplayAndKeyHighlight() {
           } else if (i === typed.length) {
             const curDisplay = ch === ' ' ? '&nbsp;' : safeCh;
             html += hlMode === 'on'
-              ? `<span id="learning-active-char" style="background: var(--primary); color: #fff; padding: 1px 4px; border-radius: 4px; box-shadow: 0 2px 6px rgba(79,70,229,0.35);">${curDisplay}</span>`
+              ? `<span id="learning-active-char" style="background: var(--primary); color: #fff; padding: 0 2px; border-radius: 3px; box-shadow: 0 1px 4px rgba(79,70,229,0.35);">${curDisplay}</span>`
               : `<span id="learning-active-char" style="border-bottom: 2px solid var(--primary);">${curDisplay}</span>`;
           } else {
             html += `<span style="color: var(--text-muted);">${safeCh}</span>`;
@@ -1486,12 +1482,25 @@ export function updateLearningDisplayAndKeyHighlight() {
       if (display) {
         display.innerHTML = html;
         if (autoScrollMode === 'on') {
-          const activeCharEl = document.getElementById('learning-active-char');
-          if (activeCharEl) {
-            const offsetTop = activeCharEl.offsetTop - display.offsetTop;
-            if (offsetTop > display.clientHeight * 0.55 || offsetTop < display.scrollTop) {
-              display.scrollTop = Math.max(0, offsetTop - 36);
+          const scrollActiveLineIntoView = () => {
+            const activeCharEl = document.getElementById('learning-active-char');
+            if (!activeCharEl || !display) return;
+            const dispRect = display.getBoundingClientRect();
+            const charRect = activeCharEl.getBoundingClientRect();
+            if (!dispRect.height || !charRect.height) return;
+            const relTop = (charRect.top - dispRect.top) + display.scrollTop;
+            const lineH = Math.max(charRect.height, 20);
+            const viewTop = display.scrollTop;
+            const viewBottom = viewTop + display.clientHeight;
+            // Keep at least ~1.4 lines below active character visible so the next line auto-appears cleanly
+            const nextLineBuffer = Math.min(display.clientHeight * 0.42, Math.round(lineH * 1.45));
+            if (relTop < viewTop + 6 || (relTop + lineH + nextLineBuffer) > viewBottom) {
+              display.scrollTop = Math.max(0, relTop - Math.max(8, Math.round(display.clientHeight * 0.22)));
             }
+          };
+          scrollActiveLineIntoView();
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(scrollActiveLineIntoView);
           }
         }
       }

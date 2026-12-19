@@ -1892,33 +1892,9 @@ export function updateLiveTypingStatusBar(statusText = 'Typing...') {
 
       const wEl = document.getElementById('live-stat-words');
       if (wEl) wEl.innerText = `${Math.round(words)}`;
-      const refStrLive = String(portalState.currentReferenceText || '').trim();
-      const targetWordsLive = refStrLive
-        ? (is5Stroke ? Math.max(1, Math.round(refStrLive.length / 5)) : refStrLive.split(/\s+/).filter(Boolean).length)
-        : 0;
-      const headerWordsEl = document.getElementById('test-header-inline-words');
-      if (headerWordsEl) {
-        headerWordsEl.innerText = targetWordsLive > 0
-          ? `${Math.round(words)} / ${targetWordsLive} W`
-          : `${Math.round(words)} W`;
-      }
-      const headerCharsEl = document.getElementById('test-header-inline-chars');
-      if (headerCharsEl) {
-        const refCharsLive = refStrLive ? refStrLive.length : 0;
-        headerCharsEl.innerText = refCharsLive > 0
-          ? `${strokes.toLocaleString()} / ${refCharsLive.toLocaleString()} Chars`
-          : `${strokes.toLocaleString()} Chars`;
-      }
       const allowLiveWpm = !(rules.showLiveWpm === false || rules.hideLiveWpm === true || rules.liveWpmMode === 'off' || Boolean(window.activeScheduledLiveTestObj));
-      const headerWpmEl = document.getElementById('test-header-inline-wpm');
-      const headerWpmSep = document.getElementById('test-header-inline-wpm-sep');
       const wpmWrapEl = document.getElementById('live-stat-wpm-wrap');
-      if (headerWpmEl) {
-        headerWpmEl.innerText = `${liveWpm} WPM`;
-        headerWpmEl.style.display = allowLiveWpm ? 'inline' : 'none';
-      }
-      if (headerWpmSep) headerWpmSep.style.display = allowLiveWpm ? 'inline' : 'none';
-      if (wpmWrapEl) wpmWrapEl.style.display = allowLiveWpm ? 'inline' : 'none';
+      if (wpmWrapEl) wpmWrapEl.style.display = allowLiveWpm ? 'inline-flex' : 'none';
       const sEl = document.getElementById('live-stat-strokes');
       if (sEl) sEl.innerText = strokes;
       const wpmEl = document.getElementById('live-stat-wpm');
@@ -11629,27 +11605,15 @@ window.toggleElementFullScreenMode = function(elemId) {
     }
   };
 
-window.openTypingStep2RuleFullscreen = function() {
-    const step2 = document.getElementById('typing-step-2');
-    if (!step2 || portalState.activeTab === 'admin') return;
-    step2.classList.add('rp-eval-rule-fs-open');
-    if (typeof window.enterImmersiveFullscreenLock === 'function') {
-      window.enterImmersiveFullscreenLock('typing-rule-modal');
-    }
-    if (typeof window.requestExamNativeFullscreen === 'function' && !window._rpUserExitedCbtFullscreen) {
-      window.requestExamNativeFullscreen(false);
-    }
-  };
-
 window.closeTypingStep2RuleFullscreen = function() {
     const step2 = document.getElementById('typing-step-2');
     if (step2) step2.classList.remove('rp-eval-rule-fs-open');
     if (typeof window.exitImmersiveFullscreenLock === 'function') {
       window.exitImmersiveFullscreenLock('typing-rule-modal');
     }
-    const openBtn = document.getElementById('typing-step2-open-fs-btn');
-    if (openBtn) openBtn.style.display = 'inline-flex';
   };
+
+window.openTypingStep2RuleFullscreen = window.closeTypingStep2RuleFullscreen;
 
 export function renderTypingStep2RuleCards() {
     purgeFakeInjectedRules();
@@ -11699,12 +11663,7 @@ export function renderTypingStep2RuleCards() {
     let typingRuleSearchQuery = '';
 
     const paintTypingCards = () => {
-      const isFsOpen = step2.classList.contains('rp-eval-rule-fs-open');
-      const isBrowserOrPortalFs = Boolean(
-        document.fullscreenElement ||
-        document.webkitFullscreenElement ||
-        document.body.classList.contains('immersive-fullscreen-lock')
-      );
+      step2.classList.remove('rp-eval-rule-fs-open');
       const q = typingRuleSearchQuery.trim().toLowerCase();
       const pinnedList = typeof window.getPinnedEvaluationRules === 'function' ? window.getPinnedEvaluationRules() : [];
       const filteredEntries = typingRuleEntries.filter(e => {
@@ -11722,30 +11681,21 @@ export function renderTypingStep2RuleCards() {
         return a.name.localeCompare(b.name);
       });
 
-      const showRuleDetailsNow = showTypingCompleteRuleDetails && !isBrowserOrPortalFs;
+      const showRuleDetailsNow = Boolean(showTypingCompleteRuleDetails);
       mount.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; padding-bottom:${isFsOpen ? '10px' : '0'}; border-bottom:${isFsOpen ? '1px solid var(--border)' : 'none'};">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:${isFsOpen ? '15px' : '12px'}; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-file-signature" style="color:var(--primary); margin-right:5px;"></i>Select Evaluation Rule (${filteredEntries.length} of ${typingRuleEntries.length})</span>
+            <span style="font-size:12px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-file-signature" style="color:var(--primary); margin-right:5px;"></i>Select Evaluation Rule (${filteredEntries.length} of ${typingRuleEntries.length})</span>
             ${selectedEntry ? `<span class="mono-num" style="font-size:11px; font-weight:700; color:#059669; background:rgba(16,185,129,0.12); padding:2px 8px; border-radius:999px;">Selected: ${escapeHtml(selectedEntry.name)}</span>` : ''}
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
             <input type="text" id="typing-rule-search-input" class="form-control" value="${escapeHtml(typingRuleSearchQuery)}" placeholder="Search typing rule..." style="width: 190px; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">
-            ${!isBrowserOrPortalFs ? `
             <button type="button" id="typing-step2-toggle-params-btn" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:800; border-color:var(--primary); color:var(--primary);" onclick="window.__toggleTypingStep2RuleDetails && window.__toggleTypingStep2RuleDetails()">
               <i class="fa-solid ${showRuleDetailsNow ? 'fa-eye-slash' : 'fa-eye'}"></i> ${showRuleDetailsNow ? 'Hide Rule' : 'View Rule'}
             </button>
-            ` : ''}
-            ${isFsOpen ? `
-              <button type="button" class="btn btn-sm rp-exit-fs-btn" style="font-size:11px; font-weight:700; border-radius:8px; padding:5px 10px;" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label">Exit Fullscreen</span></button>
-              <button type="button" class="btn btn-sm btn-success" style="font-size:11.5px; font-weight:800;" onclick="if(typeof window.onTypingExamSelected==='function') window.onTypingExamSelected(); window.closeTypingStep2RuleFullscreen();"><i class="fa-solid fa-arrow-right"></i> Continue</button>
-              <button type="button" class="btn btn-sm btn-secondary" style="font-size:11px;" onclick="window.closeTypingStep2RuleFullscreen()" title="Close fullscreen rule picker">✕</button>
-            ` : `
-              <button type="button" id="typing-step2-open-fs-btn" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:700;" onclick="window.openTypingStep2RuleFullscreen()" title="Open Rule Selection in Fullscreen"><i class="fa-solid fa-expand"></i> Fullscreen</button>
-            `}
           </div>
         </div>
-        <div class="eval-rule-cards-grid" style="${isFsOpen ? 'max-height:none; overflow-y:visible;' : 'max-height: 280px; overflow-y: auto;'} padding: 2px;">
+        <div class="eval-rule-cards-grid" style="max-height: 280px; overflow-y: auto; padding: 2px;">
           ${typingRuleEntries.length === 0 ? `
             <div style="grid-column:1/-1; padding:14px; border-radius:10px; background:rgba(245,158,11,0.1); border:1px dashed #f59e0b; color:#b45309; font-weight:700; text-align:center;">
               No Typing Test Evaluation Rule uploaded yet. Configure one in Admin &rarr; Evaluation Rules (Target Tab: Skill Typing Test).
@@ -11830,24 +11780,6 @@ export function renderTypingStep2RuleCards() {
     };
 
     paintTypingCards();
-    if (!window._rpTypingStep2FsListenerAttached) {
-      window._rpTypingStep2FsListenerAttached = true;
-      ['fullscreenchange', 'webkitfullscreenchange'].forEach((evName) => {
-        document.addEventListener(evName, () => {
-          if (portalState.activeTab !== 'admin') {
-            const el = document.getElementById('typing-step2-selected-rule-all-details');
-            const btn = document.getElementById('typing-step2-toggle-params-btn');
-            const inFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-            if (inFs) {
-              if (el) el.style.display = 'none';
-              if (btn) btn.style.display = 'none';
-            } else if (btn) {
-              btn.style.display = 'inline-flex';
-            }
-          }
-        });
-      });
-    }
   }
 
 
@@ -11856,7 +11788,7 @@ window.populateEphemeralPresetRulesDropdown = function() {
     purgeFakeInjectedRules();
     const modal = document.getElementById('learning-ephemeral-rule-modal');
     if (modal) {
-      modal.style.cssText = 'position:fixed !important; inset:0 !important; width:100% !important; height:100% !important; z-index:99998 !important; display:flex !important; align-items:center !important; justify-content:center !important; background:rgba(15,23,42,0.62) !important; backdrop-filter:blur(4px) !important; padding:0 !important; margin:0 !important; box-sizing:border-box !important;';
+      modal.style.cssText = 'position:fixed !important; inset:0 !important; width:100% !important; height:100% !important; z-index:99998 !important; display:flex !important; align-items:center !important; justify-content:center !important; background:rgba(15,23,42,0.58) !important; backdrop-filter:blur(4px) !important; padding:16px !important; margin:0 !important; box-sizing:border-box !important;';
     }
     const loaderSel = document.getElementById('ephemeral-preset-rule-loader');
     if (!loaderSel) return;

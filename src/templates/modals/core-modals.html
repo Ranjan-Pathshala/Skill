@@ -162,20 +162,13 @@
           </span>
         </div>
         <div id="active-test-header-right-controls" style="display: flex; align-items: center; gap: 6px; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; min-width: 0;">
-          <div id="test-header-live-progress" style="display: inline-flex; align-items: center; gap: 6px; background: var(--background); border: 1px solid var(--border); padding: 3px 10px; border-radius: 14px; font-size: 11px; font-weight: 800; color: var(--secondary); white-space: nowrap;">
-            <span id="test-header-inline-words" class="mono-num" style="color: var(--primary);">0 / 0 W</span>
-            <span id="test-header-inline-chars-sep" style="color: var(--border);">|</span>
-            <span id="test-header-inline-chars" class="mono-num" style="color: var(--secondary);">0 Chars</span>
-            <span id="test-header-inline-wpm-sep" style="color: var(--border); display: none;">|</span>
-            <span id="test-header-inline-wpm" class="mono-num" style="color: #059669; display: none;">0 WPM</span>
-          </div>
           <div id="test-timer-pill-wrap" style="background: #0f172a; border: 1px solid #3b82f6; padding: 3px 10px; border-radius: 14px; font-weight: 800; font-size: 11.5px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.18);">
             <i class="fa-regular fa-clock" id="test-timer-icon" style="color: #60a5fa; font-size: 11px;"></i>
             <span id="test-timer" class="mono-num" style="color: #f8fafc; font-weight: 900; font-size: 12px;">--:--</span>
           </div>
           <button type="button" id="test-split-layout-toggle-btn" class="btn btn-sm btn-secondary" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 8px; min-height: 26px; display: none; align-items: center; gap: 4px; white-space: nowrap;" onclick="toggleTypingSplitLayoutMode()" title="Switch Split View: Material Top/Bottom vs Left/Right"><i class="fa-solid fa-table-columns"></i> <span id="test-split-layout-toggle-label">Top / Bottom</span></button>
           <button type="button" id="test-header-fullscreen-btn" class="btn btn-sm rp-exit-fs-btn" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 10px; min-height: 26px; display: none; align-items: center; gap: 4px; white-space: nowrap;" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label rp-mobile-hide-label">Exit Fullscreen</span></button>
-          <button type="button" id="test-tools-drawer-toggle-btn" class="btn btn-sm btn-secondary" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 9px; min-height: 26px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;" onclick="window.toggleActiveTestToolsBar()" title="Show / Hide Typed Words, Zoom, Hall Noise &amp; Fullscreen"><i class="fa-solid fa-sliders"></i> <span>Tools</span></button>
+          <button type="button" id="test-tools-drawer-toggle-btn" class="btn btn-sm btn-secondary" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 9px; min-height: 26px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;" onclick="window.toggleActiveTestToolsBar()" title="Show / Hide Words, Chars, WPM, Zoom, Split &amp; Hall Noise"><i class="fa-solid fa-sliders"></i> <span>Tools</span></button>
           <button type="button" id="test-header-exit-btn" class="btn btn-sm btn-danger" style="display: none; border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 10px; min-height: 26px; white-space: nowrap;" onclick="cancelStenoTest()" title="Back to Stenography Test"><i class="fa-solid fa-arrow-left"></i> <span class="rp-mobile-hide-label">Back to Test</span></button>
         </div>
       </div>
@@ -188,51 +181,51 @@
         <div id="test-timer-visual-progress-fill" style="width: 100%; height: 100%; background: linear-gradient(90deg, #10b981, #2563eb); transition: width 0.95s linear, background 0.3s ease;"></div>
       </div>
 
-      <!-- COLLAPSIBLE COMPACT TEST TOOLS & LIVE STATUS BAR (Typed Words, Zoom, Hall Noise & Exit Fullscreen) -->
-      <div id="live-typing-status-bar" class="rp-exam-tools-drawer" style="background: var(--status-bar-bg); border-bottom: 1px solid var(--status-bar-border); padding: 5px 10px; display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; row-gap: 5px; column-gap: 8px; font-size: 11px; font-weight: 700; color: var(--status-bar-text); flex-shrink: 0;">
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <span id="live-typing-indicator" style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 14px; background: #dbeafe; color: #1d4ed8; font-size: 10.5px;">
-            <i class="fa-solid fa-circle" style="font-size: 6px;"></i> Ready
-          </span>
-          <span id="live-exam-rule-badge" style="color: var(--text-muted); font-weight: 700; font-size: 10.5px;">Standard</span>
-          <div id="test-header-font-zoom-wrap" style="display: inline-flex; align-items: center; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 1px 4px;">
-            <button type="button" id="test-header-font-minus-btn" class="btn btn-sm btn-secondary" style="border-radius: 12px; font-weight: 800; font-size: 10.5px; padding: 1px 6px; min-height: 22px; border: none;" onclick="adjustTestFontSize(-2)" title="Decrease Text Size">A-</button>
-            <span id="test-header-font-size-badge" class="mono-num" style="font-size: 10.5px; font-weight: 700; color: var(--secondary); min-width: 30px; text-align: center;">16px</span>
-            <button type="button" id="test-header-font-plus-btn" class="btn btn-sm btn-secondary" style="border-radius: 12px; font-weight: 800; font-size: 10.5px; padding: 1px 6px; min-height: 22px; border: none;" onclick="adjustTestFontSize(2)" title="Increase Text Size">A+</button>
-            <button type="button" id="test-header-font-reset-btn" class="btn btn-sm btn-secondary" style="border-radius: 12px; font-weight: 700; font-size: 10px; padding: 1px 5px; min-height: 22px; border: none; color: var(--primary);" onclick="adjustTestFontSize(0)" title="Reset Text Size">Reset</button>
-          </div>
-          <span style="color: var(--border);">|</span>
-          <span id="live-stat-available-wrap" style="display: inline-flex; align-items: center; gap: 4px; background: rgba(37,99,235,0.1); border: 1px solid rgba(37,99,235,0.28); padding: 2px 8px; border-radius: 999px; color: var(--primary); font-size: 10.5px; font-weight: 800;">
-            Available: <strong id="live-stat-total-words" class="mono-num">0</strong> W • <strong id="live-stat-total-strokes" class="mono-num">0</strong> Chars (Strokes)
-          </span>
-          <span id="live-stat-words-wrap">Words: <strong id="live-stat-words" style="color: var(--primary);">0</strong></span>
-          <span id="live-stat-strokes-wrap">Chars (Strokes): <strong id="live-stat-strokes" style="color: var(--secondary);">0</strong></span>
-          <span id="live-stat-wpm-wrap" style="display: none;">Speed: <strong id="live-stat-wpm" style="color: #10b981;">0 WPM</strong></span>
-          <span id="live-stat-bs-wrap">BS: <strong id="live-stat-backspaces" style="color: #ef4444;">0 / Unlim</strong></span>
-          <div id="test-split-ratio-wrap" style="display: none; align-items: center; gap: 5px; background: var(--surface); border: 1px solid var(--border); padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: var(--secondary);">
-            <i class="fa-solid fa-arrows-left-right" style="color: var(--primary);"></i>
-            <span>Split:</span>
-            <input type="range" id="test-split-ratio-slider" min="30" max="70" value="50" step="2" style="width: 68px; cursor: pointer; margin: 0;" oninput="window.setActiveExamSplitRatio && window.setActiveExamSplitRatio(this.value)" title="Adjust Material vs Typing Area Size">
-            <span id="test-split-ratio-badge" class="mono-num" style="color: var(--primary); min-width: 28px;">50%</span>
-          </div>
-          <div id="live-status-hall-sound-wrap" style="display: none; align-items: center; gap: 5px; background: rgba(37,99,235,0.1); padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(37,99,235,0.28); font-size: 10.5px; font-weight: 800; margin: 0; color: var(--primary); flex-wrap: nowrap;">
-            <label style="display: inline-flex; align-items: center; gap: 4px; cursor: pointer; margin: 0; color: var(--primary);">
-              <i class="fa-solid fa-volume-high"></i> Hall Noise
-              <input type="checkbox" id="status-bar-hall-sound-chk" class="exam-hall-sound-chk" style="cursor: pointer; width: 13px; height: 13px; margin: 0;" onchange="toggleExamHallSoundFromStatusBar(this.checked)">
-            </label>
-            <span id="status-bar-hall-options-wrap" style="display: none; align-items: center; gap: 4px;">
-              <select id="status-bar-hall-profile-select" class="exam-hall-profile-select" onchange="changeExamHallNoiseProfile(this.value)" title="Exam Hall Noise Profile" style="margin: 0; padding: 1px 5px; font-size: 10px; font-weight: 700; border-radius: 999px; border: 1px solid rgba(37,99,235,0.3); background: var(--surface); color: var(--secondary); cursor: pointer;">
-                <option value="full_mix">Full Hall</option>
-                <option value="keys_only">Keyboards</option>
-                <option value="fan_hum">Fan &amp; AC</option>
-                <option value="cough_rustle">Footsteps</option>
-              </select>
-              <select id="status-bar-hall-vol-select" class="exam-hall-vol-select" onchange="changeExamHallNoiseVolume(this.value)" title="Hall Noise Volume" style="margin: 0; padding: 1px 4px; font-size: 10px; font-weight: 700; border-radius: 999px; border: 1px solid rgba(37,99,235,0.3); background: var(--surface); color: var(--secondary); cursor: pointer;">
-                <option value="30">Low</option>
-                <option value="60" selected>Med</option>
-                <option value="95">High</option>
-              </select>
+      <!-- COLLAPSIBLE COMPACT TEST TOOLS & LIVE STATUS BAR (Words, Chars, WPM, Backspaces, Zoom, Split & Hall Noise) -->
+      <div id="live-typing-status-bar" class="rp-exam-tools-drawer" style="background: var(--status-bar-bg); border-bottom: 1px solid var(--status-bar-border); padding: 4px 10px; display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px 8px; font-size: 11px; font-weight: 700; color: var(--status-bar-text); flex-shrink: 0;">
+        <div class="rp-tools-bar-inner" style="display: flex; align-items: center; justify-content: space-between; gap: 5px 8px; flex-wrap: wrap; width: 100%;">
+          <div class="rp-tools-metrics-cluster" style="display: flex; align-items: center; gap: 5px 6px; flex-wrap: wrap; min-width: 0;">
+            <span id="live-typing-indicator" style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: #dbeafe; color: #1d4ed8; font-size: 10px; font-weight: 800; white-space: nowrap;">
+              <i class="fa-solid fa-circle" style="font-size: 6px;"></i> Ready
             </span>
+            <span id="live-exam-rule-badge" style="color: var(--text-muted); font-weight: 700; font-size: 10.5px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Standard</span>
+            <span id="live-stat-words-wrap" class="rp-tool-stat-chip">Words: <strong id="live-stat-words" class="mono-num" style="color: var(--primary);">0</strong><span class="rp-tool-stat-slash">/</span><span id="live-stat-total-words" class="mono-num rp-tool-stat-total">0</span></span>
+            <span id="live-stat-strokes-wrap" class="rp-tool-stat-chip">Chars (Strokes): <strong id="live-stat-strokes" class="mono-num" style="color: var(--secondary);">0</strong><span class="rp-tool-stat-slash">/</span><span id="live-stat-total-strokes" class="mono-num rp-tool-stat-total">0</span></span>
+            <span id="live-stat-wpm-wrap" class="rp-tool-stat-chip rp-tool-stat-wpm" style="display: none;">Speed: <strong id="live-stat-wpm" class="mono-num" style="color: #059669;">0 WPM</strong></span>
+            <span id="live-stat-bs-wrap" class="rp-tool-stat-chip rp-tool-stat-bs">BS: <strong id="live-stat-backspaces" class="mono-num" style="color: #ef4444;">0 / Unlim</strong></span>
+          </div>
+          <div class="rp-tools-controls-cluster" style="display: flex; align-items: center; gap: 5px 6px; flex-wrap: wrap; min-width: 0;">
+            <div id="test-header-font-zoom-wrap" style="display: inline-flex; align-items: center; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 1px 4px;">
+              <button type="button" id="test-header-font-minus-btn" class="btn btn-sm btn-secondary" style="border-radius: 999px; font-weight: 800; font-size: 10px; padding: 1px 6px; min-height: 20px; border: none;" onclick="adjustTestFontSize(-2)" title="Decrease Text Size">A-</button>
+              <span id="test-header-font-size-badge" class="mono-num" style="font-size: 10px; font-weight: 700; color: var(--secondary); min-width: 28px; text-align: center;">16px</span>
+              <button type="button" id="test-header-font-plus-btn" class="btn btn-sm btn-secondary" style="border-radius: 999px; font-weight: 800; font-size: 10px; padding: 1px 6px; min-height: 20px; border: none;" onclick="adjustTestFontSize(2)" title="Increase Text Size">A+</button>
+              <button type="button" id="test-header-font-reset-btn" class="btn btn-sm btn-secondary" style="border-radius: 999px; font-weight: 700; font-size: 10px; padding: 1px 5px; min-height: 20px; border: none; color: var(--primary);" onclick="adjustTestFontSize(0)" title="Reset Text Size">Reset</button>
+            </div>
+            <div id="test-split-ratio-wrap" style="display: none; align-items: center; gap: 4px; background: var(--surface); border: 1px solid var(--border); padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 800; color: var(--secondary);">
+              <i class="fa-solid fa-arrows-left-right" style="color: var(--primary); font-size: 9.5px;"></i>
+              <span>Split</span>
+              <input type="range" id="test-split-ratio-slider" min="30" max="70" value="50" step="2" style="width: 58px; cursor: pointer; margin: 0;" oninput="window.setActiveExamSplitRatio && window.setActiveExamSplitRatio(this.value)" title="Adjust Material vs Typing Area Size">
+              <span id="test-split-ratio-badge" class="mono-num" style="color: var(--primary); min-width: 26px;">50%</span>
+            </div>
+            <div id="live-status-hall-sound-wrap" style="display: none; align-items: center; gap: 4px; background: rgba(37,99,235,0.08); padding: 1px 7px; border-radius: 999px; border: 1px solid rgba(37,99,235,0.24); font-size: 10px; font-weight: 800; margin: 0; color: var(--primary); flex-wrap: nowrap;">
+              <label style="display: inline-flex; align-items: center; gap: 4px; cursor: pointer; margin: 0; color: var(--primary);">
+                <i class="fa-solid fa-volume-high"></i> Hall Noise
+                <input type="checkbox" id="status-bar-hall-sound-chk" class="exam-hall-sound-chk" style="cursor: pointer; width: 12px; height: 12px; margin: 0;" onchange="toggleExamHallSoundFromStatusBar(this.checked)">
+              </label>
+              <span id="status-bar-hall-options-wrap" style="display: none; align-items: center; gap: 3px;">
+                <select id="status-bar-hall-profile-select" class="exam-hall-profile-select" onchange="changeExamHallNoiseProfile(this.value)" title="Exam Hall Noise Profile" style="margin: 0; padding: 1px 5px; font-size: 10px; font-weight: 700; border-radius: 999px; border: 1px solid rgba(37,99,235,0.28); background: var(--surface); color: var(--secondary); cursor: pointer;">
+                  <option value="full_mix">Full Hall</option>
+                  <option value="keys_only">Keyboards</option>
+                  <option value="fan_hum">Fan &amp; AC</option>
+                  <option value="cough_rustle">Footsteps</option>
+                </select>
+                <select id="status-bar-hall-vol-select" class="exam-hall-vol-select" onchange="changeExamHallNoiseVolume(this.value)" title="Hall Noise Volume" style="margin: 0; padding: 1px 4px; font-size: 10px; font-weight: 700; border-radius: 999px; border: 1px solid rgba(37,99,235,0.28); background: var(--surface); color: var(--secondary); cursor: pointer;">
+                  <option value="30">Low</option>
+                  <option value="60" selected>Med</option>
+                  <option value="95">High</option>
+                </select>
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -302,15 +295,15 @@
       </div>
 
 <!-- Single Authoritative Footer Controls for Active Test -->
-      <div id="active-test-footer-bar" style="background: var(--surface); border-top: 1px solid var(--border); padding: 7px 14px max(8px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; z-index: 120; flex-shrink: 0; width: 100%; box-sizing: border-box;">
-        <div id="active-test-footer-left-group" style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0;">
-          <button type="button" id="test-pause-btn" class="btn btn-secondary" style="padding: 6px 14px; border-radius: 9px; font-weight: 700; flex: 0 0 auto; min-height: 34px; font-size: 12px;" onclick="togglePauseStenoTest()"><i class="fa-solid fa-pause"></i> Pause</button>
-          <button type="button" id="test-cancel-bottom-btn" class="btn btn-danger" style="padding: 6px 14px; border-radius: 9px; font-weight: 700; flex: 0 0 auto; min-height: 34px; font-size: 12px;" onclick="cancelStenoTest()"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>
+      <div id="active-test-footer-bar" style="background: var(--surface); border-top: 1px solid var(--border); padding: 7px 14px max(8px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; z-index: 120; flex-shrink: 0; width: 100%; box-sizing: border-box;">
+        <div id="active-test-footer-actions" class="rp-active-test-footer-actions" style="display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; width: 100%; max-width: 680px; margin: 0 auto;">
+          <button type="button" id="test-cancel-bottom-btn" class="btn btn-danger" style="padding: 6px 16px; border-radius: 9px; font-weight: 700; min-height: 34px; font-size: 12px;" onclick="cancelStenoTest()"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>
+          <button type="button" id="test-pause-btn" class="btn btn-secondary" style="padding: 6px 16px; border-radius: 9px; font-weight: 700; min-height: 34px; font-size: 12px;" onclick="togglePauseStenoTest()"><i class="fa-solid fa-pause"></i> Pause</button>
+          <div id="test-min-time-lock-badge" style="display: none; flex: 0 1 auto; min-width: 110px; padding: 5px 12px; border-radius: 9px; font-weight: 800; font-size: 11px; background: rgba(245, 158, 11, 0.16); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.45); text-align: center; align-items: center; justify-content: center; gap: 6px;">
+            <i class="fa-solid fa-hourglass-half"></i> Unlocks in <span id="test-min-time-countdown">0</span>s
+          </div>
+          <button type="button" id="test-submit-btn" class="btn btn-primary" style="padding: 6px 20px; border-radius: 9px; font-weight: 800; min-height: 34px; font-size: 12.5px;" onclick="submitStenoTest(event)"><i class="fa-solid fa-circle-check"></i> Submit Test</button>
         </div>
-        <div id="test-min-time-lock-badge" style="display: none; flex: 0 1 auto; min-width: 110px; padding: 4px 10px; border-radius: 9px; font-weight: 800; font-size: 11px; background: rgba(245, 158, 11, 0.16); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.45); text-align: center; align-items: center; justify-content: center; gap: 6px; margin: 0 auto;">
-          <i class="fa-solid fa-hourglass-half"></i> Unlocks in <span id="test-min-time-countdown">0</span>s
-        </div>
-        <button type="button" id="test-submit-btn" class="btn btn-primary" style="padding: 6px 18px; border-radius: 9px; font-weight: 800; flex: 0 0 auto; min-height: 34px; font-size: 12.5px; margin-left: auto;" onclick="submitStenoTest(event)"><i class="fa-solid fa-circle-check"></i> Submit Test</button>
       </div>
 
     </div>
@@ -652,18 +645,15 @@
   </div>
 
   <!-- 👉 REQUIREMENT #6: COMPLETE CUSTOM EVALUATION RULE MODAL FOR LEARNING TYPING EXERCISES -->
-  <div class="modal-backdrop" id="learning-ephemeral-rule-modal" style="z-index: 6250; display: none; padding: 0;">
-    <div class="modal-content" style="max-width: 100%; width: 100%; height: 100dvh; max-height: 100dvh; overflow-y: auto; overflow-x: hidden; border-radius: 0; padding: 14px 14px calc(32px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border: none; box-shadow: none; box-sizing: border-box;">
-      <div class="rp-modal-pinned-header" style="display: flex; flex-direction: column; border-bottom: 1px solid var(--border); padding: 10px 0 12px; margin-bottom: 12px; gap: 8px; background: var(--surface, #ffffff);">
+  <div class="modal-backdrop" id="learning-ephemeral-rule-modal" style="z-index: 6250; display: none; padding: 16px;">
+    <div class="modal-content" style="max-width: 860px; width: min(100%, 860px); height: auto; max-height: min(90dvh, 840px); overflow-y: auto; overflow-x: hidden; border-radius: 16px; padding: 16px 20px calc(20px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border: 1px solid var(--border); box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35); box-sizing: border-box; margin: auto;">
+      <div class="rp-modal-pinned-header" style="display: flex; flex-direction: column; border-bottom: 1px solid var(--border); padding: 4px 0 10px; margin-bottom: 12px; gap: 6px; background: var(--surface, #ffffff);">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap; width: 100%;">
           <div style="flex: 1 1 auto; min-width: 0;">
             <span style="font-size: 10.5px; font-weight: 800; color: var(--primary); text-transform: uppercase; letter-spacing: 0.6px;">Complete Evaluation Rule Customizer • Learning Typing</span>
             <h3 style="margin: 2px 0 0 0; color: var(--secondary); font-size: 17px; font-weight: 800; line-height: 1.25;"><i class="fa-solid fa-sliders" style="color: var(--primary);"></i> Customize Complete Evaluation Rule (This Practice Attempt)</h3>
           </div>
           <button type="button" class="btn btn-danger btn-sm" onclick="closeLearningEphemeralRuleModal()" style="white-space: nowrap; flex-shrink: 0; margin-left: auto;"><i class="fa-solid fa-xmark"></i> Close</button>
-        </div>
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-sm rp-exit-fs-btn" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" style="border-radius: 12px; padding: 4px 10px; min-height: 28px; font-size: 11px; white-space: nowrap;"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label">Exit Fullscreen</span></button>
         </div>
       </div>
       <div style="display: flex; flex-direction: column; gap: 10px; background: linear-gradient(135deg, rgba(37,99,235,0.06), rgba(16,185,129,0.06)); border: 1px solid rgba(37,99,235,0.22); padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;">

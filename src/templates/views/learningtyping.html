@@ -224,58 +224,58 @@
           </div>
 
           <!-- Row 1: Compact 6-Pill Live Telemetry Ribbon -->
-          <div class="rp-learning-telemetry-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; min-width: 0;">
-            <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;">
-              <div>
+          <div class="rp-learning-telemetry-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; min-width: 0;">
+            <div class="rp-telemetry-tile" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; overflow: hidden;">
+              <div style="min-width: 0; flex: 1 1 0%;">
                 <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Speed (WPM)</div>
                 <div id="learn-wpm" class="mono-num" style="font-size: 18px; font-weight: 900; color: var(--primary);">0</div>
                 <div id="learn-words-strokes-sub" style="font-size: 10px; font-weight: 700; color: var(--text-muted);">(0 Chars/m)</div>
               </div>
-              <i class="fa-solid fa-gauge-high" style="color: var(--primary); font-size: 16px; opacity: 0.75;"></i>
+              <i class="fa-solid fa-gauge-high" style="color: var(--primary); font-size: 15px; opacity: 0.75; flex-shrink: 0;"></i>
             </div>
-            <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;">
-              <div>
+            <div class="rp-telemetry-tile" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; overflow: hidden;">
+              <div style="min-width: 0; flex: 1 1 0%;">
                 <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Accuracy</div>
                 <div id="learn-accuracy" class="mono-num" style="font-size: 18px; font-weight: 900; color: #16a34a;">—</div>
               </div>
-              <i class="fa-solid fa-bullseye" style="color: #16a34a; font-size: 16px; opacity: 0.75;"></i>
+              <i class="fa-solid fa-bullseye" style="color: #16a34a; font-size: 15px; opacity: 0.75; flex-shrink: 0;"></i>
             </div>
-            <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;">
-              <div>
+            <div class="rp-telemetry-tile rp-telemetry-tile-wide" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; overflow: hidden;">
+              <div style="min-width: 0; flex: 1 1 0%;">
                 <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Words &amp; Characters</div>
-                <div id="learn-strokes" class="mono-num" style="font-size: 12px; font-weight: 800; color: var(--secondary); line-height: 1.35;">
+                <div id="learn-strokes" class="mono-num" style="font-size: 11.5px; font-weight: 800; color: var(--secondary); line-height: 1.35;">
                   <div>Words: 0 / 0</div>
                   <div>Chars (Strokes): 0 / 0</div>
                 </div>
               </div>
-              <i class="fa-solid fa-keyboard" style="color: var(--primary); font-size: 15px; opacity: 0.75;"></i>
+              <i class="fa-solid fa-keyboard" style="color: var(--primary); font-size: 14px; opacity: 0.75; flex-shrink: 0;"></i>
             </div>
-            <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;">
-              <div>
+            <div class="rp-telemetry-tile" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; overflow: hidden;">
+              <div style="min-width: 0; flex: 1 1 0%;">
                 <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Backspaces</div>
                 <div id="learn-backspaces" class="mono-num" style="font-size: 18px; font-weight: 900; color: #dc2626;">0</div>
               </div>
-              <i class="fa-solid fa-delete-left" style="color: #dc2626; font-size: 15px; opacity: 0.75;"></i>
+              <i class="fa-solid fa-delete-left" style="color: #dc2626; font-size: 14px; opacity: 0.75; flex-shrink: 0;"></i>
             </div>
-            <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;">
-              <div>
+            <div class="rp-telemetry-tile" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; overflow: hidden;">
+              <div style="min-width: 0; flex: 1 1 0%;">
                 <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Elapsed Time</div>
                 <div id="learn-elapsed-time" class="mono-num" style="font-size: 18px; font-weight: 900; color: #0284c7;">00:00</div>
               </div>
-              <i class="fa-regular fa-clock" style="color: #0284c7; font-size: 15px; opacity: 0.75;"></i>
+              <i class="fa-regular fa-clock" style="color: #0284c7; font-size: 14px; opacity: 0.75; flex-shrink: 0;"></i>
             </div>
-            <div style="background: linear-gradient(135deg, rgba(79,70,229,0.12), rgba(14,165,233,0.12)); border: 1px solid rgba(79,70,229,0.28); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;">
-              <div>
+            <div class="rp-telemetry-tile rp-telemetry-tile-next" style="background: linear-gradient(135deg, rgba(79,70,229,0.12), rgba(14,165,233,0.12)); border: 1px solid rgba(79,70,229,0.28); border-radius: 10px; padding: 8px 11px; display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; overflow: hidden;">
+              <div style="min-width: 0; flex: 1 1 0%;">
                 <div style="font-size: 10px; font-weight: 800; color: var(--primary); text-transform: uppercase;">Next Key &amp; Finger</div>
-                <div style="font-size: 12.5px; font-weight: 900; color: var(--secondary);"><span id="learning-next-key-badge" class="mono-num" style="color: var(--primary);">—</span> • <span id="learning-finger-badge">Ready</span></div>
+                <div style="font-size: 12px; font-weight: 900; color: var(--secondary); overflow-wrap: break-word;"><span id="learning-next-key-badge" class="mono-num" style="color: var(--primary);">—</span> • <span id="learning-finger-badge">Ready</span></div>
               </div>
-              <span id="learn-status-badge" style="font-size: 9.5px; font-weight: 800; padding: 2px 6px; border-radius: 999px; background: var(--surface); color: var(--primary);">READY</span>
+              <span id="learn-status-badge" style="font-size: 9.5px; font-weight: 800; padding: 2px 6px; border-radius: 999px; background: var(--surface); color: var(--primary); flex-shrink: 0;">READY</span>
             </div>
           </div>
 
           <!-- Row 2: Focused Target Drill Stream + Typing Input Box -->
           <div id="learning-studio-workspace-split" style="display: flex; flex-direction: column; gap: 10px; min-width: 0; width: 100%;">
-            <div id="learning-target-display" class="mono-num" onclick="document.getElementById('learning-user-input')?.focus()" style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box; background: var(--background); border: 2px solid var(--primary); border-radius: 12px; padding: 14px 16px; font-size: clamp(15px, 3.6vw, 20px); line-height: 1.7; letter-spacing: 0.4px; min-height: 82px; max-height: 175px; overflow-y: auto; user-select: none; word-break: break-word; box-shadow: inset 0 2px 6px rgba(15,23,42,0.04); cursor: text;">
+            <div id="learning-target-display" class="mono-num" onclick="document.getElementById('learning-user-input')?.focus()" style="position: relative; flex: 1; min-width: 0; width: 100%; box-sizing: border-box; background: var(--background); border: 2px solid var(--primary); border-radius: 12px; padding: 14px 16px; font-size: clamp(15px, 3.6vw, 20px); line-height: 1.7; letter-spacing: 0.35px; min-height: 82px; max-height: 175px; overflow-y: auto; user-select: none; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; box-shadow: inset 0 2px 6px rgba(15,23,42,0.04); cursor: text;">
             </div>
             <div style="width: 100%; height: 5px; background: var(--border); border-radius: 999px; overflow: hidden;">
               <div id="learning-progress-bar-fill" style="width: 0%; height: 100%; background: linear-gradient(90deg, var(--primary), #10b981); transition: width 0.15s ease;"></div>
@@ -333,9 +333,9 @@
       </div>
 
       <!-- SECTION 2: Uploaded Learning Passages (Timed & Custom Rule Practice) -->
-      <div id="learning-section-passages-card" class="card rp-learning-passages-card rp-catalog-header-card" data-catalog-tab="learningtyping" style="display: none; flex-direction: column; gap: 12px; padding: 16px 16px max(24px, env(safe-area-inset-bottom, 0px)); border-top: 4px solid #10b981; box-shadow: 0 8px 24px var(--shadow);">
-        <div class="rp-learning-passages-head rp-catalog-head-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 12px;">
-          <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 220px;">
+      <div id="learning-section-passages-card" class="card rp-learning-passages-card rp-catalog-header-card" data-catalog-tab="learningtyping" style="display: none; flex-direction: column; gap: 8px; padding: 14px 16px max(24px, env(safe-area-inset-bottom, 0px)); border-top: 4px solid #10b981; box-shadow: 0 8px 24px var(--shadow);">
+        <div class="rp-learning-passages-head rp-catalog-head-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
+          <div class="rp-learning-passages-title-wrap" style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto;">
             <div style="width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, #10b981, #059669); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 16px; box-shadow: 0 4px 10px rgba(16,185,129,0.25); flex-shrink: 0;">
               <i class="fa-solid fa-sliders"></i>
             </div>

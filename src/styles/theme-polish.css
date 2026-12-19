@@ -4239,8 +4239,17 @@
     -webkit-overflow-scrolling: touch !important;
     scroll-behavior: smooth;
     scrollbar-width: thin;
-    padding: 2px 2px 8px 2px !important;
+    padding: 0 2px 4px 2px !important;
+    margin: 0 !important;
     box-sizing: border-box !important;
+  }
+  #learning-section-passages-card .rp-subtabs-scroll-shell {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  #learning-section-passages-card .rp-sticky-subtabs {
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
   }
   #pdf-subtabs:empty,
   #videocourse-subtabs:empty,
@@ -5088,7 +5097,23 @@
   @media (min-width: 769px) {
     #active-test-modal #active-test-footer-bar,
     .rp-cbt-bottom-bar {
-      padding: 5px 12px max(6px, env(safe-area-inset-bottom, 0px)) !important;
+      padding: 6px 16px max(8px, env(safe-area-inset-bottom, 0px)) !important;
+      justify-content: center !important;
+    }
+    #active-test-modal #active-test-footer-actions {
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      gap: 12px !important;
+      max-width: 620px !important;
+      margin: 0 auto !important;
+    }
+    #active-test-modal #active-test-footer-actions #test-cancel-bottom-btn,
+    #active-test-modal #active-test-footer-actions #test-pause-btn {
+      min-width: 112px !important;
+    }
+    #active-test-modal #active-test-footer-actions #test-submit-btn {
+      min-width: 152px !important;
     }
   }
 

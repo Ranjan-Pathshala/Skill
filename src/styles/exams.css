@@ -485,6 +485,60 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         -webkit-overflow-scrolling: touch;
       }
 
+.rp-tool-stat-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--surface, #ffffff);
+        border: 1px solid var(--border, #cbd5e1);
+        font-size: 10.5px;
+        font-weight: 700;
+        color: var(--text-muted, #475569);
+        white-space: nowrap;
+        line-height: 1.25;
+      }
+
+.rp-tool-stat-chip strong {
+        font-weight: 800;
+      }
+
+.rp-tool-stat-slash,
+.rp-tool-stat-total {
+        color: var(--text-muted, #64748b);
+        font-weight: 700;
+      }
+
+.rp-tool-stat-wpm {
+        background: rgba(16, 185, 129, 0.09);
+        border-color: rgba(16, 185, 129, 0.28);
+      }
+
+.rp-tool-stat-bs {
+        background: rgba(239, 68, 68, 0.07);
+        border-color: rgba(239, 68, 68, 0.24);
+      }
+
+[data-theme="dark"] .rp-tool-stat-chip,
+body.dark-mode .rp-tool-stat-chip {
+        background: rgba(15, 23, 42, 0.72);
+        border-color: rgba(148, 163, 184, 0.24);
+        color: #cbd5e1;
+      }
+
+[data-theme="dark"] .rp-tool-stat-wpm,
+body.dark-mode .rp-tool-stat-wpm {
+        background: rgba(16, 185, 129, 0.14);
+        border-color: rgba(52, 211, 153, 0.32);
+      }
+
+[data-theme="dark"] .rp-tool-stat-bs,
+body.dark-mode .rp-tool-stat-bs {
+        background: rgba(239, 68, 68, 0.14);
+        border-color: rgba(248, 113, 113, 0.3);
+      }
+
 @media (max-width: 640px) {
         .rp-cbt-top-header {
           padding: 5px 8px !important;
@@ -603,7 +657,8 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         bottom: auto !important;
         flex-shrink: 0 !important;
         z-index: 60 !important;
-        padding: 5px 12px max(6px, env(safe-area-inset-bottom, 0px)) !important;
+        padding: 6px 12px max(6px, env(safe-area-inset-bottom, 0px)) !important;
+        justify-content: center !important;
       }
 
 @media (max-width: 768px) and (orientation: portrait) {
@@ -655,17 +710,18 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
           font-size: 12px !important;
         }
         #active-test-modal #live-typing-status-bar {
-          padding: 2px 8px !important;
+          padding: 3px 8px !important;
           font-size: 10.5px !important;
           min-height: 24px !important;
-          gap: 6px !important;
+          gap: 4px 6px !important;
         }
         #active-test-modal #active-test-footer-bar {
           padding: 4px 10px max(4px, env(safe-area-inset-bottom, 0px)) !important;
           gap: 8px !important;
+          justify-content: center !important;
         }
         #active-test-modal #active-test-footer-bar .btn {
-          padding: 5px 12px !important;
+          padding: 5px 14px !important;
           min-height: 32px !important;
           font-size: 12px !important;
         }
@@ -968,14 +1024,15 @@ body.mobile-exam-focus-mode #active-test-modal #test-user-input {
     }
 
 body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar {
-      padding: 5px 8px !important;
+      padding: 6px 10px !important;
       gap: 6px !important;
+      justify-content: center !important;
     }
 
 body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       padding: 6px 10px !important;
       font-size: 12px !important;
-      min-width: 85px !important;
+      min-width: 0 !important;
     }
 
 /* Responsive Catalog Grid & Compact Professional Card System Everywhere */
@@ -1520,20 +1577,21 @@ body.reading-time-fullscreen-lock header,
         font-size: var(--test-active-font-size, 15px);
       }
       #active-test-modal #active-test-footer-bar {
-        padding: 5px 10px max(6px, env(safe-area-inset-bottom, 0px)) !important;
+        padding: 6px 10px max(6px, env(safe-area-inset-bottom, 0px)) !important;
         gap: 6px !important;
         flex-wrap: wrap !important;
-        justify-content: flex-end !important;
+        justify-content: center !important;
         box-shadow: 0 -2px 8px rgba(0,0,0,0.08) !important;
       }
       #active-test-modal #active-test-footer-bar .btn {
-        padding: 4px 12px !important;
+        padding: 5px 10px !important;
         font-size: 11.5px !important;
-        min-height: 29px !important;
+        min-height: 32px !important;
         height: auto !important;
         line-height: 1.2 !important;
         min-width: 0 !important;
-        flex: 0 1 auto !important;
+        flex: 1 1 0 !important;
+        max-width: 170px !important;
         width: auto !important;
         border-radius: 9px !important;
         white-space: nowrap !important;
@@ -1546,9 +1604,8 @@ body.reading-time-fullscreen-lock header,
       }
     }
 
-/* 3. Full-Screen Mode for Evaluation Rule Selection Modals & Studio (Above #active-test-modal at 99990) */
-  #transcribe-exam-select-modal,
-  #learning-ephemeral-rule-modal {
+/* 3. Full-Screen Mode for Shorthand Transcription Modal ONLY (Uploaded Passages rule modal stays inline dialog) */
+  #transcribe-exam-select-modal {
     position: fixed !important;
     inset: 0 !important;
     width: 100vw !important;
@@ -1580,52 +1637,38 @@ body.reading-time-fullscreen-lock header,
     background: var(--surface, #ffffff) !important;
   }
 
-#learning-ephemeral-rule-modal > .modal-content {
-    width: 100% !important;
-    max-width: 100% !important;
-    height: 100% !important;
-    max-height: 100% !important;
-    border-radius: 0 !important;
-    border: none !important;
-    padding: 18px 24px calc(28px + env(safe-area-inset-bottom, 0px)) !important;
-    overflow-y: auto !important;
-    overflow-x: hidden !important;
-    -webkit-overflow-scrolling: touch !important;
-    display: flex !important;
-    flex-direction: column !important;
-    box-sizing: border-box !important;
-    background: var(--surface, #ffffff) !important;
-    box-shadow: none !important;
-  }
-
-/* Skill Typing Step 2 Fullscreen Evaluation Rule Picker (student portal only; Admin Panel untouched) */
-#typing-step-2.rp-eval-rule-fs-open {
+#learning-ephemeral-rule-modal {
     position: fixed !important;
     inset: 0 !important;
-    width: 100vw !important;
-    height: var(--rp-vvh, 100dvh) !important;
-    max-width: 100vw !important;
-    max-height: var(--rp-vvh, 100dvh) !important;
-    z-index: 99996 !important;
-    margin: 0 !important;
-    padding: 16px 20px calc(24px + env(safe-area-inset-bottom, 0px)) !important;
-    background: var(--surface, #ffffff) !important;
-    border: none !important;
-    border-top: none !important;
+    padding: 14px !important;
+    z-index: 99998 !important;
+    background: rgba(15, 23, 42, 0.58) !important;
+    backdrop-filter: blur(4px);
+    align-items: center !important;
+    justify-content: center !important;
+    overflow-y: auto !important;
+  }
+
+#learning-ephemeral-rule-modal > .modal-content {
+    width: min(100%, 860px) !important;
+    max-width: 860px !important;
+    height: auto !important;
+    max-height: min(90dvh, 840px) !important;
+    border-radius: 16px !important;
+    border: 1px solid var(--border, #e2e8f0) !important;
+    padding: 16px 20px calc(20px + env(safe-area-inset-bottom, 0px)) !important;
     overflow-y: auto !important;
     overflow-x: hidden !important;
     -webkit-overflow-scrolling: touch !important;
-    box-sizing: border-box !important;
     display: flex !important;
     flex-direction: column !important;
-    gap: 10px !important;
+    box-sizing: border-box !important;
+    background: var(--surface, #ffffff) !important;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35) !important;
+    margin: auto !important;
   }
-#typing-step-2.rp-eval-rule-fs-open .eval-rule-cards-grid {
-    max-height: none !important;
-    overflow-y: visible !important;
-  }
-body.immersive-fullscreen-lock #typing-step2-selected-rule-all-details,
-body.immersive-fullscreen-lock #typing-step2-toggle-params-btn {
+
+body.immersive-fullscreen-lock #typing-step2-selected-rule-all-details {
     display: none !important;
   }
 
@@ -1680,6 +1723,58 @@ body.immersive-fullscreen-lock #typing-step2-toggle-params-btn {
     box-sizing: border-box !important;
   }
 
+  #learning-studio-screen-practice .rp-learning-telemetry-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  #learning-studio-screen-practice .rp-learning-telemetry-grid .rp-telemetry-tile {
+    min-width: 0 !important;
+    overflow: hidden !important;
+  }
+
+  #learning-studio-screen-practice #learn-strokes {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    overflow-wrap: anywhere;
+  }
+
+  #learning-studio-screen-practice #learning-target-display {
+    scroll-behavior: auto;
+    overflow-wrap: break-word !important;
+    word-break: normal !important;
+  }
+
+  #learning-studio-workspace-split.rp-learning-split-side {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+    grid-template-rows: auto 5px !important;
+    gap: 8px 10px !important;
+    align-items: stretch !important;
+  }
+
+  #learning-studio-workspace-split.rp-learning-split-side > div:not(#learning-target-display) {
+    grid-column: 1 / -1 !important;
+    grid-row: 2 !important;
+    height: 5px !important;
+  }
+
+  #learning-studio-workspace-split.rp-learning-split-side #learning-target-display {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    min-height: 150px !important;
+    max-height: 220px !important;
+  }
+
+  #learning-studio-workspace-split.rp-learning-split-side #learning-user-input {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    min-height: 150px !important;
+    height: auto !important;
+    resize: none !important;
+  }
+
   #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-keyboard-card {
     overflow-x: hidden !important;
     flex-shrink: 0 !important;
@@ -1719,6 +1814,15 @@ body.immersive-fullscreen-lock #typing-step2-toggle-params-btn {
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid > div {
       padding: 6px 8px !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid .rp-telemetry-tile-wide,
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid .rp-telemetry-tile-next {
+      grid-column: 1 / -1 !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid .rp-telemetry-tile-wide #learn-strokes {
+      flex-direction: row !important;
+      flex-wrap: wrap !important;
+      gap: 2px 14px !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on #learning-target-display {
       min-height: 70px !important;
@@ -1772,7 +1876,11 @@ body.immersive-fullscreen-lock #typing-step2-toggle-params-btn {
       min-height: 32px !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-practice-title {
-      display: none !important;
+      font-size: 11px !important;
+      max-width: 165px !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+      white-space: nowrap !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-practice-actions {
       gap: 4px !important;
@@ -1789,23 +1897,42 @@ body.immersive-fullscreen-lock #typing-step2-toggle-params-btn {
       flex: 0 0 auto !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid {
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 84px), 1fr)) !important;
-      gap: 4px !important;
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+      gap: 5px !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid > div {
-      padding: 3px 6px !important;
+      padding: 4px 7px !important;
       border-radius: 7px !important;
       min-width: 0 !important;
+      overflow: hidden !important;
     }
-    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid > div i,
-    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid > div > span:not(#learn-status-badge),
-    #learning-studio-screen-practice.rp-practice-fs-on #learn-words-strokes-sub,
-    #learning-studio-screen-practice.rp-practice-fs-on #learn-status-badge {
-      display: none !important;
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid .rp-telemetry-tile-wide,
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid .rp-telemetry-tile-next {
+      grid-column: auto !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid > div i {
+      font-size: 12px !important;
+      flex-shrink: 0 !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid .mono-num {
-      font-size: 12px !important;
-      line-height: 1.15 !important;
+      font-size: 13px !important;
+      line-height: 1.2 !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on #learn-strokes {
+      font-size: 10.5px !important;
+      line-height: 1.25 !important;
+      flex-direction: row !important;
+      flex-wrap: wrap !important;
+      gap: 1px 8px !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on #learn-words-strokes-sub {
+      font-size: 9px !important;
+      display: block !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on #learn-status-badge {
+      font-size: 8.5px !important;
+      padding: 1px 5px !important;
+      display: inline-block !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on #learning-studio-workspace-split {
       display: grid !important;
@@ -1870,21 +1997,39 @@ body.immersive-fullscreen-lock #typing-step2-toggle-params-btn {
     }
   }
 
-  /* Ultra-short Landscape Viewport (when mobile on-screen keyboard is open): keep Material & User Boxes front-and-center */
+  /* Ultra-short Landscape Viewport (when mobile on-screen keyboard is open): keep all telemetry visible as a compact scrollable ribbon above Material & User Boxes */
   @media (orientation: landscape) and (max-height: 360px) {
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid {
+      display: flex !important;
+      flex-wrap: nowrap !important;
+      overflow-x: auto !important;
+      -webkit-overflow-scrolling: touch !important;
+      gap: 5px !important;
+      padding-bottom: 2px !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid > div {
+      flex: 0 0 auto !important;
+      min-width: fit-content !important;
+      padding: 3px 8px !important;
+      gap: 5px !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid > div i {
+      display: none !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on #learn-words-strokes-sub {
       display: none !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on #learning-target-display,
     #learning-studio-screen-practice.rp-practice-fs-on #learning-user-input {
       min-height: 76px !important;
-      height: clamp(78px, 46dvh, 118px) !important;
-      max-height: 125px !important;
+      height: clamp(78px, 42dvh, 114px) !important;
+      max-height: 120px !important;
       font-size: 13px !important;
       padding: 6px 8px !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on #keystroke-rhythm-heatmap-card {
-      display: none !important;
+      margin-top: 6px !important;
+      padding-top: 6px !important;
     }
   }
 
@@ -3620,8 +3765,7 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-q-stage-header > div
     display: none;
   }
   #active-test-modal #active-test-header-right-controls > .btn,
-  #active-test-modal #test-timer-pill-wrap,
-  #active-test-modal #test-header-live-progress {
+  #active-test-modal #test-timer-pill-wrap {
     flex: 0 0 auto !important;
     min-height: 28px !important;
     padding: 2px 8px !important;
@@ -3632,22 +3776,29 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-q-stage-header > div
     margin-right: auto !important;
   }
   #active-test-modal #active-test-footer-bar {
-    padding: 7px 10px max(16px, calc(10px + env(safe-area-inset-bottom, 0px))) !important;
+    padding: 7px 10px max(14px, calc(8px + env(safe-area-inset-bottom, 0px))) !important;
     gap: 8px !important;
     flex-wrap: wrap !important;
-    justify-content: space-between !important;
+    justify-content: center !important;
     align-items: center !important;
   }
-  #active-test-modal #active-test-footer-left-group {
+  #active-test-modal #active-test-footer-actions {
     display: flex !important;
     align-items: center !important;
+    justify-content: center !important;
     gap: 6px !important;
-    flex: 0 0 auto !important;
+    flex-wrap: wrap !important;
+    width: 100% !important;
+    max-width: 560px !important;
+    margin: 0 auto !important;
   }
   #active-test-modal #active-test-footer-bar .btn {
     min-height: 36px !important;
-    padding: 6px 12px !important;
+    padding: 6px 10px !important;
     font-size: 12px !important;
+    flex: 1 1 0 !important;
+    max-width: 170px !important;
+    justify-content: center !important;
   }
 }
 

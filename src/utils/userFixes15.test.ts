@@ -61,7 +61,7 @@ test('Submission screens display number of characters typed alongside words type
   assert.ok(commJs.includes('character${typedChars === 1 ? \'\' : \'s\'} typed'));
 });
 
-test('Evaluation rule pickers open fullscreen (non-admin) with full rules hidden by default and char counts shown', () => {
+test('Rule pickers hide full details by default with char counts shown and move live stats into Tools drawer', () => {
   const modalsHtml = read('src/templates/modals/core-modals.html');
   const examsCss = read('src/styles/exams.css');
   const mediaJs = read('src/features/mediaAndDictation.js');
@@ -69,8 +69,9 @@ test('Evaluation rule pickers open fullscreen (non-admin) with full rules hidden
   const videoJs = read('src/features/videoAndTutor.js');
 
   assert.ok(modalsHtml.includes('id="transcribe-rule-passage-stats"'));
-  assert.ok(modalsHtml.includes('id="test-header-inline-chars"'));
-  assert.ok(examsCss.includes('#typing-step-2.rp-eval-rule-fs-open'));
+  assert.ok(modalsHtml.includes('id="live-stat-words"') && modalsHtml.includes('id="live-stat-strokes"') && modalsHtml.includes('id="live-stat-wpm"'));
+  assert.ok(!modalsHtml.includes('id="test-header-live-progress"'));
+  assert.ok(!examsCss.includes('#typing-step-2.rp-eval-rule-fs-open'));
   assert.ok(examsCss.includes('var(--rp-vvh, 100dvh)'));
 
   assert.ok(mediaJs.includes('let showTranscribeFullRuleDetails = false;'));
@@ -78,10 +79,8 @@ test('Evaluation rule pickers open fullscreen (non-admin) with full rules hidden
   assert.ok(mediaJs.includes("enterImmersiveFullscreenLock('transcribe-rule-modal')"));
   assert.ok(mediaJs.includes("Chars"));
 
-  assert.ok(evalJs.includes('openTypingStep2RuleFullscreen'));
-  assert.ok(evalJs.includes("portalState.activeTab !== 'admin'"));
   assert.ok(evalJs.includes('let showTypingCompleteRuleDetails = false;'));
-  assert.ok(evalJs.includes("getElementById('test-header-inline-chars')"));
+  assert.ok(evalJs.includes("getElementById('live-stat-strokes')"));
   assert.ok(videoJs.includes('Chars'));
 });
 
@@ -385,4 +384,48 @@ test('Turn 12 requested items (#5, #10, #11, #15) are implemented with zero HTML
     polishCss.includes('.rp-vid-tap-ripple') &&
     polishCss.includes('.rp-stamina-strip')
   );
+});
+
+test('UX Polish Batch: Inline rule pickers (no fullscreen), Tools metrics chips, Finger Guide landscape & next-line auto-scroll, Passages gap & centered footer controls', () => {
+  const modalsHtml = read('src/templates/modals/core-modals.html');
+  const ltHtml = read('src/templates/views/learningtyping.html');
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const mediaJs = read('src/features/mediaAndDictation.js');
+  const videoJs = read('src/features/videoAndTutor.js');
+  const examsCss = read('src/styles/exams.css');
+  const layoutCss = read('src/styles/layout.css');
+  const polishCss = read('src/styles/theme-polish.css');
+
+  // 1 & 5. Fullscreen removed from Daily Typing Step 2 rule picker & Uploaded Passages rule modal
+  assert.ok(!evalJs.includes('typing-step2-open-fs-btn'));
+  assert.ok(!modalsHtml.includes('rp-exit-fs-btn" onclick="togglePortalFullscreen()" title="Exit Fullscreen (F11)'));
+  assert.ok(!videoJs.includes("enterImmersiveFullscreenLock('learning-rule-modal')"));
+  assert.ok(examsCss.includes('#learning-ephemeral-rule-modal > .modal-content'));
+  assert.ok(!examsCss.includes('#typing-step-2.rp-eval-rule-fs-open'));
+
+  // 2 & 7. Words, Characters & WPM moved from active test header into compact Tools drawer chips
+  assert.ok(!modalsHtml.includes('id="test-header-live-progress"'));
+  assert.ok(!modalsHtml.includes('id="test-header-inline-words"'));
+  assert.ok(!modalsHtml.includes('id="test-header-inline-wpm"'));
+  assert.ok(!evalJs.includes('test-header-inline-words'));
+  assert.ok(!mediaJs.includes('test-header-inline-words'));
+  assert.ok(modalsHtml.includes('rp-tools-bar-inner') && modalsHtml.includes('rp-tool-stat-chip'));
+  assert.ok(examsCss.includes('.rp-tool-stat-chip'));
+
+  // 3. Finger Guide telemetry containment, landscape visibility & reliable next-line auto-scroll
+  assert.ok(ltHtml.includes('rp-telemetry-tile-wide') && ltHtml.includes('rp-telemetry-tile-next'));
+  assert.ok(layoutCss.includes('.rp-telemetry-tile-wide') && examsCss.includes('#learning-studio-workspace-split.rp-learning-split-side'));
+  assert.ok(!examsCss.includes('#learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid {\n      display: none !important;'));
+  assert.ok(videoJs.includes('getBoundingClientRect()') && videoJs.includes('nextLineBuffer'));
+
+  // 4. Uploaded Passages header no longer uses vertical 220px flex-basis gap & hides empty subtab shell
+  assert.ok(ltHtml.includes('class="rp-learning-passages-title-wrap" style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto;"'));
+  assert.ok(layoutCss.includes('.rp-learning-passages-title-wrap'));
+  assert.ok(videoJs.includes("subtabShell.style.display = 'none'"));
+
+  // 6. Active test footer controls (Exit / Pause / Submit) balanced & centered across viewports
+  assert.ok(modalsHtml.includes('id="active-test-footer-actions"'));
+  assert.ok(!modalsHtml.includes('id="active-test-footer-left-group"'));
+  assert.ok(!modalsHtml.includes('margin-left: auto;" onclick="submitStenoTest'));
+  assert.ok(polishCss.includes('#active-test-modal #active-test-footer-actions'));
 });

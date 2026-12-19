@@ -12849,10 +12849,6 @@ export function configureActiveTestModalChrome(mode) {
       const exitBtn = document.getElementById('test-header-exit-btn');
       const footerPauseBtn = document.getElementById('test-pause-btn');
       const timerWrap = document.getElementById('test-timer-pill-wrap');
-      const liveHeaderWrap = document.getElementById('test-header-live-progress');
-      const inlineWords = document.getElementById('test-header-inline-words');
-      const inlineWpm = document.getElementById('test-header-inline-wpm');
-      const inlineWpmSep = document.getElementById('test-header-inline-wpm-sep');
       const toolsToggleBtn = document.getElementById('test-tools-drawer-toggle-btn');
       const headerFsBtn = document.getElementById('test-header-fullscreen-btn');
       const statusBar = document.getElementById('live-typing-status-bar');
@@ -12872,7 +12868,6 @@ export function configureActiveTestModalChrome(mode) {
 
       const layoutToggleBtn = document.getElementById('test-split-layout-toggle-btn');
       const splitRatioWrap = document.getElementById('test-split-ratio-wrap');
-      const availWrap = document.getElementById('live-stat-available-wrap');
       const allowSplitControls = isSplitTypingMode || isPitmanMode;
 
       if (typeof window.pushActiveExamHistoryGuard === 'function') {
@@ -12907,13 +12902,10 @@ export function configureActiveTestModalChrome(mode) {
             window.__rpDictationLiveTimerInterval = setInterval(syncDictLiveClock, 1000);
           }
         }
-        if (liveHeaderWrap) liveHeaderWrap.style.display = 'none';
-        if (inlineWords) inlineWords.style.display = 'none';
         if (toolsToggleBtn) toolsToggleBtn.style.display = 'none';
         if (headerFsBtn) headerFsBtn.style.display = 'inline-flex';
         if (layoutToggleBtn) layoutToggleBtn.style.display = 'none';
         if (splitRatioWrap) splitRatioWrap.style.display = 'none';
-        if (availWrap) availWrap.style.display = 'none';
         const wordsStatWrap = document.getElementById('live-stat-words-wrap');
         const strokesStatWrap = document.getElementById('live-stat-strokes-wrap');
         const bsStatWrap = document.getElementById('live-stat-bs-wrap');
@@ -12948,20 +12940,11 @@ export function configureActiveTestModalChrome(mode) {
         const strokesStatWrap = document.getElementById('live-stat-strokes-wrap');
         const wpmStatWrap = document.getElementById('live-stat-wpm-wrap');
         const bsStatWrap = document.getElementById('live-stat-bs-wrap');
-        if (availWrap) availWrap.style.display = 'inline-flex';
-        if (wordsStatWrap) wordsStatWrap.style.display = 'inline';
-        if (strokesStatWrap) strokesStatWrap.style.display = 'inline';
-        if (wpmStatWrap) wpmStatWrap.style.display = allowLiveWpm ? 'inline' : 'none';
-        if (bsStatWrap) bsStatWrap.style.display = 'inline';
+        if (wordsStatWrap) wordsStatWrap.style.display = 'inline-flex';
+        if (strokesStatWrap) strokesStatWrap.style.display = 'inline-flex';
+        if (wpmStatWrap) wpmStatWrap.style.display = allowLiveWpm ? 'inline-flex' : 'none';
+        if (bsStatWrap) bsStatWrap.style.display = 'inline-flex';
         if (timerWrap) timerWrap.style.display = 'inline-flex';
-        if (liveHeaderWrap) liveHeaderWrap.style.display = 'inline-flex';
-        if (inlineWords) inlineWords.style.display = 'inline';
-        const inlineCharsSep = document.getElementById('test-header-inline-chars-sep');
-        const inlineChars = document.getElementById('test-header-inline-chars');
-        if (inlineCharsSep) inlineCharsSep.style.display = 'inline';
-        if (inlineChars) inlineChars.style.display = 'inline';
-        if (inlineWpm) inlineWpm.style.display = allowLiveWpm ? 'inline' : 'none';
-        if (inlineWpmSep) inlineWpmSep.style.display = allowLiveWpm ? 'inline' : 'none';
         if (toolsToggleBtn) toolsToggleBtn.style.display = 'inline-flex';
         if (layoutToggleBtn) layoutToggleBtn.style.display = allowSplitControls ? 'inline-flex' : 'none';
         if (splitRatioWrap) splitRatioWrap.style.display = allowSplitControls ? 'inline-flex' : 'none';

@@ -442,6 +442,7 @@ body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
   }
   #learning-section-passages-card {
     padding: 12px 12px max(48px, calc(28px + env(safe-area-inset-bottom, 0px))) !important;
+    gap: 4px !important;
   }
   #learning-uploaded-exercises-grid {
     padding-bottom: max(28px, calc(16px + env(safe-area-inset-bottom, 0px))) !important;
@@ -449,8 +450,12 @@ body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
   .rp-learning-passages-head {
     flex-direction: column !important;
     align-items: stretch !important;
-    gap: 8px !important;
-    padding-bottom: 10px !important;
+    gap: 6px !important;
+    padding-bottom: 6px !important;
+    margin-bottom: 0 !important;
+  }
+  .rp-learning-passages-title-wrap {
+    flex: 0 0 auto !important;
   }
   .rp-learning-passages-toolbar {
     width: 100% !important;
@@ -524,7 +529,17 @@ body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
   }
   #learning-studio-screen-practice .rp-learning-telemetry-grid > div {
     padding: 7px 9px !important;
-    min-width: 0;
+    min-width: 0 !important;
+    overflow: hidden !important;
+  }
+  #learning-studio-screen-practice .rp-learning-telemetry-grid .rp-telemetry-tile-wide,
+  #learning-studio-screen-practice .rp-learning-telemetry-grid .rp-telemetry-tile-next {
+    grid-column: 1 / -1 !important;
+  }
+  #learning-studio-screen-practice .rp-learning-telemetry-grid .rp-telemetry-tile-wide #learn-strokes {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    gap: 2px 14px !important;
   }
   #learning-studio-screen-practice #learning-target-display {
     padding: 10px 12px !important;
