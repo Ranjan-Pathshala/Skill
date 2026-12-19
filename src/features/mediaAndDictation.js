@@ -16797,7 +16797,7 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
     const countBadge = document.getElementById('transcribe-rule-match-count');
     if (!modal || !select) return;
 
-    modal.style.cssText = 'position:fixed; inset:0; width:100vw; height:var(--rp-vvh, 100dvh); z-index:99998; display:flex; align-items:stretch; justify-content:stretch; padding:0; margin:0; background:var(--background, #f8fafc);';
+    modal.style.cssText = 'position:fixed; inset:0; width:100%; height:var(--rp-vvh, 100dvh); z-index:99998; display:flex; align-items:stretch; justify-content:stretch; padding:0; margin:0; background:var(--background, #f8fafc);';
     if (typeof window.enterImmersiveFullscreenLock === 'function') {
       window.enterImmersiveFullscreenLock('transcribe-rule-modal');
     }

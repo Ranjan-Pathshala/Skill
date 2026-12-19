@@ -663,10 +663,47 @@ header .brand-title {
   text-overflow: ellipsis;
 }
 
+@media (max-width: 640px) {
+  header > .nav-container {
+    padding: 8px 10px;
+  }
+  header > .nav-container > div:first-child > div:last-child {
+    min-width: 0;
+    flex-shrink: 1 !important;
+    gap: 6px !important;
+  }
+  #active-tab-header-badge.active-tab-pill-indicator {
+    max-width: min(155px, 42vw);
+    min-width: 0;
+    overflow: hidden;
+    padding: 5px 9px;
+    font-size: 11px;
+  }
+  #active-tab-header-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    display: block;
+  }
+}
+
 @media (max-width: 520px) {
   header:has(#active-tab-header-badge:not([style*="display: none"])) .brand-title {
     display: none;
   }
 }
 
-
+@media (max-width: 480px) {
+  #nav-public-theme-toggle-btn #nav-public-theme-toggle-label {
+    display: none;
+  }
+  #nav-public-theme-toggle-btn {
+    padding: 0 9px !important;
+    min-width: 34px;
+    justify-content: center;
+  }
+  #active-tab-header-badge.active-tab-pill-indicator {
+    max-width: min(135px, 39vw);
+  }
+}

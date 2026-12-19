@@ -966,7 +966,7 @@ export function renderOfficialCertificatePreview() {
             under strict SSC / High Court automated evaluation standards on the RP Skill Portal.
           </p>
 
-          <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; max-width: 660px; margin: 20px auto; text-align: center;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); gap: 10px; max-width: 660px; margin: 20px auto; text-align: center;">
             <div style="background: rgba(255,255,255,0.85); border: 1px solid #f59e0b; border-radius: 10px; padding: 10px;">
               <div style="font-size: 10px; font-weight: 800; color: #78350f; text-transform: uppercase;">Verified Speed / Score</div>
               <div style="font-size: 18px; font-weight: 900; color: #1d4ed8; margin-top: 2px;">${escCert(speedShown)}</div>
@@ -5957,9 +5957,9 @@ export function setupDedicatedTabsAndMoveSections() {
                   Saved Bookmarks (0)
                 </button>
               </div>
-              <div style="display:flex; gap:8px; flex-wrap:nowrap; align-items:center; flex:1 1 260px; max-width:440px;">
-                <input type="text" id="cbt-rev-search-input" class="form-control" placeholder="Search question or topic..." oninput="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; flex:1 1 0%; min-width:0;">
-                <select id="cbt-rev-srs-filter" class="form-control" onchange="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; width:145px; flex:0 0 auto;">
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; flex:1 1 240px; max-width:100%;">
+                <input type="text" id="cbt-rev-search-input" class="form-control" placeholder="Search question or topic..." oninput="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; flex:1 1 160px; min-width:min(100%, 160px);">
+                <select id="cbt-rev-srs-filter" class="form-control" onchange="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; flex:1 1 130px; min-width:min(100%, 130px); width:auto;">
                   <option value="ALL">All Statuses</option>
                   <option value="NEEDS_REVIEW">Needs Review</option>
                   <option value="MASTERED">Mastered</option>

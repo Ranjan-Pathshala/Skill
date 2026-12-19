@@ -1779,7 +1779,7 @@ window.openStudent360Drawer = function (query) {
       </div>
       <button type="button" class="btn btn-secondary btn-sm" style="flex-shrink:0; margin-left:auto;" onclick="document.getElementById('rp-student-360-drawer').style.display='none'">✕ Close</button>
     </div>
-    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px;">
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 92px), 1fr)); gap:8px; margin-bottom:14px;">
       <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Tests</div><div style="font-size:18px; font-weight:800;">${userTests.length}</div></div>
       <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Avg WPM</div><div style="font-size:18px; font-weight:800; color:var(--primary);">${avgWpm}</div></div>
       <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Avg Acc</div><div style="font-size:18px; font-weight:800; color:#059669;">${avgAcc}%</div></div>

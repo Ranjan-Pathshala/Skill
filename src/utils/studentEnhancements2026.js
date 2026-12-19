@@ -475,15 +475,15 @@ window.openLiveTestDistributionModal = function (liveTestId) {
   const below = pool.filter((s) => s <= myVal).length;
   const percentile = pool.length ? Math.round((below / pool.length) * 100) : 0;
 
-  modal.innerHTML = `<div style="width:min(580px, 95vw); background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:20px; box-shadow:0 24px 48px rgba(0,0,0,0.28);">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-      <div>
+  modal.innerHTML = `<div style="width:min(580px, calc(100% - 16px)); max-height:92vh; overflow-y:auto; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; box-shadow:0 24px 48px rgba(0,0,0,0.28); box-sizing:border-box;">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:12px;">
+      <div style="flex:1 1 auto; min-width:0;">
         <div style="font-size:11px; font-weight:800; color:var(--primary); text-transform:uppercase;">Live Test Analytics</div>
         <h4 style="margin:2px 0 0; color:var(--secondary);">Post-Exam Percentile &amp; Speed Distribution</h4>
       </div>
-      <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('rp-lt-dist-modal').style.display='none'">Close</button>
+      <button type="button" class="btn btn-secondary btn-sm" style="flex-shrink:0; white-space:nowrap;" onclick="document.getElementById('rp-lt-dist-modal').style.display='none'">✕ Close</button>
     </div>
-    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px;">
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 92px), 1fr)); gap:8px; margin-bottom:14px;">
       <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Participants</div><div style="font-size:18px; font-weight:800;">${pool.length}</div></div>
       <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Your Speed</div><div style="font-size:18px; font-weight:800; color:var(--primary);">${myVal.toFixed(1)} WPM</div></div>
       <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Percentile</div><div style="font-size:18px; font-weight:800; color:#059669;">${percentile}%ile</div></div>

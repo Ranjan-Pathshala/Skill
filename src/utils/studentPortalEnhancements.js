@@ -438,15 +438,15 @@ export function renderDashboardInsightsAndChecklist() {
           <button type="button" class="rp-hub-clear-link" onclick="window.dismissOnboardingChecklist && window.dismissOnboardingChecklist()">Hide</button>
         </div>
         <div class="rp-onboard-steps">
-          <button type="button" class="rp-onboard-step${hasBatch ? ' is-done' : ''}" onclick="window.showTab && window.showTab('batches')">
+          <button type="button" class="rp-onboard-step${hasBatch ? ' is-done' : ''}" onclick="window.navigateTo && window.navigateTo('buy-plans', true, true)">
             <i class="fa-solid ${hasBatch ? 'fa-circle-check' : 'fa-circle'}" aria-hidden="true"></i>
             <span>1. Pick a batch or explore free practice</span>
           </button>
-          <button type="button" class="rp-onboard-step${hasTest ? ' is-done' : ''}" onclick="window.showTab && window.showTab('audio')">
+          <button type="button" class="rp-onboard-step${hasTest ? ' is-done' : ''}" onclick="window.navigateTo && window.navigateTo('audio', true, true)">
             <i class="fa-solid ${hasTest ? 'fa-circle-check' : 'fa-circle'}" aria-hidden="true"></i>
             <span>2. Complete 1 audio dictation or typing test</span>
           </button>
-          <button type="button" class="rp-onboard-step${weakDone ? ' is-done' : ''}" onclick="window.markWeakWordsReviewedOnce && window.markWeakWordsReviewedOnce(); window.showTab && window.showTab('words')">
+          <button type="button" class="rp-onboard-step${weakDone ? ' is-done' : ''}" onclick="window.markWeakWordsReviewedOnce && window.markWeakWordsReviewedOnce(); window.navigateTo && window.navigateTo('words', true, true)">
             <i class="fa-solid ${weakDone ? 'fa-circle-check' : 'fa-circle'}" aria-hidden="true"></i>
             <span>3. Review weak words &amp; shorthand outlines</span>
           </button>

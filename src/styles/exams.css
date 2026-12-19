@@ -1742,7 +1742,7 @@ body.reading-time-fullscreen-lock header,
       flex: 0 0 auto !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid {
-      grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 84px), 1fr)) !important;
       gap: 4px !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid > div {

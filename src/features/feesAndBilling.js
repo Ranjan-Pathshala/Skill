@@ -2684,6 +2684,7 @@ export function buildPrintableFeeReceiptMarkup(rec) {
           </div>
         </div>
 
+        <div style="overflow-x:auto; -webkit-overflow-scrolling:touch; max-width:100%;">
         <table class="rp-receipt-table">
           <thead>
             <tr>
@@ -2715,6 +2716,7 @@ export function buildPrintableFeeReceiptMarkup(rec) {
             </tr>
           </tbody>
         </table>
+        </div>
 
         <div class="rp-receipt-tx-strip">
           <div><span style="color:#64748b;">UTR / Transaction Ref:</span> <strong class="mono-num" style="color:#0f172a;">${escapeHtml(utr)}</strong></div>

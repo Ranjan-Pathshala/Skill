@@ -896,15 +896,15 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
       if (isLiveCbtDirect) {
         overlay.innerHTML = `
           <div style="background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:16px; width:100%; max-width:500px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,0.4);">
-            <div style="background:linear-gradient(135deg, #1e1b4b 0%, #4338ca 60%, #0f766e 100%); color:#fff; padding:16px 20px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
-              <div>
+            <div style="background:linear-gradient(135deg, #1e1b4b 0%, #4338ca 60%, #0f766e 100%); color:#fff; padding:16px 20px; display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+              <div style="flex:1 1 auto; min-width:0;">
                 <div style="font-size:10.5px; font-weight:800; letter-spacing:0.7px; text-transform:uppercase; color:#a5f3fc;">Live CBT Examination</div>
-                <h3 style="margin:3px 0 0 0; font-size:16.5px; font-weight:800; color:#fff;">${escapeHtml(found.title || 'Live CBT Exam')}</h3>
+                <h3 style="margin:3px 0 0 0; font-size:16.5px; font-weight:800; color:#fff; word-break:break-word;">${escapeHtml(found.title || 'Live CBT Exam')}</h3>
               </div>
-              <button type="button" id="rp-cbt-inst-close-btn" style="background:rgba(255,255,255,0.18); color:#fff; border:none; width:32px; height:32px; border-radius:8px; cursor:pointer; font-size:15px; font-weight:800;">✕</button>
+              <button type="button" id="rp-cbt-inst-close-btn" style="background:rgba(255,255,255,0.18); color:#fff; border:none; width:32px; height:32px; border-radius:8px; cursor:pointer; font-size:15px; font-weight:800; flex-shrink:0;">✕</button>
             </div>
             <div style="padding:18px 20px; display:flex; flex-direction:column; gap:14px;">
-              <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; text-align:center;">
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 95px), 1fr)); gap:8px; text-align:center;">
                 <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:8px;"><div style="font-size:10px; color:var(--text-muted); font-weight:700;">Questions</div><strong class="mono-num" style="font-size:15px; color:var(--primary);">${totalQ}</strong></div>
                 <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:8px;"><div style="font-size:10px; color:var(--text-muted); font-weight:700;">Duration</div><strong class="mono-num" style="font-size:15px; color:var(--secondary);">${escapeHtml(durationLabel)}</strong></div>
                 <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:8px;"><div style="font-size:10px; color:var(--text-muted); font-weight:700;">Marks</div><strong class="mono-num" style="font-size:13.5px; color:#059669;">${escapeHtml(marksLabel)}</strong></div>

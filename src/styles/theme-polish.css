@@ -12946,4 +12946,66 @@ body.dark-mode .rp-ps-section-hint {
   border-color: rgba(96, 165, 250, 0.28);
 }
 
+/* --- 12. Final Pre-Launch Mobile Anti-Clipping Fixes --- */
+.rp-ps-tool-content {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
 
+@media (max-width: 640px) {
+  /* 7-day planner strip scrolls smoothly instead of crushing days to ~40px */
+  .rp-planner-days-bar,
+  #weekly-study-planner-days-bar {
+    display: flex !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    gap: 6px !important;
+    padding-bottom: 4px;
+    max-width: 100%;
+  }
+
+  .rp-planner-days-bar > *,
+  #weekly-study-planner-days-bar > * {
+    flex: 0 0 78px !important;
+    min-width: 78px !important;
+    scroll-snap-align: start;
+  }
+
+  /* Reader modal top bar keeps Close pinned cleanly inside 320px-420px phones */
+  #reader-modal-top-bar {
+    gap: 5px !important;
+    padding: 6px 8px !important;
+    min-width: 0 !important;
+  }
+
+  #reader-modal-top-bar .rp-hide-bar-label,
+  #reader-modal-top-bar .rp-mobile-hide-label,
+  #ref-video-top-bar .rp-mobile-hide-label {
+    display: none !important;
+  }
+
+  #reader-modal-top-bar #modal-title {
+    flex: 1 1 60px !important;
+    min-width: 0 !important;
+    font-size: 12px !important;
+  }
+
+  #reader-modal-inline-controls {
+    flex: 0 1 auto !important;
+    max-width: 48vw !important;
+  }
+
+  #reader-modal-right-actions {
+    flex-shrink: 0 !important;
+    gap: 4px !important;
+  }
+
+  /* Keep receipt header & meta boxes clean inside narrow phones */
+  .rp-receipt-meta-grid,
+  .rp-receipt-tx-strip,
+  .rp-receipt-gst-strip {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
