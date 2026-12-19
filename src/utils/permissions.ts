@@ -1552,7 +1552,7 @@ export function evaluateTestReattemptPermission(
     return {
       allowed: false,
       reason:
-        'Only 1 attempt is allowed on Free Tier. Enroll in a batch or Member plan that unlocks this section to get unlimited reattempts across your batch, Free Batch (RP-Trail), and All-Batch tests.',
+        'Only 1 attempt is allowed on Free Tier. Enroll in a batch or Member plan that unlocks this section to get unlimited reattempts across your batch, Free Batch (RP-Trial), and All-Batch tests.',
     };
   }
 

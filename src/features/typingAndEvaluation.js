@@ -412,7 +412,7 @@ export function onTypingMediumSelected() {
         hindiBar.style.display = portalState.selectedTypingMedium.toLowerCase() === 'hindi' ? 'block' : 'none';
       }
 
-      // Only show saved Admin Typing Evaluation Rules; if none exist, show "No evaluation rule is there"
+      // Only show saved Admin Typing Evaluation Rules; if none exist, show "No evaluation rules available"
       const examSelect = document.getElementById('typing-select-exam');
       const uniqueNamesSet = new Set();
 
@@ -428,7 +428,7 @@ export function onTypingMediumSelected() {
       const mergedExamNames = Array.from(uniqueNamesSet);
       if (examSelect) {
         if (mergedExamNames.length === 0) {
-          examSelect.innerHTML = '<option value="" disabled selected>No evaluation rule is there</option>';
+          examSelect.innerHTML = '<option value="" disabled selected>No evaluation rules available</option>';
         } else {
           examSelect.innerHTML = '<option value="" disabled selected>-- Select Exam Rule --</option>';
           mergedExamNames.forEach(name => {
@@ -1051,7 +1051,7 @@ export function startConfiguredTypingExam() {
     if (matchedKey) rules = portalState.allEvaluationRules[matchedKey];
   }
   if (!rules) {
-    showToast('No evaluation rule is there');
+    showToast('No evaluation rules available');
     return;
   }
 
@@ -5672,7 +5672,7 @@ export async function submitStenoTest(event) {
 
   const rules = window.currentExamRules || getEvaluationRulesForTab(portalState.activeTestSubtabKey);
   if (!rules) {
-    showToast('⚠️ No evaluation rule is there! Admin must configure an Evaluation Rule before submitting.');
+    showToast('⚠️ No evaluation rule is configured. An administrator must configure an Evaluation Rule before submitting.');
     return;
   }
   const currentElapsedSec = portalState.testStartTime > 0 ? Math.max(0, Math.floor((Date.now() - portalState.testStartTime) / 1000)) : 0;
@@ -7739,7 +7739,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
   }
   
   if (titleEl) {
-    titleEl.innerText = `Detailed Test Comparison : ${examNameVal} (${dateVal || '-'})`;
+    titleEl.innerText = `Detailed Test Comparison: ${examNameVal} (${dateVal || '-'})`;
   }
 
   const cleanTextField = (val) => {

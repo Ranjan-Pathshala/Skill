@@ -15170,7 +15170,7 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
         || (selectedRuleKey ? getEvaluationRulesForTab(selectedRuleKey) : null);
       const rules = baseRules ? { ...baseRules } : null;
       if (!selectedRuleKey || !rules) {
-        showToast('No evaluation rule is there');
+        showToast('No evaluation rules available');
         return;
       }
       window._rpTransitioningToActiveExam = true;
@@ -17130,7 +17130,7 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
     if (primaryKeys.length === 0) {
       const opt = document.createElement('option');
       opt.value = '';
-      opt.innerText = 'No evaluation rule is there';
+      opt.innerText = 'No evaluation rules available';
       select.appendChild(opt);
     } else {
       primaryKeys.forEach(k => {

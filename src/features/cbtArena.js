@@ -173,7 +173,7 @@ export function getCbtRuleConfigForCategory(examCategoryName, explicitEvalRuleKe
       if (!ruleObj) {
         return {
           hasValidRule: false,
-          ruleDisplayName: 'No evaluation rule is there',
+          ruleDisplayName: 'No evaluation rules available',
           timeLimit: 0,
           positiveMarks: null,
           negativeMarks: null,
@@ -1930,7 +1930,7 @@ export function renderCbtQuestion() {
       if (qNumEl) {
         qNumEl.innerText = isTcsModeNow
           ? `Question No. ${activeCbtQIndex + 1}${origNote}`
-          : `Question : ${activeCbtQIndex + 1} / ${portalState.activeCbtTest.questions.length}${origNote}`;
+          : `Question: ${activeCbtQIndex + 1} / ${portalState.activeCbtTest.questions.length}${origNote}`;
       }
       const timerPrefixEl = document.getElementById('cbt-timer-label-prefix');
       if (timerPrefixEl) {

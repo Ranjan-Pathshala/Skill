@@ -1053,8 +1053,9 @@ img { max-width: 100%; height: auto; }
         gap: 20px;
       }
       .auth-features-showcase-wrap {
-        padding: 18px 14px;
+        padding: 16px 12px;
         border-radius: 16px;
+        box-sizing: border-box;
       }
       .auth-features-showcase-grid {
         grid-template-columns: 1fr;

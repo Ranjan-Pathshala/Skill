@@ -373,11 +373,16 @@ export function syncProfileTabUI() {
       const batchEl = document.getElementById('profile-page-batches-text');
       const valEl = document.getElementById('profile-page-validity-text');
 
+      const formatDisplayBatchName = (b) => {
+        const s = String(b || '').trim();
+        return s.toLowerCase() === 'rp-trail' ? 'RP-Trial' : s;
+      };
+      const displayBatches = (Array.isArray(batchesList) && batchesList.length > 0 ? batchesList : ['RP-Trial']).map(formatDisplayBatchName);
       if (avatarEl) avatarEl.textContent = initials;
       if (dispNameEl) dispNameEl.textContent = uName;
       if (roleEl) roleEl.textContent = portalState.currentUser.isMemberAllAccess ? `${roleStr} · ALL-ACCESS PASS` : roleStr;
-      if (uidEl) uidEl.textContent = portalState.currentUser.userId || '-';
-      if (batchEl) batchEl.textContent = batchesList.join(', ');
+      if (uidEl) uidEl.textContent = `User ID: ${portalState.currentUser.userId || '-'}`;
+      if (batchEl) batchEl.textContent = `Batches: ${displayBatches.join(', ')}`;
       if (valEl) {
         if (portalState.currentUser.isMemberAllAccess && portalState.currentUser.membershipValidUntil) {
           valEl.textContent = `Member All-Access till ${portalState.currentUser.membershipValidUntil}`;
@@ -904,8 +909,9 @@ export function renderDailyPracticeGoalUI() {
       const monitorTextEl = document.getElementById('dash-user-monitor-text');
       if (batchBadgeEl && batchNameEl && portalState.currentUser) {
         const uidKey = portalState.currentUser.userId || portalState.currentUser.mobile || '';
-        const userBatch = typeof getUserAssignedBatch === 'function' ? getUserAssignedBatch(uidKey, portalState.currentUser.batch || portalState.currentUser.Batch) : (portalState.currentUser.batch || portalState.currentUser.Batch || 'RP-Trail');
-        batchNameEl.innerText = userBatch || 'RP-Trail';
+        const userBatch = typeof getUserAssignedBatch === 'function' ? getUserAssignedBatch(uidKey, portalState.currentUser.batch || portalState.currentUser.Batch) : (portalState.currentUser.batch || portalState.currentUser.Batch || 'RP-Trial');
+        const displayBatch = String(userBatch || '').trim().toLowerCase() === 'rp-trail' ? 'RP-Trial' : (userBatch || 'RP-Trial');
+        batchNameEl.innerText = displayBatch;
         batchBadgeEl.style.display = 'inline-flex';
         if (monitorBadgeEl && monitorTextEl && typeof getUserMonitorBatchesList === 'function') {
           const monitorBatches = getUserMonitorBatchesList(uidKey);

@@ -524,3 +524,43 @@ test('Pitman fullscreen launch, in-card full rule toggle, stripped rule clutter,
   assert.ok(mediaJs.includes("dictAudioEl.addEventListener('canplaythrough', _syncVerifyStatusWhenAudioReady);"));
 });
 
+test('4 Structured Training Tracks prevent card/track/pill clipping and non-admin grammar/labels are consistent', () => {
+  const authHtml = read('src/templates/views/auth.html');
+  const authJs = read('src/features/authAndNavigation.js');
+  const polishCss = read('src/styles/theme-polish.css');
+  const viewsCss = read('src/styles/views.css');
+  const cbtHtml = read('src/templates/views/cbttest.html');
+  const cbtJs = read('src/features/cbtArena.js');
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const mediaJs = read('src/features/mediaAndDictation.js');
+  const dashJs = read('src/features/dashboardAndProfile.js');
+  const dashHtml = read('src/templates/views/dashboard.html');
+  const permsTs = read('src/utils/permissions.ts');
+
+  // 1. 4 Structured Training Tracks: full text wrapping, dynamic card width metrics, status bar, keyboard nav, no edge clipping
+  assert.ok(authHtml.includes('id="rp-showcase-status-bar"'));
+  assert.ok(authHtml.includes('Batch monitor discussions'));
+  assert.ok(!authHtml.includes('Batch monitor comms'));
+  assert.ok(authJs.includes('function _syncShowcaseCardMetrics('));
+  assert.ok(authJs.includes('function _getShowcaseCardStep('));
+  assert.ok(authJs.includes("e.key === 'ArrowLeft'") && authJs.includes("e.key === 'ArrowRight'"));
+  assert.ok(polishCss.includes('white-space: normal;\n    overflow: visible;\n    text-overflow: clip;'));
+  assert.ok(polishCss.includes('--rp-showcase-card-w'));
+  assert.ok(polishCss.includes('scroll-snap-align: center;'));
+  assert.ok(viewsCss.includes('overflow: visible;') && viewsCss.includes('overflow-wrap: break-word;'));
+
+  // 2. Non-admin grammar, punctuation, and label consistency fixes
+  assert.ok(cbtHtml.includes('Total Questions Answered <span>(All Parts)</span>:'));
+  assert.ok(cbtHtml.includes('Question: 1'));
+  assert.ok(!cbtHtml.includes('Question : 1'));
+  assert.ok(cbtJs.includes('`Question: ${activeCbtQIndex + 1}'));
+  assert.ok(!cbtJs.includes('No evaluation rule is there'));
+  assert.ok(evalJs.includes('Detailed Test Comparison: ${examNameVal}'));
+  assert.ok(!evalJs.includes('No evaluation rule is there'));
+  assert.ok(mediaJs.includes("showToast('No evaluation rules available');"));
+  assert.ok(dashJs.includes('formatDisplayBatchName') && dashJs.includes("`User ID: ${portalState.currentUser.userId || '-'}`"));
+  assert.ok(dashHtml.includes('Typing for Beginners'));
+  assert.ok(!dashHtml.includes('Touch-Typing Test'));
+  assert.ok(permsTs.includes('Free Batch (RP-Trial)'));
+});
+
