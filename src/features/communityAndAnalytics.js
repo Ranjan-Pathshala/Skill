@@ -2496,7 +2496,7 @@ window.exitImmersiveFullscreenLock = function(sourceKey = 'modal') {
         const el = document.getElementById(id);
         return el && (el.style.display === 'flex' || el.style.display === 'block') && el.offsetWidth > 0;
       });
-      if (!stillActive) {
+      if (!stillActive && !window._rpTransitioningToActiveExam) {
         window._activeImmersiveLocks.clear();
         document.documentElement.classList.remove('rp-scroll-locked');
         document.documentElement.style.overflow = '';

@@ -98,21 +98,15 @@
     </div>
   </div>
 
-  <!-- Exam Selection Modal when clicking "Transcribe Now" (Fullscreen F11-Style Layout with Top CTA) -->
+  <!-- Exam Selection Modal when clicking "Transcribe Now" (Fullscreen F11-Style Layout) -->
   <div class="modal-backdrop" id="transcribe-exam-select-modal" style="background: var(--background, #f8fafc); z-index: 99998; display: none; align-items: stretch; justify-content: stretch; padding: 0;">
     <div class="modal-content rp-transcribe-rule-shell" style="background: var(--surface); width: 100%; max-width: 100%; height: var(--rp-vvh, 100dvh); max-height: var(--rp-vvh, 100dvh); display: flex; flex-direction: column; overflow: hidden; border-radius: 0; padding: 12px 16px 14px; box-shadow: none; border: none; gap: 10px; box-sizing: border-box;">
       <div class="rp-transcribe-rule-header">
         <div class="rp-transcribe-rule-title-block">
-          <div class="rp-transcribe-rule-badges-row">
-            <span id="transcribe-rule-mode-pill" class="rp-transcribe-mode-pill">Stenography Test</span>
-            <span id="transcribe-rule-match-count" class="rp-transcribe-count-pill">0 rules</span>
-            <span id="transcribe-rule-passage-stats" class="mono-num rp-transcribe-stats-pill" style="display: none;"></span>
-          </div>
           <div class="rp-transcribe-rule-heading-row">
             <h4 style="margin: 0; color: var(--secondary); font-size: 16px; font-weight: 800; display: inline-flex; align-items: center; gap: 7px; line-height: 1.25;">
               <i class="fa-solid fa-file-signature" style="color: var(--primary); flex-shrink: 0;"></i> <span>Select Evaluation Rule</span>
             </h4>
-            <span id="transcribe-rule-passage-subtitle" class="rp-transcribe-passage-sub" style="display: none;"></span>
           </div>
         </div>
         <div class="rp-transcribe-rule-actions">
@@ -124,35 +118,20 @@
         </div>
       </div>
 
-      <!-- Compact Single-Row Search, Filter & Sort Bar -->
+      <!-- Clean Search Input Only -->
       <div id="transcribe-rule-toolbar" class="rp-transcribe-rule-toolbar">
         <div style="position: relative; flex: 1 1 200px; min-width: 160px;">
           <i class="fa-solid fa-magnifying-glass" style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 11.5px; pointer-events: none;"></i>
-          <input type="text" id="transcribe-rule-search-input" class="form-control" placeholder="Search exam rule, minutes, or accuracy..." style="padding: 5px 28px 5px 29px; font-size: 12px; min-height: 32px; margin: 0;" autocomplete="off">
+          <input type="text" id="transcribe-rule-search-input" class="form-control" placeholder="Search evaluation rule..." style="padding: 5px 28px 5px 29px; font-size: 12px; min-height: 32px; margin: 0;" autocomplete="off">
           <button type="button" id="transcribe-rule-search-clear-btn" style="display: none; position: absolute; right: 7px; top: 50%; transform: translateY(-50%); background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 11px;" title="Clear search">✕</button>
         </div>
-        <select id="transcribe-rule-filter-select" class="form-control" style="width: auto; min-width: 118px; padding: 4px 8px; font-size: 11.5px; min-height: 32px; margin: 0;">
-          <option value="all">All Rules</option>
-          <option value="short">≤ 10 Mins</option>
-          <option value="long">&gt; 10 Mins</option>
-          <option value="bs_locked">BS Restricted</option>
-          <option value="5stroke">5-Stroke</option>
-          <option value="1space">1-Space</option>
-        </select>
-        <select id="transcribe-rule-sort-select" class="form-control" style="width: auto; min-width: 112px; padding: 4px 8px; font-size: 11.5px; min-height: 32px; margin: 0;">
-          <option value="name_asc">Name (A–Z)</option>
-          <option value="time_asc">Shortest</option>
-          <option value="time_desc">Longest</option>
-          <option value="acc_desc">Strictest %</option>
-        </select>
       </div>
 
       <!-- Hidden select preserved for backward compatibility -->
       <select id="transcribe-exam-dropdown" class="form-control" style="display: none;" onchange="previewSelectedTranscribeExamRule()"></select>
-      <!-- Spacious Full-Height Rule Cards Grid -->
+      <!-- Spacious Full-Height Rule Cards Grid (Full Rule expands ONLY inside each card when clicked) -->
       <div id="transcribe-exam-cards-grid" class="eval-rule-cards-grid rp-transcribe-rule-cards-grid rp-interactive-card-grid"></div>
-      <!-- Docked Selected Rule Summary Bar (Full Rule Details hidden until user clicks View Full Rule) -->
-      <div id="transcribe-exam-rule-preview" class="rp-transcribe-rule-preview-dock"></div>
+      <div id="transcribe-exam-rule-preview" style="display: none;"></div>
     </div>
   </div>
 

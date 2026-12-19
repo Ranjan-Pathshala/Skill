@@ -61,25 +61,26 @@ test('Submission screens display number of characters typed alongside words type
   assert.ok(commJs.includes('character${typedChars === 1 ? \'\' : \'s\'} typed'));
 });
 
-test('Rule pickers hide full details by default with char counts shown and move live stats into Tools drawer', () => {
+test('Rule pickers hide full details inside each card until toggled and move live stats into Tools drawer', () => {
   const modalsHtml = read('src/templates/modals/core-modals.html');
   const examsCss = read('src/styles/exams.css');
   const mediaJs = read('src/features/mediaAndDictation.js');
   const evalJs = read('src/features/typingAndEvaluation.js');
   const videoJs = read('src/features/videoAndTutor.js');
 
-  assert.ok(modalsHtml.includes('id="transcribe-rule-passage-stats"'));
+  assert.ok(!modalsHtml.includes('id="transcribe-rule-passage-stats"'));
   assert.ok(modalsHtml.includes('id="live-stat-words"') && modalsHtml.includes('id="live-stat-strokes"') && modalsHtml.includes('id="live-stat-wpm"'));
   assert.ok(!modalsHtml.includes('id="test-header-live-progress"'));
   assert.ok(!examsCss.includes('#typing-step-2.rp-eval-rule-fs-open'));
   assert.ok(examsCss.includes('var(--rp-vvh, 100dvh)'));
 
-  assert.ok(mediaJs.includes('let showTranscribeFullRuleDetails = false;'));
-  assert.ok(mediaJs.includes('id="btn-toggle-transcribe-full-rule"'));
+  assert.ok(mediaJs.includes('let expandedTranscribeRuleKey = \'\';'));
+  assert.ok(mediaJs.includes('rp-card-view-rule-btn'));
   assert.ok(mediaJs.includes("enterImmersiveFullscreenLock('transcribe-rule-modal')"));
   assert.ok(mediaJs.includes("Chars"));
 
-  assert.ok(evalJs.includes('let showTypingCompleteRuleDetails = false;'));
+  assert.ok(evalJs.includes('let expandedTypingRuleKey = \'\';'));
+  assert.ok(evalJs.includes('let expandedEphRuleKey = \'\';'));
   assert.ok(evalJs.includes("getElementById('live-stat-strokes')"));
   assert.ok(videoJs.includes('Chars'));
 });
@@ -469,36 +470,57 @@ test('Portrait Finger Guide keeps user input visible, Uploaded Passages subtabs 
   assert.ok(!cbtJs.includes('${secLeft} left'));
 });
 
-test('Pitman mobile zoom bar isolation, F11 rule selector enhancement for Pitman & Stenography with collapsed full rules, and Step 1 audio loading clearance', () => {
+test('Pitman fullscreen launch, in-card full rule toggle, stripped rule clutter, and non-clipping Live Test cards', () => {
   const evalJs = read('src/features/typingAndEvaluation.js');
   const mediaJs = read('src/features/mediaAndDictation.js');
+  const commJs = read('src/features/communityAndAnalytics.js');
+  const enhJs = read('src/utils/studentPortalEnhancements.js');
   const apiJs = read('src/features/apiAndCore.js');
   const modalsHtml = read('src/templates/modals/core-modals.html');
   const examsCss = read('src/styles/exams.css');
+  const polishCss = read('src/styles/theme-polish.css');
 
-  // 1. Pitman Book mobile zoom controls non-overlapping markup & isolated mobile sizing
+  // 1. Pitman Book mobile zoom controls & F11 fullscreen preserved across Transcribe -> startPitmanTest
   assert.ok(evalJs.includes('rp-pitman-zoom-controls') && evalJs.includes('rp-pitman-zoom-btn'));
   assert.ok(evalJs.includes("const isMobilePortraitNow = window.innerWidth <= 768 && window.innerHeight > window.innerWidth;"));
   assert.ok(examsCss.includes('#active-test-modal .rp-pitman-zoom-controls .rp-pitman-zoom-btn'));
   assert.ok(examsCss.includes('.rp-pitman-plate-head {\n        display: flex !important;') && examsCss.includes('z-index: 3 !important;'));
+  assert.ok(evalJs.includes("window._rpUserExitedCbtFullscreen = false;\n        window.requestExamNativeFullscreen(true);"));
+  assert.ok(evalJs.includes("window.enterImmersiveFullscreenLock('active-test-modal');"));
+  assert.ok(mediaJs.includes('window._rpTransitioningToActiveExam = true;') && mediaJs.includes('await startPitmanTest('));
+  assert.ok(commJs.includes('if (!stillActive && !window._rpTransitioningToActiveExam)'));
 
-  // 2 & 4. Pitman Book & Stenography rule selector opens in F11 fullscreen with enhanced cards & hidden full rule until clicked
-  assert.ok(evalJs.includes('window._rpUserExitedCbtFullscreen = false;\n          window.requestExamNativeFullscreen(true);'));
-  assert.ok(mediaJs.includes("if (normSrcType === 'pitman') {\n      window._rpUserExitedCbtFullscreen = false;\n    }"));
   const openRuleStart = mediaJs.indexOf('window.openTranscribeExamSelector = function');
-  const openRuleSlice = mediaJs.slice(openRuleStart, mediaJs.indexOf('const passageStatsBadge', openRuleStart));
+  const openRuleSlice = mediaJs.slice(openRuleStart, mediaJs.indexOf('let expandedTranscribeRuleKey', openRuleStart));
   assert.ok(openRuleSlice.includes('window.requestExamNativeFullscreen(true);'));
   assert.ok(!openRuleSlice.includes('window.requestExamNativeFullscreen(false);'));
-  assert.ok(modalsHtml.includes('id="transcribe-rule-mode-pill"') && modalsHtml.includes('id="transcribe-rule-passage-subtitle"'));
-  assert.ok(modalsHtml.includes('rp-transcribe-rule-cards-grid') && modalsHtml.includes('rp-transcribe-rule-preview-dock'));
-  assert.ok(mediaJs.includes('rp-rule-card-item') && mediaJs.includes('rp-rule-metric-chip'));
-  assert.ok(mediaJs.includes('View Full Rule') && mediaJs.includes('Hide Full Rule'));
-  assert.ok(mediaJs.includes('display:${showTranscribeFullRuleDetails ? \'grid\' : \'none\'}'));
-  assert.ok(mediaJs.includes('display:${isExpanded ? \'grid\' : \'none\'}'));
-  assert.ok(examsCss.includes('#transcribe-exam-cards-grid.rp-transcribe-rule-cards-grid'));
 
-  // 3. Stenography Step 1 audio loading status clears on settle even when loadedCount === 0 and on audio ready/playing events
+  // 2. View Full Rule & full parameters live inside each evaluation card only (transcribe, typing, ephemeral)
+  assert.ok(mediaJs.includes('rp-card-view-rule-btn') && mediaJs.includes('rp-card-full-rule-details'));
+  assert.ok(mediaJs.includes('View Full Rule') && mediaJs.includes('Hide Full Rule'));
+  assert.ok(mediaJs.includes('${isExpanded ? `') && mediaJs.includes('buildCompleteRuleDetailsGridHtml(k, r)'));
+  assert.ok(evalJs.includes('expandedTypingRuleKey') && evalJs.includes('expandedEphRuleKey'));
+  assert.ok(examsCss.includes('.rp-card-view-rule-btn') && examsCss.includes('.rp-card-full-rule-details'));
+  assert.ok(examsCss.includes('align-items: start !important;'));
+
+  // 3. Useless rule selection clutter removed
+  assert.ok(!modalsHtml.includes('id="transcribe-rule-mode-pill"'));
+  assert.ok(!modalsHtml.includes('id="transcribe-rule-match-count"'));
+  assert.ok(!modalsHtml.includes('id="transcribe-rule-passage-stats"'));
+  assert.ok(!modalsHtml.includes('id="transcribe-rule-passage-subtitle"'));
+  assert.ok(!modalsHtml.includes('id="transcribe-rule-filter-select"'));
+  assert.ok(!modalsHtml.includes('id="transcribe-rule-sort-select"'));
+  assert.ok(!enhJs.includes('rp-read-preset-transcribe'));
+
+  // 4. Live Test card text wrapping prevents clipping of Words, Strokes, Exam Duration, and LIVE Ends in
+  assert.ok(mediaJs.includes('rp-lt-status-pill') && mediaJs.includes('rp-lt-metric-chip'));
+  assert.ok(mediaJs.includes("Words</span>") && mediaJs.includes("Strokes</span>"));
+  assert.ok(polishCss.includes('#dedicated-livetests-grid > .rp-lt-card .rp-lt-metric-chip') && polishCss.includes('white-space: normal !important;'));
+  assert.ok(polishCss.includes('.rp-live-reminder-card .rp-live-reminder-timer'));
+
+  // 5. Stenography Step 1 audio loading status clearance preserved
   assert.ok(apiJs.includes('if (curStatusEl && !isActivelyPlayingOrTts)') && apiJs.includes('if (loadedCount > 0) {') && apiJs.includes('} else {\n              curStatusEl.innerHTML = `<i class="fa-solid fa-circle-check" style="font-size: 10px;"></i> Audio Ready`;'));
   assert.ok(mediaJs.includes('_syncVerifyStatusWhenAudioReady'));
   assert.ok(mediaJs.includes("dictAudioEl.addEventListener('canplaythrough', _syncVerifyStatusWhenAudioReady);"));
 });
+

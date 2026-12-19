@@ -866,8 +866,7 @@ function _buildReadingPresetBar(id) {
 
 export function injectReadingPresetControls() {
   const targets = [
-    { hostId: 'rp-sc-mistake-filter-bar', barId: 'rp-read-preset-scorecard' },
-    { hostId: 'transcribe-rule-passage-stats', barId: 'rp-read-preset-transcribe', useParent: true }
+    { hostId: 'rp-sc-mistake-filter-bar', barId: 'rp-read-preset-scorecard' }
   ];
   targets.forEach((t) => {
     const el = document.getElementById(t.hostId);

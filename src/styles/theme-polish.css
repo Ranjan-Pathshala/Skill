@@ -11397,13 +11397,23 @@ body.rp-learning-practice-active .app-view {
   #dedicated-livetests-grid > .rp-lt-card {
     min-width: 0 !important;
     max-width: 100% !important;
-    overflow: hidden !important;
+    overflow: visible !important;
     box-sizing: border-box !important;
   }
+  #dedicated-livetests-grid > .rp-lt-card .rp-lt-card-body {
+    padding: 9px 10px 8px !important;
+  }
   #dedicated-livetests-grid > .rp-lt-card .mono-num,
+  #dedicated-livetests-grid > .rp-lt-card .rp-lt-status-pill,
+  #dedicated-livetests-grid > .rp-lt-card .rp-lt-metric-chip,
   #dedicated-livetests-grid > .rp-lt-card span {
-    max-width: 100%;
-    overflow-wrap: anywhere;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    white-space: normal !important;
+    flex-wrap: wrap !important;
+    overflow-wrap: break-word !important;
+    word-break: normal !important;
+    box-sizing: border-box !important;
   }
 }
 
@@ -12931,6 +12941,35 @@ body.dark-mode .rp-stamina-bar-track {
 .rp-metric-val {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+#dedicated-livetests-grid > .rp-lt-card,
+.rp-lt-card,
+.rp-lt-card-body {
+  overflow: visible !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.rp-lt-card .rp-live-thumb-box {
+  border-radius: 11px 11px 0 0;
+  overflow: hidden;
+}
+
+.rp-lt-card .mono-num,
+.rp-lt-card .rp-lt-status-pill,
+.rp-lt-card .rp-lt-metric-chip,
+.rp-live-reminder-card .mono-num,
+.rp-live-reminder-card .rp-live-reminder-timer {
+  white-space: normal !important;
+  flex-wrap: wrap !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  overflow-wrap: break-word !important;
+  word-break: normal !important;
+  line-height: 1.3 !important;
+  box-sizing: border-box !important;
 }
 
 /* Prevent emails/phone/IDs from splitting mid-word or mid-domain */

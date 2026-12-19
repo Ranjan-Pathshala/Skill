@@ -3282,7 +3282,7 @@ export function renderDedicatedLiveTestsTab() {
         } else if (isLive) {
           const secsRemainingLive = Math.max(0, Math.floor((eMs - nowMs) / 1000));
           const liveRemLabel = formatLiveTestCountdown(secsRemainingLive);
-          statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px; display:inline-flex; align-items:center; gap:4px;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="● LIVE · Ends in " data-lt-suffix="">● LIVE · Ends in ${liveRemLabel}</span>`;
+          statusHtml = `<span class="rp-lt-status-pill mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px; display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; max-width:100%;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="● LIVE · Ends in " data-lt-suffix="">● LIVE · Ends in ${liveRemLabel}</span>`;
           actionHtml = isMetaStillLoading
             ? disabledLoadingLiveBtnHtml
             : `
@@ -3291,10 +3291,10 @@ export function renderDedicatedLiveTestsTab() {
         } else if (isUp) {
           const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
           const untilLabel = formatLiveTestCountdown(secsUntil);
-          statusHtml = `<span class="mono-num" style="color:#d97706; font-weight:700; font-size:11.5px;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="upcoming" data-lt-target-ms="${sMs}" data-lt-prefix="⏳ Starts in " data-lt-suffix="">⏳ Starts in ${untilLabel}</span>`;
+          statusHtml = `<span class="rp-lt-status-pill mono-num" style="color:#d97706; font-weight:700; font-size:11.5px; display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; max-width:100%;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="upcoming" data-lt-target-ms="${sMs}" data-lt-prefix="⏳ Starts in " data-lt-suffix="">⏳ Starts in ${untilLabel}</span>`;
           actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${safeLtIdAttr}')"><i class="fa-solid fa-hourglass-start"></i> Enter Countdown Lobby</button>`;
         } else {
-          statusHtml = `<span style="color:var(--text-muted); font-weight:700; font-size:11.5px;">🛑 Window Closed</span>`;
+          statusHtml = `<span class="rp-lt-status-pill" style="color:var(--text-muted); font-weight:700; font-size:11.5px;">🛑 Window Closed</span>`;
           actionHtml = `<span style="font-size:11.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:5px;"><i class="fa-solid fa-lock"></i> Attempt required to view Live Ranks</span>`;
         }
 
@@ -3303,30 +3303,31 @@ export function renderDedicatedLiveTestsTab() {
           ? ` title="${escapeHtml(`${meta.readingDuration}m Reading + ${meta.writingDuration}m Transcription`)}"`
           : '';
         const durationChipHtml = meta.evalDuration > 0
-          ? `<span class="mono-num"${durationBadgeTitle} style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800;"><i class="fa-solid fa-hourglass-half"></i> Exam Duration: ${escapeHtml(formatLiveExamDurationText(meta.evalDuration))}</span>`
+          ? `<span class="rp-lt-metric-chip mono-num"${durationBadgeTitle} style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800; max-width:100%;"><i class="fa-solid fa-hourglass-half"></i> Exam Duration: ${escapeHtml(formatLiveExamDurationText(meta.evalDuration))}</span>`
           : '';
         const metricsHtml = catLow === 'cbttest'
           ? `
             ${durationChipHtml}
-            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount > 0 ? `${meta.questionCount} Questions` : (isMetaStillLoading ? 'Syncing Questions…' : 'CBT MCQ Set')}</span>
-            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(2,132,199,0.1); color:#0284c7; font-size:11px; font-weight:800;"><i class="fa-solid fa-award"></i> ${meta.totalMarks} Marks</span>
+            <span class="rp-lt-metric-chip mono-num" style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800; max-width:100%;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount > 0 ? `${meta.questionCount} Questions` : (isMetaStillLoading ? 'Syncing Questions…' : 'CBT MCQ Set')}</span>
+            <span class="rp-lt-metric-chip mono-num" style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(2,132,199,0.1); color:#0284c7; font-size:11px; font-weight:800; max-width:100%;"><i class="fa-solid fa-award"></i> ${meta.totalMarks} Marks</span>
           `
           : (catLow === 'combined'
             ? `
               ${durationChipHtml}
-              ${meta.wordCount > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words</span>` : ''}
-              ${meta.questionCount > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount} Qs</span>` : ''}
-              ${(meta.wordCount === 0 && meta.questionCount === 0 && isMetaStillLoading) ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.08); color:var(--text-muted); font-size:10.5px; font-weight:700;"><i class="fa-solid fa-spinner fa-spin"></i> Loading details…</span>` : ''}
-              <span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(15,118,110,0.1); color:#0f766e; font-size:10.5px; font-weight:800;"><i class="fa-solid ${meta.timingMode === 'strict_lock' ? 'fa-lock' : 'fa-lock-open'}"></i> ${escapeHtml(meta.timingModeLabel)}</span>
+              ${meta.wordCount > 0 ? `<span class="rp-lt-metric-chip mono-num" style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800; max-width:100%;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words</span>` : ''}
+              ${meta.questionCount > 0 ? `<span class="rp-lt-metric-chip mono-num" style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800; max-width:100%;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount} Qs</span>` : ''}
+              ${(meta.wordCount === 0 && meta.questionCount === 0 && isMetaStillLoading) ? `<span class="rp-lt-metric-chip" style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.08); color:var(--text-muted); font-size:10.5px; font-weight:700; max-width:100%;"><i class="fa-solid fa-spinner fa-spin"></i> Loading details…</span>` : ''}
+              <span class="rp-lt-metric-chip" style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(15,118,110,0.1); color:#0f766e; font-size:10.5px; font-weight:800; max-width:100%;"><i class="fa-solid ${meta.timingMode === 'strict_lock' ? 'fa-lock' : 'fa-lock-open'}"></i> ${escapeHtml(meta.timingModeLabel)}</span>
             `
             : (meta.wordCount > 0 || meta.strokeCount > 0
               ? `
                 ${durationChipHtml}
-                <span class="mono-num" style="display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words · ${meta.strokeCount.toLocaleString()} Strokes</span>
+                <span class="rp-lt-metric-chip mono-num" style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800; max-width:100%;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words</span>
+                ${meta.strokeCount > 0 ? `<span class="rp-lt-metric-chip mono-num" style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; padding:3px 8px; border-radius:7px; background:rgba(14,116,144,0.1); color:#0e7490; font-size:11px; font-weight:800; max-width:100%;"><i class="fa-solid fa-keyboard"></i> ${meta.strokeCount.toLocaleString()} Strokes</span>` : ''}
               `
               : `
                 ${durationChipHtml}
-                ${isMetaStillLoading ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.08); color:var(--text-muted); font-size:10.5px; font-weight:700;"><i class="fa-solid fa-spinner fa-spin"></i> Loading passage info…</span>` : ''}
+                ${isMetaStillLoading ? `<span class="rp-lt-metric-chip" style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.08); color:var(--text-muted); font-size:10.5px; font-weight:700; max-width:100%;"><i class="fa-solid fa-spinner fa-spin"></i> Loading passage info…</span>` : ''}
               `));
 
         const combinedStagesDetailHtml = (catLow === 'combined' && Array.isArray(meta.combinedStagesMeta) && meta.combinedStagesMeta.length > 0)
@@ -3356,21 +3357,21 @@ export function renderDedicatedLiveTestsTab() {
         const scheduleWindowText = formatLiveTestScheduleWindow(sMs, eMs);
 
         return `
-          <div class="rp-lt-card" style="background:var(--surface); border:1px solid ${batchLocked ? 'var(--border)' : (attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'))}; border-top:3px solid ${batchLocked ? '#64748b' : (attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color))}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm); min-width:0; max-width:100%; box-sizing:border-box;">
-            <div style="min-width:0; max-width:100%; overflow:hidden;">
-              <div class="rp-live-thumb-box" style="position:relative; height:98px; width:100%; background:${catMeta.bg}; overflow:hidden; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:center; padding:26px 8px 6px; box-sizing:border-box; ${batchLocked ? 'cursor:pointer;' : ''}" ${batchLocked ? `onclick="showToast('🔒 Locked: Assigned to Batch: ${safeLockedBatchJs}')"` : ''}>
+          <div class="rp-lt-card" style="background:var(--surface); border:1px solid ${batchLocked ? 'var(--border)' : (attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'))}; border-top:3px solid ${batchLocked ? '#64748b' : (attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color))}; border-radius:14px; overflow:visible; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm); min-width:0; max-width:100%; box-sizing:border-box;">
+            <div style="min-width:0; max-width:100%;">
+              <div class="rp-live-thumb-box" style="position:relative; height:98px; width:100%; background:${catMeta.bg}; overflow:hidden; border-radius:11px 11px 0 0; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:center; padding:26px 8px 6px; box-sizing:border-box; ${batchLocked ? 'cursor:pointer;' : ''}" ${batchLocked ? `onclick="showToast('🔒 Locked: Assigned to Batch: ${safeLockedBatchJs}')"` : ''}>
                 <img class="rp-lt-card-thumb" src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="${logoPlateStyle} ${batchLocked ? 'filter:blur(5px); opacity:0.65;' : ''}" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.background='rgba(255,255,255,0.95)'; this.style.padding='5px 11px'; this.style.borderRadius='10px'; this.style.width='auto'; this.style.height='52px';">
                 ${batchLocked ? `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:26px 8px 6px; background:rgba(15,23,42,0.44);"><span style="color:#fff; font-weight:800; font-size:10px; line-height:1.25; text-align:center; max-width:100%; background:rgba(220,38,38,0.92); padding:4px 8px; border-radius:6px; overflow-wrap:anywhere;"><i class="fa-solid fa-lock"></i> Batch: ${escapeHtml(lt.targetBatch || 'Locked')}</span></div>` : ''}
                 <span class="rp-live-cat-pill" style="position:absolute; top:6px; left:6px; max-width:calc(100% - 12px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:rgba(15,23,42,0.84); color:#fff; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:6px; backdrop-filter:blur(4px); z-index:2;"><i class="fa-solid ${catMeta.icon}"></i> ${catMeta.label}</span>
               </div>
-              <div class="rp-lt-card-body" style="padding:11px 12px 9px; min-width:0; max-width:100%; box-sizing:border-box; overflow:hidden;">
+              <div class="rp-lt-card-body" style="padding:11px 12px 9px; min-width:0; max-width:100%; box-sizing:border-box;">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:4px 6px; margin-bottom:6px; flex-wrap:wrap; min-width:0;">
                   <span style="min-width:0; max-width:100%; overflow-wrap:anywhere;">${statusHtml}</span>
                   <span style="font-size:10.5px; color:var(--text-muted); font-weight:700; min-width:0; max-width:100%; overflow-wrap:anywhere;"><i class="fa-solid fa-users"></i> ${escapeHtml(batchText)}</span>
                 </div>
                 <h3 style="margin:0 0 8px; font-size:14.5px; font-weight:800; color:var(--secondary); line-height:1.35; overflow-wrap:anywhere; word-break:break-word;">${escapeHtml(lt.title)}</h3>
                 <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-bottom:8px; min-width:0; max-width:100%;">
-                  ${showEvalRuleChip ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 7px; border-radius:7px; background:rgba(79,70,229,0.1); color:#4f46e5; font-size:10.5px; font-weight:800; max-width:100%; overflow-wrap:anywhere;"><i class="fa-solid fa-gavel"></i> Exam: ${escapeHtml(meta.evalRuleName)}</span>` : ''}
+                  ${showEvalRuleChip ? `<span class="rp-lt-metric-chip" style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; padding:3px 7px; border-radius:7px; background:rgba(79,70,229,0.1); color:#4f46e5; font-size:10.5px; font-weight:800; max-width:100%; overflow-wrap:anywhere;"><i class="fa-solid fa-gavel"></i> Exam: ${escapeHtml(meta.evalRuleName)}</span>` : ''}
                   ${metricsHtml}
                 </div>
                 ${combinedStagesDetailHtml}
@@ -15150,6 +15151,10 @@ export function stopTtsDictationSpeech() {
 
 export function confirmExamAndStartTranscription(overrideRuleKey = '') {
       const _origArgs = arguments;
+      window._rpUserExitedCbtFullscreen = false;
+      if (typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(true);
+      }
       return rpWithActionLock('confirm_transcribe', null, async () => {
       const checkSrcType = String(pendingTranscriptionSourceType || 'audio').toLowerCase().trim();
       if ((checkSrcType === 'audio' || checkSrcType === 'pitman') && !isDictationPassageReadyForTranscription(checkSrcType)) {
@@ -15168,10 +15173,15 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
         showToast('No evaluation rule is there');
         return;
       }
+      window._rpTransitioningToActiveExam = true;
+      try {
       if (typeof window.requestExamNativeFullscreen === 'function') {
         window.requestExamNativeFullscreen(true);
       }
-      closeTranscribeExamSelector();
+      if (typeof enterImmersiveFullscreenLock === 'function') {
+        enterImmersiveFullscreenLock('active-test-modal');
+      }
+      closeTranscribeExamSelector(false);
 
       stopTtsDictationSpeech();
       const dictAudio = document.getElementById('stenoshala-dictation-audio');
@@ -15180,11 +15190,8 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
 
       if (pendingTranscriptionSourceType === 'pitman' && window.pendingPitmanDirectLaunch && portalState.pendingAudioDictationItem) {
         window.pendingPitmanDirectLaunch = false;
-        startPitmanTest(portalState.pendingAudioDictationItem, selectedRuleKey);
+        await startPitmanTest(portalState.pendingAudioDictationItem, selectedRuleKey);
         return;
-      }
-      if (typeof enterImmersiveFullscreenLock === 'function') {
-        enterImmersiveFullscreenLock('active-test-modal');
       }
 
       portalState.activeTestSubtabKey = selectedRuleKey;
@@ -15374,7 +15381,10 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
         }
         showToast(`⏱️ Stenography Transcription Timer Started (${portalState.testDurationMinutes}:00) — Rule: ${ruleDisplay}`);
       });
-    
+      } finally {
+        window._rpTransitioningToActiveExam = false;
+      }
+
   try { portalHooks.emit('afterTranscriptionConfirmed', ..._origArgs); } catch (_hk) {}
       });
 }
@@ -17079,10 +17089,12 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
     const preview = document.getElementById('transcribe-exam-rule-preview');
     const searchInput = document.getElementById('transcribe-rule-search-input');
     const searchClearBtn = document.getElementById('transcribe-rule-search-clear-btn');
-    const filterSelect = document.getElementById('transcribe-rule-filter-select');
-    const sortSelect = document.getElementById('transcribe-rule-sort-select');
-    const countBadge = document.getElementById('transcribe-rule-match-count');
     if (!modal || !select) return;
+
+    if (preview) {
+      preview.style.display = 'none';
+      preview.innerHTML = '';
+    }
 
     modal.style.cssText = 'position:fixed; inset:0; width:100%; height:var(--rp-vvh, 100dvh); z-index:99998; display:flex; align-items:stretch; justify-content:stretch; padding:0; margin:0; background:var(--background, #f8fafc);';
     if (normSrcType === 'pitman') {
@@ -17098,49 +17110,7 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
       window.__syncRpTaskbarSafePadding();
     }
 
-    const modePillEl = document.getElementById('transcribe-rule-mode-pill');
-    if (modePillEl) {
-      modePillEl.textContent = normSrcType === 'pitman'
-        ? 'Pitman Book Test'
-        : (normSrcType === 'typingtest' ? 'Skill Typing Test' : 'Stenography Test');
-    }
-    const subtitleEl = document.getElementById('transcribe-rule-passage-subtitle');
-    if (subtitleEl) {
-      const activeTitle = String((portalState.pendingAudioDictationItem && portalState.pendingAudioDictationItem.Title) || portalState.currentExamName || '').trim();
-      if (activeTitle) {
-        subtitleEl.textContent = activeTitle;
-        subtitleEl.style.display = 'inline-block';
-      } else {
-        subtitleEl.style.display = 'none';
-      }
-    }
-
-    const passageStatsBadge = document.getElementById('transcribe-rule-passage-stats');
-    if (passageStatsBadge) {
-      const activeRange = (typeof _getSelectedDictationRangeInfo === 'function') ? _getSelectedDictationRangeInfo() : null;
-      const pitmanRawContent = (normSrcType === 'pitman' && portalState.pendingAudioDictationItem && !/^https?:\/\//i.test(String(portalState.pendingAudioDictationItem.ContentOrUrl || '').trim()))
-        ? String(portalState.pendingAudioDictationItem.ContentOrUrl || '')
-        : '';
-      const refRaw = (activeRange && activeRange.sliceText)
-        ? String(activeRange.sliceText)
-        : String(portalState.currentReferenceText || pitmanRawContent || '');
-      const refW = (activeRange && activeRange.sliceWords && activeRange.sliceWords.length)
-        ? activeRange.sliceWords.length
-        : (refRaw.trim() ? refRaw.trim().split(/\s+/).filter(Boolean).length : 0);
-      const refC = refRaw.length;
-      if (refW > 0 || refC > 0) {
-        passageStatsBadge.textContent = `${refW.toLocaleString()} Words · ${refC.toLocaleString()} Chars`;
-        passageStatsBadge.style.display = 'inline-flex';
-      } else {
-        passageStatsBadge.style.display = 'none';
-      }
-    }
-    if (typeof window.renderAudioBestScoreChipInPlayer === 'function') {
-      window.renderAudioBestScoreChipInPlayer(portalState.pendingAudioDictationItem || window._rpActiveAudioDictationItem || null);
-    }
-
-    let showTranscribeFullRuleDetails = false;
-    window.__showTranscribeFullRuleDetails = false;
+    let expandedTranscribeRuleKey = '';
 
     select.innerHTML = '';
     const rawPrimaryKeys = window.getSectionEvaluationRuleKeys(pendingTranscriptionSourceType);
@@ -17167,18 +17137,14 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
         const r = portalState.allEvaluationRules[k] || {};
         const opt = document.createElement('option');
         opt.value = k;
-        const pinPrefix = initialPinnedOrder.has(k) ? '★ ' : '';
-        opt.innerText = pinPrefix + (r.examDisplayName || r.examTitle || k);
+        opt.innerText = r.examDisplayName || r.examTitle || k;
         select.appendChild(opt);
       });
     }
 
     if (searchInput) searchInput.value = '';
     if (searchClearBtn) searchClearBtn.style.display = 'none';
-    if (filterSelect) filterSelect.value = 'all';
-    if (sortSelect) sortSelect.value = 'name_asc';
 
-    // Auto-select the first pinned evaluation rule at the top (or first available rule if none pinned)
     const firstPinnedInSection = initialPinnedList.find(rk => primaryKeys.includes(rk));
     let activeKey = firstPinnedInSection || primaryKeys[0] || '';
     select.value = activeKey;
@@ -17191,56 +17157,21 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
       toolbarEl.style.display = primaryKeys.length <= 1 ? 'none' : 'flex';
     }
 
-    const getFilteredSortedKeys = () => {
+    const getFilteredKeys = () => {
       const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
-      const f = filterSelect ? filterSelect.value : 'all';
-      const s = sortSelect ? sortSelect.value : 'name_asc';
-
-      let list = primaryKeys.filter(k => {
+      return primaryKeys.filter(k => {
+        if (!q) return true;
         const r = portalState.allEvaluationRules[k] || {};
         const dispName = String(r.examDisplayName || r.examTitle || k.replace(/^(audio|pitman|typing|typingtest|exam)_/, '').replace(/_/g, ' '));
         const timeLimit = Number(r.timeLimit || 10);
         const passAcc = Number(r.passingAccuracy ?? 90);
-        const bsMode = String(r.backspaceMode || 'on').toLowerCase();
-        const wordRule = String(r.wordCountRule || '1space').toLowerCase();
-
-        if (f === 'short' && timeLimit > 10) return false;
-        if (f === 'long' && timeLimit <= 10) return false;
-        if (f === 'bs_locked' && bsMode === 'on') return false;
-        if (f === '5stroke' && wordRule !== '5stroke') return false;
-        if (f === '1space' && wordRule === '5stroke') return false;
-
-        if (q) {
-          const hay = `${dispName} ${k} ${timeLimit}m ${timeLimit} min ${passAcc}% ${bsMode} ${wordRule}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
+        const hay = `${dispName} ${k} ${timeLimit}m ${timeLimit} min ${passAcc}%`.toLowerCase();
+        return hay.includes(q);
       });
-
-      const pinnedSet = new Set(typeof window.getPinnedEvaluationRules === 'function' ? window.getPinnedEvaluationRules() : []);
-      list.sort((a, b) => {
-        const pa = pinnedSet.has(a) ? 0 : 1;
-        const pb = pinnedSet.has(b) ? 0 : 1;
-        if (pa !== pb) return pa - pb;
-        const ra = portalState.allEvaluationRules[a] || {};
-        const rb = portalState.allEvaluationRules[b] || {};
-        const na = String(ra.examDisplayName || ra.examTitle || a).toLowerCase();
-        const nb = String(rb.examDisplayName || rb.examTitle || b).toLowerCase();
-        if (s === 'time_asc') return (Number(ra.timeLimit) || 10) - (Number(rb.timeLimit) || 10);
-        if (s === 'time_desc') return (Number(rb.timeLimit) || 10) - (Number(ra.timeLimit) || 10);
-        if (s === 'acc_desc') return (Number(rb.passingAccuracy ?? 90)) - (Number(ra.passingAccuracy ?? 90));
-        return na.localeCompare(nb);
-      });
-      return list;
     };
 
-    const renderCardsAndDetails = () => {
-      const visibleKeys = getFilteredSortedKeys();
-      const pinnedList = typeof window.getPinnedEvaluationRules === 'function' ? window.getPinnedEvaluationRules() : [];
-      const sectionPinnedCount = primaryKeys.filter(k => pinnedList.includes(k)).length;
-      if (countBadge) {
-        countBadge.textContent = `${visibleKeys.length} of ${primaryKeys.length} rule${primaryKeys.length === 1 ? '' : 's'}${sectionPinnedCount ? ' · ' + sectionPinnedCount + ' pinned' : ''}`;
-      }
+    const renderCardsOnly = () => {
+      const visibleKeys = getFilteredKeys();
       if (searchClearBtn && searchInput) {
         searchClearBtn.style.display = searchInput.value.trim() ? 'block' : 'none';
       }
@@ -17260,7 +17191,7 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
         } else if (visibleKeys.length === 0) {
           grid.innerHTML = `
             <div style="grid-column: 1 / -1; padding: 20px; border-radius: 12px; background: var(--background); border: 1px dashed var(--border); color: var(--text-muted); font-weight: 600; text-align: center;">
-              No evaluation rules match your search or filter. Clear the search box to see all ${primaryKeys.length} rules.
+              No evaluation rules match your search. Clear the search box to see all ${primaryKeys.length} rules.
             </div>
           `;
         } else {
@@ -17268,9 +17199,7 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
             const r = portalState.allEvaluationRules[k] || {};
             const dispName = r.examDisplayName || r.examTitle || k.replace(/^(audio|pitman|typing|typingtest|exam)_/, '').replace(/_/g, ' ');
             const isSel = k === activeKey;
-            const isPinned = pinnedList.includes(k);
-            const bsShort = String(r.backspaceMode || 'on').toLowerCase() === 'on' ? 'BS On' : 'BS Limited';
-            const wordRuleShort = String(r.wordCountRule || '1space').toLowerCase() === '5stroke' ? '5-Stroke' : '1-Space';
+            const isExpanded = expandedTranscribeRuleKey === k;
             const readSecs = (r.readingTimeSeconds !== undefined && r.readingTimeSeconds !== null && !isNaN(r.readingTimeSeconds))
               ? Math.max(0, Math.round(Number(r.readingTimeSeconds)))
               : Math.max(0, Math.round(((r.readingTimeMinutes !== undefined && r.readingTimeMinutes !== null && !isNaN(r.readingTimeMinutes)) ? Number(r.readingTimeMinutes) : 2) * 60));
@@ -17279,38 +17208,39 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
               ? `<span class="rp-rule-metric-chip is-read"><i class="fa-solid fa-book-open" style="font-size:10px;"></i> +${readFmt} Read</span>`
               : '';
             return `
-              <div class="eval-rule-select-card rp-rule-card-item ${isSel ? 'selected' : ''}" data-rule-key="${escapeHtml(k)}" title="Click to select evaluation rule">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                  <span style="font-size:10.5px; font-weight:800; color:${isPinned ? '#d97706' : 'var(--primary)'}; letter-spacing:0.2px;">${isPinned ? '★ Pinned' : 'Evaluation Rule'}</span>
-                  <div style="display:flex; align-items:center; gap:6px;">
-                    <button type="button" class="rp-pin-rule-btn" data-pin-rule-key="${escapeHtml(k)}" title="${isPinned ? 'Unpin favourite rule' : 'Pin to top (max 3)'}" style="border:none; background:transparent; cursor:pointer; padding:0 3px; font-size:14px; color:${isPinned ? '#d97706' : 'var(--text-muted)'}; line-height:1;">
-                      <i class="fa-${isPinned ? 'solid' : 'regular'} fa-star"></i>
-                    </button>
-                    ${isSel ? '<span style="font-size:10px; font-weight:800; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px;"><i class="fa-solid fa-circle-check"></i> Selected</span>' : ''}
-                  </div>
-                </div>
-                <div style="font-weight:800; font-size:14px; color:var(--secondary); line-height:1.35;">
-                  ${escapeHtml(dispName)}
+              <div class="eval-rule-select-card rp-rule-card-item ${isSel ? 'selected' : ''}" data-rule-key="${escapeHtml(k)}">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
+                  <div style="font-weight:800; font-size:14px; color:var(--secondary); line-height:1.35;">${escapeHtml(dispName)}</div>
+                  ${isSel ? '<span style="font-size:10px; font-weight:800; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px; white-space:nowrap; flex-shrink:0;"><i class="fa-solid fa-circle-check"></i> Selected</span>' : ''}
                 </div>
                 <div class="rp-rule-card-chips mono-num">
                   <span class="rp-rule-metric-chip"><i class="fa-regular fa-clock" style="font-size:10px;"></i> ${r.timeLimit || 10}m</span>
                   ${readChipHtml}
                   <span class="rp-rule-metric-chip is-pass"><i class="fa-solid fa-bullseye" style="font-size:10px;"></i> Pass ${r.passingAccuracy ?? 90}%</span>
-                  <span class="rp-rule-metric-chip">${bsShort}</span>
-                  <span class="rp-rule-metric-chip">${wordRuleShort}</span>
                 </div>
+                <div class="rp-card-rule-footer-actions">
+                  <button type="button" class="btn btn-sm btn-secondary rp-card-view-rule-btn" data-toggle-rule-key="${escapeHtml(k)}">
+                    <i class="fa-solid ${isExpanded ? 'fa-eye-slash' : 'fa-eye'}"></i> ${isExpanded ? 'Hide Full Rule' : 'View Full Rule'}
+                  </button>
+                </div>
+                ${isExpanded ? `
+                  <div class="rp-card-full-rule-details">
+                    ${buildCompleteRuleDetailsGridHtml(k, r)}
+                  </div>
+                ` : ''}
               </div>
             `;
           }).join('');
 
-          grid.querySelectorAll('.rp-pin-rule-btn').forEach(pinBtn => {
-            pinBtn.onclick = (ev) => {
+          grid.querySelectorAll('.rp-card-view-rule-btn').forEach(viewBtn => {
+            viewBtn.onclick = (ev) => {
               ev.stopPropagation();
-              const rk = pinBtn.getAttribute('data-pin-rule-key');
-              if (rk && typeof window.togglePinEvaluationRule === 'function') {
-                window.togglePinEvaluationRule(rk);
-                renderCardsAndDetails();
-              }
+              const k = viewBtn.getAttribute('data-toggle-rule-key');
+              if (!k) return;
+              expandedTranscribeRuleKey = expandedTranscribeRuleKey === k ? '' : k;
+              activeKey = k;
+              select.value = k;
+              renderCardsOnly();
             };
           });
 
@@ -17320,108 +17250,38 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
               if (k) {
                 activeKey = k;
                 select.value = k;
-                showTranscribeFullRuleDetails = false;
-                window.__showTranscribeFullRuleDetails = false;
-                renderCardsAndDetails();
+                if (expandedTranscribeRuleKey && expandedTranscribeRuleKey !== k) {
+                  expandedTranscribeRuleKey = '';
+                }
+                renderCardsOnly();
               }
             };
           });
         }
       }
-
-      if (preview) {
-        const r = activeKey ? (portalState.allEvaluationRules[activeKey] || getEvaluationRulesForTab(activeKey)) : null;
-        if (!r && !activeKey) {
-          preview.style.display = 'none';
-          preview.innerHTML = '';
-        } else {
-          const dispRuleName = (r && (r.examDisplayName || r.examTitle)) || activeKey || 'Selected Rule';
-          const bsSummary = String((r && r.backspaceMode) || 'on').toLowerCase() === 'on' ? 'Backspace On' : 'Backspace Limited';
-          const wordRuleSummary = String((r && r.wordCountRule) || '1space').toLowerCase() === '5stroke' ? '5-Stroke Word' : '1-Space Word';
-          preview.style.display = 'block';
-          preview.style.maxHeight = 'none';
-          preview.style.overflowY = 'visible';
-          preview.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px 12px; ${showTranscribeFullRuleDetails ? 'margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid var(--border);' : ''}">
-              <div style="display:flex; flex-direction:column; gap:2px; min-width:0; flex:1 1 200px;">
-                <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-                  <span style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.35px; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px;">Selected Rule</span>
-                  <strong style="font-size:13px; color:var(--secondary);">${escapeHtml(dispRuleName)}</strong>
-                </div>
-                <div class="mono-num" style="font-size:11.5px; color:var(--text-muted);">
-                  ${(r && r.timeLimit) || 10} min &middot; Pass ${(r && r.passingAccuracy !== undefined) ? r.passingAccuracy : 90}% &middot; ${bsSummary} &middot; ${wordRuleSummary}
-                </div>
-              </div>
-              <button type="button" id="btn-toggle-transcribe-full-rule" class="btn btn-sm btn-secondary" style="font-size:11.5px; font-weight:800; border-color:var(--primary); color:var(--primary); white-space:nowrap;" onclick="window.__toggleTranscribeRuleFullParams && window.__toggleTranscribeRuleFullParams()">
-                <i class="fa-solid ${showTranscribeFullRuleDetails ? 'fa-eye-slash' : 'fa-eye'}"></i> ${showTranscribeFullRuleDetails ? 'Hide Full Rule' : 'View Full Rule'}
-              </button>
-            </div>
-            <div id="transcribe-rule-full-details-grid" style="display:${showTranscribeFullRuleDetails ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; width:100%; box-sizing:border-box;">
-              ${buildCompleteRuleDetailsGridHtml(activeKey, r)}
-            </div>
-          `;
-        }
-      }
     };
 
     if (searchInput) {
-      searchInput.oninput = renderCardsAndDetails;
+      searchInput.oninput = renderCardsOnly;
       if (primaryKeys.length > 1) setTimeout(() => searchInput.focus(), 40);
     }
     if (searchClearBtn) {
       searchClearBtn.onclick = () => {
         if (searchInput) searchInput.value = '';
-        renderCardsAndDetails();
+        renderCardsOnly();
         if (searchInput) searchInput.focus();
       };
     }
-    if (filterSelect) filterSelect.onchange = renderCardsAndDetails;
-    if (sortSelect) sortSelect.onchange = renderCardsAndDetails;
 
-    window.__toggleTranscribeRuleFullParams = () => {
-      showTranscribeFullRuleDetails = !showTranscribeFullRuleDetails;
-      window.__showTranscribeFullRuleDetails = showTranscribeFullRuleDetails;
-      renderCardsAndDetails();
-    };
-    renderCardsAndDetails();
+    renderCardsOnly();
   };
 
 window.previewSelectedTranscribeExamRule = function() {
-    const select = document.getElementById('transcribe-exam-dropdown') || document.getElementById('transcribe-exam-rule-dropdown');
     const preview = document.getElementById('transcribe-exam-rule-preview');
-    if (!select || !preview) return;
-    const key = select.value;
-    const r = key ? (portalState.allEvaluationRules[key] || getEvaluationRulesForTab(key)) : null;
-    if (!r && !key) {
+    if (preview) {
       preview.style.display = 'none';
-      return;
+      preview.innerHTML = '';
     }
-    const isExpanded = Boolean(window.__showTranscribeFullRuleDetails);
-    const dispRuleName = (r && (r.examDisplayName || r.examTitle)) || key || 'Selected Rule';
-    const bsSummary = String((r && r.backspaceMode) || 'on').toLowerCase() === 'on' ? 'Backspace On' : 'Backspace Limited';
-    const wordRuleSummary = String((r && r.wordCountRule) || '1space').toLowerCase() === '5stroke' ? '5-Stroke Word' : '1-Space Word';
-    preview.style.display = 'block';
-    preview.style.maxHeight = 'none';
-    preview.style.overflowY = 'visible';
-    preview.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px 12px; ${isExpanded ? 'margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid var(--border);' : ''}">
-        <div style="display:flex; flex-direction:column; gap:2px; min-width:0; flex:1 1 200px;">
-          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-            <span style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.35px; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px;">Selected Rule</span>
-            <strong style="font-size:13px; color:var(--secondary);">${escapeHtml(dispRuleName)}</strong>
-          </div>
-          <div class="mono-num" style="font-size:11.5px; color:var(--text-muted);">
-            ${(r && r.timeLimit) || 10} min &middot; Pass ${(r && r.passingAccuracy !== undefined) ? r.passingAccuracy : 90}% &middot; ${bsSummary} &middot; ${wordRuleSummary}
-          </div>
-        </div>
-        <button type="button" id="btn-toggle-transcribe-full-rule" class="btn btn-sm btn-secondary" style="font-size:11.5px; font-weight:800; border-color:var(--primary); color:var(--primary); white-space:nowrap;" onclick="window.__showTranscribeFullRuleDetails=!window.__showTranscribeFullRuleDetails; window.previewSelectedTranscribeExamRule();">
-          <i class="fa-solid ${isExpanded ? 'fa-eye-slash' : 'fa-eye'}"></i> ${isExpanded ? 'Hide Full Rule' : 'View Full Rule'}
-        </button>
-      </div>
-      <div id="transcribe-rule-full-details-grid" style="display:${isExpanded ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; width:100%; box-sizing:border-box;">
-        ${buildCompleteRuleDetailsGridHtml(key, r)}
-      </div>
-    `;
   };
 
 

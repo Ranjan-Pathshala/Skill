@@ -2803,7 +2803,11 @@ export async function startPitmanTest(item, overrideRuleKey) {
         return;
       }
       if (typeof window.requestExamNativeFullscreen === 'function') {
+        window._rpUserExitedCbtFullscreen = false;
         window.requestExamNativeFullscreen(true);
+      }
+      if (typeof window.enterImmersiveFullscreenLock === 'function') {
+        window.enterImmersiveFullscreenLock('active-test-modal');
       }
       const isLivePitmanLaunch = Boolean(window.activeScheduledLiveTestObj);
       const pitMatId = String(item.ID || item.id || '').trim();
@@ -11667,7 +11671,7 @@ export function renderTypingStep2RuleCards() {
       portalState.selectedTypingExam = selectedEntry.name;
     }
 
-    let showTypingCompleteRuleDetails = false;
+    let expandedTypingRuleKey = '';
     let typingRuleSearchQuery = '';
 
     const paintTypingCards = () => {
@@ -11689,55 +11693,47 @@ export function renderTypingStep2RuleCards() {
         return a.name.localeCompare(b.name);
       });
 
-      const showRuleDetailsNow = Boolean(showTypingCompleteRuleDetails);
       mount.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:12px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-file-signature" style="color:var(--primary); margin-right:5px;"></i>Select Evaluation Rule (${filteredEntries.length} of ${typingRuleEntries.length})</span>
-            ${selectedEntry ? `<span class="mono-num" style="font-size:11px; font-weight:700; color:#059669; background:rgba(16,185,129,0.12); padding:2px 8px; border-radius:999px;">Selected: ${escapeHtml(selectedEntry.name)}</span>` : ''}
-          </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-            <input type="text" id="typing-rule-search-input" class="form-control" value="${escapeHtml(typingRuleSearchQuery)}" placeholder="Search typing rule..." style="width: 190px; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">
-            <button type="button" id="typing-step2-toggle-params-btn" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:800; border-color:var(--primary); color:var(--primary);" onclick="window.__toggleTypingStep2RuleDetails && window.__toggleTypingStep2RuleDetails()">
-              <i class="fa-solid ${showRuleDetailsNow ? 'fa-eye-slash' : 'fa-eye'}"></i> ${showRuleDetailsNow ? 'Hide Rule' : 'View Rule'}
-            </button>
-          </div>
+          <span style="font-size:12px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-file-signature" style="color:var(--primary); margin-right:5px;"></i>Select Evaluation Rule</span>
+          ${typingRuleEntries.length > 1 ? `<input type="text" id="typing-rule-search-input" class="form-control" value="${escapeHtml(typingRuleSearchQuery)}" placeholder="Search rule..." style="width: 190px; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">` : ''}
         </div>
-        <div class="eval-rule-cards-grid" style="max-height: 280px; overflow-y: auto; padding: 2px;">
+        <div class="eval-rule-cards-grid" style="max-height: 340px; overflow-y: auto; padding: 2px;">
           ${typingRuleEntries.length === 0 ? `
             <div style="grid-column:1/-1; padding:14px; border-radius:10px; background:rgba(245,158,11,0.1); border:1px dashed #f59e0b; color:#b45309; font-weight:700; text-align:center;">
               No Typing Test Evaluation Rule uploaded yet. Configure one in Admin &rarr; Evaluation Rules (Target Tab: Skill Typing Test).
             </div>
           ` : (filteredEntries.length === 0 ? `
             <div style="grid-column:1/-1; padding:14px; border-radius:10px; background:var(--background); border:1px dashed var(--border); color:var(--text-muted); font-weight:600; text-align:center;">
-              No typing rules match "${escapeHtml(typingRuleSearchQuery)}".
+              No rules match "${escapeHtml(typingRuleSearchQuery)}".
             </div>
           ` : filteredEntries.map(e => {
             const isSel = selectedEntry && e.key === selectedEntry.key;
-            const isPinned = pinnedList.includes(e.key);
+            const isExpanded = expandedTypingRuleKey === e.key;
             const r = e.rule;
             return `
-              <div class="eval-rule-select-card ${isSel ? 'selected' : ''}" data-typing-rule-key="${escapeHtml(e.key)}">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
-                  <span style="font-size:10.5px; font-weight:700; color:var(--primary);">${isPinned ? '★ Pinned · ' : ''}Typing Rule</span>
-                  <button type="button" class="rp-pin-typing-rule-btn" data-pin-rule-key="${escapeHtml(e.key)}" title="${isPinned ? 'Unpin favourite rule' : 'Pin to top (max 3)'}" style="border:none; background:transparent; cursor:pointer; padding:0 3px; font-size:14px; color:${isPinned ? '#d97706' : 'var(--text-muted)'}; line-height:1;">
-                    <i class="fa-${isPinned ? 'solid' : 'regular'} fa-star"></i>
+              <div class="eval-rule-select-card rp-rule-card-item ${isSel ? 'selected' : ''}" data-typing-rule-key="${escapeHtml(e.key)}">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
+                  <div style="font-weight:800; font-size:13.5px; color:var(--secondary); line-height:1.35;">${escapeHtml(e.name)}</div>
+                  ${isSel ? '<span style="font-size:10px; font-weight:800; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px; white-space:nowrap; flex-shrink:0;"><i class="fa-solid fa-circle-check"></i> Selected</span>' : ''}
+                </div>
+                <div class="rp-rule-card-chips mono-num">
+                  <span class="rp-rule-metric-chip"><i class="fa-regular fa-clock" style="font-size:10px;"></i> ${r.timeLimit || 10}m</span>
+                  <span class="rp-rule-metric-chip is-pass"><i class="fa-solid fa-bullseye" style="font-size:10px;"></i> Pass ${r.passingAccuracy ?? 90}%</span>
+                </div>
+                <div class="rp-card-rule-footer-actions">
+                  <button type="button" class="btn btn-sm btn-secondary rp-card-view-rule-btn" data-toggle-typing-rule-key="${escapeHtml(e.key)}">
+                    <i class="fa-solid ${isExpanded ? 'fa-eye-slash' : 'fa-eye'}"></i> ${isExpanded ? 'Hide Full Rule' : 'View Full Rule'}
                   </button>
                 </div>
-                <div style="font-weight:800; font-size:13px; color:var(--secondary); margin-bottom:6px;">${escapeHtml(e.name)}</div>
-                <div class="mono-num" style="display:flex; flex-wrap:wrap; gap:6px; font-size:11px; color:var(--text-muted);">
-                  <span>${r.timeLimit || 10}m</span>
-                  <span>&middot;</span>
-                  <span style="color:#059669; font-weight:700;">Pass ${r.passingAccuracy ?? 90}%</span>
-                  <span>&middot;</span>
-                  <span>Grace ${r.ignoredErrorPct ?? r.ignoreErrorPct ?? 0}%</span>
-                </div>
+                ${isExpanded ? `
+                  <div class="rp-card-full-rule-details">
+                    ${buildCompleteRuleDetailsGridHtml(e.key, r)}
+                  </div>
+                ` : ''}
               </div>
             `;
           }).join(''))}
-        </div>
-        <div id="typing-step2-selected-rule-all-details" style="background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 14px; font-size:11.5px; display:${showRuleDetailsNow ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; margin-top:8px;">
-          ${selectedEntry ? buildCompleteRuleDetailsGridHtml(selectedEntry.key, selectedEntry.rule) : buildCompleteRuleDetailsGridHtml('', null)}
         </div>
       `;
 
@@ -11754,14 +11750,21 @@ export function renderTypingStep2RuleCards() {
         };
       }
 
-      mount.querySelectorAll('.rp-pin-typing-rule-btn').forEach(pinBtn => {
-        pinBtn.onclick = (ev) => {
+      mount.querySelectorAll('.rp-card-view-rule-btn').forEach(btn => {
+        btn.onclick = (ev) => {
           ev.stopPropagation();
-          const rk = pinBtn.getAttribute('data-pin-rule-key');
-          if (rk && typeof window.togglePinEvaluationRule === 'function') {
-            window.togglePinEvaluationRule(rk);
-            paintTypingCards();
+          const rk = btn.getAttribute('data-toggle-typing-rule-key');
+          if (!rk) return;
+          expandedTypingRuleKey = expandedTypingRuleKey === rk ? '' : rk;
+          const found = typingRuleEntries.find(x => x.key === rk);
+          if (found) {
+            selectedEntry = found;
+            examSelect.value = found.name;
+            if (typeof window.onTypingExamSelected === 'function') {
+              window.onTypingExamSelected();
+            }
           }
+          paintTypingCards();
         };
       });
 
@@ -11772,7 +11775,9 @@ export function renderTypingStep2RuleCards() {
           if (found) {
             selectedEntry = found;
             examSelect.value = found.name;
-            showTypingCompleteRuleDetails = false;
+            if (expandedTypingRuleKey && expandedTypingRuleKey !== found.key) {
+              expandedTypingRuleKey = '';
+            }
             if (typeof window.onTypingExamSelected === 'function') {
               window.onTypingExamSelected();
             }
@@ -11782,15 +11787,8 @@ export function renderTypingStep2RuleCards() {
       });
     };
 
-    window.__toggleTypingStep2RuleDetails = () => {
-      showTypingCompleteRuleDetails = !showTypingCompleteRuleDetails;
-      paintTypingCards();
-    };
-
     paintTypingCards();
   }
-
-
 
 window.populateEphemeralPresetRulesDropdown = function() {
     purgeFakeInjectedRules();
@@ -11824,10 +11822,10 @@ window.populateEphemeralPresetRulesDropdown = function() {
       anchor.appendChild(cardWrap);
     }
 
-    // Mode: 'none' (rules hidden until user chooses) | 'preset' (selected Typing Rule, eval details hidden by default) | 'custom' (custom rule form revealed)
+    // Mode: 'none' | 'preset' | 'custom'
     let activeMode = 'none';
     let currentKey = '';
-    let showTypingRuleDetails = false;
+    let expandedEphRuleKey = '';
     window._ephemeralRuleSelectionMode = 'none';
 
     const syncVisibilityAndButtons = () => {
@@ -11852,24 +11850,14 @@ window.populateEphemeralPresetRulesDropdown = function() {
     };
 
     const paintEphemeralCards = () => {
-      const activeRule = (activeMode === 'preset' && currentKey) ? portalState.allEvaluationRules[currentKey] : null;
       syncVisibilityAndButtons();
 
       cardWrap.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-          <span style="font-size:11.5px; font-weight:700; color:var(--text-muted);">
-            Choose a Typing Evaluation Rule below, or click <strong>Enter Custom Rule</strong> to define your own parameters.
-          </span>
-          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            ${activeRule ? `
-              <button type="button" id="btn-toggle-ephemeral-eval-details" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:800; border-color:var(--primary); color:var(--primary);">
-                <i class="fa-solid ${showTypingRuleDetails ? 'fa-eye-slash' : 'fa-eye'}"></i> ${showTypingRuleDetails ? 'Hide Evaluation Rule' : 'View Evaluation Rule'}
-              </button>
-            ` : ''}
-            <button type="button" id="btn-toggle-ephemeral-custom-rule" class="btn btn-sm ${activeMode === 'custom' ? 'btn-primary' : 'btn-secondary'}" style="font-size:11px; font-weight:800;">
-              <i class="fa-solid ${activeMode === 'custom' ? 'fa-chevron-up' : 'fa-sliders'}"></i> ${activeMode === 'custom' ? 'Hide Custom Rule' : 'Enter Custom Rule'}
-            </button>
-          </div>
+          <span style="font-size:12px; font-weight:800; color:var(--secondary);">Select Evaluation Rule</span>
+          <button type="button" id="btn-toggle-ephemeral-custom-rule" class="btn btn-sm ${activeMode === 'custom' ? 'btn-primary' : 'btn-secondary'}" style="font-size:11px; font-weight:800;">
+            <i class="fa-solid ${activeMode === 'custom' ? 'fa-chevron-up' : 'fa-sliders'}"></i> ${activeMode === 'custom' ? 'Hide Custom Rule' : 'Enter Custom Rule'}
+          </button>
         </div>
         ${typingKeys.length > 0 ? `
           <div class="eval-rule-cards-grid">
@@ -11877,27 +11865,32 @@ window.populateEphemeralPresetRulesDropdown = function() {
               const r = portalState.allEvaluationRules[k] || {};
               const disp = r.examDisplayName || r.examTitle || k.replace(/^typingtest_/, '').replace(/_/g, ' ');
               const isSel = activeMode === 'preset' && k === currentKey;
+              const isExpanded = expandedEphRuleKey === k;
               return `
-                <div class="eval-rule-select-card ${isSel ? 'selected' : ''}" data-eph-key="${escapeHtml(k)}" style="min-width:0; max-width:100%; overflow:hidden; box-sizing:border-box;">
-                  <div style="font-size:10px; font-weight:800; color:var(--primary); text-transform:uppercase; margin-bottom:4px;">Typing Test Rule</div>
-                  <div style="font-weight:800; font-size:13px; color:var(--secondary); margin-bottom:6px; overflow-wrap:anywhere; word-break:break-word; line-height:1.3;">${escapeHtml(disp)}</div>
-                  <div style="display:flex; flex-wrap:wrap; gap:5px; font-size:11px; color:var(--text-muted);">
-                    <span class="mono-num" style="background:var(--surface); padding:2px 6px; border-radius:6px; border:1px solid var(--border);">${r.timeLimit || 10}m</span>
-                    <span class="mono-num" style="background:rgba(16,185,129,0.12); color:#059669; padding:2px 6px; border-radius:6px; font-weight:700;">${r.passingAccuracy ?? 90}% Acc</span>
+                <div class="eval-rule-select-card rp-rule-card-item ${isSel ? 'selected' : ''}" data-eph-key="${escapeHtml(k)}" style="min-width:0; max-width:100%; overflow:hidden; box-sizing:border-box;">
+                  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
+                    <div style="font-weight:800; font-size:13.5px; color:var(--secondary); overflow-wrap:anywhere; word-break:break-word; line-height:1.35;">${escapeHtml(disp)}</div>
+                    ${isSel ? '<span style="font-size:10px; font-weight:800; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px; white-space:nowrap; flex-shrink:0;"><i class="fa-solid fa-circle-check"></i> Selected</span>' : ''}
                   </div>
-                  <div style="margin-top:6px; font-size:10.5px; font-weight:800; color:var(--primary);">
-                    ${isSel ? '✓ Selected' : 'Click to Select'}
+                  <div class="rp-rule-card-chips mono-num">
+                    <span class="rp-rule-metric-chip"><i class="fa-regular fa-clock" style="font-size:10px;"></i> ${r.timeLimit || 10}m</span>
+                    <span class="rp-rule-metric-chip is-pass"><i class="fa-solid fa-bullseye" style="font-size:10px;"></i> Pass ${r.passingAccuracy ?? 90}%</span>
                   </div>
+                  <div class="rp-card-rule-footer-actions">
+                    <button type="button" class="btn btn-sm btn-secondary rp-card-view-rule-btn" data-toggle-eph-rule-key="${escapeHtml(k)}">
+                      <i class="fa-solid ${isExpanded ? 'fa-eye-slash' : 'fa-eye'}"></i> ${isExpanded ? 'Hide Full Rule' : 'View Full Rule'}
+                    </button>
+                  </div>
+                  ${isExpanded ? `
+                    <div class="rp-card-full-rule-details">
+                      ${buildCompleteRuleDetailsGridHtml(k, r)}
+                    </div>
+                  ` : ''}
                 </div>
               `;
             }).join('')}
           </div>
         ` : `<div style="font-size:12px; color:var(--text-muted); padding:8px 0;">No uploaded Typing rules available yet. Click <strong>Enter Custom Rule</strong> above to configure custom parameters, or start Quick Practice directly.</div>`}
-        ${activeRule ? `
-          <div id="ephemeral-selected-rule-all-details" style="background:var(--surface); border:1.5px solid rgba(37,99,235,0.28); border-radius:12px; padding:12px 14px; font-size:11.5px; display:${showTypingRuleDetails ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; margin-top:10px;">
-            ${buildCompleteRuleDetailsGridHtml(currentKey, activeRule)}
-          </div>
-        ` : ''}
       `;
 
       const customToggleBtn = cardWrap.querySelector('#btn-toggle-ephemeral-custom-rule');
@@ -11907,12 +11900,12 @@ window.populateEphemeralPresetRulesDropdown = function() {
             activeMode = 'none';
             currentKey = '';
             loaderSel.value = '';
-            showTypingRuleDetails = false;
+            expandedEphRuleKey = '';
           } else {
             activeMode = 'custom';
             currentKey = '';
             loaderSel.value = '';
-            showTypingRuleDetails = false;
+            expandedEphRuleKey = '';
             if (typeof resetEphemeralRuleModalDefaults === 'function') {
               resetEphemeralRuleModalDefaults();
             }
@@ -11921,24 +11914,35 @@ window.populateEphemeralPresetRulesDropdown = function() {
         };
       }
 
-      const detailsToggleBtn = cardWrap.querySelector('#btn-toggle-ephemeral-eval-details');
-      if (detailsToggleBtn) {
-        detailsToggleBtn.onclick = () => {
-          showTypingRuleDetails = !showTypingRuleDetails;
+      cardWrap.querySelectorAll('.rp-card-view-rule-btn').forEach(btn => {
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          const k = btn.getAttribute('data-toggle-eph-rule-key');
+          if (!k) return;
+          expandedEphRuleKey = expandedEphRuleKey === k ? '' : k;
+          if (activeMode !== 'preset' || currentKey !== k) {
+            activeMode = 'preset';
+            currentKey = k;
+            loaderSel.value = k;
+            if (typeof window.loadEphemeralPresetRule === 'function') {
+              window.loadEphemeralPresetRule(k);
+            } else if (typeof applySavedRuleToEphemeralModal === 'function') {
+              applySavedRuleToEphemeralModal(k);
+            }
+          }
           paintEphemeralCards();
         };
-      }
+      });
 
       cardWrap.querySelectorAll('.eval-rule-select-card').forEach(card => {
         card.onclick = () => {
           const k = card.getAttribute('data-eph-key');
           if (!k) return;
           if (activeMode === 'preset' && currentKey === k) {
-            // Clicking an already-selected rule deselects it and hides rule details
             activeMode = 'none';
             currentKey = '';
             loaderSel.value = '';
-            showTypingRuleDetails = false;
+            expandedEphRuleKey = '';
             if (typeof resetEphemeralRuleModalDefaults === 'function') {
               resetEphemeralRuleModalDefaults();
             }
@@ -11946,7 +11950,9 @@ window.populateEphemeralPresetRulesDropdown = function() {
             activeMode = 'preset';
             currentKey = k;
             loaderSel.value = k;
-            showTypingRuleDetails = false;
+            if (expandedEphRuleKey && expandedEphRuleKey !== k) {
+              expandedEphRuleKey = '';
+            }
             if (typeof window.loadEphemeralPresetRule === 'function') {
               window.loadEphemeralPresetRule(k);
             } else if (typeof applySavedRuleToEphemeralModal === 'function') {
