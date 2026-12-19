@@ -802,7 +802,7 @@ export async function downloadWatermarkedVirtualBook(bookId) {
     }
     const cLen = Number(resp?.headers?.get('content-length') || 0);
     const MAX_VIRTUAL_BOOK_WM_BYTES = 420 * 1024 * 1024;
-    const SERVER_STREAM_WM_BYTES = 35 * 1024 * 1024;
+    const SERVER_STREAM_WM_BYTES = 80 * 1024 * 1024;
     if (!resp.ok || cLen > MAX_VIRTUAL_BOOK_WM_BYTES || cLen > SERVER_STREAM_WM_BYTES) {
       try { await resp?.body?.cancel(); } catch (_c) {}
       if (await delegateToUniversalDownloader()) return;

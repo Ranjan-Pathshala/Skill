@@ -4805,7 +4805,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             if (!isHtmlOrJson) {
               const isPdfResp = inferredKind === 'pdf' || ct.includes('application/pdf');
               const activeByteCap = isPdfResp ? MAX_PDF_IN_MEMORY_BYTES : MAX_MEDIA_STREAM_BYTES;
-              const STREAM_IMMEDIATE_PDF_BYTES = 35 * 1024 * 1024;
+              const STREAM_IMMEDIATE_PDF_BYTES = 80 * 1024 * 1024;
               if (cLen > activeByteCap || (isPdfResp && cLen > STREAM_IMMEDIATE_PDF_BYTES)) {
                 stopProgressTrickle();
                 try { await resp.body?.cancel(); } catch (_c) {}
@@ -4982,7 +4982,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           } else if (proxyRes && proxyRes.tooLargeForRelay) {
             const declaredTotal = Number(proxyRes.sizeBytes || 0);
             const isPdfLarge = inferredKind === 'pdf' || String(proxyRes.mimeType || '').toLowerCase().includes('pdf');
-            if (isPdfLarge && declaredTotal > 35 * 1024 * 1024 && resolveWatermarkServerUrl()) {
+            if (isPdfLarge && declaredTotal > 80 * 1024 * 1024 && resolveWatermarkServerUrl()) {
               const extWmRes = await tryServerWatermarkPdfDownload(safeFileNameWithExt, declaredTotal, null);
               if (extWmRes.ok) return;
               knownTooLargeForMemory = true;
@@ -5041,7 +5041,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         const rawWatermarkStr = String(getWatermarkText() || 'RP Skill Portal');
 
         if (isActualPdfBytes) {
-          const MAX_IN_PAGE_WATERMARK_PDF_BYTES = 35 * 1024 * 1024;
+          const MAX_IN_PAGE_WATERMARK_PDF_BYTES = 80 * 1024 * 1024;
           if (downloadedBytes.byteLength > MAX_IN_PAGE_WATERMARK_PDF_BYTES) {
             const wmRes = await tryServerWatermarkPdfDownload(finalFileName, downloadedBytes.byteLength, downloadedBytes);
             if (wmRes.ok) return;
@@ -5062,7 +5062,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             pushHud(`Watermarked PDF saved (${wmResult.pageCount} page${wmResult.pageCount === 1 ? '' : 's'})`, 100, 'done', finalFileName);
             return;
           }
-          // If client-side pdf-lib could not watermark (e.g. encrypted/XFA/complex PDF <=35 MB), fall back to server Ghostscript!
+          // If client-side pdf-lib could not watermark (e.g. encrypted/XFA/complex PDF <=80 MB), fall back to server Ghostscript!
           const gsFallbackRes = await tryServerWatermarkPdfDownload(finalFileName, downloadedBytes.byteLength, downloadedBytes);
           if (gsFallbackRes.ok) return;
           const outPdfBytes = (wmResult && wmResult.bytes && wmResult.bytes.byteLength > 0) ? wmResult.bytes : downloadedBytes;

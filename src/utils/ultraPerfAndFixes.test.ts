@@ -84,8 +84,8 @@ test('Post-login anti-freeze, Cloud Sync optimization, and 400 MB PDF fast-path 
     'Weekly error trend fallback diffing must run asynchronously across yielding slices'
   );
 
-  // 3. Large PDF >35MB anti-freeze download & smooth submission wiring
-  assert.ok(typingJs.includes('MAX_IN_PAGE_WATERMARK_PDF_BYTES = 35 * 1024 * 1024'), 'Huge PDFs >35 MB must skip blocking in-RAM pdf-lib re-encoding');
+  // 3. Large PDF >80MB anti-freeze download & smooth submission wiring
+  assert.ok(typingJs.includes('MAX_IN_PAGE_WATERMARK_PDF_BYTES = 80 * 1024 * 1024'), 'Huge PDFs >80 MB must skip blocking in-RAM pdf-lib re-encoding');
   assert.ok(typingJs.includes('finishTestSubmissionProgressOverlay'), 'Steno/Typing submission must await strict 1..100 completion');
   assert.ok(cbtJs.includes('finishTestSubmissionProgressOverlay'), 'CBT exam submission must await strict 1..100 completion');
   assert.ok(themeCss.includes('@keyframes rpViewEnter') && themeCss.includes('prefers-reduced-motion'), 'theme-polish.css must include GPU animations and reduced-motion rules');
