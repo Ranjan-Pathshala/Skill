@@ -935,7 +935,16 @@ window.toggleAdminLiveTestStudentEmails = async function(forceVal) {
 const DEFAULT_ROLE_ALERT_CONFIG = {
     superadmin: { enabled: true, dailyReportEmail: true, liveRankEmail: true, scorecardCopyEmail: true, portalAlerts: true },
     admin: { enabled: true, dailyReportEmail: true, liveRankEmail: true, scorecardCopyEmail: true, portalAlerts: true },
-    monitor: { enabled: true, dailyReportEmail: true, liveRankEmail: true, scorecardCopyEmail: true, portalAlerts: true }
+    monitor: { enabled: true, dailyReportEmail: true, liveRankEmail: true, scorecardCopyEmail: true, portalAlerts: true },
+    user: { enabled: true, weeklyReportEmail: true, liveTestEmail: true, accountLifecycleEmail: true, portalAlerts: true }
+};
+
+const ROLE_ALERT_KEYS = ['superadmin', 'admin', 'monitor', 'user'];
+const ROLE_ALERT_SUBKEYS_MAP = {
+    superadmin: ['dailyReportEmail', 'liveRankEmail', 'scorecardCopyEmail', 'portalAlerts'],
+    admin: ['dailyReportEmail', 'liveRankEmail', 'scorecardCopyEmail', 'portalAlerts'],
+    monitor: ['dailyReportEmail', 'liveRankEmail', 'scorecardCopyEmail', 'portalAlerts'],
+    user: ['weeklyReportEmail', 'liveTestEmail', 'accountLifecycleEmail', 'portalAlerts']
 };
 
 window.getRoleAlertConfigState = function() {
@@ -945,16 +954,14 @@ window.getRoleAlertConfigState = function() {
     } catch (_e) {}
     const src = (saved && typeof saved === 'object') ? saved : {};
     const out = {};
-    ['superadmin', 'admin', 'monitor'].forEach((rk) => {
+    ROLE_ALERT_KEYS.forEach((rk) => {
         const d = DEFAULT_ROLE_ALERT_CONFIG[rk];
         const s = (src[rk] && typeof src[rk] === 'object') ? src[rk] : {};
-        out[rk] = {
-            enabled: s.enabled !== undefined ? Boolean(s.enabled) : d.enabled,
-            dailyReportEmail: s.dailyReportEmail !== undefined ? Boolean(s.dailyReportEmail) : d.dailyReportEmail,
-            liveRankEmail: s.liveRankEmail !== undefined ? Boolean(s.liveRankEmail) : d.liveRankEmail,
-            scorecardCopyEmail: s.scorecardCopyEmail !== undefined ? Boolean(s.scorecardCopyEmail) : d.scorecardCopyEmail,
-            portalAlerts: s.portalAlerts !== undefined ? Boolean(s.portalAlerts) : d.portalAlerts
-        };
+        const item = { enabled: s.enabled !== undefined ? Boolean(s.enabled) : d.enabled };
+        (ROLE_ALERT_SUBKEYS_MAP[rk] || []).forEach((sk) => {
+            item[sk] = s[sk] !== undefined ? Boolean(s[sk]) : d[sk];
+        });
+        out[rk] = item;
     });
     return out;
 };
@@ -967,22 +974,22 @@ window.applyRoleAlertConfigToUI = function(cfgOpt) {
     if (saveBtn) saveBtn.disabled = !isSuper;
     if (roNote) roNote.style.display = isSuper ? 'none' : 'block';
 
-    ['superadmin', 'admin', 'monitor'].forEach((rk) => {
+    ROLE_ALERT_KEYS.forEach((rk) => {
         const b = cfg[rk] || DEFAULT_ROLE_ALERT_CONFIG[rk];
         const masterEl = document.getElementById(`role-alert-${rk}-enabled`);
         if (masterEl) {
             masterEl.checked = Boolean(b.enabled);
             masterEl.disabled = !isSuper;
         }
-        const subKeys = ['dailyReportEmail', 'liveRankEmail', 'scorecardCopyEmail', 'portalAlerts'];
+        const subKeys = ROLE_ALERT_SUBKEYS_MAP[rk] || [];
         let activeCount = 0;
         subKeys.forEach((sk) => {
             const el = document.getElementById(`role-alert-${rk}-${sk}`);
             if (el) {
-                el.checked = Boolean(b[sk]);
+                el.checked = b[sk] !== undefined ? Boolean(b[sk]) : true;
                 el.disabled = !isSuper || !b.enabled;
             }
-            if (b[sk]) activeCount++;
+            if (b[sk] !== false) activeCount++;
         });
         const badge = document.getElementById(`role-alert-${rk}-badge`);
         if (badge) {
@@ -1005,15 +1012,13 @@ window.applyRoleAlertConfigToUI = function(cfgOpt) {
 
 window.readRoleAlertConfigFromUI = function() {
     const out = {};
-    ['superadmin', 'admin', 'monitor'].forEach((rk) => {
+    ROLE_ALERT_KEYS.forEach((rk) => {
         const masterEl = document.getElementById(`role-alert-${rk}-enabled`);
-        out[rk] = {
-            enabled: masterEl ? Boolean(masterEl.checked) : true,
-            dailyReportEmail: Boolean(document.getElementById(`role-alert-${rk}-dailyReportEmail`)?.checked ?? true),
-            liveRankEmail: Boolean(document.getElementById(`role-alert-${rk}-liveRankEmail`)?.checked ?? true),
-            scorecardCopyEmail: Boolean(document.getElementById(`role-alert-${rk}-scorecardCopyEmail`)?.checked ?? true),
-            portalAlerts: Boolean(document.getElementById(`role-alert-${rk}-portalAlerts`)?.checked ?? true)
-        };
+        const item = { enabled: masterEl ? Boolean(masterEl.checked) : true };
+        (ROLE_ALERT_SUBKEYS_MAP[rk] || []).forEach((sk) => {
+            item[sk] = Boolean(document.getElementById(`role-alert-${rk}-${sk}`)?.checked ?? true);
+        });
+        out[rk] = item;
     });
     return out;
 };
@@ -1061,7 +1066,12 @@ window.saveAdminRoleAlertConfig = async function() {
         ALERT_MONITOR_DAILY_EMAIL: b(cfg.monitor.dailyReportEmail),
         ALERT_MONITOR_LIVERANK_EMAIL: b(cfg.monitor.liveRankEmail),
         ALERT_MONITOR_SCORECARD_EMAIL: b(cfg.monitor.scorecardCopyEmail),
-        ALERT_MONITOR_PORTAL: b(cfg.monitor.portalAlerts)
+        ALERT_MONITOR_PORTAL: b(cfg.monitor.portalAlerts),
+        ALERT_USER_ENABLED: b(cfg.user.enabled),
+        ALERT_USER_WEEKLY_EMAIL: b(cfg.user.weeklyReportEmail),
+        ALERT_USER_LIVETEST_EMAIL: b(cfg.user.liveTestEmail),
+        ALERT_USER_ACCOUNT_EMAIL: b(cfg.user.accountLifecycleEmail),
+        ALERT_USER_PORTAL: b(cfg.user.portalAlerts)
     };
     try {
         if (typeof apiCall === 'function') {
@@ -1071,7 +1081,7 @@ window.saveAdminRoleAlertConfig = async function() {
                     try { localStorage.setItem('rp_role_alert_config_v1', JSON.stringify(res.roleAlertConfig)); } catch (_e) {}
                     window.applyRoleAlertConfigToUI(res.roleAlertConfig);
                 }
-                const msg = `Role alert rules saved! Superadmin: ${cfg.superadmin.enabled ? 'ON' : 'OFF'} | Admin: ${cfg.admin.enabled ? 'ON' : 'OFF'} | Monitor: ${cfg.monitor.enabled ? 'ON' : 'OFF'}.`;
+                const msg = `Role alert rules saved! Superadmin: ${cfg.superadmin.enabled ? 'ON' : 'OFF'} | Admin: ${cfg.admin.enabled ? 'ON' : 'OFF'} | Monitor: ${cfg.monitor.enabled ? 'ON' : 'OFF'} | User: ${cfg.user.enabled ? 'ON' : 'OFF'}.`;
                 if (statusEl) statusEl.innerHTML = `<span style="color:#059669; font-weight:800;">✅ ${escapeHtml(msg)}</span>`;
                 if (typeof showToast === 'function') showToast(msg, 'success');
                 return;
@@ -1802,12 +1812,10 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
             : '';
         const avgPresentDays = (totalPresentCells / Math.max(1, studentList.length)).toFixed(1);
         const attPagerHtml = attTotalPages > 1
-            ? `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px; font-size:12px;">
-                <span style="color:var(--text-muted); font-weight:700;">Showing ${attStartIdx + 1}–${Math.min(studentList.length, attStartIdx + pageStudents.length)} of ${studentList.length} students (Page ${attPage}/${attTotalPages})</span>
-                <div style="display:inline-flex; gap:6px;">
-                    <button type="button" class="btn btn-secondary btn-sm" ${attPage <= 1 ? 'disabled' : ''} onclick="window._rpAdminAttMatrixPage=Math.max(1,(window._rpAdminAttMatrixPage||1)-1); window.renderAdminMonthlyAttendanceMatrix();">← Prev</button>
-                    <button type="button" class="btn btn-secondary btn-sm" ${attPage >= attTotalPages ? 'disabled' : ''} onclick="window._rpAdminAttMatrixPage=(window._rpAdminAttMatrixPage||1)+1; window.renderAdminMonthlyAttendanceMatrix();">Next →</button>
-                </div>
+            ? `<div class="rp-admin-pagination-bar" style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; font-size:12px;">
+                <button type="button" class="btn btn-secondary btn-sm" ${attPage <= 1 ? 'disabled' : ''} onclick="window._rpAdminAttMatrixPage=Math.max(1,(window._rpAdminAttMatrixPage||1)-1); window.renderAdminMonthlyAttendanceMatrix();">← Prev</button>
+                <span class="rp-admin-page-indicator" style="color:var(--text-muted); font-weight:700;">Showing ${attStartIdx + 1}–${Math.min(studentList.length, attStartIdx + pageStudents.length)} of ${studentList.length} (Page ${attPage}/${attTotalPages})</span>
+                <button type="button" class="btn btn-secondary btn-sm" ${attPage >= attTotalPages ? 'disabled' : ''} onclick="window._rpAdminAttMatrixPage=(window._rpAdminAttMatrixPage||1)+1; window.renderAdminMonthlyAttendanceMatrix();">Next →</button>
                </div>`
             : '';
 

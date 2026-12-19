@@ -404,16 +404,16 @@
           </div>
         </div>
 
-        <!-- 6B. Role-Based Alert Routing Controls (Superadmin / Admin / Monitor) -->
+        <!-- 6B. Role-Based Alert Routing Controls (Superadmin / Admin / Monitor / User) -->
         <div id="admin-alerts-role-routing-card" style="grid-column: 1 / -1; background: var(--background); border: 1px solid var(--border); border-top: 3px solid #7c3aed; border-radius: 12px; padding: 15px;">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
             <div>
               <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #7c3aed;">Role-Based Alert Controls</div>
               <h5 style="margin: 2px 0 3px 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
-                <i class="fa-solid fa-sliders" style="color: #7c3aed;"></i> Enable / Disable Alerts Separately for Superadmin, Admin &amp; Monitor
+                <i class="fa-solid fa-sliders" style="color: #7c3aed;"></i> Enable / Disable Alerts Separately for Superadmin, Admin, Monitor &amp; User
               </h5>
               <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); line-height: 1.45;">
-                Control independently whether each role receives Daily Report PDFs, Live Test Rank PDFs, Student Scorecard Copy Emails, and In-App Portal Bell Alerts.
+                Control independently whether each role receives Report PDFs, Live Test Emails, Verification / Account Emails, and In-App Portal Bell Alerts.
               </p>
             </div>
             <button type="button" id="admin-role-alerts-save-btn" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed; font-weight: 800; white-space: nowrap;" onclick="if(typeof window.saveAdminRoleAlertConfig==='function') window.saveAdminRoleAlertConfig()">
@@ -423,7 +423,7 @@
           <div id="admin-role-alerts-readonly-note" style="display: none; margin-bottom: 10px; padding: 7px 10px; border-radius: 8px; background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.35); color: #92400e; font-size: 11.5px; font-weight: 700;">
             <i class="fa-solid fa-lock"></i> Only Superadmin can change global role-based alert rules.
           </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px;">
             <!-- Superadmin -->
             <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3px solid #7c3aed; border-radius: 10px; padding: 12px;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 9px; padding-bottom: 7px; border-bottom: 1px dashed var(--border);">
@@ -507,6 +507,35 @@
                 <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
                   <span>In-App Portal Bell Alerts</span>
                   <input type="checkbox" id="role-alert-monitor-portalAlerts" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('monitor', 'portalAlerts', this.checked)" style="accent-color: #d97706;">
+                </label>
+              </div>
+            </div>
+
+            <!-- User / Student -->
+            <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3px solid #059669; border-radius: 10px; padding: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 9px; padding-bottom: 7px; border-bottom: 1px dashed var(--border);">
+                <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
+                  <input type="checkbox" class="rp-toggle-input" id="role-alert-user-enabled" checked onchange="if(typeof window.toggleRoleAlertMaster==='function') window.toggleRoleAlertMaster('user', this.checked)">
+                  <span>👨‍🎓 User / Student Alerts</span>
+                </label>
+                <span id="role-alert-user-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.14); padding: 2px 7px; border-radius: 6px;">ON</span>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 7px; font-size: 11.5px;">
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>Weekly Progress Email</span>
+                  <input type="checkbox" id="role-alert-user-weeklyReportEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('user', 'weeklyReportEmail', this.checked)" style="accent-color: #059669;">
+                </label>
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>Live Test Reminder &amp; Rank Email</span>
+                  <input type="checkbox" id="role-alert-user-liveTestEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('user', 'liveTestEmail', this.checked)" style="accent-color: #059669;">
+                </label>
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>Account, Batch &amp; Verify Email</span>
+                  <input type="checkbox" id="role-alert-user-accountLifecycleEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('user', 'accountLifecycleEmail', this.checked)" style="accent-color: #059669;">
+                </label>
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>In-App Bell &amp; Batch Alerts</span>
+                  <input type="checkbox" id="role-alert-user-portalAlerts" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('user', 'portalAlerts', this.checked)" style="accent-color: #059669;">
                 </label>
               </div>
             </div>
@@ -1314,9 +1343,9 @@
       </div>
 
       <div id="admin-materials-table-container" style="overflow-x: auto;"></div>
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
+      <div class="rp-admin-pagination-bar" style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
         <button type="button" id="admin-materials-prev-btn" class="btn btn-secondary btn-sm" onclick="paginateAdminMaterials(-1)" disabled><i class="fa-solid fa-chevron-left"></i> Previous</button>
-        <span id="admin-materials-page-indicator" style="font-size: 13px; font-weight: 600; color: var(--text-muted);">Page 1 of 1</span>
+        <span id="admin-materials-page-indicator" class="rp-admin-page-indicator" style="font-size: 13px; font-weight: 600; color: var(--text-muted);">Page 1 of 1</span>
         <button type="button" id="admin-materials-next-btn" class="btn btn-secondary btn-sm" onclick="paginateAdminMaterials(1)" disabled>Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
@@ -1440,9 +1469,9 @@
           <tbody id="admin-users-tbody"></tbody>
         </table>
       </div>
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding: 0 4px;">
+      <div class="rp-admin-pagination-bar" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; padding: 0 4px;">
         <button type="button" id="admin-users-prev-btn" class="btn btn-secondary btn-sm" onclick="paginateAdminUsers(-1)" disabled><i class="fa-solid fa-chevron-left"></i> Previous</button>
-        <span id="admin-users-page-indicator" style="font-size: 12.5px; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums;">Page 1 of 1</span>
+        <span id="admin-users-page-indicator" class="rp-admin-page-indicator" style="font-size: 12.5px; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums;">Page 1 of 1</span>
         <button type="button" id="admin-users-next-btn" class="btn btn-secondary btn-sm" onclick="paginateAdminUsers(1)" disabled>Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
@@ -1739,15 +1768,15 @@
           <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Daily practice grid, streaks, and monthly attendance across batches.</p>
         </div>
         <div class="rp-att-toolbar-controls">
-          <input type="text" id="admin-attendance-search-input" class="form-control" placeholder="Search student / ID..." style="width: 155px; min-height: 34px; padding: 4px 10px; font-size: 12px; margin: 0;" oninput="debounceAdminAction('attendanceSearch', () => renderAdminMonthlyAttendanceMatrix(), 150)">
-          <input type="month" id="admin-attendance-month-picker" class="form-control" style="width: auto; min-height: 34px; padding: 4px 8px; font-size: 12px; margin: 0;" onchange="renderAdminMonthlyAttendanceMatrix()">
-          <select id="admin-attendance-batch-filter" class="form-control" style="width: auto; min-height: 34px; padding: 4px 8px; font-size: 12px; margin: 0;" onchange="renderAdminMonthlyAttendanceMatrix()">
+          <input type="text" id="admin-attendance-search-input" class="form-control rp-att-search-input" placeholder="Search student / ID..." style="min-height: 34px; padding: 4px 10px; font-size: 12px; margin: 0;" oninput="debounceAdminAction('attendanceSearch', () => renderAdminMonthlyAttendanceMatrix(), 150)">
+          <input type="month" id="admin-attendance-month-picker" class="form-control rp-att-month-input" style="min-height: 34px; padding: 4px 8px; font-size: 12px; margin: 0;" onchange="renderAdminMonthlyAttendanceMatrix()">
+          <select id="admin-attendance-batch-filter" class="form-control rp-att-batch-select" style="min-height: 34px; padding: 4px 8px; font-size: 12px; margin: 0;" onchange="renderAdminMonthlyAttendanceMatrix()">
             <option value="ALL">All Batches</option>
           </select>
-          <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap;" onclick="if(typeof loadAdminData==='function'){ loadAdminData(true, { forceFresh: true }).then(() => renderAdminMonthlyAttendanceMatrix()); } else { renderAdminMonthlyAttendanceMatrix(); }">
+          <button type="button" class="btn btn-secondary btn-sm rp-att-refresh-btn" style="white-space:nowrap;" onclick="if(typeof loadAdminData==='function'){ loadAdminData(true, { forceFresh: true }).then(() => renderAdminMonthlyAttendanceMatrix()); } else { renderAdminMonthlyAttendanceMatrix(); }">
             <i class="fa-solid fa-rotate"></i> Refresh
           </button>
-          <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; white-space:nowrap;" onclick="exportAdminMonthlyAttendanceMatrixCSV()">
+          <button type="button" class="btn btn-primary btn-sm rp-att-export-btn" style="background: #059669; border-color: #059669; white-space:nowrap;" onclick="exportAdminMonthlyAttendanceMatrixCSV()">
             <i class="fa-solid fa-file-csv"></i> Export CSV
           </button>
         </div>
@@ -1836,9 +1865,9 @@
           <tbody id="admin-logs-tbody"></tbody>
         </table>
       </div>
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
+      <div class="rp-admin-pagination-bar" style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
         <button type="button" class="btn btn-secondary btn-sm" onclick="paginateLogs(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
-        <span id="logs-page-indicator" style="font-size: 12px; font-weight: 700; color: var(--text-muted);">Page 1</span>
+        <span id="logs-page-indicator" class="rp-admin-page-indicator" style="font-size: 12px; font-weight: 700; color: var(--text-muted);">Page 1</span>
         <button type="button" class="btn btn-secondary btn-sm" onclick="paginateLogs(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
@@ -1903,9 +1932,9 @@
 
       <div id="admin-subtabs-table-container" style="overflow-x: auto; border-radius: 10px;"></div>
 
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 10px 4px 0 4px; border-top: 1px solid var(--border);">
+      <div class="rp-admin-pagination-bar" style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 10px 4px 0 4px; border-top: 1px solid var(--border);">
         <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminSubtabs(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
-        <span id="admin-subtabs-page-indicator" style="font-size: 12.5px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
+        <span id="admin-subtabs-page-indicator" class="rp-admin-page-indicator" style="font-size: 12.5px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
         <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminSubtabs(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
@@ -2380,9 +2409,9 @@
           </div>
         </div>
         <div id="admin-eval-rules-table-container" style="overflow-x: auto; margin-top: 10px;"></div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
+        <div class="rp-admin-pagination-bar" style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
           <button type="button" id="admin-eval-rules-prev-btn" class="btn btn-secondary btn-sm" onclick="paginateEvalRules(-1)" disabled><i class="fa-solid fa-chevron-left"></i> Previous</button>
-          <span id="admin-eval-rules-page-indicator" style="font-size: 13px; font-weight: 600; color: var(--text-muted);">Page 1 of 1</span>
+          <span id="admin-eval-rules-page-indicator" class="rp-admin-page-indicator" style="font-size: 13px; font-weight: 600; color: var(--text-muted);">Page 1 of 1</span>
           <button type="button" id="admin-eval-rules-next-btn" class="btn btn-secondary btn-sm" onclick="paginateEvalRules(1)" disabled>Next <i class="fa-solid fa-chevron-right"></i></button>
         </div>
       </div>
@@ -3014,7 +3043,7 @@
     </div>
 
     <!-- MODULE 3: SITE MAINTENANCE & PER-TAB GUARD -->
-    <div class="card" id="admin-banner-maintenance-card" style="display: none; max-width: 980px; margin: 0 auto 0 auto; padding: 16px 18px; border-top: 3px solid #d97706;">
+    <div class="card rp-maint-card" id="admin-banner-maintenance-card" style="display: none; max-width: 980px; margin: 0 auto 0 auto; padding: 16px 18px; border-top: 3px solid #d97706;">
       <h4 style="margin-top: 0; margin-bottom: 6px; color: var(--secondary); font-size: 15.5px; font-weight: 800;">
         <i class="fa-solid fa-screwdriver-wrench" style="color: #d97706;"></i> Site Maintenance &amp; Per-Tab Maintenance Guard
       </h4>
@@ -3024,85 +3053,85 @@
 
       <div style="margin-bottom: 14px; padding: 10px 14px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 8px;">
         <label style="display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 14px; color: var(--secondary); cursor: pointer;">
-          <input type="checkbox" id="maint-enable-chk" style="width: 18px; height: 18px; cursor: pointer;" onchange="toggleMaintenanceModeFieldsUI()">
+          <input type="checkbox" id="maint-enable-chk" style="width: 18px; height: 18px; cursor: pointer; flex-shrink: 0;" onchange="toggleMaintenanceModeFieldsUI()">
           <span>🚧 Enable Site / Tab Maintenance Mode</span>
         </label>
       </div>
 
-      <div style="display: grid; grid-template-columns: minmax(min(100%, 340px), 1.4fr) repeat(2, minmax(min(100%, 190px), 1fr)); gap: 12px; margin-bottom: 14px;">
-        <div class="form-group" style="margin-bottom: 0;">
+      <div class="rp-maint-fields-grid" style="margin-bottom: 14px;">
+        <div class="form-group" style="margin-bottom: 0; min-width: 0;">
           <label style="font-weight: 700; font-size: 12px;">Maintenance Scope / Mode</label>
-          <select id="maint-mode-select" class="form-control" style="min-width: 100%;" onchange="toggleMaintenanceModeFieldsUI()">
+          <select id="maint-mode-select" class="form-control" onchange="toggleMaintenanceModeFieldsUI()">
             <option value="full_site">Full Site Under Maintenance (All Student Tabs)</option>
             <option value="only_selected_tabs_work">Only Selected Tabs Work</option>
             <option value="selected_tabs_under_maintenance">Selected Tabs Under Maintenance</option>
           </select>
         </div>
-        <div class="form-group" style="margin-bottom: 0;">
+        <div class="form-group" style="margin-bottom: 0; min-width: 0;">
           <label style="font-weight: 700; font-size: 12px;"><i class="fa-regular fa-clock" style="color: #d97706;"></i> Optional Scheduled Start (Auto-Enter)</label>
           <input type="datetime-local" id="maint-scheduled-start" class="form-control" onchange="renderAdminMaintenanceStatusTable()">
         </div>
-        <div class="form-group" style="margin-bottom: 0;">
+        <div class="form-group" style="margin-bottom: 0; min-width: 0;">
           <label style="font-weight: 700; font-size: 12px;"><i class="fa-regular fa-circle-check" style="color: #059669;"></i> Optional Scheduled End (Auto-Exit)</label>
           <input type="datetime-local" id="maint-scheduled-end" class="form-control" onchange="renderAdminMaintenanceStatusTable()">
         </div>
-        <div class="form-group" style="grid-column: 1 / -1; margin-bottom: 0;">
+        <div class="form-group" style="grid-column: 1 / -1; margin-bottom: 0; min-width: 0;">
           <label style="font-weight: 700; font-size: 12px;">Custom Maintenance Message Displayed to Users <span class="required-star">*</span></label>
           <textarea id="maint-message-input" class="form-control" rows="2" placeholder="e.g. 🚧 Portal is currently under scheduled maintenance for server upgrades. Only Typing Test & Audio tabs are active right now!"></textarea>
         </div>
       </div>
 
-      <div id="maint-tabs-selection-box" style="margin-bottom: 14px; padding: 12px; background: var(--background); border: 1px solid var(--border); border-radius: 8px;">
+      <div id="maint-tabs-selection-box" style="margin-bottom: 14px; padding: 12px; background: var(--background); border: 1px solid var(--border); border-radius: 8px; min-width: 0; max-width: 100%; box-sizing: border-box;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
           <label id="maint-tabs-selection-label" style="font-weight: 800; font-size: 12.5px; color: var(--secondary); margin: 0;">
             Select Tabs That Will WORK During Maintenance:
           </label>
-          <div style="display: flex; gap: 6px;">
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
             <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="setAllMaintenanceTabCheckboxes(true)">Select All</button>
             <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="setAllMaintenanceTabCheckboxes(false)">Clear All</button>
           </div>
         </div>
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px;">
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
-            <input type="checkbox" class="maint-tab-chk" value="auth"> 🔐 Login / Sign Up Page
+        <div class="rp-maint-tabs-grid">
+          <label class="rp-perm-check-chip">
+            <input type="checkbox" class="maint-tab-chk" value="auth"> <span>🔐 Login / Sign Up Page</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="dashboard" checked> 🏡 Command Deck (Dashboard)
+            <input type="checkbox" class="maint-tab-chk" value="dashboard" checked> <span>🏡 Command Deck (Dashboard)</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="videocourse"> 🎬 Video Courses &amp; Lectures
+            <input type="checkbox" class="maint-tab-chk" value="videocourse"> <span>🎬 Video Courses &amp; Lectures</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="words"> 🖋️ Words &amp; Outlines
+            <input type="checkbox" class="maint-tab-chk" value="words"> <span>🖋️ Words &amp; Outlines</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="pdf"> 📑 PDF Library
+            <input type="checkbox" class="maint-tab-chk" value="pdf"> <span>📑 PDF Library</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="audio"> 🎧 Stenography Test
+            <input type="checkbox" class="maint-tab-chk" value="audio"> <span>🎧 Stenography Test</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="pitman"> 📖 Pitman Book
+            <input type="checkbox" class="maint-tab-chk" value="pitman"> <span>📖 Pitman Book</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="learningtyping"> 🎓 Typing for Beginners
+            <input type="checkbox" class="maint-tab-chk" value="learningtyping"> <span>🎓 Typing for Beginners</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="typingtest"> ⌨️ Daily Typing Test
+            <input type="checkbox" class="maint-tab-chk" value="typingtest"> <span>⌨️ Daily Typing Test</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="cbttest"> 🖥️ Mock Exams (CBT)
+            <input type="checkbox" class="maint-tab-chk" value="cbttest"> <span>🖥️ Mock Exams (CBT)</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="test"> 📊 Results &amp; History
+            <input type="checkbox" class="maint-tab-chk" value="test"> <span>📊 Results &amp; History</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="feedback"> 🆘 Help Desk &amp; Contacts
+            <input type="checkbox" class="maint-tab-chk" value="feedback"> <span>🆘 Help Desk &amp; Contacts</span>
           </label>
         </div>
       </div>
 
-      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px;">
+      <div class="rp-maint-actions-row" style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px;">
         <button type="button" class="btn btn-primary" style="background: #d97706; border-color: #d97706;" onclick="handleSaveMaintenanceSettings()">
           <i class="fa-solid fa-floppy-disk"></i> Save &amp; Apply Maintenance Settings
         </button>
@@ -3114,7 +3143,7 @@
         </button>
       </div>
 
-      <div id="admin-maintenance-status-container" style="overflow-x: auto;"></div>
+      <div id="admin-maintenance-status-container" style="overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch;"></div>
     </div>
 
     <!-- MODULE 4: System Health, Cloud Backup & Sheet Archival (Dedicated Card 4) -->
@@ -3310,9 +3339,9 @@
       <div id="admin-leaderboard-container" style="overflow-x: auto; border-radius: 10px; border: 1px solid var(--border);">
         <p style="color: var(--text-muted); padding: 14px;">Loading leaderboard data...</p>
       </div>
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
+      <div class="rp-admin-pagination-bar" style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
         <button type="button" id="admin-lb-prev-btn" class="btn btn-secondary btn-sm" disabled onclick="paginateAdminLeaderboard(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
-        <span id="admin-leaderboard-page-indicator" style="font-size: 13px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
+        <span id="admin-leaderboard-page-indicator" class="rp-admin-page-indicator" style="font-size: 13px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
         <button type="button" id="admin-lb-next-btn" class="btn btn-secondary btn-sm" disabled onclick="paginateAdminLeaderboard(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
@@ -3415,9 +3444,9 @@
           <tbody id="admin-feedback-tbody"></tbody>
         </table>
       </div>
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
+      <div class="rp-admin-pagination-bar" style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
         <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminFeedback(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
-        <span id="admin-feedback-page-indicator" style="font-size: 13px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
+        <span id="admin-feedback-page-indicator" class="rp-admin-page-indicator" style="font-size: 13px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
         <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminFeedback(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>

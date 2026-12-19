@@ -7295,6 +7295,98 @@ export function paginateHistory(direction) {
   renderTestHistoryTable();
 }
 
+window.reportCbtQuestionIssue = function(qIdx) {
+  const ctx = window._activeCbtReviewReportContext || {};
+  const list = Array.isArray(ctx.reviewItems) ? ctx.reviewItems : [];
+  const idxNum = Number(qIdx);
+  const qItem = (Number.isInteger(idxNum) && idxNum >= 0) ? list[idxNum] : null;
+  const qNumber = (Number.isInteger(idxNum) && idxNum >= 0) ? (idxNum + 1) : 1;
+
+  const examNameBase = String(ctx.examName || '').trim();
+  const passageBase = String(ctx.passageTitle || '').trim();
+  const examLabel = (examNameBase && passageBase && passageBase !== examNameBase && !examNameBase.includes(passageBase))
+    ? `${examNameBase} (${passageBase})`
+    : (examNameBase || passageBase || 'CBT Mock Exam');
+  const examDate = String(ctx.dateVal || '-').trim();
+  const sectionName = String((qItem && qItem.section) || 'General').trim();
+  const rawPrompt = String((qItem && (qItem.q || qItem.qText || qItem.qEn || qItem.question)) || '').trim();
+  const promptSnippet = rawPrompt.length > 260 ? `${rawPrompt.slice(0, 257)}...` : rawPrompt;
+
+  const opts = Array.isArray(qItem && qItem.options) ? qItem.options : [];
+  const rawUser = qItem && ((qItem.userChoice !== undefined && qItem.userChoice !== null && qItem.userChoice !== '') ? qItem.userChoice : qItem.userAns);
+  const userIdx = (rawUser !== undefined && rawUser !== null && rawUser !== '' && Number.isFinite(Number(rawUser))) ? Number(rawUser) : -1;
+  const rawCorr = qItem && ((qItem.correctAnswer !== undefined && qItem.correctAnswer !== null && qItem.correctAnswer !== '')
+    ? qItem.correctAnswer
+    : ((qItem.correctIndex !== undefined && qItem.correctIndex !== null && qItem.correctIndex !== '') ? qItem.correctIndex : qItem.correctIdx));
+  const corrIdx = (rawCorr !== undefined && rawCorr !== null && rawCorr !== '' && Number.isFinite(Number(rawCorr))) ? Number(rawCorr) : -1;
+
+  const fmtOpt = (idxVal) => {
+    if (idxVal < 0) return 'Not marked';
+    const letter = String.fromCharCode(65 + idxVal);
+    const txt = opts[idxVal] ? ` ${String(opts[idxVal]).trim()}` : '';
+    return `(${letter})${txt}`.slice(0, 120);
+  };
+
+  const prefillLines = [
+    '[CBT Question / Answer Key Issue Report]',
+    `Exam Name: ${examLabel}`,
+    `Exam Date: ${examDate}`,
+    `Question Number: Q${qNumber} (Section: ${sectionName})`
+  ];
+  if (promptSnippet) prefillLines.push(`Question: ${promptSnippet}`);
+  if (corrIdx >= 0 || userIdx >= 0) {
+    prefillLines.push(`Official Answer Key Shown: ${fmtOpt(corrIdx)} | My Answer: ${fmtOpt(userIdx)}`);
+  }
+  prefillLines.push('', 'Issue Details (wrong answer key, typo, missing image/option, etc.):', '');
+  const prefillText = prefillLines.join('\n');
+
+  try {
+    closeModal();
+  } catch (_closeErr) {}
+
+  try {
+    if (typeof navigateTo === 'function') {
+      navigateTo('feedback', true, true);
+    } else if (typeof window.navigateTo === 'function') {
+      window.navigateTo('feedback', true, true);
+    }
+  } catch (_navErr) {}
+
+  const applyPrefill = () => {
+    const fbCard = document.getElementById('help-section-feedback-card');
+    if (fbCard) fbCard.style.display = 'block';
+    const catEl = document.getElementById('fb-category');
+    if (catEl) {
+      const targetVal = 'Exam / Evaluation Rule Query';
+      const hasOpt = Array.from(catEl.options || []).some(o => o.value === targetVal);
+      if (hasOpt) catEl.value = targetVal;
+    }
+    const prioEl = document.getElementById('fb-priority');
+    if (prioEl) {
+      const hasImp = Array.from(prioEl.options || []).some(o => o.value === 'Important');
+      if (hasImp) prioEl.value = 'Important';
+    }
+    const msgEl = document.getElementById('fb-message');
+    if (msgEl) {
+      msgEl.value = prefillText;
+      try {
+        msgEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        msgEl.focus();
+        msgEl.setSelectionRange(prefillText.length, prefillText.length);
+      } catch (_focusErr) {}
+    }
+    if (typeof showToast === 'function') {
+      showToast(`✅ Pre-filled "${examLabel}" — Q${qNumber} in Help Desk. Add details and click Submit Ticket!`);
+    }
+  };
+
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => setTimeout(applyPrefill, 45));
+  } else {
+    setTimeout(applyPrefill, 50);
+  }
+};
+
 export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts = null) {
   hideTestSubmissionProgressOverlay();
   let isAsyncHydratedFlag = Boolean(_isAsyncHydrated);
@@ -7707,6 +7799,11 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
                         }).join('')}
                       </div>
                       ${qItem.explanation ? `<div style="font-size: 12px; color: var(--text-muted); background: var(--surface); padding: 8px 10px; border-radius: 6px; border-left: 3px solid var(--primary);"><strong>💡 Explanation:</strong> ${escapeHtml(qItem.explanation)}</div>` : ''}
+                      <div style="display: flex; justify-content: flex-end; align-items: center; margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--border);">
+                        <button type="button" class="btn btn-sm btn-outline rp-cbt-report-q-btn" onclick="if(typeof window.reportCbtQuestionIssue==='function') window.reportCbtQuestionIssue(${qIdx})" style="font-size: 11px; padding: 4px 10px; border-color: rgba(220,38,38,0.35); color: #dc2626; font-weight: 700;">
+                          <i class="fa-solid fa-flag"></i> Report Question / Answer Key
+                        </button>
+                      </div>
                     </div>
                   `;
                 }).join('')}
@@ -7727,6 +7824,12 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
         </div>
       `;
     }
+    window._activeCbtReviewReportContext = {
+      examName: examNameVal,
+      passageTitle: passageTitle,
+      dateVal: dateVal,
+      reviewItems: reviewItems
+    };
     if (modal) {
       modal.style.display = 'flex';
       enterImmersiveFullscreenLock('comparison');

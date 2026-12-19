@@ -2813,8 +2813,8 @@ function isPortalAlertsEnabledForCurrentRole() {
         let roleKey = '';
         if (roleLow === 'superadmin') roleKey = 'superadmin';
         else if (roleLow === 'admin') roleKey = 'admin';
-        else if (roleLow === 'monitor' || roleLow === 'batch_monitor') roleKey = 'monitor';
-        else if (cu.isBatchMonitor === true) roleKey = 'monitor';
+        else if (roleLow === 'monitor' || roleLow === 'batch_monitor' || cu.isBatchMonitor === true) roleKey = 'monitor';
+        else if (roleLow === 'user' || roleLow === 'student' || roleLow === 'member' || !roleLow) roleKey = 'user';
         if (!roleKey || !cfg[roleKey]) return true;
         if (cfg[roleKey].enabled === false) return false;
         return cfg[roleKey].portalAlerts !== false;
