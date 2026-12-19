@@ -3188,66 +3188,58 @@ async function startServer(): Promise<void> {
   ): Promise<void> => {
     const safePsText = sanitizeWatermarkForPostScript(watermarkText);
     const fontCfg = ensureGsFontmapConfig();
-    const buildPsScript = (fontName: string) => `
-      /RPWmText (${safePsText}) def
-      /RPWmBand 28 def
-      /RPWmFontObj /${fontName} findfont def
-      <<
-        /BeginPage {
-          pop
-          clippath pathbbox
-          /rpUy exch def /rpUx exch def /rpLy exch def /rpLx exch def
-          /rpW rpUx rpLx sub def
-          /rpH rpUy rpLy sub def
-          rpH RPWmBand 2 mul gt rpW 0 gt and {
-            rpH RPWmBand sub rpH div /rpS exch def
-            rpLx rpW 1 rpS sub mul 2 div add rpLy translate
-            rpS rpS scale
-            rpLx neg rpLy neg translate
-          } if
-        }
-        /EndPage {
-          2 eq { pop false } {
-            pop
-            gsave
-            currentpagedevice /HWResolution known {
-              /rpHW currentpagedevice /HWResolution get def
-            } {
-              /rpHW [72 72] def
-            } ifelse
-            [rpHW 0 get 72 div 0 0 rpHW 1 get 72 div 0 0] setmatrix
-            initclip
-            clippath pathbbox
-            /rpUy exch def /rpUx exch def /rpLy exch def /rpLx exch def
-            /rpW rpUx rpLx sub def
-            /rpH rpUy rpLy sub def
-            rpW 20 gt rpH 20 gt and {
-              rpH RPWmBand 2 mul gt { RPWmBand } { rpH 0.12 mul } ifelse /rpEffBand exch def
-              0.99 0.945 0.945 setrgbcolor
-              rpLx rpUy rpEffBand sub rpW rpEffBand rectfill
-              0.725 0.11 0.11 setrgbcolor
-              0.85 setlinewidth
-              rpLx rpUy rpEffBand sub moveto rpUx rpUy rpEffBand sub lineto stroke
-              9.5 /rpFs exch def
-              rpEffBand 24 lt { rpEffBand 0.4 mul /rpFs exch def } if
-              RPWmFontObj rpFs scalefont setfont
-              RPWmText stringwidth pop /rpTw exch def
-              rpTw rpW 28 sub gt rpTw 0 gt and {
-                rpFs rpW 28 sub rpTw div mul /rpFs exch def
-                rpFs 5.5 lt { 5.5 /rpFs exch def } if
-                RPWmFontObj rpFs scalefont setfont
-                RPWmText stringwidth pop /rpTw exch def
-              } if
-              rpLx rpW rpTw sub 2 div add rpUy rpEffBand 2 div sub rpFs 0.34 mul sub moveto
-              RPWmText show
-            } if
-            grestore
-            true
-          } ifelse
-        }
-      >> setpagedevice
-    `;
-    const buildGsArgs = (strictCompat: boolean, fontName: string) => {
+    const psJobId = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+    const tmpPsPath = path.join(os.tmpdir(), `rp-wm-ps-${psJobId}.ps`);
+    const buildPsScript = (fontName: string) => `/RPWmText (${safePsText}) def
+/RPWmBand 28 def
+/RPWmFontObj /${fontName} findfont def
+<<
+/BeginPage {
+  pop
+  clippath pathbbox
+  /rpUy exch def /rpUx exch def /rpLy exch def /rpLx exch def
+  /rpW rpUx rpLx sub def /rpH rpUy rpLy sub def
+  rpH RPWmBand 2 mul gt rpW 0 gt and {
+    rpH RPWmBand sub rpH div /rpS exch def
+    rpLx rpW 1 rpS sub mul 2 div add rpLy translate
+    rpS rpS scale
+    rpLx neg rpLy neg translate
+  } if
+}
+/EndPage {
+  2 eq { pop false } {
+    pop gsave
+    currentpagedevice /HWResolution known { /rpHW currentpagedevice /HWResolution get def } { /rpHW [72 72] def } ifelse
+    [rpHW 0 get 72 div 0 0 rpHW 1 get 72 div 0 0] setmatrix
+    initclip clippath pathbbox
+    /rpUy exch def /rpUx exch def /rpLy exch def /rpLx exch def
+    /rpW rpUx rpLx sub def /rpH rpUy rpLy sub def
+    rpW 20 gt rpH 20 gt and {
+      rpH RPWmBand 2 mul gt { RPWmBand } { rpH 0.12 mul } ifelse /rpEffBand exch def
+      0.99 0.945 0.945 setrgbcolor
+      rpLx rpUy rpEffBand sub rpW rpEffBand rectfill
+      0.725 0.11 0.11 setrgbcolor
+      0.85 setlinewidth
+      rpLx rpUy rpEffBand sub moveto rpUx rpUy rpEffBand sub lineto stroke
+      9.5 /rpFs exch def
+      rpEffBand 24 lt { rpEffBand 0.4 mul /rpFs exch def } if
+      RPWmFontObj rpFs scalefont setfont
+      RPWmText stringwidth pop /rpTw exch def
+      rpTw rpW 28 sub gt rpTw 0 gt and {
+        rpFs rpW 28 sub rpTw div mul /rpFs exch def
+        rpFs 5.5 lt { 5.5 /rpFs exch def } if
+        RPWmFontObj rpFs scalefont setfont
+        RPWmText stringwidth pop /rpTw exch def
+      } if
+      rpLx rpW rpTw sub 2 div add rpUy rpEffBand 2 div sub rpFs 0.34 mul sub moveto
+      RPWmText show
+    } if
+    grestore true
+  } ifelse
+}
+>> setpagedevice
+`;
+    const buildGsArgs = (strictCompat: boolean) => {
       const a: string[] = [
         '-q',
         '-dNOPAUSE',
@@ -3275,12 +3267,18 @@ async function startServer(): Promise<void> {
       if (strictCompat) {
         a.push('-dCompatibilityLevel=1.4');
       }
-      a.push(`-sOutputFile=${outputPath}`, '-c', buildPsScript(fontName), '-f', inputPath);
+      a.push(`-sOutputFile=${outputPath}`, '-f', tmpPsPath, inputPath);
       return a;
     };
     const runOnce = (strictCompat: boolean, fontName: string) =>
       new Promise<void>((resolve, reject) => {
-        execFile(GS_BINARY_PATH, buildGsArgs(strictCompat, fontName), { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, _stdout, stderr) => {
+        try {
+          fs.writeFileSync(tmpPsPath, buildPsScript(fontName), 'utf8');
+        } catch (writeErr) {
+          reject(new Error(`gs ps write failed: ${writeErr instanceof Error ? writeErr.message : String(writeErr)}`));
+          return;
+        }
+        execFile(GS_BINARY_PATH, buildGsArgs(strictCompat), { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, _stdout, stderr) => {
           if (err) {
             const detail = String(stderr || err.message || '').slice(0, 300);
             reject(new Error(`gs failed (${strictCompat ? '1.4' : 'default'}/${fontName}): ${detail}`));
@@ -3302,6 +3300,8 @@ async function startServer(): Promise<void> {
           throw thirdErr;
         });
       });
+    }).finally(() => {
+      safeUnlinkFile(tmpPsPath);
     });
   };
 
@@ -3352,31 +3352,105 @@ async function startServer(): Promise<void> {
     stream.pipe(res);
   };
 
-  app.get('/api/watermark-pdf', apiMediaLimiter, async (req: Request, res: Response) => {
-    if (!isAuthorizedMediaProxyRequest(req)) {
-      res.status(403).json({ error: 'Unauthorized PDF watermark request.' });
-      return;
-    }
-    if (!fs.existsSync(GS_BINARY_PATH)) {
-      res.status(503).json({ error: 'Server PDF watermarking engine unavailable.' });
-      return;
-    }
-    if (!(await waitForGsSlot(15000))) {
-      res.status(429).json({ error: 'Server watermark processor busy. Please retry in a few seconds.' });
-      return;
-    }
+  interface WatermarkJobEntry {
+    jobId: string;
+    cacheKey: string;
+    status: 'queued' | 'downloading' | 'watermarking' | 'ready' | 'error';
+    stage: string;
+    receivedBytes: number;
+    totalBytes: number;
+    token: string;
+    outputPath: string;
+    outputSize: number;
+    filename: string;
+    error: string;
+    createdAt: number;
+    updatedAt: number;
+  }
+  const WATERMARK_JOBS = new Map<string, WatermarkJobEntry>();
+  const WATERMARK_ARTIFACTS = new Map<string, { filePath: string; size: number; filename: string; expiresAt: number; jobId: string }>();
+  const WATERMARK_JOB_TTL_MS = 20 * 60 * 1000;
+  const MAX_WATERMARK_ARTIFACTS_BYTES = 1200 * 1024 * 1024;
+  let totalWatermarkArtifactBytes = 0;
 
+  const cleanupExpiredWatermarkJobs = () => {
+    const now = Date.now();
+    for (const [tok, art] of WATERMARK_ARTIFACTS.entries()) {
+      if (now >= art.expiresAt || !fs.existsSync(art.filePath)) {
+        WATERMARK_ARTIFACTS.delete(tok);
+        totalWatermarkArtifactBytes = Math.max(0, totalWatermarkArtifactBytes - art.size);
+        safeUnlinkFile(art.filePath);
+      }
+    }
+    for (const [jid, j] of WATERMARK_JOBS.entries()) {
+      if (now - j.updatedAt > WATERMARK_JOB_TTL_MS) {
+        if (j.token && WATERMARK_ARTIFACTS.has(j.token)) {
+          const a = WATERMARK_ARTIFACTS.get(j.token);
+          WATERMARK_ARTIFACTS.delete(j.token);
+          if (a) {
+            totalWatermarkArtifactBytes = Math.max(0, totalWatermarkArtifactBytes - a.size);
+            safeUnlinkFile(a.filePath);
+          }
+        } else if (j.outputPath) {
+          safeUnlinkFile(j.outputPath);
+        }
+        WATERMARK_JOBS.delete(jid);
+      }
+    }
+  };
+  const wmCleanupTimer = setInterval(cleanupExpiredWatermarkJobs, 60 * 1000);
+  if (typeof wmCleanupTimer.unref === 'function') wmCleanupTimer.unref();
+
+  const registerWatermarkArtifact = (job: WatermarkJobEntry, filePath: string, size: number) => {
+    cleanupExpiredWatermarkJobs();
+    while (totalWatermarkArtifactBytes + size > MAX_WATERMARK_ARTIFACTS_BYTES && WATERMARK_ARTIFACTS.size > 0) {
+      const oldestTok = WATERMARK_ARTIFACTS.keys().next().value;
+      if (!oldestTok) break;
+      const oldest = WATERMARK_ARTIFACTS.get(oldestTok);
+      WATERMARK_ARTIFACTS.delete(oldestTok);
+      if (oldest) {
+        totalWatermarkArtifactBytes = Math.max(0, totalWatermarkArtifactBytes - oldest.size);
+        safeUnlinkFile(oldest.filePath);
+      }
+    }
+    const token = crypto.randomBytes(18).toString('hex');
+    WATERMARK_ARTIFACTS.set(token, {
+      filePath,
+      size,
+      filename: job.filename || 'document.pdf',
+      expiresAt: Date.now() + WATERMARK_JOB_TTL_MS,
+      jobId: job.jobId,
+    });
+    totalWatermarkArtifactBytes += size;
+    job.token = token;
+    job.outputPath = filePath;
+    job.outputSize = size;
+    job.status = 'ready';
+    job.stage = 'Watermarked PDF ready';
+    job.updatedAt = Date.now();
+  };
+
+  const resolveWatermarkSourceAndCacheKeys = (req: Request): {
+    ok: boolean;
+    status?: number;
+    error?: string;
+    effectiveDriveId: string;
+    rawUrl: string;
+    candidateUrls: string[];
+    cacheKeys: string[];
+    watermarkText: string;
+    requestedFilename: string;
+  } => {
     const rawDriveId = String(req.query.driveId || '').trim();
     const rawUrl = String(req.query.url || '').trim();
     const watermarkText = String(req.headers['x-rp-watermark'] || req.query.watermark || 'RP Skill Portal').trim();
     const requestedFilename = String(req.headers['x-rp-filename'] || req.query.filename || 'document.pdf').trim();
-
     const candidateUrls: string[] = [];
     let effectiveDriveId = '';
+
     if (rawDriveId) {
       if (!DRIVE_ID_RE.test(rawDriveId)) {
-        res.status(400).json({ error: 'Invalid driveId parameter' });
-        return;
+        return { ok: false, status: 400, error: 'Invalid driveId parameter', effectiveDriveId: '', rawUrl, candidateUrls, cacheKeys: [], watermarkText, requestedFilename };
       }
       effectiveDriveId = rawDriveId;
       candidateUrls.push(...buildDriveCandidateUrls(rawDriveId, 'pdf', true));
@@ -3385,16 +3459,13 @@ async function startServer(): Promise<void> {
       try {
         parsed = new URL(rawUrl);
       } catch {
-        res.status(400).json({ error: 'Invalid url parameter' });
-        return;
+        return { ok: false, status: 400, error: 'Invalid url parameter', effectiveDriveId: '', rawUrl, candidateUrls, cacheKeys: [], watermarkText, requestedFilename };
       }
       if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        res.status(400).json({ error: 'Unsupported URL protocol' });
-        return;
+        return { ok: false, status: 400, error: 'Unsupported URL protocol', effectiveDriveId: '', rawUrl, candidateUrls, cacheKeys: [], watermarkText, requestedFilename };
       }
       if (isPrivateOrBlockedHost(parsed.hostname)) {
-        res.status(403).json({ error: 'Blocked host' });
-        return;
+        return { ok: false, status: 403, error: 'Blocked host', effectiveDriveId: '', rawUrl, candidateUrls, cacheKeys: [], watermarkText, requestedFilename };
       }
       if (
         isHostOrSubdomain(parsed.hostname, 'drive.google.com') ||
@@ -3421,115 +3492,307 @@ async function startServer(): Promise<void> {
         candidateUrls.push(normalized);
       }
     } else {
-      res.status(400).json({ error: 'Missing url or driveId parameter' });
+      return { ok: false, status: 400, error: 'Missing url or driveId parameter', effectiveDriveId: '', rawUrl, candidateUrls, cacheKeys: [], watermarkText, requestedFilename };
+    }
+
+    const cacheKeys = Array.from(new Set([
+      effectiveDriveId ? `pdf::${effectiveDriveId}` : '',
+      rawUrl ? `pdf::${rawUrl}` : '',
+      ...candidateUrls.map((cu) => `pdf::${cu}`),
+    ].filter(Boolean)));
+    return { ok: true, effectiveDriveId, rawUrl, candidateUrls, cacheKeys, watermarkText, requestedFilename };
+  };
+
+  const acquireSourcePdfToDisk = async (
+    cacheKeys: string[],
+    effectiveDriveId: string,
+    candidateUrls: string[],
+    tmpInPath: string,
+    onProgress?: (received: number, total: number) => void
+  ): Promise<{ inputPath: string; shouldCleanupInput: boolean }> => {
+    for (const ck of cacheKeys) {
+      const diskHit = getDiskCachedMedia(ck);
+      if (diskHit && diskHit.filePath && fs.existsSync(diskHit.filePath) && hasPdfFileMagicHeader(diskHit.filePath)) {
+        return { inputPath: diskHit.filePath, shouldCleanupInput: false };
+      }
+      const hashedDiskPath = path.join(DISK_CACHE_DIR, `${hashCacheKey(ck)}.bin`);
+      if (fs.existsSync(hashedDiskPath) && hasPdfFileMagicHeader(hashedDiskPath)) {
+        return { inputPath: hashedDiskPath, shouldCleanupInput: false };
+      }
+      const memHit = getCachedMedia(ck);
+      if (memHit && memHit.buffer && memHit.buffer.byteLength > 0) {
+        fs.writeFileSync(tmpInPath, memHit.buffer);
+        if (hasPdfFileMagicHeader(tmpInPath)) {
+          return { inputPath: tmpInPath, shouldCleanupInput: true };
+        }
+      }
+    }
+
+    for (const cand of candidateUrls) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 300000);
+      try {
+        let resp = await fetchAnonymously(cand, undefined, ctrl.signal);
+        let activeCookies = extractCookieHeader(resp);
+        const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('text/html') && (effectiveDriveId || /googleusercontent\.com|drive\.google\.com/i.test(resp.url || cand))) {
+          const htmlText = await resp.text();
+          const confirmUrl = extractDriveConfirmUrlFromHtml(htmlText, effectiveDriveId);
+          if (!confirmUrl) {
+            clearTimeout(timer);
+            continue;
+          }
+          resp = await fetchAnonymously(confirmUrl, undefined, ctrl.signal, activeCookies);
+          const moreCookies = extractCookieHeader(resp);
+          if (moreCookies) activeCookies = activeCookies ? `${activeCookies}; ${moreCookies}` : moreCookies;
+        }
+        const finalCt = String(resp.headers.get('content-type') || '').toLowerCase();
+        if (!resp.ok || !resp.body || finalCt.includes('text/html')) {
+          try { await resp.body?.cancel(); } catch {}
+          clearTimeout(timer);
+          continue;
+        }
+        const declaredLen = Number(resp.headers.get('content-length') || 0);
+        if (declaredLen > MAX_WATERMARK_PDF_BYTES) {
+          try { await resp.body?.cancel(); } catch {}
+          clearTimeout(timer);
+          throw new Error('LIMIT_450MB');
+        }
+        let written = 0;
+        await new Promise<void>((resolveWrite, rejectWrite) => {
+          const ws = fs.createWriteStream(tmpInPath);
+          const rs = Readable.fromWeb(resp.body as Parameters<typeof Readable.fromWeb>[0]);
+          rs.on('data', (chunk: Buffer) => {
+            written += chunk.byteLength;
+            if (written > MAX_WATERMARK_PDF_BYTES) {
+              rs.destroy(new Error('LIMIT_450MB'));
+              return;
+            }
+            if (onProgress) onProgress(written, declaredLen);
+          });
+          rs.on('error', (err) => { ws.destroy(); rejectWrite(err); });
+          ws.on('error', (err) => { rs.destroy(); rejectWrite(err); });
+          ws.on('finish', () => resolveWrite());
+          rs.pipe(ws);
+        });
+        clearTimeout(timer);
+        if (hasPdfFileMagicHeader(tmpInPath)) {
+          return { inputPath: tmpInPath, shouldCleanupInput: true };
+        }
+        safeUnlinkFile(tmpInPath);
+      } catch (fetchErr) {
+        clearTimeout(timer);
+        safeUnlinkFile(tmpInPath);
+        if (fetchErr instanceof Error && fetchErr.message === 'LIMIT_450MB') throw fetchErr;
+      }
+    }
+    throw new Error('SOURCE_FETCH_FAILED');
+  };
+
+  app.get('/api/watermark-pdf', apiMediaLimiter, async (req: Request, res: Response) => {
+    if (!isAuthorizedMediaProxyRequest(req)) {
+      res.status(403).json({ error: 'Unauthorized PDF watermark request.' });
+      return;
+    }
+
+    // Mode A: Stream an already-prepared watermarked PDF artifact with full HTTP 206 Range support (0 MB browser RAM!)
+    const reqToken = String(req.query.token || '').trim();
+    if (reqToken) {
+      cleanupExpiredWatermarkJobs();
+      const art = WATERMARK_ARTIFACTS.get(reqToken);
+      if (!art || !fs.existsSync(art.filePath) || !hasPdfFileMagicHeader(art.filePath)) {
+        res.status(404).json({ error: 'Watermarked PDF expired or not found. Please retry download.' });
+        return;
+      }
+      const dlName = String(req.query.filename || art.filename || 'document.pdf').trim();
+      const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+      res.setHeader('X-RP-Watermarked', 'ghostscript-top-band');
+      serveDiskCacheEntry(
+        { filePath: art.filePath, size: art.size, contentType: 'application/pdf', cachedAt: Date.now() },
+        req,
+        res,
+        'pdf',
+        false,
+        rangeHeader,
+        buildSafeAttachmentHeader(dlName, 'application/pdf', 'pdf')
+      );
+      return;
+    }
+
+    // Mode B: Poll status of an async background watermark job (tiny JSON, never hits reverse-proxy timeout)
+    const statusJobId = String(req.query.status === '1' ? (req.query.jobId || '') : '').trim();
+    if (statusJobId) {
+      cleanupExpiredWatermarkJobs();
+      const job = WATERMARK_JOBS.get(statusJobId);
+      if (!job) {
+        res.status(404).json({ ok: false, status: 'error', error: 'Watermark job expired. Please retry.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        ok: job.status !== 'error',
+        jobId: job.jobId,
+        status: job.status,
+        stage: job.stage,
+        receivedBytes: job.receivedBytes,
+        totalBytes: job.totalBytes,
+        token: job.status === 'ready' ? job.token : '',
+        size: job.status === 'ready' ? job.outputSize : 0,
+        error: job.error || '',
+      });
+      return;
+    }
+
+    if (!fs.existsSync(GS_BINARY_PATH)) {
+      res.status(503).json({ error: 'Server PDF watermarking engine unavailable.' });
+      return;
+    }
+
+    const src = resolveWatermarkSourceAndCacheKeys(req);
+    if (!src.ok) {
+      res.status(src.status || 400).json({ error: src.error || 'Invalid watermark request.' });
+      return;
+    }
+
+    // Mode C: Async prepare job (returns 202/200 JSON immediately so 35-400 MB PDFs never hit reverse-proxy timeouts!)
+    if (String(req.query.prepare || '') === '1') {
+      cleanupExpiredWatermarkJobs();
+      const jobCacheKey = `${src.cacheKeys[0] || src.rawUrl}::${sanitizeWatermarkForPostScript(src.watermarkText)}`;
+      for (const existing of WATERMARK_JOBS.values()) {
+        if (existing.cacheKey === jobCacheKey && existing.status !== 'error') {
+          if (existing.status === 'ready' && existing.token && WATERMARK_ARTIFACTS.has(existing.token)) {
+            res.setHeader('Cache-Control', 'no-store');
+            res.json({ ok: true, jobId: existing.jobId, status: 'ready', stage: existing.stage, token: existing.token, size: existing.outputSize });
+            return;
+          }
+          if (existing.status === 'queued' || existing.status === 'downloading' || existing.status === 'watermarking') {
+            res.status(202).setHeader('Cache-Control', 'no-store');
+            res.json({ ok: true, jobId: existing.jobId, status: existing.status, stage: existing.stage, receivedBytes: existing.receivedBytes, totalBytes: existing.totalBytes });
+            return;
+          }
+        }
+      }
+
+      const jobId = `wm-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+      const job: WatermarkJobEntry = {
+        jobId,
+        cacheKey: jobCacheKey,
+        status: 'queued',
+        stage: 'Preparing watermark job...',
+        receivedBytes: 0,
+        totalBytes: 0,
+        token: '',
+        outputPath: '',
+        outputSize: 0,
+        filename: src.requestedFilename || 'document.pdf',
+        error: '',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      WATERMARK_JOBS.set(jobId, job);
+
+      // Run download + Ghostscript watermarking in the background
+      void (async () => {
+        const tmpInPath = path.join(os.tmpdir(), `rp-wm-in-${jobId}.pdf`);
+        const tmpOutPath = path.join(os.tmpdir(), `rp-wm-out-${jobId}.pdf`);
+        let shouldCleanupInput = false;
+        let acquiredSlot = false;
+        try {
+          if (!(await waitForGsSlot(60000))) {
+            job.status = 'error';
+            job.error = 'Server watermark processor busy. Please retry.';
+            job.stage = job.error;
+            job.updatedAt = Date.now();
+            return;
+          }
+          activeGsJobs++;
+          acquiredSlot = true;
+
+          job.status = 'downloading';
+          job.stage = 'Fetching source PDF on server...';
+          job.updatedAt = Date.now();
+          const fetchedSrc = await acquireSourcePdfToDisk(
+            src.cacheKeys,
+            src.effectiveDriveId,
+            src.candidateUrls,
+            tmpInPath,
+            (rec, tot) => {
+              job.receivedBytes = rec;
+              job.totalBytes = tot;
+              job.updatedAt = Date.now();
+            }
+          );
+          shouldCleanupInput = fetchedSrc.shouldCleanupInput;
+
+          job.status = 'watermarking';
+          job.stage = 'Stamping top watermark on all pages...';
+          job.updatedAt = Date.now();
+          await stampLargePdfFileWithGhostscript(fetchedSrc.inputPath, tmpOutPath, src.watermarkText);
+
+          if (!fs.existsSync(tmpOutPath) || !hasPdfFileMagicHeader(tmpOutPath)) {
+            throw new Error('OUTPUT_INVALID');
+          }
+          const stat = fs.statSync(tmpOutPath);
+          if (!stat.size) throw new Error('OUTPUT_EMPTY');
+          registerWatermarkArtifact(job, tmpOutPath, stat.size);
+        } catch (bgErr) {
+          safeUnlinkFile(tmpOutPath);
+          const msg = bgErr instanceof Error ? bgErr.message : String(bgErr);
+          console.warn('[watermark-pdf] async job failed:', jobId, msg);
+          job.status = 'error';
+          job.error = msg === 'LIMIT_450MB'
+            ? 'PDF exceeds 450 MB watermarking limit.'
+            : (msg === 'SOURCE_FETCH_FAILED'
+              ? 'Could not retrieve source PDF for server watermarking.'
+              : 'Could not apply server watermark to large PDF.');
+          job.stage = job.error;
+          job.updatedAt = Date.now();
+        } finally {
+          if (shouldCleanupInput) safeUnlinkFile(tmpInPath);
+          if (acquiredSlot) activeGsJobs = Math.max(0, activeGsJobs - 1);
+        }
+      })();
+
+      res.status(202).setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, jobId, status: job.status, stage: job.stage });
+      return;
+    }
+
+    // Mode D: Direct synchronous stream (backward compatible)
+    if (!(await waitForGsSlot(15000))) {
+      res.status(429).json({ error: 'Server watermark processor busy. Please retry in a few seconds.' });
       return;
     }
 
     const jobId = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
     const tmpInPath = path.join(os.tmpdir(), `rp-wm-in-${jobId}.pdf`);
     const tmpOutPath = path.join(os.tmpdir(), `rp-wm-out-${jobId}.pdf`);
-    let inputPathToUse = '';
     const cleanupList: string[] = [tmpOutPath];
 
     activeGsJobs++;
     try {
-      const cacheKeys = Array.from(new Set([
-        effectiveDriveId ? `pdf::${effectiveDriveId}` : '',
-        rawUrl ? `pdf::${rawUrl}` : '',
-        ...candidateUrls.map((cu) => `pdf::${cu}`),
-      ].filter(Boolean)));
-      for (const ck of cacheKeys) {
-        const diskHit = getDiskCachedMedia(ck);
-        if (diskHit && diskHit.filePath && fs.existsSync(diskHit.filePath) && hasPdfFileMagicHeader(diskHit.filePath)) {
-          inputPathToUse = diskHit.filePath;
-          break;
-        }
-        const memHit = getCachedMedia(ck);
-        if (memHit && memHit.buffer && memHit.buffer.byteLength > 0) {
-          fs.writeFileSync(tmpInPath, memHit.buffer);
-          if (hasPdfFileMagicHeader(tmpInPath)) {
-            inputPathToUse = tmpInPath;
-            cleanupList.push(tmpInPath);
-            break;
-          }
-        }
-      }
+      const fetchedSrc = await acquireSourcePdfToDisk(
+        src.cacheKeys,
+        src.effectiveDriveId,
+        src.candidateUrls,
+        tmpInPath
+      );
+      if (fetchedSrc.shouldCleanupInput) cleanupList.push(tmpInPath);
 
-      if (!inputPathToUse) {
-        cleanupList.push(tmpInPath);
-        let fetched = false;
-        for (const cand of candidateUrls) {
-          const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 300000);
-          try {
-            let resp = await fetchAnonymously(cand, undefined, ctrl.signal);
-            let activeCookies = extractCookieHeader(resp);
-            const ct = String(resp.headers.get('content-type') || '').toLowerCase();
-            if (ct.includes('text/html') && (effectiveDriveId || /googleusercontent\.com|drive\.google\.com/i.test(resp.url || cand))) {
-              const htmlText = await resp.text();
-              const confirmUrl = extractDriveConfirmUrlFromHtml(htmlText, effectiveDriveId);
-              if (!confirmUrl) {
-                clearTimeout(timer);
-                continue;
-              }
-              resp = await fetchAnonymously(confirmUrl, undefined, ctrl.signal, activeCookies);
-              const moreCookies = extractCookieHeader(resp);
-              if (moreCookies) activeCookies = activeCookies ? `${activeCookies}; ${moreCookies}` : moreCookies;
-            }
-            const finalCt = String(resp.headers.get('content-type') || '').toLowerCase();
-            if (!resp.ok || !resp.body || finalCt.includes('text/html')) {
-              try { await resp.body?.cancel(); } catch {}
-              clearTimeout(timer);
-              continue;
-            }
-            const declaredLen = Number(resp.headers.get('content-length') || 0);
-            if (declaredLen > MAX_WATERMARK_PDF_BYTES) {
-              try { await resp.body?.cancel(); } catch {}
-              clearTimeout(timer);
-              res.status(413).json({ error: 'PDF exceeds 450 MB watermarking limit.' });
-              return;
-            }
-            await new Promise<void>((resolveWrite, rejectWrite) => {
-              const ws = fs.createWriteStream(tmpInPath);
-              const rs = Readable.fromWeb(resp.body as Parameters<typeof Readable.fromWeb>[0]);
-              let written = 0;
-              rs.on('data', (chunk: Buffer) => {
-                written += chunk.byteLength;
-                if (written > MAX_WATERMARK_PDF_BYTES) {
-                  rs.destroy(new Error('PDF too large'));
-                }
-              });
-              rs.on('error', (err) => { ws.destroy(); rejectWrite(err); });
-              ws.on('error', (err) => { rs.destroy(); rejectWrite(err); });
-              ws.on('finish', () => resolveWrite());
-              rs.pipe(ws);
-            });
-            clearTimeout(timer);
-            if (hasPdfFileMagicHeader(tmpInPath)) {
-              inputPathToUse = tmpInPath;
-              fetched = true;
-              break;
-            }
-            safeUnlinkFile(tmpInPath);
-          } catch {
-            clearTimeout(timer);
-            safeUnlinkFile(tmpInPath);
-          }
-        }
-        if (!fetched || !inputPathToUse) {
-          for (const p of cleanupList) safeUnlinkFile(p);
-          res.status(502).json({ error: 'Could not retrieve source PDF for server watermarking.' });
-          return;
-        }
-      }
-
-      await stampLargePdfFileWithGhostscript(inputPathToUse, tmpOutPath, watermarkText);
-      streamWatermarkedFileToResponse(res, tmpOutPath, requestedFilename, cleanupList);
+      await stampLargePdfFileWithGhostscript(fetchedSrc.inputPath, tmpOutPath, src.watermarkText);
+      streamWatermarkedFileToResponse(res, tmpOutPath, src.requestedFilename, cleanupList);
     } catch (err) {
       for (const p of cleanupList) safeUnlinkFile(p);
-      console.warn('[watermark-pdf] GET failed:', err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn('[watermark-pdf] GET failed:', msg);
       if (!res.headersSent) {
-        res.status(500).json({ error: 'Could not apply server watermark to large PDF.' });
+        if (msg === 'LIMIT_450MB') {
+          res.status(413).json({ error: 'PDF exceeds 450 MB watermarking limit.' });
+        } else if (msg === 'SOURCE_FETCH_FAILED') {
+          res.status(502).json({ error: 'Could not retrieve source PDF for server watermarking.' });
+        } else {
+          res.status(500).json({ error: 'Could not apply server watermark to large PDF.' });
+        }
       }
     } finally {
       activeGsJobs = Math.max(0, activeGsJobs - 1);

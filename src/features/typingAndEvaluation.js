@@ -4600,32 +4600,130 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             watermark: rawWmStr,
             filename: fileNameHint
           });
+          // Primary path for 35-400 MB PDFs: async prepare job + tiny JSON status polling + native Range-streaming download (0 MB browser RAM, zero Cloud Run timeout!)
           try {
-            const getRes = await runFetchWithRetry(`/api/watermark-pdf?${wmQs.toString()}`, {
-              method: 'GET',
-              headers: {
-                'X-RP-Watermark': asciiWmHeader,
-                'X-RP-Filename': asciiNameHeader
-              }
-            });
-            lastStatus = getRes.status || lastStatus;
-            if (getRes.resp && await isStaticHost404(getRes.resp)) {
+            const prepQs = new URLSearchParams(wmQs);
+            prepQs.set('prepare', '1');
+            const prepCtrl = new AbortController();
+            const prepTimer = setTimeout(() => { try { prepCtrl.abort(); } catch (_a) {} }, 20000);
+            let prepResp = null;
+            try {
+              prepResp = await fetch(`/api/watermark-pdf?${prepQs.toString()}`, {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: {
+                  'X-RP-Watermark': asciiWmHeader,
+                  'X-RP-Filename': asciiNameHeader
+                },
+                signal: prepCtrl.signal
+              });
+            } finally {
+              clearTimeout(prepTimer);
+            }
+            if (prepResp && await isStaticHost404(prepResp)) {
               window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
               return { ok: false, reason: 'static-host' };
             }
-            if (getRes.resp) {
-              const wmBlob = await readWatermarkedResp(getRes.resp);
-              if (wmBlob) {
-                _triggerBrowserBlobDownload(wmBlob, fileNameHint);
-                pushHud(`Watermarked large PDF saved (${formatSizeMb(wmBlob.size)})`, 100, 'done', fileNameHint);
-                return { ok: true, size: wmBlob.size };
+            const prepCt = String(prepResp?.headers?.get('content-type') || '').toLowerCase();
+            if (prepResp && (prepResp.status === 200 || prepResp.status === 202) && prepCt.includes('application/json')) {
+              const prepJson = await prepResp.json();
+              if (prepJson && prepJson.status === 'ready' && prepJson.token) {
+                const tokenUrl = `/api/watermark-pdf?token=${encodeURIComponent(prepJson.token)}&filename=${encodeURIComponent(fileNameHint)}`;
+                _triggerNativeStreamingDownload(tokenUrl, fileNameHint, true);
+                pushHud(`Watermarked PDF download started (${formatSizeMb(Number(prepJson.size) || knownSizeBytes)})`, 100, 'done', fileNameHint);
+                return { ok: true, size: Number(prepJson.size) || knownSizeBytes };
               }
-              try {
-                const errJson = await getRes.resp.clone().json();
-                if (errJson && errJson.error) lastErrDetail = String(errJson.error);
-              } catch (_ej) {}
+              if (prepJson && prepJson.jobId) {
+                const deadlineMs = Date.now() + 10 * 60 * 1000;
+                while (Date.now() < deadlineMs) {
+                  await new Promise(r => setTimeout(r, 1200));
+                  const stCtrl = new AbortController();
+                  const stTimer = setTimeout(() => { try { stCtrl.abort(); } catch (_a) {} }, 15000);
+                  try {
+                    const stResp = await fetch(`/api/watermark-pdf?status=1&jobId=${encodeURIComponent(prepJson.jobId)}`, {
+                      method: 'GET',
+                      credentials: 'same-origin',
+                      cache: 'no-store',
+                      signal: stCtrl.signal
+                    });
+                    if (!stResp.ok) {
+                      lastStatus = stResp.status;
+                      if (stResp.status === 404) {
+                        lastErrDetail = 'Watermark job expired on server';
+                        break;
+                      }
+                      continue;
+                    }
+                    const stJson = await stResp.json();
+                    if (stJson.status === 'ready' && stJson.token) {
+                      const tokenUrl = `/api/watermark-pdf?token=${encodeURIComponent(stJson.token)}&filename=${encodeURIComponent(fileNameHint)}`;
+                      _triggerNativeStreamingDownload(tokenUrl, fileNameHint, true);
+                      pushHud(`Watermarked PDF download started (${formatSizeMb(Number(stJson.size) || knownSizeBytes)})`, 100, 'done', fileNameHint);
+                      return { ok: true, size: Number(stJson.size) || knownSizeBytes };
+                    }
+                    if (stJson.status === 'error') {
+                      lastErrDetail = String(stJson.error || 'Server watermark failed');
+                      break;
+                    }
+                    if (stJson.status === 'downloading') {
+                      const rec = Number(stJson.receivedBytes || 0);
+                      const tot = Number(stJson.totalBytes || knownSizeBytes || 0);
+                      const dlPct = tot > 0 ? Math.min(82, 68 + Math.round((rec / tot) * 14)) : 74;
+                      pushHud(
+                        tot > 0 ? `Fetching PDF for watermark (${formatSizeMb(rec)} / ${formatSizeMb(tot)})...` : `Fetching PDF for watermark (${formatSizeMb(rec)})...`,
+                        dlPct,
+                        'securing',
+                        fileNameHint
+                      );
+                    } else if (stJson.status === 'watermarking') {
+                      pushHud('Stamping top watermark on all pages...', 88, 'securing', fileNameHint);
+                    } else {
+                      pushHud(String(stJson.stage || 'Preparing watermark job...'), 70, 'securing', fileNameHint);
+                    }
+                  } catch (_pollErr) {
+                    // transient poll glitch — keep polling until deadline
+                  } finally {
+                    clearTimeout(stTimer);
+                  }
+                }
+              }
             }
-          } catch (_getWmErr) {}
+          } catch (prepErr) {
+            console.warn('[watermark-pdf] async prepare error:', prepErr instanceof Error ? prepErr.message : String(prepErr));
+            if (!lastErrDetail) lastErrDetail = String(prepErr instanceof Error ? prepErr.message : '');
+          }
+          // Fallback: direct GET stream (only if async prepare was unavailable)
+          if (!lastErrDetail) {
+            try {
+              const getRes = await runFetchWithRetry(`/api/watermark-pdf?${wmQs.toString()}`, {
+                method: 'GET',
+                headers: {
+                  'X-RP-Watermark': asciiWmHeader,
+                  'X-RP-Filename': asciiNameHeader
+                }
+              });
+              lastStatus = getRes.status || lastStatus;
+              if (getRes.resp && await isStaticHost404(getRes.resp)) {
+                window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+                return { ok: false, reason: 'static-host' };
+              }
+              if (getRes.resp) {
+                const wmBlob = await readWatermarkedResp(getRes.resp);
+                if (wmBlob) {
+                  _triggerBrowserBlobDownload(wmBlob, fileNameHint);
+                  pushHud(`Watermarked large PDF saved (${formatSizeMb(wmBlob.size)})`, 100, 'done', fileNameHint);
+                  return { ok: true, size: wmBlob.size };
+                }
+                try {
+                  const errJson = await getRes.resp.clone().json();
+                  if (errJson && errJson.error) lastErrDetail = String(errJson.error);
+                } catch (_ej) {}
+              }
+            } catch (getWmErr) {
+              console.warn('[watermark-pdf] direct GET error:', getWmErr instanceof Error ? getWmErr.message : String(getWmErr));
+              if (!lastErrDetail) lastErrDetail = String(getWmErr instanceof Error ? getWmErr.message : '');
+            }
+          }
         }
 
         // Cloud Run HTTP/1 caps POST request bodies at ~32 MB; use POST only for payloads <= 30 MB
