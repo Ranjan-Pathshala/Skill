@@ -1056,11 +1056,11 @@ export interface SpecialCourseModuleDef {
 }
 
 export const SPECIAL_COURSE_MODULES: readonly SpecialCourseModuleDef[] = [
-  { key: 'audio', label: 'Audio Dictation Studio', shortLabel: 'Audio Dictation' },
-  { key: 'pitman', label: 'Pitman Shorthand Book', shortLabel: 'Pitman Book' },
+  { key: 'audio', label: 'Stenography Test', shortLabel: 'Stenography Test' },
+  { key: 'pitman', label: 'Pitman Book', shortLabel: 'Pitman Book' },
   { key: 'words', label: 'Words & Outlines', shortLabel: 'Words & Outlines' },
-  { key: 'typingtest', label: 'Skill Typing Test', shortLabel: 'Skill Typing' },
-  { key: 'cbttest', label: 'CBT Mock Exam Portal', shortLabel: 'CBT Mock Exam' },
+  { key: 'typingtest', label: 'Daily Typing Test', shortLabel: 'Daily Typing' },
+  { key: 'cbttest', label: 'Mock Exams (CBT)', shortLabel: 'Mock Exams' },
   { key: 'videocourse', label: 'Video Courses', shortLabel: 'Video Courses' },
   { key: 'pdf', label: 'PDF Library', shortLabel: 'PDF Library' },
 ] as const;

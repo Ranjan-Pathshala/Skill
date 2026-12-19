@@ -12703,3 +12703,148 @@ main {
 #admin-power-suite-root table {
   min-width: 520px;
 }
+
+/* --- 9. Reusable Toolbar & Permission Chip Utility Classes --- */
+.rp-toolbar-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.rp-toolbar-search {
+  flex: 1 1 180px;
+  min-width: min(100%, 160px);
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  margin: 0;
+}
+
+.rp-toolbar-select {
+  flex: 0 1 auto;
+  min-width: min(100%, 140px);
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.rp-perm-check-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* --- 10. Comprehensive Mobile Clipping & Horizontal Overflow Shield --- */
+@media (max-width: 640px) {
+  html,
+  body,
+  main#app-viewport,
+  .app-view,
+  .admin-tab-body {
+    max-width: 100vw !important;
+    overflow-x: clip !important;
+  }
+
+  .card,
+  .modal-content,
+  .rp-pro-modal-card,
+  .rp-bookstore-modal-card {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Guarantee toolbars, filters, and form rows wrap and fill width cleanly */
+  .rp-toolbar-wrap,
+  .rp-eval-dir-toolbar {
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    justify-content: stretch !important;
+  }
+
+  .rp-toolbar-wrap > .rp-toolbar-search,
+  .rp-toolbar-wrap > .rp-toolbar-select,
+  .rp-toolbar-wrap > input,
+  .rp-toolbar-wrap > select,
+  .rp-toolbar-wrap > .btn {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  /* Wrap wide tables cleanly inside scrollable containers instead of breaking viewport width */
+  .admin-tab-body table:not(.rp-no-scroll),
+  #admin-power-suite-root table,
+  .app-view .table-responsive,
+  .app-view .table-container {
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #admin-power-suite-root,
+  #admin-power-suite-mount {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow-x: clip !important;
+  }
+
+  #admin-power-suite-mount > div:first-child > div {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  #admin-power-suite-root button,
+  #admin-power-suite-root .btn {
+    white-space: normal !important;
+    max-width: 100% !important;
+    word-break: break-word;
+  }
+
+  /* Keep modal forms and pinned headers safely inside small viewports */
+  .modal-content,
+  .rp-pro-modal-card {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+  }
+
+  .rp-modal-pinned-header {
+    gap: 8px !important;
+    min-width: 0 !important;
+  }
+
+  .rp-modal-pinned-header > div {
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+
+  /* Prevent wide inline grid/flex children inside views from pushing screen sideways */
+  .app-view input.form-control,
+  .app-view select.form-control,
+  .app-view textarea.form-control,
+  .modal-content input.form-control,
+  .modal-content select.form-control {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+}
+

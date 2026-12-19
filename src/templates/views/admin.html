@@ -31,61 +31,57 @@
         <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
       </button>
       <div class="rp-admin-tabs-grid" id="admin-main-subtabs-track">
-        <!-- 1. Content & Exams -->
         <button type="button" class="subtab-btn active" data-admin-subtab="content" onclick="switchAdminTab('content', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-book-open"></i></span>
           <span class="rp-atab-label">Content Uploaded</span>
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="livetests" onclick="switchAdminTab('livetests', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-tower-broadcast"></i></span>
-          <span class="rp-atab-label">Live Scheduled Tests</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="books" onclick="switchAdminTab('books', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-book-bookmark"></i></span>
-          <span class="rp-atab-label">Book Store</span>
+          <span class="rp-atab-label">Live Tests</span>
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="evaluation" onclick="switchAdminTab('evaluation', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-scale-balanced"></i></span>
           <span class="rp-atab-label">Evaluation Rules</span>
         </button>
-        <!-- 2. Users, Fees & Tracking -->
+        <button type="button" class="subtab-btn" data-admin-subtab="books" onclick="switchAdminTab('books', this)">
+          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-book-bookmark"></i></span>
+          <span class="rp-atab-label">Book Store</span>
+        </button>
         <button type="button" class="subtab-btn" data-admin-subtab="users" onclick="switchAdminTab('users', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-users-gear"></i></span>
-          <span class="rp-atab-label">User &amp; Tab Permissions</span>
+          <span class="rp-atab-label">Users &amp; Access</span>
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="fees" onclick="switchAdminTab('fees', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-indian-rupee-sign"></i></span>
-          <span class="rp-atab-label">Batch &amp; Member Fees</span>
+          <span class="rp-atab-label">Fees &amp; Batches</span>
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="attendance-matrix" onclick="switchAdminTab('attendance-matrix', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-calendar-check"></i></span>
-          <span class="rp-atab-label">Attendance &amp; Streak</span>
+          <span class="rp-atab-label">Attendance</span>
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="leaderboard" onclick="switchAdminTab('leaderboard', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-trophy"></i></span>
           <span class="rp-atab-label">Leaderboard</span>
         </button>
-        <!-- 3. Communication & Support -->
+        <button type="button" class="subtab-btn" data-admin-subtab="scheduled-alerts" onclick="switchAdminTab('scheduled-alerts', this)">
+          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bell"></i></span>
+          <span class="rp-atab-label">Alerts &amp; Telegram</span>
+        </button>
         <button type="button" class="subtab-btn" data-admin-subtab="batch-discussion" onclick="switchAdminTab('batch-discussion', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-comments"></i></span>
-          <span class="rp-atab-label">Batch Discussion Board</span>
+          <span class="rp-atab-label">Batch Discussion</span>
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="outline-replies" onclick="switchAdminTab('outline-replies', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-pen-nib"></i></span>
-          <span class="rp-atab-label">Outline Replies Desk</span>
+          <span class="rp-atab-label">Outline Replies</span>
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="feedback-admin" onclick="switchAdminTab('feedback-admin', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-headset"></i></span>
           <span class="rp-atab-label">Feedbacks</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="scheduled-alerts" onclick="switchAdminTab('scheduled-alerts', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bell"></i></span>
-          <span class="rp-atab-label">Alerts, Email &amp; Telegram</span>
-        </button>
-        <!-- 4. Portal Configuration & Governance -->
         <button type="button" class="subtab-btn" data-admin-subtab="banner" onclick="switchAdminTab('banner', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bullhorn"></i></span>
-          <span class="rp-atab-label">Banner, Promo &amp; Maintenance</span>
+          <span class="rp-atab-label">Banners &amp; Promo</span>
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="subtabs" onclick="switchAdminTab('subtabs', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span>
@@ -97,11 +93,11 @@
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="enterprise-ops" onclick="switchAdminTab('enterprise-ops', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-building-columns"></i></span>
-          <span class="rp-atab-label">Enterprise &amp; Branch Ops</span>
+          <span class="rp-atab-label">Branch Ops</span>
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="power-suite" onclick="switchAdminTab('power-suite', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-toolbox"></i></span>
-          <span class="rp-atab-label">Power Suite (44 Tools)</span>
+          <span class="rp-atab-label">Power Suite (44)</span>
         </button>
       </div>
       <button type="button" id="admin-subtabs-scroll-right" class="rp-admin-scroll-btn" onclick="scrollAdminSubtabsBy(1)" title="Scroll Right" aria-label="Scroll admin modules right">
@@ -696,7 +692,7 @@
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <label for="admin-batch-discussion-batch-select" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted); margin: 0;">Active Batch:</label>
-          <select id="admin-batch-discussion-batch-select" class="form-control" style="width: auto; min-width: 210px; padding: 6px 10px; font-size: 12px; font-weight: 700; min-height: 34px;" onchange="renderAdminBatchDiscussionBoard()">
+          <select id="admin-batch-discussion-batch-select" class="form-control rp-toolbar-select" style="width: auto; min-width: min(100%, 200px); max-width: 100%; padding: 6px 10px; font-size: 12px; font-weight: 700; min-height: 34px;" onchange="renderAdminBatchDiscussionBoard()">
             <option value="RP-Trail">RP-Trial (Free)</option>
             <option value="ALL_BATCHES">All Batches (Broadcast)</option>
           </select>
@@ -830,10 +826,10 @@
             <option value="" disabled selected>-- Select Material Type --</option>
             <option value="pdf">PDF</option>
             <option value="word">Word &amp; Outline</option>
-            <option value="audio">Audio Dictation (RP Skill Mode)</option>
-            <option value="pitman">Pitman Book Exercise</option>
-            <option value="typingtest">Typing Test Exam</option>
-            <option value="learningtyping">🎓 Touch-Typing Studio &amp; Drills</option>
+            <option value="audio">Stenography Test (Audio Dictation)</option>
+            <option value="pitman">Pitman Shorthand Exercise</option>
+            <option value="typingtest">Daily Typing Test</option>
+            <option value="learningtyping">🎓 Typing for Beginners &amp; Drills</option>
             <option value="videocourse">Video Course Lecture</option>
             <option value="cbttest">CBT Mock Test (JSON / SSC)</option>
             <option value="video">Reference Video</option>
@@ -862,18 +858,18 @@
           <input type="date" id="adm-upload-date" class="form-control" onchange="window.syncAdminUploadSubmitButtonState && window.syncAdminUploadSubmitButtonState()">
         </div>
 
-        <!-- Touch-Typing Studio & Finger Guide Configuration (Shown when Material Type === 'learningtyping') -->
+        <!-- Typing for Beginners & Finger Guide Configuration (Shown when Material Type === 'learningtyping') -->
         <div class="form-group" id="group-adm-learning-studio-config" style="display: none; grid-column: 1 / -1; background: linear-gradient(135deg, rgba(16,185,129,0.08), rgba(37,99,235,0.07)); border: 1.5px solid rgba(16,185,129,0.35); padding: 12px 14px; border-radius: 10px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-            <strong style="font-size: 12.5px; color: #059669;"><i class="fa-solid fa-hands-clapping"></i> Touch-Typing Studio &amp; Finger Guide Placement Options</strong>
-            <span style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Choose whether this material appears in <strong>1. Touch-Typing Studio &amp; Finger Guide</strong>, <strong>2. Uploaded Learning Passages</strong>, or <strong>Both</strong></span>
+            <strong style="font-size: 12.5px; color: #059669;"><i class="fa-solid fa-hands-clapping"></i> Typing for Beginners &amp; Finger Guide Placement Options</strong>
+            <span style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Choose whether this material appears in <strong>1. Typing for Beginners &amp; Finger Guide</strong>, <strong>2. Uploaded Learning Passages</strong>, or <strong>Both</strong></span>
           </div>
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px;">
             <div>
               <label style="font-size: 11px; font-weight: 800; color: var(--secondary);">Target Studio Section</label>
               <select id="adm-upload-learning-target-sec" class="form-control" onchange="syncLearningStudioUploadTargetChange()">
                 <option value="both" selected>Both: Studio Guide &amp; Learning Passages</option>
-                <option value="studio">1. Touch-Typing Studio &amp; Finger Guide</option>
+                <option value="studio">1. Typing for Beginners &amp; Finger Guide</option>
                 <option value="passages">2. Uploaded Learning Passages Grid</option>
               </select>
             </div>
@@ -1011,7 +1007,7 @@
           <textarea id="adm-upload-audio-passage" class="form-control" rows="3" placeholder="Paste master transcription passage..." oninput="autoCalculateAudioWordsAndStrokes(); window.syncAdminUploadSubmitButtonState && window.syncAdminUploadSubmitButtonState();"></textarea>
           <div id="adm-audio-auto-stats" style="font-size: 11px; color: var(--primary); font-weight: 600; margin-top: 4px;"></div>
           <div id="group-adm-audio-base-wpm" style="margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
-            <div style="flex: 1; min-width: 210px;">
+            <div style="flex: 1; min-width: min(100%, 200px);">
               <label for="adm-upload-audio-base-wpm" style="margin: 0 0 2px; font-size: 12px; font-weight: 800; color: var(--secondary); display: block;">
                 🎙️ Recorded Audio Speed — Base WPM (1.0x Playback Rate)
               </label>
@@ -1285,10 +1281,10 @@
                 <option value="all">All Material Types</option>
                 <option value="pdf">PDF Study Materials</option>
                 <option value="word">Word &amp; Outlines</option>
-                <option value="audio">Audio Dictations (RP Skill Mode)</option>
-                <option value="pitman">Pitman Book Exercises</option>
-                <option value="typingtest">Typing Test Exams</option>
-                <option value="learningtyping">Learning Typing / Touch-Typing Drills</option>
+                <option value="audio">Stenography Tests (Audio Dictation)</option>
+                <option value="pitman">Pitman Shorthand Exercises</option>
+                <option value="typingtest">Daily Typing Tests</option>
+                <option value="learningtyping">Typing for Beginners Drills</option>
                 <option value="videocourse">Video Course Lectures</option>
                 <option value="cbttest">CBT Mock Tests</option>
                 <option value="video">Reference Videos</option>
@@ -1765,13 +1761,13 @@
           <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-reply-all" style="color: #0d9488;"></i> Student Asked Outlines — Faculty Reply &amp; Publish Desk</h4>
           <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Reply to every tough word requested from the Words &amp; Outlines tab, attach an outline image URL, and publish directly to the portal dictionary.</p>
         </div>
-        <div style="display: flex; gap: 8px; flex-wrap: nowrap; align-items: center;">
-          <select id="admin-outline-replies-status-filter" class="form-control" style="width: auto; min-height: 34px; font-size: 12px; margin: 0;" onchange="if(typeof window.renderAdminOutlineRepliesDesk==='function') window.renderAdminOutlineRepliesDesk(false)">
+        <div class="rp-toolbar-wrap">
+          <select id="admin-outline-replies-status-filter" class="form-control rp-toolbar-select" onchange="if(typeof window.renderAdminOutlineRepliesDesk==='function') window.renderAdminOutlineRepliesDesk(false)">
             <option value="all">All Requests</option>
             <option value="pending" selected>Pending Only</option>
             <option value="answered">Answered Only</option>
           </select>
-          <input type="text" id="admin-outline-replies-search" class="form-control" placeholder="Search word or student..." style="width: 190px; min-height: 34px; font-size: 12px; margin: 0;" oninput="if(typeof window.renderAdminOutlineRepliesDesk==='function') window.renderAdminOutlineRepliesDesk(false)">
+          <input type="text" id="admin-outline-replies-search" class="form-control rp-toolbar-search" placeholder="Search word or student..." oninput="if(typeof window.renderAdminOutlineRepliesDesk==='function') window.renderAdminOutlineRepliesDesk(false)">
           <button type="button" class="btn btn-primary btn-sm" style="background: #0d9488; border-color: #0d9488; white-space: nowrap; min-height: 34px;" onclick="if(typeof window.renderAdminOutlineRepliesDesk==='function') window.renderAdminOutlineRepliesDesk(true)">
             <i class="fa-solid fa-rotate"></i> Sync Requests
           </button>
@@ -1803,7 +1799,7 @@
       </div>
 
       <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
-        <input type="text" id="admin-search-logs" class="form-control" placeholder="🔍 Search logs by User, Role, Action, or Details..." onclick="autoResetAdminFiltersOnSearch('admin-search-logs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-logs')" oninput="autoResetAdminFiltersOnSearch('admin-search-logs'); debounceAdminAction('logsSearch', () => { logsPage = 1; renderAdminLogs(); }, 140);" style="flex: 1; min-width: 220px;">
+        <input type="text" id="admin-search-logs" class="form-control rp-toolbar-search" placeholder="🔍 Search logs by User, Role, Action, or Details..." onclick="autoResetAdminFiltersOnSearch('admin-search-logs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-logs')" oninput="autoResetAdminFiltersOnSearch('admin-search-logs'); debounceAdminAction('logsSearch', () => { logsPage = 1; renderAdminLogs(); }, 140);" style="flex: 1 1 200px; min-width: min(100%, 200px);">
         <select id="admin-filter-log-role" class="form-control" onchange="logsPage = 1; renderAdminLogs();" style="max-width: 175px;">
           <option value="ALL">All Staff &amp; User Roles</option>
           <option value="superadmin">Superadmin Only</option>
@@ -1887,9 +1883,9 @@
           </div>
         </div>
 
-        <div style="display: flex; gap: 8px; flex-wrap: nowrap; align-items: center; justify-content: flex-end; flex-shrink: 0;">
-          <input type="text" id="admin-search-subtabs" class="form-control" placeholder="Search subtab name..." onclick="autoResetAdminFiltersOnSearch('admin-search-subtabs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-subtabs')" oninput="autoResetAdminFiltersOnSearch('admin-search-subtabs'); debounceAdminAction('subtabsSearch', () => { currentAdminSubtabPage = 1; renderAdminSubtabsTable(); }, 140);" style="width: 210px; min-height: 36px; padding: 6px 12px; font-size: 12.5px; margin: 0;">
-          <select id="admin-filter-subtab-type" class="form-control" onchange="currentAdminSubtabPage = 1; renderAdminSubtabsTable();" style="width: 180px; min-height: 36px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; margin: 0;">
+        <div class="rp-toolbar-wrap" style="justify-content: flex-end; flex: 1 1 280px;">
+          <input type="text" id="admin-search-subtabs" class="form-control rp-toolbar-search" placeholder="Search subtab name..." onclick="autoResetAdminFiltersOnSearch('admin-search-subtabs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-subtabs')" oninput="autoResetAdminFiltersOnSearch('admin-search-subtabs'); debounceAdminAction('subtabsSearch', () => { currentAdminSubtabPage = 1; renderAdminSubtabsTable(); }, 140);">
+          <select id="admin-filter-subtab-type" class="form-control rp-toolbar-select" onchange="currentAdminSubtabPage = 1; renderAdminSubtabsTable();">
             <option value="ALL">All Material Types</option>
             <option value="pdf">PDF Library</option>
             <option value="audio">Audio Dictation</option>
@@ -1986,8 +1982,8 @@
         <div class="form-group" id="group-eval-subtab" style="margin-bottom: 0;">
           <label id="label-eval-step-1b" style="color: var(--primary); font-weight: 800;">Step 1B. Select Existing Rule or Create New <span class="required-star">*</span></label>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-            <select id="eval-subtab-select" class="form-control" onchange="loadSelectedEvaluationRulesIntoForm()" style="flex: 1 1 220px; min-width: 210px;"></select>
-            <input type="text" id="eval-custom-exam-name" class="form-control" placeholder="Enter rule display name..." style="flex: 1.2 1 240px; min-width: 220px;">
+            <select id="eval-subtab-select" class="form-control" onchange="loadSelectedEvaluationRulesIntoForm()" style="flex: 1 1 200px; min-width: min(100%, 200px);"></select>
+            <input type="text" id="eval-custom-exam-name" class="form-control" placeholder="Enter rule display name..." style="flex: 1.2 1 200px; min-width: min(100%, 200px);">
             <button type="button" id="btn-eval-create-new-rule" class="btn btn-secondary btn-sm" style="white-space: nowrap; min-height: 36px; font-weight: 700; border-style: dashed;" onclick="if(typeof window.startNewEvaluationRuleDraft==='function') window.startNewEvaluationRuleDraft()" title="Start a brand-new evaluation rule instead of renaming the currently selected rule">
               <i class="fa-solid fa-plus"></i> New Rule
             </button>
@@ -2353,7 +2349,7 @@
         </div>
 
         <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px;">
-          <button type="submit" class="btn btn-primary" style="flex: 1.5; min-width: 210px;"><i class="fa-solid fa-floppy-disk"></i> Save / Upload Evaluation Rule</button>
+          <button type="submit" class="btn btn-primary" style="flex: 1.5 1 200px; min-width: min(100%, 190px);"><i class="fa-solid fa-floppy-disk"></i> Save / Upload Evaluation Rule</button>
           <button type="button" class="btn btn-secondary" onclick="if(typeof window.resetEvaluationRuleFormBlank==='function') window.resetEvaluationRuleFormBlank(true)"><i class="fa-solid fa-rotate-left"></i> Reset Form</button>
           <button type="button" id="eval-rule-cancel-edit-btn" class="btn btn-secondary" style="display: none;" onclick="cancelEditEvaluationRule()"><i class="fa-solid fa-xmark"></i> Cancel Edit</button>
           <button type="button" id="btn-eval-delete-rule" class="btn rp-soft-danger-btn" onclick="deleteSelectedEvaluationRules()" disabled title="Select a saved rule to delete it"><i class="fa-solid fa-trash-can"></i> Delete Rule</button>
@@ -2363,15 +2359,15 @@
 
       <!-- Requirement #7: Merged Saved Evaluation Rules Directory inside the same unified Evaluation Rules Card -->
       <div id="admin-eval-rules-directory-section" style="display: none; margin-top: 24px; padding-top: 18px; border-top: 2px solid var(--border);">
-        <div style="display: flex; flex-wrap: nowrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px;" class="rp-eval-dir-toolbar">
+        <div class="rp-toolbar-wrap rp-eval-dir-toolbar" style="justify-content: space-between; margin-bottom: 12px;">
           <div style="min-width: 0;">
             <h5 style="color: var(--secondary); margin: 0; font-size: 14.5px; font-weight: 800;">
               <i class="fa-solid fa-folder-tree" style="color: var(--primary);"></i> All Saved Evaluation Rules
             </h5>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: nowrap; align-items: center; flex-shrink: 0;">
-            <input type="text" id="admin-search-eval-rules" class="form-control" placeholder="Search saved rules..." onclick="autoResetAdminFiltersOnSearch('admin-search-eval-rules')" onfocus="autoResetAdminFiltersOnSearch('admin-search-eval-rules')" oninput="autoResetAdminFiltersOnSearch('admin-search-eval-rules'); debounceAdminAction('evalRulesSearch', () => { currentEvalRulesPage = 1; renderAdminEvaluationRulesTable(); }, 140);" style="width: 220px; min-height: 34px; margin: 0;">
-            <select id="admin-filter-eval-category" class="form-control" onchange="currentEvalRulesPage = 1; renderAdminEvaluationRulesTable();" style="width: 170px; min-height: 34px; margin: 0;">
+          <div class="rp-toolbar-wrap" style="flex: 1 1 260px; justify-content: flex-end;">
+            <input type="text" id="admin-search-eval-rules" class="form-control rp-toolbar-search" placeholder="Search saved rules..." onclick="autoResetAdminFiltersOnSearch('admin-search-eval-rules')" onfocus="autoResetAdminFiltersOnSearch('admin-search-eval-rules')" oninput="autoResetAdminFiltersOnSearch('admin-search-eval-rules'); debounceAdminAction('evalRulesSearch', () => { currentEvalRulesPage = 1; renderAdminEvaluationRulesTable(); }, 140);">
+            <select id="admin-filter-eval-category" class="form-control rp-toolbar-select" onchange="currentEvalRulesPage = 1; renderAdminEvaluationRulesTable();">
               <option value="ALL">All Categories</option>
               <option value="audio">Audio Rules</option>
               <option value="pitman">Pitman Rules</option>
@@ -3067,37 +3063,37 @@
           <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
             <input type="checkbox" class="maint-tab-chk" value="auth"> 🔐 Login / Sign Up Page
           </label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
+          <label class="rp-perm-check-chip">
             <input type="checkbox" class="maint-tab-chk" value="dashboard" checked> 🏡 Command Deck (Dashboard)
           </label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
+          <label class="rp-perm-check-chip">
             <input type="checkbox" class="maint-tab-chk" value="videocourse"> 🎬 Video Courses &amp; Lectures
           </label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
-            <input type="checkbox" class="maint-tab-chk" value="words"> 🖋️ Steno Words &amp; Outlines
+          <label class="rp-perm-check-chip">
+            <input type="checkbox" class="maint-tab-chk" value="words"> 🖋️ Words &amp; Outlines
           </label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
-            <input type="checkbox" class="maint-tab-chk" value="pdf"> 📑 Editorial &amp; PDF Library
+          <label class="rp-perm-check-chip">
+            <input type="checkbox" class="maint-tab-chk" value="pdf"> 📑 PDF Library
           </label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
-            <input type="checkbox" class="maint-tab-chk" value="audio"> 🎧 Dictation &amp; Transcribe Room
+          <label class="rp-perm-check-chip">
+            <input type="checkbox" class="maint-tab-chk" value="audio"> 🎧 Stenography Test
           </label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
-            <input type="checkbox" class="maint-tab-chk" value="pitman"> 📖 Pitman Shorthand Book
+          <label class="rp-perm-check-chip">
+            <input type="checkbox" class="maint-tab-chk" value="pitman"> 📖 Pitman Book
           </label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
-            <input type="checkbox" class="maint-tab-chk" value="learningtyping"> 🎓 Touch-Typing Studio
+          <label class="rp-perm-check-chip">
+            <input type="checkbox" class="maint-tab-chk" value="learningtyping"> 🎓 Typing for Beginners
           </label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
-            <input type="checkbox" class="maint-tab-chk" value="typingtest"> ⌨️ Skill Typing Test
+          <label class="rp-perm-check-chip">
+            <input type="checkbox" class="maint-tab-chk" value="typingtest"> ⌨️ Daily Typing Test
           </label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
-            <input type="checkbox" class="maint-tab-chk" value="cbttest"> 🖥️ CBT Mock Exam Portal
+          <label class="rp-perm-check-chip">
+            <input type="checkbox" class="maint-tab-chk" value="cbttest"> 🖥️ Mock Exams (CBT)
           </label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
-            <input type="checkbox" class="maint-tab-chk" value="test"> 📊 Performance &amp; Test History
+          <label class="rp-perm-check-chip">
+            <input type="checkbox" class="maint-tab-chk" value="test"> 📊 Results &amp; History
           </label>
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer;">
+          <label class="rp-perm-check-chip">
             <input type="checkbox" class="maint-tab-chk" value="feedback"> 🆘 Help Desk &amp; Contacts
           </label>
         </div>
@@ -3281,11 +3277,11 @@
           <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">📂 Exam Category</label>
           <select id="admin-filter-leaderboard-category" class="form-control" onchange="currentAdminLeaderboardPage = 1; renderAdminLeaderboard();">
             <option value="ALL">🌐 All Exam Streams</option>
-            <option value="typing">⌨️ Skill Typing Test</option>
-            <option value="audio">🎧 Audio Dictation</option>
-            <option value="pitman">📖 Pitman Shorthand</option>
-            <option value="learning">🎓 Touch-Typing Studio</option>
-            <option value="cbt">🖥️ CBT Mock Exam</option>
+            <option value="typing">⌨️ Daily Typing Test</option>
+            <option value="audio">🎧 Stenography Test</option>
+            <option value="pitman">📖 Pitman Book</option>
+            <option value="learning">🎓 Typing for Beginners</option>
+            <option value="cbt">🖥️ Mock Exams (CBT)</option>
           </select>
         </div>
         <div>

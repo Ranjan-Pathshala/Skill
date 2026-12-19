@@ -5559,10 +5559,10 @@ export function setupDedicatedTabsAndMoveSections() {
       });
     }
     if (typeof TAB_DISPLAY_META !== 'undefined' && TAB_DISPLAY_META) {
-      TAB_DISPLAY_META['weak-vault'] = { icon: 'fa-solid fa-vault', label: 'My Weak Outlines Vault' };
+      TAB_DISPLAY_META['weak-vault'] = { icon: 'fa-solid fa-vault', label: 'Mistake Bank' };
       TAB_DISPLAY_META['batchhub'] = { icon: 'fa-solid fa-people-group', label: 'Batch Monitor & Communication' };
-      TAB_DISPLAY_META['cbt-revision'] = { icon: 'fa-solid fa-bookmark', label: 'Saved MCQs & Logbook' };
-      TAB_DISPLAY_META['planner-goals'] = { icon: 'fa-solid fa-calendar-week', label: 'Study Planner & Daily Goals' };
+      TAB_DISPLAY_META['cbt-revision'] = { icon: 'fa-solid fa-bookmark', label: 'Saved MCQs' };
+      TAB_DISPLAY_META['planner-goals'] = { icon: 'fa-solid fa-calendar-week', label: 'Study Planner' };
       delete TAB_DISPLAY_META['official-contacts'];
     }
 
@@ -5592,8 +5592,8 @@ export function setupDedicatedTabsAndMoveSections() {
       };
 
       insertNavLiAfter('batchhub', 'fa-solid fa-people-group', 'Batch Monitor & Communication', 'livetests');
-      insertNavLiAfter('weak-vault', 'fa-solid fa-vault', 'My Weak Outlines Vault', 'words');
-      insertNavLiAfter('cbt-revision', 'fa-solid fa-bookmark', 'Saved MCQs & Logbook', 'cbttest');
+      insertNavLiAfter('weak-vault', 'fa-solid fa-vault', 'Mistake Bank', 'words');
+      insertNavLiAfter('cbt-revision', 'fa-solid fa-bookmark', 'Saved MCQs', 'cbttest');
 
       ['official-contacts'].forEach(rem => {
         const obsoleteBtn = authTabsList.querySelector(`[data-tab="${rem}"]`);

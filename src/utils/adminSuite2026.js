@@ -5,6 +5,8 @@
  * Strictly zero window.alert / window.open, full HTML escaping, modular localStorage persistence.
  */
 
+import { esc, toast, safeCsvCell as csvCell } from './suiteShared.js';
+
 const LS_PREFIX = 'rp_admin_suite_v1_';
 const KEYS = {
   alertLogs: `${LS_PREFIX}alert_logs`,
@@ -43,15 +45,6 @@ const KEYS = {
 const GAS_DAILY_EMAIL_LIMIT = 1500;
 const TRASH_RETENTION_DAYS = 30;
 
-function esc(val) {
-  return String(val ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function readJson(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -63,14 +56,69 @@ function readJson(key, fallback) {
   }
 }
 
-function writeJson(key, value) {
+let _suiteCloudSyncTimer = null;
+let _suiteCloudHydrated = false;
+
+function collectSuiteCloudSnapshot() {
+  const snap = {};
+  Object.values(KEYS).forEach((k) => {
+    try {
+      const raw = localStorage.getItem(k);
+      if (raw !== null) {
+        const parsed = JSON.parse(raw);
+        if (parsed !== null && parsed !== undefined) snap[k] = parsed;
+      }
+    } catch {}
+  });
+  return snap;
+}
+
+function scheduleAdminSuiteCloudSync() {
+  if (typeof window === 'undefined' || typeof window.apiCall !== 'function') return;
+  const role = getCurrentRole();
+  if (role !== 'admin' && role !== 'superadmin') return;
+  clearTimeout(_suiteCloudSyncTimer);
+  _suiteCloudSyncTimer = setTimeout(() => {
+    try {
+      const prefs = collectSuiteCloudSnapshot();
+      const serialized = JSON.stringify(prefs);
+      if (serialized.length <= 45000) {
+        window.apiCall('saveAdminSuitePrefs', { prefs }, true).catch(() => {});
+      }
+    } catch {}
+  }, 1200);
+}
+
+async function hydrateAdminSuitePrefsFromCloud() {
+  if (_suiteCloudHydrated || typeof window === 'undefined' || typeof window.apiCall !== 'function') return;
+  const role = getCurrentRole();
+  if (role !== 'admin' && role !== 'superadmin') return;
+  _suiteCloudHydrated = true;
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    const res = await window.apiCall('getAdminSuitePrefs', {}, true);
+    if (res && res.success && res.prefs && typeof res.prefs === 'object') {
+      const validSet = new Set(Object.values(KEYS));
+      let changed = false;
+      Object.entries(res.prefs).forEach(([k, v]) => {
+        if (validSet.has(k) && v !== undefined) {
+          localStorage.setItem(k, JSON.stringify(v));
+          changed = true;
+        }
+      });
+      if (changed && document.getElementById('admin-power-suite-mount')) {
+        window.renderAdminPowerSuite();
+      }
+    }
   } catch {}
 }
 
-function toast(msg) {
-  if (typeof window.showToast === 'function') window.showToast(msg);
+window.hydrateAdminSuitePrefsFromCloud = hydrateAdminSuitePrefsFromCloud;
+
+function writeJson(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    scheduleAdminSuiteCloudSync();
+  } catch {}
 }
 
 function getCurrentRole() {
@@ -163,11 +211,6 @@ function downloadBlob(filename, content, mime = 'text/plain;charset=utf-8') {
   } catch {
     toast('Could not download file.');
   }
-}
-
-function csvCell(v) {
-  const s = String(v ?? '').replace(/"/g, '""');
-  return `"${s}"`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1016,6 +1059,7 @@ window.renderAdminPowerSuite = function (sectionKey) {
   const mount = document.getElementById('admin-power-suite-mount');
   if (!mount) return;
   if (sectionKey) activeSuiteSection = sectionKey;
+  hydrateAdminSuitePrefsFromCloud();
 
   const tabs = [
     { id: 'alerts-ops', label: 'Alerts & Quota', icon: 'fa-bell' },

@@ -633,7 +633,9 @@ function dispatchPortalAction(action, payload) {
       'updateBookOrderStatus': true,
       'bulkPromoteBatchUsers': true,
       'saveBookOrderTracking': true,
-      'reviewBookRefund': true
+      'reviewBookRefund': true,
+      'saveAdminSuitePrefs': true,
+      'getAdminSuitePrefs': true
     };
     var SUPERADMIN_ONLY_ACTIONS = {
       'createSpreadsheetBackup': true,
@@ -686,7 +688,9 @@ function dispatchPortalAction(action, payload) {
       'saveBookReview': true,
       'getBookReviews': true,
       'getBookOrders': true,
-      'validateBookCoupon': true
+      'validateBookCoupon': true,
+      'saveStudentFxPrefs': true,
+      'getStudentFxPrefs': true
     };
 
     var isGuestSafeStream = (action === 'getStreamRecord' && String((payload && payload.collection) || '').toLowerCase().trim() === 'materials');
@@ -1200,6 +1204,18 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'updateBookOrderStatus':
         response = handleUpdateBookOrderStatus(payload);
+        break;
+      case 'saveStudentFxPrefs':
+        response = handleSaveStudentFxPrefs(payload);
+        break;
+      case 'getStudentFxPrefs':
+        response = handleGetStudentFxPrefs(payload);
+        break;
+      case 'saveAdminSuitePrefs':
+        response = handleSaveAdminSuitePrefs(payload);
+        break;
+      case 'getAdminSuitePrefs':
+        response = handleGetAdminSuitePrefs(payload);
         break;
       default:
         response = { success: false, message: 'Invalid Server Action.' };
@@ -25682,8 +25698,131 @@ function installAsyncQueueTrigger() {
   return { success: true, installed: true };
 }
 
+function handleSaveStudentFxPrefs(payload) {
+  payload = payload || {};
+  var uid = String(payload._verifiedUserId || '').trim();
+  if (!uid || uid === 'GUEST') {
+    return { success: false, message: 'Sign in required to save preferences.' };
+  }
+  var cleanFx = null;
+  if (payload.audioVoiceFx && typeof payload.audioVoiceFx === 'object') {
+    var fx = payload.audioVoiceFx;
+    var pitch = Number(fx.pitchSemitones);
+    var vol = Number(fx.volumePercent);
+    cleanFx = {
+      pitchSemitones: Math.max(-12, Math.min(12, isFinite(pitch) ? pitch : 0)),
+      volumePercent: Math.max(0, Math.min(300, isFinite(vol) ? vol : 100)),
+      muted: Boolean(fx.muted),
+      preservePitchLock: fx.preservePitchLock !== false
+    };
+  }
+  var cleanHall = null;
+  if (payload.typingHallSound && typeof payload.typingHallSound === 'object') {
+    var hs = payload.typingHallSound;
+    var hvol = Number(hs.volume);
+    var hmode = String(hs.mode || 'hall').trim();
+    if (['hall', 'mechanical', 'office', 'soft'].indexOf(hmode) === -1) hmode = 'hall';
+    cleanHall = {
+      enabled: Boolean(hs.enabled),
+      mode: hmode,
+      volume: Math.max(0, Math.min(100, isFinite(hvol) ? hvol : 35))
+    };
+  }
+  var existingRaw = _readUserPrefRowFromSheet_(uid, 'RP_STUDENT_FX_PREFS_V1');
+  var merged = {};
+  if (existingRaw) {
+    try { merged = JSON.parse(existingRaw) || {}; } catch (_pErr) { merged = {}; }
+  }
+  if (cleanFx) merged.audioVoiceFx = cleanFx;
+  if (cleanHall) merged.typingHallSound = cleanHall;
+  merged.updatedAt = new Date().toISOString();
+  _upsertUserPrefRowInSheet_(uid, 'RP_STUDENT_FX_PREFS_V1', JSON.stringify(merged));
+  return { success: true, prefs: merged };
+}
 
+function handleGetStudentFxPrefs(payload) {
+  payload = payload || {};
+  var uid = String(payload._verifiedUserId || '').trim();
+  if (!uid || uid === 'GUEST') {
+    return { success: false, message: 'Sign in required.' };
+  }
+  var raw = _readUserPrefRowFromSheet_(uid, 'RP_STUDENT_FX_PREFS_V1');
+  var prefs = null;
+  if (raw) {
+    try { prefs = JSON.parse(raw); } catch (_rErr) { prefs = null; }
+  }
+  return { success: true, prefs: prefs };
+}
 
+var RP_ADMIN_SUITE_ALLOWED_KEYS_ = {
+  rp_admin_suite_v1_alert_logs: true,
+  rp_admin_suite_v1_user_opt_outs: true,
+  rp_admin_suite_v1_maintenance_windows: true,
+  rp_admin_suite_v1_approval_queue: true,
+  rp_admin_suite_v1_material_versions: true,
+  rp_admin_suite_v1_attendance_overrides: true,
+  rp_admin_suite_v1_low_stock_rule: true,
+  rp_admin_suite_v1_courier_tracking: true,
+  rp_admin_suite_v1_refund_sla: true,
+  rp_admin_suite_v1_ticket_sla: true,
+  rp_admin_suite_v1_canned_replies: true,
+  rp_admin_suite_v1_exec_snapshot_cfg: true,
+  rp_admin_suite_v1_trash_bin: true,
+  rp_admin_suite_v1_email_quota: true,
+  rp_admin_suite_v1_role_templates: true,
+  rp_admin_suite_v1_batch_transfers: true,
+  rp_admin_suite_v1_coupon_tracker: true,
+  rp_admin_suite_v1_seat_waitlist: true,
+  rp_admin_suite_v1_csv_import_log: true,
+  rp_admin_suite_v1_admin_sessions: true,
+  rp_admin_suite_v1_ab_banners: true,
+  rp_admin_suite_v1_media_link_audit: true,
+  rp_admin_suite_v1_drip_rules: true,
+  rp_admin_suite_v1_fee_cadence: true,
+  rp_admin_suite_v1_two_person_approvals: true,
+  rp_admin_suite_v1_audit_diffs: true,
+  rp_admin_suite_v1_proctor_decisions: true,
+  rp_admin_suite_v1_archive_policy: true,
+  rp_admin_suite_v1_i18n_copy: true,
+  rp_admin_suite_v1_holiday_calendar: true,
+  rp_admin_suite_v1_sandbox_mode: true
+};
 
+function handleSaveAdminSuitePrefs(payload) {
+  payload = payload || {};
+  var incoming = payload.prefs;
+  if (!incoming || typeof incoming !== 'object') {
+    return { success: false, message: 'Invalid preferences object.' };
+  }
+  var clean = {};
+  var count = 0;
+  for (var k in incoming) {
+    if (!Object.prototype.hasOwnProperty.call(incoming, k)) continue;
+    if (!RP_ADMIN_SUITE_ALLOWED_KEYS_[k]) continue;
+    clean[k] = incoming[k];
+    count++;
+  }
+  var serialized = JSON.stringify(clean);
+  if (serialized.length > 46000) {
+    return { success: false, message: 'Power Suite preferences exceed cloud cell limit (46 KB).' };
+  }
+  upsertSettingsJsonKey('ADMIN_POWER_SUITE_STATE_V1', clean);
+  return { success: true, savedKeys: count, updatedAt: new Date().toISOString() };
+}
 
-
+function handleGetAdminSuitePrefs() {
+  var rows = getSheetData('SETTINGS') || [];
+  var raw = '';
+  for (var i = 0; i < rows.length; i++) {
+    var k = String(rows[i].Key || rows[i].key || '').toUpperCase().trim();
+    if (k === 'ADMIN_POWER_SUITE_STATE_V1') {
+      raw = String(rows[i].Value || rows[i].value || '').trim();
+      break;
+    }
+  }
+  var parsed = null;
+  if (raw && raw !== '-') {
+    try { parsed = JSON.parse(raw); } catch (_asErr) { parsed = null; }
+  }
+  return { success: true, prefs: (parsed && typeof parsed === 'object') ? parsed : {} };
+}

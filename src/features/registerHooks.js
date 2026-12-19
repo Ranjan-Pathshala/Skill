@@ -31,6 +31,7 @@ import {
   renderDashboardBatchMonitoringHub,
 } from './adminPanel.js';
 import {
+  apiCall,
   mountServerPaginationToolbar,
 } from './apiAndCore.js';
 import {
@@ -49,6 +50,9 @@ let _hooksRegistered = false;
 export function registerPortalHooks() {
   if (_hooksRegistered) return;
   _hooksRegistered = true;
+  if (typeof window !== 'undefined' && typeof window.apiCall !== 'function') {
+    window.apiCall = apiCall;
+  }
 
   // 1. Auth & Header / Navigation Visibility Sync
   portalHooks.on('afterAuthViewRender', () => {
@@ -58,6 +62,9 @@ export function registerPortalHooks() {
     if (typeof syncAuthHeaderAndMenuVisibility === 'function') syncAuthHeaderAndMenuVisibility();
     setTimeout(() => {
       if (typeof makeCommandDeckShowAllData === 'function') makeCommandDeckShowAllData();
+      if (typeof window.hydrateStudentEnhancementPrefsFromCloud === 'function') {
+        window.hydrateStudentEnhancementPrefsFromCloud();
+      }
     }, 120);
   });
   portalHooks.on('afterNavMenuToggle', () => {

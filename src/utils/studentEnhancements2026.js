@@ -11,21 +11,10 @@
  * for both uploaded HTML5 audio and YouTube iframe audio.
  */
 
+import { esc, toast } from './suiteShared.js';
+
 const FX_STORAGE_KEY = 'rp_audio_voice_fx_v1';
 const TYPING_HALL_STORAGE_KEY = 'rp_typing_hall_sound_v1';
-
-function esc(val) {
-  return String(val ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function toast(msg) {
-  if (typeof window.showToast === 'function') window.showToast(msg);
-}
 
 // ===========================================================================
 // AUDIO PITCH & VOLUME BOOST STUDIO (HTML5 Uploaded Audio + YouTube Audio)
@@ -56,9 +45,53 @@ export function getAudioVoiceFxPrefs() {
   }
 }
 
+let _studentFxSyncTimer = null;
+let _studentFxHydratedUid = '';
+
+function scheduleStudentFxCloudSync() {
+  if (typeof window === 'undefined' || typeof window.apiCall !== 'function') return;
+  const uid = String(window.portalState?.currentUser?.userId || window.portalState?.currentUser?.UserID || '').trim();
+  if (!uid) return;
+  clearTimeout(_studentFxSyncTimer);
+  _studentFxSyncTimer = setTimeout(() => {
+    try {
+      const fxRaw = localStorage.getItem(FX_STORAGE_KEY);
+      const hallRaw = localStorage.getItem(TYPING_HALL_STORAGE_KEY);
+      const payload = {};
+      if (fxRaw) payload.audioVoiceFx = JSON.parse(fxRaw);
+      if (hallRaw) payload.typingHallSound = JSON.parse(hallRaw);
+      if (Object.keys(payload).length > 0) {
+        window.apiCall('saveStudentFxPrefs', payload, true).catch(() => {});
+      }
+    } catch {}
+  }, 850);
+}
+
+export async function hydrateStudentEnhancementPrefsFromCloud() {
+  if (typeof window === 'undefined' || typeof window.apiCall !== 'function') return;
+  const uid = String(window.portalState?.currentUser?.userId || window.portalState?.currentUser?.UserID || '').trim();
+  if (!uid || _studentFxHydratedUid === uid) return;
+  _studentFxHydratedUid = uid;
+  try {
+    const res = await window.apiCall('getStudentFxPrefs', {}, true);
+    if (res && res.success && res.prefs && typeof res.prefs === 'object') {
+      if (res.prefs.audioVoiceFx && typeof res.prefs.audioVoiceFx === 'object') {
+        localStorage.setItem(FX_STORAGE_KEY, JSON.stringify(res.prefs.audioVoiceFx));
+        if (typeof window.applyAudioVoiceFxToAll === 'function') window.applyAudioVoiceFxToAll();
+      }
+      if (res.prefs.typingHallSound && typeof res.prefs.typingHallSound === 'object') {
+        localStorage.setItem(TYPING_HALL_STORAGE_KEY, JSON.stringify(res.prefs.typingHallSound));
+      }
+    }
+  } catch {}
+}
+
+window.hydrateStudentEnhancementPrefsFromCloud = hydrateStudentEnhancementPrefsFromCloud;
+
 function saveAudioVoiceFxPrefs(next) {
   try {
     localStorage.setItem(FX_STORAGE_KEY, JSON.stringify(next));
+    scheduleStudentFxCloudSync();
   } catch {}
 }
 
@@ -639,6 +672,7 @@ function startTypingHallAmbience(prefs) {
 window.toggleTypingHallAmbience = function (enabled) {
   const prefs = { ...getTypingHallPrefs(), enabled: Boolean(enabled) };
   localStorage.setItem(TYPING_HALL_STORAGE_KEY, JSON.stringify(prefs));
+  scheduleStudentFxCloudSync();
   startTypingHallAmbience(prefs);
   toast(prefs.enabled ? 'Typing Exam Hall ambience ON.' : 'Typing Exam Hall ambience OFF.');
 };
@@ -647,6 +681,7 @@ window.updateTypingHallAmbience = function (field, val) {
   const cur = getTypingHallPrefs();
   const prefs = { ...cur, [field]: field === 'volume' ? Number(val) : val };
   localStorage.setItem(TYPING_HALL_STORAGE_KEY, JSON.stringify(prefs));
+  scheduleStudentFxCloudSync();
   if (prefs.enabled) startTypingHallAmbience(prefs);
 };
 
