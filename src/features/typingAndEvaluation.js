@@ -6,6 +6,7 @@
 
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
+import { resolveWatermarkServerUrl } from '../core/config.ts';
 import { buildComparisonHeatmapHtml, countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI, renderDashboardUI, streamRenderCardsToContainer, updateTypingWizardStepPills } from './dashboardAndProfile.js';
 import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, acquireMaterialOpenLock, apiCall, filterRecordsForCurrentUser, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, releaseMaterialOpenLock, renderGlobalWatermark, resolveOrHydrateMaterialRecord, saveFastPortalCache, showToast } from './apiAndCore.js';
 import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
@@ -4532,7 +4533,11 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
       const directNative = isHttp ? buildDirectNativeDownloadUrl(rawUrl, inferredKind) : { url: '', sameTabAttachment: false };
 
       const tryServerWatermarkPdfDownload = async (fileNameHint, knownSizeBytes = 0, fallbackBytes = null) => {
-        if (window.__RP_MEDIA_PROXY_AVAILABLE__ === false) return { ok: false, reason: 'static-host' };
+        const externalWmBase = resolveWatermarkServerUrl();
+        const isExternalWm = Boolean(externalWmBase);
+        const wmEndpoint = `${externalWmBase}/api/watermark-pdf`;
+        const wmCreds = isExternalWm ? 'omit' : 'same-origin';
+        if (!isExternalWm && window.__RP_MEDIA_PROXY_AVAILABLE__ === false) return { ok: false, reason: 'static-host' };
         const rawWmStr = String(getWatermarkText() || 'RP Skill Portal').trim() || 'RP Skill Portal';
         const asciiWmHeader = rawWmStr.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) || 'RP Skill Portal';
         const asciiNameHeader = String(fileNameHint || 'document.pdf').replace(/[^\x20-\x7E]/g, '_').slice(0, 120) || 'document.pdf';
@@ -4567,7 +4572,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             const wmCtrl = new AbortController();
             const wmTimer = setTimeout(() => { try { wmCtrl.abort(); } catch (_a) {} }, 510000);
             try {
-              const resp = await fetch(url, { ...init, credentials: 'same-origin', signal: wmCtrl.signal });
+              const resp = await fetch(url, { ...init, credentials: wmCreds, signal: wmCtrl.signal });
               if ((resp.status === 429 || resp.status === 502 || resp.status === 503) && attempt === 0) {
                 try { await resp.body?.cancel(); } catch (_c) {}
                 pushHud('Watermark engine busy — retrying shortly...', 70, 'securing', fileNameHint);
@@ -4608,9 +4613,9 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             const prepTimer = setTimeout(() => { try { prepCtrl.abort(); } catch (_a) {} }, 20000);
             let prepResp = null;
             try {
-              prepResp = await fetch(`/api/watermark-pdf?${prepQs.toString()}`, {
+              prepResp = await fetch(`${wmEndpoint}?${prepQs.toString()}`, {
                 method: 'GET',
-                credentials: 'same-origin',
+                credentials: wmCreds,
                 headers: {
                   'X-RP-Watermark': asciiWmHeader,
                   'X-RP-Filename': asciiNameHeader
@@ -4621,14 +4626,14 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
               clearTimeout(prepTimer);
             }
             if (prepResp && await isStaticHost404(prepResp)) {
-              window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+              if (!isExternalWm) window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
               return { ok: false, reason: 'static-host' };
             }
             const prepCt = String(prepResp?.headers?.get('content-type') || '').toLowerCase();
             if (prepResp && (prepResp.status === 200 || prepResp.status === 202) && prepCt.includes('application/json')) {
               const prepJson = await prepResp.json();
               if (prepJson && prepJson.status === 'ready' && prepJson.token) {
-                const tokenUrl = `/api/watermark-pdf?token=${encodeURIComponent(prepJson.token)}&filename=${encodeURIComponent(fileNameHint)}`;
+                const tokenUrl = `${wmEndpoint}?token=${encodeURIComponent(prepJson.token)}&filename=${encodeURIComponent(fileNameHint)}`;
                 _triggerNativeStreamingDownload(tokenUrl, fileNameHint, true);
                 pushHud(`Watermarked PDF download started (${formatSizeMb(Number(prepJson.size) || knownSizeBytes)})`, 100, 'done', fileNameHint);
                 return { ok: true, size: Number(prepJson.size) || knownSizeBytes };
@@ -4640,9 +4645,9 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                   const stCtrl = new AbortController();
                   const stTimer = setTimeout(() => { try { stCtrl.abort(); } catch (_a) {} }, 15000);
                   try {
-                    const stResp = await fetch(`/api/watermark-pdf?status=1&jobId=${encodeURIComponent(prepJson.jobId)}`, {
+                    const stResp = await fetch(`${wmEndpoint}?status=1&jobId=${encodeURIComponent(prepJson.jobId)}`, {
                       method: 'GET',
-                      credentials: 'same-origin',
+                      credentials: wmCreds,
                       cache: 'no-store',
                       signal: stCtrl.signal
                     });
@@ -4656,7 +4661,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                     }
                     const stJson = await stResp.json();
                     if (stJson.status === 'ready' && stJson.token) {
-                      const tokenUrl = `/api/watermark-pdf?token=${encodeURIComponent(stJson.token)}&filename=${encodeURIComponent(fileNameHint)}`;
+                      const tokenUrl = `${wmEndpoint}?token=${encodeURIComponent(stJson.token)}&filename=${encodeURIComponent(fileNameHint)}`;
                       _triggerNativeStreamingDownload(tokenUrl, fileNameHint, true);
                       pushHud(`Watermarked PDF download started (${formatSizeMb(Number(stJson.size) || knownSizeBytes)})`, 100, 'done', fileNameHint);
                       return { ok: true, size: Number(stJson.size) || knownSizeBytes };
@@ -4695,7 +4700,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           // Fallback: direct GET stream (only if async prepare was unavailable)
           if (!lastErrDetail) {
             try {
-              const getRes = await runFetchWithRetry(`/api/watermark-pdf?${wmQs.toString()}`, {
+              const getRes = await runFetchWithRetry(`${wmEndpoint}?${wmQs.toString()}`, {
                 method: 'GET',
                 headers: {
                   'X-RP-Watermark': asciiWmHeader,
@@ -4704,7 +4709,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
               });
               lastStatus = getRes.status || lastStatus;
               if (getRes.resp && await isStaticHost404(getRes.resp)) {
-                window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+                if (!isExternalWm) window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
                 return { ok: false, reason: 'static-host' };
               }
               if (getRes.resp) {
@@ -4731,7 +4736,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         if (fallbackBytes && fallbackBytes.byteLength > 0 && fallbackBytes.byteLength <= MAX_POST_WM_BYTES) {
           try {
             pushHud(`Applying server watermark${sizeLabel}...`, 74, 'securing', fileNameHint);
-            const postRes = await runFetchWithRetry('/api/watermark-pdf', {
+            const postRes = await runFetchWithRetry(wmEndpoint, {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/pdf',
@@ -4742,7 +4747,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             });
             lastStatus = postRes.status || lastStatus;
             if (postRes.resp && await isStaticHost404(postRes.resp)) {
-              window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+              if (!isExternalWm) window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
               return { ok: false, reason: 'static-host' };
             }
             if (postRes.resp) {
@@ -4977,7 +4982,11 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           } else if (proxyRes && proxyRes.tooLargeForRelay) {
             const declaredTotal = Number(proxyRes.sizeBytes || 0);
             const isPdfLarge = inferredKind === 'pdf' || String(proxyRes.mimeType || '').toLowerCase().includes('pdf');
-            if (isPdfLarge && proxyRes.supportsRangeChunks && declaredTotal > 0 && declaredTotal <= MAX_PDF_IN_MEMORY_BYTES) {
+            if (isPdfLarge && declaredTotal > 35 * 1024 * 1024 && resolveWatermarkServerUrl()) {
+              const extWmRes = await tryServerWatermarkPdfDownload(safeFileNameWithExt, declaredTotal, null);
+              if (extWmRes.ok) return;
+              knownTooLargeForMemory = true;
+            } else if (isPdfLarge && proxyRes.supportsRangeChunks && declaredTotal > 0 && declaredTotal <= MAX_PDF_IN_MEMORY_BYTES) {
               pushHud(`Preparing watermarked download (${formatSizeMb(declaredTotal)})...`, 16, 'loading');
               const chunked = await _downloadLargePdfViaGasRangeChunks(declaredTotal, proxyRes.chunkSizeBytes);
               if (chunked && chunked.bytes && _isValidDownloadedPayload(chunked.bytes, chunked.mimeType)) {
@@ -5165,7 +5174,11 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         }
       }
 
-      // 8b. Static-host / Large-file (>25 MB, up to 400 MB) direct native streaming handoff (Google Drive drive.usercontent.google.com, GitHub, .gov.in, etc.)
+      // 8b. Static-host / Large-file (>25 MB, up to 400 MB) external watermark server handoff, then direct native streaming fallback
+      if (isHttp && inferredKind === 'pdf' && resolveWatermarkServerUrl()) {
+        const extWmRes = await tryServerWatermarkPdfDownload(safeFileNameWithExt, 0, null);
+        if (extWmRes.ok) return;
+      }
       if (isHttp && directNative.url) {
         _triggerNativeStreamingDownload(directNative.url, safeFileNameWithExt, directNative.sameTabAttachment);
         pushHud('Download started in browser download manager...', 100, 'done', safeFileNameWithExt);

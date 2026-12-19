@@ -3589,8 +3589,94 @@ async function startServer(): Promise<void> {
     throw new Error('SOURCE_FETCH_FAILED');
   };
 
+  const getAllowedWatermarkOrigin = (originHeader: unknown): string => {
+    const rawOrigin = String(originHeader || '').trim();
+    if (!rawOrigin || rawOrigin === 'null') return '';
+    const allowlistRaw = String(process.env.ALLOWED_WATERMARK_ORIGINS || '').trim();
+    if (!allowlistRaw) return '';
+
+    let parsedOrigin: URL;
+    try {
+      parsedOrigin = new URL(rawOrigin);
+    } catch {
+      return '';
+    }
+    if (parsedOrigin.protocol !== 'https:' && parsedOrigin.protocol !== 'http:') return '';
+    const normalizedOrigin = parsedOrigin.origin.toLowerCase();
+    const originHost = parsedOrigin.hostname.toLowerCase();
+    const originPort = parsedOrigin.port;
+
+    for (const rawEntry of allowlistRaw.split(',')) {
+      const entry = rawEntry.trim().replace(/\/+$/, '');
+      if (!entry || entry === '*') continue;
+
+      const wildcardMatch = entry.match(/^(https?):\/\/\*\.([a-z0-9.-]+)(?::(\d+))?$/i);
+      if (wildcardMatch) {
+        const patProto = `${wildcardMatch[1].toLowerCase()}:`;
+        const patSuffix = `.${wildcardMatch[2].toLowerCase()}`;
+        const patPort = wildcardMatch[3] || '';
+        if (
+          parsedOrigin.protocol === patProto &&
+          originPort === patPort &&
+          originHost.length > patSuffix.length &&
+          originHost.endsWith(patSuffix)
+        ) {
+          return parsedOrigin.origin;
+        }
+        continue;
+      }
+
+      try {
+        const parsedEntry = new URL(entry);
+        if (
+          (parsedEntry.protocol === 'https:' || parsedEntry.protocol === 'http:') &&
+          parsedEntry.origin.toLowerCase() === normalizedOrigin
+        ) {
+          return parsedOrigin.origin;
+        }
+      } catch {
+        // ignore malformed allowlist entries
+      }
+    }
+    return '';
+  };
+
+  const applyWatermarkCorsHeaders = (req: Request, res: Response): string => {
+    res.vary('Origin');
+    const allowedOrigin = getAllowedWatermarkOrigin(req.headers.origin);
+    if (allowedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-RP-Watermark, X-RP-Filename, Range');
+      res.setHeader('Access-Control-Expose-Headers', 'X-RP-Watermarked, Content-Length, Content-Range, Accept-Ranges, Content-Disposition');
+      res.setHeader('Access-Control-Max-Age', '86400');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    }
+    return allowedOrigin;
+  };
+
+  const isAuthorizedWatermarkRequest = (req: Request): boolean => {
+    if (isAuthorizedMediaProxyRequest(req)) return true;
+    if (getAllowedWatermarkOrigin(req.headers.origin)) return true;
+    // Allow native cross-site GET <a href> downloads for unguessable prepared artifact tokens
+    if (req.method === 'GET' && /^[a-f0-9]{36}$/i.test(String(req.query.token || '').trim())) {
+      return true;
+    }
+    return false;
+  };
+
+  app.options('/api/watermark-pdf', (req: Request, res: Response) => {
+    const allowedOrigin = applyWatermarkCorsHeaders(req, res);
+    if (allowedOrigin) {
+      res.status(204).end();
+    } else {
+      res.status(403).end();
+    }
+  });
+
   app.get('/api/watermark-pdf', apiMediaLimiter, async (req: Request, res: Response) => {
-    if (!isAuthorizedMediaProxyRequest(req)) {
+    applyWatermarkCorsHeaders(req, res);
+    if (!isAuthorizedWatermarkRequest(req)) {
       res.status(403).json({ error: 'Unauthorized PDF watermark request.' });
       return;
     }
@@ -3800,7 +3886,8 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/watermark-pdf', apiMediaLimiter, async (req: Request, res: Response) => {
-    if (!isAuthorizedMediaProxyRequest(req)) {
+    applyWatermarkCorsHeaders(req, res);
+    if (!isAuthorizedWatermarkRequest(req)) {
       res.status(403).json({ error: 'Unauthorized PDF watermark request.' });
       return;
     }
