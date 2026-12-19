@@ -360,11 +360,11 @@ test('Total Mistakes never blanks in PDF, Email PDF skips global write lock & ca
 
   const cbtArena = fs.readFileSync(path.join(ROOT, 'src/features/cbtArena.js'), 'utf8');
   assert.ok(
-    cbtArena.includes('(showSecSubmit && !paletteCollapsed)') && cbtArena.includes('(showSecSubmit && paletteCollapsed)'),
+    cbtArena.includes('(showSecSubmit && !paletteCollapsed)') && cbtArena.includes('(!isMobileViewport && showSecSubmit && paletteCollapsed)'),
     'CBT Submit Section buttons must be strictly mutually exclusive between palette and bottom bar',
   );
   assert.ok(
-    cbtArena.includes("!paletteCollapsed ? 'inline-flex' : 'none'") && cbtArena.includes("paletteCollapsed ? 'inline-flex' : 'none'"),
+    cbtArena.includes("!paletteCollapsed ? 'inline-flex' : 'none'") && cbtArena.includes("(!isMobileViewport && paletteCollapsed) ? 'inline-flex' : 'none'"),
     'CBT Submit Test buttons must be strictly mutually exclusive between palette and bottom bar',
   );
 

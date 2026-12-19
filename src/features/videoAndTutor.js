@@ -1969,19 +1969,21 @@ export function renderHindiKeymapOverlayBox(targetId) {
       const layoutKey = window.currentHindiKeymapLayout || 'inscript';
       const layout = HINDI_KEYMAP_LAYOUTS[layoutKey] || HINDI_KEYMAP_LAYOUTS.inscript;
 
+      const safeTargetId = escapeHtml(String(targetId || '').replace(/[^a-zA-Z0-9_-]/g, ''));
+
       box.innerHTML = `
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-          <strong style="font-size: 12px; color: #6d28d9;">${layout.title}</strong>
+          <strong style="font-size: 12px; color: #6d28d9;">${escapeHtml(layout.title)}</strong>
           <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-sm ${layoutKey === 'inscript' ? 'btn-primary' : 'btn-secondary'}" style="padding: 2px 9px; font-size: 10.5px;" onclick="switchHindiKeymapLayout('inscript', '${targetId}')">Mangal Inscript</button>
-            <button type="button" class="btn btn-sm ${layoutKey === 'krutidev' ? 'btn-primary' : 'btn-secondary'}" style="padding: 2px 9px; font-size: 10.5px;" onclick="switchHindiKeymapLayout('krutidev', '${targetId}')">KrutiDev 010</button>
-            <button type="button" class="btn btn-sm ${layoutKey === 'remington' ? 'btn-primary' : 'btn-secondary'}" style="padding: 2px 9px; font-size: 10.5px;" onclick="switchHindiKeymapLayout('remington', '${targetId}')">Remington Gail</button>
+            <button type="button" class="btn btn-sm ${layoutKey === 'inscript' ? 'btn-primary' : 'btn-secondary'}" style="padding: 2px 9px; font-size: 10.5px;" onclick="switchHindiKeymapLayout('inscript', '${safeTargetId}')">Mangal Inscript</button>
+            <button type="button" class="btn btn-sm ${layoutKey === 'krutidev' ? 'btn-primary' : 'btn-secondary'}" style="padding: 2px 9px; font-size: 10.5px;" onclick="switchHindiKeymapLayout('krutidev', '${safeTargetId}')">KrutiDev 010</button>
+            <button type="button" class="btn btn-sm ${layoutKey === 'remington' ? 'btn-primary' : 'btn-secondary'}" style="padding: 2px 9px; font-size: 10.5px;" onclick="switchHindiKeymapLayout('remington', '${safeTargetId}')">Remington Gail</button>
           </div>
         </div>
         <div style="display: flex; flex-direction: column; gap: 5px; align-items: center;">
           ${layout.rows.map(row => `
             <div style="display: flex; gap: 5px; flex-wrap: wrap; justify-content: center;">
-              ${row.map(k => `<span style="padding: 4px 8px; border-radius: 6px; background: var(--background); border: 1px solid var(--border); font-size: 12px; font-weight: 800; color: var(--secondary); box-shadow: 0 1px 2px rgba(0,0,0,0.05);">${k}</span>`).join('')}
+              ${row.map(k => `<span style="padding: 4px 8px; border-radius: 6px; background: var(--background); border: 1px solid var(--border); font-size: 12px; font-weight: 800; color: var(--secondary); box-shadow: 0 1px 2px rgba(0,0,0,0.05);">${escapeHtml(k)}</span>`).join('')}
             </div>
           `).join('')}
         </div>

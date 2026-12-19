@@ -90,5 +90,9 @@ test('8. Live Scheduled Tests unfreezes the Category first column', () => {
   const stickyRuleMatch = polishCss.match(/\.table-responsive\s*>\s*table th:first-child[\s\S]*?\{/);
   assert.ok(stickyRuleMatch && !stickyRuleMatch[0].includes('#admin-live-tests-table-container'));
   assert.ok(polishCss.includes('#admin-live-tests-table-container > table th:first-child'));
+  assert.ok(polishCss.includes('#admin-live-tests-table-container .table-responsive > table th:first-child'));
+  assert.ok(polishCss.includes('#admin-live-tests-table-container .table-responsive > table td:first-child'));
   assert.ok(polishCss.includes('[data-theme="dark"] #admin-live-tests-table-container > table th:first-child'));
+  assert.ok(polishCss.includes('[data-theme="dark"] #admin-live-tests-table-container .table-responsive > table th:first-child'));
+  assert.ok(polishCss.includes('body.dark-mode #admin-live-tests-table-container .table-responsive > table td:first-child'));
 });

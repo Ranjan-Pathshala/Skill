@@ -13052,6 +13052,7 @@ select {
 #admin-subtabs-table-container > table th,
 #admin-eval-rules-table-container > table th,
 #admin-live-tests-table-container > table th,
+#admin-live-tests-table-container .table-responsive > table th,
 #admin-date-banners-table-container > table th,
 #admin-banners-table-container > table th,
 #admin-dashboard-banners-table-container > table th,
@@ -13109,7 +13110,10 @@ select {
 #view-books .table-responsive > table thead th:first-child,
 #admin-live-tests-table-container > table th:first-child,
 #admin-live-tests-table-container > table td:first-child,
-#admin-live-tests-table-container > table thead th:first-child {
+#admin-live-tests-table-container > table thead th:first-child,
+#admin-live-tests-table-container .table-responsive > table th:first-child,
+#admin-live-tests-table-container .table-responsive > table td:first-child,
+#admin-live-tests-table-container .table-responsive > table thead th:first-child {
   position: static !important;
   left: auto !important;
   z-index: auto !important;
@@ -14112,6 +14116,9 @@ body.dark-mode .rp-ps-section-hint {
 [data-theme="dark"] #view-books .table-responsive > table td:first-child,
 [data-theme="dark"] #admin-live-tests-table-container > table th:first-child,
 [data-theme="dark"] #admin-live-tests-table-container > table td:first-child,
+[data-theme="dark"] #admin-live-tests-table-container .table-responsive > table th:first-child,
+[data-theme="dark"] #admin-live-tests-table-container .table-responsive > table td:first-child,
+[data-theme="dark"] #admin-live-tests-table-container .table-responsive > table thead th:first-child,
 body.dark-mode #admin-sub-fees .table-responsive > table th:first-child,
 body.dark-mode #admin-sub-fees .table-responsive > table td:first-child,
 body.dark-mode #admin-fees-manager-mount .table-responsive > table th:first-child,
@@ -14125,7 +14132,10 @@ body.dark-mode #admin-sub-books .table-responsive > table td:first-child,
 body.dark-mode #view-books .table-responsive > table th:first-child,
 body.dark-mode #view-books .table-responsive > table td:first-child,
 body.dark-mode #admin-live-tests-table-container > table th:first-child,
-body.dark-mode #admin-live-tests-table-container > table td:first-child {
+body.dark-mode #admin-live-tests-table-container > table td:first-child,
+body.dark-mode #admin-live-tests-table-container .table-responsive > table th:first-child,
+body.dark-mode #admin-live-tests-table-container .table-responsive > table td:first-child,
+body.dark-mode #admin-live-tests-table-container .table-responsive > table thead th:first-child {
   position: static !important;
   left: auto !important;
   z-index: auto !important;

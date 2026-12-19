@@ -2087,6 +2087,20 @@ function sendJsonWithOptionalGzip(req: Request, res: Response, status: number, t
 }
 
 async function handleGasProxy(req: Request, res: Response): Promise<void> {
+  const originHeader = String(req.headers.origin || '').trim();
+  const reqHost = getRequestHost(req);
+  if (originHeader && reqHost) {
+    let sameOrigin = false;
+    try {
+      sameOrigin = new URL(originHeader).host.toLowerCase() === reqHost;
+    } catch {
+      sameOrigin = false;
+    }
+    if (!sameOrigin) {
+      res.status(403).json({ success: false, message: 'Cross-origin request blocked.' });
+      return;
+    }
+  }
   lastServerTrafficTs = Date.now();
   const gasUrl = resolveGasEndpoint();
   if (!gasUrl) {

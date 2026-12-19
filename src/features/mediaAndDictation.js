@@ -1774,7 +1774,7 @@ export function deleteScheduledLiveTest(id, skipConfirm = false) {
 export function renderAdminLiveTestsTable() {
       if (typeof populateAllBatchSelectDropdowns === 'function') populateAllBatchSelectDropdowns();
       if (typeof populateAdminLiveTestRankSelector === 'function') populateAdminLiveTestRankSelector();
-      const container = document.getElementById('admin-live-tests-table-container') || document.getElementById('admin-livetests-table-container');
+      const container = document.getElementById('admin-live-tests-table-container');
       if (!container) return;
       const list = getScheduledLiveTestsList();
       if (list.length === 0) {

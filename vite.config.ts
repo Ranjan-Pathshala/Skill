@@ -9,25 +9,20 @@ export default defineConfig(() => {
     plugins: [
       tailwindcss(),
       {
-        name: 'copy-unbundled-src-assets',
+        name: 'stamp-sw-cache-version',
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) {
             return;
           }
           const distDir = path.resolve(import.meta.dirname, 'dist');
-          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
-          }
           const distSwPath = path.resolve(distDir, 'sw.js');
           if (fs.existsSync(distSwPath)) {
             const buildStamp = Date.now().toString(36);
             const rawSw = fs.readFileSync(distSwPath, 'utf8');
             const stampedSw = rawSw.replace(
               /const CACHE_VERSION\s*=\s*'rp-skill-v\d+-[^']*';/,
-              `const CACHE_VERSION = 'rp-skill-v8-${buildStamp}';`
+              `const CACHE_VERSION = 'rp-skill-v10-${buildStamp}';`
             );
             fs.writeFileSync(distSwPath, stampedSw, 'utf8');
           }
