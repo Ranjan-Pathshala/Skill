@@ -13069,8 +13069,6 @@ select {
 #admin-subtabs-table-container > table td:first-child,
 #admin-eval-rules-table-container > table th:first-child,
 #admin-eval-rules-table-container > table td:first-child,
-#admin-live-tests-table-container > table th:first-child,
-#admin-live-tests-table-container > table td:first-child,
 #today-full-leaderboard-table-wrap > table th:first-child,
 #today-full-leaderboard-table-wrap > table td:first-child {
   position: sticky;
@@ -13085,10 +13083,37 @@ select {
 #admin-materials-table-container > table thead th:first-child,
 #admin-subtabs-table-container > table thead th:first-child,
 #admin-eval-rules-table-container > table thead th:first-child,
-#admin-live-tests-table-container > table thead th:first-child,
 #today-full-leaderboard-table-wrap > table thead th:first-child {
   z-index: 4;
   background: var(--surface-subtle, var(--background));
+}
+
+/* Unfreeze first column across Fee & Batch, Users, Expiring Accounts, Book Store, and Live Scheduled Tests on all viewports */
+#admin-sub-fees .table-responsive > table th:first-child,
+#admin-sub-fees .table-responsive > table td:first-child,
+#admin-sub-fees .table-responsive > table thead th:first-child,
+#admin-fees-manager-mount .table-responsive > table th:first-child,
+#admin-fees-manager-mount .table-responsive > table td:first-child,
+#admin-fees-manager-mount .table-responsive > table thead th:first-child,
+#admin-sub-users .table-responsive > table th:first-child,
+#admin-sub-users .table-responsive > table td:first-child,
+#admin-sub-users .table-responsive > table thead th:first-child,
+#admin-validity-and-parent-report-card .table-responsive > table th:first-child,
+#admin-validity-and-parent-report-card .table-responsive > table td:first-child,
+#admin-validity-and-parent-report-card .table-responsive > table thead th:first-child,
+#admin-sub-books .table-responsive > table th:first-child,
+#admin-sub-books .table-responsive > table td:first-child,
+#admin-sub-books .table-responsive > table thead th:first-child,
+#view-books .table-responsive > table th:first-child,
+#view-books .table-responsive > table td:first-child,
+#view-books .table-responsive > table thead th:first-child,
+#admin-live-tests-table-container > table th:first-child,
+#admin-live-tests-table-container > table td:first-child,
+#admin-live-tests-table-container > table thead th:first-child {
+  position: static !important;
+  left: auto !important;
+  z-index: auto !important;
+  box-shadow: none !important;
 }
 
 /* Fee Payment History scrolls cleanly without locking Plan/Batch column on mobile */
@@ -14072,4 +14097,93 @@ body.dark-mode .rp-ps-section-hint {
   }
 }
 
+/* Dark-mode col-1 unfreeze parity across Fee & Batch, Users, Expiring Accounts, Book Store, and Live Tests */
+[data-theme="dark"] #admin-sub-fees .table-responsive > table th:first-child,
+[data-theme="dark"] #admin-sub-fees .table-responsive > table td:first-child,
+[data-theme="dark"] #admin-fees-manager-mount .table-responsive > table th:first-child,
+[data-theme="dark"] #admin-fees-manager-mount .table-responsive > table td:first-child,
+[data-theme="dark"] #admin-sub-users .table-responsive > table th:first-child,
+[data-theme="dark"] #admin-sub-users .table-responsive > table td:first-child,
+[data-theme="dark"] #admin-validity-and-parent-report-card .table-responsive > table th:first-child,
+[data-theme="dark"] #admin-validity-and-parent-report-card .table-responsive > table td:first-child,
+[data-theme="dark"] #admin-sub-books .table-responsive > table th:first-child,
+[data-theme="dark"] #admin-sub-books .table-responsive > table td:first-child,
+[data-theme="dark"] #view-books .table-responsive > table th:first-child,
+[data-theme="dark"] #view-books .table-responsive > table td:first-child,
+[data-theme="dark"] #admin-live-tests-table-container > table th:first-child,
+[data-theme="dark"] #admin-live-tests-table-container > table td:first-child,
+body.dark-mode #admin-sub-fees .table-responsive > table th:first-child,
+body.dark-mode #admin-sub-fees .table-responsive > table td:first-child,
+body.dark-mode #admin-fees-manager-mount .table-responsive > table th:first-child,
+body.dark-mode #admin-fees-manager-mount .table-responsive > table td:first-child,
+body.dark-mode #admin-sub-users .table-responsive > table th:first-child,
+body.dark-mode #admin-sub-users .table-responsive > table td:first-child,
+body.dark-mode #admin-validity-and-parent-report-card .table-responsive > table th:first-child,
+body.dark-mode #admin-validity-and-parent-report-card .table-responsive > table td:first-child,
+body.dark-mode #admin-sub-books .table-responsive > table th:first-child,
+body.dark-mode #admin-sub-books .table-responsive > table td:first-child,
+body.dark-mode #view-books .table-responsive > table th:first-child,
+body.dark-mode #view-books .table-responsive > table td:first-child,
+body.dark-mode #admin-live-tests-table-container > table th:first-child,
+body.dark-mode #admin-live-tests-table-container > table td:first-child {
+  position: static !important;
+  left: auto !important;
+  z-index: auto !important;
+  box-shadow: none !important;
+}
 
+/* Student Tabs / Permissions modal viewport + text wrapping safeguards */
+#superadmin-permissions-modal {
+  padding: 8px !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+#superadmin-permissions-modal > .modal-content {
+  max-height: min(90vh, calc(100dvh - 16px)) !important;
+  width: min(740px, calc(100vw - 16px)) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+#superadmin-perm-scroll-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+@media (max-width: 768px) {
+  #superadmin-permissions-modal .rp-perm-sticky-header {
+    padding: 10px 12px !important;
+  }
+  #superadmin-perm-modal-title {
+    font-size: 14.5px !important;
+  }
+  #superadmin-perm-scroll-body {
+    padding: 12px !important;
+  }
+  #superadmin-permissions-modal .rp-perm-accordion > summary {
+    font-size: 12px !important;
+    padding: 9px 10px !important;
+    white-space: normal !important;
+  }
+  #superadmin-permissions-modal .rp-perm-sticky-footer {
+    padding: 10px 12px !important;
+  }
+  #superadmin-permissions-modal .rp-perm-sticky-footer .btn {
+    flex: 1 1 auto !important;
+    justify-content: center !important;
+  }
+
+  /* Evaluation Rule: Reading Time Before Transcription mobile layout safeguard */
+  #eval-steno-general-extra-row {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px !important;
+  }
+  #eval-steno-general-extra-row .form-group,
+  #eval-reading-time-mins,
+  #eval-reading-time-secs {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+}

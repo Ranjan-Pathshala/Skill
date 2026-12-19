@@ -1466,7 +1466,7 @@
         <table class="rp-admin-clean-table" style="min-width: 780px;">
           <thead>
             <tr>
-              <th class="rp-users-sticky-col" style="min-width: 215px;">Name, ID &amp; Status</th>
+              <th class="rp-users-sticky-col" style="min-width: 185px;">Name, ID &amp; Status</th>
               <th style="min-width: 195px;">Email &amp; Mobile</th>
               <th style="min-width: 165px;">Batch &amp; Access</th>
               <th style="min-width: 132px;">Role</th>
@@ -1542,10 +1542,10 @@
             </div>
           </div>
         </div>
-        <!-- Expiry Summary Report -->
-        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <div>
+        <!-- Expiry Summary Report (Enhanced with KPI Pills, Filter, Search, +30d & Pagination) -->
+        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap;">
+            <div style="min-width: 0;">
               <h4 style="margin: 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
                 <i class="fa-solid fa-triangle-exclamation" style="color: #d97706;"></i> Expiring Soon &amp; Expired Accounts
               </h4>
@@ -1553,12 +1553,25 @@
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.renderAdminValidityExpiryReport==='function') window.renderAdminValidityExpiryReport()"><i class="fa-solid fa-rotate"></i> Refresh</button>
           </div>
-          <div class="table-responsive" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface);">
-            <table class="rp-admin-clean-table">
+          <div id="admin-expiry-summary-strip" class="rp-expiry-summary-strip">
+            <button type="button" class="rp-expiry-pill is-active" data-expiry-filter="ALL" onclick="if(typeof window.setAdminValidityExpiryFilter==='function') window.setAdminValidityExpiryFilter('ALL')">All <strong id="admin-expiry-count-all">0</strong></button>
+            <button type="button" class="rp-expiry-pill is-expired" data-expiry-filter="EXPIRED" onclick="if(typeof window.setAdminValidityExpiryFilter==='function') window.setAdminValidityExpiryFilter('EXPIRED')">Expired <strong id="admin-expiry-count-expired">0</strong></button>
+            <button type="button" class="rp-expiry-pill is-soon" data-expiry-filter="SOON" onclick="if(typeof window.setAdminValidityExpiryFilter==='function') window.setAdminValidityExpiryFilter('SOON')">Expiring ≤14d <strong id="admin-expiry-count-soon">0</strong></button>
+          </div>
+          <div class="rp-toolbar-wrap" style="gap: 8px;">
+            <input type="text" id="admin-validity-expiry-search" class="form-control rp-toolbar-search" placeholder="Search student, ID, mobile, or batch..." oninput="if(typeof window.renderAdminValidityExpiryReport==='function') { window.paginateAdminValidityExpiry && window.paginateAdminValidityExpiry(-9999); window.renderAdminValidityExpiryReport(); }" style="min-height: 32px; font-size: 12px;">
+            <select id="admin-validity-expiry-status-filter" class="form-control rp-toolbar-select" onchange="if(typeof window.setAdminValidityExpiryFilter==='function') window.setAdminValidityExpiryFilter(this.value)" style="min-height: 32px; font-size: 12px;">
+              <option value="ALL">All Statuses</option>
+              <option value="EXPIRED">Expired Only</option>
+              <option value="SOON">Expiring Soon (≤14d)</option>
+            </select>
+          </div>
+          <div class="table-responsive" style="max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface);">
+            <table class="rp-admin-clean-table" style="min-width: 520px;">
               <thead>
                 <tr>
                   <th>Student</th>
-                  <th>Batch</th>
+                  <th>Batch &amp; Status</th>
                   <th>Expiry</th>
                   <th>Action</th>
                 </tr>
@@ -1567,6 +1580,11 @@
                 <tr><td colspan="4" style="text-align:center; padding:14px; color:var(--text-muted); font-size:12px;">Open this tab to load expiry status.</td></tr>
               </tbody>
             </table>
+          </div>
+          <div id="admin-validity-expiry-pagination-bar" class="rp-admin-pagination-bar" style="display: none; justify-content: space-between; align-items: center; gap: 8px; padding: 0 2px;">
+            <button type="button" id="admin-validity-expiry-prev-btn" class="btn btn-secondary btn-sm" onclick="if(typeof window.paginateAdminValidityExpiry==='function') window.paginateAdminValidityExpiry(-1)" disabled><i class="fa-solid fa-chevron-left"></i> Previous</button>
+            <span id="admin-validity-expiry-page-indicator" class="rp-admin-page-indicator" style="font-size: 12px; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums;">Page 1 of 1</span>
+            <button type="button" id="admin-validity-expiry-next-btn" class="btn btn-secondary btn-sm" onclick="if(typeof window.paginateAdminValidityExpiry==='function') window.paginateAdminValidityExpiry(1)" disabled>Next <i class="fa-solid fa-chevron-right"></i></button>
           </div>
         </div>
       </div>
@@ -2051,7 +2069,7 @@
             <h5 style="margin: 0; color: var(--secondary); font-size: 13.5px; font-weight: 800;"><i class="fa-solid fa-clock" style="color: #2563eb;"></i> Step 2. Exam Duration, Total Marks &amp; Minimum Passing Cutoff</h5>
             <span style="font-size: 10.5px; font-weight: 800; color: #2563eb; background: rgba(37,99,235,0.1); padding: 2px 8px; border-radius: 999px;">Core Timing &amp; Qualifying Criteria</span>
           </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 12px;">
             <div class="form-group" style="margin-bottom: 0;">
               <label id="eval-time-limit-field-label">⏱️ Full Exam Time Limit (Minutes) <span class="required-star">*</span></label>
               <input type="number" id="eval-time-limit" class="form-control" value="" placeholder="Enter time limit (mins)" min="1" max="300">
@@ -2066,7 +2084,7 @@
               <input type="hidden" id="eval-passing-marks" value="">
             </div>
           </div>
-          <div id="eval-steno-general-extra-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border);">
+          <div id="eval-steno-general-extra-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border);">
             <div class="form-group" style="margin-bottom: 0;">
               <label>Min Gross Stroke % Required to Qualify</label>
               <input type="number" id="eval-min-gross-stroke-pct" class="form-control" value="" placeholder="e.g., 80 (0 = None)" min="0" max="200" step="1">
@@ -2078,8 +2096,8 @@
             <div class="form-group" style="margin-bottom: 0;">
               <label>Reading Time Before Transcription (Min : Sec)</label>
               <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px;">
-                <input type="number" id="eval-reading-time-mins" class="form-control" value="" min="0" max="60" step="1" placeholder="Min (0 = Sec)" title="Minutes before transcription begins">
-                <input type="number" id="eval-reading-time-secs" class="form-control" value="" min="0" max="59" step="1" placeholder="Sec (1–59)" title="Extra seconds (can set as low as 0m 1s)">
+                <input type="number" id="eval-reading-time-mins" class="form-control" value="" min="0" max="60" step="1" placeholder="Min" aria-label="Reading time minutes" title="Minutes before transcription begins (0 for seconds only)">
+                <input type="number" id="eval-reading-time-secs" class="form-control" value="" min="0" max="59" step="1" placeholder="Sec (0-59)" aria-label="Reading time seconds" title="Extra seconds (can set as low as 0m 1s)">
               </div>
               <label style="display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); cursor: pointer;">
                 <input type="checkbox" id="eval-allow-skip-reading" checked style="width: auto; margin: 0;">
@@ -2103,7 +2121,7 @@
           </div>
 
           <!-- Row 1: Marks Allotted for Correct, Wrong, Unattempted & Passing Marks -->
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 12px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 12px; margin-bottom: 12px;">
             <div class="form-group" style="margin-bottom: 0;">
               <label style="color: #059669; font-weight: 800;">✔ Marks Allotted for Correct Answer (+)</label>
               <input type="number" id="eval-cbt-correct-marks" class="form-control" value="" placeholder="Enter +ve marks" min="0.1" max="50" step="0.25">
@@ -2123,7 +2141,7 @@
           </div>
 
           <!-- Row 2: CBT Exam Interface Mode (Admin Only) & Timer Mode -->
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; padding-top: 10px; border-top: 1px dashed var(--border);">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; margin-bottom: 14px; padding-top: 10px; border-top: 1px dashed var(--border);">
             <div class="form-group" style="margin-bottom: 0;">
               <label style="font-weight: 800; color: var(--primary);">🖥️ CBT Exam Interface (Set by Admin)</label>
               <select id="eval-cbt-interface-mode" class="form-control">
@@ -2173,7 +2191,7 @@
             </div>
 
             <!-- Requirement #16: Explicit Controls for Number of Sections, Questions per Section, Section Timing Mode (Timed vs No Section Timing), and Per-Section Timing -->
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; background: var(--background); border: 1px dashed rgba(37,99,235,0.35); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; align-items: end;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 10px; background: var(--background); border: 1px dashed rgba(37,99,235,0.35); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; align-items: end;">
               <div class="form-group" style="margin-bottom: 0;">
                 <label style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">🔢 How Many Sections to Create</label>
                 <input type="number" id="eval-cbt-num-sections" class="form-control" value="" min="1" max="20" step="1" placeholder="e.g. 4 Sections">
@@ -2285,7 +2303,7 @@
               </small>
             </div>
           </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border);">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 12px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border);">
             <div class="form-group" style="margin-bottom: 0;">
               <label>Error % Ignored (Grace Limit)</label>
               <input type="number" id="eval-ignore-error-pct" class="form-control" value="" placeholder="e.g., 5 (0 = None)" min="0" max="50" step="0.5">
@@ -2315,7 +2333,7 @@
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px;">
           <div id="eval-steno-security-section" style="background: var(--background); padding: 14px; border-radius: 10px; border: 1px solid var(--border); border-left: 4px solid #ef4444;">
             <h5 style="margin: 0 0 10px 0; color: var(--secondary); font-size: 13.5px; font-weight: 800;"><i class="fa-solid fa-shield-halved" style="color: #ef4444;"></i> Step 5A. Keyboard &amp; Anti-Cheat Controls</h5>
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 10px;">
               <div class="form-group" style="margin-bottom: 0;">
                 <label>⌫ Backspace Policy</label>
                 <select id="eval-backspace-mode" class="form-control" onchange="document.getElementById('group-eval-backspace-limit').style.display = (this.value === 'limited') ? 'block' : 'none';">
@@ -2350,7 +2368,7 @@
 
           <div id="eval-steno-display-section" style="background: var(--background); padding: 14px; border-radius: 10px; border: 1px solid var(--border); border-left: 4px solid #8b5cf6;">
             <h5 style="margin: 0 0 10px 0; color: var(--secondary); font-size: 13.5px; font-weight: 800;"><i class="fa-solid fa-desktop" style="color: #8b5cf6;"></i> Step 5B. Exam Interface &amp; Highlighting</h5>
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 10px;">
               <div class="form-group" style="margin-bottom: 0;">
                 <label>📜 Auto-Scroll Passage</label>
                 <select id="eval-autoscroll-mode" class="form-control" onchange="if(typeof window.toggleAutoScrollBehaviorField==='function') window.toggleAutoScrollBehaviorField()">
@@ -2611,7 +2629,7 @@
             </div>
 
             <!-- AUDIO-ONLY Dictation Controls (Hidden for Pitman, Typing, CBT) -->
-            <div class="live-type-field-group" data-live-types="audio" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 9px;">
+            <div class="live-type-field-group" data-live-types="audio" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); gap: 9px;">
               <div class="form-group" style="margin: 0;">
                 <label style="font-size: 11.5px;">Audio Playback Mode <span class="required-star">*</span></label>
                 <select id="live-test-custom-voice-mode" class="form-control" style="font-size: 12px; font-weight: 700;">
@@ -2638,7 +2656,7 @@
                 <label style="font-size: 11.5px;">Reading Time (Min : Sec)</label>
                 <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px;">
                   <input type="number" id="live-test-custom-reading-time" class="form-control" min="0" max="60" step="1" placeholder="Min">
-                  <input type="number" id="live-test-custom-reading-secs" class="form-control" min="0" max="59" step="1" placeholder="Sec (1–59)">
+                  <input type="number" id="live-test-custom-reading-secs" class="form-control" min="0" max="59" step="1" placeholder="Sec (0-59)">
                 </div>
               </div>
               <div class="form-group" style="margin: 0; display: flex; align-items: flex-end;">
@@ -2650,7 +2668,7 @@
             </div>
 
             <!-- WORD RANGE CONTROLS (Available for Audio, Pitman, AND Typing Live Tests) -->
-            <div class="live-type-field-group" data-live-types="audio,pitman,typingtest" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 9px;">
+            <div class="live-type-field-group" data-live-types="audio,pitman,typingtest" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 9px;">
               <div class="form-group" style="margin: 0;">
                 <label style="font-size: 11.5px;">Word Range From (Optional Slice)</label>
                 <input type="number" id="live-test-custom-word-from" class="form-control" min="1" placeholder="1" oninput="window.updateLiveTestAdjustedPassagePreview && window.updateLiveTestAdjustedPassagePreview()">

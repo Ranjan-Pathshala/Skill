@@ -5518,7 +5518,7 @@ export function handleEvalCategoryChange() {
   if (stenoWcSec) stenoWcSec.style.display = isCbt ? 'none' : 'block';
   if (stenoSecSec) stenoSecSec.style.display = isCbt ? 'none' : 'block';
   if (stenoDispSec) stenoDispSec.style.display = isCbt ? 'none' : 'block';
-  if (stenoGenExtra) stenoGenExtra.style.display = isCbt ? 'none' : 'flex';
+  if (stenoGenExtra) stenoGenExtra.style.display = isCbt ? 'none' : 'grid';
   if (bsModeCol) bsModeCol.style.display = isCbt ? 'none' : 'block';
   if (passAccGrp) passAccGrp.style.display = isCbt ? 'none' : 'block';
 

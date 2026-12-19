@@ -4783,16 +4783,57 @@ export function renderAdminFeeBuildersOnly() {
     }
   }
 
+let _adminFeeLedgerPage = 1;
+const ADMIN_FEE_LEDGER_PER_PAGE = 30;
+
+window.paginateAdminFeeLedger = function (direction) {
+    const rawLedger = (portalState.adminData && Array.isArray(portalState.adminData.feeLedger)) ? portalState.adminData.feeLedger : [];
+    const ledger = mergeAllManualZeroInvoices(rawLedger);
+    const totalPages = Math.max(1, Math.ceil(ledger.length / ADMIN_FEE_LEDGER_PER_PAGE));
+    _adminFeeLedgerPage = Math.max(1, Math.min(totalPages, _adminFeeLedgerPage + (Number(direction) || 0)));
+    renderAdminLedgerRowsOnly();
+    const secEl = document.getElementById('admin-fee-sec-ledger');
+    if (secEl && typeof secEl.scrollIntoView === 'function') {
+      secEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
+
 export function renderAdminLedgerRowsOnly() {
     const tbody = document.getElementById('admin-fee-ledger-tbody');
     if (!tbody) return;
     const rawLedger = (portalState.adminData && Array.isArray(portalState.adminData.feeLedger)) ? portalState.adminData.feeLedger : [];
     const ledger = mergeAllManualZeroInvoices(rawLedger);
+    const pagBar = document.getElementById('admin-fee-ledger-pagination-bar');
+    const prevBtn = document.getElementById('admin-fee-ledger-prev-btn');
+    const nextBtn = document.getElementById('admin-fee-ledger-next-btn');
+    const pageInd = document.getElementById('admin-fee-ledger-page-indicator');
+
     if (ledger.length === 0) {
+      _adminFeeLedgerPage = 1;
+      if (pagBar) pagBar.style.display = 'none';
+      if (prevBtn) prevBtn.disabled = true;
+      if (nextBtn) nextBtn.disabled = true;
+      if (pageInd) pageInd.textContent = 'Page 1 of 1 (0 records)';
       tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:16px; color:var(--text-muted); font-size:12.5px;">Fee ledger is empty. Student UPI submissions and verified payments will appear here automatically.</td></tr>`;
       return;
     }
-    tbody.innerHTML = ledger.map((r) => {
+
+    const totalPages = Math.max(1, Math.ceil(ledger.length / ADMIN_FEE_LEDGER_PER_PAGE));
+    if (_adminFeeLedgerPage > totalPages) _adminFeeLedgerPage = totalPages;
+    if (_adminFeeLedgerPage < 1) _adminFeeLedgerPage = 1;
+    const startIdx = (_adminFeeLedgerPage - 1) * ADMIN_FEE_LEDGER_PER_PAGE;
+    const pageRows = ledger.slice(startIdx, startIdx + ADMIN_FEE_LEDGER_PER_PAGE);
+
+    if (pagBar) pagBar.style.display = 'flex';
+    if (prevBtn) prevBtn.disabled = _adminFeeLedgerPage <= 1;
+    if (nextBtn) nextBtn.disabled = _adminFeeLedgerPage >= totalPages;
+    if (pageInd) {
+      const fromNum = startIdx + 1;
+      const toNum = startIdx + pageRows.length;
+      pageInd.textContent = `Page ${_adminFeeLedgerPage} of ${totalPages} (${fromNum}–${toNum} of ${ledger.length} records)`;
+    }
+
+    tbody.innerHTML = pageRows.map((r) => {
       const receiptNo = String(r.ReceiptNo || r.ReceiptID || '-');
       const safeRid = escapeHtml(receiptNo).replace(/'/g, "\\'");
       const stName = r.StudentName || r.UserName || r.UserID || '-';
@@ -4837,6 +4878,7 @@ export function renderAdminLedgerRowsOnly() {
 
 window.streamAdminFeeLedgerOneByOne = async function () {
     const streamed = [];
+    _adminFeeLedgerPage = 1;
     portalState.adminData = portalState.adminData || {};
     portalState.adminData.feeLedger = [];
     renderAdminLedgerRowsOnly();
@@ -5264,6 +5306,11 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
               </thead>
               <tbody id="admin-fee-ledger-tbody"></tbody>
             </table>
+          </div>
+          <div id="admin-fee-ledger-pagination-bar" class="rp-admin-pagination-bar" style="display: none; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; padding: 0 4px;">
+            <button type="button" id="admin-fee-ledger-prev-btn" class="btn btn-secondary btn-sm" onclick="window.paginateAdminFeeLedger(-1)" disabled><i class="fa-solid fa-chevron-left"></i> Previous</button>
+            <span id="admin-fee-ledger-page-indicator" class="rp-admin-page-indicator" style="font-size: 12.5px; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums;">Page 1 of 1</span>
+            <button type="button" id="admin-fee-ledger-next-btn" class="btn btn-secondary btn-sm" onclick="window.paginateAdminFeeLedger(1)" disabled>Next <i class="fa-solid fa-chevron-right"></i></button>
           </div>
         </div>
       </div>

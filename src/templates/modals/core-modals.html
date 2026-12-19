@@ -434,16 +434,16 @@
 
   <!-- 👉 UPGRADED: SUPERADMIN & ADMIN COMPLETE TAB ACCESS MODAL (ALL 11 STUDENT PORTAL TABS + ALL 11 ADMIN SUBTABS) -->
   <div class="modal-backdrop" id="superadmin-permissions-modal" style="z-index: 6300; display: none;">
-    <div class="modal-content" style="max-width: 740px; width: 95%; max-height: 90vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 16px; background: var(--surface); border: 1px solid var(--border);">
-      <div class="rp-perm-sticky-header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap;">
+    <div class="modal-content" style="max-width: 740px; width: 95%; max-height: min(90vh, calc(100dvh - 16px)); display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 16px; background: var(--surface); border: 1px solid var(--border);">
+      <div class="rp-perm-sticky-header" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: nowrap; flex-shrink: 0;">
         <div style="flex: 1 1 auto; min-width: 0;">
-          <h3 id="superadmin-perm-modal-title" style="margin: 0; color: var(--primary); font-size: 17px; line-height: 1.25;"><i class="fa-solid fa-user-shield"></i> Portal Navigation &amp; Access Control</h3>
-          <p id="superadmin-perm-modal-subtitle" style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Configure granular access across all Portal Navigation Tabs.</p>
+          <h3 id="superadmin-perm-modal-title" style="margin: 0; color: var(--primary); font-size: 16px; line-height: 1.25; overflow-wrap: anywhere;"><i class="fa-solid fa-user-shield"></i> Portal &amp; Access Control</h3>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" style="flex-shrink: 0; margin-left: auto;" aria-label="Close" onclick="closeSuperadminPermissionsModal()">&times;</button>
       </div>
-      <div style="overflow-y: auto; padding: 14px 20px; flex: 1;">
-        <p id="superadmin-perm-user-label" style="font-size: 13px; color: var(--secondary); font-weight: 800; margin: 0 0 10px 0;"></p>
+      <div id="superadmin-perm-scroll-body" style="overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; padding: 14px 16px; flex: 1 1 auto; min-height: 0;">
+        <p id="superadmin-perm-user-label" style="font-size: 13px; color: var(--secondary); font-weight: 800; margin: 0 0 4px 0; overflow-wrap: anywhere;"></p>
+        <p id="superadmin-perm-modal-subtitle" style="margin: 0 0 10px 0; font-size: 11.5px; color: var(--text-muted); line-height: 1.45; overflow-wrap: anywhere;">Configure granular access across all Portal Navigation Tabs.</p>
         <div id="superadmin-perm-locked-banner" style="display: none; align-items: center; gap: 8px; padding: 9px 12px; margin-bottom: 12px; border-radius: 9px; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.38); color: #92400e; font-size: 12px; font-weight: 700;">
           <i class="fa-solid fa-lock"></i>
           <span>Full Superadmin Access — Locked. Admin subtabs, upload scope, and material controls cannot be restricted on a Superadmin account.</span>
@@ -463,31 +463,31 @@
         </div>
         <div style="padding: 8px 10px; border-radius: 8px; background: rgba(37, 99, 235, 0.05); border: 1px solid rgba(37, 99, 235, 0.22); margin-bottom: 10px;">
           <div style="font-size: 11px; font-weight: 800; color: var(--primary); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.4px;"><i class="fa-solid fa-graduation-cap"></i> 7 Core Special Courses (Pick 1 or More)</div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 7px;">
-            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="audio" checked> Stenography Test</label>
-            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="pitman" checked> Pitman Book</label>
-            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="words" checked> Words &amp; Outlines</label>
-            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="typingtest" checked> Daily Typing Test</label>
-            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="cbttest" checked> Mock Exams (CBT)</label>
-            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="videocourse" checked> Video Courses</label>
-            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="pdf" checked> PDF Library</label>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 7px;">
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="audio" checked> Stenography Test</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="pitman" checked> Pitman Book</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="words" checked> Words &amp; Outlines</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="typingtest" checked> Daily Typing Test</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="cbttest" checked> Mock Exams (CBT)</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="videocourse" checked> Video Courses</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="pdf" checked> PDF Library</label>
           </div>
         </div>
         <div style="font-size: 11px; font-weight: 800; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.4px;">Companion Portal &amp; Utility Tabs</div>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 8px;">
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="dashboard" checked> Dashboard</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="batch-leaderboard" checked> Batch Leaderboard</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="batchhub" checked> Batch Monitor &amp; Communication</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="attendance-matrix" checked> Attendance &amp; Streak</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="planner-goals" checked> Study Planner</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="livetests" checked> Live Tests &amp; Contests</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="weak-vault" checked> Mistake Bank</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="learningtyping" checked> Typing for Beginners</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="cbt-revision" checked> Saved MCQs</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="test" checked> Results &amp; History</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="books" checked> RP Book Store</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="buy-plans" checked> Buy Plans &amp; Batch Store</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="feedback" checked> Help Desk &amp; Contacts</label>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px;">
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="dashboard" checked> Dashboard</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="batch-leaderboard" checked> Batch Leaderboard</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="batchhub" checked> Batch Monitor &amp; Communication</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="attendance-matrix" checked> Attendance &amp; Streak</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="planner-goals" checked> Study Planner</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="livetests" checked> Live Tests &amp; Contests</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="weak-vault" checked> Mistake Bank</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="learningtyping" checked> Typing for Beginners</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="cbt-revision" checked> Saved MCQs</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="test" checked> Results &amp; History</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="books" checked> RP Book Store</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="buy-plans" checked> Buy Plans &amp; Batch Store</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="student-portal-tab-chk" value="feedback" checked> Help Desk &amp; Contacts</label>
         </div>
         </div>
       </details>
@@ -496,27 +496,27 @@
       <details id="superadmin-admin-subtabs-perm-box" class="rp-perm-accordion" open>
         <summary><i class="fa-solid fa-shield-halved" style="color: var(--primary);"></i> 2. Admin Panel Subtab Access (All 16 Admin Subtabs)</summary>
         <div class="rp-perm-accordion-body">
-        <div style="display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 8px;">
+        <div style="display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
           <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-perm-chk').forEach(c => { if (!c.disabled) c.checked = true; })">Select All 16 Admin Subtabs</button>
           <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-perm-chk').forEach(c => { if (!c.disabled) c.checked = false; })">Clear All Admin Subtabs</button>
         </div>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 8px;">
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="content" checked> Content Uploaded</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="batch-discussion" checked> Batch Discussion Board</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="livetests" checked> Live Scheduled Tests</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="books" checked> Book Store</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="users"> User &amp; Tab Permissions</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="fees" checked> Batch &amp; Member Fees</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="attendance-matrix" checked> Attendance &amp; Streak Matrix</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="outline-replies" checked> Asked Outline Replies Desk</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="logs"> Security &amp; Audit Logs</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="subtabs" checked> Subtab Manager</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="evaluation" checked> Evaluation Rules</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="banner" checked> Banner &amp; Dashboard Promo</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="leaderboard" checked> Leaderboard</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="feedback-admin" checked> Feedbacks</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="scheduled-alerts" checked> Alerts, Email &amp; Telegram</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-perm-chk" value="enterprise-ops" checked> Enterprise &amp; Branch Ops</label>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px;">
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="content" checked> Content Uploaded</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="batch-discussion" checked> Batch Discussion Board</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="livetests" checked> Live Scheduled Tests</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="books" checked> Book Store</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="users"> User &amp; Tab Permissions</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="fees" checked> Batch &amp; Member Fees</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="attendance-matrix" checked> Attendance &amp; Streak Matrix</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="outline-replies" checked> Asked Outline Replies Desk</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="logs"> Security &amp; Audit Logs</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="subtabs" checked> Subtab Manager</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="evaluation" checked> Evaluation Rules</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="banner" checked> Banner &amp; Dashboard Promo</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="leaderboard" checked> Leaderboard</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="feedback-admin" checked> Feedbacks</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="scheduled-alerts" checked> Alerts, Email &amp; Telegram</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="enterprise-ops" checked> Enterprise &amp; Branch Ops</label>
         </div>
         </div>
       </details>
@@ -529,18 +529,18 @@
           <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-upload-type-chk').forEach(c => { if (!c.disabled) c.checked = true; })">All Material Types</button>
           <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-upload-type-chk').forEach(c => { if (!c.disabled) c.checked = false; })">Clear All</button>
         </div>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 8px;">
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="pdf" checked> PDF / Editorial</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="word" checked> Word &amp; Outlines</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="audio" checked> Stenography Test</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="pitman" checked> Pitman Shorthand</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="typingtest" checked> Daily Typing Test</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="learningtyping" checked> Typing for Beginners</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="videocourse" checked> Video Course Lecture</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="cbttest" checked> CBT Mock Test</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="video" checked> Reference Video</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="homework" checked> Homework</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="announcement" checked> Announcement</label>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px;">
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-upload-type-chk" value="pdf" checked> PDF / Editorial</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-upload-type-chk" value="word" checked> Word &amp; Outlines</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-upload-type-chk" value="audio" checked> Stenography Test</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-upload-type-chk" value="pitman" checked> Pitman Shorthand</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-upload-type-chk" value="typingtest" checked> Daily Typing Test</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-upload-type-chk" value="learningtyping" checked> Typing for Beginners</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-upload-type-chk" value="videocourse" checked> Video Course Lecture</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-upload-type-chk" value="cbttest" checked> CBT Mock Test</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-upload-type-chk" value="video" checked> Reference Video</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-upload-type-chk" value="homework" checked> Homework</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-upload-type-chk" value="announcement" checked> Announcement</label>
         </div>
         </div>
       </details>
@@ -549,7 +549,7 @@
       <details id="superadmin-admin-upload-batches-perm-box" class="rp-perm-accordion">
         <summary><i class="fa-solid fa-users-rectangle" style="color: #7c3aed;"></i> 4. Allowed Batches for Material Upload (Admin Scope)</summary>
         <div class="rp-perm-accordion-body">
-        <div style="display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 8px;">
+        <div style="display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
           <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="selectAllSuperadminPermUploadBatches(true)">All Batches</button>
           <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="selectAllSuperadminPermUploadBatches(false)">Clear Batches</button>
         </div>
@@ -567,7 +567,7 @@
         </div>
         <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 10px;">Control whether this Admin can view/open Free materials, Member-level materials, and which specific Batch materials they are allowed or blocked from accessing.</div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-bottom: 10px;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; margin-bottom: 10px;">
           <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; padding: 7px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);">
             <input type="checkbox" id="admin-mat-allow-free" checked>
             <span><i class="fa-solid fa-gift" style="color: #059669;"></i> Allow Free / Public / RP-Trial Materials</span>

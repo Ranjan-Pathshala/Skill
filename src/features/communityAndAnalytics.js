@@ -460,7 +460,51 @@ window.adminApplyEnrollmentValidity = async function(skipConfirm = false) {
         if (typeof showToast === 'function') showToast(`✅ Enrollment Validity updated: ${label}`, 'success');
     };
 
-window.renderAdminValidityExpiryReport = function() {
+let _adminValidityExpiryPage = 1;
+const ADMIN_VALIDITY_EXPIRY_PER_PAGE = 25;
+let _adminValidityExpiryFilterMode = 'ALL';
+
+window.setAdminValidityExpiryFilter = function (mode) {
+        const nextMode = ['ALL', 'EXPIRED', 'SOON'].includes(String(mode || '').toUpperCase())
+            ? String(mode).toUpperCase()
+            : 'ALL';
+        _adminValidityExpiryFilterMode = nextMode;
+        _adminValidityExpiryPage = 1;
+        const sel = document.getElementById('admin-validity-expiry-status-filter');
+        if (sel && sel.value !== nextMode) sel.value = nextMode;
+        if (typeof window.renderAdminValidityExpiryReport === 'function') {
+            window.renderAdminValidityExpiryReport();
+        }
+    };
+
+window.paginateAdminValidityExpiry = function (direction) {
+        _adminValidityExpiryPage = Math.max(1, _adminValidityExpiryPage + (Number(direction) || 0));
+        if (typeof window.renderAdminValidityExpiryReport === 'function') {
+            window.renderAdminValidityExpiryReport();
+        }
+    };
+
+window.quickExtendStudentValidityDays = function (userId, userName, days = 30) {
+        if (!userId) return;
+        window.promptAdminQuickExtendUserValidity(userId, userName);
+        const daysSel = document.getElementById('admin-validity-days-select');
+        const customDateEl = document.getElementById('admin-validity-custom-date');
+        if (customDateEl) customDateEl.value = '';
+        if (daysSel) {
+            const strDays = String(Number(days) || 30);
+            if (Array.from(daysSel.options).some((o) => o.value === strDays)) {
+                daysSel.value = strDays;
+            }
+            if (typeof window.syncAdminValidityDatePreview === 'function') {
+                window.syncAdminValidityDatePreview();
+            }
+        }
+        if (typeof window.adminApplyEnrollmentValidity === 'function') {
+            window.adminApplyEnrollmentValidity();
+        }
+    };
+
+window.renderAdminValidityExpiryReport = function () {
         const tbody = document.getElementById('admin-validity-expiry-report-body');
         if (!tbody) return;
         const users = (portalState.adminData && Array.isArray(portalState.adminData.users))
@@ -508,10 +552,14 @@ window.renderAdminValidityExpiryReport = function() {
             if (!dt) return;
             const daysLeft = Math.round((dt.getTime() - now.getTime()) / 86400000);
             if (dt <= soonLimit) {
+                const batchRaw = String(u.Batch || u.batch || 'RP-Trail').trim() || 'RP-Trail';
                 rows.push({
                     uid,
                     name: String(u.Name || u.name || uid),
-                    batch: String(u.Batch || u.batch || 'RP-Trail'),
+                    mobile: String(u.Mobile || u.mobile || '').trim(),
+                    batch: batchRaw,
+                    prevBatch: String(u.PreviousBatch || u.previousBatch || '').trim(),
+                    autoFree: Boolean(u.AutoSwitchedToFreeTier || u.autoSwitchedToFreeTier),
                     dateStr: dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
                     daysLeft,
                     isExpired: daysLeft < 0
@@ -519,21 +567,90 @@ window.renderAdminValidityExpiryReport = function() {
             }
         });
         rows.sort((a, b) => a.daysLeft - b.daysLeft);
-        if (rows.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:14px; color:var(--text-muted); font-size:12px;">No accounts are expired or expiring within the next 14 days.</td></tr>';
+
+        const expiredCount = rows.filter((r) => r.isExpired).length;
+        const soonCount = rows.length - expiredCount;
+        const allBadgeEl = document.getElementById('admin-expiry-count-all');
+        const expBadgeEl = document.getElementById('admin-expiry-count-expired');
+        const soonBadgeEl = document.getElementById('admin-expiry-count-soon');
+        if (allBadgeEl) allBadgeEl.textContent = String(rows.length);
+        if (expBadgeEl) expBadgeEl.textContent = String(expiredCount);
+        if (soonBadgeEl) soonBadgeEl.textContent = String(soonCount);
+
+        const selFilterEl = document.getElementById('admin-validity-expiry-status-filter');
+        const activeFilter = selFilterEl ? String(selFilterEl.value || _adminValidityExpiryFilterMode || 'ALL').toUpperCase() : _adminValidityExpiryFilterMode;
+        _adminValidityExpiryFilterMode = activeFilter;
+        document.querySelectorAll('#admin-expiry-summary-strip [data-expiry-filter]').forEach((btn) => {
+            btn.classList.toggle('is-active', btn.getAttribute('data-expiry-filter') === activeFilter);
+        });
+
+        const searchEl = document.getElementById('admin-validity-expiry-search');
+        const q = searchEl ? String(searchEl.value || '').trim().toLowerCase() : '';
+
+        const filtered = rows.filter((r) => {
+            if (activeFilter === 'EXPIRED' && !r.isExpired) return false;
+            if (activeFilter === 'SOON' && r.isExpired) return false;
+            if (q) {
+                const hay = `${r.name} ${r.uid} ${r.mobile} ${r.batch} ${r.prevBatch}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
+
+        const pagBar = document.getElementById('admin-validity-expiry-pagination-bar');
+        const prevBtn = document.getElementById('admin-validity-expiry-prev-btn');
+        const nextBtn = document.getElementById('admin-validity-expiry-next-btn');
+        const pageInd = document.getElementById('admin-validity-expiry-page-indicator');
+
+        if (filtered.length === 0) {
+            _adminValidityExpiryPage = 1;
+            if (pagBar) pagBar.style.display = 'none';
+            if (prevBtn) prevBtn.disabled = true;
+            if (nextBtn) nextBtn.disabled = true;
+            if (pageInd) pageInd.textContent = 'Page 1 of 1';
+            tbody.innerHTML = rows.length === 0
+                ? '<tr><td colspan="4" style="text-align:center; padding:16px; color:var(--text-muted); font-size:12px;">No accounts are expired or expiring within the next 14 days.</td></tr>'
+                : '<tr><td colspan="4" style="text-align:center; padding:16px; color:var(--text-muted); font-size:12px;">No matching expired or expiring accounts for this filter.</td></tr>';
             return;
         }
-        tbody.innerHTML = rows.slice(0, 50).map(r => {
+
+        const totalPages = Math.max(1, Math.ceil(filtered.length / ADMIN_VALIDITY_EXPIRY_PER_PAGE));
+        if (_adminValidityExpiryPage > totalPages) _adminValidityExpiryPage = totalPages;
+        if (_adminValidityExpiryPage < 1) _adminValidityExpiryPage = 1;
+        const startIdx = (_adminValidityExpiryPage - 1) * ADMIN_VALIDITY_EXPIRY_PER_PAGE;
+        const pageRows = filtered.slice(startIdx, startIdx + ADMIN_VALIDITY_EXPIRY_PER_PAGE);
+
+        if (pagBar) pagBar.style.display = 'flex';
+        if (prevBtn) prevBtn.disabled = _adminValidityExpiryPage <= 1;
+        if (nextBtn) nextBtn.disabled = _adminValidityExpiryPage >= totalPages;
+        if (pageInd) pageInd.textContent = `Page ${_adminValidityExpiryPage} of ${totalPages} (${filtered.length} accounts)`;
+
+        tbody.innerHTML = pageRows.map(r => {
             const safeUid = _escJsHtmlAttr(r.uid);
             const safeName = _escJsHtmlAttr(r.name);
             const badge = r.isExpired
-                ? `<span style="color:#dc2626; font-weight:800; font-size:11px; white-space:nowrap;">Expired (${Math.abs(r.daysLeft)}d ago)</span>`
-                : `<span style="color:#b45309; font-weight:800; font-size:11px; white-space:nowrap;">${r.daysLeft === 0 ? 'Expires Today' : `${r.daysLeft}d left`}</span>`;
+                ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:6px; background:rgba(220,38,38,0.12); color:#dc2626; font-weight:800; font-size:10.5px; white-space:nowrap;">Expired (${Math.abs(r.daysLeft)}d ago)</span>`
+                : `<span style="display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:6px; background:rgba(245,158,11,0.15); color:#b45309; font-weight:800; font-size:10.5px; white-space:nowrap;">${r.daysLeft === 0 ? 'Expires Today' : `${r.daysLeft}d left`}</span>`;
+            const displayBatch = r.batch.toLowerCase() === 'rp-trail' ? 'RP-Trial (Free)' : r.batch;
             return `<tr>
-                <td style="font-size:12px;"><strong style="color:var(--secondary);">${escapeHtml(r.name)}</strong><div class="mono-num" style="font-size:10.5px; color:var(--text-muted);">${escapeHtml(r.uid)}</div></td>
-                <td style="font-size:11.5px;">${escapeHtml(r.batch)}</td>
-                <td class="mono-num" style="font-size:11.5px; white-space:nowrap;">${escapeHtml(r.dateStr)}<div>${badge}</div></td>
-                <td style="white-space:nowrap;"><button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:11px;" onclick="promptAdminQuickExtendUserValidity('${safeUid}', '${safeName}')">Extend</button></td>
+                <td style="font-size:12px; vertical-align:top;">
+                  <strong style="color:var(--secondary);">${escapeHtml(r.name)}</strong>
+                  <div class="mono-num" style="font-size:10.5px; color:var(--text-muted);">${escapeHtml(r.uid)}${r.mobile && r.mobile !== '-' ? ` · ${escapeHtml(r.mobile)}` : ''}</div>
+                </td>
+                <td style="font-size:11.5px; vertical-align:top;">
+                  <div style="font-weight:700; color:var(--secondary);">${escapeHtml(displayBatch)}</div>
+                  ${r.autoFree ? `<div style="margin-top:2px; font-size:10px; font-weight:800; color:#b45309;">Auto-Switched Free${r.prevBatch ? ` (from ${escapeHtml(r.prevBatch)})` : ''}</div>` : ''}
+                </td>
+                <td class="mono-num" style="font-size:11.5px; white-space:nowrap; vertical-align:top;">
+                  <div style="font-weight:700; margin-bottom:2px;">${escapeHtml(r.dateStr)}</div>
+                  ${badge}
+                </td>
+                <td style="white-space:nowrap; vertical-align:top;">
+                  <div style="display:inline-flex; gap:5px; align-items:center;">
+                    <button type="button" class="btn btn-primary btn-sm" style="padding:3px 8px; font-size:11px; min-height:28px;" onclick="quickExtendStudentValidityDays('${safeUid}', '${safeName}', 30)" title="Quickly renew +30 Days on server">+30d</button>
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px; font-size:11px; min-height:28px;" onclick="promptAdminQuickExtendUserValidity('${safeUid}', '${safeName}')">Extend</button>
+                  </div>
+                </td>
             </tr>`;
         }).join('');
     };

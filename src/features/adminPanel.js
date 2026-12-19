@@ -5543,7 +5543,8 @@ export function renderAdminUsers() {
           </div>
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByBatch('RP-Trail')" style="cursor:pointer;" title="All registered users have permanent RP-Trial access (${freeOnlyU} Free-Only, ${paidBatchU} also in Paid Batches)">
             <span class="rp-saas-kpi-label">RP-Trial / Free</span>
-            <span class="rp-saas-kpi-value mono-num" style="color:#0284c7;">${rpTrailAllU} <span style="font-size:11.5px; font-weight:700; color:var(--text-muted);">(${freeOnlyU} Free · ${paidBatchU} Paid)</span></span>
+            <span class="rp-saas-kpi-value mono-num" style="color:#0284c7;">${rpTrailAllU}</span>
+            <span class="rp-users-kpi-sub mono-num">${freeOnlyU} Free · ${paidBatchU} Paid</span>
           </div>
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByKpi('ALL', 'blocked')" style="cursor:pointer;">
             <span class="rp-saas-kpi-label">Blocked</span>
@@ -5681,8 +5682,8 @@ export function renderAdminUsers() {
             const isMon = typeof isUserMonitorForBatch === 'function' && isUserMonitorForBatch(uId, b);
             const isFree = String(b).toLowerCase() === 'rp-trail';
             return `
-              <span style="display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:6px; background:${isFree ? 'rgba(245,158,11,0.14)' : (isMon ? 'rgba(245,158,11,0.18)' : 'rgba(79,70,229,0.08)')}; border:1px solid ${isFree ? 'rgba(245,158,11,0.45)' : (isMon ? 'rgba(245,158,11,0.55)' : 'rgba(79,70,229,0.22)')}; color:${isFree ? '#b45309' : (isMon ? '#b45309' : '#4f46e5')}; font-size:10.5px; font-weight:700;">
-                <span>${isMon ? '🎖️' : (isFree ? '🆓' : '👥')} ${safeEscape(b)}</span>
+              <span style="display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:6px; background:${isFree ? 'rgba(245,158,11,0.14)' : (isMon ? 'rgba(245,158,11,0.18)' : 'rgba(79,70,229,0.08)')}; border:1px solid ${isFree ? 'rgba(245,158,11,0.45)' : (isMon ? 'rgba(245,158,11,0.55)' : 'rgba(79,70,229,0.22)')}; color:${isFree ? '#b45309' : (isMon ? '#b45309' : '#4f46e5')}; font-size:10.5px; font-weight:700; max-width:100%; white-space:normal; word-break:break-word;">
+                <span>${isMon ? '🎖️' : (isFree ? '🆓' : '👥')} ${safeEscape(isFree ? 'RP-Trial' : b)}</span>
               </span>
             `;
           }).join('');
@@ -5704,7 +5705,7 @@ export function renderAdminUsers() {
             : ((!isSuperAdmin && (uRole === 'admin' || uRole === 'superadmin')) ? 'Only Superadmin can modify Admin/Superadmin roles' : '');
           const tr = document.createElement('tr');
           tr.innerHTML = `
-            <td class="rp-users-sticky-col" style="min-width: 215px; vertical-align: top;">
+            <td class="rp-users-sticky-col" style="min-width: 185px; vertical-align: top;">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <strong style="color:var(--secondary); font-size:13px;">${safeEscape(uName)}</strong>
                 ${monitorBatchesForUser.length > 0 ? `<span style="background:rgba(245,158,11,0.16); color:#b45309; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">🎖️ Monitor</span>` : ''}
@@ -6886,13 +6887,13 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
       const label = document.getElementById('superadmin-perm-user-label');
       if (modalTitleEl) {
         modalTitleEl.innerHTML = isAdminRole
-          ? `<i class="fa-solid fa-user-shield"></i> Portal Navigation &amp; Admin Subtab Access Control`
-          : `<i class="fa-solid fa-compass"></i> Student Portal Navigation &amp; Special Course Access`;
+          ? `<i class="fa-solid fa-user-shield"></i> Portal &amp; Admin Access Control`
+          : `<i class="fa-solid fa-compass"></i> Student Tabs &amp; Course Access`;
       }
       if (modalSubtitleEl) {
         modalSubtitleEl.innerText = isAdminRole
           ? 'Configure granular access across all 19 Portal Navigation Tabs, all 16 Admin Panel Subtabs, Upload Types, Upload Batches, and Material Viewing Scope.'
-          : 'Configure which of the 7 Core Special Courses and Companion Portal Tabs are unlocked for this student. (Weak Outline Vault, Touch-Typing Studio & CBT Revision are always available for all batches including Free Batch.)';
+          : 'Configure which of the 7 Core Special Courses and Companion Portal Tabs are unlocked for this student. (Mistake Bank, Typing for Beginners & Saved MCQs remain available across all batches including Free Batch.)';
       }
       const lockedBanner = document.getElementById('superadmin-perm-locked-banner');
       if (lockedBanner) {
@@ -6903,6 +6904,8 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
           ? `Configure Portal Tabs, Admin Subtabs & Material Access/Upload Scope for: ${userName || userId} (${roleLower.toUpperCase()})`
           : `Configure Student Portal Tabs & Special Course Access for: ${userName || userId} (${roleLower.toUpperCase()})`;
       }
+      const scrollBodyEl = document.getElementById('superadmin-perm-scroll-body');
+      if (scrollBodyEl) scrollBodyEl.scrollTop = 0;
 
       // 1. Populate all Student / Portal Navigation Tabs
       // Weak Outline Vault ('weak-vault'), Touch-Typing Studio ('learningtyping'), and CBT Revision ('cbt-revision')
