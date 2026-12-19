@@ -442,7 +442,7 @@ export function getAllowedAdminUploadBatchesForCurrentUser() {
 export function getAllowedAdminSubtabsForCurrentUser() {
   if (!portalState.currentUser) return [];
   const role = String(portalState.currentUser.role || '').toLowerCase();
-  const allTabs = ['batch-discussion', 'content', 'livetests', 'books', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'scheduled-alerts', 'enterprise-ops'];
+  const allTabs = ['batch-discussion', 'content', 'livetests', 'books', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'scheduled-alerts', 'enterprise-ops', 'power-suite'];
   if (role === 'superadmin') return allTabs;
   if (role !== 'admin') return [];
 
@@ -728,6 +728,7 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
   if (normalizedSub === 'books') targetId = 'admin-sub-books';
   if (normalizedSub === 'scheduled-alerts') targetId = 'admin-sub-scheduled-alerts';
   if (normalizedSub === 'enterprise-ops') targetId = 'admin-sub-enterprise-ops';
+  if (normalizedSub === 'power-suite') targetId = 'admin-sub-power-suite';
 
   if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
     const activeAdminBody = Array.from(document.querySelectorAll('#view-admin .admin-tab-body')).find(
@@ -868,6 +869,9 @@ export function triggerAdminRenderer(subTab) {
     if (typeof window.syncAdminLiveTestRankAutoSendUI === 'function') {
       try { window.syncAdminLiveTestRankAutoSendUI(); } catch (_e) {}
     }
+    if (typeof window.applyRoleAlertConfigToUI === 'function') {
+      try { window.applyRoleAlertConfigToUI(); } catch (_e) {}
+    }
     if (typeof loadAdminSystemAutomationStatus === 'function') {
       try { loadAdminSystemAutomationStatus(true); } catch (_e) {}
     }
@@ -875,6 +879,11 @@ export function triggerAdminRenderer(subTab) {
   if (subTab === 'enterprise-ops') {
     if (typeof window.renderAdminEnterpriseOpsSubtab === 'function') {
       window.renderAdminEnterpriseOpsSubtab();
+    }
+  }
+  if (subTab === 'power-suite') {
+    if (typeof window.renderAdminPowerSuite === 'function') {
+      window.renderAdminPowerSuite();
     }
   }
   if (typeof window.refreshAllDateInputStates === 'function') {

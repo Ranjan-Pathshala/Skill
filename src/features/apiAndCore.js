@@ -5875,11 +5875,19 @@ window.hydrateAdminAutoSendSchedulesFromServer = function(res) {
       const lrEmTm = document.getElementById('admin-live-rank-email-time-input');
       if (lrTgChk && lrAuto.telegramEnabled !== undefined) lrTgChk.checked = Boolean(lrAuto.telegramEnabled);
       if (lrStuEmChk && lrAuto.studentEmailNotificationsEnabled !== undefined) lrStuEmChk.checked = Boolean(lrAuto.studentEmailNotificationsEnabled);
-      if (lrEmChk && lrAuto.emailEnabled !== undefined) lrEmChk.checked = Boolean(lrAuto.emailEnabled) && (lrAuto.studentEmailNotificationsEnabled !== false);
+      if (lrEmChk && lrAuto.emailEnabled !== undefined) lrEmChk.checked = Boolean(lrAuto.emailEnabled);
       if (lrTgTm && typeof lrAuto.telegramTime === 'string') lrTgTm.value = /^\d{2}:\d{2}$/.test(lrAuto.telegramTime) ? lrAuto.telegramTime : '';
       if (lrEmTm && typeof lrAuto.emailTime === 'string') lrEmTm.value = /^\d{2}:\d{2}$/.test(lrAuto.emailTime) ? lrAuto.emailTime : '';
       try { localStorage.setItem('rp_admin_live_rank_auto_cfg', JSON.stringify(lrAuto)); } catch (_s) {}
       if (typeof window.syncLiveRankAutoBadgesUI === 'function') window.syncLiveRankAutoBadgesUI();
+    }
+  } catch (_e) {}
+  try {
+    if (res.roleAlertConfig && typeof res.roleAlertConfig === 'object') {
+      try { localStorage.setItem('rp_role_alert_config_v1', JSON.stringify(res.roleAlertConfig)); } catch (_rs) {}
+      if (typeof window.applyRoleAlertConfigToUI === 'function') window.applyRoleAlertConfigToUI(res.roleAlertConfig);
+    } else if (typeof window.applyRoleAlertConfigToUI === 'function') {
+      window.applyRoleAlertConfigToUI();
     }
   } catch (_e) {}
 };

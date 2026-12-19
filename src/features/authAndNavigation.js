@@ -2802,8 +2802,31 @@ export function savePortalNotificationsList(list) {
       } catch (e) {}
     }
 
+function isPortalAlertsEnabledForCurrentRole() {
+      try {
+        const raw = localStorage.getItem('rp_role_alert_config_v1');
+        if (!raw) return true;
+        const cfg = JSON.parse(raw);
+        if (!cfg || typeof cfg !== 'object') return true;
+        const cu = portalState.currentUser || {};
+        const roleLow = String(cu.role || '').toLowerCase().trim();
+        let roleKey = '';
+        if (roleLow === 'superadmin') roleKey = 'superadmin';
+        else if (roleLow === 'admin') roleKey = 'admin';
+        else if (roleLow === 'monitor' || roleLow === 'batch_monitor') roleKey = 'monitor';
+        else if (cu.isBatchMonitor === true) roleKey = 'monitor';
+        if (!roleKey || !cfg[roleKey]) return true;
+        if (cfg[roleKey].enabled === false) return false;
+        return cfg[roleKey].portalAlerts !== false;
+      } catch (_e) {
+        return true;
+      }
+    }
+
 export function pushPortalNotification(titleOrObj, message = '', category = 'info', actionTab = '') {
       const prefs = getUserCustomPreferences();
+      if (prefs.realtimeAlerts === 'off') return;
+      if (!isPortalAlertsEnabledForCurrentRole()) return;
       const list = getPortalNotificationsList();
       const nowMs = Date.now();
 
@@ -2852,11 +2875,13 @@ export function pushPortalNotification(titleOrObj, message = '', category = 'inf
       if (typeof syncUserCloudStateToBackend === 'function') {
         syncUserCloudStateToBackend(true);
       }
-      if (prefs.realtimeAlerts === 'off') return;
     }
 
 export function pushPortalNotificationsBatch(items) {
       if (!Array.isArray(items) || items.length === 0) return 0;
+      const prefs = getUserCustomPreferences();
+      if (prefs.realtimeAlerts === 'off') return 0;
+      if (!isPortalAlertsEnabledForCurrentRole()) return 0;
       const list = getPortalNotificationsList();
       const existingIds = new Set(list.map(x => String(x && x.id || '')));
       const existingKeys = new Set(list.map(x => _getAlertDedupeKey(x)).filter(Boolean));

@@ -12223,3 +12223,483 @@ body.dark-mode .rp-stamina-bar-track {
   }
 }
 
+/* ==========================================================================
+   SITE-WIDE MOBILE & RESPONSIVE UI POLISH (360px–412px + Desktop Hardening)
+   1. No mid-word wrapping on buttons, badges, pills & tabs
+   2. Single-line structured data, truncation & sticky-first-column tables
+   3. Scroll-snap mobile carousels (no clipped marquee text)
+   4. Balanced toolbars, filter bars, KPI grids & trimmed excess min-heights
+   5. Top-right pinned close buttons & sticky modal headers/footers
+   6. Root viewport overflow-x: clip guardrails (preserves position: sticky)
+   ========================================================================== */
+
+/* --- 1. Prevent mid-word wrapping on buttons, tab pills, badges & tags --- */
+.btn,
+.subtab-btn,
+.auth-tab-btn,
+.rp-enroll-filter-pill,
+.rp-extra-toggle-pill,
+.rp-segmented-btn,
+.rp-showcase-filter-btn,
+.rp-notif-mark-read-btn,
+.today-lb-tab-btn,
+.subtab-badge,
+.role-badge,
+.rp-admin-bar-count,
+.rp-notif-count-pill,
+.rp-ef-count,
+.badge,
+.status-badge {
+  white-space: nowrap;
+  flex-shrink: 0;
+  word-break: normal;
+  overflow-wrap: normal;
+  max-width: 100%;
+}
+
+.auth-tab-btn,
+.subtab-btn,
+.rp-enroll-filter-pill,
+.rp-extra-toggle-pill,
+.rp-showcase-filter-btn,
+.subtab-badge,
+.role-badge,
+.rp-admin-bar-count,
+.rp-notif-count-pill,
+.badge,
+.status-badge {
+  width: auto;
+  min-width: max-content;
+}
+
+#homework-count-badge,
+#btn-show-login,
+#btn-show-signup {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  word-break: normal !important;
+}
+
+/* Keep explicit full-width CTA buttons full width */
+#btn-login-submit,
+#btn-signup-submit,
+.btn.w-full,
+.btn-block {
+  width: 100%;
+  white-space: nowrap;
+}
+
+/* --- 2. Compact structured data & email/ID truncation --- */
+.mono-num,
+.tabular-nums,
+.rp-admin-bar-count,
+#homework-count-badge,
+.rp-fee-amount,
+.rp-metric-val {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Prevent emails/phone/IDs from splitting mid-word or mid-domain */
+td a[href^="mailto:"],
+td a[href^="tel:"],
+.rp-cell-email,
+.rp-cell-id,
+.rp-cell-phone,
+.rp-nowrap-data {
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.rp-cell-email,
+.rp-cell-id {
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+/* Form controls never clip awkwardly inside narrow flex containers */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea,
+.form-control {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+select.form-control,
+select {
+  text-overflow: ellipsis;
+}
+
+/* --- 2b. Wide data tables: horizontal scroll + sticky first column --- */
+.table-responsive,
+.table-container,
+#admin-materials-table-container,
+#admin-subtabs-table-container,
+#admin-eval-rules-table-container,
+#admin-live-tests-table-container,
+#admin-date-banners-table-container,
+#admin-banners-table-container,
+#admin-dashboard-banners-table-container,
+#today-full-leaderboard-table-wrap,
+#view-admin .table-responsive,
+#view-attendance-matrix .table-responsive,
+#view-batch-leaderboard .table-responsive {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+}
+
+.table-responsive > table th,
+.table-container > table th,
+#admin-materials-table-container > table th,
+#admin-subtabs-table-container > table th,
+#admin-eval-rules-table-container > table th,
+#admin-live-tests-table-container > table th,
+#admin-date-banners-table-container > table th,
+#admin-banners-table-container > table th,
+#admin-dashboard-banners-table-container > table th,
+#today-full-leaderboard-table-wrap > table th {
+  white-space: nowrap;
+}
+
+.table-responsive > table th:first-child,
+.table-responsive > table td:first-child,
+.table-container > table th:first-child,
+.table-container > table td:first-child,
+#admin-materials-table-container > table th:first-child,
+#admin-materials-table-container > table td:first-child,
+#admin-subtabs-table-container > table th:first-child,
+#admin-subtabs-table-container > table td:first-child,
+#admin-eval-rules-table-container > table th:first-child,
+#admin-eval-rules-table-container > table td:first-child,
+#admin-live-tests-table-container > table th:first-child,
+#admin-live-tests-table-container > table td:first-child,
+#today-full-leaderboard-table-wrap > table th:first-child,
+#today-full-leaderboard-table-wrap > table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.08);
+}
+
+.table-responsive > table thead th:first-child,
+.table-container > table thead th:first-child,
+#admin-materials-table-container > table thead th:first-child,
+#admin-subtabs-table-container > table thead th:first-child,
+#admin-eval-rules-table-container > table thead th:first-child,
+#admin-live-tests-table-container > table thead th:first-child,
+#today-full-leaderboard-table-wrap > table thead th:first-child {
+  z-index: 4;
+  background: var(--surface-subtle, var(--background));
+}
+
+[data-theme="dark"] .table-responsive > table th:first-child,
+[data-theme="dark"] .table-responsive > table td:first-child,
+[data-theme="dark"] .table-container > table th:first-child,
+[data-theme="dark"] .table-container > table td:first-child,
+body.dark-mode .table-responsive > table th:first-child,
+body.dark-mode .table-responsive > table td:first-child,
+body.dark-mode .table-container > table th:first-child,
+body.dark-mode .table-container > table td:first-child {
+  background: var(--surface);
+  box-shadow: 2px 0 8px -2px rgba(0, 0, 0, 0.45);
+}
+
+/* --- 3. Standardized toolbars & filter bars --- */
+.rp-catalog-search-row,
+.rp-books-filter-controls,
+.rp-batch-lb-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rp-full-lb-cat-row {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  gap: 8px;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+/* --- 4. Standardized modal & drawer headers (close pinned top-right) --- */
+.modal-header,
+.rp-perm-sticky-header,
+.rp-notif-drawer-head {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  flex-wrap: nowrap !important;
+}
+
+/* Allow exam bar header to keep its specialized compact row layout */
+#active-test-modal-header {
+  flex-wrap: wrap !important;
+  align-items: center !important;
+}
+
+.modal-header > :first-child,
+.rp-perm-sticky-header > :first-child,
+.rp-notif-drawer-head > .rp-notif-drawer-title-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rp-notif-drawer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  margin-left: auto;
+}
+
+.rp-viewer-close-btn,
+.rp-notif-close-btn,
+.modal-header > button[aria-label="Close"],
+.modal-header > .rp-viewer-close-btn,
+.rp-perm-sticky-header > button,
+.rp-modal-pinned-header button[aria-label="Close"] {
+  flex-shrink: 0 !important;
+  margin-left: auto !important;
+  align-self: flex-start !important;
+}
+
+.modal-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 30;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.rp-modal-pinned-header {
+  position: sticky;
+  top: 0;
+  z-index: 35;
+}
+
+/* --- 5. Global viewport overflow guardrails (preserves sticky) --- */
+html,
+body,
+#app-root,
+.app-view,
+main {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+#active-test-modal-header,
+.rp-cbt-top-header {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* --- 6. Tablet / Mobile Responsive Refinements (<= 768px) --- */
+@media (max-width: 768px) {
+  /* Convert marquee strip into clean scroll-snap horizontal carousel */
+  .rp-showcase-marquee-viewport {
+    overflow-x: auto !important;
+    scroll-snap-type: x mandatory !important;
+    -webkit-overflow-scrolling: touch;
+    padding: 8px 16px 14px !important;
+    mask-image: none !important;
+    -webkit-mask-image: none !important;
+  }
+
+  .rp-showcase-marquee-rail {
+    animation: none !important;
+    transform: none !important;
+    width: max-content !important;
+  }
+
+  .rp-showcase-marquee-group[aria-hidden="true"] {
+    display: none !important;
+  }
+
+  .rp-marquee-feature-card {
+    scroll-snap-align: start !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* Trim excessive fixed min-heights inside cards/forms on narrow screens */
+  #pitman-outline-svg-stage {
+    min-height: 130px !important;
+  }
+
+  .rp-auth-split-shell,
+  .auth-split-card,
+  .rp-auth-card,
+  .rp-view-panel {
+    min-height: 0 !important;
+  }
+
+  /* Non-fullscreen modals fit comfortably and scroll internally */
+  .modal-content:not([style*="100dvh"]),
+  .rp-pro-modal-card {
+    max-height: 92dvh !important;
+    max-width: calc(100vw - 16px) !important;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .modal-header {
+    position: sticky;
+    top: 0;
+    z-index: 35;
+    background: var(--surface);
+  }
+
+  #ref-video-top-bar {
+    background: #0f172a;
+  }
+}
+
+/* --- 7. Narrow Phone Audit Rules (360px–640px) --- */
+@media (max-width: 640px) {
+  /* Comfortable mobile tap targets on action buttons */
+  .btn:not(.btn-icon):not(.rp-star-btn):not(.rp-viewer-ico-btn):not(.rp-notif-close-btn) {
+    min-height: 36px;
+    padding-inline: 11px;
+  }
+
+  .rp-viewer-close-btn,
+  .rp-notif-close-btn,
+  .rp-modal-pinned-header button[aria-label="Close"] {
+    min-width: 34px;
+    min-height: 34px;
+  }
+
+  /* Prevent orphaned single buttons in filter bars & toolbars */
+  .rp-catalog-search-row > input,
+  .rp-catalog-search-row > select,
+  .rp-books-filter-controls > input,
+  .rp-books-filter-controls > select,
+  .rp-batch-lb-controls > input,
+  .rp-batch-lb-controls > select {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .rp-catalog-search-row > .btn,
+  .rp-books-filter-controls > .btn,
+  .rp-batch-lb-controls > .btn {
+    flex: 1 1 calc(50% - 4px);
+    justify-content: center;
+  }
+
+  /* Balanced 2-column KPI / metric grids on phone viewports */
+  .rp-kpi-grid,
+  .stats-grid,
+  .dashboard-kpi-grid,
+  .admin-kpi-grid,
+  #admin-power-suite-root .as-kpi-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  /* Keep notification drawer header single-line with pinned close */
+  .rp-notif-drawer {
+    width: min(100vw, 400px) !important;
+    max-width: 100vw !important;
+  }
+
+  .rp-notif-mark-read-btn {
+    padding: 5px 9px !important;
+    font-size: 11px !important;
+    min-height: 32px !important;
+  }
+
+  /* Live test / exam headers never push timer, Pause, or Exit off-screen */
+  #active-test-modal-header {
+    padding: 6px 8px !important;
+    gap: 5px !important;
+  }
+
+  #active-test-modal-header button,
+  .rp-cbt-top-header .rp-cbt-header-actions button {
+    font-size: 11px !important;
+    padding: 4px 8px !important;
+    min-height: 30px !important;
+  }
+
+  .rp-cbt-top-header {
+    padding: 6px 8px !important;
+    gap: 6px !important;
+    flex-wrap: wrap !important;
+  }
+
+  .rp-cbt-top-header .rp-cbt-header-actions {
+    flex-wrap: wrap !important;
+    max-width: 100% !important;
+    gap: 4px !important;
+  }
+
+  /* Auth tab switcher stays single-line side-by-side */
+  .auth-tabs,
+  .rp-auth-tabs {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  .auth-tab-btn {
+    min-width: 0;
+    justify-content: center;
+    padding: 8px 10px;
+  }
+
+  /* Table email truncation tighter on phones */
+  .rp-cell-email,
+  .rp-cell-id {
+    max-width: 165px;
+  }
+
+  /* Prevent orphaned modal footer buttons */
+  .modal-footer,
+  .rp-modal-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .modal-footer > .btn {
+    flex: 1 1 calc(50% - 4px);
+    justify-content: center;
+  }
+
+  /* Ensure Student 360 & Admin Power Suite cards fit cleanly at 360px */
+  #rp-student-360-drawer > div {
+    width: 100% !important;
+    max-width: 100vw !important;
+    padding: 16px !important;
+  }
+
+  #admin-power-suite-root {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+}
+
+/* --- 8. Ensure Power Suite ops-v2 header/grid buttons stay crisp --- */
+#admin-power-suite-root button,
+#admin-power-suite-root .btn {
+  white-space: nowrap;
+}
+#admin-power-suite-root table {
+  min-width: 520px;
+}

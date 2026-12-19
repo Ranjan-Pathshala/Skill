@@ -636,11 +636,13 @@ window.syncAdminDailyReportBadgesOnly = function() {
         }
     };
 
-window.saveAdminDailyReportPrefsLocal = function() {
+window.saveAdminDailyReportPrefsLocal = function(skipServerSync = false) {
         try {
             const snap = window.syncAdminDailyReportBadgesOnly();
             if (!snap) return;
-            // Debounced persistence to Google Sheets ONLY on explicit user changes
+            const roleLow = String((portalState.currentUser && portalState.currentUser.role) || '').toLowerCase();
+            if (skipServerSync || roleLow !== 'superadmin') return;
+            // Debounced persistence to Google Sheets ONLY on explicit user changes by Superadmin
             if (typeof apiCall === 'function' && portalState.currentUser) {
               clearTimeout(window._rpDailyPrefsSheetSyncTimer);
               window._rpDailyPrefsSheetSyncTimer = setTimeout(() => {
@@ -662,7 +664,8 @@ window.toggleAdminDailyAutoChannel = async function(channel, forceVal) {
         const chk = document.getElementById(isTg ? 'admin-daily-report-tg-chk' : 'admin-daily-report-email-chk');
         const nextVal = typeof forceVal === 'boolean' ? forceVal : !(chk ? chk.checked : true);
         if (chk) chk.checked = nextVal;
-        window.saveAdminDailyReportPrefsLocal();
+        clearTimeout(window._rpDailyPrefsSheetSyncTimer);
+        window.saveAdminDailyReportPrefsLocal(true);
         await window.triggerAdminSetupDailyCategoryReportTrigger();
     };
 
@@ -806,7 +809,8 @@ window.triggerAdminSetupDailyCategoryReportTrigger = async function() {
         const emailEnabled = emChk ? Boolean(emChk.checked) : true;
         const [tgHr, tgMin] = telegramTime.split(':').map(n => parseInt(n, 10));
         const [emHr, emMin] = emailTime.split(':').map(n => parseInt(n, 10));
-        if (typeof window.saveAdminDailyReportPrefsLocal === 'function') window.saveAdminDailyReportPrefsLocal();
+        clearTimeout(window._rpDailyPrefsSheetSyncTimer);
+        if (typeof window.saveAdminDailyReportPrefsLocal === 'function') window.saveAdminDailyReportPrefsLocal(true);
         if (statusEl) statusEl.innerHTML = `<span style="color:var(--primary); font-weight:800;"><i class="fas fa-spinner fa-spin"></i> Saving Daily Auto-Send schedule (Telegram &amp; Email)...</span>`;
         try {
             if (typeof apiCall === 'function') {
@@ -852,7 +856,7 @@ window.syncLiveRankAutoBadgesUI = function() {
         const stuEmBadge = document.getElementById('admin-livetest-student-email-badge');
         const tgOn = tgChk ? Boolean(tgChk.checked) : true;
         const stuEmOn = stuEmChk ? Boolean(stuEmChk.checked) : true;
-        const emOn = stuEmOn && (emChk ? Boolean(emChk.checked) : true);
+        const emOn = emChk ? Boolean(emChk.checked) : true;
         if (tgBtn) tgBtn.textContent = tgOn ? 'Pause' : 'Restart';
         if (emBtn) emBtn.textContent = emOn ? 'Pause' : 'Restart';
         if (stuEmBtn) stuEmBtn.textContent = stuEmOn ? 'Stop Emails' : 'Resume Emails';
@@ -861,8 +865,8 @@ window.syncLiveRankAutoBadgesUI = function() {
           tgBadge.style.color = tgOn ? '#0284c7' : '#64748b';
         }
         if (emBadge) {
-          emBadge.textContent = emOn ? 'ON' : (stuEmOn ? 'PAUSED' : 'STOPPED');
-          emBadge.style.color = emOn ? '#059669' : '#dc2626';
+          emBadge.textContent = emOn ? (stuEmOn ? 'ON' : 'STAFF ONLY') : 'PAUSED';
+          emBadge.style.color = emOn ? (stuEmOn ? '#059669' : '#d97706') : '#64748b';
         }
         if (stuEmBadge) {
           stuEmBadge.textContent = stuEmOn ? 'ON' : 'STOPPED';
@@ -879,7 +883,7 @@ window.saveAdminLiveTestRankAutoSendConfig = async function() {
         const emTimeEl = document.getElementById('admin-live-rank-email-time-input');
         const telegramEnabled = tgChk ? Boolean(tgChk.checked) : true;
         const studentEmailNotificationsEnabled = stuEmChk ? Boolean(stuEmChk.checked) : true;
-        const emailEnabled = studentEmailNotificationsEnabled && (emChk ? Boolean(emChk.checked) : true);
+        const emailEnabled = emChk ? Boolean(emChk.checked) : true;
         const telegramTime = (tgTimeEl && /^\d{2}:\d{2}$/.test(tgTimeEl.value)) ? tgTimeEl.value : '';
         const emailTime = (emTimeEl && /^\d{2}:\d{2}$/.test(emTimeEl.value)) ? emTimeEl.value : '';
         try {
@@ -903,9 +907,7 @@ window.saveAdminLiveTestRankAutoSendConfig = async function() {
                 }, true);
                 if (res && res.success && typeof showToast === 'function') {
                     showToast(
-                      studentEmailNotificationsEnabled
-                        ? `Live Test Notifications saved (TG: ${telegramEnabled ? (telegramTime || 'Immediate') : 'Paused'} | Student Emails: ${emailEnabled ? (emailTime || 'ON') : 'Paused'}).`
-                        : 'Live Test email notifications to student email IDs are now STOPPED (Telegram alerts remain active).',
+                      `Live Test Notifications saved (TG: ${telegramEnabled ? (telegramTime || 'Immediate') : 'Paused'} | Rank PDF: ${emailEnabled ? (emailTime || 'Immediate') : 'Paused'} | Student Emails: ${studentEmailNotificationsEnabled ? 'ON' : 'STOPPED'}).`,
                       'success'
                     );
                     return;
@@ -920,22 +922,169 @@ window.toggleAdminLiveRankAutoChannel = async function(channel, forceVal) {
         const chk = document.getElementById(isTg ? 'admin-live-rank-tg-chk' : 'admin-live-rank-email-chk');
         const nextVal = typeof forceVal === 'boolean' ? forceVal : !(chk ? chk.checked : true);
         if (chk) chk.checked = nextVal;
-        if (!isTg && nextVal) {
-          const stuEmChk = document.getElementById('admin-livetest-student-email-toggle');
-          if (stuEmChk) stuEmChk.checked = true;
-        }
         await window.saveAdminLiveTestRankAutoSendConfig();
     };
 
 window.toggleAdminLiveTestStudentEmails = async function(forceVal) {
         const stuEmChk = document.getElementById('admin-livetest-student-email-toggle');
-        const emChk = document.getElementById('admin-live-rank-email-chk');
         const nextVal = typeof forceVal === 'boolean' ? forceVal : !(stuEmChk ? stuEmChk.checked : true);
         if (stuEmChk) stuEmChk.checked = nextVal;
-        if (emChk && !nextVal) emChk.checked = false;
-        if (emChk && nextVal) emChk.checked = true;
         await window.saveAdminLiveTestRankAutoSendConfig();
     };
+
+const DEFAULT_ROLE_ALERT_CONFIG = {
+    superadmin: { enabled: true, dailyReportEmail: true, liveRankEmail: true, scorecardCopyEmail: true, portalAlerts: true },
+    admin: { enabled: true, dailyReportEmail: true, liveRankEmail: true, scorecardCopyEmail: true, portalAlerts: true },
+    monitor: { enabled: true, dailyReportEmail: true, liveRankEmail: true, scorecardCopyEmail: true, portalAlerts: true }
+};
+
+window.getRoleAlertConfigState = function() {
+    let saved = null;
+    try {
+        saved = JSON.parse(localStorage.getItem('rp_role_alert_config_v1') || 'null');
+    } catch (_e) {}
+    const src = (saved && typeof saved === 'object') ? saved : {};
+    const out = {};
+    ['superadmin', 'admin', 'monitor'].forEach((rk) => {
+        const d = DEFAULT_ROLE_ALERT_CONFIG[rk];
+        const s = (src[rk] && typeof src[rk] === 'object') ? src[rk] : {};
+        out[rk] = {
+            enabled: s.enabled !== undefined ? Boolean(s.enabled) : d.enabled,
+            dailyReportEmail: s.dailyReportEmail !== undefined ? Boolean(s.dailyReportEmail) : d.dailyReportEmail,
+            liveRankEmail: s.liveRankEmail !== undefined ? Boolean(s.liveRankEmail) : d.liveRankEmail,
+            scorecardCopyEmail: s.scorecardCopyEmail !== undefined ? Boolean(s.scorecardCopyEmail) : d.scorecardCopyEmail,
+            portalAlerts: s.portalAlerts !== undefined ? Boolean(s.portalAlerts) : d.portalAlerts
+        };
+    });
+    return out;
+};
+
+window.applyRoleAlertConfigToUI = function(cfgOpt) {
+    const cfg = cfgOpt || window.getRoleAlertConfigState();
+    const isSuper = String((portalState.currentUser && portalState.currentUser.role) || '').toLowerCase() === 'superadmin';
+    const saveBtn = document.getElementById('admin-role-alerts-save-btn');
+    const roNote = document.getElementById('admin-role-alerts-readonly-note');
+    if (saveBtn) saveBtn.disabled = !isSuper;
+    if (roNote) roNote.style.display = isSuper ? 'none' : 'block';
+
+    ['superadmin', 'admin', 'monitor'].forEach((rk) => {
+        const b = cfg[rk] || DEFAULT_ROLE_ALERT_CONFIG[rk];
+        const masterEl = document.getElementById(`role-alert-${rk}-enabled`);
+        if (masterEl) {
+            masterEl.checked = Boolean(b.enabled);
+            masterEl.disabled = !isSuper;
+        }
+        const subKeys = ['dailyReportEmail', 'liveRankEmail', 'scorecardCopyEmail', 'portalAlerts'];
+        let activeCount = 0;
+        subKeys.forEach((sk) => {
+            const el = document.getElementById(`role-alert-${rk}-${sk}`);
+            if (el) {
+                el.checked = Boolean(b[sk]);
+                el.disabled = !isSuper || !b.enabled;
+            }
+            if (b[sk]) activeCount++;
+        });
+        const badge = document.getElementById(`role-alert-${rk}-badge`);
+        if (badge) {
+            if (!b.enabled || activeCount === 0) {
+                badge.textContent = 'OFF';
+                badge.style.color = '#dc2626';
+                badge.style.background = 'rgba(220,38,38,0.14)';
+            } else if (activeCount === subKeys.length) {
+                badge.textContent = 'ON';
+                badge.style.color = '#059669';
+                badge.style.background = 'rgba(16,185,129,0.14)';
+            } else {
+                badge.textContent = `${activeCount}/${subKeys.length} ON`;
+                badge.style.color = '#d97706';
+                badge.style.background = 'rgba(245,158,11,0.14)';
+            }
+        }
+    });
+};
+
+window.readRoleAlertConfigFromUI = function() {
+    const out = {};
+    ['superadmin', 'admin', 'monitor'].forEach((rk) => {
+        const masterEl = document.getElementById(`role-alert-${rk}-enabled`);
+        out[rk] = {
+            enabled: masterEl ? Boolean(masterEl.checked) : true,
+            dailyReportEmail: Boolean(document.getElementById(`role-alert-${rk}-dailyReportEmail`)?.checked ?? true),
+            liveRankEmail: Boolean(document.getElementById(`role-alert-${rk}-liveRankEmail`)?.checked ?? true),
+            scorecardCopyEmail: Boolean(document.getElementById(`role-alert-${rk}-scorecardCopyEmail`)?.checked ?? true),
+            portalAlerts: Boolean(document.getElementById(`role-alert-${rk}-portalAlerts`)?.checked ?? true)
+        };
+    });
+    return out;
+};
+
+window.toggleRoleAlertMaster = function(roleKey, checked) {
+    const cfg = window.readRoleAlertConfigFromUI();
+    if (!cfg[roleKey]) return;
+    cfg[roleKey].enabled = Boolean(checked);
+    try { localStorage.setItem('rp_role_alert_config_v1', JSON.stringify(cfg)); } catch (_e) {}
+    window.applyRoleAlertConfigToUI(cfg);
+};
+
+window.toggleRoleAlertItem = function(roleKey, fieldKey, checked) {
+    const cfg = window.readRoleAlertConfigFromUI();
+    if (!cfg[roleKey]) return;
+    cfg[roleKey][fieldKey] = Boolean(checked);
+    try { localStorage.setItem('rp_role_alert_config_v1', JSON.stringify(cfg)); } catch (_e) {}
+    window.applyRoleAlertConfigToUI(cfg);
+};
+
+window.saveAdminRoleAlertConfig = async function() {
+    const roleLow = String((portalState.currentUser && portalState.currentUser.role) || '').toLowerCase();
+    const statusEl = document.getElementById('admin-role-alerts-status-msg');
+    if (roleLow !== 'superadmin') {
+        if (typeof showToast === 'function') showToast('Only Superadmin can save global role alert rules.', 'error');
+        return;
+    }
+    const cfg = window.readRoleAlertConfigFromUI();
+    try { localStorage.setItem('rp_role_alert_config_v1', JSON.stringify(cfg)); } catch (_e) {}
+    window.applyRoleAlertConfigToUI(cfg);
+    if (statusEl) statusEl.innerHTML = '<span style="color:var(--primary); font-weight:700;"><i class="fas fa-spinner fa-spin"></i> Saving role-based alert rules...</span>';
+    const b = (v) => (v ? 'Yes' : 'No');
+    const payload = {
+        ALERT_SUPERADMIN_ENABLED: b(cfg.superadmin.enabled),
+        ALERT_SUPERADMIN_DAILY_EMAIL: b(cfg.superadmin.dailyReportEmail),
+        ALERT_SUPERADMIN_LIVERANK_EMAIL: b(cfg.superadmin.liveRankEmail),
+        ALERT_SUPERADMIN_SCORECARD_EMAIL: b(cfg.superadmin.scorecardCopyEmail),
+        ALERT_SUPERADMIN_PORTAL: b(cfg.superadmin.portalAlerts),
+        ALERT_ADMIN_ENABLED: b(cfg.admin.enabled),
+        ALERT_ADMIN_DAILY_EMAIL: b(cfg.admin.dailyReportEmail),
+        ALERT_ADMIN_LIVERANK_EMAIL: b(cfg.admin.liveRankEmail),
+        ALERT_ADMIN_SCORECARD_EMAIL: b(cfg.admin.scorecardCopyEmail),
+        ALERT_ADMIN_PORTAL: b(cfg.admin.portalAlerts),
+        ALERT_MONITOR_ENABLED: b(cfg.monitor.enabled),
+        ALERT_MONITOR_DAILY_EMAIL: b(cfg.monitor.dailyReportEmail),
+        ALERT_MONITOR_LIVERANK_EMAIL: b(cfg.monitor.liveRankEmail),
+        ALERT_MONITOR_SCORECARD_EMAIL: b(cfg.monitor.scorecardCopyEmail),
+        ALERT_MONITOR_PORTAL: b(cfg.monitor.portalAlerts)
+    };
+    try {
+        if (typeof apiCall === 'function') {
+            const res = await apiCall('saveSettings', payload, true);
+            if (res && res.success) {
+                if (res.roleAlertConfig) {
+                    try { localStorage.setItem('rp_role_alert_config_v1', JSON.stringify(res.roleAlertConfig)); } catch (_e) {}
+                    window.applyRoleAlertConfigToUI(res.roleAlertConfig);
+                }
+                const msg = `Role alert rules saved! Superadmin: ${cfg.superadmin.enabled ? 'ON' : 'OFF'} | Admin: ${cfg.admin.enabled ? 'ON' : 'OFF'} | Monitor: ${cfg.monitor.enabled ? 'ON' : 'OFF'}.`;
+                if (statusEl) statusEl.innerHTML = `<span style="color:#059669; font-weight:800;">✅ ${escapeHtml(msg)}</span>`;
+                if (typeof showToast === 'function') showToast(msg, 'success');
+                return;
+            }
+            const errMsg = (res && res.message) || 'Could not save role alert rules.';
+            if (statusEl) statusEl.innerHTML = `<span style="color:#dc2626; font-weight:800;">⚠️ ${escapeHtml(errMsg)}</span>`;
+            if (typeof showToast === 'function') showToast(errMsg, 'error');
+            return;
+        }
+    } catch (e) {
+        if (statusEl) statusEl.innerHTML = `<span style="color:#dc2626; font-weight:800;">⚠️ ${escapeHtml(e && e.message ? e.message : 'Network error saving role alert rules.')}</span>`;
+    }
+};
 
 window.exportAdminDailyAllTestResultPdf = function() {
         const todayIso = (typeof getLocalDateString === 'function') ? getLocalDateString() : new Date().toISOString().slice(0, 10);

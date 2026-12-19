@@ -2724,6 +2724,84 @@ function extractDateTimeLocalFromSheetValue_(rawVal, tzOverride) {
   return '';
 }
 
+function parseRoleAlertConfigSettings_(settings) {
+  var list = Array.isArray(settings) ? settings : [];
+  var cfg = {
+    superadmin: {
+      enabled: true,
+      dailyReportEmail: true,
+      liveRankEmail: true,
+      scorecardCopyEmail: true,
+      portalAlerts: true
+    },
+    admin: {
+      enabled: true,
+      dailyReportEmail: true,
+      liveRankEmail: true,
+      scorecardCopyEmail: true,
+      portalAlerts: true
+    },
+    monitor: {
+      enabled: true,
+      dailyReportEmail: true,
+      liveRankEmail: true,
+      scorecardCopyEmail: true,
+      portalAlerts: true
+    }
+  };
+  var keyMap = {
+    'ALERT_SUPERADMIN_ENABLED': ['superadmin', 'enabled'],
+    'ALERT_SUPERADMIN_DAILY_EMAIL': ['superadmin', 'dailyReportEmail'],
+    'ALERT_SUPERADMIN_LIVERANK_EMAIL': ['superadmin', 'liveRankEmail'],
+    'ALERT_SUPERADMIN_SCORECARD_EMAIL': ['superadmin', 'scorecardCopyEmail'],
+    'ALERT_SUPERADMIN_PORTAL': ['superadmin', 'portalAlerts'],
+    'ALERT_ADMIN_ENABLED': ['admin', 'enabled'],
+    'ALERT_ADMIN_DAILY_EMAIL': ['admin', 'dailyReportEmail'],
+    'ALERT_ADMIN_LIVERANK_EMAIL': ['admin', 'liveRankEmail'],
+    'ALERT_ADMIN_SCORECARD_EMAIL': ['admin', 'scorecardCopyEmail'],
+    'ALERT_ADMIN_PORTAL': ['admin', 'portalAlerts'],
+    'ALERT_MONITOR_ENABLED': ['monitor', 'enabled'],
+    'ALERT_MONITOR_DAILY_EMAIL': ['monitor', 'dailyReportEmail'],
+    'ALERT_MONITOR_LIVERANK_EMAIL': ['monitor', 'liveRankEmail'],
+    'ALERT_MONITOR_SCORECARD_EMAIL': ['monitor', 'scorecardCopyEmail'],
+    'ALERT_MONITOR_PORTAL': ['monitor', 'portalAlerts']
+  };
+  for (var i = 0; i < list.length; i++) {
+    var k = String((list[i] && list[i].Key) || '').toUpperCase().trim();
+    var target = keyMap[k];
+    if (!target) continue;
+    var svLow = String(list[i].Value === undefined || list[i].Value === null ? '' : list[i].Value).toLowerCase().trim();
+    var isFalse = (svLow === 'false' || svLow === 'no' || svLow === '0' || svLow === 'off' || svLow === 'disabled');
+    cfg[target[0]][target[1]] = !isFalse;
+  }
+  return cfg;
+}
+
+function isRoleAlertAllowed_(roleAlertCfg, roleKey, alertType) {
+  var cfg = roleAlertCfg || parseRoleAlertConfigSettings_([]);
+  var rk = String(roleKey || '').toLowerCase().trim();
+  if (rk === 'batch_monitor') rk = 'monitor';
+  var bucket = cfg[rk];
+  if (!bucket) return false;
+  if (!bucket.enabled) return false;
+  if (!alertType) return true;
+  return bucket[alertType] !== false;
+}
+
+function isInactiveUserStatus_(statusRaw) {
+  var st = String(statusRaw || '').toLowerCase().trim();
+  return st === 'suspended' || st === 'rejected' || st === 'blocked' || st === 'inactive' || st === 'disabled';
+}
+
+function bumpStaffEmailCacheVersion_() {
+  try {
+    var sc = CacheService.getScriptCache();
+    if (sc) {
+      sc.put('rp_staff_emails_ver', String(Date.now()), 21600);
+    }
+  } catch (_bvErr) {}
+}
+
 function parseAutoSendScheduleSettings_(settings) {
   var tz = DbConnectionManager.getTimeZone();
   var list = Array.isArray(settings) ? settings : [];
@@ -2797,8 +2875,10 @@ function parseAutoSendScheduleSettings_(settings) {
     dailyDigestEmailEnabled: dailyDigestEmailEnabled,
     liveRankTgEnabled: liveRankTgEnabled,
     liveRankEmailEnabled: liveRankEmailEnabled,
+    liveTestStudentEmailsEnabled: liveTestStudentEmailsEnabled,
     liveRankTgTime: liveRankTgTime,
     liveRankEmailTime: liveRankEmailTime,
+    roleAlertConfig: parseRoleAlertConfigSettings_(list),
     weeklyAutoConfig: {
       emailEnabled: autoWeeklyReportAll,
       emailTime: autoWeeklyReportTime,
@@ -2815,7 +2895,7 @@ function parseAutoSendScheduleSettings_(settings) {
     liveRankAutoConfig: {
       telegramEnabled: liveRankTgEnabled,
       telegramTime: liveRankTgTime,
-      emailEnabled: liveRankEmailEnabled && liveTestStudentEmailsEnabled,
+      emailEnabled: liveRankEmailEnabled,
       studentEmailNotificationsEnabled: liveTestStudentEmailsEnabled,
       emailTime: liveRankEmailTime
     }
@@ -5515,12 +5595,15 @@ function resolveEmailRecipientRoleProfile_(toEmail, fallbackName, explicitRole) 
           var sheetName = String(u.Name || '').trim();
           if (sheetName && sheetName !== '-') resolvedName = sheetName;
           if (!resolvedRole) {
-            resolvedRole = String(u.Role || 'user').toLowerCase().trim();
+            resolvedRole = isPrimarySuperadminEmail(uEm) ? 'superadmin' : String(u.Role || 'user').toLowerCase().trim();
           }
           break;
         }
       }
     } catch (_uLookupErr) {}
+    if (!resolvedRole && isPrimarySuperadminEmail(cleanEmail)) {
+      resolvedRole = 'superadmin';
+    }
 
     if (resolvedRole !== 'superadmin' && resolvedRole !== 'admin' && resolvedRole !== 'batch_monitor' && matchedUserId) {
       try {
@@ -7238,16 +7321,19 @@ function handleGetDashboardData(payload) {
     },
     dailyDigestTime: dailyDigestTime,
     dailyDigestChannel: dailyDigestChannel,
+    roleAlertConfig: parseRoleAlertConfigSettings_(settings),
     dailyAutoConfig: {
       telegramEnabled: dailyDigestTgEnabled,
       telegramTime: dailyDigestTime,
       emailEnabled: dailyDigestEmailEnabled,
-      emailTime: dailyDigestEmailTime
+      emailTime: dailyDigestEmailTime,
+      channel: dailyDigestChannel
     },
     liveRankAutoConfig: {
       telegramEnabled: liveRankTgEnabled,
       telegramTime: liveRankTgTime,
       emailEnabled: liveRankEmailEnabled,
+      studentEmailNotificationsEnabled: (typeof liveTestStudentEmailsEnabled === 'boolean' ? liveTestStudentEmailsEnabled : true),
       emailTime: liveRankEmailTime
     },
     userCloudState: userCloudState,
@@ -9397,7 +9483,8 @@ function handleGetAdminData(payload) {
     dailyDigestChannel: adminAutoSched.dailyDigestChannel,
     weeklyAutoConfig: adminAutoSched.weeklyAutoConfig,
     dailyAutoConfig: adminAutoSched.dailyAutoConfig,
-    liveRankAutoConfig: adminAutoSched.liveRankAutoConfig
+    liveRankAutoConfig: adminAutoSched.liveRankAutoConfig,
+    roleAlertConfig: adminAutoSched.roleAlertConfig
   };
   if (isDefaultAdminSnap) {
     try {
@@ -13784,9 +13871,14 @@ function handleSaveSettings(payload) {
     }
     updatedKeys.push(k);
   }
+  if (updatedKeys.length > 0) {
+    bumpStaffEmailCacheVersion_();
+    try { invalidateSheetCache('SETTINGS'); } catch (_invSetErr) {}
+  }
   return {
     success: true,
     updatedKeys: updatedKeys,
+    roleAlertConfig: parseRoleAlertConfigSettings_(getSheetData('SETTINGS') || []),
     message: 'Settings saved successfully.'
   };
 }
@@ -15565,15 +15657,22 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
     var adminScopeLabel = batchFilter !== 'ALL' ? ('Batch: ' + batchFilter) : 'All Batches (Complete Portal)';
     var adminDigest = _buildDailyCategoryReportArtifacts_(adminAttempts, adminStudents, userBatchMap, adminScopeLabel, targetDateStr, periodLabel, scheduledLiveTests);
 
+    var roleAlertCfgDaily = parseRoleAlertConfigSettings_(settings);
     var adminEmailsMap = {};
     var adminRolesMap = {};
+    var eligibleStaffEmailSet = {};
     for (var aIdx = 0; aIdx < users.length; aIdx++) {
       var aUsr = users[aIdx];
-      var aRole = String(aUsr.Role || '').toLowerCase().trim();
       var aEmail = String(aUsr.Email || '').toLowerCase().trim();
-      if ((aRole === 'superadmin' || aRole === 'admin') && aEmail && aEmail.indexOf('@') !== -1) {
-        adminEmailsMap[aEmail] = String(aUsr.Name || 'Admin').trim();
-        adminRolesMap[aEmail] = aRole;
+      if (!aEmail || aEmail.indexOf('@') === -1) continue;
+      if (isInactiveUserStatus_(aUsr.Status)) continue;
+      var aRole = isPrimarySuperadminEmail(aEmail) ? 'superadmin' : String(aUsr.Role || '').toLowerCase().trim();
+      if (aRole === 'superadmin' || aRole === 'admin') {
+        eligibleStaffEmailSet[aEmail] = aRole;
+        if (isRoleAlertAllowed_(roleAlertCfgDaily, aRole, 'dailyReportEmail')) {
+          adminEmailsMap[aEmail] = String(aUsr.Name || (aRole === 'superadmin' ? 'Superadmin' : 'Admin')).trim();
+          adminRolesMap[aEmail] = aRole;
+        }
       }
     }
 
@@ -15653,31 +15752,34 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
 
     // 2. STRICTLY BATCH-SCOPED Category-Wise PDF Reports for Batch Monitors (ONLY authorized batches!)
     var monitorScopeByEmail = {};
-    for (var bKey in monitorsMap) {
-      if (!monitorsMap.hasOwnProperty(bKey)) continue;
-      var cleanBatchKey = String(bKey || '').trim();
-      if (!cleanBatchKey) continue;
-      if (batchFilter !== 'ALL' && cleanBatchKey.toLowerCase() !== batchFilter.toLowerCase()) continue;
-      var monList = normalizeBatchMonitorsEntry(monitorsMap[bKey]);
-      for (var mlIdx = 0; mlIdx < monList.length; mlIdx++) {
-        var mon = monList[mlIdx];
-        if (!mon || !mon.userId) continue;
-        var mUser = userById[String(mon.userId).trim()];
-        if (!mUser) continue;
-        var mEmail = String(mUser.Email || '').toLowerCase().trim();
-        if (!mEmail || mEmail.indexOf('@') === -1) continue;
-        if (adminEmailsMap[mEmail]) continue;
-        if (!monitorScopeByEmail[mEmail]) {
-          monitorScopeByEmail[mEmail] = {
-            name: String(mUser.Name || 'Batch Monitor').trim(),
-            batches: [],
-            batchesLower: {}
-          };
-        }
-        var bLow = cleanBatchKey.toLowerCase();
-        if (!monitorScopeByEmail[mEmail].batchesLower[bLow]) {
-          monitorScopeByEmail[mEmail].batchesLower[bLow] = true;
-          monitorScopeByEmail[mEmail].batches.push(cleanBatchKey);
+    var allowMonitorDailyEmail = isRoleAlertAllowed_(roleAlertCfgDaily, 'monitor', 'dailyReportEmail');
+    if (allowMonitorDailyEmail) {
+      for (var bKey in monitorsMap) {
+        if (!monitorsMap.hasOwnProperty(bKey)) continue;
+        var cleanBatchKey = String(bKey || '').trim();
+        if (!cleanBatchKey) continue;
+        if (batchFilter !== 'ALL' && cleanBatchKey.toLowerCase() !== batchFilter.toLowerCase()) continue;
+        var monList = normalizeBatchMonitorsEntry(monitorsMap[bKey]);
+        for (var mlIdx = 0; mlIdx < monList.length; mlIdx++) {
+          var mon = monList[mlIdx];
+          if (!mon || !mon.userId) continue;
+          var mUser = userById[String(mon.userId).trim()];
+          if (!mUser || isInactiveUserStatus_(mUser.Status)) continue;
+          var mEmail = String(mUser.Email || '').toLowerCase().trim();
+          if (!mEmail || mEmail.indexOf('@') === -1) continue;
+          if (adminEmailsMap[mEmail]) continue;
+          if (!monitorScopeByEmail[mEmail]) {
+            monitorScopeByEmail[mEmail] = {
+              name: String(mUser.Name || 'Batch Monitor').trim(),
+              batches: [],
+              batchesLower: {}
+            };
+          }
+          var bLow = cleanBatchKey.toLowerCase();
+          if (!monitorScopeByEmail[mEmail].batchesLower[bLow]) {
+            monitorScopeByEmail[mEmail].batchesLower[bLow] = true;
+            monitorScopeByEmail[mEmail].batches.push(cleanBatchKey);
+          }
         }
       }
     }
@@ -18229,9 +18331,8 @@ function getAllSuperadminEmailsForReports_() {
   try {
     var users = getSheetData('USERS');
     for (var i = 0; i < users.length; i++) {
-      var role = String(users[i].Role || '').toLowerCase().trim();
-      var st = String(users[i].Status || '').toLowerCase().trim();
-      if (role === 'superadmin' && st !== 'suspended' && st !== 'rejected') {
+      var role = isPrimarySuperadminEmail(users[i].Email) ? 'superadmin' : String(users[i].Role || '').toLowerCase().trim();
+      if (role === 'superadmin' && !isInactiveUserStatus_(users[i].Status)) {
         addEmail(users[i].Email);
       }
     }
@@ -18245,7 +18346,7 @@ function handleSaveLiveRankAutoConfig(payload) {
   var studentEmailNotificationsEnabled = payload.studentEmailNotificationsEnabled !== undefined
     ? Boolean(payload.studentEmailNotificationsEnabled)
     : true;
-  var emailEnabled = studentEmailNotificationsEnabled && (payload.emailEnabled !== undefined ? Boolean(payload.emailEnabled) : true);
+  var emailEnabled = payload.emailEnabled !== undefined ? Boolean(payload.emailEnabled) : true;
   var telegramTime = (payload.telegramTime && /^\d{2}:\d{2}$/.test(String(payload.telegramTime).trim())) ? String(payload.telegramTime).trim() : '';
   var emailTime = (payload.emailTime && /^\d{2}:\d{2}$/.test(String(payload.emailTime).trim())) ? String(payload.emailTime).trim() : '';
 
@@ -18256,6 +18357,7 @@ function handleSaveLiveRankAutoConfig(payload) {
     'LIVETEST_RANK_TELEGRAM_TIME': telegramTime || '-',
     'LIVETEST_RANK_EMAIL_TIME': emailTime || '-'
   });
+  bumpStaffEmailCacheVersion_();
   ensureLiveTestRankPublishTrigger_();
 
   return {
@@ -18316,11 +18418,6 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
       if (parsedEmT) emailSchedTime = parsedEmT;
     }
   }
-  if (!studentEmailsGlobalEnabled) {
-    emailAutoEnabled = false;
-    wantEm = false;
-  }
-
   var tz = DbConnectionManager.getTimeZone();
   var props = PropertiesService.getScriptProperties();
   var propKey = 'RP_LT_RANK_PUB_' + testId;
@@ -18330,9 +18427,13 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
   var shouldSendTg = forceRepublish
     ? wantTg
     : Boolean(wantTg && tgAutoEnabled && !props.getProperty(tgPropKey) && !props.getProperty(propKey) && hasReachedLiveRankScheduleTime_(endMs, tgSchedTime, tz));
-  var shouldSendEmail = forceRepublish
+  var shouldSendStaffEmail = forceRepublish
+    ? wantEm
+    : Boolean(wantEm && emailAutoEnabled && !props.getProperty(emPropKey) && hasReachedLiveRankScheduleTime_(endMs, emailSchedTime, tz));
+  var shouldSendParticipantEmail = forceRepublish
     ? Boolean(wantEm && studentEmailsGlobalEnabled)
     : Boolean(wantEm && emailAutoEnabled && studentEmailsGlobalEnabled && !props.getProperty(emPropKey) && hasReachedLiveRankScheduleTime_(endMs, emailSchedTime, tz));
+  var shouldSendEmail = shouldSendStaffEmail || shouldSendParticipantEmail;
 
   if (!shouldSendTg && !shouldSendEmail) {
     return {
@@ -18508,13 +18609,13 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
     }
   }
 
-  // 2. Superadmin, Admin & Batch Monitor Email Report (PDF Attached)
-  var superadminEmails = shouldSendEmail ? getStaffAndBatchMonitorEmails_(isAllBatch ? 'ALL' : targetBatchRaw) : [];
+  // 2. Superadmin, Admin & Batch Monitor Email Report (PDF Attached — gated independently by role alert config)
+  var superadminEmails = shouldSendStaffEmail ? getStaffAndBatchMonitorEmails_(isAllBatch ? 'ALL' : targetBatchRaw, 'liveRankEmail') : [];
   var emailedTo = [];
   var emailErrors = [];
   var participantEmailedCount = 0;
 
-  if (shouldSendEmail && superadminEmails.length > 0) {
+  if (shouldSendStaffEmail && superadminEmails.length > 0) {
     var subject = '🏆 Live Test Official Result (PDF): ' + testTitle + ' [' + batchDisplay + '] (' + ranks.length + ' Submissions)';
     var superadminSummaryPlain = [
       'LIVE TEST OFFICIAL RESULT & RANK LIST (PDF ATTACHED)',
@@ -18546,7 +18647,7 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
     for (var se = 0; se < superadminEmails.length; se++) {
       try {
         var saEm = superadminEmails[se];
-        var saGreet = buildRoleTaggedGreetingParts_(saEm, 'Superadmin', 'superadmin');
+        var saGreet = buildRoleTaggedGreetingParts_(saEm, '', '');
         var mailOpts = {
           to: saEm,
           subject: subject,
@@ -18563,7 +18664,7 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
   }
 
   var partPropKey = 'RP_LT_PARTICIPANT_MAIL_' + testId;
-  if (shouldSendEmail && ranks.length > 0 && (forceRepublish || !props.getProperty(partPropKey))) {
+  if (shouldSendParticipantEmail && ranks.length > 0 && (forceRepublish || !props.getProperty(partPropKey))) {
     try {
       var allUsersRows = getSheetData('USERS') || [];
       var usersByUid = {};
@@ -23955,7 +24056,7 @@ function handleSendScorecardPdf(payload) {
     var scGreet = buildRoleTaggedGreetingParts_(targetEmail, userName, resolvedUserRole || 'student');
     var staffCopies = [];
     try {
-      var staffList = getStaffAndBatchMonitorEmails_(mergedData.batch);
+      var staffList = getStaffAndBatchMonitorEmails_(mergedData.batch, 'scorecardCopyEmail');
       var targetLow = targetEmail.toLowerCase();
       for (var scIdx = 0; scIdx < staffList.length; scIdx++) {
         if (staffList[scIdx] && staffList[scIdx] !== targetLow) {
@@ -24892,9 +24993,15 @@ function formatCleanSheetTimestamp_(rawVal) {
   return String(rawVal).replace(/\s*GMT[+-]\d{4}\s*\([^)]*\)/gi, '').trim() || '-';
 }
 
-function getStaffAndBatchMonitorEmails_(targetBatch) {
+function getStaffAndBatchMonitorEmails_(targetBatch, alertTypeOpt) {
   var targetBatchLow = String(targetBatch || '').toLowerCase().trim();
-  var cacheKey = 'rp_staff_emails_v1_' + (targetBatchLow || 'all').replace(/[^a-z0-9_-]/g, '_').slice(0, 48);
+  var alertTypeKey = String(alertTypeOpt || '').trim();
+  var ver = '1';
+  try {
+    var cachedVer = CacheService.getScriptCache().get('rp_staff_emails_ver');
+    if (cachedVer) ver = cachedVer;
+  } catch (_vErr) {}
+  var cacheKey = 'rp_staff_emails_v1_' + ver + '_' + (alertTypeKey || 'any') + '_' + (targetBatchLow || 'all').replace(/[^a-z0-9_-]/g, '_').slice(0, 32);
   try {
     var cachedRaw = CacheService.getScriptCache().get(cacheKey);
     if (cachedRaw) {
@@ -24911,36 +25018,53 @@ function getStaffAndBatchMonitorEmails_(targetBatch) {
     seen[clean] = true;
     list.push(clean);
   };
-  var saList = getAllSuperadminEmailsForReports_();
-  for (var s = 0; s < saList.length; s++) addEmail(saList[s]);
 
   var isAll = (!targetBatchLow || targetBatchLow === 'all' || targetBatchLow === 'all_batches' || targetBatchLow === '-' || targetBatchLow === 'general');
   try {
     var users = getSheetData('USERS') || [];
     var settings = getSheetData('SETTINGS') || [];
+    var roleAlertCfg = parseRoleAlertConfigSettings_(settings);
+
+    if (isRoleAlertAllowed_(roleAlertCfg, 'superadmin', alertTypeKey)) {
+      var saList = getAllSuperadminEmailsForReports_();
+      for (var s = 0; s < saList.length; s++) addEmail(saList[s]);
+    }
+
+    var allowAdmin = isRoleAlertAllowed_(roleAlertCfg, 'admin', alertTypeKey);
+    var allowMonitor = isRoleAlertAllowed_(roleAlertCfg, 'monitor', alertTypeKey);
+
     var monitorIdSet = {};
-    try {
-      var parsedMon = parseBatchMonitorsSettings(settings) || {};
-      for (var bKey in parsedMon) {
-        if (!parsedMon.hasOwnProperty(bKey)) continue;
-        if (!isAll && String(bKey).toLowerCase().trim() !== targetBatchLow) continue;
-        var entries = Array.isArray(parsedMon[bKey]) ? parsedMon[bKey] : [parsedMon[bKey]];
-        for (var ei = 0; ei < entries.length; ei++) {
-          var mVal = entries[ei];
-          var mUid = (typeof mVal === 'object' && mVal) ? String(mVal.userId || mVal.UserID || '') : String(mVal || '');
-          if (mUid) monitorIdSet[mUid.trim()] = true;
+    if (allowMonitor) {
+      try {
+        var parsedMon = parseBatchMonitorsSettings(settings) || {};
+        for (var bKey in parsedMon) {
+          if (!parsedMon.hasOwnProperty(bKey)) continue;
+          if (!isAll && String(bKey).toLowerCase().trim() !== targetBatchLow) continue;
+          var entries = Array.isArray(parsedMon[bKey]) ? parsedMon[bKey] : [parsedMon[bKey]];
+          for (var ei = 0; ei < entries.length; ei++) {
+            var mVal = entries[ei];
+            var mUid = (typeof mVal === 'object' && mVal) ? String(mVal.userId || mVal.UserID || '') : String(mVal || '');
+            if (mUid) monitorIdSet[mUid.trim()] = true;
+          }
         }
-      }
-    } catch (_mParseErr) {}
+      } catch (_mParseErr) {}
+    }
     for (var i = 0; i < users.length; i++) {
       var u = users[i] || {};
-      var statusLow = String(u.Status || '').toLowerCase().trim();
-      if (statusLow === 'suspended' || statusLow === 'rejected' || statusLow === 'blocked') continue;
-      var roleLow = String(u.Role || '').toLowerCase().trim();
+      if (isInactiveUserStatus_(u.Status)) continue;
+      var roleLow = isPrimarySuperadminEmail(u.Email) ? 'superadmin' : String(u.Role || '').toLowerCase().trim();
       var uid = String(u.UserID || '').trim();
-      if (roleLow === 'superadmin' || roleLow === 'admin') {
-        addEmail(u.Email);
-      } else if (roleLow === 'monitor' || monitorIdSet[uid]) {
+      if (roleLow === 'superadmin') {
+        if (isRoleAlertAllowed_(roleAlertCfg, 'superadmin', alertTypeKey)) {
+          addEmail(u.Email);
+        }
+      } else if (roleLow === 'admin') {
+        if (allowAdmin) {
+          addEmail(u.Email);
+        } else if (allowMonitor && monitorIdSet[uid]) {
+          addEmail(u.Email);
+        }
+      } else if (allowMonitor && (roleLow === 'monitor' || roleLow === 'batch_monitor' || monitorIdSet[uid])) {
         if (isAll) {
           addEmail(u.Email);
         } else {

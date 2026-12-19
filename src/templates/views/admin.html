@@ -9,6 +9,9 @@
       <span id="admin-live-sync-pill" style="display: none; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(37,99,235,0.12); color: var(--primary);">
         <i class="fa-solid fa-arrows-rotate fa-spin"></i> <span id="admin-live-sync-pill-text">Syncing latest data…</span>
       </span>
+      <button type="button" id="admin-cmd-palette-launch-btn" class="btn btn-secondary btn-sm" style="min-height: 28px; padding: 3px 10px; font-size: 11.5px; font-weight: 800;" onclick="window.openAdminCommandPalette && window.openAdminCommandPalette()" title="Open Admin Command Palette (Ctrl+K)">
+        <i class="fa-solid fa-magnifying-glass"></i> Ctrl+K
+      </button>
       <button type="button" id="admin-manual-refresh-btn" class="btn btn-secondary btn-sm" style="min-height: 28px; padding: 3px 10px; font-size: 11.5px; font-weight: 800;" onclick="loadAdminData(true, { forceFresh: true })" title="Refresh Admin Data">
         <i class="fa-solid fa-rotate"></i> Refresh
       </button>
@@ -20,7 +23,7 @@
       <div class="rp-admin-bar-title-group">
         <span class="rp-admin-bar-title-ico" aria-hidden="true"><i class="fa-solid fa-table-cells-large"></i></span>
         <span class="rp-admin-bar-kicker">Admin Workspace Modules</span>
-        <span class="rp-admin-bar-count" id="admin-main-subtab-count">16 Modules</span>
+        <span class="rp-admin-bar-count" id="admin-main-subtab-count">17 Modules</span>
       </div>
     </div>
     <div class="rp-admin-scroll-shell">
@@ -95,6 +98,10 @@
         <button type="button" class="subtab-btn" data-admin-subtab="enterprise-ops" onclick="switchAdminTab('enterprise-ops', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-building-columns"></i></span>
           <span class="rp-atab-label">Enterprise &amp; Branch Ops</span>
+        </button>
+        <button type="button" class="subtab-btn" data-admin-subtab="power-suite" onclick="switchAdminTab('power-suite', this)">
+          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-toolbox"></i></span>
+          <span class="rp-atab-label">Power Suite (44 Tools)</span>
         </button>
       </div>
       <button type="button" id="admin-subtabs-scroll-right" class="rp-admin-scroll-btn" onclick="scrollAdminSubtabsBy(1)" title="Scroll Right" aria-label="Scroll admin modules right">
@@ -399,6 +406,116 @@
               <i class="fa-solid fa-paper-plane"></i> Send Verification Reminders Now
             </button>
           </div>
+        </div>
+
+        <!-- 6B. Role-Based Alert Routing Controls (Superadmin / Admin / Monitor) -->
+        <div id="admin-alerts-role-routing-card" style="grid-column: 1 / -1; background: var(--background); border: 1px solid var(--border); border-top: 3px solid #7c3aed; border-radius: 12px; padding: 15px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+            <div>
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #7c3aed;">Role-Based Alert Controls</div>
+              <h5 style="margin: 2px 0 3px 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
+                <i class="fa-solid fa-sliders" style="color: #7c3aed;"></i> Enable / Disable Alerts Separately for Superadmin, Admin &amp; Monitor
+              </h5>
+              <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); line-height: 1.45;">
+                Control independently whether each role receives Daily Report PDFs, Live Test Rank PDFs, Student Scorecard Copy Emails, and In-App Portal Bell Alerts.
+              </p>
+            </div>
+            <button type="button" id="admin-role-alerts-save-btn" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed; font-weight: 800; white-space: nowrap;" onclick="if(typeof window.saveAdminRoleAlertConfig==='function') window.saveAdminRoleAlertConfig()">
+              <i class="fa-solid fa-floppy-disk"></i> Save Role Alert Rules
+            </button>
+          </div>
+          <div id="admin-role-alerts-readonly-note" style="display: none; margin-bottom: 10px; padding: 7px 10px; border-radius: 8px; background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.35); color: #92400e; font-size: 11.5px; font-weight: 700;">
+            <i class="fa-solid fa-lock"></i> Only Superadmin can change global role-based alert rules.
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px;">
+            <!-- Superadmin -->
+            <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3px solid #7c3aed; border-radius: 10px; padding: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 9px; padding-bottom: 7px; border-bottom: 1px dashed var(--border);">
+                <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
+                  <input type="checkbox" class="rp-toggle-input" id="role-alert-superadmin-enabled" checked onchange="if(typeof window.toggleRoleAlertMaster==='function') window.toggleRoleAlertMaster('superadmin', this.checked)">
+                  <span>👑 Superadmin Alerts</span>
+                </label>
+                <span id="role-alert-superadmin-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.14); padding: 2px 7px; border-radius: 6px;">ON</span>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 7px; font-size: 11.5px;">
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>Daily Report PDF Email</span>
+                  <input type="checkbox" id="role-alert-superadmin-dailyReportEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('superadmin', 'dailyReportEmail', this.checked)" style="accent-color: #7c3aed;">
+                </label>
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>Live Test Rank PDF Email</span>
+                  <input type="checkbox" id="role-alert-superadmin-liveRankEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('superadmin', 'liveRankEmail', this.checked)" style="accent-color: #7c3aed;">
+                </label>
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>Student Scorecard Copy Email</span>
+                  <input type="checkbox" id="role-alert-superadmin-scorecardCopyEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('superadmin', 'scorecardCopyEmail', this.checked)" style="accent-color: #7c3aed;">
+                </label>
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>In-App Portal Bell Alerts</span>
+                  <input type="checkbox" id="role-alert-superadmin-portalAlerts" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('superadmin', 'portalAlerts', this.checked)" style="accent-color: #7c3aed;">
+                </label>
+              </div>
+            </div>
+
+            <!-- Admin -->
+            <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3px solid #2563eb; border-radius: 10px; padding: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 9px; padding-bottom: 7px; border-bottom: 1px dashed var(--border);">
+                <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
+                  <input type="checkbox" class="rp-toggle-input" id="role-alert-admin-enabled" checked onchange="if(typeof window.toggleRoleAlertMaster==='function') window.toggleRoleAlertMaster('admin', this.checked)">
+                  <span>🛡️ Admin Alerts</span>
+                </label>
+                <span id="role-alert-admin-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.14); padding: 2px 7px; border-radius: 6px;">ON</span>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 7px; font-size: 11.5px;">
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>Daily Report PDF Email</span>
+                  <input type="checkbox" id="role-alert-admin-dailyReportEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('admin', 'dailyReportEmail', this.checked)" style="accent-color: #2563eb;">
+                </label>
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>Live Test Rank PDF Email</span>
+                  <input type="checkbox" id="role-alert-admin-liveRankEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('admin', 'liveRankEmail', this.checked)" style="accent-color: #2563eb;">
+                </label>
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>Student Scorecard Copy Email</span>
+                  <input type="checkbox" id="role-alert-admin-scorecardCopyEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('admin', 'scorecardCopyEmail', this.checked)" style="accent-color: #2563eb;">
+                </label>
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>In-App Portal Bell Alerts</span>
+                  <input type="checkbox" id="role-alert-admin-portalAlerts" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('admin', 'portalAlerts', this.checked)" style="accent-color: #2563eb;">
+                </label>
+              </div>
+            </div>
+
+            <!-- Batch Monitor -->
+            <div style="background: var(--surface); border: 1px solid var(--border); border-top: 3px solid #d97706; border-radius: 10px; padding: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 9px; padding-bottom: 7px; border-bottom: 1px dashed var(--border);">
+                <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
+                  <input type="checkbox" class="rp-toggle-input" id="role-alert-monitor-enabled" checked onchange="if(typeof window.toggleRoleAlertMaster==='function') window.toggleRoleAlertMaster('monitor', this.checked)">
+                  <span>🎓 Monitor Alerts</span>
+                </label>
+                <span id="role-alert-monitor-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.14); padding: 2px 7px; border-radius: 6px;">ON</span>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 7px; font-size: 11.5px;">
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>Daily Batch Report PDF Email</span>
+                  <input type="checkbox" id="role-alert-monitor-dailyReportEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('monitor', 'dailyReportEmail', this.checked)" style="accent-color: #d97706;">
+                </label>
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>Live Test Rank PDF Email</span>
+                  <input type="checkbox" id="role-alert-monitor-liveRankEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('monitor', 'liveRankEmail', this.checked)" style="accent-color: #d97706;">
+                </label>
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>Student Scorecard Copy Email</span>
+                  <input type="checkbox" id="role-alert-monitor-scorecardCopyEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('monitor', 'scorecardCopyEmail', this.checked)" style="accent-color: #d97706;">
+                </label>
+                <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
+                  <span>In-App Portal Bell Alerts</span>
+                  <input type="checkbox" id="role-alert-monitor-portalAlerts" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('monitor', 'portalAlerts', this.checked)" style="accent-color: #d97706;">
+                </label>
+              </div>
+            </div>
+          </div>
+          <div id="admin-role-alerts-status-msg" style="font-size: 11.5px; color: var(--text-muted); margin-top: 9px;"></div>
         </div>
 
         <!-- 7. Official Telegram, WhatsApp & OTP Gateway Channel Setup (Unified inside Alerts, Email & Telegram) -->
@@ -3782,6 +3899,26 @@
           </tbody>
         </table>
       </div>
+    </div>
+  </div>
+
+  <!-- DEDICATED ADMIN SUBTAB: POWER SUITE (24 OPERATIONS, INTEGRITY, COMMERCE & GOVERNANCE TOOLS) -->
+  <div id="admin-sub-power-suite" class="admin-tab-body" style="display: none;">
+    <div class="card" style="border-top: 4px solid var(--primary); padding: 18px 20px; margin-bottom: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--border);">
+        <div>
+          <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--primary); margin-bottom: 2px;">
+            <i class="fa-solid fa-toolbox"></i> Operations, Analytics &amp; Governance
+          </div>
+          <h4 style="margin: 0; font-size: 16.5px; font-weight: 800; color: var(--secondary);">
+            Admin Power Suite
+          </h4>
+          <p style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">
+            Alert delivery logs &amp; retries, quota meter, opt-out overrides, sandbox preview, Student 360° drawer, churn risk board, role comparison, upload approvals, material snapshots, duplicate detector, fee aging, stock rules, courier sync, refund/ticket SLA, canned replies, cohort comparison, trash bin, compliance exports, batch transfer wizard, coupon ROI, staff heatmap, seat-cap waitlist, CSV dry-run importer, exam conflict detector, session console, banner A/B tracker, broken-media checker, drip scheduler, partial-payment cadence, readability analyzer, dual-approval rule, audit diff viewer, proctor gallery, auto-archive, EN/HI copy editor, holiday sync, compatibility telemetry, and demo sandbox.
+          </p>
+        </div>
+      </div>
+      <div id="admin-power-suite-mount"></div>
     </div>
   </div>
 </section>

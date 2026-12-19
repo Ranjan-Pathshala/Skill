@@ -26,6 +26,8 @@ import { initGlobalUnsavedGuard } from './core/unsavedGuard.ts';
 import { diffHeaderViewportMetrics, type HeaderViewportMetrics } from './utils/performanceHelpers.ts';
 import './utils/catalogUxHelpers.js';
 import './utils/studentPortalEnhancements.js';
+import './utils/adminSuite2026.js';
+import './utils/studentEnhancements2026.js';
 
 mountPortalShell();
 bindStateToWindow();

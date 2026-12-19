@@ -3252,6 +3252,7 @@ export function renderDedicatedLiveTestsTab() {
             actionHtml = `
               ${reattemptBtnHtml}
               <button type="button" class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${safeLtIdAttr}')"><i class="fa-solid fa-ranking-star"></i> View Live Result &amp; Rank</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.openLiveTestDistributionModal && window.openLiveTestDistributionModal('${safeLtIdAttr}')"><i class="fa-solid fa-chart-simple"></i> Speed Graph</button>
               ${ur && !ur._localOnly ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openMyLiveTestScorecard('${safeLtIdAttr}')"><i class="fa-solid fa-file-lines"></i> Scorecard</button>` : ''}
             `;
           } else {
@@ -6121,13 +6122,17 @@ export function _reapplyAuthoritativeDictationSpeed(_reason = '') {
         if (audioElem && audioElem.dataset.useTtsFallback !== 'true') {
           hasHtml5 = true;
           try {
-            if ('preservesPitch' in audioElem) audioElem.preservesPitch = true;
-            if ('mozPreservesPitch' in audioElem) audioElem.mozPreservesPitch = true;
-            if ('webkitPreservesPitch' in audioElem) audioElem.webkitPreservesPitch = true;
+            const keepPitch = typeof window.getAudioVoiceFxPrefs === 'function' ? Boolean(window.getAudioVoiceFxPrefs().preservePitchLock) : true;
+            if ('preservesPitch' in audioElem) audioElem.preservesPitch = keepPitch;
+            if ('mozPreservesPitch' in audioElem) audioElem.mozPreservesPitch = keepPitch;
+            if ('webkitPreservesPitch' in audioElem) audioElem.webkitPreservesPitch = keepPitch;
             audioElem.dataset.rpEnforcingRate = 'true';
             audioElem.defaultPlaybackRate = rate;
             if (Math.abs(Number(audioElem.playbackRate || 1) - rate) > 0.004) {
               audioElem.playbackRate = rate;
+            }
+            if (typeof window.applyAudioVoiceFxToAllPlayers === 'function') {
+              try { window.applyAudioVoiceFxToAllPlayers(); } catch (_fxErr) {}
             }
           } catch (_e) {
             try {
@@ -6213,12 +6218,16 @@ export function setAudioSpeed(rate, btn, wpmLabel = null, opts = {}) {
         if (audioElem && audioElem.dataset.useTtsFallback !== 'true') {
           hasActiveHtml5Audio = true;
           try {
-            if ('preservesPitch' in audioElem) audioElem.preservesPitch = true;
-            if ('mozPreservesPitch' in audioElem) audioElem.mozPreservesPitch = true;
-            if ('webkitPreservesPitch' in audioElem) audioElem.webkitPreservesPitch = true;
+            const keepPitch = typeof window.getAudioVoiceFxPrefs === 'function' ? Boolean(window.getAudioVoiceFxPrefs().preservePitchLock) : true;
+            if ('preservesPitch' in audioElem) audioElem.preservesPitch = keepPitch;
+            if ('mozPreservesPitch' in audioElem) audioElem.mozPreservesPitch = keepPitch;
+            if ('webkitPreservesPitch' in audioElem) audioElem.webkitPreservesPitch = keepPitch;
             audioElem.dataset.rpEnforcingRate = 'true';
             audioElem.defaultPlaybackRate = effectiveRate;
             audioElem.playbackRate = effectiveRate;
+            if (typeof window.applyAudioVoiceFxToAllPlayers === 'function') {
+              try { window.applyAudioVoiceFxToAllPlayers(); } catch (_fxErr) {}
+            }
           } catch (e) {
             try {
               audioElem.defaultPlaybackRate = Math.max(0.5, Math.min(3.0, effectiveRate));
@@ -10181,9 +10190,10 @@ window._attachAudioStallRecoveryWatchdog = function(audioEl, rawDriveUrl = '') {
           ? window._getAuthoritativeDictationPlaybackRate()
           : Math.max(0.45, Math.min(4.0, Number(audioEl.playbackRate || 1)));
         try {
-          if ('preservesPitch' in audioEl) audioEl.preservesPitch = true;
-          if ('mozPreservesPitch' in audioEl) audioEl.mozPreservesPitch = true;
-          if ('webkitPreservesPitch' in audioEl) audioEl.webkitPreservesPitch = true;
+          const keepPitch = typeof window.getAudioVoiceFxPrefs === 'function' ? Boolean(window.getAudioVoiceFxPrefs().preservePitchLock) : true;
+          if ('preservesPitch' in audioEl) audioEl.preservesPitch = keepPitch;
+          if ('mozPreservesPitch' in audioEl) audioEl.mozPreservesPitch = keepPitch;
+          if ('webkitPreservesPitch' in audioEl) audioEl.webkitPreservesPitch = keepPitch;
         } catch (_pErr) {}
 
         // If connection prematurely ended or stalled hard (< readyState 2) mid-track, refresh stream or swap Drive cache
@@ -17466,7 +17476,7 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
               <button type="button" class="btn btn-sm rp-video-jump-pill" style="padding:7px 13px; min-height:36px; font-size:12px;" onclick="skipUniversalAudioSeconds(-10)" title="Rewind 10 seconds"><i class="fa-solid fa-backward"></i> -10s</button>
               <button type="button" id="vc-audio-play-pause-btn" data-playing="0" class="btn btn-success btn-sm" style="min-width:124px; padding:8px 22px; min-height:38px; border-radius:10px; font-weight:800; font-size:13px;" onclick="window.toggleUniversalAudioModePlayPause()"><i class="fa-solid fa-play"></i> Play</button>
               <button type="button" class="btn btn-sm rp-video-jump-pill" style="padding:7px 13px; min-height:36px; font-size:12px;" onclick="skipUniversalAudioSeconds(10)" title="Forward 10 seconds">+10s <i class="fa-solid fa-forward"></i></button>
-              <select onchange="const rate=Math.max(0.5,Math.min(4.0,parseFloat(this.value)||1)); const a=document.getElementById('universal-audio-player'); if(a){try{if('preservesPitch' in a)a.preservesPitch=true;a.playbackRate=rate;}catch(_e){a.playbackRate=Math.min(2.0,rate);}} else {sendYouTubeAudioCommand('setPlaybackRate',[Math.min(2.0,rate)]);}" title="${ytId ? 'Playback Speed (up to 2.0x)' : 'Playback Speed (up to 4.0x)'}" style="width:82px; margin:0; padding:7px 8px; min-height:36px; border-radius:9px; background:#1e293b; color:#fff; border:1px solid #475569; font-size:12px; font-weight:800; flex-shrink:0;">
+              <select onchange="const rate=Math.max(0.5,Math.min(4.0,parseFloat(this.value)||1)); const a=document.getElementById('universal-audio-player'); const keepPitch=typeof window.getAudioVoiceFxPrefs==='function'?Boolean(window.getAudioVoiceFxPrefs().preservePitchLock):true; if(a){try{if('preservesPitch' in a)a.preservesPitch=keepPitch;a.playbackRate=rate;}catch(_e){a.playbackRate=Math.min(2.0,rate);} if(typeof window.applyAudioVoiceFxToAllPlayers==='function')window.applyAudioVoiceFxToAllPlayers();} else {sendYouTubeAudioCommand('setPlaybackRate',[Math.min(2.0,rate)]);}" title="${ytId ? 'Playback Speed (up to 2.0x)' : 'Playback Speed (up to 4.0x)'}" style="width:82px; margin:0; padding:7px 8px; min-height:36px; border-radius:9px; background:#1e293b; color:#fff; border:1px solid #475569; font-size:12px; font-weight:800; flex-shrink:0;">
                 <option value="0.5">0.5x</option>
                 <option value="0.75">0.75x</option>
                 <option value="1" selected>1.0x</option>
