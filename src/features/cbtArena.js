@@ -4033,13 +4033,14 @@ window.syncCbtSubmitButtonsState = function() {
       cbtIfaceEl.classList.toggle('rp-cbt-palette-hidden', paletteCollapsed);
     }
     const showSecSubmit = isMultiSection && strictLock && submittedCount < sections.length;
-    // Strictly show ONLY ONE Submit Section button at a time (Palette when open, Bottom Bar only when Palette is collapsed)
+    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 1023;
+    // Strictly show Submit Section & Submit Test only in the palette on mobile; on desktop show in bottom bar only when palette is collapsed
     if (secSubmitBtn) {
       secSubmitBtn.style.setProperty('display', (showSecSubmit && !paletteCollapsed) ? 'inline-flex' : 'none', 'important');
       secSubmitBtn.disabled = !showSecSubmit;
     }
     if (bottomSecSubmitBtn) {
-      bottomSecSubmitBtn.style.setProperty('display', (showSecSubmit && paletteCollapsed) ? 'inline-flex' : 'none', 'important');
+      bottomSecSubmitBtn.style.setProperty('display', (!isMobileViewport && showSecSubmit && paletteCollapsed) ? 'inline-flex' : 'none', 'important');
       bottomSecSubmitBtn.disabled = !showSecSubmit;
     }
     if (secSubmitLbl) {
@@ -4053,7 +4054,6 @@ window.syncCbtSubmitButtonsState = function() {
     const submitTestBtn = document.getElementById('cbt-palette-submit-btn');
     const submitTestLbl = document.getElementById('cbt-palette-submit-label');
     const bottomSubmitTestBtn = document.getElementById('cbt-bottom-submit-test-btn');
-    // Strictly show ONLY ONE Submit Test button at a time (Palette when open, Bottom Bar only when Palette is collapsed)
     if (submitTestBtn) {
       submitTestBtn.style.setProperty('display', !paletteCollapsed ? 'inline-flex' : 'none', 'important');
       submitTestBtn.disabled = !allSectionsDone;
@@ -4074,7 +4074,7 @@ window.syncCbtSubmitButtonsState = function() {
       }
     }
     if (bottomSubmitTestBtn) {
-      bottomSubmitTestBtn.style.setProperty('display', paletteCollapsed ? 'inline-flex' : 'none', 'important');
+      bottomSubmitTestBtn.style.setProperty('display', (!isMobileViewport && paletteCollapsed) ? 'inline-flex' : 'none', 'important');
       bottomSubmitTestBtn.disabled = !allSectionsDone;
       bottomSubmitTestBtn.setAttribute('aria-disabled', allSectionsDone ? 'false' : 'true');
       bottomSubmitTestBtn.classList.toggle('is-locked-until-sections-done', !allSectionsDone);
@@ -4117,11 +4117,11 @@ window.renderCbtSectionsBar = function() {
       const isLockedOther = isExpired || (strictLock && !isActive);
 
       const lockIcon = isSubmitted ? '✅ ' : (isLockedOther ? '🔒 ' : '');
-      const progPill = `<span class="rp-cbt-sec-pill mono-num" title="${secAnswered} answered, ${secLeft} remaining">${secAnswered}/${secCount}${secLeft > 0 ? ` · ${secLeft} left` : ''}</span>`;
+      const progPill = `<span class="rp-cbt-sec-pill mono-num" title="${secCount} Question${secCount === 1 ? '' : 's'}">${secCount} Qs</span>`;
       const partLabel = `PART-${String.fromCharCode(65 + (sIdx % 26))} ${progPill}`;
       const displayLabel = isTcsSecMode ? `${escapeHtml(sec)} ${progPill}` : partLabel;
       const disabledAttr = (isLockedOther || isSubmitted) ? 'disabled aria-disabled="true"' : '';
-      return `<button type="button" class="btn btn-sm ${isActive && !isSubmitted ? 'btn-primary' : 'btn-secondary'}" ${disabledAttr} title="${escapeHtml(sec)} (${secAnswered}/${secCount} answered)" style="flex:0 0 auto; white-space:nowrap; display:inline-flex; align-items:center; gap:5px; ${(isLockedOther || isSubmitted) ? 'opacity:0.58; cursor:not-allowed;' : ''}" onclick="jumpToCbtQuestion(${firstIdx})">${lockIcon}${displayLabel}</button>`;
+      return `<button type="button" class="btn btn-sm ${isActive && !isSubmitted ? 'btn-primary' : 'btn-secondary'}" ${disabledAttr} title="${escapeHtml(sec)} (${secCount} Questions)" style="flex:0 0 auto; white-space:nowrap; display:inline-flex; align-items:center; gap:5px; ${(isLockedOther || isSubmitted) ? 'opacity:0.58; cursor:not-allowed;' : ''}" onclick="jumpToCbtQuestion(${firstIdx})">${lockIcon}${displayLabel}</button>`;
     }).join('');
 
     window.syncCbtSubmitButtonsState();

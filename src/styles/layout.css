@@ -541,10 +541,25 @@ body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
     flex-wrap: wrap !important;
     gap: 2px 14px !important;
   }
+  #learning-studio-screen-practice #learning-studio-workspace-split {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 0 0 auto !important;
+    gap: 7px !important;
+  }
   #learning-studio-screen-practice #learning-target-display {
     padding: 10px 12px !important;
     min-height: 70px !important;
-    max-height: 130px !important;
+    max-height: 120px !important;
+    flex: 0 0 auto !important;
+  }
+  #learning-studio-screen-practice #learning-user-input {
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    min-height: 74px !important;
+    flex: 0 0 auto !important;
+    width: 100% !important;
   }
   #learning-studio-screen-practice .rp-learning-keyboard-card {
     padding: 8px 6px max(24px, calc(12px + env(safe-area-inset-bottom, 0px))) !important;

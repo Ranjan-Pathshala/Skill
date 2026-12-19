@@ -1787,12 +1787,15 @@ body.immersive-fullscreen-lock #typing-step2-selected-rule-all-details {
       overflow-y: auto !important;
       -webkit-overflow-scrolling: touch;
       padding: 8px 10px max(34px, calc(18px + env(safe-area-inset-bottom, 0px))) !important;
-      gap: 8px !important;
+      gap: 7px !important;
       box-sizing: border-box !important;
     }
+    #learning-studio-screen-practice.rp-practice-fs-on > * {
+      flex-shrink: 0 !important;
+    }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-practice-topbar {
-      padding: 7px 9px !important;
-      gap: 6px !important;
+      padding: 6px 9px !important;
+      gap: 5px !important;
       flex-shrink: 0 !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-practice-title {
@@ -1810,10 +1813,10 @@ body.immersive-fullscreen-lock #typing-step2-selected-rule-all-details {
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-      gap: 6px !important;
+      gap: 5px !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid > div {
-      padding: 6px 8px !important;
+      padding: 5px 8px !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid .rp-telemetry-tile-wide,
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid .rp-telemetry-tile-next {
@@ -1824,20 +1827,40 @@ body.immersive-fullscreen-lock #typing-step2-selected-rule-all-details {
       flex-wrap: wrap !important;
       gap: 2px 14px !important;
     }
+    #learning-studio-screen-practice.rp-practice-fs-on #learning-studio-workspace-split,
+    #learning-studio-screen-practice.rp-practice-fs-on #learning-studio-workspace-split.rp-learning-split-side {
+      display: flex !important;
+      flex-direction: column !important;
+      flex: 0 0 auto !important;
+      width: 100% !important;
+      gap: 6px !important;
+      min-height: 0 !important;
+      overflow: visible !important;
+    }
     #learning-studio-screen-practice.rp-practice-fs-on #learning-target-display {
+      display: block !important;
+      visibility: visible !important;
+      opacity: 1 !important;
       min-height: 70px !important;
-      max-height: 120px !important;
-      padding: 9px 11px !important;
+      height: clamp(72px, 18dvh, 108px) !important;
+      max-height: 112px !important;
+      padding: 8px 10px !important;
       font-size: 14px !important;
       line-height: 1.5 !important;
       flex: 0 0 auto !important;
+      width: 100% !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on #learning-user-input {
+      display: block !important;
+      visibility: visible !important;
+      opacity: 1 !important;
       min-height: 72px !important;
+      height: clamp(74px, 19dvh, 118px) !important;
       max-height: 135px !important;
-      padding: 9px 11px !important;
+      padding: 8px 10px !important;
       font-size: 14px !important;
       flex: 0 0 auto !important;
+      width: 100% !important;
     }
     #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-keyboard-card {
       padding: 8px 6px !important;
@@ -3693,7 +3716,7 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-q-stage-header > div
   }
 }
 
-/* Mobile CBT Zero-Duplicate Controls: hide secondary SSC zoom bar & mobile bottom bar duplicate submit buttons */
+/* Mobile CBT Zero-Duplicate Controls: hide secondary SSC zoom bar & always keep Submit Section/Submit Test inside palette */
 @media (max-width: 1023px) {
   #cbt-active-interface .rp-cbt-ssc-left-brand {
     display: none !important;
@@ -3701,8 +3724,8 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .rp-cbt-q-stage-header > div
   #cbt-active-interface .rp-cbt-mobile-sec-submit-btn {
     display: none !important;
   }
-  #cbt-active-interface:not(.rp-cbt-palette-hidden) #cbt-bottom-submit-section-btn,
-  #cbt-active-interface:not(.rp-cbt-palette-hidden) #cbt-bottom-submit-test-btn {
+  #cbt-active-interface #cbt-bottom-submit-section-btn,
+  #cbt-active-interface #cbt-bottom-submit-test-btn {
     display: none !important;
   }
   #cbt-active-interface.rp-cbt-palette-hidden #cbt-palette-submit-section-btn,

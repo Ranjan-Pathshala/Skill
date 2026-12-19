@@ -429,3 +429,43 @@ test('UX Polish Batch: Inline rule pickers (no fullscreen), Tools metrics chips,
   assert.ok(!modalsHtml.includes('margin-left: auto;" onclick="submitStenoTest'));
   assert.ok(polishCss.includes('#active-test-modal #active-test-footer-actions'));
 });
+
+test('Portrait Finger Guide keeps user input visible, Uploaded Passages subtabs render, and CBT mobile/toolbar clutter is removed', () => {
+  const ltHtml = read('src/templates/views/learningtyping.html');
+  const cbtHtml = read('src/templates/views/cbttest.html');
+  const examsCss = read('src/styles/exams.css');
+  const layoutCss = read('src/styles/layout.css');
+  const videoJs = read('src/features/videoAndTutor.js');
+  const cbtJs = read('src/features/cbtArena.js');
+
+  // 1. Finger Guide portrait mode: workspace split and #learning-user-input never collapse in vertical flex
+  assert.ok(ltHtml.includes('id="learning-user-input"') && ltHtml.includes('display: block; flex: 0 0 auto;'));
+  assert.ok(examsCss.includes('#learning-studio-screen-practice.rp-practice-fs-on > * {\n      flex-shrink: 0 !important;'));
+  assert.ok(examsCss.includes('#learning-studio-screen-practice.rp-practice-fs-on #learning-user-input {\n      display: block !important;\n      visibility: visible !important;\n      opacity: 1 !important;'));
+  assert.ok(layoutCss.includes('#learning-studio-screen-practice #learning-user-input {\n    display: block !important;\n    visibility: visible !important;\n    opacity: 1 !important;'));
+
+  // 2. Uploaded Passages subtabs include real material Subtab categories & render whenever passages exist
+  assert.ok(videoJs.includes("portalState.adminData && Array.isArray(portalState.adminData.subtabs)"));
+  assert.ok(videoJs.includes("isMaterialTypeMatch(stbType, 'learningtyping')"));
+  assert.ok(videoJs.includes('if (cnt > 0 && !subtabMap.has(low))'));
+  assert.ok(videoJs.includes('if (subtabList.length > 1 || allExercises.length > 0)'));
+  assert.ok(videoJs.includes('enhanceScrollableSubtabStrip(subtabBar);'));
+
+  // 3.1 Mobile CBT hides bottom Submit Section & Submit Test (already in palette)
+  assert.ok(examsCss.includes('#cbt-active-interface #cbt-bottom-submit-section-btn,\n  #cbt-active-interface #cbt-bottom-submit-test-btn {\n    display: none !important;\n  }'));
+  assert.ok(cbtJs.includes('const isMobileViewport = typeof window !== \'undefined\' && window.innerWidth <= 1023;'));
+  assert.ok(cbtJs.includes('(!isMobileViewport && showSecSubmit && paletteCollapsed)'));
+  assert.ok(cbtJs.includes('(!isMobileViewport && paletteCollapsed)'));
+
+  // 3.2 CBT Tools drawer removes Admin Rule: Section Locked & Default Paper Lang
+  assert.ok(!cbtHtml.includes('id="cbt-sectional-lock-sim-btn"'));
+  assert.ok(!cbtHtml.includes('Admin Rule: Section Locked'));
+  assert.ok(!cbtHtml.includes('Default Paper Lang:'));
+  assert.ok(!cbtHtml.includes('id="cbt-lang-select"'));
+
+  // 3.3 CBT section bar pill shows only total question count (${secCount} Qs), no attempted or left counts
+  assert.ok(cbtJs.includes('const progPill = `<span class="rp-cbt-sec-pill mono-num" title="${secCount} Question${secCount === 1 ? \'\' : \'s\'}">${secCount} Qs</span>`;'));
+  assert.ok(!cbtJs.includes('${secAnswered}/${secCount}'));
+  assert.ok(!cbtJs.includes('${secLeft} left'));
+});
+

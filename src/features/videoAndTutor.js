@@ -528,33 +528,43 @@ export function renderLearningUploadedExercisesGrid() {
             return titleA.localeCompare(titleB, undefined, { numeric: true, sensitivity: 'base' });
           });
 
-      // Build subtabs strictly from REAL Admin-created learningtyping subtabs that actually have uploaded passages
+      // Build subtabs from Admin-created learningtyping subtabs and actual uploaded passage Subtab fields
       const subtabBar = document.getElementById('learning-passages-subtabs');
-      const rawAdminSubtabs = (portalState.adminData && Array.isArray(portalState.adminData.subtabs) && portalState.adminData.subtabs.length > 0)
-        ? portalState.adminData.subtabs
-        : (portalState.subtabsData || []);
-      const allowedAdminLearningSubtabs = new Map();
-      rawAdminSubtabs.forEach(stb => {
-        if (!stb || String(stb.Type || '').toLowerCase().trim() !== 'learningtyping') return;
-        const cleanName = String(stb.SubtabName || '').trim();
-        const low = cleanName.toLowerCase();
-        if (!cleanName || cleanName === '-' || low === 'all' || low === 'uploaded learning passages' || _isTenFingerOrStudioLabel(cleanName)) return;
-        if (!allowedAdminLearningSubtabs.has(low)) {
-          allowedAdminLearningSubtabs.set(low, cleanName);
-        }
-      });
-
-      const subtabMap = new Map();
+      const rawAdminSubtabs = [
+        ...(Array.isArray(portalState.subtabsData) ? portalState.subtabsData : []),
+        ...(portalState.adminData && Array.isArray(portalState.adminData.subtabs) ? portalState.adminData.subtabs : []),
+        ...(portalState.globalData && Array.isArray(portalState.globalData.subtabs) ? portalState.globalData.subtabs : [])
+      ];
+      const countBySubLower = new Map();
+      const labelBySubLower = new Map();
       allExercises.forEach(ex => {
         const stName = String(ex.Subtab || ex.subtab || '').trim();
         const stLower = stName.toLowerCase();
         if (!stName || stName === '-' || stLower === 'all' || stLower === 'uploaded learning passages' || _isTenFingerOrStudioLabel(stName)) {
           return;
         }
-        if (allowedAdminLearningSubtabs.has(stLower) && !subtabMap.has(stLower)) {
-          subtabMap.set(stLower, allowedAdminLearningSubtabs.get(stLower));
+        countBySubLower.set(stLower, (countBySubLower.get(stLower) || 0) + 1);
+        if (!labelBySubLower.has(stLower)) labelBySubLower.set(stLower, stName);
+      });
+
+      const subtabMap = new Map();
+      rawAdminSubtabs.forEach(stb => {
+        if (!stb) return;
+        const stbType = String(stb.Type || stb.type || '').trim();
+        if (stbType && !isMaterialTypeMatch(stbType, 'learningtyping')) return;
+        const cleanName = String(stb.SubtabName || '').trim();
+        const low = cleanName.toLowerCase();
+        if (!cleanName || cleanName === '-' || low === 'all' || low === 'uploaded learning passages' || _isTenFingerOrStudioLabel(cleanName)) return;
+        if ((countBySubLower.get(low) || 0) > 0 && !subtabMap.has(low)) {
+          subtabMap.set(low, cleanName);
         }
       });
+      countBySubLower.forEach((cnt, low) => {
+        if (cnt > 0 && !subtabMap.has(low)) {
+          subtabMap.set(low, labelBySubLower.get(low) || low);
+        }
+      });
+
       const subtabList = ['ALL', ...Array.from(subtabMap.values())];
       if (!window.__activeLearningPassagesSubtab || !subtabList.includes(window.__activeLearningPassagesSubtab)) {
         window.__activeLearningPassagesSubtab = 'ALL';
@@ -564,7 +574,7 @@ export function renderLearningUploadedExercisesGrid() {
       if (langSelect) {
         langSelect.innerHTML = `<option value="ALL">All Categories (${allExercises.length})</option>` +
           subtabList.slice(1).map(stName => {
-            const cCount = allExercises.filter(ex => String(ex.Subtab || ex.subtab || '').trim().toLowerCase() === stName.toLowerCase()).length;
+            const cCount = countBySubLower.get(stName.toLowerCase()) || 0;
             return `<option value="${escapeHtml(stName)}" ${activeSt === stName ? 'selected' : ''}>${escapeHtml(stName)} (${cCount})</option>`;
           }).join('');
         langSelect.value = activeSt;
@@ -575,7 +585,7 @@ export function renderLearningUploadedExercisesGrid() {
           ? subtabBar.parentElement
           : null;
         subtabBar.innerHTML = '';
-        if (subtabList.length > 1) {
+        if (subtabList.length > 1 || allExercises.length > 0) {
           if (subtabShell) subtabShell.style.display = 'flex';
           subtabBar.style.display = 'flex';
           subtabList.forEach(stName => {
@@ -584,7 +594,7 @@ export function renderLearningUploadedExercisesGrid() {
             btn.className = `subtab-btn ${activeSt === stName ? 'active' : ''}`;
             const countInSt = stName === 'ALL'
               ? allExercises.length
-              : allExercises.filter(ex => String(ex.Subtab || ex.subtab || '').trim().toLowerCase() === stName.toLowerCase()).length;
+              : (countBySubLower.get(stName.toLowerCase()) || 0);
             btn.innerHTML = `${stName === 'ALL' ? 'All Passages' : escapeHtml(stName)} <span style="opacity:0.75; font-size:10px; margin-left:3px;">(${countInSt})</span>`;
             btn.onclick = () => {
               window.__activeLearningPassagesSubtab = stName;
@@ -592,6 +602,7 @@ export function renderLearningUploadedExercisesGrid() {
             };
             subtabBar.appendChild(btn);
           });
+          enhanceScrollableSubtabStrip(subtabBar);
         } else {
           subtabBar.style.display = 'none';
           if (subtabShell) subtabShell.style.display = 'none';

@@ -275,9 +275,9 @@
 
           <!-- Row 2: Focused Target Drill Stream + Typing Input Box -->
           <div id="learning-studio-workspace-split" style="display: flex; flex-direction: column; gap: 10px; min-width: 0; width: 100%;">
-            <div id="learning-target-display" class="mono-num" onclick="document.getElementById('learning-user-input')?.focus()" style="position: relative; flex: 1; min-width: 0; width: 100%; box-sizing: border-box; background: var(--background); border: 2px solid var(--primary); border-radius: 12px; padding: 14px 16px; font-size: clamp(15px, 3.6vw, 20px); line-height: 1.7; letter-spacing: 0.35px; min-height: 82px; max-height: 175px; overflow-y: auto; user-select: none; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; box-shadow: inset 0 2px 6px rgba(15,23,42,0.04); cursor: text;">
+            <div id="learning-target-display" class="mono-num" onclick="document.getElementById('learning-user-input')?.focus()" style="position: relative; flex: 0 0 auto; min-width: 0; width: 100%; box-sizing: border-box; background: var(--background); border: 2px solid var(--primary); border-radius: 12px; padding: 14px 16px; font-size: clamp(15px, 3.6vw, 20px); line-height: 1.7; letter-spacing: 0.35px; min-height: 82px; max-height: 175px; overflow-y: auto; user-select: none; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; box-shadow: inset 0 2px 6px rgba(15,23,42,0.04); cursor: text;">
             </div>
-            <div style="width: 100%; height: 5px; background: var(--border); border-radius: 999px; overflow: hidden;">
+            <div style="width: 100%; height: 5px; background: var(--border); border-radius: 999px; overflow: hidden; flex-shrink: 0;">
               <div id="learning-progress-bar-fill" style="width: 0%; height: 100%; background: linear-gradient(90deg, var(--primary), #10b981); transition: width 0.15s ease;"></div>
             </div>
             <textarea id="learning-user-input"
@@ -293,7 +293,7 @@
                       data-gramm_editor="false"
                       data-enable-grammarly="false"
                       inputmode="text"
-                      style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box; font-size: clamp(14.5px, 3.4vw, 18px); line-height: 1.55; padding: 11px 14px; border-radius: 10px; border: 1.5px solid var(--border); margin: 0; resize: vertical;"
+                      style="display: block; flex: 0 0 auto; min-width: 0; width: 100%; min-height: 80px; box-sizing: border-box; font-size: clamp(14.5px, 3.4vw, 18px); line-height: 1.55; padding: 11px 14px; border-radius: 10px; border: 1.5px solid var(--border); margin: 0; resize: vertical;"
                       placeholder="Start typing the highlighted characters above..."
                       oninput="handleLearningTypingInput()"
                       onkeydown="handleLearningKeyDown(event)"></textarea>
