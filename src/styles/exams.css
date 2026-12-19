@@ -850,6 +850,8 @@ body.dark-mode .rp-tool-stat-bs {
         border-radius: 10px !important;
         padding: 6px 8px !important;
         gap: 5px !important;
+        position: relative !important;
+        min-width: 0 !important;
       }
 
 .rp-pitman-plate-head {
@@ -857,10 +859,69 @@ body.dark-mode .rp-tool-stat-bs {
         justify-content: space-between !important;
         align-items: center !important;
         border-bottom: 1px solid var(--border) !important;
-        padding-bottom: 4px !important;
+        padding-bottom: 5px !important;
         gap: 6px !important;
-        flex-wrap: nowrap !important;
+        flex-wrap: wrap !important;
         flex-shrink: 0 !important;
+        min-width: 0 !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+        position: relative !important;
+        z-index: 3 !important;
+        background: var(--surface) !important;
+      }
+
+.rp-pitman-plate-title-group {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 6px !important;
+        min-width: 0 !important;
+        flex: 1 1 auto !important;
+        overflow: hidden !important;
+      }
+
+.rp-pitman-plate-label {
+        color: var(--secondary);
+        font-size: 12px;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+.rp-pitman-zoom-badge {
+        font-size: 10.5px;
+        font-weight: 800;
+        color: var(--primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+.rp-pitman-zoom-controls {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        flex: 0 1 auto !important;
+        max-width: 100% !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        scrollbar-width: none;
+      }
+.rp-pitman-zoom-controls::-webkit-scrollbar {
+        display: none;
+      }
+
+#active-test-modal .rp-pitman-zoom-controls .rp-pitman-zoom-btn {
+        padding: 3px 8px !important;
+        font-size: 11px !important;
+        line-height: 1.15 !important;
+        min-height: 25px !important;
+        min-width: 26px !important;
+        width: auto !important;
+        font-weight: 800 !important;
+        flex: 0 0 auto !important;
+        margin: 0 !important;
+        border-radius: 6px !important;
+        white-space: nowrap !important;
       }
 
 .rp-pitman-exam-body #test-photo-stage {
@@ -871,10 +932,12 @@ body.dark-mode .rp-tool-stat-bs {
         max-height: none !important;
         overflow: auto !important;
         -webkit-overflow-scrolling: touch !important;
+        touch-action: pan-x pan-y pinch-zoom;
         background: #ffffff !important;
         border-radius: 6px !important;
         padding: 6px !important;
         position: relative !important;
+        z-index: 1 !important;
         text-align: center !important;
         border: 1px solid var(--border) !important;
       }
@@ -934,6 +997,32 @@ body.dark-mode .rp-tool-stat-bs {
           padding: 5px 6px !important;
           gap: 4px !important;
         }
+        .rp-pitman-plate-head {
+          padding-bottom: 4px !important;
+          gap: 4px 6px !important;
+        }
+        .rp-pitman-plate-label {
+          font-size: 11px !important;
+        }
+        .rp-pitman-zoom-badge {
+          font-size: 10px !important;
+        }
+        .rp-pitman-zoom-controls {
+          gap: 3px !important;
+        }
+        #active-test-modal .rp-pitman-zoom-controls .rp-pitman-zoom-btn {
+          padding: 2px 6px !important;
+          font-size: 10.5px !important;
+          min-height: 24px !important;
+          min-width: 24px !important;
+        }
+        .rp-pitman-equal-split.rp-pitman-split-side .rp-pitman-plate-head {
+          gap: 3px !important;
+        }
+        .rp-pitman-equal-split.rp-pitman-split-side .rp-pitman-zoom-controls {
+          width: 100% !important;
+          justify-content: flex-start !important;
+        }
         .rp-pitman-exam-body #test-photo-stage {
           padding: 4px !important;
         }
@@ -966,7 +1055,14 @@ body.dark-mode .rp-tool-stat-bs {
           gap: 3px !important;
         }
         .rp-pitman-plate-head {
-          padding-bottom: 2px !important;
+          padding-bottom: 3px !important;
+          gap: 4px !important;
+        }
+        #active-test-modal .rp-pitman-zoom-controls .rp-pitman-zoom-btn {
+          padding: 2px 6px !important;
+          font-size: 10.5px !important;
+          min-height: 23px !important;
+          min-width: 24px !important;
         }
         .rp-pitman-exam-body #test-photo-stage {
           padding: 4px !important;
@@ -1604,7 +1700,7 @@ body.reading-time-fullscreen-lock header,
       }
     }
 
-/* 3. Full-Screen Mode for Shorthand Transcription Modal ONLY (Uploaded Passages rule modal stays inline dialog) */
+/* 3. Full-Screen F11 Mode for Pitman Book & Stenography Evaluation Rule Selector */
   #transcribe-exam-select-modal {
     position: fixed !important;
     inset: 0 !important;
@@ -1627,15 +1723,201 @@ body.reading-time-fullscreen-lock header,
     max-height: 100% !important;
     border-radius: 0 !important;
     border: none !important;
-    padding: 12px 16px calc(24px + env(safe-area-inset-bottom, 0px)) !important;
-    overflow-y: auto !important;
-    overflow-x: hidden !important;
-    -webkit-overflow-scrolling: touch !important;
+    padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+    overflow: hidden !important;
     display: flex !important;
     flex-direction: column !important;
+    gap: 10px !important;
     box-sizing: border-box !important;
     background: var(--surface, #ffffff) !important;
   }
+
+.rp-transcribe-rule-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+.rp-transcribe-rule-title-block {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 240px;
+  }
+
+.rp-transcribe-rule-badges-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+.rp-transcribe-mode-pill {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.2px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    color: #fff;
+    background: linear-gradient(135deg, #2563eb, #4f46e5);
+    white-space: nowrap;
+  }
+
+.rp-transcribe-count-pill {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-muted);
+    background: var(--background);
+    border: 1px solid var(--border);
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+.rp-transcribe-stats-pill {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--primary);
+    background: rgba(37, 99, 235, 0.1);
+    border: 1px solid rgba(37, 99, 235, 0.24);
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+.rp-transcribe-rule-heading-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    min-width: 0;
+  }
+
+.rp-transcribe-passage-sub {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+
+.rp-transcribe-rule-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    margin-left: auto;
+    flex-wrap: wrap;
+  }
+
+.rp-transcribe-rule-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    padding: 7px 9px;
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+
+#transcribe-exam-cards-grid.rp-transcribe-rule-cards-grid {
+    flex: 1 1 0% !important;
+    min-height: 140px !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    padding: 4px 2px !important;
+    margin: 0 !important;
+    align-content: start;
+    display: grid !important;
+    grid-template-columns: repeat(auto-fill, minmax(265px, 1fr)) !important;
+    gap: 11px !important;
+  }
+
+#transcribe-exam-cards-grid .rp-rule-card-item {
+    border-radius: 12px !important;
+    padding: 12px 14px !important;
+    gap: 8px !important;
+    justify-content: space-between;
+    border-left: 3.5px solid transparent !important;
+  }
+
+#transcribe-exam-cards-grid .rp-rule-card-item.selected {
+    border-left-color: var(--primary, #2563eb) !important;
+  }
+
+.rp-rule-card-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+  }
+
+.rp-rule-metric-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 7px;
+    background: var(--background);
+    border: 1px solid var(--border);
+    color: var(--secondary);
+    white-space: nowrap;
+  }
+
+.rp-rule-metric-chip.is-pass {
+    background: rgba(16, 185, 129, 0.1);
+    border-color: rgba(16, 185, 129, 0.28);
+    color: #059669;
+  }
+
+.rp-rule-metric-chip.is-read {
+    background: rgba(245, 158, 11, 0.1);
+    border-color: rgba(245, 158, 11, 0.28);
+    color: #d97706;
+  }
+
+.rp-transcribe-rule-preview-dock {
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 12px;
+    flex-shrink: 0;
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.05);
+  }
+
+#transcribe-rule-full-details-grid {
+    max-height: min(38dvh, 320px);
+    overflow-y: auto;
+    padding-top: 4px;
+  }
+
+@media (max-width: 640px) {
+  #transcribe-exam-select-modal > .modal-content {
+    padding: 10px 10px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    gap: 8px !important;
+  }
+  #transcribe-exam-cards-grid.rp-transcribe-rule-cards-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 9px !important;
+  }
+  .rp-transcribe-rule-preview-dock {
+    padding: 9px 11px !important;
+  }
+}
 
 #learning-ephemeral-rule-modal {
     position: fixed !important;

@@ -14179,6 +14179,21 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
           if (typeof window.updateDictationClipDurationDisplay === 'function') {
             window.updateDictationClipDurationDisplay(dictAudioEl);
           }
+          _syncVerifyStatusWhenAudioReady();
+        };
+        const _syncVerifyStatusWhenAudioReady = () => {
+          try {
+            if (dictAudioEl.dataset.useTtsFallback === 'true') return;
+            const statusBadge = document.getElementById('stenoshala-audio-verify-status');
+            if (!statusBadge) return;
+            const curTxt = String(statusBadge.textContent || '').trim();
+            if (/loading\s+complete/i.test(curTxt) && (dictAudioEl.readyState >= 2 || !dictAudioEl.paused)) {
+              statusBadge.style.color = '#059669';
+              statusBadge.style.background = 'rgba(16,185,129,0.12)';
+              statusBadge.style.borderColor = 'rgba(16,185,129,0.3)';
+              statusBadge.innerHTML = `<i class="fa-solid fa-circle-check" style="font-size: 10px;"></i> Audio Ready`;
+            }
+          } catch (_sbErr) {}
         };
         dictAudioEl.addEventListener('loadedmetadata', onMetaOrDur);
         dictAudioEl.addEventListener('durationchange', onMetaOrDur);
@@ -14188,8 +14203,10 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
           } else {
             _reapplyAuthoritativeDictationSpeed('audio_event');
           }
+          _syncVerifyStatusWhenAudioReady();
         };
         dictAudioEl.addEventListener('canplay', reapplyDictRate);
+        dictAudioEl.addEventListener('canplaythrough', _syncVerifyStatusWhenAudioReady);
         dictAudioEl.addEventListener('ratechange', () => {
           if (dictAudioEl.dataset.rpEnforcingRate === 'true') return;
           const authRate = _getAuthoritativeDictationPlaybackRate();
@@ -14201,7 +14218,11 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
           window.ensureDictationProgressTicker();
           reapplyDictRate();
           window.updateDictationClipDurationDisplay(dictAudioEl);
+          _syncVerifyStatusWhenAudioReady();
         });
+        if (dictAudioEl.readyState >= 2) {
+          _syncVerifyStatusWhenAudioReady();
+        }
         dictAudioEl.addEventListener('timeupdate', () => {
           if (typeof window.updateDictationClipDurationDisplay === 'function') {
             window.updateDictationClipDurationDisplay(dictAudioEl);
@@ -14617,11 +14638,14 @@ export function stopSynthMicRecording(silentAbort = false) {
 
 export let pendingTranscriptionSourceType = 'audio';
 
-export function closeTranscribeExamSelector() {
+export function closeTranscribeExamSelector(exitNativeFsIfCancelled = false) {
       const modal = document.getElementById('transcribe-exam-select-modal');
       if (modal) modal.style.display = 'none';
       if (typeof window.exitImmersiveFullscreenLock === 'function') {
         window.exitImmersiveFullscreenLock('transcribe-rule-modal');
+      }
+      if (exitNativeFsIfCancelled === true && pendingTranscriptionSourceType === 'pitman' && typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(false);
       }
     }
 
@@ -17061,19 +17085,45 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
     if (!modal || !select) return;
 
     modal.style.cssText = 'position:fixed; inset:0; width:100%; height:var(--rp-vvh, 100dvh); z-index:99998; display:flex; align-items:stretch; justify-content:stretch; padding:0; margin:0; background:var(--background, #f8fafc);';
+    if (normSrcType === 'pitman') {
+      window._rpUserExitedCbtFullscreen = false;
+    }
     if (typeof window.enterImmersiveFullscreenLock === 'function') {
       window.enterImmersiveFullscreenLock('transcribe-rule-modal');
     }
     if (typeof window.requestExamNativeFullscreen === 'function' && !window._rpUserExitedCbtFullscreen) {
-      window.requestExamNativeFullscreen(false);
+      window.requestExamNativeFullscreen(true);
+    }
+    if (typeof window.__syncRpTaskbarSafePadding === 'function') {
+      window.__syncRpTaskbarSafePadding();
+    }
+
+    const modePillEl = document.getElementById('transcribe-rule-mode-pill');
+    if (modePillEl) {
+      modePillEl.textContent = normSrcType === 'pitman'
+        ? 'Pitman Book Test'
+        : (normSrcType === 'typingtest' ? 'Skill Typing Test' : 'Stenography Test');
+    }
+    const subtitleEl = document.getElementById('transcribe-rule-passage-subtitle');
+    if (subtitleEl) {
+      const activeTitle = String((portalState.pendingAudioDictationItem && portalState.pendingAudioDictationItem.Title) || portalState.currentExamName || '').trim();
+      if (activeTitle) {
+        subtitleEl.textContent = activeTitle;
+        subtitleEl.style.display = 'inline-block';
+      } else {
+        subtitleEl.style.display = 'none';
+      }
     }
 
     const passageStatsBadge = document.getElementById('transcribe-rule-passage-stats');
     if (passageStatsBadge) {
       const activeRange = (typeof _getSelectedDictationRangeInfo === 'function') ? _getSelectedDictationRangeInfo() : null;
+      const pitmanRawContent = (normSrcType === 'pitman' && portalState.pendingAudioDictationItem && !/^https?:\/\//i.test(String(portalState.pendingAudioDictationItem.ContentOrUrl || '').trim()))
+        ? String(portalState.pendingAudioDictationItem.ContentOrUrl || '')
+        : '';
       const refRaw = (activeRange && activeRange.sliceText)
         ? String(activeRange.sliceText)
-        : String(portalState.currentReferenceText || '');
+        : String(portalState.currentReferenceText || pitmanRawContent || '');
       const refW = (activeRange && activeRange.sliceWords && activeRange.sliceWords.length)
         ? activeRange.sliceWords.length
         : (refRaw.trim() ? refRaw.trim().split(/\s+/).filter(Boolean).length : 0);
@@ -17200,16 +17250,16 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
       }
 
       if (grid) {
-        grid.className = 'eval-rule-cards-grid';
+        grid.className = 'eval-rule-cards-grid rp-transcribe-rule-cards-grid rp-interactive-card-grid';
         if (primaryKeys.length === 0) {
           grid.innerHTML = `
-            <div style="grid-column: 1 / -1; padding: 18px; border-radius: 12px; background: rgba(245, 158, 11, 0.1); border: 1px dashed #f59e0b; color: #b45309; font-weight: 700; text-align: center;">
+            <div style="grid-column: 1 / -1; padding: 20px; border-radius: 12px; background: rgba(245, 158, 11, 0.1); border: 1px dashed #f59e0b; color: #b45309; font-weight: 700; text-align: center;">
               No Evaluation Rule has been uploaded for the <strong>${escapeHtml(sectionTitleLabel)}</strong> section yet.
             </div>
           `;
         } else if (visibleKeys.length === 0) {
           grid.innerHTML = `
-            <div style="grid-column: 1 / -1; padding: 18px; border-radius: 12px; background: var(--background); border: 1px dashed var(--border); color: var(--text-muted); font-weight: 600; text-align: center;">
+            <div style="grid-column: 1 / -1; padding: 20px; border-radius: 12px; background: var(--background); border: 1px dashed var(--border); color: var(--text-muted); font-weight: 600; text-align: center;">
               No evaluation rules match your search or filter. Clear the search box to see all ${primaryKeys.length} rules.
             </div>
           `;
@@ -17220,34 +17270,34 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
             const isSel = k === activeKey;
             const isPinned = pinnedList.includes(k);
             const bsShort = String(r.backspaceMode || 'on').toLowerCase() === 'on' ? 'BS On' : 'BS Limited';
+            const wordRuleShort = String(r.wordCountRule || '1space').toLowerCase() === '5stroke' ? '5-Stroke' : '1-Space';
             const readSecs = (r.readingTimeSeconds !== undefined && r.readingTimeSeconds !== null && !isNaN(r.readingTimeSeconds))
               ? Math.max(0, Math.round(Number(r.readingTimeSeconds)))
               : Math.max(0, Math.round(((r.readingTimeMinutes !== undefined && r.readingTimeMinutes !== null && !isNaN(r.readingTimeMinutes)) ? Number(r.readingTimeMinutes) : 2) * 60));
             const readFmt = readSecs < 60 ? `${readSecs}s` : (readSecs % 60 === 0 ? `${Math.round(readSecs / 60)}m` : `${Math.floor(readSecs / 60)}m ${readSecs % 60}s`);
-            const readBadgeHtml = readSecs > 0
-              ? `<span>&middot;</span><span style="color:#d97706; font-weight:700;">+ ${readFmt} Read</span>`
+            const readChipHtml = readSecs > 0
+              ? `<span class="rp-rule-metric-chip is-read"><i class="fa-solid fa-book-open" style="font-size:10px;"></i> +${readFmt} Read</span>`
               : '';
             return `
-              <div class="eval-rule-select-card ${isSel ? 'selected' : ''}" data-rule-key="${escapeHtml(k)}" title="Click to select & view evaluation rule parameters">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
-                  <span style="font-size:10.5px; font-weight:700; color:var(--primary);">${isPinned ? '★ Pinned · ' : ''}${escapeHtml(sectionTitleLabel)}</span>
+              <div class="eval-rule-select-card rp-rule-card-item ${isSel ? 'selected' : ''}" data-rule-key="${escapeHtml(k)}" title="Click to select evaluation rule">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                  <span style="font-size:10.5px; font-weight:800; color:${isPinned ? '#d97706' : 'var(--primary)'}; letter-spacing:0.2px;">${isPinned ? '★ Pinned' : 'Evaluation Rule'}</span>
                   <div style="display:flex; align-items:center; gap:6px;">
                     <button type="button" class="rp-pin-rule-btn" data-pin-rule-key="${escapeHtml(k)}" title="${isPinned ? 'Unpin favourite rule' : 'Pin to top (max 3)'}" style="border:none; background:transparent; cursor:pointer; padding:0 3px; font-size:14px; color:${isPinned ? '#d97706' : 'var(--text-muted)'}; line-height:1;">
                       <i class="fa-${isPinned ? 'solid' : 'regular'} fa-star"></i>
                     </button>
-                    ${isSel ? '<span style="font-size:10px; font-weight:800; color:#059669;"><i class="fa-solid fa-circle-check"></i> Selected</span>' : ''}
+                    ${isSel ? '<span style="font-size:10px; font-weight:800; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px;"><i class="fa-solid fa-circle-check"></i> Selected</span>' : ''}
                   </div>
                 </div>
-                <div style="font-weight:800; font-size:13.5px; color:var(--secondary); margin-bottom:6px; line-height:1.3;">
+                <div style="font-weight:800; font-size:14px; color:var(--secondary); line-height:1.35;">
                   ${escapeHtml(dispName)}
                 </div>
-                <div class="mono-num" style="font-size:11.5px; color:var(--text-muted); display:flex; flex-wrap:wrap; gap:6px 8px;">
-                  <span>${r.timeLimit || 10}m</span>
-                  ${readBadgeHtml}
-                  <span>&middot;</span>
-                  <span style="color:#059669; font-weight:700;">Pass ${r.passingAccuracy ?? 90}%</span>
-                  <span>&middot;</span>
-                  <span>${bsShort}</span>
+                <div class="rp-rule-card-chips mono-num">
+                  <span class="rp-rule-metric-chip"><i class="fa-regular fa-clock" style="font-size:10px;"></i> ${r.timeLimit || 10}m</span>
+                  ${readChipHtml}
+                  <span class="rp-rule-metric-chip is-pass"><i class="fa-solid fa-bullseye" style="font-size:10px;"></i> Pass ${r.passingAccuracy ?? 90}%</span>
+                  <span class="rp-rule-metric-chip">${bsShort}</span>
+                  <span class="rp-rule-metric-chip">${wordRuleShort}</span>
                 </div>
               </div>
             `;
@@ -17285,14 +17335,25 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
           preview.style.display = 'none';
           preview.innerHTML = '';
         } else {
+          const dispRuleName = (r && (r.examDisplayName || r.examTitle)) || activeKey || 'Selected Rule';
+          const bsSummary = String((r && r.backspaceMode) || 'on').toLowerCase() === 'on' ? 'Backspace On' : 'Backspace Limited';
+          const wordRuleSummary = String((r && r.wordCountRule) || '1space').toLowerCase() === '5stroke' ? '5-Stroke Word' : '1-Space Word';
           preview.style.display = 'block';
           preview.style.maxHeight = 'none';
           preview.style.overflowY = 'visible';
           preview.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; ${showTranscribeFullRuleDetails ? 'margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border);' : ''}">
-              <strong style="font-size:12.5px; color:var(--secondary);"><i class="fa-solid fa-sliders" style="color:var(--primary); margin-right:5px;"></i>${escapeHtml((r && (r.examDisplayName || r.examTitle)) || activeKey || 'Selected Rule')}</strong>
-              <button type="button" id="btn-toggle-transcribe-full-rule" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:800; border-color:var(--primary); color:var(--primary);" onclick="window.__toggleTranscribeRuleFullParams && window.__toggleTranscribeRuleFullParams()">
-                <i class="fa-solid ${showTranscribeFullRuleDetails ? 'fa-eye-slash' : 'fa-eye'}"></i> ${showTranscribeFullRuleDetails ? 'Hide Rule' : 'View Rule'}
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px 12px; ${showTranscribeFullRuleDetails ? 'margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid var(--border);' : ''}">
+              <div style="display:flex; flex-direction:column; gap:2px; min-width:0; flex:1 1 200px;">
+                <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                  <span style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.35px; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px;">Selected Rule</span>
+                  <strong style="font-size:13px; color:var(--secondary);">${escapeHtml(dispRuleName)}</strong>
+                </div>
+                <div class="mono-num" style="font-size:11.5px; color:var(--text-muted);">
+                  ${(r && r.timeLimit) || 10} min &middot; Pass ${(r && r.passingAccuracy !== undefined) ? r.passingAccuracy : 90}% &middot; ${bsSummary} &middot; ${wordRuleSummary}
+                </div>
+              </div>
+              <button type="button" id="btn-toggle-transcribe-full-rule" class="btn btn-sm btn-secondary" style="font-size:11.5px; font-weight:800; border-color:var(--primary); color:var(--primary); white-space:nowrap;" onclick="window.__toggleTranscribeRuleFullParams && window.__toggleTranscribeRuleFullParams()">
+                <i class="fa-solid ${showTranscribeFullRuleDetails ? 'fa-eye-slash' : 'fa-eye'}"></i> ${showTranscribeFullRuleDetails ? 'Hide Full Rule' : 'View Full Rule'}
               </button>
             </div>
             <div id="transcribe-rule-full-details-grid" style="display:${showTranscribeFullRuleDetails ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; width:100%; box-sizing:border-box;">
@@ -17336,14 +17397,25 @@ window.previewSelectedTranscribeExamRule = function() {
       return;
     }
     const isExpanded = Boolean(window.__showTranscribeFullRuleDetails);
+    const dispRuleName = (r && (r.examDisplayName || r.examTitle)) || key || 'Selected Rule';
+    const bsSummary = String((r && r.backspaceMode) || 'on').toLowerCase() === 'on' ? 'Backspace On' : 'Backspace Limited';
+    const wordRuleSummary = String((r && r.wordCountRule) || '1space').toLowerCase() === '5stroke' ? '5-Stroke Word' : '1-Space Word';
     preview.style.display = 'block';
     preview.style.maxHeight = 'none';
     preview.style.overflowY = 'visible';
     preview.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; ${isExpanded ? 'margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border);' : ''}">
-        <strong style="font-size:12.5px; color:var(--secondary);"><i class="fa-solid fa-sliders" style="color:var(--primary); margin-right:5px;"></i>${escapeHtml((r && (r.examDisplayName || r.examTitle)) || key || 'Selected Rule')}</strong>
-        <button type="button" id="btn-toggle-transcribe-full-rule" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:800; border-color:var(--primary); color:var(--primary);" onclick="window.__showTranscribeFullRuleDetails=!window.__showTranscribeFullRuleDetails; window.previewSelectedTranscribeExamRule();">
-          <i class="fa-solid ${isExpanded ? 'fa-eye-slash' : 'fa-eye'}"></i> ${isExpanded ? 'Hide Rule' : 'View Rule'}
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px 12px; ${isExpanded ? 'margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid var(--border);' : ''}">
+        <div style="display:flex; flex-direction:column; gap:2px; min-width:0; flex:1 1 200px;">
+          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+            <span style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.35px; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px;">Selected Rule</span>
+            <strong style="font-size:13px; color:var(--secondary);">${escapeHtml(dispRuleName)}</strong>
+          </div>
+          <div class="mono-num" style="font-size:11.5px; color:var(--text-muted);">
+            ${(r && r.timeLimit) || 10} min &middot; Pass ${(r && r.passingAccuracy !== undefined) ? r.passingAccuracy : 90}% &middot; ${bsSummary} &middot; ${wordRuleSummary}
+          </div>
+        </div>
+        <button type="button" id="btn-toggle-transcribe-full-rule" class="btn btn-sm btn-secondary" style="font-size:11.5px; font-weight:800; border-color:var(--primary); color:var(--primary); white-space:nowrap;" onclick="window.__showTranscribeFullRuleDetails=!window.__showTranscribeFullRuleDetails; window.previewSelectedTranscribeExamRule();">
+          <i class="fa-solid ${isExpanded ? 'fa-eye-slash' : 'fa-eye'}"></i> ${isExpanded ? 'Hide Full Rule' : 'View Full Rule'}
         </button>
       </div>
       <div id="transcribe-rule-full-details-grid" style="display:${isExpanded ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; width:100%; box-sizing:border-box;">

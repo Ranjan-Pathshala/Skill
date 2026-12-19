@@ -7049,6 +7049,11 @@ window.rpAudioCacheManager = (function () {
         const statusEl = document.getElementById('stenoshala-audio-verify-status');
         const queue = Array.isArray(trackQueue) ? trackQueue : [];
         const activeIdx = Math.max(0, Number(trackIndex || 0));
+        const canPrebufferStream = (sUrl) => {
+          if (!sUrl || !isCacheableHttpAudio(sUrl)) return false;
+          if (String(sUrl).startsWith('/api/media-proxy') && window.__RP_MEDIA_PROXY_AVAILABLE__ === false) return false;
+          return true;
+        };
 
         const tasks = [];
         if (queue.length > 0) {
@@ -7057,7 +7062,7 @@ window.rpAudioCacheManager = (function () {
             const streamUrl = (idx === activeIdx && activeStreamUrl)
               ? activeStreamUrl
               : resolveTrackStreamUrl(tr.url);
-            if (!streamUrl || !isCacheableHttpAudio(streamUrl)) return;
+            if (!canPrebufferStream(streamUrl)) return;
             tasks.push(
               prebufferUrl(streamUrl).then((objUrl) => {
                 if (objUrl) {
@@ -7077,22 +7082,37 @@ window.rpAudioCacheManager = (function () {
               })
             );
           });
-        } else if (activeStreamUrl && isCacheableHttpAudio(activeStreamUrl)) {
+        } else if (canPrebufferStream(activeStreamUrl)) {
           tasks.push(prebufferUrl(activeStreamUrl).then((objUrl) => Boolean(objUrl)));
         }
 
         if (tasks.length > 0) {
-          if (statusEl) {
+          const initialAudioEl = document.getElementById('stenoshala-dictation-audio');
+          const alreadyPlayable = Boolean(
+            initialAudioEl && (initialAudioEl.readyState >= 2 || !initialAudioEl.paused || initialAudioEl.dataset.useTtsFallback === 'true')
+          );
+          if (statusEl && !alreadyPlayable && !window.__rpYtDictationPlaying) {
             statusEl.style.color = '#0284c7';
             statusEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Loading Complete Passage Audio...`;
           }
           const results = await Promise.allSettled(tasks);
           const loadedCount = results.filter(r => r.status === 'fulfilled' && r.value).length;
-          if (statusEl && loadedCount > 0) {
-            statusEl.style.color = '#059669';
-            statusEl.innerHTML = tasks.length > 1
-              ? `<i class="fa-solid fa-circle-check"></i> Complete Passage Audio Loaded (${loadedCount}/${tasks.length} Parts)`
-              : `<i class="fa-solid fa-circle-check"></i> Complete Passage Audio Loaded & Ready`;
+          const curStatusEl = document.getElementById('stenoshala-audio-verify-status');
+          const curAudioEl = document.getElementById('stenoshala-dictation-audio');
+          const isActivelyPlayingOrTts = Boolean(
+            (curAudioEl && (!curAudioEl.paused || curAudioEl.dataset.useTtsFallback === 'true')) || window.__rpYtDictationPlaying
+          );
+          if (curStatusEl && !isActivelyPlayingOrTts) {
+            curStatusEl.style.color = '#059669';
+            curStatusEl.style.background = 'rgba(16,185,129,0.12)';
+            curStatusEl.style.borderColor = 'rgba(16,185,129,0.3)';
+            if (loadedCount > 0) {
+              curStatusEl.innerHTML = tasks.length > 1
+                ? `<i class="fa-solid fa-circle-check"></i> Complete Passage Audio Loaded (${loadedCount}/${tasks.length} Parts)`
+                : `<i class="fa-solid fa-circle-check"></i> Complete Passage Audio Loaded & Ready`;
+            } else {
+              curStatusEl.innerHTML = `<i class="fa-solid fa-circle-check" style="font-size: 10px;"></i> Audio Ready`;
+            }
           }
         }
       }

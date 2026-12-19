@@ -2756,6 +2756,11 @@ export async function startPitmanTestById(id) {
       const startTab = String(portalState.activeTab || '').trim();
       let item = (portalState.materialsData || []).find(m => m && String(m.ID || m.id) === cleanId) || null;
       try {
+        const prelimAllowed = !item || checkMaterialAccessPermissions(item.AccessLevel, item).canView;
+        if (prelimAllowed && typeof window.requestExamNativeFullscreen === 'function') {
+          window._rpUserExitedCbtFullscreen = false;
+          window.requestExamNativeFullscreen(true);
+        }
         if (!item || !isMaterialPayloadHydrated(item, 'pitman')) {
           if (typeof window.showInstantPortalActionLoader === 'function') {
             window.showInstantPortalActionLoader('Loading Shorthand Exercise…', item?.Title || 'Preparing Pitman Exercise', 25000);
@@ -2922,15 +2927,15 @@ export async function startPitmanTest(item, overrideRuleKey) {
         <div class="rp-pitman-equal-split">
           <div class="rp-pitman-plate-pane">
             <div class="rp-pitman-plate-head">
-              <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-                <strong style="color: var(--secondary); font-size: 12px; white-space: nowrap;"><i class="fa-solid fa-image" style="color: var(--primary);"></i> Plate</strong>
-                <span id="pitman-photo-zoom-badge" class="mono-num" style="font-size: 10.5px; font-weight: 800; color: var(--primary);">Fit Width</span>
+              <div class="rp-pitman-plate-title-group">
+                <strong class="rp-pitman-plate-label"><i class="fa-solid fa-image" style="color: var(--primary);"></i> Plate</strong>
+                <span id="pitman-photo-zoom-badge" class="mono-num rp-pitman-zoom-badge">Fit Width</span>
               </div>
-              <div style="display: flex; gap: 4px; align-items: center; flex-shrink: 0;">
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 9px; font-size: 11px; min-height: 26px; font-weight: 800;" onclick="adjustTestPhotoZoom(-0.2)" title="Zoom Out Shorthand Plate">-</button>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 9px; font-size: 11px; min-height: 26px; font-weight: 700;" onclick="window.setTestPhotoZoomPercent && window.setTestPhotoZoomPercent(1)" title="Reset Zoom to 100%">100%</button>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 9px; font-size: 11px; min-height: 26px; font-weight: 800;" onclick="adjustTestPhotoZoom(0.2)" title="Zoom In Shorthand Plate">+</button>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 9px; font-size: 11px; min-height: 26px; font-weight: 700;" onclick="resetTestPhotoZoom()" title="Fit Plate Width to Pane">Fit</button>
+              <div class="rp-pitman-zoom-controls" role="group" aria-label="Shorthand Plate Zoom Controls">
+                <button type="button" class="btn btn-sm btn-secondary rp-pitman-zoom-btn" onclick="adjustTestPhotoZoom(-0.2)" title="Zoom Out Shorthand Plate" aria-label="Zoom Out">-</button>
+                <button type="button" class="btn btn-sm btn-secondary rp-pitman-zoom-btn" onclick="window.setTestPhotoZoomPercent && window.setTestPhotoZoomPercent(1)" title="Reset Zoom to 100%">100%</button>
+                <button type="button" class="btn btn-sm btn-secondary rp-pitman-zoom-btn" onclick="adjustTestPhotoZoom(0.2)" title="Zoom In Shorthand Plate" aria-label="Zoom In">+</button>
+                <button type="button" class="btn btn-sm btn-secondary rp-pitman-zoom-btn" onclick="resetTestPhotoZoom()" title="Fit Plate Width to Pane">Fit</button>
               </div>
             </div>
             <div id="test-photo-stage">
@@ -2973,8 +2978,11 @@ export async function startPitmanTest(item, overrideRuleKey) {
       if (fontSizeBadge) fontSizeBadge.textContent = initPitmanFontSize + 'px';
       let savedPitmanLayout = '';
       try { savedPitmanLayout = sessionStorage.getItem('rp_pitman_layout_mode_v1') || ''; } catch (_e) {}
+      const isMobilePortraitNow = window.innerWidth <= 768 && window.innerHeight > window.innerWidth;
       const defaultPitmanLayout = savedPitmanLayout
-        || (rules.layoutPosition ? normalizeTypingSplitLayoutMode(rules.layoutPosition) : (window.innerWidth <= 768 ? 'top' : 'left'));
+        || (isMobilePortraitNow
+            ? 'top'
+            : (rules.layoutPosition ? normalizeTypingSplitLayoutMode(rules.layoutPosition) : (window.innerWidth <= 768 ? 'top' : 'left')));
       applyTypingSplitLayoutMode(defaultPitmanLayout, false);
       setActiveExamSplitRatio();
       refreshActiveTestAvailableTotals();

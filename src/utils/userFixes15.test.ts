@@ -469,3 +469,36 @@ test('Portrait Finger Guide keeps user input visible, Uploaded Passages subtabs 
   assert.ok(!cbtJs.includes('${secLeft} left'));
 });
 
+test('Pitman mobile zoom bar isolation, F11 rule selector enhancement for Pitman & Stenography with collapsed full rules, and Step 1 audio loading clearance', () => {
+  const evalJs = read('src/features/typingAndEvaluation.js');
+  const mediaJs = read('src/features/mediaAndDictation.js');
+  const apiJs = read('src/features/apiAndCore.js');
+  const modalsHtml = read('src/templates/modals/core-modals.html');
+  const examsCss = read('src/styles/exams.css');
+
+  // 1. Pitman Book mobile zoom controls non-overlapping markup & isolated mobile sizing
+  assert.ok(evalJs.includes('rp-pitman-zoom-controls') && evalJs.includes('rp-pitman-zoom-btn'));
+  assert.ok(evalJs.includes("const isMobilePortraitNow = window.innerWidth <= 768 && window.innerHeight > window.innerWidth;"));
+  assert.ok(examsCss.includes('#active-test-modal .rp-pitman-zoom-controls .rp-pitman-zoom-btn'));
+  assert.ok(examsCss.includes('.rp-pitman-plate-head {\n        display: flex !important;') && examsCss.includes('z-index: 3 !important;'));
+
+  // 2 & 4. Pitman Book & Stenography rule selector opens in F11 fullscreen with enhanced cards & hidden full rule until clicked
+  assert.ok(evalJs.includes('window._rpUserExitedCbtFullscreen = false;\n          window.requestExamNativeFullscreen(true);'));
+  assert.ok(mediaJs.includes("if (normSrcType === 'pitman') {\n      window._rpUserExitedCbtFullscreen = false;\n    }"));
+  const openRuleStart = mediaJs.indexOf('window.openTranscribeExamSelector = function');
+  const openRuleSlice = mediaJs.slice(openRuleStart, mediaJs.indexOf('const passageStatsBadge', openRuleStart));
+  assert.ok(openRuleSlice.includes('window.requestExamNativeFullscreen(true);'));
+  assert.ok(!openRuleSlice.includes('window.requestExamNativeFullscreen(false);'));
+  assert.ok(modalsHtml.includes('id="transcribe-rule-mode-pill"') && modalsHtml.includes('id="transcribe-rule-passage-subtitle"'));
+  assert.ok(modalsHtml.includes('rp-transcribe-rule-cards-grid') && modalsHtml.includes('rp-transcribe-rule-preview-dock'));
+  assert.ok(mediaJs.includes('rp-rule-card-item') && mediaJs.includes('rp-rule-metric-chip'));
+  assert.ok(mediaJs.includes('View Full Rule') && mediaJs.includes('Hide Full Rule'));
+  assert.ok(mediaJs.includes('display:${showTranscribeFullRuleDetails ? \'grid\' : \'none\'}'));
+  assert.ok(mediaJs.includes('display:${isExpanded ? \'grid\' : \'none\'}'));
+  assert.ok(examsCss.includes('#transcribe-exam-cards-grid.rp-transcribe-rule-cards-grid'));
+
+  // 3. Stenography Step 1 audio loading status clears on settle even when loadedCount === 0 and on audio ready/playing events
+  assert.ok(apiJs.includes('if (curStatusEl && !isActivelyPlayingOrTts)') && apiJs.includes('if (loadedCount > 0) {') && apiJs.includes('} else {\n              curStatusEl.innerHTML = `<i class="fa-solid fa-circle-check" style="font-size: 10px;"></i> Audio Ready`;'));
+  assert.ok(mediaJs.includes('_syncVerifyStatusWhenAudioReady'));
+  assert.ok(mediaJs.includes("dictAudioEl.addEventListener('canplaythrough', _syncVerifyStatusWhenAudioReady);"));
+});
