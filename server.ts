@@ -293,8 +293,8 @@ const RESOLVED_UPSTREAM_CACHE = new Map<string, ResolvedUpstreamEntry>();
 const RANGE_CHUNK_CACHE = new Map<string, { buffer: Buffer; contentRange: string; contentType: string; cachedAt: number }>();
 const RESOLVED_UPSTREAM_TTL_MS = 10 * 60 * 1000;
 const RANGE_CHUNK_TTL_MS = 10 * 60 * 1000;
-const MAX_RANGE_CHUNK_BYTES = 1024 * 1024;
-const MAX_TOTAL_RANGE_CACHE_BYTES = 16 * 1024 * 1024;
+const MAX_RANGE_CHUNK_BYTES = 2 * 1024 * 1024;
+const MAX_TOTAL_RANGE_CACHE_BYTES = 48 * 1024 * 1024;
 let totalRangeCacheBytes = 0;
 
 const DISK_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -1132,7 +1132,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       const resolved = getResolvedUpstream(cacheKey);
       if (resolved && resolved.supportsRange) {
         const rangeCtrl = new AbortController();
-        const rangeTimer = setTimeout(() => rangeCtrl.abort(), 35000);
+        const rangeTimer = setTimeout(() => rangeCtrl.abort(), 55000);
         try {
           const rResp = await fetchAnonymously(resolved.resolvedUrl, rangeHeader, rangeCtrl.signal, resolved.cookies);
           clearTimeout(rangeTimer);
@@ -1416,6 +1416,71 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       res.setHeader('Content-Length', String(buf.byteLength));
       res.setHeader('Cache-Control', 'private, max-age=1800');
       res.setHeader('X-RP-Cache', 'RANGE-INIT');
+      // Fast background disk warm for >15 MB PDFs so subsequent page seeks stream from SSD with zero upstream flakiness
+      if (isPdfLike && totalSizeFromRange > 15 * 1024 * 1024 && totalSizeFromRange <= MAX_DISK_SINGLE_BYTES && !DISK_CACHE_INDEX.has(cacheKey) && !INFLIGHT_DISK_DOWNLOADS.has(cacheKey)) {
+        const warmUrl = finalUrl;
+        const warmCookies = finalCookies;
+        const warmTotal = totalSizeFromRange;
+        const warmCt = contentType;
+        ensureDiskCacheDir();
+        const keyHash = hashCacheKey(cacheKey);
+        const warmTmpPath = path.join(DISK_CACHE_DIR, `${keyHash}-${Date.now()}-warm.part`);
+        const warmFinalPath = path.join(DISK_CACHE_DIR, `${keyHash}.bin`);
+        const warmPromise = (async (): Promise<DiskCacheEntry | null> => {
+          let ws: fs.WriteStream | null = null;
+          try {
+            const warmCtrl = new AbortController();
+            const warmTimer = setTimeout(() => warmCtrl.abort(), 360000);
+            const wResp = await fetchAnonymously(warmUrl, undefined, warmCtrl.signal, warmCookies);
+            clearTimeout(warmTimer);
+            if (!wResp.ok || !wResp.body) return null;
+            const wEnc = String(wResp.headers.get('content-encoding') || '').toLowerCase();
+            const wLen = Number(wResp.headers.get('content-length') || 0) || warmTotal;
+            ws = fs.createWriteStream(warmTmpPath);
+            let written = 0;
+            let checked = false;
+            const wStream = Readable.fromWeb(wResp.body as Parameters<typeof Readable.fromWeb>[0]);
+            for await (const chunk of wStream) {
+              const b = chunk as Buffer;
+              if (!checked) {
+                checked = true;
+                if (looksLikeHtmlPrefix(b)) {
+                  ws.destroy();
+                  try { if (fs.existsSync(warmTmpPath)) fs.unlinkSync(warmTmpPath); } catch {}
+                  return null;
+                }
+              }
+              written += b.byteLength;
+              if (written > MAX_DISK_SINGLE_BYTES) {
+                ws.destroy();
+                try { if (fs.existsSync(warmTmpPath)) fs.unlinkSync(warmTmpPath); } catch {}
+                return null;
+              }
+              if (!ws.write(b)) {
+                await new Promise<void>((resDrain) => ws?.once('drain', () => resDrain()));
+              }
+            }
+            await new Promise<void>((resEnd) => ws?.end(() => resEnd()));
+            if ((!wEnc || wEnc === 'identity') && wLen > 0 && written < wLen) {
+              try { if (fs.existsSync(warmTmpPath)) fs.unlinkSync(warmTmpPath); } catch {}
+              return null;
+            }
+            if (written > 64 && fs.existsSync(warmTmpPath)) {
+              fs.renameSync(warmTmpPath, warmFinalPath);
+              registerDiskCacheFile(cacheKey, warmFinalPath, written, warmCt);
+              setDiskDownloadProgress(cacheKey, { receivedBytes: written, totalBytes: written, status: 'ready', updatedAt: Date.now() });
+              return DISK_CACHE_INDEX.get(cacheKey) || null;
+            }
+          } catch {
+            try { ws?.destroy(); } catch {}
+            try { if (fs.existsSync(warmTmpPath)) fs.unlinkSync(warmTmpPath); } catch {}
+          } finally {
+            INFLIGHT_DISK_DOWNLOADS.delete(cacheKey);
+          }
+          return null;
+        })();
+        INFLIGHT_DISK_DOWNLOADS.set(cacheKey, warmPromise);
+      }
       res.end(buf);
       return;
     } catch {
@@ -1507,6 +1572,10 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
         if (failed || !ws) return;
         ws.end(() => {
           try {
+            if (parsedLen > 0 && written < parsedLen) {
+              failBg('Upstream closed connection prematurely before finishing full PDF download.');
+              return;
+            }
             if (written > 64 && fs.existsSync(bgTmpPath)) {
               fs.renameSync(bgTmpPath, bgFinalPath);
               registerDiskCacheFile(cacheKey, bgFinalPath, written, bgResolvedCt);

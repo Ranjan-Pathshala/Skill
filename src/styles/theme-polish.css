@@ -13089,7 +13089,7 @@ select {
   background: var(--surface-subtle, var(--background));
 }
 
-/* Unfreeze first column across Fee & Batch, Users, Expiring Accounts, Book Store, and Live Scheduled Tests on all viewports */
+/* Unfreeze first column across Fee & Batch, Users, Expiring Accounts, Book Store, Live Scheduled Tests, Sub Tabs, Banners (all 3 cards), and Evaluation Rules on all viewports */
 #admin-sub-fees .table-responsive > table th:first-child,
 #admin-sub-fees .table-responsive > table td:first-child,
 #admin-sub-fees .table-responsive > table thead th:first-child,
@@ -13113,7 +13113,49 @@ select {
 #admin-live-tests-table-container > table thead th:first-child,
 #admin-live-tests-table-container .table-responsive > table th:first-child,
 #admin-live-tests-table-container .table-responsive > table td:first-child,
-#admin-live-tests-table-container .table-responsive > table thead th:first-child {
+#admin-live-tests-table-container .table-responsive > table thead th:first-child,
+#admin-sub-subtabs .table-responsive > table th:first-child,
+#admin-sub-subtabs .table-responsive > table td:first-child,
+#admin-sub-subtabs .table-responsive > table thead th:first-child,
+#admin-sub-subtabs .table-container > table th:first-child,
+#admin-sub-subtabs .table-container > table td:first-child,
+#admin-sub-subtabs .table-container > table thead th:first-child,
+#admin-subtabs-table-container > table th:first-child,
+#admin-subtabs-table-container > table td:first-child,
+#admin-subtabs-table-container > table thead th:first-child,
+#admin-subtabs-table-container .table-responsive > table th:first-child,
+#admin-subtabs-table-container .table-responsive > table td:first-child,
+#admin-subtabs-table-container .table-responsive > table thead th:first-child,
+#admin-sub-banner .table-responsive > table th:first-child,
+#admin-sub-banner .table-responsive > table td:first-child,
+#admin-sub-banner .table-responsive > table thead th:first-child,
+#admin-sub-banner .table-container > table th:first-child,
+#admin-sub-banner .table-container > table td:first-child,
+#admin-sub-banner .table-container > table thead th:first-child,
+#admin-date-banners-table-container > table th:first-child,
+#admin-date-banners-table-container > table td:first-child,
+#admin-date-banners-table-container > table thead th:first-child,
+#admin-banners-table-container > table th:first-child,
+#admin-banners-table-container > table td:first-child,
+#admin-banners-table-container > table thead th:first-child,
+#admin-dashboard-banners-table-container > table th:first-child,
+#admin-dashboard-banners-table-container > table td:first-child,
+#admin-dashboard-banners-table-container > table thead th:first-child,
+#admin-maintenance-status-container > table th:first-child,
+#admin-maintenance-status-container > table td:first-child,
+#admin-maintenance-status-container > table thead th:first-child,
+#admin-sub-evaluation .table-responsive > table th:first-child,
+#admin-sub-evaluation .table-responsive > table td:first-child,
+#admin-sub-evaluation .table-responsive > table thead th:first-child,
+#admin-sub-evaluation .table-container > table th:first-child,
+#admin-sub-evaluation .table-container > table td:first-child,
+#admin-sub-evaluation .table-container > table thead th:first-child,
+#admin-eval-rules-table-container > table th:first-child,
+#admin-eval-rules-table-container > table td:first-child,
+#admin-eval-rules-table-container > table thead th:first-child,
+#admin-eval-rules-table-container .table-responsive > table th:first-child,
+#admin-eval-rules-table-container .table-responsive > table td:first-child,
+#admin-eval-rules-table-container .table-responsive > table thead th:first-child {
   position: static !important;
   left: auto !important;
   z-index: auto !important;
@@ -14285,11 +14327,7 @@ body.dark-mode .rp-ps-jump-chip:hover {
   }
 }
 
-/* Clean PDF Fallback Watermark Spacing (no crowding or overlap) */
-.rp-pdf-page-watermark .watermark-item {
-  padding: 28px 24px !important;
-  font-size: 13px !important;
-}
+/* Removed redundant PDF fallback watermark rule; global site watermark handles overlay cleanly */
 
 /* Final cascade safeguard: Admin pagination Previous / Next MUST stay on one horizontal row on mobile */
 #view-admin .card > div.rp-admin-pagination-bar,

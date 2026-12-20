@@ -1771,6 +1771,124 @@ export function deleteScheduledLiveTest(id, skipConfirm = false) {
       showToast('Live Test removed successfully.');
     }
 
+export function getSelectedAdminLiveTestIdsSet() {
+      if (!(window._selectedAdminLiveTestIds instanceof Set)) {
+        window._selectedAdminLiveTestIds = new Set();
+      }
+      return window._selectedAdminLiveTestIds;
+}
+
+export function syncAdminLiveTestsBulkBar() {
+      const sel = getSelectedAdminLiveTestIdsSet();
+      const validIds = new Set(getScheduledLiveTestsList().map(x => String(x && x.id)));
+      for (const id of Array.from(sel)) {
+        if (!validIds.has(String(id))) sel.delete(id);
+      }
+      const bar = document.getElementById('admin-live-tests-bulk-bar');
+      const countEl = document.getElementById('admin-live-tests-selected-count');
+      const n = sel.size;
+      if (countEl) countEl.textContent = `${n} Selected`;
+      if (bar) bar.style.display = n > 0 ? 'flex' : 'none';
+      const allChk = document.getElementById('admin-live-tests-select-all');
+      if (allChk) {
+        allChk.checked = validIds.size > 0 && n === validIds.size;
+        allChk.indeterminate = n > 0 && n < validIds.size;
+      }
+}
+
+export function toggleAdminLiveTestSelection(id, checked) {
+      const cleanId = String(id || '').trim();
+      if (!cleanId) return;
+      const sel = getSelectedAdminLiveTestIdsSet();
+      if (checked) sel.add(cleanId);
+      else sel.delete(cleanId);
+      syncAdminLiveTestsBulkBar();
+}
+
+export function toggleSelectAllAdminLiveTests(checked) {
+      const sel = getSelectedAdminLiveTestIdsSet();
+      sel.clear();
+      if (checked) {
+        getScheduledLiveTestsList().forEach(lt => {
+          if (lt && lt.id !== undefined && lt.id !== null) sel.add(String(lt.id));
+        });
+      }
+      document.querySelectorAll('.rp-live-test-row-chk').forEach(el => {
+        el.checked = Boolean(checked);
+      });
+      syncAdminLiveTestsBulkBar();
+}
+
+export function clearAdminLiveTestSelection() {
+      getSelectedAdminLiveTestIdsSet().clear();
+      document.querySelectorAll('.rp-live-test-row-chk').forEach(el => {
+        el.checked = false;
+      });
+      syncAdminLiveTestsBulkBar();
+}
+
+export function bulkDeleteSelectedLiveTests(skipConfirm = false) {
+      const ids = Array.from(getSelectedAdminLiveTestIdsSet());
+      if (ids.length === 0) {
+        showToast('Please select at least one Live Test first.', true);
+        return;
+      }
+      if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
+        window.rpConfirmDelete(
+          `Delete ${ids.length} Selected Live Test${ids.length === 1 ? '' : 's'}?`,
+          `Permanently remove ${ids.length} selected scheduled live test(s) from the portal?`,
+          () => bulkDeleteSelectedLiveTests(true)
+        );
+        return;
+      }
+      const idSet = new Set(ids.map(String));
+      const remaining = getScheduledLiveTestsList().filter(item => !idSet.has(String(item && item.id)));
+      saveScheduledLiveTestsList(remaining);
+      clearAdminLiveTestSelection();
+      cancelEditScheduledLiveTest();
+      renderAdminLiveTestsTable();
+      renderLiveTestsEverywhere();
+      showToast(`✅ Deleted ${ids.length} selected Live Test${ids.length === 1 ? '' : 's'}.`);
+}
+
+export async function bulkNotifySelectedLiveTests(forcedChannel = 'both') {
+      const ids = Array.from(getSelectedAdminLiveTestIdsSet());
+      if (ids.length === 0) {
+        showToast('Please select at least one Live Test first.', true);
+        return;
+      }
+      const channel = ['email', 'telegram', 'both'].includes(String(forcedChannel || '').toLowerCase())
+        ? String(forcedChannel).toLowerCase()
+        : 'both';
+      const chLabel = channel === 'email' ? 'Email' : (channel === 'telegram' ? 'Telegram' : 'Email + Telegram');
+      if (typeof window.showInstantPortalActionLoader === 'function') {
+        window.showInstantPortalActionLoader(
+          `Sending ${chLabel} Notifications…`,
+          `Processing ${ids.length} selected Live Test${ids.length === 1 ? '' : 's'}…`
+        );
+      }
+      let okCount = 0;
+      let skipCount = 0;
+      let failCount = 0;
+      try {
+        for (let idx = 0; idx < ids.length; idx++) {
+          const ltId = ids[idx];
+          const res = await dispatchLiveTestAutoReminderNow(ltId, channel, true);
+          if (res && res.skippedEmail) skipCount++;
+          else if (res && res.success) okCount++;
+          else failCount++;
+        }
+        const parts = [`${okCount} sent`];
+        if (skipCount > 0) parts.push(`${skipCount} skipped (email paused in Admin)`);
+        if (failCount > 0) parts.push(`${failCount} failed`);
+        showToast(`Bulk ${chLabel} complete: ${parts.join(' · ')}.`, failCount > 0 && okCount === 0);
+      } finally {
+        if (typeof window.hideInstantPortalActionLoader === 'function') {
+          window.hideInstantPortalActionLoader();
+        }
+      }
+}
+
 export function renderAdminLiveTestsTable() {
       if (typeof populateAllBatchSelectDropdowns === 'function') populateAllBatchSelectDropdowns();
       if (typeof populateAdminLiveTestRankSelector === 'function') populateAdminLiveTestRankSelector();
@@ -1778,6 +1896,7 @@ export function renderAdminLiveTestsTable() {
       if (!container) return;
       const list = getScheduledLiveTestsList();
       if (list.length === 0) {
+        clearAdminLiveTestSelection();
         container.innerHTML = window.buildRpEmptyStateHtml(
           'No live tests scheduled yet',
           'Use the scheduler above to launch a timed Live Audio, Pitman Book, Typing, or CBT Exam for any batch.',
@@ -1786,9 +1905,15 @@ export function renderAdminLiveTestsTable() {
         );
         return;
       }
+      const selectedSet = getSelectedAdminLiveTestIdsSet();
+      const validIds = new Set(list.map(x => String(x && x.id)));
+      for (const id of Array.from(selectedSet)) {
+        if (!validIds.has(String(id))) selectedSet.delete(id);
+      }
       const nowMs = Date.now();
       let html = `<div class="table-responsive" style="overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border);"><table class="rp-admin-clean-table" style="width: 100%; font-size: 12px;">
         <thead><tr>
+          <th style="width: 38px; text-align: center;"><input type="checkbox" id="admin-live-tests-select-all" aria-label="Select all Live Tests" onchange="window.toggleSelectAllAdminLiveTests && window.toggleSelectAllAdminLiveTests(this.checked)" style="cursor:pointer; width:15px; height:15px;"></th>
           <th style="width: 112px;">Category</th>
           <th style="min-width: 190px;">Live Test &amp; Rule</th>
           <th style="width: 125px;">Length / Time</th>
@@ -1799,6 +1924,7 @@ export function renderAdminLiveTestsTable() {
         </tr></thead><tbody>`;
       list.forEach(lt => {
         const safeLtId = String(lt.id ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const isChecked = selectedSet.has(String(lt.id ?? ''));
         const sMs = new Date(lt.startTime).getTime();
         const eMs = new Date(lt.endTime).getTime();
         const disMins = (lt.disappearAfterMinutes !== undefined && lt.disappearAfterMinutes !== null && Number.isFinite(Number(lt.disappearAfterMinutes)) && Number(lt.disappearAfterMinutes) >= 0) ? Number(lt.disappearAfterMinutes) : 60;
@@ -1848,6 +1974,7 @@ export function renderAdminLiveTestsTable() {
              <div style="font-size:10px; font-weight:800; color:#0f766e; margin-top:3px;"><i class="fa-solid ${meta.timingMode === 'strict_lock' ? 'fa-lock' : 'fa-lock-open'}"></i> ${escapeHtml(meta.timingModeLabel)}</div>`
           : '';
         html += `<tr>
+          <td style="text-align: center;"><input type="checkbox" class="rp-live-test-row-chk" value="${safeLtId}" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(lt.title || 'Live Test')}" onchange="window.toggleAdminLiveTestSelection && window.toggleAdminLiveTestSelection('${safeLtId}', this.checked)" style="cursor:pointer; width:15px; height:15px;"></td>
           <td><span class="subtab-badge" style="white-space:nowrap;">${escapeHtml(catLabel)}</span></td>
           <td>
             <strong style="display:block; line-height:1.3;">${escapeHtml(lt.title)}</strong>
@@ -1887,6 +2014,7 @@ export function renderAdminLiveTestsTable() {
       });
       html += `</tbody></table></div>`;
       container.innerHTML = html;
+      syncAdminLiveTestsBulkBar();
       // Auto-load rankings for the already-selected Live Test so the Ranks card never looks stuck
       const rankSel = document.getElementById('admin-livetest-rank-select');
       if (rankSel && rankSel.value && window._lastAutoLoadedLiveRankTestId !== rankSel.value && typeof loadAdminLiveTestRanks === 'function') {
@@ -2033,6 +2161,12 @@ if (typeof window !== 'undefined') {
   window.sendLiveTestResultByChannel = sendLiveTestResultByChannel;
   window.resendLiveTestResultToTelegram = resendLiveTestResultToTelegram;
   window.dispatchLiveTestAutoReminderNow = dispatchLiveTestAutoReminderNow;
+  window.toggleAdminLiveTestSelection = toggleAdminLiveTestSelection;
+  window.toggleSelectAllAdminLiveTests = toggleSelectAllAdminLiveTests;
+  window.clearAdminLiveTestSelection = clearAdminLiveTestSelection;
+  window.syncAdminLiveTestsBulkBar = syncAdminLiveTestsBulkBar;
+  window.bulkDeleteSelectedLiveTests = bulkDeleteSelectedLiveTests;
+  window.bulkNotifySelectedLiveTests = bulkNotifySelectedLiveTests;
 }
 
 window._adminLiveTestRanksCache = [];
@@ -6947,7 +7081,7 @@ function _createPdfRangeTransport(totalBytes, initialData, proxyUrl) {
             this._controllers.add(ctrl);
             const chunkTimer = setTimeout(() => {
               try { ctrl.abort(); } catch (_e) {}
-            }, 26000);
+            }, 45000);
             fetch(this._proxyUrl, {
               credentials: 'same-origin',
               headers: { Range: `bytes=${begin}-${safeEnd}` },
@@ -6969,17 +7103,14 @@ function _createPdfRangeTransport(totalBytes, initialData, proxyUrl) {
               })
               .catch((err) => {
                 if (this._destroyed) return;
-                if (attempt < 2) {
-                  setTimeout(() => fetchChunk(attempt + 1), 350 * (attempt + 1));
+                if (attempt < 4) {
+                  const backoffMs = Math.min(3000, 450 * Math.pow(1.7, attempt));
+                  setTimeout(() => fetchChunk(attempt + 1), backoffMs);
                 } else {
-                  console.warn('PDF range chunk fetch failed — aborting range transport for clean fallback:', begin, safeEnd, err);
-                  this._destroyed = true;
-                  this.abortInflightOnly();
+                  // Do NOT destroy the entire transport on a single slow chunk; report empty/retry cleanly so progress is preserved
+                  console.warn('PDF range chunk fetch failed after retries:', begin, safeEnd, err);
                   if (typeof this.onDataProgressiveDone === 'function') {
                     try { this.onDataProgressiveDone(); } catch (_dErr) {}
-                  }
-                  if (typeof this.abort === 'function') {
-                    try { super.abort(); } catch (_aErr) {}
                   }
                 }
               })
@@ -7371,7 +7502,6 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               ${maxPreviewPages > 0 ? `<div id="custom-pdf-preview-cap-banner" style="width:100%; max-width:720px; margin:0 auto 10px auto; padding:10px 14px; border-radius:10px; background:linear-gradient(135deg,#fffbeb,#fef3c7); border:1px solid #f59e0b; color:#92400e; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px; font-weight:700; text-align:left; box-sizing:border-box; flex-shrink:0;"><span><i class="fa-solid fa-eye"></i> Free Sample Preview (First ${maxPreviewPages} Pages) — Pinch to zoom or swipe left/right to turn pages.</span>${previewBookId ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 12px; font-size:11.5px; flex-shrink:0;" onclick="closeModal(); window.openBookCheckoutModal && window.openBookCheckoutModal('${escapeHtml(previewBookId)}', 'virtual')"><i class="fa-solid fa-lock-open"></i> Buy Full eBook</button>` : ''}</div>` : ''}
               <div id="pdf-zoomable-wrapper" style="background: #ffffff; box-shadow: 0 8px 26px rgba(15, 23, 42, 0.12); border: 1px solid #cbd5e1; border-radius: 6px; width: max-content; margin: 0 auto; position: relative; overflow: hidden; flex-shrink: 0;">
                 <canvas id="custom-pdf-canvas" style="display: block; background: #ffffff;"></canvas>
-                <div class="global-watermark-layer rp-pdf-page-watermark" style="position: absolute; inset: 0; opacity: 0.075; z-index: 6; pointer-events: none; color: #0f172a; overflow: hidden;"></div>
               </div>
               <div id="custom-pdf-fallback-frame" style="display: none; width: 100%; height: 100%; min-height: 180px; margin: 0 auto; background: #ffffff; border-radius: 6px; overflow: hidden; box-shadow: 0 8px 26px rgba(15,23,42,0.1); position: relative; flex-shrink: 0;"></div>
             </div>
@@ -7695,17 +7825,17 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               const pollServerPdfDiskCacheUntilReady = async (initialBytes = 0) => {
                 knownByteLength = Math.max(knownByteLength, Number(initialBytes || 0));
                 const statusUrl = `${protectedProxyUrl}${protectedProxyUrl.includes('?') ? '&' : '?'}status=1`;
-                const deadline = Date.now() + 180000;
+                const deadline = Date.now() + 420000;
                 let lastReceivedBytes = -1;
                 let lastProgressAt = Date.now();
                 let consecutivePollErrors = 0;
                 while (Date.now() < deadline && _rpPdfOpenSessionId === mySessionId) {
-                  await new Promise((r) => setTimeout(r, 350));
+                  await new Promise((r) => setTimeout(r, 450));
                   if (_rpPdfOpenSessionId !== mySessionId) return false;
                   try {
                     const sCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
                     if (sCtrl) _rpActivePdfProbeController = sCtrl;
-                    const sTimer = sCtrl ? setTimeout(() => { try { sCtrl.abort(); } catch (_a) {} }, 6000) : null;
+                    const sTimer = sCtrl ? setTimeout(() => { try { sCtrl.abort(); } catch (_a) {} }, 8000) : null;
                     let sResp;
                     try {
                       sResp = await fetch(statusUrl, { credentials: 'same-origin', ...(sCtrl ? { signal: sCtrl.signal } : {}) });
@@ -7716,7 +7846,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     if (_rpPdfOpenSessionId !== mySessionId) return false;
                     if (!sResp || !sResp.ok) {
                       consecutivePollErrors++;
-                      if (consecutivePollErrors >= 4) return false;
+                      if (consecutivePollErrors >= 6) return false;
                       continue;
                     }
                     consecutivePollErrors = 0;
@@ -7733,6 +7863,10 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     if (sJson.status === 'idle') {
                       const prepResp = await runProxyFetchOnce(false, true);
                       if (_rpPdfOpenSessionId !== mySessionId) return false;
+                      if (prepResp.status === 202) {
+                        lastProgressAt = Date.now();
+                        continue;
+                      }
                       if (prepResp.status === 206 || prepResp.status === 200) {
                         return prepResp;
                       }
@@ -7741,7 +7875,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     if (rec > lastReceivedBytes) {
                       lastReceivedBytes = rec;
                       lastProgressAt = Date.now();
-                    } else if (Date.now() - lastProgressAt > 35000) {
+                    } else if (Date.now() - lastProgressAt > 60000) {
                       return false;
                     }
                     if (statusMsgEl) {
@@ -7849,6 +7983,13 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                         'teal'
                       );
                     }
+                    try {
+                      const prepResp = await runProxyFetchOnce(false, true);
+                      if (_rpPdfOpenSessionId !== mySessionId) return null;
+                      if (prepResp && (prepResp.status === 206 || prepResp.status === 200)) {
+                        return await processProxyResponse(prepResp);
+                      }
+                    } catch (_prepErr) {}
                     const readyResult = await pollServerPdfDiskCacheUntilReady(totalBytes);
                     if (_rpPdfOpenSessionId !== mySessionId) return null;
                     if (readyResult === true) {
@@ -7856,6 +7997,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                       if (cachedRangeResp.status === 206) {
                         return await processProxyResponse(cachedRangeResp);
                       }
+                    } else if (readyResult && typeof readyResult === 'object' && 'status' in readyResult) {
+                      return await processProxyResponse(readyResult);
                     }
                     proxyLargeStreamReady = true;
                     if (!lastServerPdfErrorMsg) {
@@ -7927,6 +8070,13 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                         'teal'
                       );
                     }
+                    try {
+                      const prepResp = await runProxyFetchOnce(false, true);
+                      if (_rpPdfOpenSessionId !== mySessionId) return null;
+                      if (prepResp && (prepResp.status === 206 || prepResp.status === 200)) {
+                        return await processProxyResponse(prepResp);
+                      }
+                    } catch (_prepErr) {}
                     const readyResult = await pollServerPdfDiskCacheUntilReady(knownByteLength);
                     if (_rpPdfOpenSessionId !== mySessionId) return null;
                     if (readyResult === true) {
@@ -7934,6 +8084,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                       if (cachedRangeResp.status === 206) {
                         return await processProxyResponse(cachedRangeResp);
                       }
+                    } else if (readyResult && typeof readyResult === 'object' && 'status' in readyResult) {
+                      return await processProxyResponse(readyResult);
                     }
                     proxyLargeStreamReady = true;
                     return null;
@@ -8220,7 +8372,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               }
               return await Promise.race([
                 task.promise,
-                new Promise((_, reject) => setTimeout(() => reject(new Error('PDF_PARSE_TIMEOUT')), pdfSource.range ? 90000 : 30000))
+                new Promise((_, reject) => setTimeout(() => reject(new Error('PDF_PARSE_TIMEOUT')), pdfSource.range ? 180000 : 60000))
               ]);
             };
             try {
@@ -8308,7 +8460,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
       if (fallbackEl) {
         fallbackEl.style.display = 'block';
-        fallbackEl.innerHTML = `${buildFallbackEmbedHtml(embedTargetUrl, lastServerPdfErrorMsg)}<div class="global-watermark-layer rp-pdf-page-watermark" style="position: absolute; inset: 0; opacity: 0.075; z-index: 6; pointer-events: none; color: #0f172a; overflow: hidden;"></div>`;
+        fallbackEl.innerHTML = buildFallbackEmbedHtml(embedTargetUrl, lastServerPdfErrorMsg);
         applyFallbackPdfZoomLayout();
         renderGlobalWatermark();
       }
@@ -8704,46 +8856,12 @@ export async function renderCustomPdfPage(pageNum) {
 
         await page.render({ canvasContext: ctx, viewport: viewport }).promise;
 
-        // Website PDF viewer: NO top-of-page watermark strip — only a single crisp, clipped diagonal watermark.
-        // Hide redundant DOM overlays while canvas renders so diagonal marks never double-stack or smudge.
-        // Downloaded PDFs receive dedicated non-overlapping top-of-page watermarks via downloadItem / applyWatermarkToPdfBytes.
+        // Website PDF viewer: rely solely on the single website-wide #global-watermark-layer.
+        // Hide inner modal overlays so watermarks never stack or duplicate inside the PDF viewer.
+        // Downloaded PDFs receive dedicated top-of-every-page watermarks via downloadItem / applyWatermarkToPdfBytes.
         try {
           const domReaderWm = document.getElementById('reader-modal-global-watermark');
           if (domReaderWm) domReaderWm.style.display = 'none';
-          const pageDomWm = canvas.parentElement?.querySelector('.rp-pdf-page-watermark');
-          if (pageDomWm) pageDomWm.style.display = 'none';
-
-          const wmLabel = String((typeof getWatermarkText === 'function' ? getWatermarkText() : '') || (portalState.currentUser ? `${portalState.currentUser.name || 'Student'} • ${portalState.currentUser.userId || ''}` : 'RP Skill Portal')).trim().slice(0, 72);
-          if (wmLabel && viewport.width > 40 && viewport.height > 40) {
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect(0, 0, viewport.width, viewport.height);
-            ctx.clip();
-
-            const diagFontSize = Math.max(11, Math.min(18, Math.round(viewport.width * 0.022)));
-            ctx.font = `800 ${diagFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.10)';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-
-            const labelWidth = Math.max(140, Math.round(ctx.measureText(wmLabel).width));
-            const stepX = Math.max(labelWidth + 72, Math.round(viewport.width * 0.62));
-            const stepY = Math.max(165, Math.round(viewport.height * 0.28));
-            const angleRad = (-26 * Math.PI) / 180;
-            let rowIdx = 0;
-            for (let wy = stepY * 0.45; wy < viewport.height + stepY * 0.5; wy += stepY) {
-              const xOffset = (rowIdx % 2 === 1) ? stepX * 0.5 : 0;
-              for (let wx = -stepX * 0.25 + xOffset; wx < viewport.width + stepX * 0.5; wx += stepX) {
-                ctx.save();
-                ctx.translate(wx + stepX * 0.25, wy);
-                ctx.rotate(angleRad);
-                ctx.fillText(wmLabel, 0, 0);
-                ctx.restore();
-              }
-              rowIdx += 1;
-            }
-            ctx.restore();
-          }
         } catch (_wmCanvasErr) {}
 
         updateCustomPdfIndicatorOnly();

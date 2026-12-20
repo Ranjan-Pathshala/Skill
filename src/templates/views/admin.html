@@ -2736,6 +2736,19 @@
         <h4 style="margin: 0; color: var(--secondary); font-size: 15px; font-weight: 800;"><i class="fa-solid fa-list-check" style="color: var(--primary);"></i> Scheduled &amp; Active Live Tests</h4>
         <button type="button" class="btn btn-secondary btn-sm" onclick="renderAdminLiveTestsTable(); renderLiveTestsEverywhere();"><i class="fa-solid fa-rotate"></i> Refresh Status</button>
       </div>
+      <div id="admin-live-tests-bulk-bar" style="display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px; margin-bottom: 10px; border-radius: 10px; background: rgba(79, 70, 229, 0.08); border: 1px solid rgba(79, 70, 229, 0.28);">
+        <div style="font-size: 12.5px; font-weight: 800; color: var(--secondary); display: inline-flex; align-items: center; gap: 6px;">
+          <i class="fa-solid fa-square-check" style="color: var(--primary);"></i>
+          <span id="admin-live-tests-selected-count">0 Selected</span>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+          <button type="button" class="btn btn-sm" style="padding: 5px 10px; font-size: 11px; font-weight: 800; background: #7c3aed; color: #fff; border: 1px solid #7c3aed;" onclick="window.bulkNotifySelectedLiveTests && window.bulkNotifySelectedLiveTests('both')"><i class="fa-solid fa-bell"></i> Send Notification (Both)</button>
+          <button type="button" class="btn btn-sm" style="padding: 5px 10px; font-size: 11px; font-weight: 800; background: #059669; color: #fff; border: 1px solid #059669;" onclick="window.bulkNotifySelectedLiveTests && window.bulkNotifySelectedLiveTests('email')"><i class="fa-solid fa-envelope"></i> Send Email</button>
+          <button type="button" class="btn btn-sm" style="padding: 5px 10px; font-size: 11px; font-weight: 800; background: #0284c7; color: #fff; border: 1px solid #0284c7;" onclick="window.bulkNotifySelectedLiveTests && window.bulkNotifySelectedLiveTests('telegram')"><i class="fa-brands fa-telegram"></i> Send Telegram</button>
+          <button type="button" class="btn btn-sm" style="padding: 5px 10px; font-size: 11px; font-weight: 800; background: #dc2626; color: #fff; border: 1px solid #dc2626;" onclick="window.bulkDeleteSelectedLiveTests && window.bulkDeleteSelectedLiveTests()"><i class="fa-solid fa-trash-can"></i> Delete Selected</button>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding: 5px 9px; font-size: 11px;" onclick="window.clearAdminLiveTestSelection && window.clearAdminLiveTestSelection()">Clear</button>
+        </div>
+      </div>
       <div id="admin-live-tests-table-container" style="overflow-x: auto;"></div>
     </div>
 

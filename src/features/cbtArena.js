@@ -44,6 +44,51 @@ export let activeCbtSectionName = '';
 
 let _cbtRulesFetchInFlight = null;
 let _cbtRulesLastFetchedAt = 0;
+const _cbtRemoteQuestionsMemCache = new Map();
+const _CBT_REMOTE_Q_CACHE_PREFIX = 'rp_cbt_remote_q_v1:';
+
+function _hydrateCbtRulesFromLocalCache() {
+      if (!portalState.allEvaluationRules || typeof portalState.allEvaluationRules !== 'object') {
+        portalState.allEvaluationRules = {};
+      }
+      try {
+        const cached = JSON.parse(localStorage.getItem('rp_eval_rules_cache_v1') || 'null');
+        if (cached && typeof cached === 'object' && Object.keys(cached).length > 0) {
+          portalState.allEvaluationRules = { ...cached, ...portalState.allEvaluationRules };
+          window.allEvaluationRules = portalState.allEvaluationRules;
+          return true;
+        }
+      } catch (_cacheErr) {}
+      return false;
+}
+
+function _readCachedRemoteCbtQuestions(url) {
+      const key = String(url || '').trim();
+      if (!key) return null;
+      if (_cbtRemoteQuestionsMemCache.has(key)) return _cbtRemoteQuestionsMemCache.get(key);
+      try {
+        const raw = sessionStorage.getItem(_CBT_REMOTE_Q_CACHE_PREFIX + key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            _cbtRemoteQuestionsMemCache.set(key, parsed);
+            return parsed;
+          }
+        }
+      } catch (_e) {}
+      return null;
+}
+
+function _writeCachedRemoteCbtQuestions(url, questions) {
+      const key = String(url || '').trim();
+      if (!key || !Array.isArray(questions) || questions.length === 0) return;
+      _cbtRemoteQuestionsMemCache.set(key, questions);
+      try {
+        if (questions.length <= 250) {
+          sessionStorage.setItem(_CBT_REMOTE_Q_CACHE_PREFIX + key, JSON.stringify(questions));
+        }
+      } catch (_e) {}
+}
 
 function _hasAnyCbtRuleInState() {
       const rules = portalState.allEvaluationRules || {};
@@ -58,14 +103,9 @@ export async function ensureCbtEvaluationRulesLoaded(force = false) {
       if (!portalState.allEvaluationRules || typeof portalState.allEvaluationRules !== 'object') {
         portalState.allEvaluationRules = {};
       }
-      if (!force && !_hasAnyCbtRuleInState()) {
-        try {
-          const cached = JSON.parse(localStorage.getItem('rp_eval_rules_cache_v1') || 'null');
-          if (cached && typeof cached === 'object' && Object.keys(cached).length > 0) {
-            portalState.allEvaluationRules = { ...cached, ...portalState.allEvaluationRules };
-            window.allEvaluationRules = portalState.allEvaluationRules;
-          }
-        } catch (_cacheErr) {}
+      // ALWAYS hydrate localStorage cache first (even when force=true) so cold CBT Start Test never ignores cached rules
+      if (!_hasAnyCbtRuleInState()) {
+        _hydrateCbtRulesFromLocalCache();
       }
       const now = Date.now();
       if (!force && _hasAnyCbtRuleInState()) {
@@ -525,7 +565,10 @@ export function renderCbtTestCatalog() {
       if (!container) return;
       if (container.style.display === 'none') container.style.display = 'grid';
 
-      // Proactively hydrate CBT evaluation rules immediately so catalog never falsely displays "No CBT Evaluation Rule"
+      // Proactively hydrate CBT evaluation rules from local cache synchronously, then refresh in background if missing
+      if (!_hasAnyCbtRuleInState()) {
+        _hydrateCbtRulesFromLocalCache();
+      }
       if (!_hasAnyCbtRuleInState() && !window._rpCbtRulesInitialFetchDone) {
         ensureCbtEvaluationRulesLoaded(false).then(() => {
           if (!window.isCbtExamActive) renderCbtTestCatalog();
@@ -1164,14 +1207,16 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
                 }
                 const ovMins = matchedDraft.timeLeftSec > 30 ? Number((matchedDraft.timeLeftSec / 60).toFixed(2)) : overrideLiveMinutes;
                 Promise.resolve(startCbtMockTest(testId, ovMins, true, true)).then(() => {
-                  setTimeout(() => {
+                  const applyDraftNow = () => {
                     if (typeof window.applyCbtCrashRecoveryDraft === 'function') {
                       window.applyCbtCrashRecoveryDraft(matchedDraft.answers || {}, matchedDraft.currentIdx, matchedDraft.timeLeftSec);
                     }
                     if (typeof showToast === 'function') {
                       showToast(`✅ Resumed "${foundRaw.title || 'CBT Exam'}" with ${matchedDraft.answeredCount || 0} saved answer(s)!`);
                     }
-                  }, 260);
+                  };
+                  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(applyDraftNow);
+                  else applyDraftNow();
                 });
               },
               () => {
@@ -1196,16 +1241,31 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       }
       const liveRuleKey = activeLiveObj ? String(activeLiveObj._resolvedEvalRuleKey || activeLiveObj.evalRuleKey || '').trim() : '';
 
-      // ALWAYS ensure evaluation rules are fetched from backend before allowing any non-practice CBT exam to start
+      // Hydrate cached evaluation rules synchronously FIRST so Start Test launches immediately when cached!
       const isPracticeSession = Boolean(found.isPracticeSession);
-      if (!isPracticeSession && (!found.hasValidRule || !_hasAnyCbtRuleInState())) {
-        if (typeof window.showInstantPortalActionLoader === 'function') {
-          window.showInstantPortalActionLoader('Fetching CBT Evaluation Rules…', found.title || 'Verifying Exam Configuration', 25000);
-        }
-        await ensureCbtEvaluationRulesLoaded(!_hasAnyCbtRuleInState());
-        if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) {
-          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
-          return;
+      if (!isPracticeSession) {
+        if (!_hasAnyCbtRuleInState()) _hydrateCbtRulesFromLocalCache();
+        const preRuleKey = liveRuleKey || found.cbtEvalRuleKey || found.CbtEvalRule || found.cbtEvalRule || '';
+        const preExamCat = found.examCategory || found.Subtab || found.subtab || found.Category || found.category || '';
+        const preRuleCfg = (typeof getCbtRuleConfigForCategory === 'function')
+          ? getCbtRuleConfigForCategory(preExamCat, preRuleKey)
+          : null;
+        const hasCachedValidRule = Boolean(preRuleCfg && preRuleCfg.hasValidRule === true);
+        if (hasCachedValidRule) {
+          found.hasValidRule = true;
+          // Refresh rules silently in background without blocking exam start
+          if (Date.now() - _cbtRulesLastFetchedAt > 60000) {
+            ensureCbtEvaluationRulesLoaded(false).catch(() => {});
+          }
+        } else if (!found.hasValidRule || !_hasAnyCbtRuleInState()) {
+          if (typeof window.showInstantPortalActionLoader === 'function') {
+            window.showInstantPortalActionLoader('Fetching CBT Evaluation Rules…', found.title || 'Verifying Exam Configuration', 25000);
+          }
+          await ensureCbtEvaluationRulesLoaded(false);
+          if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) {
+            if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+            return;
+          }
         }
       }
 
@@ -1270,7 +1330,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       if (typeof window.showInstantPortalActionLoader === 'function') {
         window.showInstantPortalActionLoader('Loading CBT Exam…', found.title || 'Preparing Question Paper', 25000);
       }
-      const timedCbtFetch = async (url, init = {}, ms = 12000) => {
+      const timedCbtFetch = async (url, init = {}, ms = 6000) => {
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_a) {} }, ms) : null;
         try {
@@ -1279,59 +1339,67 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           if (timer) clearTimeout(timer);
         }
       };
-      // If this CBT exam stores a remote JSON URL instead of inline questions, fetch & parse it on demand
+      // If this CBT exam stores a remote JSON URL instead of inline questions, check cache first then fetch & parse on demand
       if ((!Array.isArray(found.questions) || found.questions.length === 0) && found.remoteQuestionsUrl) {
         try {
-          let remoteText = '';
           const rUrl = String(found.remoteQuestionsUrl).trim();
-          if (rUrl.includes('drive.google.com') || rUrl.includes('docs.google.com')) {
-            const driveMatch = rUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || rUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-            if (driveMatch && driveMatch[1] && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
-              try {
-                const pResp = await timedCbtFetch(`/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=file`, { credentials: 'same-origin' });
-                const pCt = String(pResp.headers.get('content-type') || '').toLowerCase();
-                if (pResp.ok && !pCt.includes('text/html')) remoteText = await pResp.text();
-              } catch (_proxyErr) {}
-            }
-            if (!remoteText && (isLiveCbtLaunch || (window._rpTabActionEpoch || 0) === startTabEpoch)) {
-              const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rUrl, url: rUrl }, true);
-              if (proxyRes && proxyRes.success && proxyRes.base64) {
-                const binStr = atob(proxyRes.base64);
-                const bytes = Uint8Array.from(binStr, (c) => c.charCodeAt(0));
-                remoteText = new TextDecoder('utf-8').decode(bytes);
-              }
-            }
-          } else {
-            let fetchUrl = rUrl;
-            if (fetchUrl.includes('github.com') && fetchUrl.includes('/blob/')) {
-              fetchUrl = fetchUrl.replace('github.com', 'raw.githubusercontent.com').replace('/blob/', '/');
-            } else if (/dropbox\.com/i.test(fetchUrl)) {
-              fetchUrl = fetchUrl.replace(/[?&]dl=0\b/i, (m) => m[0] + 'dl=1');
-              if (!/[?&]dl=1\b/i.test(fetchUrl)) fetchUrl += (fetchUrl.includes('?') ? '&' : '?') + 'dl=1';
-            }
-            if (window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
-              try {
-                const resp = await timedCbtFetch(`/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`, { credentials: 'same-origin' });
-                const rCt = String(resp.headers.get('content-type') || '').toLowerCase();
-                if (resp.ok && !rCt.includes('text/html')) remoteText = await resp.text();
-              } catch (_proxyErr) {}
-            }
-            if (!remoteText && (isLiveCbtLaunch || (window._rpTabActionEpoch || 0) === startTabEpoch)) {
-              try {
-                const directResp = await timedCbtFetch(fetchUrl);
-                if (directResp.ok) remoteText = await directResp.text();
-              } catch (_directErr) {}
-            }
-          }
-          if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) {
-            if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
-            return;
-          }
-          const remoteParsed = parseCbtQuestionsPayload(remoteText);
-          if (remoteParsed.questions.length > 0) {
+          const cachedRemoteQs = _readCachedRemoteCbtQuestions(rUrl);
+          if (cachedRemoteQs && cachedRemoteQs.length > 0) {
             const rCfg = getCbtRuleConfigForCategory(found.examCategory, found.cbtEvalRuleKey);
             if (rCfg && rCfg.cbtSectionLockMode) found.cbtSectionLockMode = rCfg.cbtSectionLockMode;
-            found.questions = applyCbtSectionArrangementToQuestions(remoteParsed.questions, rCfg);
+            found.questions = applyCbtSectionArrangementToQuestions(cachedRemoteQs, rCfg);
+          } else {
+            let remoteText = '';
+            if (rUrl.includes('drive.google.com') || rUrl.includes('docs.google.com')) {
+              const driveMatch = rUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || rUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+              if (driveMatch && driveMatch[1] && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+                try {
+                  const pResp = await timedCbtFetch(`/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=file`, { credentials: 'same-origin' });
+                  const pCt = String(pResp.headers.get('content-type') || '').toLowerCase();
+                  if (pResp.ok && !pCt.includes('text/html')) remoteText = await pResp.text();
+                } catch (_proxyErr) {}
+              }
+              if (!remoteText && (isLiveCbtLaunch || (window._rpTabActionEpoch || 0) === startTabEpoch)) {
+                const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rUrl, url: rUrl }, true);
+                if (proxyRes && proxyRes.success && proxyRes.base64) {
+                  const binStr = atob(proxyRes.base64);
+                  const bytes = Uint8Array.from(binStr, (c) => c.charCodeAt(0));
+                  remoteText = new TextDecoder('utf-8').decode(bytes);
+                }
+              }
+            } else {
+              let fetchUrl = rUrl;
+              if (fetchUrl.includes('github.com') && fetchUrl.includes('/blob/')) {
+                fetchUrl = fetchUrl.replace('github.com', 'raw.githubusercontent.com').replace('/blob/', '/');
+              } else if (/dropbox\.com/i.test(fetchUrl)) {
+                fetchUrl = fetchUrl.replace(/[?&]dl=0\b/i, (m) => m[0] + 'dl=1');
+                if (!/[?&]dl=1\b/i.test(fetchUrl)) fetchUrl += (fetchUrl.includes('?') ? '&' : '?') + 'dl=1';
+              }
+              if (window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+                try {
+                  const resp = await timedCbtFetch(`/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`, { credentials: 'same-origin' });
+                  const rCt = String(resp.headers.get('content-type') || '').toLowerCase();
+                  if (resp.ok && !rCt.includes('text/html')) remoteText = await resp.text();
+                } catch (_proxyErr) {}
+              }
+              if (!remoteText && (isLiveCbtLaunch || (window._rpTabActionEpoch || 0) === startTabEpoch)) {
+                try {
+                  const directResp = await timedCbtFetch(fetchUrl);
+                  if (directResp.ok) remoteText = await directResp.text();
+                } catch (_directErr) {}
+              }
+            }
+            if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) {
+              if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+              return;
+            }
+            const remoteParsed = parseCbtQuestionsPayload(remoteText);
+            if (remoteParsed.questions.length > 0) {
+              _writeCachedRemoteCbtQuestions(rUrl, remoteParsed.questions);
+              const rCfg = getCbtRuleConfigForCategory(found.examCategory, found.cbtEvalRuleKey);
+              if (rCfg && rCfg.cbtSectionLockMode) found.cbtSectionLockMode = rCfg.cbtSectionLockMode;
+              found.questions = applyCbtSectionArrangementToQuestions(remoteParsed.questions, rCfg);
+            }
           }
         } catch (err) {
           console.warn('Failed to fetch remote CBT questions:', err);

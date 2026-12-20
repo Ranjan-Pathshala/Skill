@@ -2018,6 +2018,311 @@ export function isSpellingMistake(expectedRaw: string, typedRaw: string): boolea
   return dist <= Math.max(3, Math.floor(maxLen * 0.34));
 }
 
+export interface VerbFormsEntry {
+  v1: string;
+  v2: string;
+  v3: string;
+  v4: string;
+  v5: string;
+  aliases?: string[];
+}
+
+/**
+ * Comprehensive V1–V5 English verb forms table (base, past, past participle,
+ * present participle/-ing, and third-person singular/-s/-es), including
+ * invariant verbs such as cut/cut/cut/cutting/cuts and irregulars like
+ * go/went/gone/going/goes.
+ */
+export const IRREGULAR_VERB_FORMS_TABLE: VerbFormsEntry[] = [
+  { v1: 'be', v2: 'was', v3: 'been', v4: 'being', v5: 'is', aliases: ['am', 'are', 'were'] },
+  { v1: 'have', v2: 'had', v3: 'had', v4: 'having', v5: 'has' },
+  { v1: 'do', v2: 'did', v3: 'done', v4: 'doing', v5: 'does' },
+  { v1: 'go', v2: 'went', v3: 'gone', v4: 'going', v5: 'goes' },
+  { v1: 'come', v2: 'came', v3: 'come', v4: 'coming', v5: 'comes' },
+  { v1: 'see', v2: 'saw', v3: 'seen', v4: 'seeing', v5: 'sees' },
+  { v1: 'take', v2: 'took', v3: 'taken', v4: 'taking', v5: 'takes' },
+  { v1: 'make', v2: 'made', v3: 'made', v4: 'making', v5: 'makes' },
+  { v1: 'know', v2: 'knew', v3: 'known', v4: 'knowing', v5: 'knows' },
+  { v1: 'give', v2: 'gave', v3: 'given', v4: 'giving', v5: 'gives' },
+  { v1: 'find', v2: 'found', v3: 'found', v4: 'finding', v5: 'finds' },
+  { v1: 'think', v2: 'thought', v3: 'thought', v4: 'thinking', v5: 'thinks' },
+  { v1: 'tell', v2: 'told', v3: 'told', v4: 'telling', v5: 'tells' },
+  { v1: 'become', v2: 'became', v3: 'become', v4: 'becoming', v5: 'becomes' },
+  { v1: 'show', v2: 'showed', v3: 'shown', v4: 'showing', v5: 'shows' },
+  { v1: 'leave', v2: 'left', v3: 'left', v4: 'leaving', v5: 'leaves' },
+  { v1: 'feel', v2: 'felt', v3: 'felt', v4: 'feeling', v5: 'feels' },
+  { v1: 'bring', v2: 'brought', v3: 'brought', v4: 'bringing', v5: 'brings' },
+  { v1: 'begin', v2: 'began', v3: 'begun', v4: 'beginning', v5: 'begins' },
+  { v1: 'keep', v2: 'kept', v3: 'kept', v4: 'keeping', v5: 'keeps' },
+  { v1: 'hold', v2: 'held', v3: 'held', v4: 'holding', v5: 'holds' },
+  { v1: 'write', v2: 'wrote', v3: 'written', v4: 'writing', v5: 'writes' },
+  { v1: 'stand', v2: 'stood', v3: 'stood', v4: 'standing', v5: 'stands' },
+  { v1: 'hear', v2: 'heard', v3: 'heard', v4: 'hearing', v5: 'hears' },
+  { v1: 'mean', v2: 'meant', v3: 'meant', v4: 'meaning', v5: 'means' },
+  { v1: 'meet', v2: 'met', v3: 'met', v4: 'meeting', v5: 'meets' },
+  { v1: 'pay', v2: 'paid', v3: 'paid', v4: 'paying', v5: 'pays' },
+  { v1: 'sit', v2: 'sat', v3: 'sat', v4: 'sitting', v5: 'sits' },
+  { v1: 'speak', v2: 'spoke', v3: 'spoken', v4: 'speaking', v5: 'speaks' },
+  { v1: 'lead', v2: 'led', v3: 'led', v4: 'leading', v5: 'leads' },
+  { v1: 'grow', v2: 'grew', v3: 'grown', v4: 'growing', v5: 'grows' },
+  { v1: 'lose', v2: 'lost', v3: 'lost', v4: 'losing', v5: 'loses' },
+  { v1: 'fall', v2: 'fell', v3: 'fallen', v4: 'falling', v5: 'falls' },
+  { v1: 'send', v2: 'sent', v3: 'sent', v4: 'sending', v5: 'sends' },
+  { v1: 'build', v2: 'built', v3: 'built', v4: 'building', v5: 'builds' },
+  { v1: 'understand', v2: 'understood', v3: 'understood', v4: 'understanding', v5: 'understands' },
+  { v1: 'draw', v2: 'drew', v3: 'drawn', v4: 'drawing', v5: 'draws' },
+  { v1: 'break', v2: 'broke', v3: 'broken', v4: 'breaking', v5: 'breaks' },
+  { v1: 'spend', v2: 'spent', v3: 'spent', v4: 'spending', v5: 'spends' },
+  { v1: 'buy', v2: 'bought', v3: 'bought', v4: 'buying', v5: 'buys' },
+  { v1: 'rise', v2: 'rose', v3: 'risen', v4: 'rising', v5: 'rises' },
+  { v1: 'drive', v2: 'drove', v3: 'driven', v4: 'driving', v5: 'drives' },
+  { v1: 'choose', v2: 'chose', v3: 'chosen', v4: 'choosing', v5: 'chooses' },
+  // Invariant (V1 = V2 = V3) & high-frequency verbs
+  { v1: 'cut', v2: 'cut', v3: 'cut', v4: 'cutting', v5: 'cuts' },
+  { v1: 'put', v2: 'put', v3: 'put', v4: 'putting', v5: 'puts' },
+  { v1: 'hit', v2: 'hit', v3: 'hit', v4: 'hitting', v5: 'hits' },
+  { v1: 'set', v2: 'set', v3: 'set', v4: 'setting', v5: 'sets' },
+  { v1: 'let', v2: 'let', v3: 'let', v4: 'letting', v5: 'lets' },
+  { v1: 'shut', v2: 'shut', v3: 'shut', v4: 'shutting', v5: 'shuts' },
+  { v1: 'cost', v2: 'cost', v3: 'cost', v4: 'costing', v5: 'costs' },
+  { v1: 'hurt', v2: 'hurt', v3: 'hurt', v4: 'hurting', v5: 'hurts' },
+  { v1: 'read', v2: 'read', v3: 'read', v4: 'reading', v5: 'reads' },
+  { v1: 'spread', v2: 'spread', v3: 'spread', v4: 'spreading', v5: 'spreads' },
+  { v1: 'split', v2: 'split', v3: 'split', v4: 'splitting', v5: 'splits' },
+  { v1: 'quit', v2: 'quit', v3: 'quit', v4: 'quitting', v5: 'quits', aliases: ['quitted'] },
+  { v1: 'burst', v2: 'burst', v3: 'burst', v4: 'bursting', v5: 'bursts' },
+  { v1: 'cast', v2: 'cast', v3: 'cast', v4: 'casting', v5: 'casts' },
+  { v1: 'broadcast', v2: 'broadcast', v3: 'broadcast', v4: 'broadcasting', v5: 'broadcasts', aliases: ['broadcasted'] },
+  { v1: 'forecast', v2: 'forecast', v3: 'forecast', v4: 'forecasting', v5: 'forecasts', aliases: ['forecasted'] },
+  { v1: 'bet', v2: 'bet', v3: 'bet', v4: 'betting', v5: 'bets', aliases: ['betted'] },
+  { v1: 'bid', v2: 'bid', v3: 'bid', v4: 'bidding', v5: 'bids', aliases: ['bade', 'bidden'] },
+  { v1: 'rid', v2: 'rid', v3: 'rid', v4: 'ridding', v5: 'rids' },
+  { v1: 'shed', v2: 'shed', v3: 'shed', v4: 'shedding', v5: 'sheds' },
+  { v1: 'slit', v2: 'slit', v3: 'slit', v4: 'slitting', v5: 'slits' },
+  { v1: 'thrust', v2: 'thrust', v3: 'thrust', v4: 'thrusting', v5: 'thrusts' },
+  { v1: 'upset', v2: 'upset', v3: 'upset', v4: 'upsetting', v5: 'upsets' },
+  // Additional core irregular verbs (V1–V5)
+  { v1: 'run', v2: 'ran', v3: 'run', v4: 'running', v5: 'runs' },
+  { v1: 'eat', v2: 'ate', v3: 'eaten', v4: 'eating', v5: 'eats' },
+  { v1: 'drink', v2: 'drank', v3: 'drunk', v4: 'drinking', v5: 'drinks' },
+  { v1: 'say', v2: 'said', v3: 'said', v4: 'saying', v5: 'says' },
+  { v1: 'get', v2: 'got', v3: 'gotten', v4: 'getting', v5: 'gets' },
+  { v1: 'forget', v2: 'forgot', v3: 'forgotten', v4: 'forgetting', v5: ' forgets'.trim() },
+  { v1: 'forgive', v2: 'forgave', v3: 'forgiven', v4: 'forgiving', v5: 'forgives' },
+  { v1: 'forbid', v2: 'forbade', v3: 'forbidden', v4: 'forbidding', v5: 'forbids' },
+  { v1: 'teach', v2: 'taught', v3: 'taught', v4: 'teaching', v5: 'teaches' },
+  { v1: 'catch', v2: 'caught', v3: 'caught', v4: 'catching', v5: 'catches' },
+  { v1: 'fight', v2: 'fought', v3: 'fought', v4: 'fighting', v5: 'fights' },
+  { v1: 'seek', v2: 'sought', v3: 'sought', v4: 'seeking', v5: 'seeks' },
+  { v1: 'sell', v2: 'sold', v3: 'sold', v4: 'selling', v5: 'sells' },
+  { v1: 'win', v2: 'won', v3: 'won', v4: 'winning', v5: 'wins' },
+  { v1: 'sing', v2: 'sang', v3: 'sung', v4: 'singing', v5: 'sings' },
+  { v1: 'ring', v2: 'rang', v3: 'rung', v4: 'ringing', v5: 'rings' },
+  { v1: 'swim', v2: 'swam', v3: 'swum', v4: 'swimming', v5: 'swims' },
+  { v1: 'fly', v2: 'flew', v3: 'flown', v4: 'flying', v5: 'flies' },
+  { v1: 'throw', v2: 'threw', v3: 'thrown', v4: 'throwing', v5: 'throws' },
+  { v1: 'blow', v2: 'blew', v3: 'blown', v4: 'blowing', v5: 'blows' },
+  { v1: 'wear', v2: 'wore', v3: 'worn', v4: 'wearing', v5: 'wears' },
+  { v1: 'tear', v2: 'tore', v3: 'torn', v4: 'tearing', v5: 'tears' },
+  { v1: 'swear', v2: 'swore', v3: 'sworn', v4: 'swearing', v5: 'swears' },
+  { v1: 'bear', v2: 'bore', v3: 'borne', v4: 'bearing', v5: 'bears', aliases: ['born'] },
+  { v1: 'beat', v2: 'beat', v3: 'beaten', v4: 'beating', v5: 'beats' },
+  { v1: 'bend', v2: 'bent', v3: 'bent', v4: 'bending', v5: 'bends' },
+  { v1: 'bind', v2: 'bound', v3: 'bound', v4: 'binding', v5: 'binds' },
+  { v1: 'bite', v2: 'bit', v3: 'bitten', v4: 'biting', v5: 'bites' },
+  { v1: 'bleed', v2: 'bled', v3: 'bled', v4: 'bleeding', v5: 'bleeds' },
+  { v1: 'breed', v2: 'bred', v3: 'bred', v4: 'breeding', v5: 'breeds' },
+  { v1: 'burn', v2: 'burnt', v3: 'burnt', v4: 'burning', v5: 'burns', aliases: ['burned'] },
+  { v1: 'cling', v2: 'clung', v3: 'clung', v4: 'clinging', v5: 'clings' },
+  { v1: 'creep', v2: 'crept', v3: 'crept', v4: 'creeping', v5: 'creeps' },
+  { v1: 'deal', v2: 'dealt', v3: 'dealt', v4: 'dealing', v5: 'deals' },
+  { v1: 'dig', v2: 'dug', v3: 'dug', v4: 'digging', v5: 'digs' },
+  { v1: 'dream', v2: 'dreamt', v3: 'dreamt', v4: 'dreaming', v5: 'dreams', aliases: ['dreamed'] },
+  { v1: 'feed', v2: 'fed', v3: 'fed', v4: 'feeding', v5: 'feeds' },
+  { v1: 'flee', v2: 'fled', v3: 'fled', v4: 'fleeing', v5: 'flees' },
+  { v1: 'freeze', v2: 'froze', v3: 'frozen', v4: 'freezing', v5: 'freezes' },
+  { v1: 'hang', v2: 'hung', v3: 'hung', v4: 'hanging', v5: 'hangs', aliases: ['hanged'] },
+  { v1: 'hide', v2: 'hid', v3: 'hidden', v4: 'hiding', v5: 'hides' },
+  { v1: 'kneel', v2: 'knelt', v3: 'knelt', v4: 'kneeling', v5: 'kneels', aliases: ['kneeled'] },
+  { v1: 'lay', v2: 'laid', v3: 'laid', v4: 'laying', v5: 'lays' },
+  { v1: 'lean', v2: 'leant', v3: 'leant', v4: 'leaning', v5: 'leans', aliases: ['leaned'] },
+  { v1: 'leap', v2: 'leapt', v3: 'leapt', v4: 'leaping', v5: 'leaps', aliases: ['leaped'] },
+  { v1: 'learn', v2: 'learnt', v3: 'learnt', v4: 'learning', v5: 'learns', aliases: ['learned'] },
+  { v1: 'lend', v2: 'lent', v3: 'lent', v4: 'lending', v5: 'lends' },
+  { v1: 'lie', v2: 'lay', v3: 'lain', v4: 'lying', v5: 'lies' },
+  { v1: 'light', v2: 'lit', v3: 'lit', v4: 'lighting', v5: 'lights', aliases: ['lighted'] },
+  { v1: 'overcome', v2: 'overcame', v3: 'overcome', v4: 'overcoming', v5: 'overcomes' },
+  { v1: 'overtake', v2: 'overtook', v3: 'overtaken', v4: 'overtaking', v5: 'overtakes' },
+  { v1: 'prove', v2: 'proved', v3: 'proven', v4: 'proving', v5: 'proves' },
+  { v1: 'ride', v2: 'rode', v3: 'ridden', v4: 'riding', v5: 'rides' },
+  { v1: 'shake', v2: 'shook', v3: 'shaken', v4: 'shaking', v5: 'shakes' },
+  { v1: 'shine', v2: 'shone', v3: 'shone', v4: 'shining', v5: 'shines', aliases: ['shined'] },
+  { v1: 'shoot', v2: 'shot', v3: 'shot', v4: 'shooting', v5: 'shoots' },
+  { v1: 'shrink', v2: 'shrank', v3: 'shrunk', v4: 'shrinking', v5: 'shrinks', aliases: ['shrunken'] },
+  { v1: 'sink', v2: 'sank', v3: 'sunk', v4: 'sinking', v5: 'sinks', aliases: ['sunken'] },
+  { v1: 'sleep', v2: 'slept', v3: 'slept', v4: 'sleeping', v5: 'sleeps' },
+  { v1: 'slide', v2: 'slid', v3: 'slid', v4: 'sliding', v5: 'slides' },
+  { v1: 'smell', v2: 'smelt', v3: 'smelt', v4: 'smelling', v5: 'smells', aliases: ['smelled'] },
+  { v1: 'sow', v2: 'sowed', v3: 'sown', v4: 'sowing', v5: 'sows' },
+  { v1: 'spell', v2: 'spelt', v3: 'spelt', v4: 'spelling', v5: 'spells', aliases: ['spelled'] },
+  { v1: 'spill', v2: 'spilt', v3: 'spilt', v4: 'spilling', v5: 'spills', aliases: ['spilled'] },
+  { v1: 'spin', v2: 'spun', v3: 'spun', v4: 'spinning', v5: 'spins' },
+  { v1: 'spit', v2: 'spat', v3: 'spat', v4: 'spitting', v5: 'spits' },
+  { v1: 'spring', v2: 'sprang', v3: 'sprung', v4: 'springing', v5: 'springs' },
+  { v1: 'steal', v2: 'stole', v3: 'stolen', v4: 'stealing', v5: 'steals' },
+  { v1: 'stick', v2: 'stuck', v3: 'stuck', v4: 'sticking', v5: 'sticks' },
+  { v1: 'sting', v2: 'stung', v3: 'stung', v4: 'stinging', v5: 'stings' },
+  { v1: 'stink', v2: 'stank', v3: 'stunk', v4: 'stinking', v5: 'stinks' },
+  { v1: 'stride', v2: 'strode', v3: 'stridden', v4: 'striding', v5: 'strides' },
+  { v1: 'strike', v2: 'struck', v3: 'struck', v4: 'striking', v5: 'strikes', aliases: ['stricken'] },
+  { v1: 'string', v2: 'strung', v3: 'strung', v4: 'stringing', v5: 'strings' },
+  { v1: 'strive', v2: 'strove', v3: 'striven', v4: 'striving', v5: 'strives', aliases: ['strived'] },
+  { v1: 'sweep', v2: 'swept', v3: 'swept', v4: 'sweeping', v5: 'sweeps' },
+  { v1: 'swing', v2: 'swung', v3: 'swung', v4: 'swinging', v5: 'swings' },
+  { v1: 'undertake', v2: 'undertook', v3: 'undertaken', v4: 'undertaking', v5: 'undertakes' },
+  { v1: 'undergo', v2: 'underwent', v3: 'undergone', v4: 'undergoing', v5: 'undergoes' },
+  { v1: 'uphold', v2: 'upheld', v3: 'upheld', v4: 'upholding', v5: 'upholds' },
+  { v1: 'wake', v2: 'woke', v3: 'woken', v4: 'waking', v5: 'wakes', aliases: ['waked'] },
+  { v1: 'awake', v2: 'awoke', v3: 'awoken', v4: 'awaking', v5: 'awakes', aliases: ['awaked'] },
+  { v1: 'arise', v2: 'arose', v3: 'arisen', v4: 'arising', v5: 'arises' },
+  { v1: 'weave', v2: 'wove', v3: 'woven', v4: 'weaving', v5: 'weaves' },
+  { v1: 'weep', v2: 'wept', v3: 'wept', v4: 'weeping', v5: 'weeps' },
+  { v1: 'wind', v2: 'wound', v3: 'wound', v4: 'winding', v5: 'winds' },
+  { v1: 'withdraw', v2: 'withdrew', v3: 'withdrawn', v4: 'withdrawing', v5: 'withdraws' },
+  { v1: 'withhold', v2: 'withheld', v3: 'withheld', v4: 'withholding', v5: 'withholds' },
+  { v1: 'withstand', v2: 'withstood', v3: 'withstood', v4: 'withstanding', v5: 'withstands' },
+  { v1: 'wring', v2: 'wrung', v3: 'wrung', v4: 'wringing', v5: 'wrings' },
+  { v1: 'abide', v2: 'abode', v3: 'abode', v4: 'abiding', v5: 'abides', aliases: ['abided'] },
+  { v1: 'dive', v2: 'dove', v3: 'dived', v4: 'diving', v5: 'dives', aliases: ['dived'] },
+  { v1: 'knead', v2: 'kneaded', v3: 'kneaded', v4: 'kneading', v5: 'kneads' },
+  { v1: 'sew', v2: 'sewed', v3: 'sewn', v4: 'sewing', v5: 'sews', aliases: ['sewed'] },
+  { v1: 'shear', v2: 'sheared', v3: 'shorn', v4: 'shearing', v5: 'shears' },
+  { v1: 'slay', v2: 'slew', v3: 'slain', v4: 'slaying', v5: 'slays' },
+  { v1: 'sling', v2: 'slung', v3: 'slung', v4: 'slinging', v5: 'slings' },
+  { v1: 'slink', v2: 'slunk', v3: 'slunk', v4: 'slinking', v5: 'slinks' },
+  { v1: 'sneak', v2: 'snuck', v3: 'snuck', v4: 'sneaking', v5: 'sneaks', aliases: ['sneaked'] },
+  { v1: 'tread', v2: 'trod', v3: 'trodden', v4: 'treading', v5: 'treads' },
+  { v1: 'understand', v2: 'understood', v3: 'understood', v4: 'understanding', v5: 'understands' },
+  { v1: 'mislead', v2: 'misled', v3: 'misled', v4: 'misleading', v5: 'misleads' },
+  { v1: 'rewrite', v2: 'rewrote', v3: 'rewritten', v4: 'rewriting', v5: 'rewrites' },
+  { v1: 'rebuild', v2: 'rebuilt', v3: 'rebuilt', v4: 'rebuilding', v5: 'rebuilds' },
+  { v1: 'repay', v2: 'repaid', v3: 'repaid', v4: 'repaying', v5: 'repays' },
+  { v1: 'outdo', v2: 'outdid', v3: 'outdone', v4: 'outdoing', v5: 'outdoes' },
+  { v1: 'oversee', v2: 'oversaw', v3: 'overseen', v4: 'overseeing', v5: 'oversees' },
+  { v1: 'input', v2: 'input', v3: 'input', v4: 'inputting', v5: 'inputs', aliases: ['inputted'] },
+  { v1: 'output', v2: 'output', v3: 'output', v4: 'outputting', v5: 'outputs', aliases: ['outputted'] },
+];
+
+export const IRREGULAR_VERB_MAP: Record<string, string> = {};
+const _VERB_FORMS_BY_ROOT = new Map<string, VerbFormsEntry>();
+
+for (const entry of IRREGULAR_VERB_FORMS_TABLE) {
+  const root = entry.v1.toLowerCase();
+  if (!_VERB_FORMS_BY_ROOT.has(root)) {
+    _VERB_FORMS_BY_ROOT.set(root, entry);
+  }
+  const allForms = [entry.v1, entry.v2, entry.v3, entry.v4, entry.v5, ...(entry.aliases || [])];
+  for (const f of allForms) {
+    const clean = f.toLowerCase().trim();
+    if (clean && !IRREGULAR_VERB_MAP[clean]) {
+      IRREGULAR_VERB_MAP[clean] = root;
+    }
+  }
+}
+
+/**
+ * Resolves any English verb form (V1, V2, V3, V4 -ing, V5 -s/-es) to its base V1 root.
+ */
+export function getVerbRoot(rawWord: string): string {
+  const w = String(rawWord || '').toLowerCase().trim();
+  if (!w) return '';
+  if (IRREGULAR_VERB_MAP[w]) return IRREGULAR_VERB_MAP[w];
+  if (w.endsWith('ied') && w.length > 4) return w.slice(0, -3) + 'y';
+  if (w.endsWith('ying') && w.length > 5) return w.slice(0, -4) + 'ie';
+  if (w.endsWith('ing') && w.length > 4) {
+    let base = w.slice(0, -3);
+    if (base.length >= 3 && base[base.length - 1] === base[base.length - 2] && !/[aeiou]/.test(base[base.length - 1])) {
+      base = base.slice(0, -1);
+    }
+    return base;
+  }
+  if (w.endsWith('ed') && w.length > 3) {
+    let base = w.slice(0, -2);
+    if (base.endsWith('e')) return base;
+    if (base.length >= 3 && base[base.length - 1] === base[base.length - 2] && !/[aeiou]/.test(base[base.length - 1])) {
+      base = base.slice(0, -1);
+    }
+    return base;
+  }
+  if (w.endsWith('ies') && w.length > 4) return w.slice(0, -3) + 'y';
+  if (w.endsWith('es') && w.length > 3) return w.slice(0, -2);
+  if (w.endsWith('s') && !w.endsWith('ss') && w.length > 3) return w.slice(0, -1);
+  return w;
+}
+
+/**
+ * Returns the complete V1–V5 forms (Base, Past, Past Participle, -ing, -s/-es)
+ * for any verb in the irregular/invariant table, or derives regular V1–V5 forms.
+ */
+export function getVerbFormsV1ToV5(rawWord: string): VerbFormsEntry | null {
+  const clean = String(rawWord || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (!clean || clean.length < 2) return null;
+  const root = getVerbRoot(clean);
+  const direct = _VERB_FORMS_BY_ROOT.get(root) || _VERB_FORMS_BY_ROOT.get(clean);
+  if (direct) return direct;
+  // Derive regular V1–V5 forms for regular verbs
+  const v1 = root;
+  let v2: string;
+  let v4: string;
+  let v5: string;
+  if (v1.endsWith('e')) {
+    v2 = `${v1}d`;
+    v4 = v1.endsWith('ie') ? `${v1.slice(0, -2)}ying` : `${v1.slice(0, -1)}ing`;
+    v5 = `${v1}s`;
+  } else if (v1.endsWith('y') && v1.length > 2 && !/[aeiou]/.test(v1[v1.length - 2])) {
+    v2 = `${v1.slice(0, -1)}ied`;
+    v4 = `${v1}ing`;
+    v5 = `${v1.slice(0, -1)}ies`;
+  } else {
+    v2 = `${v1}ed`;
+    v4 = `${v1}ing`;
+    v5 = /(s|sh|ch|x|z|o)$/.test(v1) ? `${v1}es` : `${v1}s`;
+  }
+  return { v1, v2, v3: v2, v4, v5 };
+}
+
+/**
+ * Formats a concise V1–V5 verb form reference label (e.g. "cut / cut / cut / cutting / cuts").
+ */
+export function formatVerbFormsV1ToV5Label(rawWord: string): string {
+  const forms = getVerbFormsV1ToV5(rawWord);
+  if (!forms) return '';
+  return `${forms.v1} / ${forms.v2} / ${forms.v3} / ${forms.v4} / ${forms.v5}`;
+}
+
+/**
+ * Returns true if two different words are forms (V1–V5) of a known irregular/invariant verb
+ * (e.g., go/goes, do/does, cut/cuts, write/wrote, run/running), or share a verb inflection
+ * (e.g., -ed / -ing / -en) rather than being a simple noun singular/plural pair.
+ */
+export function isVerbFormPair(w1: string, w2: string, rv?: string, uv?: string): boolean {
+  const a = String(w1 || '').toLowerCase().trim();
+  const b = String(w2 || '').toLowerCase().trim();
+  if (!a || !b || a === b) return false;
+  const rA = IRREGULAR_VERB_MAP[a];
+  const rB = IRREGULAR_VERB_MAP[b];
+  if (rA && rB && rA === rB) return true;
+  if (rv && uv) {
+    const rootsMatch = rv === uv || (rv.length + 1 === uv.length && uv === `${rv}e`) || (uv.length + 1 === rv.length && rv === `${uv}e`);
+    if (rootsMatch) {
+      if (/(ed|ing)$/.test(a) || /(ed|ing)$/.test(b)) return true;
+      if ((rA && rA === uv) || (rB && rB === rv)) return true;
+    }
+  }
+  return false;
+}
+
+
 
 
 

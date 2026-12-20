@@ -247,9 +247,9 @@ test('Launch audit: zero unexpected Drive viewer downloads, full watermark cover
   // 2. Watermark coverage across PDF reader (DOM + diagonal canvas), Video modal, Universal Media modal, Active Exam modal, and CBT Exam interface
   assert.ok(compCss.includes('.watermark-item') && compCss.includes('color: inherit;'), '.watermark-item must inherit contrast color from light/dark modal watermark layers');
   assert.ok(modalsHtml.includes('id="reader-modal"') && modalsHtml.includes('color: #0f172a;'), '#reader-modal must use explicit dark ink watermark for light PDF background in dark mode');
-  assert.ok(modalsHtml.includes('rp-video-watermark-layer'), '#reference-video-modal must include visible white watermark layer');
+  assert.ok(!modalsHtml.includes('rp-video-watermark-layer'), '#reference-video-modal must not add a duplicate video watermark overlay over the global site watermark');
   assert.ok(cbtHtml.includes('id="cbt-active-interface"') && cbtHtml.includes('global-watermark-layer'), '#cbt-active-interface must include watermark layer');
-  assert.ok(!mediaJs.includes('ctx.rotate(-0.55)'), 'In-website PDF canvas viewer must rely solely on portal overlay watermark rather than baking watermark onto canvas');
+  assert.ok(!mediaJs.includes('ctx.rotate(-0.55)') && !mediaJs.includes('rp-pdf-page-watermark'), 'In-website PDF viewer must rely solely on the global site watermark rather than stacking extra overlays');
   assert.ok(mediaJs.includes('applyWatermarkToPdfBytes'), 'Downloaded PDFs must still receive per-page PDF watermarks');
   assert.ok(cbtJs.includes('renderGlobalWatermark()'), 'startCbtMockTest must populate CBT watermark layer');
 

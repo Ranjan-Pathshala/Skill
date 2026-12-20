@@ -17,7 +17,7 @@ import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralR
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildDirectNativeDownloadUrl, buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
 import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList, resolveAttachedPdfDownloadPermission, resolveMaterialRoleDownloadPermission } from '../utils/permissions.ts';
-import { areHomophones, buildEvaluationTokens, computeStenoAlignmentDpAsync, computeStenoAlignmentDpFlat, computeTypingLookaheadBound, extractTokenPunctuation, findOptimalReachedRefCount, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isSingularPluralPairFast, isSpellingMistake, isStrictAudioDictationReport, normalizePunctRuleMode, resolveMasterPassageEvaluationPolicy, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
+import { IRREGULAR_VERB_MAP, areHomophones, buildEvaluationTokens, computeStenoAlignmentDpAsync, computeStenoAlignmentDpFlat, computeTypingLookaheadBound, extractTokenPunctuation, findOptimalReachedRefCount, formatVerbFormsV1ToV5Label, getPunctRuleModeLabel, getVerbRoot, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isSingularPluralPairFast, isSpellingMistake, isStrictAudioDictationReport, isVerbFormPair, normalizePunctRuleMode, resolveMasterPassageEvaluationPolicy, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 import { cleanPdfAsciiText, computeTypingHighlightSegments, hasUnsupportedPdfScript, shouldFetchHistoryDetail, shouldRecordProctoringViolation, shouldTryDirectCorsBeforeGasRelay } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { computeBatchAndAllIndiaPercentile, computeSkillTypingMinGrossStrokes, computeTopMistakeAndAccuracySummary, computeWordsQuickJumpIntervals, extractPureDurationLabel, formatCleanSubmissionTimestamp, formatSingleSubmissionDateTime, formatTypingPassageOptionLabel, formatTypingWizardDateLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors, stripRedundantWeakSourcePrefix } from '../utils/enterpriseHelpers.ts';
@@ -5948,83 +5948,11 @@ export async function submitStenoTest(event) {
   });
   const punctMode = normalizePunctRuleMode(rules.punctRuleMode, isStenoExam);
 
-  // 👉 Requirement #14: Global Verb Root helper shared by submitStenoTest() and openTestComparison()
-  if (!window.IRREGULAR_VERB_MAP) {
-    window.IRREGULAR_VERB_MAP = {
-      'am':'be','is':'be','are':'be','was':'be','were':'be','been':'be','being':'be',
-      'has':'have','had':'have','having':'have',
-      'does':'do','did':'do','done':'do','doing':'do',
-      'went':'go','gone':'go','going':'go','goes':'go',
-      'came':'come','coming':'come','comes':'come',
-      'saw':'see','seen':'see','seeing':'see','sees':'see',
-      'took':'take','taken':'take','taking':'take','takes':'take',
-      'made':'make','making':'make','makes':'make',
-      'knew':'know','known':'know','knowing':'know','knows':'know',
-      'gave':'give','given':'give','giving':'give','gives':'give',
-      'found':'find','finding':'find','finds':'find',
-      'thought':'think','thinking':'think','thinks':'think',
-      'told':'tell','telling':'tell','tells':'tell',
-      'became':'become','becoming':'become','becomes':'become',
-      'showed':'show','shown':'show','showing':'show','shows':'show',
-      'left':'leave','leaving':'leave','leaves':'leave',
-      'felt':'feel','feeling':'feel','feels':'feel',
-      'brought':'bring','bringing':'bring','brings':'bring',
-      'began':'begin','begun':'begin','beginning':'begin','begins':'begin',
-      'kept':'keep','keeping':'keep','keeps':'keep',
-      'held':'hold','holding':'hold','holds':'hold',
-      'wrote':'write','written':'write','writing':'write','writes':'write',
-      'stood':'stand','standing':'stand','stands':'stand',
-      'heard':'hear','hearing':'hear','hears':'hear',
-      'meant':'mean','meaning':'mean','means':'mean',
-      'met':'meet','meeting':'meet','meets':'meet',
-      'paid':'pay','paying':'pay','pays':'pay',
-      'sat':'sit','sitting':'sit','sits':'sit',
-      'spoke':'speak','spoken':'speak','speaking':'speak','speaks':'speak',
-      'led':'lead','leading':'lead','leads':'lead',
-      'grew':'grow','grown':'grow','growing':'grow','grows':'grow',
-      'lost':'lose','losing':'lose','loses':'lose',
-      'fell':'fall','fallen':'fall','falling':'fall','falls':'fall',
-      'sent':'send','sending':'send','sends':'send',
-      'built':'build','building':'build','builds':'build',
-      'understood':'understand','understanding':'understand','understands':'understand',
-      'drew':'draw','drawn':'draw','drawing':'draw','draws':'draw',
-      'broke':'break','broken':'break','breaking':'break','breaks':'break',
-      'spent':'spend','spending':'spend','spends':'spend',
-      'bought':'buy','buying':'buy','buys':'buy',
-      'rose':'rise','risen':'rise','rising':'rise','rises':'rise',
-      'drove':'drive','driven':'drive','driving':'drive','drives':'drive',
-      'chose':'choose','chosen':'choose','choosing':'choose','chooses':'choose'
-    };
+  // Shared V1–V5 verb root & irregular map from evaluationEngine.ts (covers cut/cut/cut/cutting/cuts, go/went/gone/going/goes, etc.)
+  if (!window.IRREGULAR_VERB_MAP || Object.keys(window.IRREGULAR_VERB_MAP).length < Object.keys(IRREGULAR_VERB_MAP).length) {
+    window.IRREGULAR_VERB_MAP = { ...IRREGULAR_VERB_MAP };
   }
-
-  if (typeof window.getVerbRoot !== 'function') {
-    window.getVerbRoot = function(w) {
-      if (!w) return '';
-      if (window.IRREGULAR_VERB_MAP[w]) return window.IRREGULAR_VERB_MAP[w];
-      if (w.endsWith('ied') && w.length > 4) return w.slice(0, -3) + 'y';
-      if (w.endsWith('ying') && w.length > 5) return w.slice(0, -4) + 'ie';
-      if (w.endsWith('ing') && w.length > 4) {
-        let base = w.slice(0, -3);
-        if (base.length >= 3 && base[base.length - 1] === base[base.length - 2] && !/[aeiou]/.test(base[base.length - 1])) {
-          base = base.slice(0, -1);
-        }
-        return base;
-      }
-      if (w.endsWith('ed') && w.length > 3) {
-        let base = w.slice(0, -2);
-        if (base.endsWith('e')) return base;
-        if (base.length >= 3 && base[base.length - 1] === base[base.length - 2] && !/[aeiou]/.test(base[base.length - 1])) {
-          base = base.slice(0, -1);
-        }
-        return base;
-      }
-      if (w.endsWith('ies') && w.length > 4) return w.slice(0, -3) + 'y';
-      if (w.endsWith('es') && w.length > 3) return w.slice(0, -2);
-      if (w.endsWith('s') && !w.endsWith('ss') && w.length > 3) return w.slice(0, -1);
-      return w;
-    };
-  }
-  const getVerbRoot = window.getVerbRoot;
+  window.getVerbRoot = getVerbRoot;
 
   // Audio & Pitman tabs apply shorthand equivalence (abbreviations/long forms, numbers/words, per cent/%).
   // Typing Test stays strictly literal (enableStenoEquivalence = false).
@@ -6165,19 +6093,25 @@ export async function submitStenoTest(event) {
   while (i > 0 || j > 0) {
     const rTok = i > 0 ? refTokens[i - 1] : null;
     const uTok = j > 0 ? userTokens[j - 1] : null;
-    const isSingPlur = rTok && uTok && isSingularPluralPairEval(rTok.word, uTok.word, rTok.stem, uTok.stem);
-    const isVerbMatch = rTok && uTok && rTok.verbRoot && uTok.verbRoot && (
-      rTok.verbRoot === uTok.verbRoot ||
-      rTok.verbRoot + 'e' === uTok.verbRoot ||
-      uTok.verbRoot + 'e' === rTok.verbRoot
+    const isVerbMatch = rTok && uTok && (
+      isVerbFormPair(rTok.word, uTok.word) ||
+      (rTok.verbRoot && uTok.verbRoot && (
+        rTok.verbRoot === uTok.verbRoot ||
+        rTok.verbRoot + 'e' === uTok.verbRoot ||
+        uTok.verbRoot + 'e' === rTok.verbRoot
+      ))
     );
+    const isVerbPair = rTok && uTok && rTok.word !== uTok.word && isVerbFormPair(rTok.word, uTok.word);
+    const isSingPlur = rTok && uTok && !isVerbPair && isSingularPluralPairEval(rTok.word, uTok.word, rTok.stem, uTok.stem);
 
     if (i > 0 && j > 0 && (rTok.word === uTok.word || (!rTok.isStandalonePunct && !uTok.isStandalonePunct && (isSingPlur || rTok.stem === uTok.stem || isVerbMatch)))) {
       seenAnyUserToken = true;
       const wordMistakes = [];
       if (!rTok.isStandalonePunct && !uTok.isStandalonePunct) {
         if (rTok.word !== uTok.word) {
-          if (isSingPlur) {
+          if (isVerbPair) {
+            wordMistakes.push({ type: 'verb', deduct: deductVerbForm });
+          } else if (isSingPlur) {
             wordMistakes.push({ type: 'singular_plural', deduct: deductSingularPlural });
           } else {
             wordMistakes.push({ type: 'verb', deduct: deductVerbForm });
@@ -8134,8 +8068,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     : (resolvedLiveCatForReview && !historyItem.liveTestCategory ? { ...historyItem, liveTestCategory: resolvedLiveCatForReview } : historyItem);
 
   const isStrictAudioComparison = isStrictAudioDictationReport(historyItemForCompare, rules, examNameVal, matchedMaterialForReview);
-  const fullRefTokens = buildEvaluationTokens(refText, punctMode, isStenoExam, typeof window.getVerbRoot === 'function' ? window.getVerbRoot : undefined);
-  const userTokens = buildEvaluationTokens(userText, punctMode, isStenoExam, typeof window.getVerbRoot === 'function' ? window.getVerbRoot : undefined);
+  const fullRefTokens = buildEvaluationTokens(refText, punctMode, isStenoExam, getVerbRoot);
+  const userTokens = buildEvaluationTokens(userText, punctMode, isStenoExam, getVerbRoot);
   const is5StrokeRule = (historyItem.wordCountRule || rules.wordCountRule) === '5stroke';
   const compPolicy = resolveMasterPassageEvaluationPolicy({
     isStenoExam,
@@ -8299,12 +8233,16 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
   while (i > 0 || j > 0) {
     const rTok = i > 0 ? refTokens[i - 1] : null;
     const uTok = j > 0 ? userTokens[j - 1] : null;
-    const isSingPlur = rTok && uTok && isCompSingularPluralPair(rTok.word, uTok.word, rTok.stem, uTok.stem);
-    const isVerbMatch = rTok && uTok && rTok.verbRoot && uTok.verbRoot && (
-      rTok.verbRoot === uTok.verbRoot ||
-      rTok.verbRoot + 'e' === uTok.verbRoot ||
-      uTok.verbRoot + 'e' === rTok.verbRoot
+    const isVerbMatch = rTok && uTok && (
+      isVerbFormPair(rTok.word, uTok.word) ||
+      (rTok.verbRoot && uTok.verbRoot && (
+        rTok.verbRoot === uTok.verbRoot ||
+        rTok.verbRoot + 'e' === uTok.verbRoot ||
+        uTok.verbRoot + 'e' === rTok.verbRoot
+      ))
     );
+    const isVerbPairComp = rTok && uTok && rTok.word !== uTok.word && isVerbFormPair(rTok.word, uTok.word);
+    const isSingPlur = rTok && uTok && !isVerbPairComp && isCompSingularPluralPair(rTok.word, uTok.word, rTok.stem, uTok.stem);
 
     if (i > 0 && j > 0 && (rTok.word === uTok.word || (!rTok.isStandalonePunct && !uTok.isStandalonePunct && (isSingPlur || rTok.stem === uTok.stem || isVerbMatch)))) {
       compSeenAnyUserToken = true;
@@ -8324,7 +8262,9 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
 
       const candidates = [];
       if (isWordDiff) {
-        if (isSingPlur) {
+        if (isVerbPairComp) {
+          candidates.push({ type: 'verb', label: `Verb Form (-${deductVerbForm})`, deduct: deductVerbForm });
+        } else if (isSingPlur) {
           candidates.push({ type: 'singular_plural', label: `Singular/Plural (-${deductSingularPlural})`, deduct: deductSingularPlural });
         } else {
           candidates.push({ type: 'verb', label: `Verb Form (-${deductVerbForm})`, deduct: deductVerbForm });
@@ -9143,17 +9083,13 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
                 <div class="rp-sc-err-head"><span>Spelling</span><strong class="mono-num" style="color: var(--danger);">${spellingWordsCount}</strong></div>
                 <div class="rp-sc-err-meta">-${deductWrong}/word · -${spellingDeduction}</div>
               </div>
-              <div class="rp-sc-err-tile${wrongWordsCount === 0 ? ' is-zero' : ''}" style="--err-accent: #9333ea;">
-                <div class="rp-sc-err-head"><span>Wrong (Extra Rule)</span><strong class="mono-num" style="color: #9333ea;">${wrongWordsCount}</strong></div>
-                <div class="rp-sc-err-meta">-${deductExtraWord}/word · -${wrongDeduction}</div>
+              <div class="rp-sc-err-tile${(Number(extraWordsCount || 0) + Number(wrongWordsCount || 0)) === 0 ? ' is-zero' : ''}" style="--err-accent: #7c3aed;">
+                <div class="rp-sc-err-head"><span>Extra / Wrong (Extra Rule)</span><strong class="mono-num" style="color: #8b5cf6;">${Number(extraWordsCount || 0) + Number(wrongWordsCount || 0)}</strong></div>
+                <div class="rp-sc-err-meta">Extra ${extraWordsCount} · Wrong ${wrongWordsCount} · -${deductExtraWord}/word · -${(Number(extraDeduction || 0) + Number(wrongDeduction || 0)).toFixed(2)}</div>
               </div>
               <div class="rp-sc-err-tile${wordsLeftCount === 0 ? ' is-zero' : ''}" style="--err-accent: var(--warning);">
                 <div class="rp-sc-err-head"><span>Words Left</span><strong class="mono-num" style="color: var(--warning);">${wordsLeftCount}</strong></div>
                 <div class="rp-sc-err-meta">-${deductOmission}/word · -${wordLeftDeduction}</div>
-              </div>
-              <div class="rp-sc-err-tile${extraWordsCount === 0 ? ' is-zero' : ''}" style="--err-accent: #7c3aed;">
-                <div class="rp-sc-err-head"><span>Extra Words</span><strong class="mono-num" style="color: #8b5cf6;">${extraWordsCount}</strong></div>
-                <div class="rp-sc-err-meta">-${deductExtraWord}/word · -${extraDeduction}${wrongWordsCount > 0 ? ` (+${wrongWordsCount} wrong shown in Extra)` : ''}</div>
               </div>
               <div class="rp-sc-err-tile${verbFormCount === 0 ? ' is-zero' : ''}" style="--err-accent: #db2777;">
                 <div class="rp-sc-err-head"><span>Verb Form</span><strong class="mono-num" style="color: #ec4899;">${verbFormCount}</strong></div>
@@ -9513,11 +9449,17 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
       const deductCell = item.isSecondaryOnly
         ? `<span style="display:inline-block; color:${isPdfMode ? '#475569' : 'var(--text-muted)'}; background:${isPdfMode ? '#e2e8f0' : 'rgba(148,163,184,0.18)'}; padding:1px 6px; border-radius:4px; font-weight:800; font-size:10px;">🚫 0 (Not Counted)</span>`
         : `-${item.deduct ?? 0}`;
+      const verbV1V5RefLine = sec.key === 'verbErrors'
+        ? (() => {
+            const vLabel = formatVerbFormsV1ToV5Label(item.refWord || item.userWord || '');
+            return vLabel ? `<div style="font-size:9.5px; color:${isPdfMode ? '#475569' : 'var(--text-muted)'}; font-weight:700; margin-top:2px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;">${esc(vLabel)}</div>` : '';
+          })()
+        : '';
       return `
       <tr style="border-bottom: 1px solid rgba(148,163,184,0.22);${item.isSecondaryOnly ? ' opacity:0.88; background:rgba(148,163,184,0.06);' : ''}">
         <td style="padding: 5px 8px; font-weight: 700; color: ${isPdfMode ? '#64748b' : 'var(--text-muted)'}; font-size: 11px;">#${idx + 1} (Word ${item.pos || '-'})${subBadge}</td>
         <td style="padding: 5px 8px; font-weight: 800; color: ${isPdfMode ? '#dc2626' : '#f87171'}; background: rgba(239,68,68,0.07); font-family: monospace; font-size: 12px;"><s>${esc(item.userWord)}</s>${alsoLine}</td>
-        <td style="padding: 5px 8px; font-weight: 800; color: #10b981; background: rgba(16,185,129,0.08); font-family: monospace; font-size: 12px;">${esc(item.refWord)}</td>
+        <td style="padding: 5px 8px; font-weight: 800; color: #10b981; background: rgba(16,185,129,0.08); font-family: monospace; font-size: 12px;">${esc(item.refWord)}${verbV1V5RefLine}</td>
         <td style="padding: 5px 8px; font-weight: 800; color: ${sec.color}; font-size: 11px; text-align: right;">${deductCell}</td>
       </tr>`;
     }).join('');
@@ -10095,13 +10037,13 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
       <td style="width:25%; background:#eff6ff; border-color:#93c5fd;"><span class="m-card-title" style="color:#1d4ed8;">Master Passage</span><div class="m-line">Evaluated: <strong>${escapeHtml(d.totalWordsMaterial)}${htmlIsTrimmed ? ` / ${escapeHtml(htmlFullWords)}` : ''} Words</strong></div><div class="m-line">Chars (Strokes): <strong>${escapeHtml(d.totalStrokesMaterial)}</strong></div></td>
       <td style="width:25%; background:#f0fdf4; border-color:#86efac;"><span class="m-card-title" style="color:#15803d;">Typed Volume</span><div class="m-line">Words: <strong>${escapeHtml(d.totalWordsUser)}</strong></div><div class="m-line">Matched: <strong>${escapeHtml(d.matchingWords)}</strong></div></td>
       <td style="width:25%; border-top:3px solid #dc2626; background:#ffffff;"><span class="m-card-title" style="color:#dc2626;">Spelling Mistakes</span><div class="m-line">Count: <strong>${escapeHtml(d.spellingWordsCount ?? d.wrongWordsCount ?? 0)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.spellingDeduction ?? '0.00')}</strong></div></td>
-      <td style="width:25%; border-top:3px solid #9333ea; background:#ffffff;"><span class="m-card-title" style="color:#9333ea;">Wrong Words (Extra Rule)</span><div class="m-line">Count: <strong>${escapeHtml(d.wrongWordsCount ?? 0)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.wrongDeduction ?? '0.00')}</strong></div></td>
+      <td style="width:25%; border-top:3px solid #7c3aed; background:#ffffff;"><span class="m-card-title" style="color:#7c3aed;">Extra / Wrong (Extra Rule)</span><div class="m-line">Count: <strong>${escapeHtml(Number(d.extraWordsCount || 0) + Number(d.wrongWordsCount || 0))}</strong> (Ext ${escapeHtml(d.extraWordsCount || 0)} · Wr ${escapeHtml(d.wrongWordsCount || 0)})</div><div class="m-line">Deducted: <strong>-${escapeHtml((Number(d.extraDeduction || 0) + Number(d.wrongDeduction || 0)).toFixed(2))}</strong></div></td>
     </tr>
     <tr>
       <td style="width:25%; border-top:3px solid #ea580c; background:#ffffff;"><span class="m-card-title" style="color:#ea580c;">Words Omitted</span><div class="m-line">Count: <strong>${escapeHtml(d.wordsLeftCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.wordLeftDeduction)}</strong></div></td>
-      <td style="width:25%; border-top:3px solid #7c3aed; background:#ffffff;"><span class="m-card-title" style="color:#7c3aed;">Extra Words</span><div class="m-line">Count: <strong>${escapeHtml(d.extraWordsCount)}</strong>${Number(d.wrongWordsCount || 0) > 0 ? ` (+${escapeHtml(d.wrongWordsCount)} wr)` : ''}</div><div class="m-line">Deducted: <strong>-${escapeHtml(d.extraDeduction)}</strong></div></td>
       <td style="width:25%; border-top:3px solid #db2777; background:#ffffff;"><span class="m-card-title" style="color:#be185d;">Verb Form &amp; Sing/Pl</span><div class="m-line">Verb: <strong>${escapeHtml(d.verbFormCount)} (-${escapeHtml(d.verbFormDeduction)})</strong></div><div class="m-line">Sing/Pl: <strong>${escapeHtml(d.singularPluralCount)} (-${escapeHtml(d.singularPluralDeduction)})</strong></div></td>
-      <td style="width:25%; border-top:3px solid #d97706; background:#ffffff;"><span class="m-card-title" style="color:#b45309;">Case / Para / Punct</span><div class="m-line">Case / Para: <strong>${escapeHtml(d.capitalErrorCount)} / ${escapeHtml(d.paraNotChangedCount)}</strong></div><div class="m-line">Punct: <strong>${escapeHtml(d.totalPunctErrorCount)} (-${escapeHtml(d.punctuationDeduction)})</strong></div></td>
+      <td style="width:25%; border-top:3px solid #d97706; background:#ffffff;"><span class="m-card-title" style="color:#b45309;">Capital &amp; Paragraph</span><div class="m-line">Case: <strong>${escapeHtml(d.capitalErrorCount)} (-${escapeHtml(d.capitalDeduction || '0.00')})</strong></div><div class="m-line">Para: <strong>${escapeHtml(d.paraNotChangedCount)} (-${escapeHtml(d.paraDeduction || '0.00')})</strong></div></td>
+      <td style="width:25%; border-top:3px solid #0284c7; background:#ffffff;"><span class="m-card-title" style="color:#0284c7;">Punctuation</span><div class="m-line">Count: <strong>${escapeHtml(d.totalPunctErrorCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.punctuationDeduction)}</strong></div></td>
     </tr>
   </table>
 
@@ -10234,7 +10176,7 @@ export async function generateDetailedScorecardPdfBase64(d) {
       y -= 6;
       drawWrapped('MISTAKE & VOLUME BREAKDOWN', 11, true, PDFLib.rgb(0.12, 0.25, 0.65));
       drawWrapped(`Master Words: ${d.totalWordsMaterial} | Typed Words: ${d.totalWordsUser} | Exact Matched: ${d.matchingWords} | Backspaces: ${d.totalBackspaces}`, 9, false);
-      drawWrapped(`Spelling: ${d.spellingWordsCount ?? 0} (-${d.spellingDeduction ?? '0.00'}) | Wrong (Extra Rule): ${d.wrongWordsCount ?? 0} (-${d.wrongDeduction ?? '0.00'}) | Extra Words: ${d.extraWordsCount} (-${d.extraDeduction})`, 9, false);
+      drawWrapped(`Spelling: ${d.spellingWordsCount ?? 0} (-${d.spellingDeduction ?? '0.00'}) | Extra / Wrong (Extra Rule): ${Number(d.extraWordsCount || 0) + Number(d.wrongWordsCount || 0)} (Extra ${d.extraWordsCount || 0} + Wrong ${d.wrongWordsCount || 0}, -${(Number(d.extraDeduction || 0) + Number(d.wrongDeduction || 0)).toFixed(2)})`, 9, false);
       drawWrapped(`Omitted: ${d.wordsLeftCount} (-${d.wordLeftDeduction}) | Verb Form: ${d.verbFormCount} (-${d.verbFormDeduction}) | Singular/Plural: ${d.singularPluralCount} (-${d.singularPluralDeduction}) | Case: ${d.capitalErrorCount} | Para: ${d.paraNotChangedCount} | Punct: ${d.totalPunctErrorCount}`, 9, false);
       y -= 6;
       drawWrapped('HIGHEST MISTAKE WORDS (LOWER MISTAKE SKIPPED)', 10.5, true, PDFLib.rgb(0.7, 0.33, 0.04));
