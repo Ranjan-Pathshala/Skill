@@ -518,9 +518,9 @@ test('Pitman fullscreen launch, in-card full rule toggle, stripped rule clutter,
   assert.ok(polishCss.includes('#dedicated-livetests-grid > .rp-lt-card .rp-lt-metric-chip') && polishCss.includes('white-space: normal !important;'));
   assert.ok(polishCss.includes('.rp-live-reminder-card .rp-live-reminder-timer'));
 
-  // 5. Stenography Step 1 audio loading status clearance preserved
-  assert.ok(apiJs.includes('if (curStatusEl && !isActivelyPlayingOrTts)') && apiJs.includes('if (loadedCount > 0) {') && apiJs.includes('} else {\n              curStatusEl.innerHTML = `<i class="fa-solid fa-circle-check" style="font-size: 10px;"></i> Audio Ready`;'));
-  assert.ok(mediaJs.includes('_syncVerifyStatusWhenAudioReady'));
+  // 5. Stenography Step 1 audio loading status clearance & Play ready-gate preserved
+  assert.ok(apiJs.includes('readResponseWithProgress') && apiJs.includes('isLowDataConnection') && apiJs.includes('setDictationAudioLoadingState'));
+  assert.ok(mediaJs.includes('_syncVerifyStatusWhenAudioReady') && mediaJs.includes('_attachDictationAudioReadyGate'));
   assert.ok(mediaJs.includes("dictAudioEl.addEventListener('canplaythrough', _syncVerifyStatusWhenAudioReady);"));
 });
 

@@ -7036,56 +7036,99 @@ window.rpAudioCacheManager = (function () {
       return /^https?:\/\//i.test(s) || s.startsWith('/api/media-proxy');
     }
 
-    async function prebufferUrl(url) {
+    function isLowDataConnection() {
+      try {
+        const conn = navigator && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+        if (!conn) return false;
+        if (conn.saveData) return true;
+        const eff = String(conn.effectiveType || '').toLowerCase();
+        return eff === 'slow-2g' || eff === '2g';
+      } catch (_cErr) {
+        return false;
+      }
+    }
+
+    async function readResponseWithProgress(resp, onProgress) {
+      const total = parseInt(resp.headers && resp.headers.get ? (resp.headers.get('content-length') || '0') : '0', 10) || 0;
+      if (!resp.body || typeof resp.body.getReader !== 'function') {
+        const b = await resp.blob();
+        if (typeof onProgress === 'function') onProgress(100, b.size, b.size);
+        return b;
+      }
+      const reader = resp.body.getReader();
+      const chunks = [];
+      let received = 0;
+      let lastPct = -1;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          received += value.byteLength || value.length || 0;
+          if (total > 0 && typeof onProgress === 'function') {
+            const pct = Math.min(99, Math.max(0, Math.round((received / total) * 100)));
+            if (pct !== lastPct) {
+              lastPct = pct;
+              onProgress(pct, received, total);
+            }
+          }
+        }
+      }
+      const mime = (resp.headers && resp.headers.get ? resp.headers.get('content-type') : '') || 'audio/mpeg';
+      const blob = new Blob(chunks, { type: mime });
+      if (typeof onProgress === 'function') onProgress(100, blob.size, total || blob.size);
+      return blob;
+    }
+
+    async function prebufferUrl(url, onProgress) {
       if (!isCacheableHttpAudio(url)) return null;
       if (String(url).startsWith('/api/media-proxy') && window.__RP_MEDIA_PROXY_AVAILABLE__ === false) return null;
       if (blobUrlMap.has(url)) {
         const hitUrl = blobUrlMap.get(url);
         blobUrlMap.delete(url);
         blobUrlMap.set(url, hitUrl);
+        if (typeof onProgress === 'function') onProgress(100, 0, 0);
         return hitUrl;
       }
       if (inFlightMap.has(url)) return inFlightMap.get(url);
 
       const job = (async () => {
         const prebufCtrl = new AbortController();
-        const prebufTimer = setTimeout(() => { try { prebufCtrl.abort(); } catch (_a) {} }, 18000);
+        const prebufTimer = setTimeout(() => { try { prebufCtrl.abort(); } catch (_a) {} }, 45000);
         try {
           const isSameOriginProxy = String(url).startsWith('/api/media-proxy');
           const fetchOpts = isSameOriginProxy
             ? { credentials: 'same-origin', signal: prebufCtrl.signal }
             : { mode: 'cors', signal: prebufCtrl.signal };
-          let cachedResp = null;
+          let blob = null;
           if (typeof caches !== 'undefined' && caches && typeof caches.open === 'function') {
             const cache = await caches.open(CACHE_NAME);
-            cachedResp = await cache.match(url);
-            if (!cachedResp) {
+            const cachedResp = await cache.match(url);
+            if (cachedResp) {
+              blob = await cachedResp.blob();
+              if (typeof onProgress === 'function') onProgress(100, blob.size, blob.size);
+            } else {
               const fetched = await fetch(url, fetchOpts);
               if (fetched && fetched.ok) {
-                await cache.put(url, fetched.clone());
-                cachedResp = fetched;
+                const cloneForCache = fetched.clone();
+                blob = await readResponseWithProgress(fetched, onProgress);
+                cache.put(url, cloneForCache).catch(() => {});
               }
             }
           } else {
             const fetched = await fetch(url, fetchOpts);
-            if (fetched && fetched.ok) cachedResp = fetched;
-          }
-          if (cachedResp) {
-            const blob = await cachedResp.blob();
-            if (blob && blob.size > 0) {
-              const objUrl = URL.createObjectURL(blob);
-              setBoundedBlobUrl(url, objUrl);
-              return objUrl;
+            if (fetched && fetched.ok) {
+              blob = await readResponseWithProgress(fetched, onProgress);
             }
           }
-        } catch (e) {
-          // Cross-origin audio without CORS headers still plays via native <audio> buffering; silently degrade
-          try {
-            const probe = document.createElement('audio');
-            probe.preload = 'auto';
-            probe.src = url;
-            probe.load();
-          } catch (innerErr) {}
+          if (blob && blob.size > 0) {
+            const objUrl = URL.createObjectURL(blob);
+            setBoundedBlobUrl(url, objUrl);
+            return objUrl;
+          }
+        } catch (_e) {
+          // Cross-origin audio without CORS headers falls back to the single visible <audio> element
+          // (never create a duplicate hidden probe element that double-downloads mobile data!)
         } finally {
           clearTimeout(prebufTimer);
           inFlightMap.delete(url);
@@ -7110,10 +7153,10 @@ window.rpAudioCacheManager = (function () {
     return {
       clearBlobUrls,
       CACHE_NAME,
+      isLowDataConnection,
       getCachedBlobUrl: (url) => blobUrlMap.get(url) || null,
       prebufferUrl,
       prepareAndPrebuffer: async function (item, activeStreamUrl, trackQueue, trackIndex) {
-        const statusEl = document.getElementById('stenoshala-audio-verify-status');
         const queue = Array.isArray(trackQueue) ? trackQueue : [];
         const activeIdx = Math.max(0, Number(trackIndex || 0));
         const canPrebufferStream = (sUrl) => {
@@ -7122,64 +7165,65 @@ window.rpAudioCacheManager = (function () {
           return true;
         };
 
-        const tasks = [];
-        if (queue.length > 0) {
-          queue.forEach((tr, idx) => {
-            if (!tr || !tr.url) return;
-            const streamUrl = (idx === activeIdx && activeStreamUrl)
-              ? activeStreamUrl
-              : resolveTrackStreamUrl(tr.url);
-            if (!canPrebufferStream(streamUrl)) return;
-            tasks.push(
-              prebufferUrl(streamUrl).then((objUrl) => {
-                if (objUrl) {
-                  tr._cachedDataUrl = objUrl;
-                  if (idx === Number(window.activeDictationTrackIndex || 0)) {
-                    const dictAudio = document.getElementById('stenoshala-dictation-audio');
-                    if (dictAudio && dictAudio.paused && (dictAudio.currentTime || 0) < 0.1 && dictAudio.readyState < 2 && dictAudio.dataset.rpSessionStarted !== 'true') {
-                      const prevSeek = dictAudio.dataset.pendingWordRangeSeekSec || '';
-                      dictAudio.src = objUrl;
-                      if (prevSeek) dictAudio.dataset.pendingWordRangeSeekSec = prevSeek;
-                      delete dictAudio.dataset.useTtsFallback;
-                      try { dictAudio.load(); } catch (_ldErr) {}
-                    }
-                  }
-                }
-                return Boolean(objUrl);
-              })
-            );
-          });
-        } else if (canPrebufferStream(activeStreamUrl)) {
-          tasks.push(prebufferUrl(activeStreamUrl).then((objUrl) => Boolean(objUrl)));
+        const activeTr = queue[activeIdx] || null;
+        const primaryUrl = activeStreamUrl || (activeTr && activeTr.url ? resolveTrackStreamUrl(activeTr.url) : '');
+        if (!canPrebufferStream(primaryUrl)) return;
+
+        const alreadyCached = Boolean((activeTr && activeTr._cachedDataUrl) || blobUrlMap.get(primaryUrl));
+        const initialAudioEl = document.getElementById('stenoshala-dictation-audio');
+        const alreadyPlayable = Boolean(
+          initialAudioEl && (initialAudioEl.dataset.useTtsFallback === 'true' || (!initialAudioEl.paused && !initialAudioEl.ended))
+        );
+        if (!alreadyCached && !alreadyPlayable && !window.__rpYtDictationPlaying) {
+          if (typeof window.setDictationAudioLoadingState === 'function') {
+            window.setDictationAudioLoadingState(true, 'Loading Audio...', 0);
+          }
         }
 
-        if (tasks.length > 0) {
-          const initialAudioEl = document.getElementById('stenoshala-dictation-audio');
-          const alreadyPlayable = Boolean(
-            initialAudioEl && (initialAudioEl.readyState >= 2 || !initialAudioEl.paused || initialAudioEl.dataset.useTtsFallback === 'true')
-          );
-          if (statusEl && !alreadyPlayable && !window.__rpYtDictationPlaying) {
-            statusEl.style.color = '#0284c7';
-            statusEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Loading Complete Passage Audio...`;
+        const primaryObjUrl = await prebufferUrl(primaryUrl, (pct) => {
+          if (activeIdx !== Number(window.activeDictationTrackIndex || 0)) return;
+          if (typeof window.setDictationAudioLoadingState === 'function' && !alreadyPlayable) {
+            window.setDictationAudioLoadingState(true, pct > 0 ? `Loading Audio (${pct}%)...` : 'Loading Audio...', pct);
           }
-          const results = await Promise.allSettled(tasks);
-          const loadedCount = results.filter(r => r.status === 'fulfilled' && r.value).length;
-          const curStatusEl = document.getElementById('stenoshala-audio-verify-status');
-          const curAudioEl = document.getElementById('stenoshala-dictation-audio');
-          const isActivelyPlayingOrTts = Boolean(
-            (curAudioEl && (!curAudioEl.paused || curAudioEl.dataset.useTtsFallback === 'true')) || window.__rpYtDictationPlaying
-          );
-          if (curStatusEl && !isActivelyPlayingOrTts) {
-            curStatusEl.style.color = '#059669';
-            curStatusEl.style.background = 'rgba(16,185,129,0.12)';
-            curStatusEl.style.borderColor = 'rgba(16,185,129,0.3)';
-            if (loadedCount > 0) {
-              curStatusEl.innerHTML = tasks.length > 1
-                ? `<i class="fa-solid fa-circle-check"></i> Complete Passage Audio Loaded (${loadedCount}/${tasks.length} Parts)`
-                : `<i class="fa-solid fa-circle-check"></i> Complete Passage Audio Loaded & Ready`;
-            } else {
-              curStatusEl.innerHTML = `<i class="fa-solid fa-circle-check" style="font-size: 10px;"></i> Audio Ready`;
+        });
+
+        if (primaryObjUrl) {
+          if (activeTr) activeTr._cachedDataUrl = primaryObjUrl;
+          if (activeIdx === Number(window.activeDictationTrackIndex || 0)) {
+            const dictAudio = document.getElementById('stenoshala-dictation-audio');
+            if (dictAudio && dictAudio.paused && (dictAudio.currentTime || 0) < 0.1 && dictAudio.dataset.rpSessionStarted !== 'true') {
+              const prevSeek = dictAudio.dataset.pendingWordRangeSeekSec || '';
+              dictAudio.dataset.rpFullyBufferedBlob = 'true';
+              dictAudio.src = primaryObjUrl;
+              if (prevSeek) dictAudio.dataset.pendingWordRangeSeekSec = prevSeek;
+              delete dictAudio.dataset.useTtsFallback;
+              try { dictAudio.load(); } catch (_ldErr) {}
             }
+            if (typeof window.setDictationAudioLoadingState === 'function') {
+              window.setDictationAudioLoadingState(false, queue.length > 1 ? `Audio Ready (Part ${activeIdx + 1}/${queue.length})` : 'Audio Ready (Cached)', 100);
+            }
+          }
+        } else {
+          // CORS-blocked or non-fetchable stream: keep Play gated until native <audio> fires canplaythrough
+          const dictAudio = document.getElementById('stenoshala-dictation-audio');
+          if (dictAudio && dictAudio.dataset.useTtsFallback !== 'true') {
+            if (dictAudio.readyState >= 4 || (dictAudio.duration > 0 && dictAudio.buffered && dictAudio.buffered.length > 0 && dictAudio.buffered.end(dictAudio.buffered.length - 1) >= dictAudio.duration - 1)) {
+              if (typeof window.setDictationAudioLoadingState === 'function') {
+                window.setDictationAudioLoadingState(false, 'Audio Ready', 100);
+              }
+            }
+          }
+        }
+
+        // Low-data rule: only prebuffer next track sequentially AFTER active track completes,
+        // and skip prefetch completely when the user is on Save-Data or 2G.
+        if (!isLowDataConnection() && queue.length > activeIdx + 1) {
+          const nextTr = queue[activeIdx + 1];
+          const nextUrl = nextTr && nextTr.url ? resolveTrackStreamUrl(nextTr.url) : '';
+          if (canPrebufferStream(nextUrl) && !nextTr._cachedDataUrl && !blobUrlMap.get(nextUrl)) {
+            prebufferUrl(nextUrl).then((objUrl) => {
+              if (objUrl) nextTr._cachedDataUrl = objUrl;
+            }).catch(() => {});
           }
         }
       }

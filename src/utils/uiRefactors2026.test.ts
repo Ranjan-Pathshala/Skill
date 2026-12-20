@@ -138,7 +138,8 @@ test('Dashboard, Live Tests, Live Exam, Batch Monitor, Leaderboard & Footer refa
   // Part 2: Live Tests & Countdown Lobby
   assert.ok(mediaJs.includes('formatLiveTestScheduleWindow'));
   assert.ok(mediaJs.includes('Exit Lobby'));
-  assert.ok(liveHtml.includes('flex-wrap: nowrap'));
+  assert.ok(liveHtml.includes('rp-livetests-filter-bar') && liveHtml.includes('livetests-category-filter') && liveHtml.includes('livetests-scope-filter'));
+  assert.ok(!liveHtml.includes('flex-wrap: nowrap'));
 
   // Part 3: Live Exam Mode & Reading Time
   assert.ok(polishCss.includes('#active-test-modal #active-test-footer-bar'));

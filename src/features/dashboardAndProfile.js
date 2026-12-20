@@ -4244,6 +4244,11 @@ if (typeof window !== 'undefined' && !window.__rpIdlePrefetchInteractionBound) {
 export function prefetchCoreMaterialTabsIdle() {
       const scopeSig = _getMatSwrUserScopeSig();
       if (!portalState.currentUser || _idleMaterialPrefetchStartedForSig === scopeSig) return;
+      try {
+        const conn = navigator && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+        const eff = String(conn?.effectiveType || '').toLowerCase();
+        if (conn?.saveData || eff === 'slow-2g' || eff === '2g') return;
+      } catch (_cErr) {}
       _idleMaterialPrefetchStartedForSig = scopeSig;
       const coreTypes = ['audio', 'pitman', 'typingtest', 'cbttest', 'pdf'];
       let cursor = 0;
@@ -4269,13 +4274,13 @@ export function prefetchCoreMaterialTabsIdle() {
             .some(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, t) : String(m.Type || m.type || '').toLowerCase().trim() === t));
           if (alreadyMem) {
             _writeMatSwrCache(t, portalState.materialsData, portalState.subtabsData);
-            scheduleNext(350);
+            scheduleNext(250);
             return;
           }
           const swr = _readMatSwrCache(t);
           if (swr && swr.materials.length > 0) {
             mergeMaterialsByType(t, swr.materials, swr.subtabs, { skipCache: true });
-            scheduleNext(350);
+            scheduleNext(250);
             return;
           }
           if (!_inFlightMaterialChecks[t]) {
@@ -4301,7 +4306,7 @@ export function prefetchCoreMaterialTabsIdle() {
             _inFlightMaterialChecks[t] = p;
             try { await p; } catch (_e) {}
           }
-          scheduleNext(1100);
+          scheduleNext(550);
         };
 
         setTimeout(() => {
