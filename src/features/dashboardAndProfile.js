@@ -4105,11 +4105,22 @@ export function renderVideoReferences() {
       }, 1);
     }
 
-export function getWatermarkText() {
-      if (portalState.currentUser) {
-        return `${SITE_NAME} - ${portalState.currentUser.name || 'User'} - ${portalState.currentUser.mobile || ''}`;
+export function getWatermarkText(options = {}) {
+      const brand = 'RP SKILL | Ranjan Pathshala';
+      const u = portalState.currentUser;
+      if (u) {
+        const studentName = String(u.name || 'Student').trim() || 'Student';
+        const rawMobile = String(u.mobile || u.phone || '').trim();
+        let displayMobile = rawMobile;
+        if (options && options.maskMobile) {
+          const digits = rawMobile.replace(/\D/g, '').slice(-10);
+          displayMobile = digits.length >= 4 ? `******${digits.slice(-4)}` : '';
+        }
+        return displayMobile
+          ? `${brand} : ${studentName} | ${displayMobile}`
+          : `${brand} : ${studentName}`;
       }
-      return `${SITE_NAME} - Guest`;
+      return `${brand} : Guest`;
     }
 
 export function getStreamMountTargetForMaterialType(type) {

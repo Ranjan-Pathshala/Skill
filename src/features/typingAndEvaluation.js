@@ -4538,7 +4538,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         const wmEndpoint = `${externalWmBase}/api/watermark-pdf`;
         const wmCreds = isExternalWm ? 'omit' : 'same-origin';
         if (!isExternalWm && window.__RP_MEDIA_PROXY_AVAILABLE__ === false) return { ok: false, reason: 'static-host' };
-        const rawWmStr = String(getWatermarkText() || 'RP Skill Portal').trim() || 'RP Skill Portal';
+        const rawWmStr = String(getWatermarkText({ maskMobile: true }) || 'RP Skill Portal').trim() || 'RP Skill Portal';
         const asciiWmHeader = rawWmStr.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) || 'RP Skill Portal';
         const asciiNameHeader = String(fileNameHint || 'document.pdf').replace(/[^\x20-\x7E]/g, '_').slice(0, 120) || 'document.pdf';
         const sizeLabel = knownSizeBytes > 0 ? ` (${formatSizeMb(knownSizeBytes)})` : '';
@@ -5038,7 +5038,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           putCachedMaterialBytes(rawUrl, downloadedBytes, isActualPdfBytes ? 'application/pdf' : meta.mime, cacheMatId).catch(() => {});
         }
         const finalFileName = `${baseName}.${isActualPdfBytes ? 'pdf' : meta.ext}`;
-        const rawWatermarkStr = String(getWatermarkText() || 'RP Skill Portal');
+        const rawWatermarkStr = String(getWatermarkText({ maskMobile: isActualPdfBytes }) || 'RP Skill Portal');
 
         if (isActualPdfBytes) {
           const MAX_IN_PAGE_WATERMARK_PDF_BYTES = 80 * 1024 * 1024;
@@ -5117,7 +5117,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         if (curLine.trim()) lines.push(curLine.trim());
 
         const safeAscii = (s) => String(s || '').replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim();
-        const watermarkText = safeAscii(getWatermarkText()) || 'RP Skill Portal';
+        const watermarkText = safeAscii(getWatermarkText({ maskMobile: true })) || 'RP Skill Portal';
         const wmSize = 10;
         const wmWidth = fontBold.widthOfTextAtSize(watermarkText, wmSize);
         const linesPerPage = 36;
