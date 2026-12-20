@@ -1011,6 +1011,36 @@ window.refreshBundleEmiCards = function () {
   mountBundleEmiCards(true);
 };
 
+let _bundleEmiCloudHydratePromise = null;
+let _bundleEmiCloudHydratedOnce = false;
+export async function hydrateBookBundleEmiConfigFromCloud(force = false) {
+  if (!force && _bundleEmiCloudHydratedOnce) return getBookBundleEmiConfig();
+  if (_bundleEmiCloudHydratePromise) return _bundleEmiCloudHydratePromise;
+  if (typeof window === 'undefined' || typeof window.apiCall !== 'function') return getBookBundleEmiConfig();
+  _bundleEmiCloudHydratePromise = (async () => {
+    try {
+      const res = await window.apiCall('getBookBundleEmiConfig', {}, true);
+      if (res && res.success && res.config && typeof res.config === 'object') {
+        _bundleEmiCloudHydratedOnce = true;
+        try {
+          localStorage.setItem(BUNDLE_EMI_STORAGE_KEY, JSON.stringify(res.config));
+        } catch (_e) {}
+        if (!window.portalState) window.portalState = {};
+        if (!window.portalState.globalData) window.portalState.globalData = {};
+        window.portalState.globalData.bookBundleEmiConfig = res.config;
+        mountBundleEmiCards(true);
+        return getBookBundleEmiConfig();
+      }
+      _bundleEmiCloudHydratedOnce = true;
+    } catch (_err) {}
+    return getBookBundleEmiConfig();
+  })().finally(() => {
+    _bundleEmiCloudHydratePromise = null;
+  });
+  return _bundleEmiCloudHydratePromise;
+}
+window.hydrateBookBundleEmiConfigFromCloud = hydrateBookBundleEmiConfigFromCloud;
+
 function mountLiveTestsCheckButton() {
   const header = document.querySelector('#view-livetests .card > div');
   if (!header || document.getElementById('rp-lt-hw-check-btn')) return;
@@ -1043,6 +1073,7 @@ export function initStudentEnhancements2026() {
     mountLiveTestsCheckButton();
     mountTypingHallAmbienceBar();
     mountBundleEmiCards();
+    hydrateBookBundleEmiConfigFromCloud(false).catch(() => {});
     injectAudioFxBarsIfNeeded();
     renderMostImprovedLeaderboardBanner();
   };

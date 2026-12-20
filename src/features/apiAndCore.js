@@ -1637,7 +1637,7 @@ function _buildFullCloudStatePayload(extraPartial = {}) {
                 const bScore = Math.max(Number(b?.updatedAtMs) || 0, Number(b?.masteredAtMs) || 0, Number(b?.lastMissedAtMs) || 0);
                 return bScore - aScore;
               })
-              .slice(0, 250);
+              .slice(0, 1000);
           }
         }
       } catch (e) {}
@@ -1914,7 +1914,7 @@ export function applyUserCloudStateFromBackend(cloudState) {
                   updatedAtMs: resolvedMaster.updatedAtMs,
                   lastMissedAtMs: Math.max(Number(prev.lastMissedAtMs) || 0, Number(item.lastMissedAtMs) || 0),
                   typed: bestTyped,
-                  ...(mergedSources.length > 0 ? { sourceTypes: mergedSources } : {}),
+                  ...(mergedSources.length > 0 ? { sourceType: item.sourceType || prev.sourceType || mergedSources[0], sourceTypes: mergedSources } : {}),
                   ownerUserId: scopeUid
                 });
               }

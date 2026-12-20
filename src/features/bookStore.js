@@ -2286,20 +2286,29 @@ function collectAdminBundleEmiRows() {
   return rows;
 }
 
-export function loadAdminBookBundleEmiSettings() {
-  const cfg = readAdminBookBundleEmiConfig();
-  const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = Boolean(val); };
-  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = String(val ?? ''); };
-  setChk('admin-emi-show-books', cfg.showOnBooks !== false);
-  setChk('admin-emi-show-plans', cfg.showOnPlans !== false);
-  setChk('admin-emi-enable-calc', cfg.enableCalculator !== false);
-  setVal('admin-emi-card-title', cfg.title || 'Bundle Comparison & EMI / Installment Preview');
-  setVal('admin-emi-card-subtitle', cfg.subtitle || '');
-  setVal('admin-emi-default-amount', cfg.defaultAmount || 2400);
-  setVal('admin-emi-installment-options', Array.isArray(cfg.installmentOptions) ? cfg.installmentOptions.join(', ') : '2, 3, 4, 6');
-  setVal('admin-emi-default-parts', cfg.defaultParts || 3);
-  setVal('admin-emi-note', cfg.note || '');
-  renderAdminBundleEmiRows(cfg.rows);
+export function loadAdminBookBundleEmiSettings(skipCloudRefresh = false) {
+  const applyCfg = (cfg) => {
+    const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = Boolean(val); };
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = String(val ?? ''); };
+    setChk('admin-emi-show-books', cfg.showOnBooks !== false);
+    setChk('admin-emi-show-plans', cfg.showOnPlans !== false);
+    setChk('admin-emi-enable-calc', cfg.enableCalculator !== false);
+    setVal('admin-emi-card-title', cfg.title || 'Bundle Comparison & EMI / Installment Preview');
+    setVal('admin-emi-card-subtitle', cfg.subtitle || '');
+    setVal('admin-emi-default-amount', cfg.defaultAmount || 2400);
+    setVal('admin-emi-installment-options', Array.isArray(cfg.installmentOptions) ? cfg.installmentOptions.join(', ') : '2, 3, 4, 6');
+    setVal('admin-emi-default-parts', cfg.defaultParts || 3);
+    setVal('admin-emi-note', cfg.note || '');
+    renderAdminBundleEmiRows(cfg.rows);
+  };
+  applyCfg(readAdminBookBundleEmiConfig());
+  if (!skipCloudRefresh && typeof window !== 'undefined' && typeof window.hydrateBookBundleEmiConfigFromCloud === 'function') {
+    window.hydrateBookBundleEmiConfigFromCloud(true)
+      .then((cloudCfg) => {
+        if (cloudCfg && typeof cloudCfg === 'object') applyCfg(cloudCfg);
+      })
+      .catch(() => {});
+  }
 }
 window.loadAdminBookBundleEmiSettings = loadAdminBookBundleEmiSettings;
 
@@ -2320,7 +2329,7 @@ export function removeAdminBundleEmiRow(btnEl) {
 }
 window.removeAdminBundleEmiRow = removeAdminBundleEmiRow;
 
-export function saveAdminBookBundleEmiSettings() {
+export async function saveAdminBookBundleEmiSettings() {
   const rawParts = String(document.getElementById('admin-emi-installment-options')?.value || '2, 3, 4, 6')
     .split(',')
     .map((s) => Math.max(1, Math.min(24, Math.round(Number(s.trim())))))
@@ -2350,11 +2359,24 @@ export function saveAdminBookBundleEmiSettings() {
   if (typeof window.refreshBundleEmiCards === 'function') {
     window.refreshBundleEmiCards();
   }
-  showToast('Bundle Comparison & EMI settings saved!', 'success');
+  try {
+    const res = await apiCall('saveBookBundleEmiConfig', { config: cfg }, true);
+    if (res && res.success) {
+      const savedCfg = res.config && typeof res.config === 'object' ? res.config : cfg;
+      try { localStorage.setItem(BOOK_BUNDLE_EMI_STORAGE_KEY, JSON.stringify(savedCfg)); } catch (_e) {}
+      if (portalState.globalData) portalState.globalData.bookBundleEmiConfig = savedCfg;
+      if (typeof window.refreshBundleEmiCards === 'function') window.refreshBundleEmiCards();
+      showToast('Bundle Comparison & EMI settings saved to Google Sheets!', 'success');
+    } else {
+      showToast(`Saved locally, but Google Sheets sync failed: ${res?.message || 'Unknown error'}. Please re-deploy backend/Code.gs if needed.`, 'warning');
+    }
+  } catch (_err) {
+    showToast('Saved locally, but could not reach Google Sheets to persist Bundle Comparison & EMI settings.', 'warning');
+  }
 }
 window.saveAdminBookBundleEmiSettings = saveAdminBookBundleEmiSettings;
 
-export function resetAdminBookBundleEmiSettings() {
+export async function resetAdminBookBundleEmiSettings() {
   const defaults = getDefaultBookBundleEmiConfigLocal();
   try {
     localStorage.removeItem(BOOK_BUNDLE_EMI_STORAGE_KEY);
@@ -2362,11 +2384,20 @@ export function resetAdminBookBundleEmiSettings() {
   if (portalState.globalData) {
     portalState.globalData.bookBundleEmiConfig = defaults;
   }
-  loadAdminBookBundleEmiSettings();
+  loadAdminBookBundleEmiSettings(true);
   if (typeof window.refreshBundleEmiCards === 'function') {
     window.refreshBundleEmiCards();
   }
-  showToast('Bundle Comparison & EMI settings reset to defaults.', 'info');
+  try {
+    const res = await apiCall('saveBookBundleEmiConfig', { config: defaults }, true);
+    if (res && res.success) {
+      showToast('Bundle Comparison & EMI settings reset to defaults on Google Sheets.', 'info');
+    } else {
+      showToast('Bundle Comparison & EMI settings reset locally (Google Sheets sync pending).', 'warning');
+    }
+  } catch (_err) {
+    showToast('Bundle Comparison & EMI settings reset locally.', 'info');
+  }
 }
 window.resetAdminBookBundleEmiSettings = resetAdminBookBundleEmiSettings;
 

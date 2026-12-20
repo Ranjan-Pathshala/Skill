@@ -3320,6 +3320,7 @@ export function renderDedicatedLiveTestsTab() {
 
       const statusFilter = String(window._dedicatedLiveTestsStatusFilter || 'ALL').trim().toUpperCase();
       const catFilter = document.getElementById('livetests-category-filter')?.value || 'ALL';
+      const scopeFilter = String(document.getElementById('livetests-scope-filter')?.value || 'ALL').trim().toUpperCase();
       const searchQ = (document.getElementById('livetests-search-input')?.value || '').toLowerCase().trim();
 
       const _sortLiveTestsBySchedule = (items, refNowMs, filterKey = 'ALL') => {
@@ -3358,7 +3359,20 @@ export function renderDedicatedLiveTestsTab() {
         if (statusFilter === 'LIVE' && !isLive) return false;
         if (statusFilter === 'UPCOMING' && !isUp) return false;
         if (statusFilter === 'ENDED' && !isEnded) return false;
-        if (catFilter !== 'ALL' && String(lt.category || '').toLowerCase() !== catFilter.toLowerCase()) return false;
+        if (catFilter !== 'ALL') {
+          const ltCatNorm = typeof normalizeLiveTestCategoryKey === 'function'
+            ? normalizeLiveTestCategoryKey(lt.category || lt.type, lt)
+            : String(lt.category || '').toLowerCase();
+          if (ltCatNorm !== catFilter.toLowerCase()) return false;
+        }
+        if (scopeFilter !== 'ALL') {
+          const tbRaw = String(lt.targetBatch || 'ALL').trim();
+          const isAllIndia = !tbRaw || tbRaw.toUpperCase() === 'ALL' || tbRaw.toLowerCase().split(/[,;|]/).map(b => b.trim()).includes('all');
+          const locked = isBatchLockedForUser(lt);
+          if (scopeFilter === 'ALL_INDIA' && !isAllIndia) return false;
+          if (scopeFilter === 'MY_BATCH' && (isAllIndia || locked)) return false;
+          if (scopeFilter === 'BATCH_LOCKED' && !locked) return false;
+        }
         if (searchQ) {
           const meta = _resolveLiveTestCardMeta(lt);
           const hay = `${lt.title || ''} ${lt.category || ''} ${lt.targetBatch || ''} ${meta.evalRuleName || ''}`.toLowerCase();
@@ -3367,7 +3381,7 @@ export function renderDedicatedLiveTestsTab() {
         return true;
       }), nowMs, statusFilter);
 
-      const nextSig = _buildLiveTestListStructuralSig(filtered, nowMs, `tab:${statusFilter}:${catFilter}:${searchQ}`);
+      const nextSig = _buildLiveTestListStructuralSig(filtered, nowMs, `tab:${statusFilter}:${catFilter}:${scopeFilter}:${searchQ}`);
       if (grid.dataset.rpRenderSig === nextSig) {
         _updateLiveTestCountdownsInPlace(grid, nowMs);
         return;
@@ -3377,9 +3391,9 @@ export function renderDedicatedLiveTestsTab() {
       if (filtered.length === 0) {
         grid.innerHTML = window.buildRpEmptyStateHtml(
           'No Live Tests match this filter',
-          'Check back soon or switch the status/category filters above to view scheduled Live Audio, Pitman Book, Typing, and CBT contests.',
-          'Show All Live Tests',
-          "setDedicatedLiveTestsStatusFilter('ALL', document.querySelector('#livetests-status-tabs [data-lt-status=\"ALL\"]'))"
+          'Check back soon or reset the status, category, or contest scope filters above to view scheduled Live Audio, Pitman Book, Typing, CBT, and Combined contests.',
+          'Reset All Filters',
+          "['livetests-category-filter','livetests-scope-filter'].forEach(function(id){var e=document.getElementById(id);if(e)e.value='ALL';});var s=document.getElementById('livetests-search-input');if(s)s.value='';setDedicatedLiveTestsStatusFilter('ALL', document.querySelector('#livetests-status-tabs [data-lt-status=\"ALL\"]'))"
         );
         return;
       }
@@ -9598,67 +9612,97 @@ export function updateImageTransform() {
       let pct = Math.round(customImageZoomLevel * 100);
       const natW = img && img.naturalWidth > 0 ? img.naturalWidth : 0;
       const natH = img && img.naturalHeight > 0 ? img.naturalHeight : 0;
-      const availW = Math.max(200, (stage && stage.clientWidth ? stage.clientWidth : (window.innerWidth || 800)) - 24);
-      const availH = Math.max(200, (stage && stage.clientHeight ? stage.clientHeight : ((window.innerHeight || 600) - (isBarHidden ? 16 : 56))) - 24);
+      const availW = Math.max(200, (stage && stage.clientWidth ? stage.clientWidth : (window.innerWidth || 800)) - 32);
+      const availH = Math.max(200, (stage && stage.clientHeight ? stage.clientHeight : ((window.innerHeight || 600) - (isBarHidden ? 24 : 64))) - 32);
+
+      let targetW = 0;
+      let targetH = 0;
+      if (natW > 0 && natH > 0) {
+        let effScale = Math.max(0.25, Math.min(4.0, Number(customImageZoomLevel) || 1));
+        if (customImageFitMode === 'page' || customImageFitMode === 'width') {
+          const effW = isQuarterTurn ? natH : natW;
+          const effH = isQuarterTurn ? natW : natH;
+          const scaleW = availW / effW;
+          const scaleH = availH / effH;
+          const fitScale = customImageFitMode === 'width' ? scaleW : Math.min(scaleW, scaleH);
+          effScale = Math.max(0.25, Math.min(4.0, Number(fitScale.toFixed(3))));
+          customImageZoomLevel = effScale;
+        }
+        targetW = Math.max(1, Math.round(natW * effScale));
+        targetH = Math.max(1, Math.round(natH * effScale));
+        pct = Math.round(effScale * 100);
+      }
 
       if (img) {
-        if (customImageFitMode === 'page' || customImageFitMode === 'width') {
-          if (natW > 0 && natH > 0) {
-            const effW = isQuarterTurn ? natH : natW;
-            const effH = isQuarterTurn ? natW : natH;
-            const scaleW = availW / effW;
-            const scaleH = availH / effH;
-            const fitScale = customImageFitMode === 'width' ? scaleW : Math.min(scaleW, scaleH);
-            const clampedScale = Math.max(0.25, Math.min(4.0, Number(fitScale.toFixed(3))));
-            const targetW = Math.round(natW * clampedScale);
-            const targetH = Math.round(natH * clampedScale);
-            img.style.width = `${targetW}px`;
-            img.style.height = `${targetH}px`;
-            img.style.maxWidth = 'none';
-            img.style.maxHeight = 'none';
-            pct = Math.round(clampedScale * 100);
-            customImageZoomLevel = clampedScale;
-          } else if (customImageFitMode === 'width') {
-            img.style.width = '100%';
-            img.style.height = 'auto';
-            img.style.maxWidth = 'none';
-            img.style.maxHeight = 'none';
-            pct = 100;
+        if (targetW > 0 && targetH > 0) {
+          img.style.width = `${targetW}px`;
+          img.style.height = `${targetH}px`;
+          img.style.maxWidth = 'none';
+          img.style.maxHeight = 'none';
+          if (isQuarterTurn) {
+            img.style.position = 'absolute';
+            img.style.left = '50%';
+            img.style.top = '50%';
+            img.style.margin = '0';
+            img.style.transformOrigin = 'center center';
+            img.style.transform = `translate(-50%, -50%) rotate(${customImageRotationDeg}deg)`;
           } else {
-            img.style.width = 'auto';
-            img.style.height = 'auto';
-            img.style.maxWidth = '98%';
-            img.style.maxHeight = isBarHidden ? 'calc(100dvh - 18px)' : 'calc(100dvh - 64px)';
-            pct = 100;
+            img.style.position = 'relative';
+            img.style.left = '';
+            img.style.top = '';
+            img.style.margin = '0 auto';
+            img.style.transformOrigin = 'center center';
+            img.style.transform = customImageRotationDeg ? `rotate(${customImageRotationDeg}deg)` : 'none';
           }
-        } else if (customImageZoomLevel === 1) {
-          img.style.width = 'auto';
-          img.style.height = 'auto';
-          img.style.maxWidth = '98%';
-          img.style.maxHeight = isBarHidden ? 'calc(100dvh - 14px)' : 'calc(100dvh - 54px)';
-        } else {
-          img.style.width = customImageZoomLevel > 1 ? '100%' : `${pct}%`;
+        } else if (customImageFitMode === 'width') {
+          img.style.position = 'relative';
+          img.style.left = '';
+          img.style.top = '';
+          img.style.width = '100%';
           img.style.height = 'auto';
           img.style.maxWidth = 'none';
           img.style.maxHeight = 'none';
+          img.style.transform = customImageRotationDeg ? `rotate(${customImageRotationDeg}deg)` : 'none';
+          pct = 100;
+        } else {
+          img.style.position = 'relative';
+          img.style.left = '';
+          img.style.top = '';
+          img.style.width = customImageZoomLevel > 1 ? `${pct}%` : 'auto';
+          img.style.height = 'auto';
+          img.style.maxWidth = customImageZoomLevel > 1 ? 'none' : '98%';
+          img.style.maxHeight = customImageZoomLevel > 1 ? 'none' : (isBarHidden ? 'calc(100dvh - 24px)' : 'calc(100dvh - 76px)');
+          img.style.transform = customImageRotationDeg ? `rotate(${customImageRotationDeg}deg)` : 'none';
         }
-        img.style.transform = `rotate(${customImageRotationDeg}deg)`;
       }
-      if (wrapper) {
-        const useExpandedWidth = customImageFitMode === 'manual' && customImageZoomLevel > 1;
-        wrapper.style.width = useExpandedWidth ? `${pct}%` : '100%';
-        wrapper.style.minWidth = useExpandedWidth ? `${pct}%` : '100%';
-      }
+
+      const boxW = targetW > 0 ? (isQuarterTurn ? targetH : targetW) : 0;
+      const boxH = targetH > 0 ? (isQuarterTurn ? targetW : targetH) : 0;
+
       if (frame) {
-        if ((customImageFitMode === 'manual' && customImageZoomLevel > 1) || customImageFitMode === 'width' || isQuarterTurn) {
-          frame.style.width = customImageFitMode === 'manual' && customImageZoomLevel > 1 ? '100%' : 'auto';
-          frame.style.maxWidth = 'none';
-          frame.style.overflow = 'visible';
+        if (boxW > 0 && boxH > 0) {
+          frame.style.width = `${boxW}px`;
+          frame.style.height = `${boxH}px`;
         } else {
           frame.style.width = 'auto';
-          frame.style.maxWidth = '100%';
-          frame.style.overflow = isQuarterTurn ? 'visible' : 'hidden';
+          frame.style.height = 'auto';
         }
+        frame.style.maxWidth = 'none';
+        frame.style.display = 'block';
+        frame.style.margin = '0 auto';
+        frame.style.overflow = 'visible';
+      }
+      if (wrapper) {
+        if (boxW > 0) {
+          wrapper.style.width = `${Math.max(boxW, availW)}px`;
+          wrapper.style.minWidth = '100%';
+        } else {
+          wrapper.style.width = customImageZoomLevel > 1 ? `${pct}%` : '100%';
+          wrapper.style.minWidth = customImageZoomLevel > 1 ? `${pct}%` : '100%';
+        }
+      }
+      if (stage) {
+        stage.style.textAlign = 'left';
       }
       const badge = document.getElementById('embedded-image-zoom-badge');
       if (badge) {
@@ -13727,7 +13771,9 @@ export async function submitLearningStudioPracticeResult() {
         referenceText: target,
         timestamp: nowObj.toISOString(),
         correctWords: Math.max(0, stats.typedWords - wrongWords),
-        wordCountRule: wcRule
+        wordCountRule: wcRule,
+        sourceType: 'typing',
+        tabType: 'learningtyping'
       };
 
       const uiRow = {
@@ -13750,7 +13796,9 @@ export async function submitLearningStudioPracticeResult() {
         TimeUsed: payload.timeUsed,
         UserTranscription: payload.userTranscription,
         ReferenceText: payload.referenceText,
-        Timestamp: payload.timestamp
+        Timestamp: payload.timestamp,
+        sourceType: 'typing',
+        TabType: 'learningtyping'
       };
 
       portalState.allTestHistoryList.unshift(uiRow);
@@ -13762,6 +13810,30 @@ export async function submitLearningStudioPracticeResult() {
       try {
         localStorage.setItem('steno_test_history', JSON.stringify(portalState.allTestHistoryList.slice(0, 150)));
       } catch (_lsErr) {}
+
+      // Save Learning Typing / Finger Guide mistakes & accurate words into Mistake Bank immediately
+      try {
+        if (target && typed && typeof window.extractAccurateWeakWordsFromDiff === 'function') {
+          const isFingerDrill = /finger|home\s*row|top\s*row|bottom\s*row|numbers\s*&\s*symbols|touch/i.test(drillTitle);
+          const sourceLabel = `${isFingerDrill ? 'Finger Guide' : 'Learning Typing'} · ${drillTitle}`;
+          const { missed, correct } = window.extractAccurateWeakWordsFromDiff(target.slice(0, 8000), typed.slice(0, 8000));
+          if (typeof window.markWeakVaultHistoryRecordSynced === 'function') {
+            window.markWeakVaultHistoryRecordSynced(uiRow);
+          }
+          if (Array.isArray(missed) && missed.length > 0 && typeof window.recordWordsIntoWeakOutlinesVault === 'function') {
+            const autoCaptured = missed.map((mk) => ({
+              word: mk.word,
+              typed: mk.typed === '(Omitted)' ? 'Omitted' : (mk.typed || 'Omitted'),
+              category: sourceLabel,
+              sourceType: 'typing'
+            }));
+            window.recordWordsIntoWeakOutlinesVault(autoCaptured, sourceLabel, 'typing');
+          }
+          if (Array.isArray(correct) && correct.length > 0 && typeof window.recordCorrectWordsInWeakOutlinesVault === 'function') {
+            window.recordCorrectWordsInWeakOutlinesVault(correct, 'typing');
+          }
+        }
+      } catch (_wvLearnErr) {}
 
       if (typeof window.showTestSubmissionProgressOverlay === 'function') {
         window.showTestSubmissionProgressOverlay('Saving Practice Result...', 1, 'Preparing Touch-Typing Practice Report…');

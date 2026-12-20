@@ -1998,20 +1998,26 @@ export function handleTestKeyDown(event) {
 export function setTestPhotoZoomPercent(zoomFactor) {
       const safeZoom = Math.max(0.5, Math.min(4.0, +(Number(zoomFactor) || 1).toFixed(2)));
       portalState.testPhotoZoom = safeZoom;
+      const stage = document.getElementById('test-photo-stage');
       const wrapper = document.getElementById('test-photo-zoom-wrapper');
       const img = document.getElementById('test-pitman-img');
       const badge = document.getElementById('pitman-photo-zoom-badge');
       const pct = Math.round(safeZoom * 100);
+      if (stage) {
+        stage.style.textAlign = safeZoom > 1 ? 'left' : 'center';
+      }
       if (wrapper) {
         wrapper.style.transform = 'none';
         wrapper.style.width = safeZoom > 1 ? `${pct}%` : '100%';
         wrapper.style.minWidth = safeZoom > 1 ? `${pct}%` : '100%';
+        wrapper.style.margin = '0 auto';
       }
       if (img) {
         img.style.width = safeZoom > 1 ? '100%' : `${pct}%`;
         img.style.height = 'auto';
-        img.style.maxWidth = safeZoom > 1 ? 'none' : '100%';
+        img.style.maxWidth = 'none';
         img.style.maxHeight = 'none';
+        img.style.margin = safeZoom > 1 ? '0' : '0 auto';
       }
       if (badge) badge.innerText = `${pct}%`;
     }

@@ -18,6 +18,13 @@
               <option value="pitman">Pitman Book</option>
               <option value="typingtest">Typing Test</option>
               <option value="cbttest">CBT Mock Exam</option>
+              <option value="combined">Combined Multi-Stage</option>
+            </select>
+            <select id="livetests-scope-filter" class="form-control" aria-label="Filter by contest scope" onchange="if(typeof renderDedicatedLiveTestsTab==='function') renderDedicatedLiveTestsTab()" style="width: auto; min-width: 135px; min-height: 34px; font-size: 12px; padding: 6px 10px; margin: 0;">
+              <option value="ALL">All Contests</option>
+              <option value="ALL_INDIA">All-India Open</option>
+              <option value="MY_BATCH">My Batch Only</option>
+              <option value="BATCH_LOCKED">Other Batches</option>
             </select>
             <button type="button" class="btn btn-secondary btn-sm" style="flex-shrink: 0; white-space: nowrap; min-height: 34px;" onclick="if(typeof renderLiveTestsEverywhere==='function') renderLiveTestsEverywhere(); showToast('Live Tests refreshed.');">
               <i class="fa-solid fa-rotate"></i> Refresh

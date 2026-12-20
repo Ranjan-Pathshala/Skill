@@ -33,10 +33,10 @@
       <button type="button" class="rp-viewer-ico-btn" style="width: auto; padding: 0 9px; gap: 5px; font-size: 11px; font-weight: 700;" onclick="window.toggleCompactViewerChrome('embedded-image', false)" title="Show Controls"><i class="fa-solid fa-sliders"></i> <span>Show Bar</span></button>
       <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeEmbeddedImageModal()" title="Close"><i class="fa-solid fa-xmark"></i></button>
     </div>
-    <div class="modal-body" id="embedded-image-scroll-stage" style="flex: 1; min-height: 0; display: block; text-align: center; background: var(--background); position: relative; overflow: auto; overscroll-behavior: contain; padding: 12px; cursor: grab;">
-      <div id="zoomable-image-wrapper" style="display: inline-block; width: 100%; min-width: 100%; position: relative; z-index: 5; text-align: center;">
-        <span id="embedded-image-frame" style="position: relative; display: inline-block; max-width: none; overflow: visible; border-radius: 4px;">
-          <img id="embedded-modal-img" src="" alt="Embedded study material preview" loading="lazy" decoding="async" draggable="false" referrerPolicy="no-referrer" oncontextmenu="return false;" style="width: auto; max-width: 100%; max-height: calc(100vh - 76px); object-fit: contain; display: block; margin: 0 auto; box-shadow: 0 4px 18px rgba(0,0,0,0.18); background: #fff; border-radius: 4px; transition: width 0.15s ease;" onerror="if(window.rpHandleImageError){window.rpHandleImageError(this,true);}else{this.onerror=null;this.src='./logo.png';}">
+    <div class="modal-body" id="embedded-image-scroll-stage" style="flex: 1; min-height: 0; display: block; text-align: left; background: var(--background); position: relative; overflow: auto; overscroll-behavior: contain; padding: 16px; cursor: grab; box-sizing: border-box;">
+      <div id="zoomable-image-wrapper" style="display: block; width: max-content; min-width: 100%; position: relative; z-index: 5; text-align: center; box-sizing: border-box;">
+        <span id="embedded-image-frame" style="position: relative; display: block; margin: 0 auto; max-width: none; overflow: visible; border-radius: 4px; box-sizing: border-box;">
+          <img id="embedded-modal-img" src="" alt="Embedded study material preview" loading="lazy" decoding="async" draggable="false" referrerPolicy="no-referrer" oncontextmenu="return false;" style="width: auto; max-width: 100%; max-height: calc(100vh - 88px); object-fit: contain; display: block; margin: 0 auto; box-shadow: 0 4px 18px rgba(0,0,0,0.18); background: #fff; border-radius: 4px;" onerror="if(window.rpHandleImageError){window.rpHandleImageError(this,true);}else{this.onerror=null;this.src='./logo.png';}">
         </span>
       </div>
     </div>

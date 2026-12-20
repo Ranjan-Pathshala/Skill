@@ -558,7 +558,8 @@ function dispatchPortalAction(action, payload) {
       'getMandatoryMobileVerificationSetting': true,
       'getBooks': true,
       'getBookCoupons': true,
-      'validateBookCoupon': true
+      'validateBookCoupon': true,
+      'getBookBundleEmiConfig': true
     };
     var ADMIN_ONLY_ACTIONS = {
       'getAdminData': true,
@@ -635,7 +636,8 @@ function dispatchPortalAction(action, payload) {
       'saveBookOrderTracking': true,
       'reviewBookRefund': true,
       'saveAdminSuitePrefs': true,
-      'getAdminSuitePrefs': true
+      'getAdminSuitePrefs': true,
+      'saveBookBundleEmiConfig': true
     };
     var SUPERADMIN_ONLY_ACTIONS = {
       'createSpreadsheetBackup': true,
@@ -1216,6 +1218,12 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'getAdminSuitePrefs':
         response = handleGetAdminSuitePrefs(payload);
+        break;
+      case 'saveBookBundleEmiConfig':
+        response = handleSaveBookBundleEmiConfig(payload);
+        break;
+      case 'getBookBundleEmiConfig':
+        response = handleGetBookBundleEmiConfig();
         break;
       default:
         response = { success: false, message: 'Invalid Server Action.' };
@@ -3838,10 +3846,12 @@ function readUserCloudStateRow(userId) {
     // 3. Read normalized tabular USER_WEAK_VAULT
     var weakRows = getSheetData('USER_WEAK_VAULT');
     var weakList = [];
+    var uidLow = uid.toLowerCase();
     for (var w = 0; w < weakRows.length; w++) {
-      if (String(weakRows[w].UserID || '').trim() === uid && weakRows[w].Word && weakRows[w].Word !== '-') {
-        var wWrong = parseInt(weakRows[w].MistakeCount || 1, 10) || 1;
-        var wCorrect = parseInt(weakRows[w].CorrectCount || 0, 10) || 0;
+      if (String(weakRows[w].UserID || '').trim().toLowerCase() === uidLow && weakRows[w].Word && weakRows[w].Word !== '-') {
+        var rawW = parseInt(weakRows[w].MistakeCount, 10);
+        var wWrong = (!isNaN(rawW) && rawW >= 0) ? rawW : 1;
+        var wCorrect = Math.max(0, parseInt(weakRows[w].CorrectCount || 0, 10) || 0);
         var wLast = (weakRows[w].LastSeenAt && weakRows[w].LastSeenAt !== '-') ? String(weakRows[w].LastSeenAt) : '';
         var wSource = (weakRows[w].SourceType && weakRows[w].SourceType !== '-') ? String(weakRows[w].SourceType).toLowerCase().trim() : '';
         var wMasteredAtMs = parseInt(weakRows[w].MasteredAtMs || 0, 10) || 0;
@@ -3865,7 +3875,7 @@ function readUserCloudStateRow(userId) {
           lastMissedAtMs: wLastMissedAtMs,
           updatedAtMs: wUpdatedAtMs || wMasteredAtMs || wLastMissedAtMs,
           notes: (weakRows[w].Notes && weakRows[w].Notes !== '-') ? String(weakRows[w].Notes) : '',
-          ownerUserId: uid.toLowerCase()
+          ownerUserId: uidLow
         };
         if (wSource) {
           wEntry.sourceType = wSource;
@@ -4014,20 +4024,22 @@ function writeUserCloudStateRow(userId, cloudObj) {
     // 2. Write clean tabular USER_WEAK_VAULT rows
     if (Array.isArray(cloudObj.weakOutlinesVault)) {
       var wRows = [];
-      for (var w = 0; w < Math.min(cloudObj.weakOutlinesVault.length, 250); w++) {
+      for (var w = 0; w < Math.min(cloudObj.weakOutlinesVault.length, 1000); w++) {
         var item = cloudObj.weakOutlinesVault[w];
         if (!item || !item.word) continue;
         var itemSrcType = String(item.sourceType || (Array.isArray(item.sourceTypes) && item.sourceTypes[0]) || '').toLowerCase().trim();
         var itemMasteredMs = parseInt(item.masteredAtMs || 0, 10) || 0;
         var itemLastMissedMs = parseInt(item.lastMissedAtMs || 0, 10) || 0;
         var itemUpdatedMs = parseInt(item.updatedAtMs || 0, 10) || Math.max(itemMasteredMs, itemLastMissedMs);
+        var rawItemWrong = parseInt(item.wrongCount !== undefined ? item.wrongCount : (item.count !== undefined ? item.count : item.mistakes), 10);
+        var safeItemWrong = (!isNaN(rawItemWrong) && rawItemWrong >= 0) ? rawItemWrong : 1;
         wRows.push({
           'RowID': 'WV-' + uid + '-' + (w + 1),
           'UserID': uid,
           'Word': sanitizeInput(String(item.word)).slice(0, 120),
           'TypedWord': sanitizeInput(String(item.typed || 'Omitted')).slice(0, 120),
-          'MistakeCount': parseInt(item.wrongCount !== undefined ? item.wrongCount : (item.count || item.mistakes || 1), 10) || 1,
-          'CorrectCount': parseInt(item.correctCount || 0, 10) || 0,
+          'MistakeCount': safeItemWrong,
+          'CorrectCount': Math.max(0, parseInt(item.correctCount || 0, 10) || 0),
           'Category': sanitizeInput(String(item.category || 'General')).slice(0, 80),
           'LastSeenAt': String(item.lastSeen || item.lastSeenAt || item.updatedAt || nowIso),
           'Mastered': item.mastered ? 'Yes' : 'No',
@@ -26169,3 +26181,77 @@ function handleGetAdminSuitePrefs() {
   }
   return { success: true, prefs: (parsed && typeof parsed === 'object') ? parsed : {} };
 }
+
+function handleSaveBookBundleEmiConfig(payload) {
+  payload = payload || {};
+  var raw = payload.config;
+  if (!raw || typeof raw !== 'object') {
+    return { success: false, message: 'Invalid bundle comparison configuration.' };
+  }
+  var optsRaw = Array.isArray(raw.installmentOptions) ? raw.installmentOptions : [2, 3, 4, 6];
+  var optsMap = {};
+  var opts = [];
+  for (var i = 0; i < optsRaw.length; i++) {
+    var n = Math.max(1, Math.min(24, Math.round(Number(optsRaw[i]) || 0)));
+    if (n >= 1 && !optsMap[n]) {
+      optsMap[n] = true;
+      opts.push(n);
+    }
+  }
+  opts.sort(function(a, b) { return a - b; });
+  if (opts.length === 0) opts = [2, 3, 4, 6];
+  var rawDefParts = Math.max(1, Math.min(24, Math.round(Number(raw.defaultParts || opts[0]) || opts[0])));
+  var defaultParts = opts.indexOf(rawDefParts) !== -1 ? rawDefParts : opts[0];
+  var rowsRaw = Array.isArray(raw.rows) ? raw.rows : [];
+  var rows = [];
+  for (var r = 0; r < Math.min(rowsRaw.length, 40); r++) {
+    var row = rowsRaw[r];
+    if (!row || typeof row !== 'object') continue;
+    var bundle = sanitizeInput(String(row.bundle || '')).trim().slice(0, 120);
+    if (!bundle) continue;
+    rows.push({
+      bundle: bundle,
+      printed: sanitizeInput(String(row.printed || '—')).trim().slice(0, 80) || '—',
+      virtual: sanitizeInput(String(row.virtual || '—')).trim().slice(0, 80) || '—',
+      batch: sanitizeInput(String(row.batch || '—')).trim().slice(0, 80) || '—',
+      installments: sanitizeInput(String(row.installments || 'Single Pay')).trim().slice(0, 80) || 'Single Pay'
+    });
+  }
+  var clean = {
+    showOnBooks: raw.showOnBooks !== false,
+    showOnPlans: raw.showOnPlans !== false,
+    enableCalculator: raw.enableCalculator !== false,
+    title: sanitizeInput(String(raw.title || 'Bundle Comparison & EMI / Installment Preview')).trim().slice(0, 160) || 'Bundle Comparison & EMI / Installment Preview',
+    subtitle: sanitizeInput(String(raw.subtitle !== undefined ? raw.subtitle : '')).trim().slice(0, 260),
+    defaultAmount: Math.max(100, Math.min(500000, Math.round(Number(raw.defaultAmount || 2400) || 2400))),
+    installmentOptions: opts,
+    defaultParts: defaultParts,
+    note: sanitizeInput(String(raw.note || '')).trim().slice(0, 500),
+    rows: rows,
+    updatedAt: new Date().toISOString()
+  };
+  var serialized = JSON.stringify(clean);
+  if (serialized.length > 46000) {
+    return { success: false, message: 'Bundle Comparison & EMI configuration exceeds cloud cell limit (46 KB).' };
+  }
+  upsertSettingsJsonKey('BOOK_BUNDLE_EMI_CONFIG_V1', clean);
+  return { success: true, config: clean, updatedAt: clean.updatedAt };
+}
+
+function handleGetBookBundleEmiConfig() {
+  var rows = getSheetData('SETTINGS') || [];
+  var raw = '';
+  for (var i = 0; i < rows.length; i++) {
+    var k = String(rows[i].Key || rows[i].key || '').toUpperCase().trim();
+    if (k === 'BOOK_BUNDLE_EMI_CONFIG_V1') {
+      raw = String(rows[i].Value || rows[i].value || '').trim();
+      break;
+    }
+  }
+  var parsed = null;
+  if (raw && raw !== '-') {
+    try { parsed = JSON.parse(raw); } catch (_beErr) { parsed = null; }
+  }
+  return { success: true, config: (parsed && typeof parsed === 'object') ? parsed : null };
+}
+
