@@ -86,6 +86,9 @@ function saveBookWishlistSet(setObj) {
   } catch (_e) {}
   const badge = document.getElementById('books-wishlist-count');
   if (badge) badge.textContent = String(setObj.size);
+  if (typeof window !== 'undefined' && typeof window.syncUserCloudStateToBackend === 'function') {
+    window.syncUserCloudStateToBackend({}, false);
+  }
 }
 
 export function toggleBookWishlist(bookId) {

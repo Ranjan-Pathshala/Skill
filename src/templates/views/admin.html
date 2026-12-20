@@ -1559,7 +1559,7 @@
             <button type="button" class="rp-expiry-pill is-soon" data-expiry-filter="SOON" onclick="if(typeof window.setAdminValidityExpiryFilter==='function') window.setAdminValidityExpiryFilter('SOON')">Expiring ≤14d <strong id="admin-expiry-count-soon">0</strong></button>
           </div>
           <div class="rp-toolbar-wrap" style="gap: 8px;">
-            <input type="text" id="admin-validity-expiry-search" class="form-control rp-toolbar-search" placeholder="Search student, ID, mobile, or batch..." oninput="if(typeof window.renderAdminValidityExpiryReport==='function') { window.paginateAdminValidityExpiry && window.paginateAdminValidityExpiry(-9999); window.renderAdminValidityExpiryReport(); }" style="min-height: 32px; font-size: 12px;">
+            <input type="text" id="admin-validity-expiry-search" class="form-control rp-toolbar-search" placeholder="Search student, ID, mobile, or batch..." oninput="debounceAdminAction('validityExpirySearch', () => { if(typeof window.renderAdminValidityExpiryReport==='function') { window.paginateAdminValidityExpiry && window.paginateAdminValidityExpiry(-9999); window.renderAdminValidityExpiryReport(); } }, 140)" style="min-height: 32px; font-size: 12px;">
             <select id="admin-validity-expiry-status-filter" class="form-control rp-toolbar-select" onchange="if(typeof window.setAdminValidityExpiryFilter==='function') window.setAdminValidityExpiryFilter(this.value)" style="min-height: 32px; font-size: 12px;">
               <option value="ALL">All Statuses</option>
               <option value="EXPIRED">Expired Only</option>
@@ -1726,7 +1726,7 @@
           <select id="admin-bulk-assign-target-batch-select" class="form-control" style="flex: 1 1 min(100%, 210px); min-width: 0; max-width: 100%; min-height: 36px; font-size: 12.5px; margin: 0;" onchange="if(typeof window.syncBulkAssignAndMonitorButtons==='function') window.syncBulkAssignAndMonitorButtons()">
             <option value="">-- 1. Select Target Batch --</option>
           </select>
-          <input type="text" id="admin-bulk-assign-user-search" class="form-control" placeholder="Search students by name, ID, email..." style="flex: 1 1 min(100%, 190px); min-width: 0; min-height: 36px; font-size: 12.5px; margin: 0;" oninput="if(typeof window.renderBulkAssignMultiUserChecklist==='function') window.renderBulkAssignMultiUserChecklist()">
+          <input type="text" id="admin-bulk-assign-user-search" class="form-control" placeholder="Search students by name, ID, email..." style="flex: 1 1 min(100%, 190px); min-width: 0; min-height: 36px; font-size: 12.5px; margin: 0;" oninput="debounceAdminAction('bulkAssignUserSearch', () => { if(typeof window.renderBulkAssignMultiUserChecklist==='function') window.renderBulkAssignMultiUserChecklist(); }, 140)">
           <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.toggleAllBulkAssignUsers==='function') window.toggleAllBulkAssignUsers(true)">Select Visible</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.toggleAllBulkAssignUsers==='function') window.toggleAllBulkAssignUsers(false)">Clear</button>
         </div>
@@ -1824,7 +1824,7 @@
             <option value="pending" selected>Pending Only</option>
             <option value="answered">Answered Only</option>
           </select>
-          <input type="text" id="admin-outline-replies-search" class="form-control rp-toolbar-search" placeholder="Search word or student..." oninput="if(typeof window.renderAdminOutlineRepliesDesk==='function') window.renderAdminOutlineRepliesDesk(false)">
+          <input type="text" id="admin-outline-replies-search" class="form-control rp-toolbar-search" placeholder="Search word or student..." oninput="debounceAdminAction('outlineRepliesSearch', () => { if(typeof window.renderAdminOutlineRepliesDesk==='function') window.renderAdminOutlineRepliesDesk(false); }, 140)">
           <button type="button" class="btn btn-primary btn-sm" style="background: #0d9488; border-color: #0d9488; white-space: nowrap; min-height: 34px;" onclick="if(typeof window.renderAdminOutlineRepliesDesk==='function') window.renderAdminOutlineRepliesDesk(true)">
             <i class="fa-solid fa-rotate"></i> Sync Requests
           </button>

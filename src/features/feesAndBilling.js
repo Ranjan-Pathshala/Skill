@@ -757,6 +757,9 @@ function recordCouponRedemptionUsage(rawCode) {
       const current = Math.max(Number(map[code] || 0) || 0, Number(ledgerMap[code] || 0) || 0);
       map[code] = current + 1;
       localStorage.setItem(RP_COUPON_USAGE_STORAGE_KEY, JSON.stringify(map));
+      if (typeof window !== 'undefined' && typeof window.scheduleAdminOpsPrefsCloudSync === 'function') {
+        window.scheduleAdminOpsPrefsCloudSync({ rp_coupon_usage_counts_v1: map });
+      }
     } catch (_e) {}
 
     // Also update in-memory feeConfig caches immediately so UI & subsequent checks reflect new usage count
@@ -898,6 +901,9 @@ export function saveStoredManualZeroInvoice(record) {
     }
     try {
       localStorage.setItem(MANUAL_ZERO_INVOICE_STORAGE_KEY, JSON.stringify(list.slice(0, 500)));
+      if (typeof window !== 'undefined' && typeof window.scheduleAdminOpsPrefsCloudSync === 'function') {
+        window.scheduleAdminOpsPrefsCloudSync({ rp_manual_zero_invoices_v1: list.slice(0, 150) });
+      }
     } catch (e) {}
   }
 

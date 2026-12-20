@@ -26140,7 +26140,10 @@ var RP_ADMIN_SUITE_ALLOWED_KEYS_ = {
   rp_admin_suite_v1_archive_policy: true,
   rp_admin_suite_v1_i18n_copy: true,
   rp_admin_suite_v1_holiday_calendar: true,
-  rp_admin_suite_v1_sandbox_mode: true
+  rp_admin_suite_v1_sandbox_mode: true,
+  rp_manual_zero_invoices_v1: true,
+  rp_coupon_usage_counts_v1: true,
+  rp_admin_upload_perms_map_v1: true
 };
 
 function handleSaveAdminSuitePrefs(payload) {
@@ -26157,11 +26160,27 @@ function handleSaveAdminSuitePrefs(payload) {
     clean[k] = incoming[k];
     count++;
   }
-  var serialized = JSON.stringify(clean);
+  var merged = {};
+  try {
+    var existingRes = handleGetAdminSuitePrefs();
+    if (existingRes && existingRes.prefs && typeof existingRes.prefs === 'object') {
+      for (var ek in existingRes.prefs) {
+        if (Object.prototype.hasOwnProperty.call(existingRes.prefs, ek) && RP_ADMIN_SUITE_ALLOWED_KEYS_[ek]) {
+          merged[ek] = existingRes.prefs[ek];
+        }
+      }
+    }
+  } catch (_mErr) {}
+  for (var mk in clean) {
+    if (Object.prototype.hasOwnProperty.call(clean, mk)) {
+      merged[mk] = clean[mk];
+    }
+  }
+  var serialized = JSON.stringify(merged);
   if (serialized.length > 46000) {
     return { success: false, message: 'Power Suite preferences exceed cloud cell limit (46 KB).' };
   }
-  upsertSettingsJsonKey('ADMIN_POWER_SUITE_STATE_V1', clean);
+  upsertSettingsJsonKey('ADMIN_POWER_SUITE_STATE_V1', merged);
   return { success: true, savedKeys: count, updatedAt: new Date().toISOString() };
 }
 

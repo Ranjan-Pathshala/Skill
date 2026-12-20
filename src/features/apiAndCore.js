@@ -1671,6 +1671,76 @@ function _buildFullCloudStatePayload(extraPartial = {}) {
         }
       } catch (e) {}
 
+      let bookWishlist = null;
+      let savedCatalogBookmarks = null;
+      let recentCatalogItems = null;
+      let videoResumeMap = null;
+      let pdfLastPageMap = null;
+      let pyramidConfig = null;
+      let portalEnhancementPrefs = null;
+      try {
+        const rawW = localStorage.getItem('rp_book_wishlist_v1');
+        if (rawW) {
+          const parsedW = JSON.parse(rawW);
+          if (Array.isArray(parsedW)) bookWishlist = parsedW.map(String).slice(-100);
+        }
+      } catch (_e) {}
+      try {
+        const rawSb = localStorage.getItem('rp_saved_bookmarks_v1');
+        if (rawSb) {
+          const parsedSb = JSON.parse(rawSb);
+          if (Array.isArray(parsedSb)) savedCatalogBookmarks = parsedSb.map(String).slice(-300);
+        }
+      } catch (_e) {}
+      try {
+        const rawRc = localStorage.getItem('rp_recent_items_v1');
+        if (rawRc) {
+          const parsedRc = JSON.parse(rawRc);
+          if (Array.isArray(parsedRc)) recentCatalogItems = parsedRc.slice(0, 25);
+        }
+      } catch (_e) {}
+      try {
+        const rawVr = localStorage.getItem('rp_video_resume_v1');
+        if (rawVr) {
+          const parsedVr = JSON.parse(rawVr);
+          if (parsedVr && typeof parsedVr === 'object') {
+            videoResumeMap = Object.fromEntries(Object.entries(parsedVr).slice(-60));
+          }
+        }
+      } catch (_e) {}
+      try {
+        const rawPp = localStorage.getItem('rp_pdf_last_page_v1');
+        if (rawPp) {
+          const parsedPp = JSON.parse(rawPp);
+          if (parsedPp && typeof parsedPp === 'object') {
+            pdfLastPageMap = Object.fromEntries(Object.entries(parsedPp).slice(-60));
+          }
+        }
+      } catch (_e) {}
+      try {
+        const rawPyr = localStorage.getItem('rp_pyramid_config_v1');
+        if (rawPyr) {
+          const parsedPyr = JSON.parse(rawPyr);
+          if (parsedPyr && typeof parsedPyr === 'object') pyramidConfig = parsedPyr;
+        }
+      } catch (_e) {}
+      try {
+        const enh = {};
+        const ap = localStorage.getItem('rp_audio_prefs_v1');
+        if (ap) enh.audioPrefs = JSON.parse(ap);
+        const c321 = localStorage.getItem('rp_dictation_321_cue_v1');
+        if (c321 !== null) enh.cue321 = c321 === '1';
+        const vs = localStorage.getItem('rp_video_speed_pref_v1');
+        if (vs !== null && Number.isFinite(parseFloat(vs))) enh.videoSpeed = parseFloat(vs);
+        const rp = localStorage.getItem('rp_reading_preset_v1');
+        if (rp) enh.readingPreset = JSON.parse(rp);
+        const aod = localStorage.getItem('rp_vc_audio_only_default_v1');
+        if (aod !== null) enh.videoAudioOnlyDefault = aod === '1';
+        const cg = localStorage.getItem('rp_daily_goal_v1');
+        if (cg) enh.catalogDailyGoal = JSON.parse(cg);
+        if (Object.keys(enh).length > 0) portalEnhancementPrefs = enh;
+      } catch (_e) {}
+
       const safePartial = (extraPartial && typeof extraPartial === 'object') ? extraPartial : {};
       return {
         userId: uidRaw,
@@ -1686,6 +1756,13 @@ function _buildFullCloudStatePayload(extraPartial = {}) {
           ...(cbtBookmarkedMcqs !== null ? { cbtBookmarkedMcqs } : {}),
           ...(cbtMistakeBank !== null ? { cbtMistakeBank } : {}),
           ...(weeklyStudyPlanner !== null ? { weeklyStudyPlanner } : {}),
+          ...(bookWishlist !== null ? { bookWishlist } : {}),
+          ...(savedCatalogBookmarks !== null ? { savedCatalogBookmarks } : {}),
+          ...(recentCatalogItems !== null ? { recentCatalogItems } : {}),
+          ...(videoResumeMap !== null ? { videoResumeMap } : {}),
+          ...(pdfLastPageMap !== null ? { pdfLastPageMap } : {}),
+          ...(pyramidConfig !== null ? { pyramidConfig } : {}),
+          ...(portalEnhancementPrefs !== null ? { portalEnhancementPrefs } : {}),
           updatedAtMs: Date.now(),
           ...safePartial
         }
@@ -1729,6 +1806,10 @@ export function syncUserCloudStateToBackend(partialState = {}, immediate = false
         flushUserCloudStateSyncNow();
       }, 450);
     }
+
+if (typeof window !== 'undefined') {
+  window.syncUserCloudStateToBackend = syncUserCloudStateToBackend;
+}
 
 if (typeof window !== 'undefined' && !window.__rpCloudSyncUnloadBound) {
       window.__rpCloudSyncUnloadBound = true;
@@ -2053,6 +2134,67 @@ export function applyUserCloudStateFromBackend(cloudState) {
               };
           localStorage.setItem(planKey, JSON.stringify(mergedPlan));
           if (typeof window.renderWeeklyStudyPlanner === 'function') window.renderWeeklyStudyPlanner();
+        }
+        if (Array.isArray(cloudState.bookWishlist)) {
+          try {
+            const locW = JSON.parse(localStorage.getItem('rp_book_wishlist_v1') || '[]');
+            const mergedW = Array.from(new Set([...cloudState.bookWishlist.map(String), ...(Array.isArray(locW) ? locW.map(String) : [])])).slice(-100);
+            localStorage.setItem('rp_book_wishlist_v1', JSON.stringify(mergedW));
+            const wb = document.getElementById('books-wishlist-count');
+            if (wb) wb.textContent = String(mergedW.length);
+          } catch (_e) {}
+        }
+        if (Array.isArray(cloudState.savedCatalogBookmarks)) {
+          try {
+            const locSb = JSON.parse(localStorage.getItem('rp_saved_bookmarks_v1') || '[]');
+            const mergedSb = Array.from(new Set([...cloudState.savedCatalogBookmarks.map(String), ...(Array.isArray(locSb) ? locSb.map(String) : [])])).slice(-300);
+            localStorage.setItem('rp_saved_bookmarks_v1', JSON.stringify(mergedSb));
+          } catch (_e) {}
+        }
+        if (Array.isArray(cloudState.recentCatalogItems) && cloudState.recentCatalogItems.length > 0) {
+          try {
+            const locRc = JSON.parse(localStorage.getItem('rp_recent_items_v1') || '[]');
+            if (!Array.isArray(locRc) || locRc.length === 0) {
+              localStorage.setItem('rp_recent_items_v1', JSON.stringify(cloudState.recentCatalogItems.slice(0, 25)));
+            }
+          } catch (_e) {}
+        }
+        if (cloudState.videoResumeMap && typeof cloudState.videoResumeMap === 'object') {
+          try {
+            const locVr = JSON.parse(localStorage.getItem('rp_video_resume_v1') || '{}') || {};
+            const mergedVr = { ...cloudState.videoResumeMap, ...locVr };
+            Object.keys(cloudState.videoResumeMap).forEach((k) => {
+              mergedVr[k] = Math.max(Number(cloudState.videoResumeMap[k] || 0), Number(locVr[k] || 0));
+            });
+            localStorage.setItem('rp_video_resume_v1', JSON.stringify(Object.fromEntries(Object.entries(mergedVr).slice(-60))));
+          } catch (_e) {}
+        }
+        if (cloudState.pdfLastPageMap && typeof cloudState.pdfLastPageMap === 'object') {
+          try {
+            const locPp = JSON.parse(localStorage.getItem('rp_pdf_last_page_v1') || '{}') || {};
+            const mergedPp = { ...cloudState.pdfLastPageMap, ...locPp };
+            localStorage.setItem('rp_pdf_last_page_v1', JSON.stringify(Object.fromEntries(Object.entries(mergedPp).slice(-60))));
+          } catch (_e) {}
+        }
+        if (cloudState.pyramidConfig && typeof cloudState.pyramidConfig === 'object') {
+          try {
+            if (!localStorage.getItem('rp_pyramid_config_v1')) {
+              localStorage.setItem('rp_pyramid_config_v1', JSON.stringify(cloudState.pyramidConfig));
+            }
+          } catch (_e) {}
+        }
+        if (cloudState.portalEnhancementPrefs && typeof cloudState.portalEnhancementPrefs === 'object') {
+          const ep = cloudState.portalEnhancementPrefs;
+          try {
+            if (ep.audioPrefs && typeof ep.audioPrefs === 'object') localStorage.setItem('rp_audio_prefs_v1', JSON.stringify(ep.audioPrefs));
+            if (typeof ep.cue321 === 'boolean') localStorage.setItem('rp_dictation_321_cue_v1', ep.cue321 ? '1' : '0');
+            if (Number.isFinite(Number(ep.videoSpeed))) localStorage.setItem('rp_video_speed_pref_v1', String(ep.videoSpeed));
+            if (ep.readingPreset && typeof ep.readingPreset === 'object') localStorage.setItem('rp_reading_preset_v1', JSON.stringify(ep.readingPreset));
+            if (typeof ep.videoAudioOnlyDefault === 'boolean') localStorage.setItem('rp_vc_audio_only_default_v1', ep.videoAudioOnlyDefault ? '1' : '0');
+            if (ep.catalogDailyGoal && typeof ep.catalogDailyGoal === 'object' && !localStorage.getItem('rp_daily_goal_v1')) {
+              localStorage.setItem('rp_daily_goal_v1', JSON.stringify(ep.catalogDailyGoal));
+            }
+          } catch (_e) {}
         }
       } catch (e) {}
     }

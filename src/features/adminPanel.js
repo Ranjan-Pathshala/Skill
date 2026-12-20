@@ -308,8 +308,30 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
     } else if (typeof window.renderSavedTelegramConfigSummary === 'function') {
       try { window.renderSavedTelegramConfigSummary(); } catch (e) {}
     }
+    const _activeSubKeyForDefer = document.querySelector('#admin-main-subtab-bar .subtab-btn.active')?.getAttribute('data-admin-subtab') || 'content';
     if (typeof window.loadAdminFranchiseBranches === 'function') {
-      try { window.loadAdminFranchiseBranches(false); } catch (e) {}
+      if (_activeSubKeyForDefer === 'enterprise-ops') {
+        try { window.loadAdminFranchiseBranches(false); } catch (e) {}
+      } else {
+        const _runDeferBranches = () => {
+          try { if (portalState.activeTab === 'admin') window.loadAdminFranchiseBranches(false); } catch (e) {}
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(_runDeferBranches, { timeout: 1500 });
+        } else {
+          setTimeout(_runDeferBranches, 900);
+        }
+      }
+    }
+    if (typeof hydrateAdminOpsPrefsFromCloud === 'function') {
+      const _runHydrateOps = () => {
+        try { hydrateAdminOpsPrefsFromCloud(); } catch (_hErr) {}
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(_runHydrateOps, { timeout: 1800 });
+      } else {
+        setTimeout(_runHydrateOps, 1000);
+      }
     }
     saveFastPortalCache();
     saveAdminDataToFastCache(portalState.adminData);
@@ -344,6 +366,73 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
 }
 
 const ADMIN_UPLOAD_PERMS_MAP_KEY = 'rp_admin_upload_perms_map_v1';
+let _adminOpsPrefsSyncTimer = null;
+let _adminOpsPrefsPending = {};
+let _hasHydratedAdminOpsPrefs = false;
+
+export function scheduleAdminOpsPrefsCloudSync(partialPrefs = {}) {
+  try {
+    const role = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase();
+    if (role !== 'admin' && role !== 'superadmin') return;
+    if (!partialPrefs || typeof partialPrefs !== 'object') return;
+    _adminOpsPrefsPending = { ..._adminOpsPrefsPending, ...partialPrefs };
+    if (_adminOpsPrefsSyncTimer) clearTimeout(_adminOpsPrefsSyncTimer);
+    _adminOpsPrefsSyncTimer = setTimeout(() => {
+      const prefsToSend = _adminOpsPrefsPending;
+      _adminOpsPrefsPending = {};
+      _adminOpsPrefsSyncTimer = null;
+      try {
+        if (JSON.stringify(prefsToSend).length <= 44000) {
+          apiCall('saveAdminSuitePrefs', { prefs: prefsToSend }, true).catch(() => {});
+        }
+      } catch (_e) {}
+    }, 900);
+  } catch (_e) {}
+}
+if (typeof window !== 'undefined') {
+  window.scheduleAdminOpsPrefsCloudSync = scheduleAdminOpsPrefsCloudSync;
+}
+
+export async function hydrateAdminOpsPrefsFromCloud(force = false) {
+  if (_hasHydratedAdminOpsPrefs && !force) return;
+  const role = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase();
+  if (role !== 'admin' && role !== 'superadmin') return;
+  _hasHydratedAdminOpsPrefs = true;
+  try {
+    const res = await apiCall('getAdminSuitePrefs', {}, true);
+    if (!res || !res.success || !res.prefs || typeof res.prefs !== 'object') return;
+    const p = res.prefs;
+    if (p.rp_admin_upload_perms_map_v1 && typeof p.rp_admin_upload_perms_map_v1 === 'object') {
+      const localMap = getSavedAdminUploadPermsMap();
+      const mergedMap = { ...p.rp_admin_upload_perms_map_v1, ...localMap };
+      localStorage.setItem(ADMIN_UPLOAD_PERMS_MAP_KEY, JSON.stringify(mergedMap));
+    }
+    if (Array.isArray(p.rp_manual_zero_invoices_v1) && p.rp_manual_zero_invoices_v1.length > 0) {
+      let localInv = [];
+      try { localInv = JSON.parse(localStorage.getItem('rp_manual_zero_invoices_v1') || '[]'); } catch (_e) { localInv = []; }
+      if (!Array.isArray(localInv)) localInv = [];
+      const seen = new Set();
+      const mergedInv = [];
+      [...localInv, ...p.rp_manual_zero_invoices_v1].forEach((row) => {
+        if (!row || typeof row !== 'object') return;
+        const key = String(row.ReceiptNo || row.ReceiptID || `${row.UserID || ''}|${row.Batch || ''}|${String(row.Timestamp || '').slice(0, 10)}`).trim();
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        mergedInv.push(row);
+      });
+      localStorage.setItem('rp_manual_zero_invoices_v1', JSON.stringify(mergedInv.slice(0, 500)));
+    }
+    if (p.rp_coupon_usage_counts_v1 && typeof p.rp_coupon_usage_counts_v1 === 'object') {
+      let localCpn = {};
+      try { localCpn = JSON.parse(localStorage.getItem('rp_coupon_usage_counts_v1') || '{}'); } catch (_e) { localCpn = {}; }
+      const mergedCpn = { ...p.rp_coupon_usage_counts_v1 };
+      Object.entries(localCpn && typeof localCpn === 'object' ? localCpn : {}).forEach(([k, v]) => {
+        mergedCpn[k] = Math.max(Number(mergedCpn[k] || 0) || 0, Number(v || 0) || 0);
+      });
+      localStorage.setItem('rp_coupon_usage_counts_v1', JSON.stringify(mergedCpn));
+    }
+  } catch (_e) {}
+}
 
 export function getSavedAdminUploadPermsMap() {
   try {
@@ -366,6 +455,7 @@ export function saveAdminUploadPermsForUser(userId, encodedAdminPerms, uploadTyp
       updatedAt: Date.now()
     };
     localStorage.setItem(ADMIN_UPLOAD_PERMS_MAP_KEY, JSON.stringify(map));
+    scheduleAdminOpsPrefsCloudSync({ rp_admin_upload_perms_map_v1: map });
   } catch (e) {}
 }
 
@@ -777,7 +867,11 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
     activeTabBtn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
   }
   if (typeof window.updateAdminSubtabsScrollButtons === 'function') {
-    setTimeout(window.updateAdminSubtabsScrollButtons, 220);
+    if (window._adminSubtabsScrollTimer) clearTimeout(window._adminSubtabsScrollTimer);
+    window._adminSubtabsScrollTimer = setTimeout(() => {
+      window._adminSubtabsScrollTimer = null;
+      if (typeof window.updateAdminSubtabsScrollButtons === 'function') window.updateAdminSubtabsScrollButtons();
+    }, 220);
   }
 
   // Zero-delay instant admin subtab switch (avoid duplicate async render when loadAdminData schedules its own frame render)
@@ -7402,6 +7496,12 @@ export function renderAdminLogs() {
       };
 
       const usersList = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [];
+      const userByIdMap = new Map();
+      for (let ui = 0; ui < usersList.length; ui++) {
+        const uObj = usersList[ui];
+        const uidKey = String(uObj?.UserID || uObj?.userId || '').trim();
+        if (uidKey && !userByIdMap.has(uidKey)) userByIdMap.set(uidKey, uObj);
+      }
       const logsFrag = document.createDocumentFragment();
       paginatedLogs.forEach(l => {
         const tr = document.createElement('tr');
@@ -7414,14 +7514,11 @@ export function renderAdminLogs() {
           rawName = rawName.slice(0, rawName.length - trailMatch[0].length).trim();
         }
         rawName = rawName.replace(/^(?:\[\s*[A-Za-z0-9_\- ]+\s*\]\s*)+/, '').trim();
-        if (!roleLabel && l.UserID && usersList.length > 0) {
-          const matchedUser = usersList.find(u => String(u.UserID || u.userId || '').trim() === String(l.UserID).trim());
-          if (matchedUser && (matchedUser.Role || matchedUser.role)) {
-            roleLabel = String(matchedUser.Role || matchedUser.role).trim().toUpperCase();
-          }
+        const matchedUser = l.UserID ? userByIdMap.get(String(l.UserID).trim()) : null;
+        if (!roleLabel && matchedUser && (matchedUser.Role || matchedUser.role)) {
+          roleLabel = String(matchedUser.Role || matchedUser.role).trim().toUpperCase();
         }
         if (/^admin\/superadmin$/i.test(rawName) || !rawName) {
-          const matchedUser = l.UserID ? usersList.find(u => String(u.UserID || u.userId || '').trim() === String(l.UserID).trim()) : null;
           rawName = matchedUser ? String(matchedUser.Name || matchedUser.Username || rawName || 'Admin') : (rawName || 'System');
         }
         const rawDetails = String(l.Details || '');

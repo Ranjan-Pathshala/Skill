@@ -3096,6 +3096,9 @@ window.updatePyramidConfigFromInputs = function() {
         try {
             localStorage.setItem('rp_pyramid_config_v1', JSON.stringify({ direction, targetWpm, maxWpm: targetWpm, stepIntervalSec, stepIncrementWpm }));
         } catch (_e) {}
+        if (typeof window !== 'undefined' && typeof window.syncUserCloudStateToBackend === 'function') {
+            window.syncUserCloudStateToBackend({}, false);
+        }
 
         const ladder = _buildPyramidWpmLadder(st.active ? st.baseWpm : startWpm, targetWpm, stepIncrementWpm, direction);
         if (st.active) {

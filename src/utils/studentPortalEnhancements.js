@@ -570,6 +570,9 @@ export function getSavedAudioPrefs() {
 export function saveAudioPref(patch) {
   const cur = getSavedAudioPrefs();
   _writeJson(AUDIO_PREFS_KEY, { ...cur, ...patch });
+  if (typeof window !== 'undefined' && typeof window.syncUserCloudStateToBackend === 'function') {
+    window.syncUserCloudStateToBackend({}, false);
+  }
 }
 
 export function bindAudioPrefsToElement(audioEl) {
@@ -681,6 +684,13 @@ export function savePdfLastPage(pageNum) {
   } else {
     _writeJson(PDF_PAGE_KEY, map);
   }
+  const nowMs = Date.now();
+  if (!savePdfLastPage._lastCloudAt || (nowMs - savePdfLastPage._lastCloudAt) > 8000) {
+    savePdfLastPage._lastCloudAt = nowMs;
+    if (typeof window !== 'undefined' && typeof window.syncUserCloudStateToBackend === 'function') {
+      window.syncUserCloudStateToBackend({}, false);
+    }
+  }
 }
 
 export function getSavedPdfResumePage(totalPages = 1) {
@@ -719,6 +729,9 @@ export function saveVideoSpeedPref(rate) {
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(VIDEO_SPEED_KEY, String(safe));
   } catch (_e) {}
+  if (typeof window !== 'undefined' && typeof window.syncUserCloudStateToBackend === 'function') {
+    window.syncUserCloudStateToBackend({}, false);
+  }
 }
 
 export function saveVideoResumeTimestamp(videoKey, seconds) {
@@ -733,6 +746,12 @@ export function saveVideoResumeTimestamp(videoKey, seconds) {
   map[k] = sec;
   const entries = Object.entries(map);
   _writeJson(VIDEO_RESUME_KEY, entries.length > 60 ? Object.fromEntries(entries.slice(-60)) : map);
+  if (!saveVideoResumeTimestamp._lastCloudAt || (now - saveVideoResumeTimestamp._lastCloudAt) > 20000) {
+    saveVideoResumeTimestamp._lastCloudAt = now;
+    if (typeof window !== 'undefined' && typeof window.syncUserCloudStateToBackend === 'function') {
+      window.syncUserCloudStateToBackend({}, false);
+    }
+  }
 }
 
 export function getSavedVideoResumeTimestamp(videoKey) {

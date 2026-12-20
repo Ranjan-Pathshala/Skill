@@ -60,6 +60,9 @@ export function toggleVideoAudioOnlyDefault(checked) {
     }
   } catch (_e) {}
   syncVideoAudioOnlyDefaultUI();
+  if (typeof window !== 'undefined' && typeof window.syncUserCloudStateToBackend === 'function') {
+    window.syncUserCloudStateToBackend({}, false);
+  }
   if (typeof window.showToast === 'function') {
     window.showToast(checked ? 'Audio-only mode set as default for video lectures.' : 'Standard video playback restored as default.');
   }
@@ -99,6 +102,9 @@ export function toggleCatalogItemSaved(tabKey, itemId, btnEl) {
     nowSaved = true;
   }
   _safeWriteJson(SAVED_KEY, Array.from(set).slice(-300));
+  if (typeof window !== 'undefined' && typeof window.syncUserCloudStateToBackend === 'function') {
+    window.syncUserCloudStateToBackend({}, false);
+  }
   if (btnEl) {
     btnEl.classList.toggle('is-saved', nowSaved);
     btnEl.setAttribute('aria-pressed', nowSaved ? 'true' : 'false');
