@@ -6,7 +6,7 @@
 
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
-import { DEFAULT_LOGO_URL, apiCall, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, renderGlobalWatermark, resolveOrHydrateMaterialRecord, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, apiCall, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialPublishedAndVisible, isMaterialTypeMatch, logPortalAction, renderGlobalWatermark, resolveOrHydrateMaterialRecord, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { closeAllDeviceNavMenu, isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { createInlineDataLoadStatusEl, getThumbnailUrl, isCbtSectionAutoLockActive, streamRenderCardsToContainer } from './dashboardAndProfile.js';
 import { applyCatalogEnrollmentFilter, checkMaterialAccessPermissions, getAttemptSummaryForItem, getBatchEnrollPreviewHint, getEnrollmentFilterBucket, getUniversalUrl, renderCatalogEmptyState, renderTestHistoryTable } from './typingAndEvaluation.js';
@@ -455,7 +455,7 @@ export function getAllAvailableCbtTests() {
         if (!Array.isArray(arr)) return;
         for (let i = 0; i < arr.length; i++) {
           const m = arr[i];
-          if (!m || !isMaterialTypeMatch(m.Type || m.type, 'cbttest')) continue;
+          if (!m || !isMaterialPublishedAndVisible(m) || !isMaterialTypeMatch(m.Type || m.type, 'cbttest')) continue;
           const mid = String(m.ID || m.id || '');
           if (mid) {
             if (seenMatIds.has(mid)) continue;

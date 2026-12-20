@@ -8,7 +8,7 @@ import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { resolveWatermarkServerUrl } from '../core/config.ts';
 import { buildComparisonHeatmapHtml, countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI, renderDashboardUI, streamRenderCardsToContainer, updateTypingWizardStepPills } from './dashboardAndProfile.js';
-import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, acquireMaterialOpenLock, apiCall, filterRecordsForCurrentUser, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, releaseMaterialOpenLock, renderGlobalWatermark, resolveOrHydrateMaterialRecord, saveFastPortalCache, showToast } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, acquireMaterialOpenLock, apiCall, filterRecordsForCurrentUser, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialPublishedAndVisible, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, releaseMaterialOpenLock, renderGlobalWatermark, resolveOrHydrateMaterialRecord, saveFastPortalCache, showToast } from './apiAndCore.js';
 import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { configureActiveTestModalChrome, getActiveEvaluationRules, getScheduledLiveTestsList, openPdfModal, stopExamHallSynth, triggerRuleReadingTimeBeforeTest } from './mediaAndDictation.js';
@@ -2646,7 +2646,7 @@ export function renderPitmanList(filterSubtab = 'ALL') {
       const grid = document.getElementById('pitman-grid');
       if (!grid) return;
 
-      let items = (portalState.materialsData || []).filter(m => isMaterialTypeMatch(m.Type || m.type, 'pitman'));
+      let items = (portalState.materialsData || []).filter(m => m && isMaterialPublishedAndVisible(m) && isMaterialTypeMatch(m.Type || m.type, 'pitman'));
       const searchInput = document.getElementById('pitman-search-input');
       const searchQuery = searchInput ? searchInput.value.toLowerCase().trim() : '';
 
@@ -3024,13 +3024,14 @@ function _getMemoizedSortedWords() {
     const mats = Array.isArray(portalState.materialsData) ? portalState.materialsData : [];
     const firstId = mats.length > 0 ? String(mats[0]?.ID || mats[0]?.Title || '') : '';
     const lastId = mats.length > 1 ? String(mats[mats.length - 1]?.ID || mats[mats.length - 1]?.Title || '') : '';
-    const stamp = `${mats.length}|${firstId}|${lastId}`;
+    const minuteBucket = Math.floor(Date.now() / 60000);
+    const stamp = `${mats.length}|${firstId}|${lastId}|${minuteBucket}`;
     if (stamp !== _rpWordsCacheStamp) {
       const onlyWords = [];
       const catSet = new Set();
       for (let i = 0; i < mats.length; i++) {
         const m = mats[i];
-        if (!m || String(m.Type || '').toLowerCase() !== 'word') continue;
+        if (!m || !isMaterialPublishedAndVisible(m) || String(m.Type || '').toLowerCase() !== 'word') continue;
         onlyWords.push(m);
         catSet.add(m.Category || 'General');
       }
@@ -3696,7 +3697,7 @@ export function renderMaterialsList(type, filterSubtab) {
       ? m.ThumbnailUrl
       : ((!(/^https?:\/\//i.test(String(m.ContentOrUrl || '').trim()))) ? (m.ContentOrUrl || '') : '');
 
-    let items = (portalState.materialsData || []).filter(m => isMaterialTypeMatch(m.Type || m.type, normalizedTargetType));
+    let items = (portalState.materialsData || []).filter(m => m && isMaterialPublishedAndVisible(m) && isMaterialTypeMatch(m.Type || m.type, normalizedTargetType));
 
     const searchInput = document.getElementById(`${type}-search-input`);
     const searchQuery = searchInput ? searchInput.value.toLowerCase().trim() : '';

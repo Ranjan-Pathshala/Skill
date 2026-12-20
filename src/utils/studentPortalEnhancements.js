@@ -962,6 +962,9 @@ function _bootEnhancements() {
   if (typeof MutationObserver !== 'undefined' && document.body) {
     const mo = new MutationObserver(() => {
       if (moTimer) return;
+      if (document.body.classList.contains('cbt-exam-fullscreen-lock') || document.body.classList.contains('rp-learning-practice-active')) {
+        return;
+      }
       moTimer = setTimeout(() => {
         moTimer = null;
         if (document.getElementById('rp-dictation-speed-voice-controls') && !document.getElementById('rp-dict-321-cue-label')) {
@@ -975,7 +978,7 @@ function _bootEnhancements() {
           injectScorecardMistakeFilterBar();
           injectReadingPresetControls();
         }
-      }, 220);
+      }, 380);
     });
     mo.observe(document.body, { childList: true, subtree: true });
   }

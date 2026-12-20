@@ -2268,6 +2268,59 @@ export function isMaterialTypeMatch(mType, targetType) {
       return false;
     }
 
+export function isMaterialPublishedAndVisible(item, nowMsInput) {
+      if (!item || typeof item !== 'object') return false;
+      const nowMs = (typeof nowMsInput === 'number' && Number.isFinite(nowMsInput)) ? nowMsInput : Date.now();
+      const rawStatus = String(item.Status || item.status || item.PublishStatus || item.publishStatus || '').trim().toLowerCase();
+      if (
+        rawStatus === 'draft' ||
+        rawStatus === 'unpublished' ||
+        rawStatus === 'hidden' ||
+        rawStatus === 'archived' ||
+        rawStatus === 'deleted' ||
+        rawStatus === 'inactive' ||
+        rawStatus === 'scheduled'
+      ) {
+        return false;
+      }
+      const isFalseFlag = (v) => {
+        if (v === false || v === 0) return true;
+        if (typeof v === 'string') {
+          const s = v.trim().toLowerCase();
+          return s === 'false' || s === '0' || s === 'no' || s === 'off';
+        }
+        return false;
+      };
+      if (isFalseFlag(item.Published) || isFalseFlag(item.published) || isFalseFlag(item.IsPublished) || isFalseFlag(item.isPublished)) {
+        return false;
+      }
+      const pubStr = String(item.PublishAt || item.publishAt || '').trim();
+      if (pubStr && pubStr !== '-') {
+        const pubMs = new Date(pubStr).getTime();
+        if (!isNaN(pubMs) && nowMs < pubMs) return false;
+      }
+      const expStr = String(item.ExpireAt || item.expireAt || '').trim();
+      if (expStr && expStr !== '-') {
+        const expMs = new Date(expStr).getTime();
+        if (!isNaN(expMs) && nowMs >= expMs) return false;
+      }
+      const autoDelStr = String(item.AutoDeleteAt || item.autoDeleteAt || '').trim();
+      if (autoDelStr && autoDelStr !== '-') {
+        const adMs = new Date(autoDelStr).getTime();
+        if (!isNaN(adMs) && nowMs >= adMs) return false;
+      }
+      const autoDays = parseInt(String(item.AutoDeleteDays || item.autoDeleteDays || '').trim(), 10) || 0;
+      const createdStr = String(item.CreatedDate || item.PostedDate || item.UploadedDate || item.createdAt || '').trim();
+      if (autoDays > 0 && createdStr && createdStr !== '-') {
+        const cMs = new Date(createdStr).getTime();
+        if (!isNaN(cMs) && (nowMs - cMs) >= (autoDays * 86400000)) return false;
+      }
+      return true;
+    }
+if (typeof window !== 'undefined') {
+  window.isMaterialPublishedAndVisible = isMaterialPublishedAndVisible;
+}
+
 export function mergeMaterialsByType(type, incomingMaterials, incomingSubtabs, options = {}) {
       const normType = String(type || '').toLowerCase().trim();
       if (Array.isArray(incomingMaterials)) {

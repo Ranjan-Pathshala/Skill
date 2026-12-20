@@ -7739,6 +7739,21 @@ function isTypeMatch(materialType, targetType) {
 
 function isMaterialWithinScheduleWindow(item) {
   if (!item) return false;
+  var rawStatus = String(item.Status || item.status || item.PublishStatus || item.publishStatus || '').trim().toLowerCase();
+  if (rawStatus === 'draft' || rawStatus === 'unpublished' || rawStatus === 'hidden' || rawStatus === 'archived' || rawStatus === 'deleted' || rawStatus === 'inactive' || rawStatus === 'scheduled') {
+    return false;
+  }
+  var isFalseFlag = function(v) {
+    if (v === false || v === 0) return true;
+    if (typeof v === 'string') {
+      var sv = v.trim().toLowerCase();
+      return sv === 'false' || sv === '0' || sv === 'no' || sv === 'off';
+    }
+    return false;
+  };
+  if (isFalseFlag(item.Published) || isFalseFlag(item.published) || isFalseFlag(item.IsPublished) || isFalseFlag(item.isPublished)) {
+    return false;
+  }
   var nowMs = Date.now();
   var pubStr = String(item.PublishAt || item.publishAt || '').trim();
   if (pubStr && pubStr !== '-') {

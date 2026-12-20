@@ -1051,20 +1051,33 @@ export function initStudentEnhancements2026() {
   } else {
     syncAll();
   }
-  // Lightweight periodic hook for dynamically rendered modals (audio player, CBT results, leaderboard)
+  // Lightweight throttled hook for dynamically rendered modals (audio player, CBT results, leaderboard)
   let tickTimer = null;
+  const runScheduledChecks = () => {
+    if (document.body.classList.contains('cbt-exam-fullscreen-lock') || document.body.classList.contains('rp-learning-practice-active')) {
+      return;
+    }
+    injectAudioFxBarsIfNeeded();
+    mountBundleEmiCards();
+    renderMostImprovedLeaderboardBanner();
+    const cbtRes = document.getElementById('cbt-result-container') || document.getElementById('cbt-result-section');
+    if (cbtRes && cbtRes.style.display !== 'none' && !document.getElementById('rp-cbt-q-timer-breakdown-card')) {
+      window.renderCbtQuestionTimerBreakdown();
+    }
+  };
   const mo = new MutationObserver(() => {
     if (tickTimer) return;
+    if (document.body.classList.contains('cbt-exam-fullscreen-lock') || document.body.classList.contains('rp-learning-practice-active')) {
+      return;
+    }
     tickTimer = setTimeout(() => {
       tickTimer = null;
-      injectAudioFxBarsIfNeeded();
-      mountBundleEmiCards();
-      renderMostImprovedLeaderboardBanner();
-      const cbtRes = document.getElementById('cbt-result-container') || document.getElementById('cbt-result-section');
-      if (cbtRes && cbtRes.style.display !== 'none' && !document.getElementById('rp-cbt-q-timer-breakdown-card')) {
-        window.renderCbtQuestionTimerBreakdown();
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(runScheduledChecks, { timeout: 800 });
+      } else {
+        runScheduledChecks();
       }
-    }, 350);
+    }, 500);
   });
   mo.observe(document.body, { childList: true, subtree: true });
 }

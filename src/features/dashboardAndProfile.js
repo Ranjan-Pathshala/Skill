@@ -9,7 +9,7 @@ import { portalHooks } from '../core/hooks.ts';
 import { onDomReady, scheduleFrameTasks } from '../core/domReady.ts';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, closeAllDeviceNavMenu, ensureHelpDeskFeedbackFormVisible, getMaintenanceConfig, getUserCustomPreferences, getWorkingTabsUnderMaintenance, isUserEmailAlreadyVerified, markUserEmailVerified, markUserMobileVerified, navigateTo, openAllDeviceNavMenu, renderAuthView, renderNotificationCenterUI, sortMaterialsLatestFirst, startUserEngagementSessionTracker, switchAuthTab, syncUnverifiedEmailPortalLockUI, syncVerifiedBadgesAcrossPortal, toggleNotificationCenterDrawer, updateActiveTabHeaderBadge } from './authAndNavigation.js';
 import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
-import { DEFAULT_LOGO_URL, SITE_NAME, _inFlightDashboardSyncPromise, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, closeAllOpenPortalModalsOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, rpWithActionLock, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, SITE_NAME, _inFlightDashboardSyncPromise, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, closeAllOpenPortalModalsOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialPayloadHydrated, isMaterialPublishedAndVisible, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, rpWithActionLock, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { initLearningTypingTutor, renderVideoCourseView, seedRichDemoDataIfNeeded } from './videoAndTutor.js';
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
@@ -3374,7 +3374,10 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
 
       const safeItems = Array.isArray(items) ? items : [];
       // Compact O(1) fingerprint so 2,000+ Word Outlines never block the main thread building huge joined strings
-      const pickKey = (it, idx) => String(it?.ID || it?.id || it?.userId || it?.UserID || it?.Title || it?.title || it?.name || it?.Name || it?.email || idx);
+      const pickKey = (it, idx) => {
+        const inner = (it && typeof it === 'object') ? (it.ex || it.item || it.material || it.test || it) : it;
+        return String(inner?.ID || inner?.id || inner?.userId || inner?.UserID || inner?.Title || inner?.title || inner?.name || inner?.Name || inner?.Word || inner?.email || idx);
+      };
       const len = safeItems.length;
       let newSig = '';
       if (len > 0) {
@@ -4535,7 +4538,7 @@ export function renderSubtabs(type) {
 
   const normType = String(type || '').toLowerCase().trim();
   const isVisibleCatalogMaterial = (m) => {
-    if (!m) return false;
+    if (!m || !isMaterialPublishedAndVisible(m)) return false;
     const mType = String(m.Type || m.type || '').toLowerCase().trim();
     return mType === normType;
   };
@@ -4632,7 +4635,7 @@ export function renderPitmanSubtabs() {
       container.innerHTML = '';
 
       const pitmanMats = (Array.isArray(portalState.materialsData) ? portalState.materialsData : []).filter(m =>
-        String(m.Type || m.type || '').toLowerCase().trim() === 'pitman'
+        m && isMaterialPublishedAndVisible(m) && String(m.Type || m.type || '').toLowerCase().trim() === 'pitman'
       );
       const countBySub = {};
       pitmanMats.forEach(m => {

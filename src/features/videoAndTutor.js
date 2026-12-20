@@ -5,7 +5,7 @@
  */
 
 import { portalState } from '../core/state.ts';
-import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, releaseMaterialOpenLock, resolveOrHydrateMaterialRecord, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialPublishedAndVisible, isMaterialTypeMatch, releaseMaterialOpenLock, resolveOrHydrateMaterialRecord, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, enhanceScrollableSubtabStrip, getThumbnailUrl, streamRenderCardsToContainer } from './dashboardAndProfile.js';
 import { configureActiveTestModalChrome, extractYouTubeVideoId, openLearningStudioSetupScreen, triggerExamHallKeyClick } from './mediaAndDictation.js';
@@ -22,6 +22,7 @@ export function renderVideoCourseView() {
       const subtabContainer = document.getElementById('videocourse-subtabs');
       if (subtabContainer) {
         const allVids = (portalState.materialsData || []).filter(m => {
+          if (!m || !isMaterialPublishedAndVisible(m)) return false;
           const rawT = String(m.Type || m.type || '').toLowerCase().replace(/[-_\s]/g, '');
           return rawT === 'videocourse' || rawT === 'videocourses';
         });
@@ -80,6 +81,7 @@ export function renderVideoCourseList(subtab = 'ALL') {
       // 👉 Requirement #1: Strictly filter ONLY 'videocourse' (never show Dashboard Reference Video 'video' here)
       let list = sortMaterialsLatestFirst(
         (portalState.materialsData || []).filter(m => {
+          if (!m || !isMaterialPublishedAndVisible(m)) return false;
           const rawT = String(m.Type || m.type || '').toLowerCase().replace(/[-_\s]/g, '');
           return rawT === 'videocourse' || rawT === 'videocourses';
         })
@@ -453,7 +455,7 @@ export function switchLearningTypingSection(mode, btn) {
 
 export function initLearningTypingTutor() {
       const customLessons = sortMaterialsLatestFirst(
-        (portalState.materialsData || []).filter(m => isMaterialTypeMatch(m?.Type || m?.type || '', 'learningtyping'))
+        (portalState.materialsData || []).filter(m => m && isMaterialPublishedAndVisible(m) && isMaterialTypeMatch(m?.Type || m?.type || '', 'learningtyping'))
       );
       const studioCustomDrills = customLessons.filter(c => {
         const cat = String(c.Category || '').toLowerCase();
@@ -517,6 +519,7 @@ export function renderLearningUploadedExercisesGrid() {
 
       // Strictly exclude Touch-Typing Studio drills so Section 2 only shows Uploaded Learning Passages
       const rawExercises = (portalState.materialsData || []).filter(m => {
+        if (!m || !isMaterialPublishedAndVisible(m)) return false;
         if (!isMaterialTypeMatch(m?.Type || m?.type || '', 'learningtyping')) return false;
         return !isTouchTypingStudioMaterial(m);
       });
@@ -605,6 +608,12 @@ export function renderLearningUploadedExercisesGrid() {
             btn.innerHTML = `${stName === 'ALL' ? 'All Passages' : escapeHtml(stName)} <span style="opacity:0.75; font-size:10px; margin-left:3px;">(${countInSt})</span>`;
             btn.onclick = () => {
               window.__activeLearningPassagesSubtab = stName;
+              const gEl = document.getElementById('learning-uploaded-exercises-grid');
+              if (gEl) {
+                delete gEl.dataset.renderedSig;
+                delete gEl.dataset.renderedCount;
+                gEl.dataset.activeSubtab = stName;
+              }
               renderLearningUploadedExercisesGrid();
             };
             subtabBar.appendChild(btn);

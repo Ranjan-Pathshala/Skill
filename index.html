@@ -61,11 +61,11 @@
         rel="stylesheet"
       />
     </noscript>
-    <script>(function(){try{if(localStorage.getItem('steno_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark');var m=document.getElementById('meta-theme-color');if(m)m.setAttribute('content','#0f172a');}}catch(_e){}})();</script>
+    <script>(function(){try{var isDark=localStorage.getItem('steno_theme')==='dark';if(isDark){document.documentElement.setAttribute('data-theme','dark');var m=document.getElementById('meta-theme-color');if(m)m.setAttribute('content','#0f172a');document.documentElement.style.background='#0f172a';document.documentElement.style.color='#f8fafc';}else{document.documentElement.style.background='#f8fafc';document.documentElement.style.color='#0f172a';}}catch(_e){}})();</script>
   </head>
   <body>
     <div id="app-root">
-      <div id="rp-boot-splash" role="status" aria-label="Loading RP Skill Portal" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif;">
+      <div id="rp-boot-splash" role="status" aria-label="Loading RP Skill Portal" style="min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif;background:inherit;color:inherit;">
         <img src="./logo.png" alt="RP Skill Logo" width="72" height="72" decoding="async" fetchpriority="high" />
         <strong>RP Skill &amp; Ranjan Pathshala</strong>
         <span>Loading portal workspace…</span>
@@ -73,6 +73,6 @@
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
-    <script>(function(){try{setTimeout(function(){var s=document.getElementById('rp-boot-splash');if(!s||s.style.display==='none')return;if(document.getElementById('rp-boot-recovery-box'))return;var b=document.createElement('div');b.id='rp-boot-recovery-box';b.style.cssText='margin-top:12px;max-width:340px;padding:12px 14px;border-radius:10px;border:1px solid #cbd5e1;background:rgba(255,255,255,0.92);color:#0f172a;font-size:12.5px;line-height:1.45;';b.innerHTML='Taking longer than usual to load. Check your internet connection or refresh the cache.<br><button type="button" id="rp-boot-recover-btn" style="margin-top:9px;padding:7px 14px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;">Reload &amp; Clear Cache</button>';s.appendChild(b);var btn=document.getElementById('rp-boot-recover-btn');if(btn)btn.onclick=function(){var go=function(){window.location.reload();};try{if('caches' in window){caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).then(go,go);}else{go();}}catch(_e){go();}};},10000);}catch(_e){}})();</script>
+    <script>(function(){try{setTimeout(function(){var s=document.getElementById('rp-boot-splash');if(!s||s.style.display==='none')return;if(document.getElementById('rp-boot-recovery-box'))return;var b=document.createElement('div');b.id='rp-boot-recovery-box';b.style.cssText='margin-top:12px;max-width:340px;padding:12px 14px;border-radius:10px;border:1px solid #cbd5e1;background:rgba(255,255,255,0.94);color:#0f172a;font-size:12.5px;line-height:1.45;';b.innerHTML='Taking longer than usual to load. Check your internet connection or refresh the cache.<br><button type="button" id="rp-boot-recover-btn" style="margin-top:9px;padding:7px 14px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;">Reload &amp; Clear Cache</button>';s.appendChild(b);var btn=document.getElementById('rp-boot-recover-btn');if(btn)btn.onclick=function(){var go=function(){window.location.reload();};try{if('caches' in window){caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).then(go,go);}else{go();}}catch(_e){go();}};},7000);}catch(_e){}})();</script>
   </body>
 </html>

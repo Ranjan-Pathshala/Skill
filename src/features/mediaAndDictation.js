@@ -5735,7 +5735,10 @@ window.toggleCompactViewerChrome = function(viewerType, hideBar) {
         }
         const img = document.getElementById('embedded-modal-img');
         if (img && customImageZoomLevel === 1) {
-          img.style.maxHeight = 'calc(100% - 8px)';
+          if (typeof updateImageTransform === 'function') updateImageTransform();
+          else img.style.maxHeight = 'calc(100% - 8px)';
+        } else if (typeof updateImageTransform === 'function' && customImageFitMode !== 'manual') {
+          updateImageTransform();
         }
       } else if (viewerType === 'reader') {
         const bar = document.getElementById('reader-modal-top-bar');
@@ -6837,7 +6840,10 @@ export async function openEmbeddedImageModal(imgUrl, title, accessLevel = 'publi
         const dismissImgLoader = () => {
           if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
         };
-        imgElem.onload = dismissImgLoader;
+        imgElem.onload = () => {
+          if (customImageFitMode !== 'manual') updateImageTransform();
+          dismissImgLoader();
+        };
         imgElem.onerror = function() {
           if (typeof window.rpHandleImageError === 'function') {
             window.rpHandleImageError(this, true);
@@ -6848,7 +6854,12 @@ export async function openEmbeddedImageModal(imgUrl, title, accessLevel = 'publi
           dismissImgLoader();
         };
         imgElem.src = getUniversalUrl(rawImgUrl, 'image');
-        if (imgElem.complete && imgElem.naturalWidth > 0) setTimeout(dismissImgLoader, 120);
+        if (imgElem.complete && imgElem.naturalWidth > 0) {
+          setTimeout(() => {
+            if (customImageFitMode !== 'manual') updateImageTransform();
+            dismissImgLoader();
+          }, 120);
+        }
       }
       if (!normalizedOpts.isInternalPlaylistNav) {
         if (typeof window.toggleCompactViewerChrome === 'function') {
@@ -6861,6 +6872,7 @@ export async function openEmbeddedImageModal(imgUrl, title, accessLevel = 'publi
 
       customImageZoomLevel = 1;
       customImageRotationDeg = 0;
+      customImageFitMode = 'page';
       updateImageTransform();
       initImageDragAndPan();
       syncEmbeddedImageNavControlsUI();
@@ -6869,6 +6881,11 @@ export async function openEmbeddedImageModal(imgUrl, title, accessLevel = 'publi
       if (modal.style.display !== 'flex') {
         modal.style.display = 'flex';
         enterImmersiveFullscreenLock('image-modal');
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          if (customImageFitMode !== 'manual') updateImageTransform();
+        });
       }
       renderGlobalWatermark();
     }
@@ -9544,34 +9561,97 @@ if (typeof window !== 'undefined') {
 }
 
 export let customImageRotationDeg = 0;
+export let customImageFitMode = 'page'; // 'page' | 'width' | 'manual'
+
+export function syncCustomImageFitButtonUI() {
+      const btn = document.getElementById('embedded-image-fit-btn');
+      const lbl = document.getElementById('embedded-image-fit-label');
+      if (btn) {
+        const isFit = customImageFitMode === 'page' || customImageFitMode === 'width';
+        btn.classList.toggle('btn-primary', isFit);
+        btn.title = customImageFitMode === 'page'
+          ? 'Fit Page active — click for Fit Width'
+          : (customImageFitMode === 'width' ? 'Fit Width active — click for Actual 100%' : 'Click to Fit to Screen');
+        const ico = btn.querySelector('i');
+        if (ico) {
+          ico.className = customImageFitMode === 'width'
+            ? 'fa-solid fa-arrows-left-right'
+            : (customImageFitMode === 'page' ? 'fa-solid fa-expand' : 'fa-solid fa-compress');
+        }
+      }
+      if (lbl) {
+        lbl.textContent = customImageFitMode === 'page'
+          ? 'Fit Page'
+          : (customImageFitMode === 'width' ? 'Fit Width' : 'Fit Screen');
+      }
+    }
 
 export function updateImageTransform() {
+      const stage = document.getElementById('embedded-image-scroll-stage');
       const wrapper = document.getElementById('zoomable-image-wrapper');
       const frame = document.getElementById('embedded-image-frame');
       const img = document.getElementById('embedded-modal-img');
       const topBar = document.getElementById('embedded-image-top-bar');
       const isBarHidden = Boolean(topBar && topBar.style.display === 'none');
-      const pct = Math.round(customImageZoomLevel * 100);
       const isQuarterTurn = Math.abs(customImageRotationDeg % 180) === 90;
+
+      let pct = Math.round(customImageZoomLevel * 100);
+      const natW = img && img.naturalWidth > 0 ? img.naturalWidth : 0;
+      const natH = img && img.naturalHeight > 0 ? img.naturalHeight : 0;
+      const availW = Math.max(200, (stage && stage.clientWidth ? stage.clientWidth : (window.innerWidth || 800)) - 24);
+      const availH = Math.max(200, (stage && stage.clientHeight ? stage.clientHeight : ((window.innerHeight || 600) - (isBarHidden ? 16 : 56))) - 24);
+
       if (img) {
-        if (customImageZoomLevel === 1) {
+        if (customImageFitMode === 'page' || customImageFitMode === 'width') {
+          if (natW > 0 && natH > 0) {
+            const effW = isQuarterTurn ? natH : natW;
+            const effH = isQuarterTurn ? natW : natH;
+            const scaleW = availW / effW;
+            const scaleH = availH / effH;
+            const fitScale = customImageFitMode === 'width' ? scaleW : Math.min(scaleW, scaleH);
+            const clampedScale = Math.max(0.25, Math.min(4.0, Number(fitScale.toFixed(3))));
+            const targetW = Math.round(natW * clampedScale);
+            const targetH = Math.round(natH * clampedScale);
+            img.style.width = `${targetW}px`;
+            img.style.height = `${targetH}px`;
+            img.style.maxWidth = 'none';
+            img.style.maxHeight = 'none';
+            pct = Math.round(clampedScale * 100);
+            customImageZoomLevel = clampedScale;
+          } else if (customImageFitMode === 'width') {
+            img.style.width = '100%';
+            img.style.height = 'auto';
+            img.style.maxWidth = 'none';
+            img.style.maxHeight = 'none';
+            pct = 100;
+          } else {
+            img.style.width = 'auto';
+            img.style.height = 'auto';
+            img.style.maxWidth = '98%';
+            img.style.maxHeight = isBarHidden ? 'calc(100dvh - 18px)' : 'calc(100dvh - 64px)';
+            pct = 100;
+          }
+        } else if (customImageZoomLevel === 1) {
           img.style.width = 'auto';
+          img.style.height = 'auto';
           img.style.maxWidth = '98%';
           img.style.maxHeight = isBarHidden ? 'calc(100dvh - 14px)' : 'calc(100dvh - 54px)';
         } else {
           img.style.width = customImageZoomLevel > 1 ? '100%' : `${pct}%`;
+          img.style.height = 'auto';
           img.style.maxWidth = 'none';
           img.style.maxHeight = 'none';
         }
         img.style.transform = `rotate(${customImageRotationDeg}deg)`;
       }
       if (wrapper) {
-        wrapper.style.width = customImageZoomLevel > 1 ? `${pct}%` : '100%';
-        wrapper.style.minWidth = customImageZoomLevel > 1 ? `${pct}%` : '100%';
+        const useExpandedWidth = customImageFitMode === 'manual' && customImageZoomLevel > 1;
+        wrapper.style.width = useExpandedWidth ? `${pct}%` : '100%';
+        wrapper.style.minWidth = useExpandedWidth ? `${pct}%` : '100%';
       }
       if (frame) {
-        if (customImageZoomLevel > 1) {
-          frame.style.width = '100%';
+        if ((customImageFitMode === 'manual' && customImageZoomLevel > 1) || customImageFitMode === 'width' || isQuarterTurn) {
+          frame.style.width = customImageFitMode === 'manual' && customImageZoomLevel > 1 ? '100%' : 'auto';
           frame.style.maxWidth = 'none';
           frame.style.overflow = 'visible';
         } else {
@@ -9584,9 +9664,28 @@ export function updateImageTransform() {
       if (badge) {
         badge.innerText = `${pct}%`;
       }
+      syncCustomImageFitButtonUI();
+    }
+
+export function fitCustomImageToScreen(mode = 'page') {
+      customImageFitMode = mode === 'width' ? 'width' : 'page';
+      updateImageTransform();
+    }
+
+export function toggleCustomImageFitMode() {
+      if (customImageFitMode === 'page') {
+        customImageFitMode = 'width';
+      } else if (customImageFitMode === 'width') {
+        customImageFitMode = 'manual';
+        customImageZoomLevel = 1;
+      } else {
+        customImageFitMode = 'page';
+      }
+      updateImageTransform();
     }
 
 export function adjustCustomImageZoom(amount) {
+      customImageFitMode = 'manual';
       customImageZoomLevel = Math.max(0.5, Math.min(4, +(customImageZoomLevel + amount).toFixed(2)));
       updateImageTransform();
     }
@@ -9597,9 +9696,15 @@ export function rotateCustomImage(deg) {
     }
 
 export function resetCustomImageZoom() {
+      customImageFitMode = 'page';
       customImageZoomLevel = 1;
       customImageRotationDeg = 0;
       updateImageTransform();
+    }
+
+if (typeof window !== 'undefined') {
+      window.fitCustomImageToScreen = fitCustomImageToScreen;
+      window.toggleCustomImageFitMode = toggleCustomImageFitMode;
     }
 
 portalState.currentEvalRulesPage = 1;
