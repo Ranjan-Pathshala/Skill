@@ -715,6 +715,7 @@ export function executeLogout(_bypassUnsavedGuard = false) {
       cleanupAllAuthAndSessionResources();
       portalState.currentUser = null;
       clearAllPortalCacheOnLogout();
+      renderGlobalWatermark();
       const bellBtn = document.getElementById('header-notification-bell-btn');
       if (bellBtn) bellBtn.style.display = 'none';
       toggleNotificationCenterDrawer(false);

@@ -2447,12 +2447,21 @@ export function renderGlobalWatermark() {
       const text = getWatermarkText();
       
       layers.forEach(layer => {
-        layer.innerHTML = '';
-        for (let i = 0; i < 25; i++) {
+        const targetCount = layer.id === 'global-watermark-layer' ? 36 : 25;
+        if (layer.dataset && layer.dataset.rpWmText === text && layer.childElementCount === targetCount) {
+          return;
+        }
+        const frag = document.createDocumentFragment();
+        for (let i = 0; i < targetCount; i++) {
           const span = document.createElement('span');
           span.className = 'watermark-item';
           span.innerText = text;
-          layer.appendChild(span);
+          frag.appendChild(span);
+        }
+        layer.innerHTML = '';
+        layer.appendChild(frag);
+        if (layer.dataset) {
+          layer.dataset.rpWmText = text;
         }
       });
     }

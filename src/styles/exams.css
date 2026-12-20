@@ -3,10 +3,24 @@
 /* Global Watermark Overlay (Covers Text, Photos, PDFs, Audio, Exams)[cite: 1] */
     .global-watermark-layer {
       position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 999; color: var(--secondary);
-      display: flex; flex-wrap: wrap; justify-content: space-around; align-content: space-around; opacity: 0.03; overflow: hidden;
+      display: flex; flex-wrap: wrap; justify-content: space-around; align-content: space-around; opacity: 0.05; overflow: hidden;
+    }
+    #global-watermark-layer {
+      z-index: 1000005;
+      opacity: 0.055;
+      color: var(--secondary);
+    }
+    #global-watermark-layer .watermark-item {
+      padding: 28px 30px;
+      font-size: 13px;
+    }
+    [data-theme="dark"] #global-watermark-layer,
+    body.dark-mode #global-watermark-layer {
+      color: #f8fafc;
+      opacity: 0.06;
     }
     body.immersive-fullscreen-lock #global-watermark-layer {
-      opacity: 0.012 !important;
+      opacity: 0.045 !important;
     }
 
 /* Fullscreen Lock Mode for Live CBT Exam — Hides All Menus & Fits 100% of Visible Browser Viewport Above Taskbar */

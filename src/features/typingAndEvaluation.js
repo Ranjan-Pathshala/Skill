@@ -2944,7 +2944,7 @@ export async function startPitmanTest(item, overrideRuleKey) {
               </div>
             </div>
             <div id="test-photo-stage">
-              <div class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.02; z-index: 2; pointer-events: none;"></div>
+              <div class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.055; z-index: 2; pointer-events: none;"></div>
               <div id="test-photo-zoom-wrapper">
                 <img id="test-pitman-img" src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(pitmanThumbUrl, 'image') : pitmanThumbUrl)}" referrerpolicy="no-referrer" alt="Pitman Shorthand Plate" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
               </div>
