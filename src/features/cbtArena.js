@@ -763,9 +763,12 @@ portalState.cbtCurrentQuestionEnteredAtMs = 0;
 window.cbtPerQuestionLangOverride = {};
 
 export function syncGlobalCbtWindowState() {
+      if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
       window.activeCbtTest = portalState.activeCbtTest;
       window.activeCbtQIndex = activeCbtQIndex;
       window.activeCbtLang = activeCbtLang;
+      window.activeCbtSectionName = activeCbtSectionName;
+      window.cbtSectionTimersMap = cbtSectionTimersMap;
       window.cbtUserResponses = cbtUserResponses;
       window.cbtQuestionStatus = cbtQuestionStatus;
       window.cbtQuestionConfidenceMap = cbtQuestionConfidenceMap;
@@ -774,9 +777,14 @@ export function syncGlobalCbtWindowState() {
         activeTest: portalState.activeCbtTest,
         currentIndex: activeCbtQIndex,
         responses: cbtUserResponses,
+        questionStatus: cbtQuestionStatus,
         guessTags: cbtQuestionConfidenceMap,
         timeSpentPerQ: cbtQuestionTimeSpentSecMap,
-        timeLeftSec: cbtSecondsLeft
+        timeLeftSec: cbtSecondsLeft,
+        timerMode: portalState.activeCbtTest?.cbtTimerMode || 'full',
+        activeSectionName: activeCbtSectionName,
+        sectionTimers: cbtSectionTimersMap,
+        submittedSections: Array.from(window.cbtSubmittedSectionsSet)
       };
     }
 
@@ -790,9 +798,10 @@ window.toggleCbtFullScreen = function() {
       }
     };
 
-window.applyCbtCrashRecoveryDraft = function(savedResponses, savedIdx, savedTimeSec = 0) {
+window.applyCbtCrashRecoveryDraft = function(savedResponses, savedIdx, savedTimeSec = 0, extraDraftMeta = null) {
       if (!portalState.activeCbtTest || !Array.isArray(portalState.activeCbtTest.questions)) return false;
       const totalQ = portalState.activeCbtTest.questions.length;
+      const meta = (extraDraftMeta && typeof extraDraftMeta === 'object') ? extraDraftMeta : {};
       if (savedResponses && typeof savedResponses === 'object') {
         Object.keys(savedResponses).forEach((k) => {
           const qi = Number(k);
@@ -803,27 +812,75 @@ window.applyCbtCrashRecoveryDraft = function(savedResponses, savedIdx, savedTime
           }
         });
       }
+      if (meta.questionStatus && typeof meta.questionStatus === 'object') {
+        Object.keys(meta.questionStatus).forEach((k) => {
+          const qi = Number(k);
+          const stVal = String(meta.questionStatus[k] || '').trim();
+          if (Number.isInteger(qi) && qi >= 0 && qi < totalQ && ['not_visited', 'not_answered', 'answered', 'review', 'answered_review'].includes(stVal)) {
+            cbtQuestionStatus[qi] = stVal;
+          }
+        });
+      }
+      if (Array.isArray(meta.submittedSections)) {
+        if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
+        meta.submittedSections.forEach((secName) => {
+          const clean = String(secName || '').trim().toLowerCase();
+          if (clean) window.cbtSubmittedSectionsSet.add(clean);
+        });
+      }
+      if (meta.sectionTimers && typeof meta.sectionTimers === 'object') {
+        Object.keys(meta.sectionTimers).forEach((secKey) => {
+          const v = Number(meta.sectionTimers[secKey]);
+          if (Number.isFinite(v) && v >= 0 && Object.prototype.hasOwnProperty.call(cbtSectionTimersMap, secKey)) {
+            cbtSectionTimersMap[secKey] = Math.min(cbtSectionTimersMap[secKey], Math.floor(v));
+          }
+        });
+      }
       if (typeof savedIdx === 'number' && Number.isFinite(savedIdx) && savedIdx >= 0 && savedIdx < totalQ) {
         const candidateIdx = Math.floor(savedIdx);
         const sections = getCbtOrderedSections(portalState.activeCbtTest);
-        const strictLock = isCbtStrictSectionalLockActive(portalState.activeCbtTest, sections);
-        if (strictLock && sections.length > 1) {
-          const activeSec = String(activeCbtSectionName || sections[0] || 'General').trim().toLowerCase();
-          const candSec = String(portalState.activeCbtTest.questions[candidateIdx]?.section || 'General').trim().toLowerCase();
-          if (candSec === activeSec) {
-            activeCbtQIndex = candidateIdx;
-          } else {
-            const firstActiveIdx = portalState.activeCbtTest.questions.findIndex(q => (String(q?.section || 'General').trim() || 'General').toLowerCase() === activeSec);
-            activeCbtQIndex = firstActiveIdx >= 0 ? firstActiveIdx : 0;
-          }
-        } else {
+        const candSecRaw = String(portalState.activeCbtTest.questions[candidateIdx]?.section || meta.activeSectionName || sections[0] || 'General').trim() || 'General';
+        const candSecLower = candSecRaw.toLowerCase();
+        if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
+        if (!window.cbtSubmittedSectionsSet.has(candSecLower)) {
           activeCbtQIndex = candidateIdx;
+          activeCbtSectionName = candSecRaw;
+        } else {
+          const openSec = sections.find((s) => !window.cbtSubmittedSectionsSet.has(s.toLowerCase()));
+          if (openSec) {
+            const firstOpenIdx = portalState.activeCbtTest.questions.findIndex((q) => (String(q?.section || 'General').trim() || 'General').toLowerCase() === openSec.toLowerCase());
+            activeCbtSectionName = openSec;
+            activeCbtQIndex = firstOpenIdx >= 0 ? firstOpenIdx : candidateIdx;
+          } else {
+            activeCbtQIndex = candidateIdx;
+          }
         }
       }
-      if (typeof savedTimeSec === 'number' && Number.isFinite(savedTimeSec) && savedTimeSec > 10 && typeof cbtSecondsLeft === 'number') {
+      if (portalState.activeCbtTest.cbtTimerMode === 'sectional') {
+        const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General';
+        if (typeof cbtSectionTimersMap[curSec] === 'number' && Number.isFinite(cbtSectionTimersMap[curSec])) {
+          if (typeof savedTimeSec === 'number' && Number.isFinite(savedTimeSec) && savedTimeSec > 0 && !meta.sectionTimers) {
+            cbtSectionTimersMap[curSec] = Math.min(cbtSectionTimersMap[curSec], Math.floor(savedTimeSec));
+          }
+          cbtSecondsLeft = cbtSectionTimersMap[curSec];
+        }
+      } else if (typeof savedTimeSec === 'number' && Number.isFinite(savedTimeSec) && savedTimeSec > 10 && typeof cbtSecondsLeft === 'number') {
         cbtSecondsLeft = Math.min(cbtSecondsLeft, Math.floor(savedTimeSec));
       }
+      const timerEl = document.getElementById('cbt-timer-display');
+      if (timerEl) {
+        const safeSecs = Math.max(0, Math.floor(Number(cbtSecondsLeft) || 0));
+        if (portalState.activeCbtTest.cbtTimerMode === 'sectional') {
+          timerEl.innerText = `Sec: ${String(Math.floor(safeSecs / 60)).padStart(2, '0')}:${String(safeSecs % 60).padStart(2, '0')}`;
+        } else {
+          const h = Math.floor(safeSecs / 3600);
+          const m = Math.floor((safeSecs % 3600) / 60);
+          const s = safeSecs % 60;
+          timerEl.innerText = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+      }
       syncGlobalCbtWindowState();
+      if (typeof renderCbtSectionsBar === 'function') renderCbtSectionsBar();
       if (typeof renderCbtQuestion === 'function') renderCbtQuestion();
       if (typeof window.renderCbtPalette === 'function') window.renderCbtPalette();
       return true;
@@ -1205,11 +1262,12 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
                 if (typeof window.requestExamNativeFullscreen === 'function') {
                   window.requestExamNativeFullscreen(true);
                 }
-                const ovMins = matchedDraft.timeLeftSec > 30 ? Number((matchedDraft.timeLeftSec / 60).toFixed(2)) : overrideLiveMinutes;
+                const isSectionalSavedDraft = matchedDraft.timerMode === 'sectional' || Boolean(matchedDraft.sectionTimers);
+                const ovMins = (!isSectionalSavedDraft && matchedDraft.timeLeftSec > 30) ? Number((matchedDraft.timeLeftSec / 60).toFixed(2)) : overrideLiveMinutes;
                 Promise.resolve(startCbtMockTest(testId, ovMins, true, true)).then(() => {
                   const applyDraftNow = () => {
                     if (typeof window.applyCbtCrashRecoveryDraft === 'function') {
-                      window.applyCbtCrashRecoveryDraft(matchedDraft.answers || {}, matchedDraft.currentIdx, matchedDraft.timeLeftSec);
+                      window.applyCbtCrashRecoveryDraft(matchedDraft.answers || {}, matchedDraft.currentIdx, matchedDraft.timeLeftSec, matchedDraft);
                     }
                     if (typeof showToast === 'function') {
                       showToast(`✅ Resumed "${foundRaw.title || 'CBT Exam'}" with ${matchedDraft.answeredCount || 0} saved answer(s)!`);
@@ -1327,9 +1385,6 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         }
       }
 
-      if (typeof window.showInstantPortalActionLoader === 'function') {
-        window.showInstantPortalActionLoader('Loading CBT Exam…', found.title || 'Preparing Question Paper', 25000);
-      }
       const timedCbtFetch = async (url, init = {}, ms = 6000) => {
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_a) {} }, ms) : null;
@@ -1349,6 +1404,9 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             if (rCfg && rCfg.cbtSectionLockMode) found.cbtSectionLockMode = rCfg.cbtSectionLockMode;
             found.questions = applyCbtSectionArrangementToQuestions(cachedRemoteQs, rCfg);
           } else {
+            if (typeof window.showInstantPortalActionLoader === 'function') {
+              window.showInstantPortalActionLoader('Loading CBT Exam…', found.title || 'Preparing Question Paper', 25000);
+            }
             let remoteText = '';
             if (rUrl.includes('drive.google.com') || rUrl.includes('docs.google.com')) {
               const driveMatch = rUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || rUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
@@ -2313,6 +2371,12 @@ export async function submitCbtExam(forceAutoSubmit = false) {
       return;
     }
   }
+  const isPracticeModePre = Boolean(portalState.activeCbtTest.isPracticeSession);
+  if (!isPracticeModePre && (!portalState.activeCbtTest.hasValidRule || portalState.activeCbtTest.positiveMarks === undefined || portalState.activeCbtTest.negativeMarks === undefined)) {
+    if (typeof window.hideTestSubmissionProgressOverlay === 'function') window.hideTestSubmissionProgressOverlay();
+    showToast('CBT Evaluation Rule is not configured for this exam. Please configure it in Admin -> Evaluation Rules.');
+    return;
+  }
   window._rpCbtSubmitting = true;
   if (activeAttemptToken) _cbtSubmittedAttemptTokens.add(activeAttemptToken);
   if (typeof window.markAttemptSubmittedLocally === 'function') {
@@ -2333,6 +2397,7 @@ export async function submitCbtExam(forceAutoSubmit = false) {
       setTimeout(resolve, 0);
     }
   });
+  let _cbtSubmittedCompleted = false;
   try {
   try { portalHooks.emit('beforeCbtSubmit', ...arguments); } catch (_hk) {}
 
@@ -2360,11 +2425,6 @@ export async function submitCbtExam(forceAutoSubmit = false) {
       }
 
       const isPracticeMode = Boolean(portalState.activeCbtTest.isPracticeSession);
-      if (!isPracticeMode && (!portalState.activeCbtTest.hasValidRule || portalState.activeCbtTest.positiveMarks === undefined || portalState.activeCbtTest.negativeMarks === undefined)) {
-        if (typeof window.hideTestSubmissionProgressOverlay === 'function') window.hideTestSubmissionProgressOverlay();
-        showToast('CBT Evaluation Rule is not configured for this exam. Please configure it in Admin -> Evaluation Rules.');
-        return;
-      }
       const pos = isPracticeMode ? (Number(portalState.activeCbtTest.positiveMarks) || 1) : Number(portalState.activeCbtTest.positiveMarks);
       const neg = isPracticeMode ? (Number(portalState.activeCbtTest.negativeMarks) || 0) : Number(portalState.activeCbtTest.negativeMarks);
       const unattMark = portalState.activeCbtTest.unattemptedMarks !== undefined ? Number(portalState.activeCbtTest.unattemptedMarks) : 0;
@@ -2852,10 +2912,15 @@ export async function submitCbtExam(forceAutoSubmit = false) {
           ? `CBT Exam Submitted! Score: ${netScore} / ${maxMarks} • ${autoLoggedWrongCount} wrong/unanswered Q(s) auto-saved to Error Logbook.`
           : `CBT Exam Submitted! Score: ${netScore} / ${maxMarks}`
       );
-    
+      _cbtSubmittedCompleted = true;
+
   try { portalHooks.emit('afterCbtSubmit', ...arguments); } catch (_hk) {}
   } finally {
     window._rpCbtSubmitting = false;
+    if (!_cbtSubmittedCompleted) {
+      if (activeAttemptToken) _cbtSubmittedAttemptTokens.delete(activeAttemptToken);
+      cbtSubmitBtns.forEach((b) => { b.disabled = false; });
+    }
     if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
       window.hideTestSubmissionProgressOverlay();
     }

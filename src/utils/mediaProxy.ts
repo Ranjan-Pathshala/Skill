@@ -446,3 +446,68 @@ export function classifyExternalPortalLinkLabel(rawInput: string, titleHint = ''
   }
   return 'Open Official Link';
 }
+
+/**
+ * Verifies that an upstream HTTP payload was completely received (not truncated
+ * mid-transfer when upstream closed the socket early). Compressed responses
+ * (`gzip`, `br`, `deflate`) are transparently decoded by fetch(), so their
+ * declared compressed Content-Length cannot be compared against decoded bytes.
+ */
+export function isCompleteUpstreamPayload(
+  receivedBytes: number,
+  declaredContentLength: number,
+  contentEncoding?: string | null
+): boolean {
+  const received = Number(receivedBytes || 0);
+  const declared = Number(declaredContentLength || 0);
+  if (!Number.isFinite(received) || received <= 0) return false;
+  const enc = String(contentEncoding || '').trim().toLowerCase();
+  const isEncoded = Boolean(enc && enc !== 'identity');
+  if (!isEncoded && Number.isFinite(declared) && declared > 0 && received < declared) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Computes expected byte count from an HTTP 206 Content-Range header (e.g.
+ * `bytes 65536-131071/4000000`), falling back to Content-Length when absent.
+ */
+export function extractExpectedRangeChunkBytes(
+  contentRangeHeader: string | null | undefined,
+  contentLength: number
+): number {
+  const cr = String(contentRangeHeader || '').trim();
+  const m = cr.match(/bytes\s+(\d+)-(\d+)\/(?:\d+|\*)/i);
+  if (m && m[1] !== undefined && m[2] !== undefined) {
+    const start = Number(m[1]);
+    const end = Number(m[2]);
+    if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+      return end - start + 1;
+    }
+  }
+  const len = Number(contentLength || 0);
+  return Number.isFinite(len) && len > 0 ? len : 0;
+}
+
+/**
+ * Safely extracts `[begin..safeEnd]` when an upstream unexpectedly answers a
+ * byte-range request with HTTP 200 OK instead of 206 Partial Content. Never feeds
+ * offset-0 bytes into a non-zero `begin` offset when the buffer is incomplete.
+ */
+export function sliceUnexpected200RangeResponse(
+  bytes: Uint8Array,
+  begin: number,
+  safeEnd: number
+): { ok: boolean; chunk?: Uint8Array; reason?: string } {
+  const b = Math.max(0, Math.floor(Number(begin) || 0));
+  const e = Math.max(b, Math.floor(Number(safeEnd) || 0));
+  if (!bytes || !(bytes instanceof Uint8Array)) {
+    return { ok: false, reason: 'empty' };
+  }
+  if (bytes.byteLength < e + 1) {
+    return { ok: false, reason: 'truncated_200' };
+  }
+  return { ok: true, chunk: bytes.slice(b, e + 1) };
+}
+

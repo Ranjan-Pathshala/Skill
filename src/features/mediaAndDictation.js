@@ -16,7 +16,7 @@ import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, ren
 import { countMasterPassageStrokes, countMasterPassageWords, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
 import { getActiveDictationAudioElement } from './weakVaultAndPlanner.js';
 import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from '../utils/pitman.ts';
-import { buildDirectNativeDownloadUrl, buildProtectedMediaProxyUrl, buildStaticHostPdfEmbedCandidates, classifyUniversalResourceUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
+import { buildDirectNativeDownloadUrl, buildProtectedMediaProxyUrl, buildStaticHostPdfEmbedCandidates, classifyUniversalResourceUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, sliceUnexpected200RangeResponse } from '../utils/mediaProxy.ts';
 import { getCachedMaterialBytes, putCachedMaterialBytes } from '../utils/materialCache.ts';
 import { computeNormalizedWordRangeTimeline, mapUnifiedOffsetToTrackTarget, normalizeTrackSegments } from '../utils/audioRangeTimeline.ts';
 import { canAdminViewMaterialScope, parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
@@ -7063,14 +7063,16 @@ export function abortActivePdfLoading() {
       _revokeActivePdfBlobUrl();
     }
 
-function _createPdfRangeTransport(totalBytes, initialData, proxyUrl) {
+function _createPdfRangeTransport(totalBytes, initialData, proxyUrl, onChunkFatalError = null) {
       if (typeof pdfjsLib === 'undefined' || typeof pdfjsLib.PDFDataRangeTransport !== 'function') return null;
+      const MAX_UNRANGED_READ_BYTES = 25 * 1024 * 1024;
       class RpPdfRangeTransport extends pdfjsLib.PDFDataRangeTransport {
         constructor(length, initBytes) {
           super(length, initBytes);
           this._proxyUrl = proxyUrl;
           this._destroyed = false;
           this._controllers = new Set();
+          this._onChunkFatalError = typeof onChunkFatalError === 'function' ? onChunkFatalError : null;
         }
         requestDataRange(begin, end) {
           if (this._destroyed) return;
@@ -7089,17 +7091,67 @@ function _createPdfRangeTransport(totalBytes, initialData, proxyUrl) {
             })
               .then(async (resp) => {
                 if (!resp.ok && resp.status !== 206) {
+                  try { await resp.body?.cancel(); } catch (_c) {}
                   throw new Error(`HTTP ${resp.status}`);
                 }
+                if (resp.status === 202) {
+                  try { await resp.body?.cancel(); } catch (_c) {}
+                  throw new Error('HTTP 202');
+                }
+                if (resp.status === 200) {
+                  const fullLen = Number(resp.headers.get('content-length') || 0);
+                  if ((fullLen > 0 && fullLen > MAX_UNRANGED_READ_BYTES) || safeEnd >= MAX_UNRANGED_READ_BYTES) {
+                    try { await resp.body?.cancel(); } catch (_c) {}
+                    throw new Error('Server returned full un-ranged PDF instead of byte chunk');
+                  }
+                  const needBytes = safeEnd + 1;
+                  let u8 = null;
+                  if (resp.body && typeof resp.body.getReader === 'function') {
+                    const reader = resp.body.getReader();
+                    const parts = [];
+                    let rec = 0;
+                    try {
+                      while (rec < needBytes) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        if (this._destroyed) {
+                          try { await reader.cancel(); } catch (_rc) {}
+                          return;
+                        }
+                        if (value) {
+                          parts.push(value);
+                          rec += value.byteLength;
+                        }
+                      }
+                    } finally {
+                      try { await reader.cancel(); } catch (_rc2) {}
+                    }
+                    u8 = new Uint8Array(rec);
+                    let off = 0;
+                    for (const p of parts) {
+                      u8.set(p, off);
+                      off += p.byteLength;
+                    }
+                  } else {
+                    u8 = new Uint8Array(await resp.arrayBuffer());
+                  }
+                  if (this._destroyed) return;
+                  const sliced = sliceUnexpected200RangeResponse(u8, begin, safeEnd);
+                  if (!sliced.ok || !sliced.chunk) {
+                    throw new Error('Truncated HTTP 200 range fallback');
+                  }
+                  this.onDataRange(begin, sliced.chunk);
+                  return;
+                }
                 const expectedLen = safeEnd - begin + 1;
+                const respLen = Number(resp.headers.get('content-length') || 0);
                 const ab = await resp.arrayBuffer();
                 if (this._destroyed) return;
                 const u8 = new Uint8Array(ab);
-                if (resp.status === 200 && u8.byteLength > expectedLen && u8.byteLength >= safeEnd + 1) {
-                  this.onDataRange(begin, u8.slice(begin, safeEnd + 1));
-                } else {
-                  this.onDataRange(begin, u8);
+                if (u8.byteLength === 0 || (respLen > 0 && u8.byteLength < Math.min(expectedLen, respLen))) {
+                  throw new Error(`Truncated 206 chunk (${u8.byteLength}/${respLen || expectedLen})`);
                 }
+                this.onDataRange(begin, u8);
               })
               .catch((err) => {
                 if (this._destroyed) return;
@@ -7107,10 +7159,11 @@ function _createPdfRangeTransport(totalBytes, initialData, proxyUrl) {
                   const backoffMs = Math.min(3000, 450 * Math.pow(1.7, attempt));
                   setTimeout(() => fetchChunk(attempt + 1), backoffMs);
                 } else {
-                  // Do NOT destroy the entire transport on a single slow chunk; report empty/retry cleanly so progress is preserved
                   console.warn('PDF range chunk fetch failed after retries:', begin, safeEnd, err);
-                  if (typeof this.onDataProgressiveDone === 'function') {
-                    try { this.onDataProgressiveDone(); } catch (_dErr) {}
+                  const cb = this._onChunkFatalError;
+                  this.abort();
+                  if (cb) {
+                    try { cb(err); } catch (_cbErr) {}
                   }
                 }
               })
@@ -7166,10 +7219,14 @@ function _createGasRangePdfTransport(totalBytes, initialData, relayPayload) {
                   throw new Error((res && res.message) || 'GAS range chunk failed');
                 }
                 const u8 = _decodeBase64ToUint8Array(res.base64);
-                const expectedLen = safeEnd - begin + 1;
-                if (res.statusCode === 200 && u8.byteLength > expectedLen && u8.byteLength >= safeEnd + 1) {
-                  this.onDataRange(begin, u8.slice(begin, safeEnd + 1));
+                if (res.statusCode === 200) {
+                  const sliced = sliceUnexpected200RangeResponse(u8, begin, safeEnd);
+                  if (!sliced.ok || !sliced.chunk) {
+                    throw new Error('Truncated GAS HTTP 200 range chunk');
+                  }
+                  this.onDataRange(begin, sliced.chunk);
                 } else {
+                  if (u8.byteLength === 0) throw new Error('Empty GAS 206 range chunk');
                   this.onDataRange(begin, u8);
                 }
               })
@@ -7179,13 +7236,7 @@ function _createGasRangePdfTransport(totalBytes, initialData, relayPayload) {
                   setTimeout(() => fetchGasChunk(attempt + 1), 450 * (attempt + 1));
                 } else {
                   console.warn('GAS PDF range chunk failed — aborting transport:', begin, safeEnd, err);
-                  this._destroyed = true;
-                  if (typeof this.onDataProgressiveDone === 'function') {
-                    try { this.onDataProgressiveDone(); } catch (_dErr) {}
-                  }
-                  if (typeof this.abort === 'function') {
-                    try { super.abort(); } catch (_aErr) {}
-                  }
+                  this.abort();
                 }
               });
           };
@@ -7196,6 +7247,7 @@ function _createGasRangePdfTransport(totalBytes, initialData, relayPayload) {
         }
         abort() {
           this._destroyed = true;
+          try { if (typeof super.abort === 'function') super.abort(); } catch (_aErr) {}
         }
       }
       return new RpGasPdfRangeTransport(totalBytes, initialData);
@@ -7911,6 +7963,11 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     if (_rpPdfOpenSessionId !== mySessionId) return null;
                   } else if (readyOrResp && typeof readyOrResp === 'object' && 'status' in readyOrResp) {
                     pResp = readyOrResp;
+                  } else {
+                    if (!lastServerPdfErrorMsg) {
+                      lastServerPdfErrorMsg = 'Large PDF took too long to buffer from upstream. Please click Retry Stream.';
+                    }
+                    return null;
                   }
                 }
 
@@ -7937,7 +7994,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     }
                     if (totalBytes > 0) {
                       const firstChunkBackup = firstChunk.slice(0);
-                      activeRangeTransport = _createPdfRangeTransport(totalBytes, firstChunk, protectedProxyUrl);
+                      const onRangeFatal = () => {
+                        if (_rpPdfOpenSessionId === mySessionId && typeof showToast === 'function') {
+                          showToast('⚠️ PDF page stream interrupted. Click Next/Prev or reopen to retry.');
+                        }
+                      };
+                      activeRangeTransport = _createPdfRangeTransport(totalBytes, firstChunk, protectedProxyUrl, onRangeFatal);
                       if (activeRangeTransport) {
                         _rpActivePdfRangeTransport = activeRangeTransport;
                         window.__rpActivePdfRangeMeta = { totalLength: totalBytes, firstChunkCopy: firstChunkBackup, fetchUrl: protectedProxyUrl };
@@ -7986,7 +8048,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     try {
                       const prepResp = await runProxyFetchOnce(false, true);
                       if (_rpPdfOpenSessionId !== mySessionId) return null;
-                      if (prepResp && (prepResp.status === 206 || prepResp.status === 200)) {
+                      if (prepResp && (prepResp.status === 206 || prepResp.status === 200 || prepResp.status === 202)) {
                         return await processProxyResponse(prepResp);
                       }
                     } catch (_prepErr) {}
@@ -8000,8 +8062,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     } else if (readyResult && typeof readyResult === 'object' && 'status' in readyResult) {
                       return await processProxyResponse(readyResult);
                     }
-                    proxyLargeStreamReady = true;
                     if (!lastServerPdfErrorMsg) {
+                      proxyLargeStreamReady = true;
                       lastServerPdfErrorMsg = `This large PDF (${formatMb(totalBytes)} MB) is still buffering on the server. Click Retry Stream in a few seconds.`;
                     }
                     return null;
@@ -8401,6 +8463,10 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 }
               } else if (pdfSource.data) {
                 pdfSource = { data: fetchedPdfBytesForBlobFallback ? fetchedPdfBytesForBlobFallback.slice(0) : pdfSource.data };
+              }
+              if (_rpPdfOpenSessionId !== mySessionId) {
+                if (stopTrickle) stopTrickle();
+                return;
               }
               customPdfDoc = await loadWithPdfJs(true);
             } finally {
@@ -8865,12 +8931,36 @@ export async function renderCustomPdfPage(pageNum) {
         } catch (_wmCanvasErr) {}
 
         updateCustomPdfIndicatorOnly();
+      } catch (pageErr) {
+        console.warn('PDF page render failed:', pageNum, pageErr);
+        if (customPdfDoc) {
+          const statusMsg = document.getElementById('custom-pdf-status-msg');
+          if (statusMsg) {
+            statusMsg.style.display = 'flex';
+            statusMsg.innerHTML = `
+              <div style="width:100%; max-width:400px; background:var(--surface, #ffffff); border:1px solid #fca5a5; border-radius:14px; padding:18px 20px; text-align:center; box-shadow:0 14px 32px rgba(15,23,42,0.12);">
+                <i class="fa-solid fa-triangle-exclamation" style="font-size:24px; color:#dc2626; margin-bottom:8px;"></i>
+                <div style="font-size:14px; font-weight:800; color:var(--text, #0f172a); margin-bottom:4px;">Page ${Number(pageNum) || 1} Failed to Load</div>
+                <div style="font-size:12px; color:var(--text-muted, #475569); margin-bottom:12px;">The stream was interrupted while fetching this page.</div>
+                <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="renderCustomPdfPage(${Number(pageNum) || 1})"><i class="fa-solid fa-rotate-right"></i> Retry Page</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="openPdfModal(window.__activeReaderDocMeta?.url || '', window.__activeReaderDocMeta?.title || 'Document', window.__activeReaderDocMeta?.accessLevel || 'public', window.__activeReaderDocMeta?.targetBatch || '', window.__activeReaderDocMeta?.retryOpts || {})"><i class="fa-solid fa-arrows-rotate"></i> Reconnect PDF</button>
+                </div>
+              </div>
+            `;
+          }
+          if (typeof showToast === 'function') {
+            showToast(`⚠️ Could not load Page ${Number(pageNum) || 1}. Click Retry Page to reload cleanly.`);
+          }
+        }
       } finally {
         customPdfRendering = false;
-        if (_customPdfPendingPage !== null) {
+        if (_customPdfPendingPage !== null && customPdfDoc) {
           const nextPage = _customPdfPendingPage;
           _customPdfPendingPage = null;
           renderCustomPdfPage(nextPage);
+        } else {
+          _customPdfPendingPage = null;
         }
       }
     }

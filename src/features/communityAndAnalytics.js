@@ -5454,9 +5454,14 @@ export function captureActiveExamAutosave(syncCloud = false) {
           testId: testIdStr,
           title: titleStr,
           answers: { ...answers },
+          questionStatus: cbtSt.questionStatus ? { ...cbtSt.questionStatus } : undefined,
           answeredCount: answeredCount,
           currentIdx: Number(cbtSt.currentIndex ?? cbtSt.currentIdx ?? 0),
           timeLeftSec: cbtTimerSec,
+          timerMode: cbtSt.timerMode || cbtSt.activeTest.cbtTimerMode || 'full',
+          activeSectionName: cbtSt.activeSectionName || '',
+          sectionTimers: cbtSt.sectionTimers ? { ...cbtSt.sectionTimers } : undefined,
+          submittedSections: Array.isArray(cbtSt.submittedSections) ? cbtSt.submittedSections.slice() : undefined,
           updatedAt: Date.now()
         };
         if (typeof window.safeStorageSet === 'function') window.safeStorageSet(AUTOSAVE_CBT_KEY, JSON.stringify(draftObj));
@@ -5696,7 +5701,7 @@ window.restoreExamCrashRecoveryDraft = function(kind) {
 
         const applyCbtNow = () => {
           if (typeof window.applyCbtCrashRecoveryDraft === 'function') {
-            window.applyCbtCrashRecoveryDraft(draft.answers || {}, draft.currentIdx, draft.timeLeftSec);
+            window.applyCbtCrashRecoveryDraft(draft.answers || {}, draft.currentIdx, draft.timeLeftSec, draft);
           } else if (window.cbtState && window.cbtState.activeTest) {
             window.cbtState.responses = { ...(window.cbtState.responses || {}), ...(draft.answers || {}) };
             if (typeof draft.currentIdx === 'number') window.cbtState.currentIndex = draft.currentIdx;
@@ -5713,7 +5718,8 @@ window.restoreExamCrashRecoveryDraft = function(kind) {
         }
         // Directly re-open the CBT test bypassing instructions modal and wait for questions to mount before restoring!
         if (draft.testId && typeof window.startCbtMockTest === 'function') {
-          const overrideMins = draft.timeLeftSec > 30 ? Number((draft.timeLeftSec / 60).toFixed(2)) : null;
+          const isSectionalDraft = draft.timerMode === 'sectional' || Boolean(draft.sectionTimers);
+          const overrideMins = (!isSectionalDraft && draft.timeLeftSec > 30) ? Number((draft.timeLeftSec / 60).toFixed(2)) : null;
           Promise.resolve(window.startCbtMockTest(draft.testId, overrideMins, true, true)).then(() => {
             let tries = 0;
             const waitCbtReady = () => {

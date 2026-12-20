@@ -11,6 +11,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { diagnoseGasNonJsonResponse, normalizeProxyCachePayload } from './src/utils/performanceHelpers.ts';
+import { extractExpectedRangeChunkBytes, isCompleteUpstreamPayload } from './src/utils/mediaProxy.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1141,10 +1142,17 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
             const cr = rResp.headers.get('content-range') || '';
             const rLen = Number(rResp.headers.get('content-length') || 0);
             const ct = resolved.contentType || inferContentType(rResp.headers.get('content-type'), kind, resolved.resolvedUrl);
+            const rEnc = String(rResp.headers.get('content-encoding') || '').toLowerCase();
+            const expectedChunkBytes = extractExpectedRangeChunkBytes(cr, rLen);
             const isSmallChunk = rLen > 0 && rLen <= MAX_RANGE_CHUNK_BYTES;
             if (isSmallChunk) {
               const ab = await rResp.arrayBuffer();
               const buf = Buffer.from(ab);
+              if (!isCompleteUpstreamPayload(buf.byteLength, expectedChunkBytes, rEnc)) {
+                RESOLVED_UPSTREAM_CACHE.delete(cacheKey);
+                res.status(502).json({ error: 'Upstream range chunk arrived truncated.', reason: 'truncated_range' });
+                return;
+              }
               if (!looksLikeHtmlPrefix(buf)) {
                 if (cr && buf.byteLength <= MAX_RANGE_CHUNK_BYTES) {
                   putCachedRangeChunk(`${cacheKey}::${rangeHeader.trim().toLowerCase()}`, buf, cr, ct);
@@ -1387,6 +1395,15 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     try {
       const ab = await finalResp.arrayBuffer();
       const buf = Buffer.from(ab);
+      const initRangeEnc = String(finalResp.headers.get('content-encoding') || '').toLowerCase();
+      const expectedInitBytes = extractExpectedRangeChunkBytes(contentRangeHeader, parsedLen);
+      if (!isCompleteUpstreamPayload(buf.byteLength, expectedInitBytes, initRangeEnc)) {
+        res.status(502).json({
+          error: 'Upstream range response arrived truncated. Please retry.',
+          reason: 'truncated_range',
+        });
+        return;
+      }
       if (looksLikeHtmlPrefix(buf)) {
         res.status(502).json({
           error: 'Upstream returned an HTML page instead of the requested media file. Check that the link is public.',
@@ -1428,11 +1445,18 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
         const warmFinalPath = path.join(DISK_CACHE_DIR, `${keyHash}.bin`);
         const warmPromise = (async (): Promise<DiskCacheEntry | null> => {
           let ws: fs.WriteStream | null = null;
+          let warmStallTimer: ReturnType<typeof setTimeout> | null = null;
           try {
             const warmCtrl = new AbortController();
-            const warmTimer = setTimeout(() => warmCtrl.abort(), 360000);
+            const armWarmStallTimer = () => {
+              if (warmStallTimer) clearTimeout(warmStallTimer);
+              warmStallTimer = setTimeout(() => {
+                try { warmCtrl.abort(); } catch {}
+              }, 60000);
+            };
+            armWarmStallTimer();
             const wResp = await fetchAnonymously(warmUrl, undefined, warmCtrl.signal, warmCookies);
-            clearTimeout(warmTimer);
+            if (warmStallTimer) clearTimeout(warmStallTimer);
             if (!wResp.ok || !wResp.body) return null;
             const wEnc = String(wResp.headers.get('content-encoding') || '').toLowerCase();
             const wLen = Number(wResp.headers.get('content-length') || 0) || warmTotal;
@@ -1440,7 +1464,9 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
             let written = 0;
             let checked = false;
             const wStream = Readable.fromWeb(wResp.body as Parameters<typeof Readable.fromWeb>[0]);
+            armWarmStallTimer();
             for await (const chunk of wStream) {
+              armWarmStallTimer();
               const b = chunk as Buffer;
               if (!checked) {
                 checked = true;
@@ -1460,8 +1486,12 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
                 await new Promise<void>((resDrain) => ws?.once('drain', () => resDrain()));
               }
             }
+            if (warmStallTimer) {
+              clearTimeout(warmStallTimer);
+              warmStallTimer = null;
+            }
             await new Promise<void>((resEnd) => ws?.end(() => resEnd()));
-            if ((!wEnc || wEnc === 'identity') && wLen > 0 && written < wLen) {
+            if (!isCompleteUpstreamPayload(written, wLen, wEnc)) {
               try { if (fs.existsSync(warmTmpPath)) fs.unlinkSync(warmTmpPath); } catch {}
               return null;
             }
@@ -1475,6 +1505,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
             try { ws?.destroy(); } catch {}
             try { if (fs.existsSync(warmTmpPath)) fs.unlinkSync(warmTmpPath); } catch {}
           } finally {
+            if (warmStallTimer) clearTimeout(warmStallTimer);
             INFLIGHT_DISK_DOWNLOADS.delete(cacheKey);
           }
           return null;
@@ -1521,6 +1552,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       status: 'downloading',
       updatedAt: Date.now(),
     });
+    const bgEnc = String(finalResp.headers.get('content-encoding') || '').toLowerCase();
     const bgStream = Readable.fromWeb(finalResp.body as Parameters<typeof Readable.fromWeb>[0]);
     const bgPromise = new Promise<DiskCacheEntry | null>((resolve) => {
       let ws: fs.WriteStream | null = null;
@@ -1528,15 +1560,29 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       let checkedFirst = false;
       let failed = false;
       let bgResolvedCt = contentType;
+      let bgStallTimer: ReturnType<typeof setTimeout> | null = null;
+      const clearBgStallTimer = () => {
+        if (bgStallTimer) {
+          clearTimeout(bgStallTimer);
+          bgStallTimer = null;
+        }
+      };
       const failBg = (errMsg: string) => {
         if (failed) return;
         failed = true;
+        clearBgStallTimer();
         try { ws?.destroy(); } catch {}
         try { bgStream.destroy(); } catch {}
         try { if (fs.existsSync(bgTmpPath)) fs.unlinkSync(bgTmpPath); } catch {}
         setDiskDownloadProgress(cacheKey, { receivedBytes: written, totalBytes: parsedLen, status: 'error', error: errMsg, updatedAt: Date.now() });
         INFLIGHT_DISK_DOWNLOADS.delete(cacheKey);
         resolve(null);
+      };
+      const armBgStallTimer = () => {
+        clearBgStallTimer();
+        bgStallTimer = setTimeout(() => {
+          failBg('Upstream PDF download stalled cleanly.');
+        }, 60000);
       };
       try {
         ws = fs.createWriteStream(bgTmpPath);
@@ -1545,8 +1591,10 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
         failBg('Server temp storage unavailable.');
         return;
       }
+      armBgStallTimer();
       bgStream.on('data', (chunk: Buffer) => {
         if (failed) return;
+        armBgStallTimer();
         if (!checkedFirst) {
           checkedFirst = true;
           if (looksLikeHtmlPrefix(chunk)) {
@@ -1570,9 +1618,10 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       });
       bgStream.on('end', () => {
         if (failed || !ws) return;
+        clearBgStallTimer();
         ws.end(() => {
           try {
-            if (parsedLen > 0 && written < parsedLen) {
+            if (!isCompleteUpstreamPayload(written, parsedLen, bgEnc)) {
               failBg('Upstream closed connection prematurely before finishing full PDF download.');
               return;
             }
@@ -1715,7 +1764,16 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     }
   }
 
+  let teeStallTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearTeeStallTimer = () => {
+    if (teeStallTimer) {
+      clearTimeout(teeStallTimer);
+      teeStallTimer = null;
+    }
+  };
+
   const finishInflight = (entry: DiskCacheEntry | null) => {
+    clearTeeStallTimer();
     if (resolveInflight) {
       resolveInflight(entry);
       resolveInflight = null;
@@ -1725,6 +1783,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
 
   const abortDiskWrite = () => {
     diskAborted = true;
+    clearTeeStallTimer();
     if (waitingDiskDrain) {
       waitingDiskDrain = false;
       resumeStreamIfReady();
@@ -1763,8 +1822,18 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     if (contentRange) res.setHeader('Content-Range', contentRange);
   };
 
+  const armTeeStallTimer = () => {
+    clearTeeStallTimer();
+    teeStallTimer = setTimeout(() => {
+      abortDiskWrite();
+      try { nodeStream.destroy(new Error('Upstream stream stalled')); } catch {}
+    }, 60000);
+  };
+  armTeeStallTimer();
+
   let lastProgressUpdateMs = 0;
   nodeStream.on('data', (chunk: Buffer) => {
+    armTeeStallTimer();
     // Validate first chunk so an HTML/JSON error or login page is never streamed or cached as a binary file
     if (!headersWritten) {
       const prefixTrimmed = chunk.subarray(0, Math.min(chunk.length, 64)).toString('utf8').trimStart();
@@ -1825,13 +1894,15 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   });
 
   nodeStream.on('end', () => {
+    clearTeeStallTimer();
     if (!headersWritten && !res.headersSent) {
       writeResponseHeadersOnce();
     }
     if (!clientClosed && !res.writableEnded) {
       res.end();
     }
-    if (diskWriteStream && !diskAborted && writtenBytes > 64) {
+    const isTeeComplete = isCompleteUpstreamPayload(writtenBytes, parsedLen, upstreamContentEncoding);
+    if (diskWriteStream && !diskAborted && writtenBytes > 64 && isTeeComplete) {
       const ws = diskWriteStream;
       diskWriteStream = null;
       ws.end(() => {
@@ -3621,6 +3692,7 @@ async function startServer(): Promise<void> {
           clearTimeout(timer);
           continue;
         }
+        const declaredEnc = String(resp.headers.get('content-encoding') || '').toLowerCase();
         const declaredLen = Number(resp.headers.get('content-length') || 0);
         if (declaredLen > MAX_WATERMARK_PDF_BYTES) {
           try { await resp.body?.cancel(); } catch {}
@@ -3628,24 +3700,44 @@ async function startServer(): Promise<void> {
           throw new Error('LIMIT_450MB');
         }
         let written = 0;
-        await new Promise<void>((resolveWrite, rejectWrite) => {
-          const ws = fs.createWriteStream(tmpInPath);
-          const rs = Readable.fromWeb(resp.body as Parameters<typeof Readable.fromWeb>[0]);
-          rs.on('data', (chunk: Buffer) => {
-            written += chunk.byteLength;
-            if (written > MAX_WATERMARK_PDF_BYTES) {
-              rs.destroy(new Error('LIMIT_450MB'));
-              return;
-            }
-            if (onProgress) onProgress(written, declaredLen);
+        let stallTimer: ReturnType<typeof setTimeout> | null = null;
+        const resetStallTimer = (rsRef: Readable) => {
+          if (stallTimer) clearTimeout(stallTimer);
+          stallTimer = setTimeout(() => {
+            try { ctrl.abort(); } catch {}
+            try { rsRef.destroy(new Error('SOURCE_STALLED')); } catch {}
+          }, 60000);
+        };
+        try {
+          await new Promise<void>((resolveWrite, rejectWrite) => {
+            const ws = fs.createWriteStream(tmpInPath);
+            const rs = Readable.fromWeb(resp.body as Parameters<typeof Readable.fromWeb>[0]);
+            resetStallTimer(rs);
+            rs.on('data', (chunk: Buffer) => {
+              resetStallTimer(rs);
+              written += chunk.byteLength;
+              if (written > MAX_WATERMARK_PDF_BYTES) {
+                rs.destroy(new Error('LIMIT_450MB'));
+                return;
+              }
+              if (onProgress) onProgress(written, declaredLen);
+            });
+            rs.on('error', (err) => { ws.destroy(); rejectWrite(err); });
+            ws.on('error', (err) => { rs.destroy(); rejectWrite(err); });
+            ws.on('finish', () => resolveWrite());
+            rs.pipe(ws);
           });
-          rs.on('error', (err) => { ws.destroy(); rejectWrite(err); });
-          ws.on('error', (err) => { rs.destroy(); rejectWrite(err); });
-          ws.on('finish', () => resolveWrite());
-          rs.pipe(ws);
-        });
+        } finally {
+          if (stallTimer) {
+            clearTimeout(stallTimer);
+            stallTimer = null;
+          }
+        }
         clearTimeout(timer);
-        if (hasPdfFileMagicHeader(tmpInPath)) {
+        if (
+          isCompleteUpstreamPayload(written, declaredLen, declaredEnc) &&
+          hasPdfFileMagicHeader(tmpInPath)
+        ) {
           return { inputPath: tmpInPath, shouldCleanupInput: true };
         }
         safeUnlinkFile(tmpInPath);
