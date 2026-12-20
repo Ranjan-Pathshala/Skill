@@ -283,16 +283,16 @@ export function buildAllowedDictationWpmOptions(
 ): DictationWpmBounds {
   const parsedBase = Number(baseWpm);
   const safeBase = Number.isFinite(parsedBase) && parsedBase >= 40
-    ? Math.min(250, Math.round(parsedBase))
+    ? Math.min(250, Math.round(parsedBase * 100) / 100)
     : 80;
   const minWpm = 40;
   const isYouTubeCapped = Boolean(isYouTube && !isTtsMode);
   const rawMaxWpm = isYouTubeCapped
-    ? Math.min(320, Math.max(minWpm, Math.round(safeBase * 2)))
+    ? Math.min(320, Math.max(minWpm, safeBase * 2))
     : (isTtsMode ? 250 : 320);
-  const maxWpm = Math.max(minWpm, Math.floor(rawMaxWpm / 5) * 5);
-  const roundedBase = Math.round(safeBase / 5) * 5;
-  const defaultWpm = Math.max(minWpm, Math.min(maxWpm, roundedBase));
+  const maxWpm = Math.max(minWpm, Math.floor((rawMaxWpm + 1e-6) / 5) * 5);
+  const flooredBase = Math.floor((safeBase + 1e-6) / 5) * 5;
+  const defaultWpm = Math.max(minWpm, Math.min(maxWpm, flooredBase));
 
   const optSet = new Set<number>();
   for (let w = minWpm; w <= maxWpm; w += 5) {
@@ -319,7 +319,7 @@ export function buildAllowedDictationWpmOptions(
 }
 
 /**
- * Clamps any requested WPM into playable multiple-of-5 bounds for the active source.
+ * Clamps any requested WPM down to playable multiple-of-5 bounds for the active source.
  */
 export function clampDictationWpmForSource(
   requestedWpm: number,
@@ -330,7 +330,7 @@ export function clampDictationWpmForSource(
   const bounds = buildAllowedDictationWpmOptions(baseWpm, isYouTube, isTtsMode);
   const parsed = Number(requestedWpm);
   if (!Number.isFinite(parsed) || parsed <= 0) return bounds.defaultWpm;
-  const snapped = Math.round(parsed / 5) * 5;
+  const snapped = Math.floor((parsed + 1e-6) / 5) * 5;
   return Math.max(bounds.minWpm, Math.min(bounds.maxWpm, snapped));
 }
 

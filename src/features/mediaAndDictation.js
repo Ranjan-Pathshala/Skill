@@ -6043,7 +6043,8 @@ export function isActiveDictationYouTubeSource() {
     }
 
 export function syncDictationWpmOptionsAndBounds(opts = {}) {
-      const baseWpm = Math.max(40, Math.min(250, Math.round(Number(window.detectedSourceAudioBaseWpm || 80))));
+      const _rawBase = Number(window.detectedSourceAudioBaseWpm || 80);
+      const baseWpm = Number.isFinite(_rawBase) && _rawBase >= 40 ? Math.min(250, Math.round(_rawBase * 100) / 100) : 80;
       const isYt = typeof opts.isYouTube === 'boolean' ? opts.isYouTube : isActiveDictationYouTubeSource();
       const isTts = typeof opts.isTtsMode === 'boolean' ? opts.isTtsMode : isActiveDictationTtsSource();
       const bounds = buildAllowedDictationWpmOptions(baseWpm, isYt, isTts);
@@ -6069,20 +6070,8 @@ export function syncDictationWpmOptionsAndBounds(opts = {}) {
           .join('');
         mainSelect.value = String(targetWpm);
         mainSelect.title = bounds.isYouTubeCapped
-          ? `Stream audio supports up to 2.0x (${bounds.maxWpm} WPM for ${bounds.baseWpm} WPM base)`
+          ? `Stream audio supports up to 2.0x (${bounds.maxWpm} WPM max)`
           : `Target Dictation Speed (up to ${bounds.maxWpm} WPM)`;
-      }
-
-      const exactInput = document.getElementById('audio-tab-custom-wpm-input');
-      if (exactInput) {
-        exactInput.min = String(bounds.minWpm);
-        exactInput.max = String(bounds.maxWpm);
-        if (document.activeElement !== exactInput) {
-          exactInput.value = String(targetWpm);
-        }
-        exactInput.title = bounds.isYouTubeCapped
-          ? `Enter exact WPM (plays at nearest multiple of 5, max ${bounds.maxWpm} WPM)`
-          : `Enter exact WPM (plays at nearest multiple of 5, max ${bounds.maxWpm} WPM)`;
       }
 
       const pyrMaxEl = document.getElementById('pyramid-target-max-wpm');
@@ -6104,38 +6093,34 @@ export function syncDictationWpmOptionsAndBounds(opts = {}) {
 window.syncDictationWpmOptionsAndBounds = syncDictationWpmOptionsAndBounds;
 
 export function stepDictationWpmBy5(delta = 5) {
-      const baseWpm = Math.max(40, Math.min(250, Math.round(Number(window.detectedSourceAudioBaseWpm || 80))));
+      const _rawBase = Number(window.detectedSourceAudioBaseWpm || 80);
+      const baseWpm = Number.isFinite(_rawBase) && _rawBase >= 40 ? Math.min(250, Math.round(_rawBase * 100) / 100) : 80;
       const isYt = isActiveDictationYouTubeSource();
       const isTts = isActiveDictationTtsSource();
       const bounds = buildAllowedDictationWpmOptions(baseWpm, isYt, isTts);
       const cur = typeof currentDictationWpm !== 'undefined' && currentDictationWpm ? Number(currentDictationWpm) : bounds.defaultWpm;
-      const stepped = Math.round((cur + delta) / 5) * 5;
+      const stepped = (Math.floor((cur + 1e-6) / 5) * 5) + delta;
       const nextWpm = clampDictationWpmForSource(stepped, baseWpm, isYt, isTts);
       window.__rpUserManuallyChangedWpm = true;
       setSyncedTargetWpmPace(nextWpm);
     }
 
 export function applyExactDictationWpmInput(rawVal) {
-      const baseWpm = Math.max(40, Math.min(250, Math.round(Number(window.detectedSourceAudioBaseWpm || 80))));
+      const _rawBase = Number(window.detectedSourceAudioBaseWpm || 80);
+      const baseWpm = Number.isFinite(_rawBase) && _rawBase >= 40 ? Math.min(250, Math.round(_rawBase * 100) / 100) : 80;
       const isYt = isActiveDictationYouTubeSource();
       const isTts = isActiveDictationTtsSource();
       const bounds = buildAllowedDictationWpmOptions(baseWpm, isYt, isTts);
       const parsed = Number(rawVal);
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        const inputEl = document.getElementById('audio-tab-custom-wpm-input');
-        if (inputEl) inputEl.value = String(currentDictationWpm || bounds.defaultWpm);
-        return;
-      }
+      if (!Number.isFinite(parsed) || parsed <= 0) return;
       const nextWpm = clampDictationWpmForSource(parsed, baseWpm, isYt, isTts);
       window.__rpUserManuallyChangedWpm = true;
       setSyncedTargetWpmPace(nextWpm);
-      const inputEl = document.getElementById('audio-tab-custom-wpm-input');
-      if (inputEl) inputEl.value = String(nextWpm);
       if (typeof window.updatePyramidConfigFromInputs === 'function') {
         try { window.updatePyramidConfigFromInputs(); } catch (_pErr) {}
       }
-      if (Math.round(parsed) !== nextWpm) {
-        showToast(`🎯 ${Math.round(parsed)} WPM → Playing at ${nextWpm} WPM (multiple of 5${bounds.isYouTubeCapped && parsed > bounds.maxWpm ? `, 2.0x max ${bounds.maxWpm}` : ''})`);
+      if (Math.round(parsed * 100) / 100 !== nextWpm) {
+        showToast(`🎯 ${Math.round(parsed * 100) / 100} WPM → Playing at ${nextWpm} WPM (multiple of 5${bounds.isYouTubeCapped && parsed > bounds.maxWpm ? `, 2.0x max ${bounds.maxWpm}` : ''})`);
       }
     }
 window.applyExactDictationWpmInput = applyExactDictationWpmInput;
@@ -6156,7 +6141,7 @@ export function detectBaseWpmFromAudioItem(item, audioDurationSeconds = 0) {
         } catch (_mErr) {}
       }
       if (explicitBase >= 40 && explicitBase <= 250) {
-        return Math.round(explicitBase);
+        return Math.round(explicitBase * 100) / 100;
       }
 
       const rawThumb = item.ThumbnailUrl !== undefined && item.ThumbnailUrl !== null ? String(item.ThumbnailUrl) : '';
@@ -6184,7 +6169,9 @@ export function detectBaseWpmFromAudioItem(item, audioDurationSeconds = 0) {
 
 export function updateSyncAudioWpmUI() {
       const isSyncOn = window.isAudioSpeedSyncedWithWpm !== false;
-      const baseWpm = Math.max(40, Math.min(250, Math.round(Number(window.detectedSourceAudioBaseWpm || 80))));
+      const _rawBase = Number(window.detectedSourceAudioBaseWpm || 80);
+      const baseWpm = Number.isFinite(_rawBase) && _rawBase >= 40 ? Math.min(250, Math.round(_rawBase * 100) / 100) : 80;
+      const displayBaseWpm = Math.max(40, Math.floor((baseWpm + 1e-6) / 5) * 5);
       const isYt = isActiveDictationYouTubeSource();
       const isTts = isActiveDictationTtsSource();
       const bounds = buildAllowedDictationWpmOptions(baseWpm, isYt, isTts);
@@ -6214,15 +6201,6 @@ export function updateSyncAudioWpmUI() {
         headerSelect.value = String(targetWpm);
       }
 
-      const exactInput = document.getElementById('audio-tab-custom-wpm-input');
-      if (exactInput) {
-        exactInput.min = String(bounds.minWpm);
-        exactInput.max = String(bounds.maxWpm);
-        if (document.activeElement !== exactInput) {
-          exactInput.value = String(targetWpm);
-        }
-      }
-
       const slider60140 = document.getElementById('audio-custom-wpm-slider-60-140');
       if (slider60140 && targetWpm >= 60 && targetWpm <= 140) {
         slider60140.value = String(targetWpm);
@@ -6238,11 +6216,11 @@ export function updateSyncAudioWpmUI() {
       if (baseLabel) {
         baseLabel.innerText = isSyncOn
           ? (isYtCappedNow
-              ? `Base: ${baseWpm} WPM · Max ${bounds.maxWpm} WPM (2.0x limit)`
+              ? `Base: ${displayBaseWpm} WPM · Max ${bounds.maxWpm} WPM (2.0x limit)`
               : (bounds.isYouTubeCapped
-                  ? `Base: ${baseWpm} WPM · ${alignedRate}x (Max ${bounds.maxWpm} WPM)`
-                  : `Base: ${baseWpm} WPM → ${targetWpm} WPM (${alignedRate}x)`))
-          : `Sync Off (1.0x Base: ${baseWpm} WPM)`;
+                  ? `Base: ${displayBaseWpm} WPM · ${alignedRate}x (Max ${bounds.maxWpm} WPM)`
+                  : `Base: ${displayBaseWpm} WPM → ${targetWpm} WPM (${alignedRate}x)`))
+          : `Sync Off (1.0x Base: ${displayBaseWpm} WPM)`;
       }
 
       document.querySelectorAll('.modal-sync-wpm-toggle').forEach(chk => {
@@ -6255,9 +6233,9 @@ export function updateSyncAudioWpmUI() {
       document.querySelectorAll('.modal-source-base-wpm-info').forEach(info => {
         info.innerHTML = isSyncOn
           ? (isYtCappedNow
-              ? `Source Base: <strong>${baseWpm} WPM</strong> → <span style="color:#d97706;">Actual: <strong>${liveCapState.actualWpm} WPM (Max 2.0x Limit)</strong></span>`
-              : `Source Base: <strong>${baseWpm} WPM</strong> → Pace Rate: <strong>${alignedRate}x</strong> (Pitch-Preserved)`)
-          : `Sync Disabled — Playing at Native 1.00x Recording Rate (Base: ${baseWpm} WPM)`;
+              ? `Source Base: <strong>${displayBaseWpm} WPM</strong> → <span style="color:#d97706;">Actual: <strong>${liveCapState.actualWpm} WPM (Max 2.0x Limit)</strong></span>`
+              : `Source Base: <strong>${displayBaseWpm} WPM</strong> → Pace Rate: <strong>${alignedRate}x</strong> (Pitch-Preserved)`)
+          : `Sync Disabled — Playing at Native 1.00x Recording Rate (Base: ${displayBaseWpm} WPM)`;
       });
     }
 
@@ -6286,10 +6264,11 @@ export function toggleSyncAudioSpeedWithWpm(isChecked, sourceEl = null) {
     }
 
 export function setSyncedTargetWpmPace(wpmVal) {
-      const baseWpm = Math.max(40, Math.min(250, Math.round(Number(window.detectedSourceAudioBaseWpm || 80))));
+      const _rawBase = Number(window.detectedSourceAudioBaseWpm || 80);
+      const baseWpm = Number.isFinite(_rawBase) && _rawBase >= 40 ? Math.min(250, Math.round(_rawBase * 100) / 100) : 80;
       const isYt = isActiveDictationYouTubeSource();
       const isTts = isActiveDictationTtsSource();
-      const targetWpm = clampDictationWpmForSource(parseInt(wpmVal, 10) || baseWpm, baseWpm, isYt, isTts);
+      const targetWpm = clampDictationWpmForSource(parseFloat(wpmVal) || baseWpm, baseWpm, isYt, isTts);
       currentDictationWpm = targetWpm;
       const rate = window.isAudioSpeedSyncedWithWpm !== false
         ? Number((targetWpm / baseWpm).toFixed(4))
@@ -6461,8 +6440,8 @@ export function setAudioSpeed(rate, btn, wpmLabel = null, opts = {}) {
       const baseWpm = (window.isAudioSpeedSyncedWithWpm !== false && window.detectedSourceAudioBaseWpm) ? window.detectedSourceAudioBaseWpm : 80;
       const rawComputedWpm = wpmLabel || Math.max(40, Math.min(320, Math.round((Number(rate) || 1.0) * baseWpm)));
       const computedWpm = window.isAudioSpeedSyncedWithWpm !== false
-        ? Math.max(40, Math.min(320, Math.round(rawComputedWpm / 5) * 5))
-        : rawComputedWpm;
+        ? Math.max(40, Math.min(320, Math.floor((rawComputedWpm + 1e-6) / 5) * 5))
+        : Math.max(40, Math.min(320, Math.floor((rawComputedWpm + 1e-6) / 5) * 5));
       currentDictationWpm = computedWpm;
       const surgeDelta = window.isVariableSpeedDictationEnabled ? (Number(window._activeSurgeWpmDelta) || 0) : 0;
       const effectiveWpm = Math.max(40, Math.min(320, computedWpm + surgeDelta));
@@ -6515,8 +6494,10 @@ export function setAudioSpeed(rate, btn, wpmLabel = null, opts = {}) {
 
       const isCappedByYouTube = Boolean(isYouTubePrimary && effectiveRate > 2.005);
       const actualAppliedRate = isYouTubePrimary ? ytAppliedRate : appliedHtml5Rate;
-      const actualAppliedWpm = Math.max(40, Math.round(actualAppliedRate * baseWpm));
       const isCappedByBrowser = Boolean(!isYouTubePrimary && hasActiveHtml5Audio && effectiveRate > actualAppliedRate + 0.05);
+      const actualAppliedWpm = (!isCappedByYouTube && !isCappedByBrowser && !window.isVariableSpeedDictationEnabled)
+        ? computedWpm
+        : Math.max(40, Math.floor(((actualAppliedRate * baseWpm) + 1e-6) / 5) * 5);
 
       window.__rpLastActualPlaybackState = {
         requestedWpm: computedWpm,
@@ -10473,7 +10454,7 @@ function _getUnifiedDictationQueueAndDurations(audioElArg) {
 
       const masterWords = (typeof _getActiveMasterWordsList === 'function') ? _getActiveMasterWordsList() : [];
       const totalWords = masterWords.length;
-      const sourceWpm = Math.max(40, Math.min(240, Number(window.detectedSourceAudioBaseWpm || currentDictationWpm || 80)));
+      const sourceWpm = Math.max(40, Math.min(250, Number(window.detectedSourceAudioBaseWpm || currentDictationWpm || 80)));
       const estTotal = Math.max(5, totalWords > 0 ? (totalWords / sourceWpm) * 60 : 60);
 
       const summary = normalizeTrackSegments(tracks, window.__rpMergedTrackRawDurations, estTotal);
@@ -11645,10 +11626,11 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
         ? Math.max(0.25, Math.min(2.0, activeWpm / baseWpm))
         : effectiveRate;
       const isYtCappedDisplay = Boolean(isYtModeDisplay && (activeWpm / baseWpm) > 2.005);
-      const rawCalcWpm = Math.max(40, Math.round(baseWpm * displayEffectiveRate));
+      const rawCalcFloat = baseWpm * displayEffectiveRate;
+      const rawCalcWpm = Math.max(40, Math.floor((rawCalcFloat + 1e-6) / 5) * 5);
       const trueActualWpmDisplay = isTtsActive
         ? activeWpm
-        : (!isYtCappedDisplay && !window.isVariableSpeedDictationEnabled && Math.abs(rawCalcWpm - activeWpm) <= 4
+        : (!isYtCappedDisplay && !window.isVariableSpeedDictationEnabled && Math.abs(rawCalcFloat - activeWpm) <= 4
             ? activeWpm
             : rawCalcWpm);
 
@@ -14275,7 +14257,13 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
       if (typeof window.assignFreshAttemptToken === 'function') {
         window.assignFreshAttemptToken({ materialId: item.ID || item.id, title: item.Title || item.title, moduleType: 'audio' });
       }
-      const rawExplicitWpm = parseFloat(item.AudioBaseWpm ?? item.audioBaseWpm ?? item.BaseWpm ?? item.baseWpm ?? 0) || 0;
+      let rawExplicitWpm = parseFloat(item.AudioBaseWpm ?? item.audioBaseWpm ?? item.BaseWpm ?? item.baseWpm ?? 0) || 0;
+      if ((!rawExplicitWpm || rawExplicitWpm < 40) && item.ExtraMetaJson) {
+        try {
+          const parsedMetaInit = typeof item.ExtraMetaJson === 'string' ? JSON.parse(item.ExtraMetaJson) : item.ExtraMetaJson;
+          rawExplicitWpm = parseFloat(parsedMetaInit?.AudioBaseWpm ?? parsedMetaInit?.audioBaseWpm ?? parsedMetaInit?.BaseWpm ?? parsedMetaInit?.baseWpm ?? 0) || 0;
+        } catch (_emInitErr) {}
+      }
       window.__rpAudioBaseWpmExplicit = rawExplicitWpm >= 40 && rawExplicitWpm <= 250;
       const savedAudioSession = !isLiveLaunch ? _readSavedAudioSessionState(cleanId || item.ID || item.id || item.Title) : null;
       window.detectedSourceAudioBaseWpm = (savedAudioSession && savedAudioSession.baseWpm >= 40 && savedAudioSession.baseWpm <= 250 && !window.__rpAudioBaseWpmExplicit)
@@ -14427,8 +14415,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
                   <div id="rp-dictation-wpm-stepper-box" style="display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; background: var(--background); padding: 3px 6px; border-radius: 8px; border: 1px solid var(--border); max-width: 100%;">
                     <input type="checkbox" id="audio-tab-sync-wpm-toggle" ${window.isAudioSpeedSyncedWithWpm !== false ? 'checked' : ''} onchange="toggleSyncAudioSpeedWithWpm(this.checked)" style="width: 14px; height: 14px; accent-color: var(--primary); margin: 0;" title="Sync playback speed to Target WPM">
                     <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(-5)" style="padding: 3px 7px; min-height: 28px; font-size: 11px; font-weight: 800;">-5</button>
-                    <input type="number" id="audio-tab-custom-wpm-input" class="form-control mono-num" value="${currentDictationWpm}" min="${initialWpmBounds.minWpm}" max="${initialWpmBounds.maxWpm}" step="5" inputmode="numeric" aria-label="Exact Target WPM" placeholder="WPM" title="Enter exact WPM (auto-snaps to multiple of 5, max ${initialWpmBounds.maxWpm} WPM)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.applyExactDictationWpmInput(this.value);this.blur();}" onblur="window.applyExactDictationWpmInput(this.value)" style="width: 62px; margin: 0; padding: 3px 6px; min-height: 28px; font-size: 11.5px; font-weight: 800; text-align: center;">
-                    <select id="audio-tab-target-wpm-select" onchange="window.__rpUserManuallyChangedWpm=true; setSyncedTargetWpmPace(this.value); if(typeof window.updatePyramidConfigFromInputs==='function') window.updatePyramidConfigFromInputs();" title="${initialWpmBounds.isYouTubeCapped ? `Stream supports up to 2.0x (${initialWpmBounds.maxWpm} WPM for ${initialWpmBounds.baseWpm} WPM base)` : 'Target Dictation Speed'}" style="width: 88px; margin: 0; padding: 3px 5px; min-height: 28px; font-size: 11.5px; font-weight: 800;">
+                    <select id="audio-tab-target-wpm-select" onchange="window.__rpUserManuallyChangedWpm=true; setSyncedTargetWpmPace(this.value); if(typeof window.updatePyramidConfigFromInputs==='function') window.updatePyramidConfigFromInputs();" title="${initialWpmBounds.isYouTubeCapped ? `Stream supports up to 2.0x (${initialWpmBounds.maxWpm} WPM max)` : 'Target Dictation Speed'}" style="width: 92px; margin: 0; padding: 3px 6px; min-height: 28px; font-size: 11.5px; font-weight: 800;">
                       ${initialWpmBounds.options.map(w => `<option value="${w}" ${currentDictationWpm === w ? 'selected' : ''}>${w} WPM</option>`).join('')}
                     </select>
                     <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(5)" style="padding: 3px 7px; min-height: 28px; font-size: 11px; font-weight: 800;">+5</button>
@@ -14454,7 +14441,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
               <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; display: flex; flex-direction: column; gap: 5px;">
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
                   <span id="rp-dictation-player-state-pill" class="mono-num" style="font-size: 11px; font-weight: 800; color: #64748b;">Ready · 0%</span>
-                  <span id="audio-tab-source-base-wpm-label" class="mono-num" style="font-size: 10.5px; font-weight: 700; color: var(--text-muted);">Original: ${initialWpmBounds.baseWpm} WPM · 1.0x${initialWpmBounds.isYouTubeCapped ? ` (Max ${initialWpmBounds.maxWpm} WPM)` : ''}</span>
+                  <span id="audio-tab-source-base-wpm-label" class="mono-num" style="font-size: 10.5px; font-weight: 700; color: var(--text-muted);">Original: ${Math.max(40, Math.floor((initialWpmBounds.baseWpm + 1e-6) / 5) * 5)} WPM · 1.0x${initialWpmBounds.isYouTubeCapped ? ` (Max ${initialWpmBounds.maxWpm} WPM)` : ''}</span>
                   <span id="stenoshala-snap-range-hint" class="mono-num" style="display: none;">Time Snap: --:--</span>
                   <span id="rp-live-locked-speed-badge" class="mono-num" style="display: none; font-size: 11px; font-weight: 800; color: #1d4ed8; background: rgba(37,99,235,0.1); border: 1px solid rgba(37,99,235,0.28); padding: 2px 8px; border-radius: 6px;">Speed: ${currentDictationWpm} WPM</span>
                 </div>
@@ -15786,7 +15773,7 @@ export function startTtsDictationSpeech(options = {}) {
 
       const voiceMode = modeSelect ? modeSelect.value : 'human';
       const rawTtsWpm = wpmSelect ? (parseInt(wpmSelect.value, 10) || 80) : (currentDictationWpm || 80);
-      const targetWpm = Math.max(40, Math.min(250, Math.round(rawTtsWpm / 5) * 5));
+      const targetWpm = Math.max(40, Math.min(250, Math.floor((rawTtsWpm + 1e-6) / 5) * 5));
       currentDictationWpm = targetWpm;
 
       if (!skipAutoBeep) {

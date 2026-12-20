@@ -8929,9 +8929,9 @@ export async function handleAdminMaterialUpload() {
         ? Number(origSnap.AudioBaseWpm || origSnap.audioBaseWpm || origSnap.BaseWpm || 0)
         : 0;
       const audioBaseWpmVal = type.toLowerCase() === 'audio'
-        ? (Number.isFinite(rawAudioBaseWpmInput) && rawAudioBaseWpmInput >= 40 && rawAudioBaseWpmInput <= 240
-            ? Math.round(rawAudioBaseWpmInput)
-            : (Number.isFinite(origAudioBaseWpm) && origAudioBaseWpm >= 40 && origAudioBaseWpm <= 240 ? Math.round(origAudioBaseWpm) : ''))
+        ? (Number.isFinite(rawAudioBaseWpmInput) && rawAudioBaseWpmInput >= 40 && rawAudioBaseWpmInput <= 250
+            ? Math.round(rawAudioBaseWpmInput * 100) / 100
+            : (Number.isFinite(origAudioBaseWpm) && origAudioBaseWpm >= 40 && origAudioBaseWpm <= 250 ? Math.round(origAudioBaseWpm * 100) / 100 : ''))
         : '';
 
       const payload = {
@@ -9438,7 +9438,7 @@ export function editMaterialItem(id) {
       const editAudioBaseWpmEl = document.getElementById('adm-upload-audio-base-wpm');
       if (editAudioBaseWpmEl) {
         const wpmRaw = Number(parsedMeta.AudioBaseWpm || item.AudioBaseWpm || item.audioBaseWpm || item.BaseWpm || 0);
-        editAudioBaseWpmEl.value = (Number.isFinite(wpmRaw) && wpmRaw >= 40 && wpmRaw <= 240) ? String(Math.round(wpmRaw)) : '';
+        editAudioBaseWpmEl.value = (Number.isFinite(wpmRaw) && wpmRaw >= 40 && wpmRaw <= 250) ? String(Math.round(wpmRaw * 100) / 100) : '';
       }
       if (typeof populateAdminMergedAudioTracks === 'function') {
         const tracks = Array.isArray(item.MergedAudioTracks) ? item.MergedAudioTracks : (Array.isArray(parsedMeta.MergedAudioTracks) ? parsedMeta.MergedAudioTracks : []);

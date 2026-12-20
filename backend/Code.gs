@@ -5072,8 +5072,8 @@ function getSheetData(sheetName) {
         row.MediaEndTime = row.AudioEndTime;
       }
       if (row.AudioBaseWpm !== undefined && row.AudioBaseWpm !== '' && row.AudioBaseWpm !== '-') {
-        var parsedColWpm = parseInt(String(row.AudioBaseWpm), 10);
-        if (parsedColWpm >= 40 && parsedColWpm <= 240) row.AudioBaseWpm = parsedColWpm;
+        var parsedColWpm = Math.round((parseFloat(String(row.AudioBaseWpm)) || 0) * 100) / 100;
+        if (parsedColWpm >= 40 && parsedColWpm <= 250) row.AudioBaseWpm = parsedColWpm;
       }
       if (row.ExtraMetaJson && row.ExtraMetaJson !== '-') {
         try {
@@ -5089,8 +5089,8 @@ function getSheetData(sheetName) {
             if (parsedMeta.MediaStartTime !== undefined && parsedMeta.MediaStartTime !== '' && (!row.MediaStartTime || row.MediaStartTime === '-')) row.MediaStartTime = String(parsedMeta.MediaStartTime);
             if (parsedMeta.MediaEndTime !== undefined && parsedMeta.MediaEndTime !== '' && (!row.MediaEndTime || row.MediaEndTime === '-')) row.MediaEndTime = String(parsedMeta.MediaEndTime);
             if (parsedMeta.AudioBaseWpm !== undefined && parsedMeta.AudioBaseWpm !== '' && (!row.AudioBaseWpm || row.AudioBaseWpm === '-')) {
-              var parsedMetaWpm = parseInt(String(parsedMeta.AudioBaseWpm), 10);
-              if (parsedMetaWpm >= 40 && parsedMetaWpm <= 240) row.AudioBaseWpm = parsedMetaWpm;
+              var parsedMetaWpm = Math.round((parseFloat(String(parsedMeta.AudioBaseWpm)) || 0) * 100) / 100;
+              if (parsedMetaWpm >= 40 && parsedMetaWpm <= 250) row.AudioBaseWpm = parsedMetaWpm;
             }
             if (Array.isArray(parsedMeta.MergedAudioTracks) && parsedMeta.MergedAudioTracks.length > 0) row.MergedAudioTracks = parsedMeta.MergedAudioTracks;
           }
@@ -8081,8 +8081,8 @@ function handleUploadMaterial(payload) {
     if (payload.mediaStartTime !== undefined || payload.MediaStartTime !== undefined) metaObj.MediaStartTime = String(payload.mediaStartTime !== undefined ? payload.mediaStartTime : payload.MediaStartTime).trim();
     if (payload.mediaEndTime !== undefined || payload.MediaEndTime !== undefined) metaObj.MediaEndTime = String(payload.mediaEndTime !== undefined ? payload.mediaEndTime : payload.MediaEndTime).trim();
     var rawAudioBaseWpmUp = payload.audioBaseWpm !== undefined ? payload.audioBaseWpm : (payload.AudioBaseWpm !== undefined ? payload.AudioBaseWpm : metaObj.AudioBaseWpm);
-    var parsedAudioBaseWpmUp = parseInt(String(rawAudioBaseWpmUp || ''), 10);
-    if (parsedAudioBaseWpmUp >= 40 && parsedAudioBaseWpmUp <= 240) {
+    var parsedAudioBaseWpmUp = Math.round((parseFloat(String(rawAudioBaseWpmUp || '')) || 0) * 100) / 100;
+    if (parsedAudioBaseWpmUp >= 40 && parsedAudioBaseWpmUp <= 250) {
       metaObj.AudioBaseWpm = parsedAudioBaseWpmUp;
     }
     if (Array.isArray(payload.mergedAudioTracks)) {
@@ -8406,8 +8406,8 @@ function handleUpdateMaterial(payload) {
           if (payload.mediaStartTime !== undefined || payload.MediaStartTime !== undefined) existingMeta.MediaStartTime = String(payload.mediaStartTime !== undefined ? payload.mediaStartTime : payload.MediaStartTime).trim();
           if (payload.mediaEndTime !== undefined || payload.MediaEndTime !== undefined) existingMeta.MediaEndTime = String(payload.mediaEndTime !== undefined ? payload.mediaEndTime : payload.MediaEndTime).trim();
           if (payload.audioBaseWpm !== undefined || payload.AudioBaseWpm !== undefined) {
-            var updBaseWpm = parseInt(String(payload.audioBaseWpm !== undefined ? payload.audioBaseWpm : payload.AudioBaseWpm || ''), 10);
-            existingMeta.AudioBaseWpm = (updBaseWpm >= 40 && updBaseWpm <= 240) ? updBaseWpm : '';
+            var updBaseWpm = Math.round((parseFloat(String(payload.audioBaseWpm !== undefined ? payload.audioBaseWpm : payload.AudioBaseWpm || '')) || 0) * 100) / 100;
+            existingMeta.AudioBaseWpm = (updBaseWpm >= 40 && updBaseWpm <= 250) ? updBaseWpm : '';
           }
           if (Array.isArray(payload.mergedAudioTracks)) {
             existingMeta.MergedAudioTracks = payload.mergedAudioTracks.filter(function(t) { return t && t.url; }).map(function(t, idx) {

@@ -6,7 +6,7 @@ import { buildAllowedDictationWpmOptions, clampDictationWpmForSource } from './p
 
 const read = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
 
-test('Dictation WPM selector and clamping snap strictly to multiples of 5 while keeping exact baseWpm', () => {
+test('Dictation WPM selector and clamping floor strictly to just-lower multiple of 5 while keeping exact baseWpm', () => {
   const yt97 = buildAllowedDictationWpmOptions(97, true, false);
   assert.equal(yt97.baseWpm, 97);
   assert.equal(yt97.defaultWpm, 95);
@@ -22,13 +22,36 @@ test('Dictation WPM selector and clamping snap strictly to multiples of 5 while 
   assert.ok(direct97.options.every((w) => w % 5 === 0));
 
   const yt98 = buildAllowedDictationWpmOptions(98, true, false);
-  assert.equal(yt98.defaultWpm, 100);
+  assert.equal(yt98.defaultWpm, 95);
   assert.equal(yt98.maxWpm, 195);
 
+  const yt99 = buildAllowedDictationWpmOptions(99, true, false);
+  assert.equal(yt99.defaultWpm, 95);
+  assert.equal(yt99.maxWpm, 195);
+
+  const ytDecLow = buildAllowedDictationWpmOptions(82.4, true, false);
+  assert.equal(ytDecLow.baseWpm, 82.4);
+  assert.equal(ytDecLow.defaultWpm, 80);
+  assert.equal(ytDecLow.maxWpm, 160);
+
+  const ytDecExact = buildAllowedDictationWpmOptions(82.5, true, false);
+  assert.equal(ytDecExact.baseWpm, 82.5);
+  assert.equal(ytDecExact.defaultWpm, 80);
+  assert.equal(ytDecExact.maxWpm, 165);
+
   assert.equal(clampDictationWpmForSource(97, 97, false, false), 95);
+  assert.equal(clampDictationWpmForSource(99, 99, false, false), 95);
   assert.equal(clampDictationWpmForSource(102, 97, false, false), 100);
-  assert.equal(clampDictationWpmForSource(103, 97, false, false), 105);
+  assert.equal(clampDictationWpmForSource(103, 97, false, false), 100);
+  assert.equal(clampDictationWpmForSource(105, 97, false, false), 105);
   assert.equal(clampDictationWpmForSource(194, 97, true, false), 190);
+  assert.equal(clampDictationWpmForSource(198, 100, true, false), 195);
+
+  const adminHtml = read('src/templates/views/admin.html');
+  assert.ok(adminHtml.includes('id="adm-upload-audio-base-wpm"') && adminHtml.includes('step="any"'), 'Admin audio speed input must allow any value (step="any")');
+
+  const mediaJs = read('src/features/mediaAndDictation.js');
+  assert.ok(!mediaJs.includes('id="audio-tab-custom-wpm-input"'), 'Duplicate enter-value speed input must be removed from Step 1 of 2');
 });
 
 test('All 7 student tabs render unified Enrolled / Not Enrolled badges without combining Enrolled and Unlocked', () => {

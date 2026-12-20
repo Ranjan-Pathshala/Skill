@@ -1297,9 +1297,9 @@ export function normalizeMaterialRecord(m) {
         const rawBaseWpm = Number(m.AudioBaseWpm || m.audioBaseWpm || m.BaseWpm || 0);
         const metaBaseWpm = Number(extraMeta.AudioBaseWpm || extraMeta.audioBaseWpm || extraMeta.BaseWpm || 0);
         if ((!Number.isFinite(rawBaseWpm) || rawBaseWpm < 40) && Number.isFinite(metaBaseWpm) && metaBaseWpm >= 40 && metaBaseWpm <= 250) {
-          m.AudioBaseWpm = Math.round(metaBaseWpm);
+          m.AudioBaseWpm = Math.round(metaBaseWpm * 100) / 100;
         } else if (Number.isFinite(rawBaseWpm) && rawBaseWpm >= 40 && rawBaseWpm <= 250) {
-          m.AudioBaseWpm = Math.round(rawBaseWpm);
+          m.AudioBaseWpm = Math.round(rawBaseWpm * 100) / 100;
           extraMeta.AudioBaseWpm = m.AudioBaseWpm;
         }
         if (Array.isArray(extraMeta.MergedAudioTracks)) {
