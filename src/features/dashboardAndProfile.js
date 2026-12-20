@@ -1342,8 +1342,14 @@ export function renderPromoBanner() {
       const now = new Date();
       const startTimeStr = (banner && banner.startTime) || cloudMeta.startTime || '';
       const stopTimeStr = (banner && banner.stopTime) || cloudMeta.stopTime || '';
-      const startTime = startTimeStr ? new Date(startTimeStr) : null;
-      const stopTime = stopTimeStr ? new Date(stopTimeStr) : null;
+      const parseBannerDateSafe = (raw) => {
+        if (!raw) return null;
+        const norm = String(raw).trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2');
+        const d = new Date(norm);
+        return isNaN(d.getTime()) ? null : d;
+      };
+      const startTime = parseBannerDateSafe(startTimeStr);
+      const stopTime = parseBannerDateSafe(stopTimeStr);
 
       if (stopTime && !isNaN(stopTime.getTime()) && now > stopTime) {
         isForceEnabled = false;
@@ -1403,6 +1409,7 @@ export function renderPromoBanner() {
           const totalChars = activeTopBanners.reduce((acc, s) => acc + s.length, 0) + (activeTopBanners.length - 1) * 18;
           const durationSec = Math.max(18, Math.min(90, Math.round(totalChars * 0.22)));
           marqueeContainer.style.animationDuration = `${durationSec}s`;
+          marqueeContainer.style.animationDelay = `-${Math.max(4, Math.round(durationSec * 0.22))}s`;
         }
       }
     }

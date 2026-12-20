@@ -76,7 +76,7 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       align-items: center;
       white-space: nowrap;
       padding-left: 100%;
-      animation: marqueeRightToLeft 22s linear infinite;
+      animation: marqueeRightToLeft 22s linear -5s infinite;
       will-change: transform;
     }
 

@@ -3000,6 +3000,12 @@ function upsertSettingsScalarMap(kvMap) {
       dupRowsToDelete.push(i + 1);
     }
   }
+  var colBVals = [];
+  for (var ri = 1; ri < data.length; ri++) {
+    colBVals.push([data[ri][1] !== undefined ? data[ri][1] : '']);
+  }
+  var changedIndices = [];
+  var seenChanged = {};
   var toAppend = [];
   for (var k in kvMap) {
     if (!kvMap.hasOwnProperty(k)) continue;
@@ -3010,11 +3016,35 @@ function upsertSettingsScalarMap(kvMap) {
     else if (typeof val === 'boolean') val = val ? 'Yes' : 'No';
     else val = safeSheetCellValue(String(val), 48000);
     if (rowLookup[uk]) {
-      var cellRng = sheet.getRange(rowLookup[uk], 2);
-      try { cellRng.setNumberFormat('@'); } catch (_nfErr3) {}
-      cellRng.setValue(val);
+      var zeroIdx = rowLookup[uk] - 2;
+      if (zeroIdx >= 0 && zeroIdx < colBVals.length) {
+        colBVals[zeroIdx][0] = val;
+        if (!seenChanged[zeroIdx]) {
+          seenChanged[zeroIdx] = true;
+          changedIndices.push(zeroIdx);
+        }
+      }
     } else {
       toAppend.push([uk, val]);
+    }
+  }
+  if (changedIndices.length > 0) {
+    changedIndices.sort(function (a, b) { return a - b; });
+    var runStart = changedIndices[0];
+    var runEnd = changedIndices[0];
+    for (var ci = 1; ci <= changedIndices.length; ci++) {
+      if (ci < changedIndices.length && changedIndices[ci] === runEnd + 1) {
+        runEnd = changedIndices[ci];
+        continue;
+      }
+      var batchSlice = colBVals.slice(runStart, runEnd + 1);
+      var batchRng = sheet.getRange(runStart + 2, 2, batchSlice.length, 1);
+      try { batchRng.setNumberFormat('@'); } catch (_nfErr3) {}
+      batchRng.setValues(batchSlice);
+      if (ci < changedIndices.length) {
+        runStart = changedIndices[ci];
+        runEnd = changedIndices[ci];
+      }
     }
   }
   if (toAppend.length > 0) {
@@ -4559,27 +4589,42 @@ var CACHEABLE_SHEETS = {
   'BOOK_COUPONS': true
 };
 
+// Fast non-cryptographic checksum to detect torn multi-chunk CacheService reads
+function fastChunkChecksum_(str) {
+  var h = 2166136261;
+  var s = String(str || '');
+  var step = s.length > 8192 ? Math.floor(s.length / 2048) : 1;
+  for (var i = 0; i < s.length; i += step) {
+    h ^= s.charCodeAt(i);
+    h = (h * 16777619) >>> 0;
+  }
+  return h.toString(36);
+}
+
 // Multi-chunk CacheService helpers so sheets larger than 95KB are cached reliably (up to ~680KB)
 function cachePutChunked(cache, baseKey, strVal, ttlSec) {
   if (!cache || !strVal) return;
   try {
     var chunkSize = 85000;
+    var metaTag = '';
     if (strVal.length <= chunkSize) {
+      metaTag = '1:' + strVal.length + ':' + fastChunkChecksum_(strVal);
       if (typeof cache.putAll === 'function') {
         var singleMap = {};
-        singleMap[baseKey + '_CNT'] = '1';
+        singleMap[baseKey + '_CNT'] = metaTag;
         singleMap[baseKey + '_0'] = strVal;
         cache.putAll(singleMap, ttlSec);
       } else {
-        cache.put(baseKey + '_CNT', '1', ttlSec);
+        cache.put(baseKey + '_CNT', metaTag, ttlSec);
         cache.put(baseKey + '_0', strVal, ttlSec);
       }
       return;
     }
     var count = Math.ceil(strVal.length / chunkSize);
     if (count > 8) return; // Skip caching only if truly massive (>680KB)
+    metaTag = String(count) + ':' + strVal.length + ':' + fastChunkChecksum_(strVal);
     var batchMap = {};
-    batchMap[baseKey + '_CNT'] = String(count);
+    batchMap[baseKey + '_CNT'] = metaTag;
     for (var i = 0; i < count; i++) {
       batchMap[baseKey + '_' + i] = strVal.slice(i * chunkSize, (i + 1) * chunkSize);
     }
@@ -4607,20 +4652,28 @@ function cacheGetChunked(cache, baseKey) {
       if (cntRaw) firstChunk = cache.get(baseKey + '_0');
     }
     if (!cntRaw) return null;
-    var count = parseInt(cntRaw, 10) || 0;
+    var metaParts = String(cntRaw).split(':');
+    var count = parseInt(metaParts[0], 10) || 0;
+    var expectedLen = metaParts.length >= 2 ? (parseInt(metaParts[1], 10) || -1) : -1;
+    var expectedHash = metaParts.length >= 3 ? String(metaParts[2] || '') : '';
     if (count <= 0 || count > 8) return null;
-    if (count === 1) return firstChunk || null;
     if (!firstChunk) return null;
-    var keys = [];
-    for (var i = 1; i < count; i++) keys.push(baseKey + '_' + i);
-    var map = (typeof cache.getAll === 'function') ? cache.getAll(keys) : {};
-    var parts = [firstChunk];
-    for (var j = 0; j < keys.length; j++) {
-      var part = (typeof cache.getAll === 'function') ? map[keys[j]] : cache.get(keys[j]);
-      if (!part) return null;
-      parts.push(part);
+    var joined = firstChunk;
+    if (count > 1) {
+      var keys = [];
+      for (var i = 1; i < count; i++) keys.push(baseKey + '_' + i);
+      var map = (typeof cache.getAll === 'function') ? cache.getAll(keys) : {};
+      var parts = [firstChunk];
+      for (var j = 0; j < keys.length; j++) {
+        var part = (typeof cache.getAll === 'function') ? map[keys[j]] : cache.get(keys[j]);
+        if (!part) return null;
+        parts.push(part);
+      }
+      joined = parts.join('');
     }
-    return parts.join('');
+    if (expectedLen >= 0 && joined.length !== expectedLen) return null;
+    if (expectedHash && fastChunkChecksum_(joined) !== expectedHash) return null;
+    return joined;
   } catch (e) {
     return null;
   }
@@ -7628,7 +7681,7 @@ function handleGetPublicStats(payload) {
     if (pubCache && pubCacheKey) {
       var serializedPub = JSON.stringify(publicStatsResp);
       if (serializedPub && serializedPub.length < 95000) {
-        pubCache.put(pubCacheKey, serializedPub, 25);
+        pubCache.put(pubCacheKey, serializedPub, 60);
       }
     }
   } catch (_pubCachePutErr) {}

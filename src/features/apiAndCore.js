@@ -272,7 +272,6 @@ export const QUEUEABLE_WRITE_ACTIONS = {
   'updateDashboardCustomBanner': true,
   'updateDateSpecificBanners': true,
   'saveScheduledLiveTests': true,
-  'publishLiveTestRankList': true,
   'saveInstituteBatches': true,
   'renameInstituteBatch': true,
   'toggleBatchEnrollment': true,
@@ -478,7 +477,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (persistToSession) {
       try {
         const origin = String(window.location?.origin || '').trim();
-        if (origin) sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
+        if (origin) {
+          sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
+          localStorage.setItem('rp_gas_proxy_unavail_v1', JSON.stringify({ origin, exp: Date.now() + 24 * 60 * 60 * 1000 }));
+        }
       } catch (_stErr) {}
     }
   };
@@ -2447,6 +2449,7 @@ export function renderGlobalWatermark() {
       const text = getWatermarkText();
       
       layers.forEach(layer => {
+        layer.setAttribute('aria-hidden', 'true');
         const targetCount = layer.id === 'global-watermark-layer' ? 36 : 25;
         if (layer.dataset && layer.dataset.rpWmText === text && layer.childElementCount === targetCount) {
           return;
@@ -3196,16 +3199,17 @@ export async function fetchPublicFooterStats(force = false, cacheHydrateOnly = f
       if (typeof window !== 'undefined' && !window.__rpFooterStatsIntervalStarted) {
         window.__rpFooterStatsIntervalStarted = true;
         setInterval(() => {
-          if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-            fetchPublicFooterStats(true);
+          if (typeof document !== 'undefined' && document.visibilityState === 'visible' && navigator.onLine !== false) {
+            fetchPublicFooterStats(false);
           }
-        }, 45000);
+        }, 120000);
       }
 
       _lastPublicFooterStatsFetchAt = Date.now();
       _publicFooterStatsInFlight = (async () => {
         try {
-          const res = await apiCall('getPublicStats', force ? { forceFresh: true } : {}, true);
+          const statsPayload = force ? { forceFresh: true, _quietBackground: true } : { _quietBackground: true };
+          const res = await apiCall('getPublicStats', statsPayload, true);
       if (res && res.success) {
         const rawStats = (res.stats && typeof res.stats === 'object') ? res.stats : res;
         const authoritative = resolveAuthoritativeFooterStats({
@@ -4669,7 +4673,8 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
             const executeHttpPost = async (targetUrl, overrideSignal) => {
               const isProxyMode = targetUrl === '/api/gas-proxy';
               const bodyStr = JSON.stringify({ action: action, payload: payload });
-              const useKeepalive = (keepAliveOnNav || action === 'saveTestHistory' || action === 'logActivity') && bodyStr.length <= 60000;
+              // Keep keepalive strictly for small payloads so large saveTestHistory POSTs never hit the shared 64KB browser quota or fail on GAS cross-origin 302 redirects
+              const useKeepalive = (keepAliveOnNav || action === 'logActivity') && bodyStr.length <= 8192;
               const response = await fetch(targetUrl, {
                 method: 'POST',
                 redirect: 'follow',
@@ -7316,8 +7321,8 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     'createSubtab', 'deleteSubtab', 'renameSubtab', 'manageSubtab',
     'saveEvaluationRules', 'deleteEvaluationRule',
     'saveScheduledLiveTests', 'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'deleteInstituteBatch',
-    'saveMaintenance', 'saveDashboardCustomBanner', 'saveDateSpecificBanners',
-    'saveBook', 'saveBookCoupons', 'deleteBook', 'submitBookOrder', 'updateBookOrderStatus',
+    'updateMaintenanceSettings', 'updateBannerSettings', 'updateDashboardCustomBanner', 'updateDateSpecificBanners',
+    'saveBook', 'saveBookCoupons', 'deleteBook', 'submitBookOrder', 'updateBookOrderStatus', 'saveBookOrderTracking', 'requestBookRefund', 'reviewBookRefund',
     'saveFeeConfig', 'submitStudentFeePayment', 'verifyFeePayment'
   ]);
   portalHooks.on('afterApiSuccess', (action) => {

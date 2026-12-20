@@ -71,7 +71,7 @@ async function precacheAssetsFromIndexHtml(htmlText) {
     assetUrls.map(async (assetUrl) => {
       const existing = await assetCache.match(assetUrl, { ignoreSearch: true });
       if (existing) return;
-      const res = await fetch(assetUrl, { cache: 'no-store' });
+      const res = await fetch(assetUrl, { cache: 'default' });
       if (res && res.ok) {
         await assetCache.put(assetUrl, toCleanResponse(res));
       }

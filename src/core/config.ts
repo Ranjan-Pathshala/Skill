@@ -34,6 +34,22 @@ export function isKnownStaticHost(): boolean {
     if (origin && typeof sessionStorage !== 'undefined' && sessionStorage.getItem('rp_gas_proxy_unavail_v1') === origin) {
       return true;
     }
+    if (origin && typeof localStorage !== 'undefined') {
+      const rawPersisted = localStorage.getItem('rp_gas_proxy_unavail_v1');
+      if (rawPersisted) {
+        try {
+          const parsed = JSON.parse(rawPersisted);
+          if (parsed && parsed.origin === origin && Number(parsed.exp) > Date.now()) {
+            return true;
+          }
+          if (parsed && parsed.origin === origin && Number(parsed.exp) <= Date.now()) {
+            localStorage.removeItem('rp_gas_proxy_unavail_v1');
+          }
+        } catch (_parseErr) {
+          localStorage.removeItem('rp_gas_proxy_unavail_v1');
+        }
+      }
+    }
   } catch (_err) {}
   return false;
 }
