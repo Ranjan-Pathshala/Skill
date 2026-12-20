@@ -295,6 +295,9 @@ export function buildAllowedDictationWpmOptions(
   const defaultWpm = Math.max(minWpm, Math.min(maxWpm, roundedBase));
 
   const optSet = new Set<number>();
+  for (let w = minWpm; w <= maxWpm; w += 5) {
+    optSet.add(w);
+  }
   for (const w of STANDARD_DICTATION_WPM_PRESETS) {
     if (w >= minWpm && w <= maxWpm && w % 5 === 0) optSet.add(w);
   }

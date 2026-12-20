@@ -4263,13 +4263,14 @@ export async function launchScheduledLiveTest(liveTestId) {
 
         const ltCat = normalizeLiveTestCategoryKey(lt.category || lt.type, lt) || 'typingtest';
 
-        // Ensure evaluation rules are loaded from server/cache before resolving rule key
-        if (typeof window.ensureEvaluationRulesHydrated === 'function') {
-          await window.ensureEvaluationRulesHydrated(lt.evalRuleKey || '');
-        }
+        // Kick off evaluation rule hydration immediately so it runs in parallel with material hydration
+        const evalRuleHydratePromise = (typeof window.ensureEvaluationRulesHydrated === 'function')
+          ? Promise.resolve(window.ensureEvaluationRulesHydrated(lt.evalRuleKey || '')).catch(() => {})
+          : Promise.resolve();
 
         // #33: Combined Multi-Type Live Test Orchestrator with Timing/Lock Modes & Top Section Tabs
         if (ltCat === 'combined' && Array.isArray(lt.combinedParts) && lt.combinedParts.length >= 2) {
+          await evalRuleHydratePromise;
           const timingMode = lt.combinedTimingMode || 'strict_lock';
           const sumStageMins = lt.combinedParts.reduce((acc, part) => {
             const pCat = normalizeLiveTestCategoryKey(part.category || 'typingtest') || 'typingtest';
@@ -4322,7 +4323,11 @@ export async function launchScheduledLiveTest(liveTestId) {
 
           if (!existing || !isMaterialPayloadHydrated(existing, catType)) {
             try {
-              const matRes = await apiCall('getMaterials', { type: 'all', includeScheduled: true }, true);
+              const fastCatalogFetch = apiCall('getMaterials', { type: catType || 'all', includeScheduled: true }, true);
+              const matRes = await Promise.race([
+                fastCatalogFetch,
+                new Promise((resolve) => setTimeout(() => resolve(null), 4500))
+              ]);
               if (matRes && matRes.success && Array.isArray(matRes.materials) && matRes.materials.length > 0) {
                 const byId = new Map();
                 [...(portalState.materialsData || []), ...matRes.materials.map(m => normalizeMaterialRecord(m))].forEach(m => {
@@ -4349,7 +4354,13 @@ export async function launchScheduledLiveTest(liveTestId) {
 
         const ov = lt.customOverrides || {};
         const hasCustomOverridePassage = Boolean(ov.passageText && String(ov.passageText).trim());
-        const hydratedLinkedMat = lt.materialId ? await hydrateTargetLiveMaterial(lt.materialId, ltCat) : null;
+        const skipHeavyMatFetch = hasCustomOverridePassage && ltCat !== 'audio' && (ltCat !== 'pitman' || Boolean(ov.pitmanImageUrl && String(ov.pitmanImageUrl).trim()));
+        const [, hydratedLinkedMat] = await Promise.all([
+          evalRuleHydratePromise,
+          (!lt.materialId || skipHeavyMatFetch)
+            ? Promise.resolve(lt.materialId ? (allKnownMats().find(m => String(m.ID || m.id) === String(lt.materialId)) || null) : null)
+            : hydrateTargetLiveMaterial(lt.materialId, ltCat)
+        ]);
 
         const resolvedRuleKey = resolveLiveTestEvaluationRuleKey(lt);
         const baseRuleObj = (resolvedRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[resolvedRuleKey])
@@ -6062,6 +6073,18 @@ export function syncDictationWpmOptionsAndBounds(opts = {}) {
           : `Target Dictation Speed (up to ${bounds.maxWpm} WPM)`;
       }
 
+      const exactInput = document.getElementById('audio-tab-custom-wpm-input');
+      if (exactInput) {
+        exactInput.min = String(bounds.minWpm);
+        exactInput.max = String(bounds.maxWpm);
+        if (document.activeElement !== exactInput) {
+          exactInput.value = String(targetWpm);
+        }
+        exactInput.title = bounds.isYouTubeCapped
+          ? `Enter exact WPM (plays at nearest multiple of 5, max ${bounds.maxWpm} WPM)`
+          : `Enter exact WPM (plays at nearest multiple of 5, max ${bounds.maxWpm} WPM)`;
+      }
+
       const pyrMaxEl = document.getElementById('pyramid-target-max-wpm');
       if (pyrMaxEl) {
         pyrMaxEl.max = String(bounds.isYouTubeCapped ? bounds.maxWpm : 250);
@@ -6091,6 +6114,31 @@ export function stepDictationWpmBy5(delta = 5) {
       window.__rpUserManuallyChangedWpm = true;
       setSyncedTargetWpmPace(nextWpm);
     }
+
+export function applyExactDictationWpmInput(rawVal) {
+      const baseWpm = Math.max(40, Math.min(250, Math.round(Number(window.detectedSourceAudioBaseWpm || 80))));
+      const isYt = isActiveDictationYouTubeSource();
+      const isTts = isActiveDictationTtsSource();
+      const bounds = buildAllowedDictationWpmOptions(baseWpm, isYt, isTts);
+      const parsed = Number(rawVal);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        const inputEl = document.getElementById('audio-tab-custom-wpm-input');
+        if (inputEl) inputEl.value = String(currentDictationWpm || bounds.defaultWpm);
+        return;
+      }
+      const nextWpm = clampDictationWpmForSource(parsed, baseWpm, isYt, isTts);
+      window.__rpUserManuallyChangedWpm = true;
+      setSyncedTargetWpmPace(nextWpm);
+      const inputEl = document.getElementById('audio-tab-custom-wpm-input');
+      if (inputEl) inputEl.value = String(nextWpm);
+      if (typeof window.updatePyramidConfigFromInputs === 'function') {
+        try { window.updatePyramidConfigFromInputs(); } catch (_pErr) {}
+      }
+      if (Math.round(parsed) !== nextWpm) {
+        showToast(`🎯 ${Math.round(parsed)} WPM → Playing at ${nextWpm} WPM (multiple of 5${bounds.isYouTubeCapped && parsed > bounds.maxWpm ? `, 2.0x max ${bounds.maxWpm}` : ''})`);
+      }
+    }
+window.applyExactDictationWpmInput = applyExactDictationWpmInput;
 
 window.isAudioSpeedSyncedWithWpm = true;
 
@@ -6164,6 +6212,15 @@ export function updateSyncAudioWpmUI() {
           headerSelect.appendChild(opt);
         }
         headerSelect.value = String(targetWpm);
+      }
+
+      const exactInput = document.getElementById('audio-tab-custom-wpm-input');
+      if (exactInput) {
+        exactInput.min = String(bounds.minWpm);
+        exactInput.max = String(bounds.maxWpm);
+        if (document.activeElement !== exactInput) {
+          exactInput.value = String(targetWpm);
+        }
       }
 
       const slider60140 = document.getElementById('audio-custom-wpm-slider-60-140');
@@ -9370,8 +9427,12 @@ export function initImageDragAndPan() {
       let isPanning = false;
       let panStartX = 0, panStartY = 0, scrollLeftStart = 0, scrollTopStart = 0;
 
+      const isStageOverflowing = () => Boolean(
+        stage.scrollWidth > stage.clientWidth + 2 || stage.scrollHeight > stage.clientHeight + 2
+      );
+
       stage.onmousedown = (e) => {
-        if (customImageZoomLevel <= 1) return;
+        if (!isStageOverflowing() && customImageZoomLevel <= 1) return;
         isPanning = true;
         stage.style.cursor = 'grabbing';
         panStartX = e.pageX - stage.offsetLeft;
@@ -9406,7 +9467,7 @@ export function initImageDragAndPan() {
         stage.addEventListener('wheel', (e) => {
           const meta = window.__activeEmbeddedImageMeta || {};
           if (meta.playlistSource !== 'words') return;
-          if (e.ctrlKey || customImageZoomLevel > 1.05) return;
+          if (e.ctrlKey || isStageOverflowing() || customImageZoomLevel > 1.05) return;
           const dx = e.deltaX || 0;
           const dy = e.deltaY || 0;
           const dominantDelta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
@@ -9421,9 +9482,6 @@ export function initImageDragAndPan() {
         let multiTouch = false;
         let pinchStartDist = 0;
         let pinchStartZoom = 1;
-        let isTouchPanning = false;
-        let touchPanScrollLeft = 0;
-        let touchPanScrollTop = 0;
         let lastImgTapAt = 0;
 
         const calcTouchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
@@ -9432,7 +9490,6 @@ export function initImageDragAndPan() {
           if (!e.touches) return;
           if (e.touches.length === 2) {
             multiTouch = true;
-            isTouchPanning = false;
             pinchStartDist = Math.max(10, calcTouchDist(e.touches[0], e.touches[1]));
             pinchStartZoom = customImageZoomLevel || 1;
             return;
@@ -9445,13 +9502,6 @@ export function initImageDragAndPan() {
           touchStartX = e.touches[0].clientX;
           touchStartY = e.touches[0].clientY;
           touchStartTime = Date.now();
-          if (customImageZoomLevel > 1.05) {
-            isTouchPanning = true;
-            touchPanScrollLeft = stage.scrollLeft;
-            touchPanScrollTop = stage.scrollTop;
-          } else {
-            isTouchPanning = false;
-          }
         }, { passive: true });
 
         stage.addEventListener('touchmove', (e) => {
@@ -9461,20 +9511,14 @@ export function initImageDragAndPan() {
             multiTouch = true;
             const curDist = calcTouchDist(e.touches[0], e.touches[1]);
             const scaleFactor = curDist / Math.max(10, pinchStartDist);
+            customImageFitMode = 'manual';
             customImageZoomLevel = Math.max(0.5, Math.min(4.0, +(pinchStartZoom * scaleFactor).toFixed(2)));
             updateImageTransform();
-            return;
           }
-          if (isTouchPanning && e.touches.length === 1 && customImageZoomLevel > 1.05) {
-            const dx = e.touches[0].clientX - touchStartX;
-            const dy = e.touches[0].clientY - touchStartY;
-            stage.scrollLeft = touchPanScrollLeft - dx;
-            stage.scrollTop = touchPanScrollTop - dy;
-          }
+          // Let native browser momentum scroll handle 1-finger panning in all 4 directions without JS fighting scrollLeft/scrollTop
         }, { passive: false });
 
         stage.addEventListener('touchend', (e) => {
-          isTouchPanning = false;
           if (multiTouch) {
             if (!e.touches || e.touches.length === 0) multiTouch = false;
             return;
@@ -9487,14 +9531,20 @@ export function initImageDragAndPan() {
             const now = Date.now();
             if (now - lastImgTapAt < 300) {
               lastImgTapAt = 0;
-              customImageZoomLevel = customImageZoomLevel > 1.15 ? 1.0 : 2.0;
+              if (customImageZoomLevel > 1.15 && customImageFitMode === 'manual') {
+                customImageFitMode = 'page';
+                customImageZoomLevel = 1.0;
+              } else {
+                customImageFitMode = 'manual';
+                customImageZoomLevel = 2.0;
+              }
               updateImageTransform();
               return;
             }
             lastImgTapAt = now;
             return;
           }
-          if (customImageZoomLevel > 1.05 || dt > 1000) return;
+          if (isStageOverflowing() || customImageZoomLevel > 1.05 || dt > 1000) return;
           if (Math.abs(dx) >= 34 && Math.abs(dx) >= Math.abs(dy) * 0.9) {
             triggerScrollStep(dx < 0 ? 1 : -1);
           } else if (Math.abs(dy) >= 48 && Math.abs(dy) > Math.abs(dx)) {
@@ -9694,8 +9744,10 @@ export function updateImageTransform() {
       }
       if (wrapper) {
         if (boxW > 0) {
-          wrapper.style.width = `${Math.max(boxW, availW)}px`;
+          wrapper.style.width = `${Math.max(boxW + 24, availW)}px`;
           wrapper.style.minWidth = '100%';
+          wrapper.style.padding = '12px';
+          wrapper.style.boxSizing = 'border-box';
         } else {
           wrapper.style.width = customImageZoomLevel > 1 ? `${pct}%` : '100%';
           wrapper.style.minWidth = customImageZoomLevel > 1 ? `${pct}%` : '100%';
@@ -9703,6 +9755,10 @@ export function updateImageTransform() {
       }
       if (stage) {
         stage.style.textAlign = 'left';
+        stage.style.overflowX = 'auto';
+        stage.style.overflowY = 'auto';
+        stage.style.webkitOverflowScrolling = 'touch';
+        stage.style.touchAction = 'pan-x pan-y';
       }
       const badge = document.getElementById('embedded-image-zoom-badge');
       if (badge) {
@@ -10674,7 +10730,7 @@ window._attachAudioStallRecoveryWatchdog = function(audioEl, rawDriveUrl = '') {
         if (window.rpAudioSessionEndedByLimit) return;
         const stWp = audioEl.id === 'stenoshala-dictation-audio' ? window.__rpWordPauseState : null;
         if (stWp && stWp.pausedAtLimit) return;
-        if (retryCount >= 4) return;
+        if (retryCount >= 6) return;
         retryCount += 1;
 
         const savedTime = Math.max(0, Number(audioEl.currentTime || 0));
@@ -10698,9 +10754,14 @@ window._attachAudioStallRecoveryWatchdog = function(audioEl, rawDriveUrl = '') {
           } else {
             const curSrc = audioEl.currentSrc || audioEl.src || audioEl.querySelector('source')?.src || '';
             if (curSrc && /^https?:|^\/api\//i.test(curSrc)) {
-              const sep = curSrc.includes('?') ? '&' : '?';
-              const cleanBase = curSrc.replace(/([?&])_rpr=\d+/g, '').replace(/[?&]$/, '');
-              audioEl.src = `${cleanBase}${cleanBase.includes('?') ? '&' : sep}_rpr=${Date.now()}`;
+              try {
+                const parsedUrl = new URL(curSrc, window.location.origin);
+                parsedUrl.searchParams.set('_rpr', String(Date.now()));
+                audioEl.src = parsedUrl.toString();
+              } catch (_urlErr) {
+                const sep = curSrc.includes('?') ? '&' : '?';
+                audioEl.src = `${curSrc}${sep}_rpr=${Date.now()}`;
+              }
             }
           }
           const onRecoveredMeta = () => {
@@ -10744,11 +10805,27 @@ window._attachAudioStallRecoveryWatchdog = function(audioEl, rawDriveUrl = '') {
           if (!audioEl.paused && !progressed && audioEl.readyState < 3 && audioEl.dataset.rpUserPaused !== 'true') {
             attemptRecover('stalled');
           }
-        }, 5000);
+        }, 4200);
+      };
+
+      const onVisibilityResume = () => {
+        if (document.hidden || !audioEl.isConnected) return;
+        const stWp = audioEl.id === 'stenoshala-dictation-audio' ? window.__rpWordPauseState : null;
+        if (stWp && stWp.pausedAtLimit) return;
+        if (audioEl.dataset.rpSessionStarted === 'true' && audioEl.dataset.rpUserPaused !== 'true' && !audioEl.ended && audioEl.paused) {
+          audioEl.dataset.skipNextAutoBeep = 'true';
+          audioEl.play().catch(() => {});
+        }
       };
 
       audioEl.addEventListener('waiting', scheduleStallCheck);
       audioEl.addEventListener('stalled', scheduleStallCheck);
+      audioEl.addEventListener('suspend', () => {
+        if (!audioEl.paused && audioEl.readyState < 3 && audioEl.dataset.rpUserPaused !== 'true') {
+          scheduleStallCheck();
+        }
+      });
+      document.addEventListener('visibilitychange', onVisibilityResume);
       audioEl.addEventListener('playing', () => {
         clearStallTimer();
         retryCount = 0;
@@ -14176,7 +14253,8 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
                   <div id="rp-dictation-wpm-stepper-box" style="display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; background: var(--background); padding: 3px 6px; border-radius: 8px; border: 1px solid var(--border); max-width: 100%;">
                     <input type="checkbox" id="audio-tab-sync-wpm-toggle" ${window.isAudioSpeedSyncedWithWpm !== false ? 'checked' : ''} onchange="toggleSyncAudioSpeedWithWpm(this.checked)" style="width: 14px; height: 14px; accent-color: var(--primary); margin: 0;" title="Sync playback speed to Target WPM">
                     <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(-5)" style="padding: 3px 7px; min-height: 28px; font-size: 11px; font-weight: 800;">-5</button>
-                    <select id="audio-tab-target-wpm-select" onchange="window.__rpUserManuallyChangedWpm=true; setSyncedTargetWpmPace(this.value); if(typeof window.updatePyramidConfigFromInputs==='function') window.updatePyramidConfigFromInputs();" title="${initialWpmBounds.isYouTubeCapped ? `Stream supports up to 2.0x (${initialWpmBounds.maxWpm} WPM for ${initialWpmBounds.baseWpm} WPM base)` : 'Target Dictation Speed'}" style="width: 92px; margin: 0; padding: 3px 5px; min-height: 28px; font-size: 11.5px; font-weight: 800;">
+                    <input type="number" id="audio-tab-custom-wpm-input" class="form-control mono-num" value="${currentDictationWpm}" min="${initialWpmBounds.minWpm}" max="${initialWpmBounds.maxWpm}" step="5" inputmode="numeric" aria-label="Exact Target WPM" placeholder="WPM" title="Enter exact WPM (auto-snaps to multiple of 5, max ${initialWpmBounds.maxWpm} WPM)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.applyExactDictationWpmInput(this.value);this.blur();}" onblur="window.applyExactDictationWpmInput(this.value)" style="width: 62px; margin: 0; padding: 3px 6px; min-height: 28px; font-size: 11.5px; font-weight: 800; text-align: center;">
+                    <select id="audio-tab-target-wpm-select" onchange="window.__rpUserManuallyChangedWpm=true; setSyncedTargetWpmPace(this.value); if(typeof window.updatePyramidConfigFromInputs==='function') window.updatePyramidConfigFromInputs();" title="${initialWpmBounds.isYouTubeCapped ? `Stream supports up to 2.0x (${initialWpmBounds.maxWpm} WPM for ${initialWpmBounds.baseWpm} WPM base)` : 'Target Dictation Speed'}" style="width: 88px; margin: 0; padding: 3px 5px; min-height: 28px; font-size: 11.5px; font-weight: 800;">
                       ${initialWpmBounds.options.map(w => `<option value="${w}" ${currentDictationWpm === w ? 'selected' : ''}>${w} WPM</option>`).join('')}
                     </select>
                     <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(5)" style="padding: 3px 7px; min-height: 28px; font-size: 11px; font-weight: 800;">+5</button>
@@ -15409,7 +15487,19 @@ function _speakPassageInSafeChunks(passageText, cfg = {}) {
         utter.onerror = (ev) => {
           if (mySession !== window.__rpTtsSessionToken) return;
           const errType = ev && ev.error ? String(ev.error) : '';
-          if (errType === 'canceled' || errType === 'interrupted') return;
+          if (errType === 'canceled') return;
+          if (errType === 'interrupted') {
+            if (!qState.paused && qState.active && !qState._retriedIdxMap?.[qState.index]) {
+              qState._retriedIdxMap = qState._retriedIdxMap || {};
+              qState._retriedIdxMap[qState.index] = true;
+              setTimeout(() => {
+                if (mySession === window.__rpTtsSessionToken && qState.active && !qState.paused) {
+                  speakChunkAtIndex();
+                }
+              }, 260);
+            }
+            return;
+          }
           chunkFinished = true;
           // Advance past a transient synthesis glitch instead of stopping the dictation dead!
           qState.spokenWords = chunkStartWords + chunkObj.wordCount;
@@ -15433,7 +15523,8 @@ function _speakPassageInSafeChunks(passageText, cfg = {}) {
       };
 
       qState.speakNext = speakChunkAtIndex;
-      // Chromium stall watchdog: only advance to next chunk if speech started and Chrome dropped onend (never interrupt initial start)
+      let lastResumePulseMs = Date.now();
+      // Chromium stall watchdog + 11s pause/resume keepalive to prevent Chrome's ~15s silent TTS cutoff
       qState.keepaliveId = setInterval(() => {
         if (mySession !== window.__rpTtsSessionToken || !qState.active) {
           clearInterval(qState.keepaliveId);
@@ -15443,10 +15534,18 @@ function _speakPassageInSafeChunks(passageText, cfg = {}) {
         if (qState.paused || window.speechSynthesis.paused) {
           lastObservedSpeakMs = Date.now();
           speakDispatchedAt = Date.now();
+          lastResumePulseMs = Date.now();
           return;
         }
         if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
           lastObservedSpeakMs = Date.now();
+          if (!document.hidden && window.speechSynthesis.speaking && Date.now() - lastResumePulseMs > 11000) {
+            lastResumePulseMs = Date.now();
+            try {
+              window.speechSynthesis.pause();
+              window.speechSynthesis.resume();
+            } catch (_kpErr) {}
+          }
           return;
         }
         const curChunk = qState.chunks[qState.index];
