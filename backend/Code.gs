@@ -532,7 +532,7 @@ function dispatchPortalAction(action, payload) {
     }
 
     if (!DbConnectionManager.getSpreadsheet()) {
-      return { success: false, message: 'Google Sheet not linked to Apps Script. Open Extensions -> Apps Script from inside your Google Sheet (or set SPREADSHEET_ID in Script Properties) and redeploy.' };
+      return { success: false, message: 'Portal database is not connected. Please contact the administrator.' };
     }
 
     initSheetsOnce();
@@ -8741,7 +8741,7 @@ function handleSaveContentAutoDeletePolicy(payload) {
     activityType: 'CONTENT_AUTODELETE_POLICY',
     details: 'Saved Content Auto-Delete Policy (Enabled: ' + policy.enabled + ', Max Age: ' + policy.defaultDays + 'd, Target: ' + policy.targetTypes.join(',') + ', Purge Expired: ' + policy.deleteExpiredAutomatically + ', Time: ' + policy.scheduleTime + ')'
   });
-  return { success: true, policy: policy, message: 'Content Auto-Delete policy saved to Google Sheet (Daily Time: ' + policy.scheduleTime + ').' };
+  return { success: true, policy: policy, message: 'Content Auto-Delete policy saved to cloud database (Daily Time: ' + policy.scheduleTime + ').' };
 }
 
 function handlePurgeExpiredMaterials(payload) {
@@ -8937,7 +8937,7 @@ function handleSetupAutoDeleteMaterialsTrigger(payload) {
       .atHour(hr)
       .nearMinute(mn)
       .create();
-    return { success: true, scheduleTime: schedTime, message: 'Daily Auto-Delete trigger scheduled & saved to Google Sheet (runs every day at ' + schedTime + ').' };
+    return { success: true, scheduleTime: schedTime, message: 'Daily Auto-Delete trigger scheduled & saved to cloud database (runs every day at ' + schedTime + ').' };
   } catch (e) {
     return { success: false, message: 'Could not configure scheduled task: ' + String(e) };
   }
@@ -11640,7 +11640,7 @@ function handleGetDriveFileBase64(payload) {
     if (match && match[1]) fileId = match[1];
   }
   if (fileId && !/^[a-zA-Z0-9_-]{10,120}$/.test(fileId)) {
-    return { success: false, message: 'Invalid Google Drive file identifier.' };
+    return { success: false, message: 'Invalid cloud file identifier.' };
   }
 
   // Block accessing the portal's own database spreadsheet
@@ -15065,7 +15065,7 @@ function handleCreateSpreadsheetBackup(payload) {
   try {
     var ss = DbConnectionManager.getSpreadsheet();
     if (!ss) {
-      return { success: false, message: 'Active Google Spreadsheet could not be accessed.' };
+      return { success: false, message: 'Portal database could not be accessed.' };
     }
     var tz = DbConnectionManager.getTimeZone();
     var dateStamp = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
@@ -19415,7 +19415,7 @@ function handleUploadAudioToDrive(payload) {
   var rawData = String(payload.audioDataUrl || payload.base64Data || '').trim();
   var fileName = sanitizeInput(String(payload.fileName || ('Dictation_' + Date.now() + '.mp3')).trim()).replace(/[^a-zA-Z0-9._-]/g, '_');
   if (!rawData) {
-    return { success: false, message: 'Audio file data is required for Google Drive upload.' };
+    return { success: false, message: 'Audio file data is required for cloud upload.' };
   }
   if (typeof DriveApp === 'undefined') {
     return { success: false, message: 'Cloud storage service is not authorized yet.' };
@@ -19448,10 +19448,10 @@ function handleUploadAudioToDrive(payload) {
       fileName: fileName,
       streamUrl: streamUrl,
       previewUrl: previewUrl,
-      message: 'Audio file uploaded to Google Drive Vault (RP_Skill_Media_Vault/Dictation_Audio) with fast streaming link!'
+      message: 'Audio file uploaded to secure cloud storage with fast streaming link!'
     };
   } catch (err) {
-    return { success: false, message: 'Google Drive audio upload failed: ' + err.toString() };
+    return { success: false, message: 'Cloud audio upload failed: ' + err.toString() };
   }
 }
 
@@ -19461,7 +19461,7 @@ function handleUploadImageToDrive(payload) {
   var folderName = sanitizeInput(String(payload.folderName || 'Dashboard_Banners').trim()).replace(/[^a-zA-Z0-9_-]/g, '_') || 'Dashboard_Banners';
   var fileName = sanitizeInput(String(payload.fileName || ('Banner_' + Date.now() + '.jpg')).trim()).replace(/[^a-zA-Z0-9._-]/g, '_');
   if (!rawData) {
-    return { success: false, message: 'Image data is required for Google Drive upload.' };
+    return { success: false, message: 'Image data is required for cloud upload.' };
   }
   if (typeof DriveApp === 'undefined') {
     return { success: false, message: 'Cloud storage service is not authorized yet.' };
@@ -19494,10 +19494,10 @@ function handleUploadImageToDrive(payload) {
       fileName: fileName,
       imageUrl: imageUrl,
       viewUrl: viewUrl,
-      message: 'Photo uploaded cleanly to Google Drive!'
+      message: 'Photo uploaded cleanly to cloud storage!'
     };
   } catch (err) {
-    return { success: false, message: 'Google Drive image upload failed: ' + err.toString() };
+    return { success: false, message: 'Cloud image upload failed: ' + err.toString() };
   }
 }
 
@@ -19507,7 +19507,7 @@ function handleUploadFileToDrive(payload) {
   var folderName = sanitizeInput(String(payload.folderName || 'Portal_Materials').trim()).replace(/[^a-zA-Z0-9_-]/g, '_') || 'Portal_Materials';
   var fileName = sanitizeInput(String(payload.fileName || ('Material_' + Date.now())).trim()).replace(/[^a-zA-Z0-9._-]/g, '_');
   if (!rawData) {
-    return { success: false, message: 'File data is required for Google Drive upload.' };
+    return { success: false, message: 'File data is required for cloud upload.' };
   }
   if (typeof DriveApp === 'undefined') {
     return { success: false, message: 'Cloud storage service is not authorized yet.' };
@@ -19549,10 +19549,10 @@ function handleUploadFileToDrive(payload) {
       viewUrl: viewUrl,
       streamUrl: streamUrl,
       imageUrl: imageUrl,
-      message: 'File uploaded to Google Drive Vault (RP_Skill_Media_Vault/' + folderName + ')!'
+      message: 'File uploaded to secure cloud storage!'
     };
   } catch (err) {
-    return { success: false, message: 'Google Drive file upload failed: ' + err.toString() };
+    return { success: false, message: 'Cloud file upload failed: ' + err.toString() };
   }
 }
 

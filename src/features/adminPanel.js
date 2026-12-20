@@ -7699,10 +7699,10 @@ export async function refreshAdminLiveProctoringMonitor() {
       if (!badge || !details) return;
       try {
         if (window._rpGasProxyUnavailable || (typeof window.isKnownStaticHost === 'function' && window.isKnownStaticHost())) {
-          badge.textContent = 'Apps Script Mode';
+          badge.textContent = 'Cloud Mode';
           badge.style.background = 'rgba(100,116,139,0.12)';
           badge.style.color = '#64748b';
-          details.innerHTML = `<span style="color:var(--text-muted);">Live proctoring telemetry requires the optional Node server runtime. Apps Script backend is active.</span>`;
+          details.innerHTML = `<span style="color:var(--text-muted);">Live proctoring telemetry is unavailable in standard cloud mode.</span>`;
           return;
         }
         const u = portalState.currentUser;
@@ -10217,7 +10217,7 @@ export async function mergeSelectedLocalAudioFiles() {
               <a href="${blobUrl}" download="merged-dictation-${Date.now()}.wav" class="btn btn-primary btn-sm" style="text-decoration:none;">
                 <i class="fa-solid fa-download"></i> Download Merged WAV (${sizeMb} MB)
               </a>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('adm-upload-url').value = window.__lastMergedAdminWavUrl || ''; showToast('Filled merged audio URL for current session! For permanent cloud hosting, upload the downloaded WAV to Drive/GitHub/Supabase and paste its link.');">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('adm-upload-url').value = window.__lastMergedAdminWavUrl || ''; showToast('Filled merged audio URL for current session! For permanent hosting, upload the downloaded WAV to cloud storage and paste its link.');">
                 <i class="fa-solid fa-link"></i> Use in Session URL Box
               </button>
               <span style="font-size:11px; color:var(--text-muted);">Tip: Upload the downloaded WAV to your cloud storage and paste the permanent link above.</span>
@@ -13480,7 +13480,7 @@ window.toggleMandatoryMobileVerificationSetting = async function(enabled) {
       window.syncMandatoryMobileVerificationUI(Boolean(res.enabled));
       if (portalState.globalData) portalState.globalData.mandatoryMobileVerification = Boolean(res.enabled);
       if (typeof showToast === 'function') {
-        showToast(res.enabled ? '🔒 Mandatory Mobile Verification turned ON (saved to Google Sheets).' : '✅ Mandatory Mobile Verification turned OFF — users will not be blocked by mobile OTP.');
+        showToast(res.enabled ? '🔒 Mandatory Mobile Verification turned ON (saved to cloud).' : '✅ Mandatory Mobile Verification turned OFF — users will not be blocked by mobile OTP.');
       }
     } else {
       window.syncMandatoryMobileVerificationUI(!targetVal);
@@ -14341,7 +14341,7 @@ function setAdminSystemHealthStatus(htmlMessage, tone = 'info') {
 
 export async function runAdminCloudSpreadsheetBackup() {
   if (typeof window.showInstantPortalActionLoader === 'function') {
-    window.showInstantPortalActionLoader('Creating Cloud Backup…', 'Copying master Google Sheets database safely into Google Drive');
+    window.showInstantPortalActionLoader('Creating Cloud Backup…', 'Copying master portal database safely to secure cloud storage');
   }
   try {
     const res = await apiCall('createSpreadsheetBackup', {}, false);
@@ -14352,7 +14352,7 @@ export async function runAdminCloudSpreadsheetBackup() {
         ? ` <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline; font-weight:900; color:inherit;">Open Backup File</a>`
         : '';
       setAdminSystemHealthStatus(`✅ Cloud Backup created: <strong>${safeName}</strong>.${linkHtml}`, 'success');
-      if (typeof showToast === 'function') showToast('✅ Cloud Spreadsheet backup created successfully!');
+      if (typeof showToast === 'function') showToast('✅ Cloud database backup created successfully!');
     } else {
       const msg = (res && res.message) || 'Could not create cloud backup.';
       setAdminSystemHealthStatus(`⚠️ ${escapeHtml(msg)}`, 'error');
@@ -14523,14 +14523,14 @@ function renderAdminAutomationBadges(automations) {
 
 export async function loadAdminSystemAutomationStatus(silent = false) {
   if (!silent && typeof window.showInstantPortalActionLoader === 'function') {
-    window.showInstantPortalActionLoader('Checking Auto-Schedule Status…', 'Reading active Google Apps Script schedules');
+    window.showInstantPortalActionLoader('Checking Auto-Schedule Status…', 'Reading active automated schedules');
   }
   try {
     const res = await apiCall('getSystemAutomationStatus', {}, Boolean(silent));
     if (res && res.automations) {
       renderAdminAutomationBadges(res.automations);
       if (res.triggerWarning) {
-        setAdminSystemHealthStatus(`ℹ️ Schedules loaded from Google Sheets. ${escapeHtml(res.triggerWarning)}`, 'info');
+        setAdminSystemHealthStatus(`ℹ️ Schedules loaded from cloud. ${escapeHtml(res.triggerWarning)}`, 'info');
       } else if (!silent && res.success) {
         setAdminSystemHealthStatus('✅ Synced live Auto-Schedule status from server.', 'info');
       }

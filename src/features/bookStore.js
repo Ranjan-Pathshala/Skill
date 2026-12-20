@@ -2369,12 +2369,12 @@ export async function saveAdminBookBundleEmiSettings() {
       try { localStorage.setItem(BOOK_BUNDLE_EMI_STORAGE_KEY, JSON.stringify(savedCfg)); } catch (_e) {}
       if (portalState.globalData) portalState.globalData.bookBundleEmiConfig = savedCfg;
       if (typeof window.refreshBundleEmiCards === 'function') window.refreshBundleEmiCards();
-      showToast('Bundle Comparison & EMI settings saved to Google Sheets!', 'success');
+      showToast('Bundle Comparison & EMI settings saved to cloud database!', 'success');
     } else {
-      showToast(`Saved locally, but Google Sheets sync failed: ${res?.message || 'Unknown error'}. Please re-deploy backend/Code.gs if needed.`, 'warning');
+      showToast(`Saved locally, but cloud sync failed: ${res?.message || 'Unknown error'}. Please verify the backend service is up to date.`, 'warning');
     }
   } catch (_err) {
-    showToast('Saved locally, but could not reach Google Sheets to persist Bundle Comparison & EMI settings.', 'warning');
+    showToast('Saved locally, but could not reach the cloud database to persist Bundle Comparison & EMI settings.', 'warning');
   }
 }
 window.saveAdminBookBundleEmiSettings = saveAdminBookBundleEmiSettings;
@@ -2394,9 +2394,9 @@ export async function resetAdminBookBundleEmiSettings() {
   try {
     const res = await apiCall('saveBookBundleEmiConfig', { config: defaults }, true);
     if (res && res.success) {
-      showToast('Bundle Comparison & EMI settings reset to defaults on Google Sheets.', 'info');
+      showToast('Bundle Comparison & EMI settings reset to defaults in cloud database.', 'info');
     } else {
-      showToast('Bundle Comparison & EMI settings reset locally (Google Sheets sync pending).', 'warning');
+      showToast('Bundle Comparison & EMI settings reset locally (cloud sync pending).', 'warning');
     }
   } catch (_err) {
     showToast('Bundle Comparison & EMI settings reset locally.', 'info');

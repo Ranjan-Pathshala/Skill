@@ -5925,7 +5925,12 @@ export function initAllPortalFixes() {
     }
     if (window._rpFooterSyncIntervalId) clearInterval(window._rpFooterSyncIntervalId);
     window._rpFooterSyncIntervalId = setInterval(() => {
-      if (!document.hidden && typeof window.syncFooterActiveAndTotalUsers === 'function') {
+      if (
+        !document.hidden &&
+        portalState.activeTab !== 'auth' &&
+        document.getElementById('footer-active-users') &&
+        typeof window.syncFooterActiveAndTotalUsers === 'function'
+      ) {
         window.syncFooterActiveAndTotalUsers();
       }
     }, 30000);

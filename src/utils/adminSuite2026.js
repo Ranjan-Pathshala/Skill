@@ -1104,7 +1104,7 @@ function buildHelpdeskSafetySection() {
       <div style="${headStyle()}">
         <div>
           <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-gauge-high" style="color:${quotaColor};"></i> Email Quota Tracker</h5>
-          <div style="font-size:11.5px; color:var(--text-muted);">Local estimate for Apps Script daily limit (${esc(quota.date)}).</div>
+          <div style="font-size:11.5px; color:var(--text-muted);">Local estimate for daily cloud email quota (${esc(quota.date)}).</div>
         </div>
         <div style="display:flex; gap:6px; align-items:center;">
           <input type="number" id="as-quota-limit-inp" class="form-control" value="${quota.limit}" min="100" max="20000" style="width:92px; min-height:30px; font-size:11.5px; margin:0;" title="Daily Email Limit">

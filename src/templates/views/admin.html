@@ -1100,12 +1100,12 @@
             </div>
 
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
-              <div style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-brands fa-google-drive" style="color: #2563eb;"></i> Direct Google Drive Audio Vault Upload (Fast Streaming Link)</div>
-              <div style="font-size: 11px; color: var(--text-muted);">Uploads single dictation audio directly into <code>RP_Skill_Media_Vault/Dictation_Audio</code> on Google Drive and auto-fills the direct streaming URL above.</div>
+              <div style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-cloud-arrow-up" style="color: #2563eb;"></i> Direct Cloud Audio Vault Upload (Fast Streaming Link)</div>
+              <div style="font-size: 11px; color: var(--text-muted);">Uploads single dictation audio directly to secure cloud storage and auto-fills the direct streaming URL above.</div>
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <input type="file" id="adm-drive-audio-file-input" accept="audio/*" class="form-control" style="flex: 1; min-width: min(100%, 200px); margin: 0; padding: 6px;">
                 <button type="button" id="adm-drive-audio-upload-btn" class="btn btn-primary btn-sm" onclick="if(typeof window.uploadSelectedAudioToDriveVault==='function') window.uploadSelectedAudioToDriveVault()">
-                  <i class="fa-solid fa-cloud-arrow-up"></i> Upload to Google Drive
+                  <i class="fa-solid fa-cloud-arrow-up"></i> Upload to Cloud Storage
                 </button>
               </div>
               <div id="adm-drive-audio-upload-status" style="font-size: 11.5px; color: var(--text-muted);"></div>
@@ -2865,8 +2865,8 @@
             <span style="font-size: 12px; font-weight: 700; color: #0284c7;"><i class="fa-solid fa-cloud-arrow-up"></i> Card 4</span>
             <span class="rp-banner-card-check" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">Click to Open</span>
           </div>
-          <strong style="font-size: 14px; color: var(--secondary);">Cloud Backup &amp; Sheet Archival</strong>
-          <span style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">Run or auto-schedule Drive backups and 90-day Google Sheet archival.</span>
+          <strong style="font-size: 14px; color: var(--secondary);">Cloud Backup &amp; Data Archival</strong>
+          <span style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">Run or auto-schedule cloud backups and 90-day record archival.</span>
         </button>
       </div>
 
@@ -3192,10 +3192,10 @@
             <i class="fa-solid fa-shield-halved"></i> DATABASE HEALTH, BACKUP &amp; AUTO-SCHEDULER
           </div>
           <h4 style="margin: 0; color: var(--secondary); font-size: 16px; font-weight: 800;">
-            <i class="fa-solid fa-cloud-arrow-up" style="color: #0284c7;"></i> Cloud Backup &amp; Sheet Archival
+            <i class="fa-solid fa-cloud-arrow-up" style="color: #0284c7;"></i> Cloud Backup &amp; Data Archival
           </h4>
           <p style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">
-            Run immediately or configure automatic Google Sheets schedules for Drive backups and 90-day archival. (All Email, Telegram &amp; Live Exam reminders are managed in <strong>Alerts, Email &amp; Telegram</strong>.)
+            Run immediately or configure automatic schedules for cloud backups and 90-day archival. (All Email, Telegram &amp; Live Exam reminders are managed in <strong>Alerts, Email &amp; Telegram</strong>.)
           </p>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" style="font-weight: 800;" onclick="loadAdminSystemAutomationStatus(false)">
@@ -3210,7 +3210,7 @@
             <div style="font-size: 13px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-database" style="color: #0284c7;"></i> Cloud Backup</div>
             <span id="auto-status-cloudBackup" style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(148,163,184,0.18); color: var(--text-muted);">Auto: OFF</span>
           </div>
-          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Creates a timestamped full copy of the portal Spreadsheet in Google Drive.</p>
+          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Creates a timestamped full copy of the portal database in secure cloud storage.</p>
           <div id="auto-lastrun-cloudBackup" style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Last run: Not yet</div>
           <button type="button" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; font-weight: 800;" onclick="runAdminCloudSpreadsheetBackup()">
             <i class="fa-solid fa-cloud-arrow-up"></i> Create Backup Now

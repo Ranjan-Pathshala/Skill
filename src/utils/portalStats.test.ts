@@ -547,7 +547,7 @@ test('Pre-launch full audit, UX isolation, security & performance invariants', (
   const mediaSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
   assert.ok(mountShellTs.includes("isKnownStaticHost()") && mountShellTs.includes('./logo.png'), 'mountShell.ts must avoid 404 /api/media-proxy calls for #app-logo on static hosts');
   assert.ok(mediaSrc.includes('_rpGasProxyUnavailable') && mediaSrc.includes('canTryCloudRelay'), 'mediaAndDictation.js must guard proctoring /api/ calls and enable Apps Script PDF relay fallback on static hosts');
-  assert.ok(adminJs.includes("Apps Script Mode"), 'adminPanel.js proctoring monitor must gracefully report Apps Script Mode on static hosts');
+  assert.ok(adminJs.includes("Cloud Mode"), 'adminPanel.js proctoring monitor must gracefully report Cloud Mode on static hosts');
   assert.ok(!authNav.includes('/api/download/'), 'authAndNavigation.js must not reference nonexistent /api/download routes');
   assert.ok(apiCore.includes("DEFAULT_LOGO_CDN_URL"), 'apiAndCore.js must provide CDN logo fallback on static hosts');
 });

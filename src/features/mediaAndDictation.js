@@ -6105,26 +6105,6 @@ export function stepDictationWpmBy5(delta = 5) {
       setSyncedTargetWpmPace(nextWpm);
     }
 
-export function applyExactDictationWpmInput(rawVal) {
-      const _rawBase = Number(window.detectedSourceAudioBaseWpm || 80);
-      const baseWpm = Number.isFinite(_rawBase) && _rawBase >= 40 ? Math.min(250, Math.round(_rawBase * 100) / 100) : 80;
-      const isYt = isActiveDictationYouTubeSource();
-      const isTts = isActiveDictationTtsSource();
-      const bounds = buildAllowedDictationWpmOptions(baseWpm, isYt, isTts);
-      const parsed = Number(rawVal);
-      if (!Number.isFinite(parsed) || parsed <= 0) return;
-      const nextWpm = clampDictationWpmForSource(parsed, baseWpm, isYt, isTts);
-      window.__rpUserManuallyChangedWpm = true;
-      setSyncedTargetWpmPace(nextWpm);
-      if (typeof window.updatePyramidConfigFromInputs === 'function') {
-        try { window.updatePyramidConfigFromInputs(); } catch (_pErr) {}
-      }
-      if (Math.round(parsed * 100) / 100 !== nextWpm) {
-        showToast(`🎯 ${Math.round(parsed * 100) / 100} WPM → Playing at ${nextWpm} WPM (multiple of 5${bounds.isYouTubeCapped && parsed > bounds.maxWpm ? `, 2.0x max ${bounds.maxWpm}` : ''})`);
-      }
-    }
-window.applyExactDictationWpmInput = applyExactDictationWpmInput;
-
 window.isAudioSpeedSyncedWithWpm = true;
 
 window.detectedSourceAudioBaseWpm = 80;

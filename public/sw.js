@@ -4,7 +4,7 @@
  * safe redirect normalization for standalone WebAPK launches, and zero dev-module interference.
  */
 
-const CACHE_VERSION = 'rp-skill-v10-2026';
+const CACHE_VERSION = 'rp-skill-v12-2026';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 const NAVIGATE_NETWORK_TIMEOUT_MS = 1800;
@@ -205,7 +205,10 @@ self.addEventListener('fetch', (event) => {
       }
 
       const awaitedNet = await networkPromise;
-      return awaitedNet || cached;
+      return awaitedNet || cached || new Response(
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline — RP Skill</title></head><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#0f172a;text-align:center;padding:24px;"><div><h2 style="margin:0 0 8px;">You are offline</h2><p style="margin:0 0 16px;color:#475569;">Please check your internet connection and reload.</p><button onclick="location.reload()" style="padding:10px 18px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;">Retry</button></div></body></html>',
+        { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+      );
     })());
     return;
   }

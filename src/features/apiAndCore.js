@@ -3393,7 +3393,8 @@ export async function fetchPublicFooterStats(force = false, cacheHydrateOnly = f
 
       if (typeof window !== 'undefined' && !window.__rpFooterStatsIntervalStarted) {
         window.__rpFooterStatsIntervalStarted = true;
-        setInterval(() => {
+        if (window._rpFooterStatsIntervalId) clearInterval(window._rpFooterStatsIntervalId);
+        window._rpFooterStatsIntervalId = setInterval(() => {
           if (typeof document !== 'undefined' && document.visibilityState === 'visible' && navigator.onLine !== false) {
             fetchPublicFooterStats(false);
           }
@@ -4892,7 +4893,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
 
             const runStandaloneGasFallback = async (overrideGasUrl) => {
               const targetGas = String(overrideGasUrl || standaloneUrl || defaultGasUrl || '').trim();
-              if (!targetGas) throw new Error('No Apps Script endpoint configured');
+              if (!targetGas) throw new Error('No backend endpoint configured');
               const fbCtrl = new AbortController();
               const fbTimeoutMs = timeoutBudget.fallbackTimeoutMs;
               const fbTimer = setTimeout(() => { try { fbCtrl.abort(); } catch (_a) {} }, fbTimeoutMs);

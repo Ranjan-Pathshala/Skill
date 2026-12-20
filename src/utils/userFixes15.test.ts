@@ -52,6 +52,7 @@ test('Dictation WPM selector and clamping floor strictly to just-lower multiple 
 
   const mediaJs = read('src/features/mediaAndDictation.js');
   assert.ok(!mediaJs.includes('id="audio-tab-custom-wpm-input"'), 'Duplicate enter-value speed input must be removed from Step 1 of 2');
+  assert.ok(!mediaJs.includes('applyExactDictationWpmInput'), 'Dead applyExactDictationWpmInput helper must be removed');
 });
 
 test('All 7 student tabs render unified Enrolled / Not Enrolled badges without combining Enrolled and Unlocked', () => {
