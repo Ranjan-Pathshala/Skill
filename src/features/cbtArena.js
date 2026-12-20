@@ -4207,7 +4207,8 @@ window.syncCbtSubmitButtonsState = function() {
       }
     }
     if (bottomSubmitTestBtn) {
-      bottomSubmitTestBtn.style.setProperty('display', (!isMobileViewport && paletteCollapsed) ? 'inline-flex' : 'none', 'important');
+      const isSscDesktopTheme = window._rpActiveCbtInterfaceTheme === 'ssc';
+      bottomSubmitTestBtn.style.setProperty('display', (!isMobileViewport && (isSscDesktopTheme || paletteCollapsed)) ? 'inline-flex' : 'none', 'important');
       bottomSubmitTestBtn.disabled = !allSectionsDone;
       bottomSubmitTestBtn.setAttribute('aria-disabled', allSectionsDone ? 'false' : 'true');
       bottomSubmitTestBtn.classList.toggle('is-locked-until-sections-done', !allSectionsDone);

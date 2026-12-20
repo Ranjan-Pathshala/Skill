@@ -536,14 +536,17 @@ export function renderLearningUploadedExercisesGrid() {
         ...(portalState.adminData && Array.isArray(portalState.adminData.subtabs) ? portalState.adminData.subtabs : []),
         ...(portalState.globalData && Array.isArray(portalState.globalData.subtabs) ? portalState.globalData.subtabs : [])
       ];
+      const normalizeLtSub = (s) => String(s || '').replace(/\s+/g, ' ').trim();
       const countBySubLower = new Map();
       const labelBySubLower = new Map();
       allExercises.forEach(ex => {
-        const stName = String(ex.Subtab || ex.subtab || '').trim();
-        const stLower = stName.toLowerCase();
-        if (!stName || stName === '-' || stLower === 'all' || stLower === 'uploaded learning passages' || _isTenFingerOrStudioLabel(stName)) {
+        const rawSt = normalizeLtSub(ex.Subtab || ex.subtab || '');
+        const rawStLower = rawSt.toLowerCase();
+        if (rawSt && rawSt !== '-' && (rawStLower === 'all' || rawStLower === 'uploaded learning passages' || _isTenFingerOrStudioLabel(rawSt))) {
           return;
         }
+        const stName = (!rawSt || rawSt === '-') ? 'General' : rawSt;
+        const stLower = stName.toLowerCase();
         countBySubLower.set(stLower, (countBySubLower.get(stLower) || 0) + 1);
         if (!labelBySubLower.has(stLower)) labelBySubLower.set(stLower, stName);
       });
@@ -553,7 +556,7 @@ export function renderLearningUploadedExercisesGrid() {
         if (!stb) return;
         const stbType = String(stb.Type || stb.type || '').trim();
         if (stbType && !isMaterialTypeMatch(stbType, 'learningtyping')) return;
-        const cleanName = String(stb.SubtabName || '').trim();
+        const cleanName = normalizeLtSub(stb.SubtabName || '');
         const low = cleanName.toLowerCase();
         if (!cleanName || cleanName === '-' || low === 'all' || low === 'uploaded learning passages' || _isTenFingerOrStudioLabel(cleanName)) return;
         if ((countBySubLower.get(low) || 0) > 0 && !subtabMap.has(low)) {
@@ -567,10 +570,12 @@ export function renderLearningUploadedExercisesGrid() {
       });
 
       const subtabList = ['ALL', ...Array.from(subtabMap.values())];
-      if (!window.__activeLearningPassagesSubtab || !subtabList.includes(window.__activeLearningPassagesSubtab)) {
-        window.__activeLearningPassagesSubtab = 'ALL';
-      }
-      const activeSt = window.__activeLearningPassagesSubtab;
+      const curActiveLow = normalizeLtSub(window.__activeLearningPassagesSubtab || 'ALL').toLowerCase();
+      const matchedActive = curActiveLow === 'all'
+        ? 'ALL'
+        : (subtabList.find(s => s.toLowerCase() === curActiveLow) || 'ALL');
+      window.__activeLearningPassagesSubtab = matchedActive;
+      const activeSt = matchedActive;
 
       if (langSelect) {
         langSelect.innerHTML = `<option value="ALL">All Categories (${allExercises.length})</option>` +
@@ -582,6 +587,7 @@ export function renderLearningUploadedExercisesGrid() {
       }
 
       if (subtabBar) {
+        const prevScrollLeft = subtabBar.scrollLeft || 0;
         const subtabShell = subtabBar.parentElement && subtabBar.parentElement.classList.contains('rp-subtabs-scroll-shell')
           ? subtabBar.parentElement
           : null;
@@ -592,7 +598,7 @@ export function renderLearningUploadedExercisesGrid() {
           subtabList.forEach(stName => {
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = `subtab-btn ${activeSt === stName ? 'active' : ''}`;
+            btn.className = `subtab-btn ${activeSt.toLowerCase() === stName.toLowerCase() ? 'active' : ''}`;
             const countInSt = stName === 'ALL'
               ? allExercises.length
               : (countBySubLower.get(stName.toLowerCase()) || 0);
@@ -603,6 +609,7 @@ export function renderLearningUploadedExercisesGrid() {
             };
             subtabBar.appendChild(btn);
           });
+          subtabBar.scrollLeft = prevScrollLeft;
           enhanceScrollableSubtabStrip(subtabBar);
         } else {
           subtabBar.style.display = 'none';
@@ -610,10 +617,15 @@ export function renderLearningUploadedExercisesGrid() {
         }
       }
 
-      const activeStFilter = String(window.__activeLearningPassagesSubtab || 'ALL');
+      const activeStFilter = normalizeLtSub(window.__activeLearningPassagesSubtab || 'ALL');
       let exercises = allExercises;
-      if (activeStFilter !== 'ALL') {
-        exercises = exercises.filter(ex => String(ex.Subtab || ex.subtab || 'General').trim().toLowerCase() === activeStFilter.toLowerCase());
+      if (activeStFilter.toUpperCase() !== 'ALL') {
+        const activeFilterLow = activeStFilter.toLowerCase();
+        exercises = exercises.filter(ex => {
+          const rawExSub = normalizeLtSub(ex.Subtab || ex.subtab || '');
+          const effExSub = (!rawExSub || rawExSub === '-') ? 'general' : rawExSub.toLowerCase();
+          return effExSub === activeFilterLow;
+        });
       }
 
       const countBadge = document.getElementById('learning-passages-count-badge') || document.getElementById('learning-uploaded-count-badge');

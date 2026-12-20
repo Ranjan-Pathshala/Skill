@@ -4118,6 +4118,9 @@ export function getWatermarkText(options = {}) {
       const u = portalState.currentUser;
       if (u) {
         const studentName = String(u.name || 'Student').trim() || 'Student';
+        if (options && options.omitMobile) {
+          return `${brand} : ${studentName}`;
+        }
         const rawMobile = String(u.mobile || u.phone || '').trim();
         let displayMobile = rawMobile;
         if (options && options.maskMobile) {
@@ -4546,11 +4549,12 @@ export function renderSubtabs(type) {
   };
 
   const typeMats = (Array.isArray(portalState.materialsData) ? portalState.materialsData : []).filter(isVisibleCatalogMaterial);
+  const normalizeSubtabKey = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const countBySub = {};
   const labelByLower = {};
   typeMats.forEach(m => {
-    const resolvedName = resolveCategoryName(m);
-    const sKey = resolvedName.toLowerCase();
+    const resolvedName = resolveCategoryName(m).replace(/\s+/g, ' ').trim();
+    const sKey = normalizeSubtabKey(resolvedName);
     countBySub[sKey] = (countBySub[sKey] || 0) + 1;
     if (!labelByLower[sKey]) labelByLower[sKey] = resolvedName;
   });
@@ -4561,9 +4565,9 @@ export function renderSubtabs(type) {
   const seenLower = new Set();
   const orderedSubtabs = [];
   matchingSubtabs.forEach(stb => {
-    const subName = String(stb.SubtabName || '').trim();
+    const subName = String(stb.SubtabName || '').replace(/\s+/g, ' ').trim();
     if (!subName || subName === '-') return;
-    const low = subName.toLowerCase();
+    const low = normalizeSubtabKey(subName);
     if (seenLower.has(low)) return;
     seenLower.add(low);
     orderedSubtabs.push({ SubtabName: subName });

@@ -480,6 +480,7 @@ export function toggleDictation321Cue(checked) {
 
 export function cancel321Cue() {
   _runtime.cueActive = false;
+  if (typeof window !== 'undefined') window.__rpCue321Active = false;
   while (_runtime.cueTimeoutIds.length > 0) {
     clearTimeout(_runtime.cueTimeoutIds.pop());
   }
@@ -513,6 +514,7 @@ export function runOptional321CueThen(onDone) {
   }
   cancel321Cue();
   _runtime.cueActive = true;
+  if (typeof window !== 'undefined') window.__rpCue321Active = true;
   const statusBadge = document.getElementById('stenoshala-audio-verify-status');
   const prefs = getSavedAudioPrefs();
   const vol = Math.min(0.22, Math.max(0.05, Number(prefs.volume ?? 0.85) * 0.18));
@@ -532,6 +534,7 @@ export function runOptional321CueThen(onDone) {
       }
       if (st.done) {
         _runtime.cueActive = false;
+        if (typeof window !== 'undefined') window.__rpCue321Active = false;
         if (typeof onDone === 'function') onDone();
       }
     }, st.delay);
@@ -573,8 +576,15 @@ export function bindAudioPrefsToElement(audioEl) {
   if (!audioEl || audioEl._rpPrefsBound) return;
   audioEl._rpPrefsBound = true;
   const prefs = getSavedAudioPrefs();
-  try { audioEl.volume = prefs.volume; } catch (_e) {}
+  const fxPrefs = typeof window.getAudioVoiceFxPrefs === 'function' ? window.getAudioVoiceFxPrefs() : null;
+  if (!fxPrefs || fxPrefs.volumePercent <= 100) {
+    try { audioEl.volume = prefs.volume; } catch (_e) {}
+  } else {
+    try { audioEl.volume = 1; } catch (_e) {}
+  }
   audioEl.addEventListener('volumechange', () => {
+    const activeFx = typeof window.getAudioVoiceFxPrefs === 'function' ? window.getAudioVoiceFxPrefs() : null;
+    if (activeFx && activeFx.volumePercent > 100) return;
     saveAudioPref({ volume: Math.round(audioEl.volume * 100) / 100 });
   });
   audioEl.addEventListener('ratechange', () => {

@@ -456,7 +456,7 @@ test('Portrait Finger Guide keeps user input visible, Uploaded Passages subtabs 
   assert.ok(examsCss.includes('#cbt-active-interface #cbt-bottom-submit-section-btn,\n  #cbt-active-interface #cbt-bottom-submit-test-btn {\n    display: none !important;\n  }'));
   assert.ok(cbtJs.includes('const isMobileViewport = typeof window !== \'undefined\' && window.innerWidth <= 1023;'));
   assert.ok(cbtJs.includes('(!isMobileViewport && showSecSubmit && paletteCollapsed)'));
-  assert.ok(cbtJs.includes('(!isMobileViewport && paletteCollapsed)'));
+  assert.ok(cbtJs.includes('(!isMobileViewport && (isSscDesktopTheme || paletteCollapsed))'));
 
   // 3.2 CBT Tools drawer removes Admin Rule: Section Locked & Default Paper Lang
   assert.ok(!cbtHtml.includes('id="cbt-sectional-lock-sim-btn"'));

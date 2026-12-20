@@ -1433,8 +1433,8 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       res.setHeader('Content-Length', String(buf.byteLength));
       res.setHeader('Cache-Control', 'private, max-age=1800');
       res.setHeader('X-RP-Cache', 'RANGE-INIT');
-      // Fast background disk warm for >15 MB PDFs so subsequent page seeks stream from SSD with zero upstream flakiness
-      if (isPdfLike && totalSizeFromRange > 15 * 1024 * 1024 && totalSizeFromRange <= MAX_DISK_SINGLE_BYTES && !DISK_CACHE_INDEX.has(cacheKey) && !INFLIGHT_DISK_DOWNLOADS.has(cacheKey)) {
+      // Fast background disk warm for 15–100 MB PDFs only; larger PDFs (100–400 MB+) stream directly via HTTP 206 byte ranges without starving upstream bandwidth
+      if (isPdfLike && totalSizeFromRange > 15 * 1024 * 1024 && totalSizeFromRange <= 100 * 1024 * 1024 && totalSizeFromRange <= MAX_DISK_SINGLE_BYTES && !DISK_CACHE_INDEX.has(cacheKey) && !INFLIGHT_DISK_DOWNLOADS.has(cacheKey)) {
         const warmUrl = finalUrl;
         const warmCookies = finalCookies;
         const warmTotal = totalSizeFromRange;

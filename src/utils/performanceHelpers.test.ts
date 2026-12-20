@@ -364,8 +364,8 @@ test('Total Mistakes never blanks in PDF, Email PDF skips global write lock & ca
     'CBT Submit Section buttons must be strictly mutually exclusive between palette and bottom bar',
   );
   assert.ok(
-    cbtArena.includes("!paletteCollapsed ? 'inline-flex' : 'none'") && cbtArena.includes("(!isMobileViewport && paletteCollapsed) ? 'inline-flex' : 'none'"),
-    'CBT Submit Test buttons must be strictly mutually exclusive between palette and bottom bar',
+    cbtArena.includes("!paletteCollapsed ? 'inline-flex' : 'none'") && cbtArena.includes("(!isMobileViewport && (isSscDesktopTheme || paletteCollapsed)) ? 'inline-flex' : 'none'"),
+    'CBT Submit Test bottom button shows on desktop SSC format or when the palette is collapsed',
   );
 
   const cbtHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/cbttest.html'), 'utf8');

@@ -47,6 +47,8 @@ export function getAudioVoiceFxPrefs() {
 
 let _studentFxSyncTimer = null;
 let _studentFxHydratedUid = '';
+let _studentFxLastLocalEditMs = 0;
+const _fxGuardBoundElements = new WeakSet();
 
 function scheduleStudentFxCloudSync() {
   if (typeof window === 'undefined' || typeof window.apiCall !== 'function') return;
@@ -72,12 +74,14 @@ export async function hydrateStudentEnhancementPrefsFromCloud() {
   const uid = String(window.portalState?.currentUser?.userId || window.portalState?.currentUser?.UserID || '').trim();
   if (!uid || _studentFxHydratedUid === uid) return;
   _studentFxHydratedUid = uid;
+  const startLocalEditMs = _studentFxLastLocalEditMs;
   try {
     const res = await window.apiCall('getStudentFxPrefs', {}, true);
     if (res && res.success && res.prefs && typeof res.prefs === 'object') {
-      if (res.prefs.audioVoiceFx && typeof res.prefs.audioVoiceFx === 'object') {
+      // Never overwrite a user's active local boost/pitch adjustment made before or during hydration
+      if (res.prefs.audioVoiceFx && typeof res.prefs.audioVoiceFx === 'object' && _studentFxLastLocalEditMs === startLocalEditMs) {
         localStorage.setItem(FX_STORAGE_KEY, JSON.stringify(res.prefs.audioVoiceFx));
-        if (typeof window.applyAudioVoiceFxToAll === 'function') window.applyAudioVoiceFxToAll();
+        if (typeof window.applyAudioVoiceFxToAllPlayers === 'function') window.applyAudioVoiceFxToAllPlayers();
       }
       if (res.prefs.typingHallSound && typeof res.prefs.typingHallSound === 'object') {
         localStorage.setItem(TYPING_HALL_STORAGE_KEY, JSON.stringify(res.prefs.typingHallSound));
@@ -89,6 +93,7 @@ export async function hydrateStudentEnhancementPrefsFromCloud() {
 window.hydrateStudentEnhancementPrefsFromCloud = hydrateStudentEnhancementPrefsFromCloud;
 
 function saveAudioVoiceFxPrefs(next) {
+  _studentFxLastLocalEditMs = Date.now();
   try {
     localStorage.setItem(FX_STORAGE_KEY, JSON.stringify(next));
     scheduleStudentFxCloudSync();
@@ -257,6 +262,16 @@ function ensureAudioGraph(audioEl) {
     pitchBus.output.connect(gainNode);
     gainNode.connect(ctx.destination);
     const node = { ctx, source, pitchBus, gainNode, corsBlocked: false };
+    // Keep boost gain locked whenever the browser resumes/suspends the AudioContext
+    if (typeof ctx.addEventListener === 'function') {
+      ctx.addEventListener('statechange', () => {
+        if (ctx.state === 'running') {
+          const p = getAudioVoiceFxPrefs();
+          const v = p.muted ? 0 : Math.max(0, Math.min(3, p.volumePercent / 100));
+          try { gainNode.gain.setValueAtTime(v, ctx.currentTime); } catch { gainNode.gain.value = v; }
+        }
+      });
+    }
     mediaGraphCache.set(audioEl, node);
     return node;
   } catch {
@@ -282,19 +297,53 @@ export function applyAudioVoiceFxToAllPlayers(customPrefs) {
       if ('webkitPreservesPitch' in el) el.webkitPreservesPitch = preserve;
     } catch {}
 
+    if (!_fxGuardBoundElements.has(el)) {
+      _fxGuardBoundElements.add(el);
+      const enforceLockedFx = () => {
+        try { applyAudioVoiceFxToAllPlayers(); } catch {}
+      };
+      ['play', 'playing', 'canplay', 'loadedmetadata', 'volumechange'].forEach((evName) => {
+        el.addEventListener(evName, () => {
+          if (el.dataset.rpEnforcingFx === 'true') return;
+          if (evName === 'volumechange') {
+            const p = getAudioVoiceFxPrefs();
+            if (p.volumePercent > 100 && !p.muted && (el.volume < 0.99 || el.muted)) {
+              enforceLockedFx();
+            }
+            return;
+          }
+          enforceLockedFx();
+        });
+      });
+    }
+
     const graph = ensureAudioGraph(el);
     if (graph && !graph.corsBlocked) {
       if (graph.ctx.state === 'suspended') {
         graph.ctx.resume().catch(() => {});
       }
-      el.muted = false;
-      el.volume = 1;
-      graph.gainNode.gain.value = volNorm;
-      graph.pitchBus.setSemitones(preserve ? prefs.pitchSemitones : 0);
+      el.dataset.rpEnforcingFx = 'true';
+      try {
+        el.muted = false;
+        el.volume = 1;
+        try {
+          graph.gainNode.gain.setValueAtTime(volNorm, graph.ctx.currentTime);
+        } catch {
+          graph.gainNode.gain.value = volNorm;
+        }
+        graph.pitchBus.setSemitones(preserve ? prefs.pitchSemitones : 0);
+      } finally {
+        setTimeout(() => { try { delete el.dataset.rpEnforcingFx; } catch {} }, 60);
+      }
     } else {
       html5CorsNote = true;
-      el.muted = Boolean(prefs.muted);
-      el.volume = Math.max(0, Math.min(1, prefs.volumePercent / 100));
+      el.dataset.rpEnforcingFx = 'true';
+      try {
+        el.muted = Boolean(prefs.muted);
+        el.volume = Math.max(0, Math.min(1, prefs.volumePercent / 100));
+      } finally {
+        setTimeout(() => { try { delete el.dataset.rpEnforcingFx; } catch {} }, 60);
+      }
     }
   });
 

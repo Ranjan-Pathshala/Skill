@@ -2663,8 +2663,56 @@ function _resolveDurationFromStageOrTest(catKey, ruleObj, ovObj, ltObj, matObj) 
         }
       }
 
-      const totalMins = Math.max(0, Number((writingMins + readingMins).toFixed(1)));
-      return { writingDuration: writingMins, readingDuration: readingMins, totalDuration: totalMins };
+      let audioPlayMins = 0;
+      let audioSpeedWpm = 0;
+      if (cat === 'audio') {
+        audioSpeedWpm = Number(
+          ov.speedWpm || lt.speedWpm ||
+          (rule && (rule.targetWpm || rule.requiredWpm || rule.speedWpm)) ||
+          (mat && (mat.BaseWpm || mat.baseWpm)) ||
+          80
+        ) || 80;
+        let passForAudio = (ov.passageText && String(ov.passageText).trim())
+          ? String(ov.passageText).trim()
+          : (mat && typeof _extractLiveMaterialDetails === 'function' ? _extractLiveMaterialDetails(mat, cat).passage : '');
+        if (passForAudio && (ov.wordFrom || ov.wordTo)) {
+          const allW = passForAudio.split(/\s+/).filter(Boolean);
+          if (allW.length > 0) {
+            const fW = Math.max(1, Math.min(allW.length, Number(ov.wordFrom) || 1));
+            const tW = Math.max(fW, Math.min(allW.length, Number(ov.wordTo) || allW.length));
+            passForAudio = allW.slice(fW - 1, tW).join(' ');
+          }
+        }
+        const rangeFallbackW = (Number(ov.wordTo) > 0)
+          ? Math.max(0, Number(ov.wordTo) - Math.max(1, Number(ov.wordFrom) || 1) + 1)
+          : 0;
+        const audioWordCount = (typeof countMasterPassageWords === 'function' ? countMasterPassageWords(passForAudio) : 0)
+          || Number((mat && (mat.WordCount ?? mat.wordCount)) || 0)
+          || rangeFallbackW
+          || 0;
+        if (audioWordCount > 0 && audioSpeedWpm > 0) {
+          audioPlayMins = Math.max(0, Number((audioWordCount / audioSpeedWpm).toFixed(1)));
+        } else {
+          const parseClipSec = (val) => {
+            const s = String(val || '').trim();
+            if (!s) return NaN;
+            const parts = s.split(':').map(Number);
+            if (parts.some((n) => !isFinite(n) || n < 0)) return NaN;
+            if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+            if (parts.length === 2) return parts[0] * 60 + parts[1];
+            return parts.length === 1 ? parts[0] : NaN;
+          };
+          const startSec = parseClipSec(ov.mediaStartTime ?? lt.mediaStartTime);
+          const endSec = parseClipSec(ov.mediaEndTime ?? lt.mediaEndTime);
+          if (isFinite(startSec) && isFinite(endSec) && endSec > startSec) {
+            const baseWpm = Number((mat && (mat.BaseWpm || mat.baseWpm)) || 80) || 80;
+            audioPlayMins = Math.max(0, Number((((endSec - startSec) / 60) * (baseWpm / audioSpeedWpm)).toFixed(1)));
+          }
+        }
+      }
+
+      const totalMins = Math.max(0, Number((writingMins + readingMins + audioPlayMins).toFixed(1)));
+      return { writingDuration: writingMins, readingDuration: readingMins, audioPlayDuration: audioPlayMins, audioSpeedWpm, totalDuration: totalMins };
     }
 
 function _resolveLiveTestCardMeta(lt) {
@@ -2682,6 +2730,7 @@ function _resolveLiveTestCardMeta(lt) {
         let totalQuestions = 0;
         let totalMarksSum = 0;
         let totalDurationSum = 0;
+        let totalAudioPlaySum = 0;
         const combinedStagesMeta = lt.combinedParts.map((part, idx) => {
           const pCat = normalizeLiveTestCategoryKey(part.category || 'typingtest') || 'typingtest';
           const pMeta = getCombinedStageMeta(pCat);
@@ -2697,6 +2746,7 @@ function _resolveLiveTestCardMeta(lt) {
           const pDurInfo = _resolveDurationFromStageOrTest(pCat, pRule, pOv, part, pMat);
           const pDur = pDurInfo.totalDuration;
           totalDurationSum += pDur;
+          totalAudioPlaySum += Number(pDurInfo.audioPlayDuration || 0);
           let pWords = 0;
           let pStrokes = 0;
           let pQuestions = 0;
@@ -2747,6 +2797,8 @@ function _resolveLiveTestCardMeta(lt) {
           evalDuration: effectiveDuration,
           writingDuration: effectiveDuration,
           readingDuration: 0,
+          audioPlayDuration: Number(totalAudioPlaySum.toFixed(1)),
+          audioSpeedWpm: 0,
           rangeLabel: timingModeLabel,
           timingMode,
           timingModeLabel,
@@ -2837,6 +2889,8 @@ function _resolveLiveTestCardMeta(lt) {
         evalDuration,
         writingDuration: durInfo.writingDuration,
         readingDuration: durInfo.readingDuration,
+        audioPlayDuration: durInfo.audioPlayDuration || 0,
+        audioSpeedWpm: durInfo.audioSpeedWpm || 0,
         rangeLabel,
         combinedStagesMeta: null,
         timingMode: '',
@@ -3433,8 +3487,14 @@ export function renderDedicatedLiveTestsTab() {
         }
 
         const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
-        const durationBadgeTitle = (meta.readingDuration > 0 && meta.writingDuration > 0)
-          ? ` title="${escapeHtml(`${meta.readingDuration}m Reading + ${meta.writingDuration}m Transcription`)}"`
+        const durationParts = [];
+        if (meta.audioPlayDuration > 0) {
+          durationParts.push(`${meta.audioPlayDuration}m Audio${meta.audioSpeedWpm > 0 ? ` @ ${meta.audioSpeedWpm} WPM` : ''}`);
+        }
+        if (meta.readingDuration > 0) durationParts.push(`${meta.readingDuration}m Reading`);
+        if (meta.writingDuration > 0) durationParts.push(`${meta.writingDuration}m Transcription`);
+        const durationBadgeTitle = durationParts.length > 1
+          ? ` title="${escapeHtml(durationParts.join(' + '))}"`
           : '';
         const durationChipHtml = meta.evalDuration > 0
           ? `<span class="rp-lt-metric-chip mono-num"${durationBadgeTitle} style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800; max-width:100%;"><i class="fa-solid fa-hourglass-half"></i> Exam Duration: ${escapeHtml(formatLiveExamDurationText(meta.evalDuration))}</span>`
@@ -6186,11 +6246,11 @@ export function _getActiveAudioSessionMaterialId() {
     }
 
 export function _getAuthoritativeDictationPlaybackRate() {
-      const baseWpm = (window.isAudioSpeedSyncedWithWpm !== false && window.detectedSourceAudioBaseWpm) ? Number(window.detectedSourceAudioBaseWpm) : 80;
+      const baseWpm = (window.isAudioSpeedSyncedWithWpm !== false && window.detectedSourceAudioBaseWpm) ? Number(window.detectedSourceAudioBaseWpm) : (Number(window.detectedSourceAudioBaseWpm) || 80);
       const targetWpm = Math.max(40, Math.min(320, Number(currentDictationWpm || baseWpm || 80)));
       const surgeDelta = window.isVariableSpeedDictationEnabled ? (Number(window._activeSurgeWpmDelta) || 0) : 0;
       const effectiveWpm = Math.max(40, Math.min(320, targetWpm + surgeDelta));
-      const rate = window.isAudioSpeedSyncedWithWpm !== false
+      const rate = (window.isAudioSpeedSyncedWithWpm !== false || window.isVariableSpeedDictationEnabled)
         ? (effectiveWpm / Math.max(40, baseWpm))
         : 1.0;
       return Math.max(0.45, Math.min(4.0, Number(rate.toFixed(4))));
@@ -6268,7 +6328,7 @@ export function _reapplyAuthoritativeDictationSpeed(_reason = '') {
               audioElem.playbackRate = fbRate;
             } catch (_e2) {}
           } finally {
-            setTimeout(() => { try { delete audioElem.dataset.rpEnforcingRate; } catch (_d) {} }, 90);
+            setTimeout(() => { try { delete audioElem.dataset.rpEnforcingRate; } catch (_d) {} }, 250);
           }
         }
       });
@@ -7717,12 +7777,16 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       };
 
       try {
-        await ensurePdfJs();
-        if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
-        if (typeof pdfjsLib !== 'undefined') {
-          if (pdfjsLib.GlobalWorkerOptions && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        const pdfJsPromise = ensurePdfJs();
+        pdfJsPromise.catch(() => {});
+        const configurePdfJsWorker = () => {
+          if (typeof pdfjsLib !== 'undefined' && pdfjsLib.GlobalWorkerOptions && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
             pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
           }
+        };
+        configurePdfJsWorker();
+        if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+        if (pdfJsPromise) {
 
           // Instant reopen path 1: reuse already-parsed PDFDocumentProxy from LRU cache
           const cachedDocEntry = _rpPdfDocCache.get(pdfCacheKey);
@@ -7851,7 +7915,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               const runProxyFetchOnce = async (useRange, forcePrepare = false) => {
                 const probeCtrl = new AbortController();
                 _rpActivePdfProbeController = probeCtrl;
-                const probeTimer = setTimeout(() => probeCtrl.abort(), useRange ? 28000 : 32000);
+                const probeTimer = setTimeout(() => probeCtrl.abort(), useRange ? 15000 : 32000);
                 const targetUrl = forcePrepare
                   ? `${protectedProxyUrl}${protectedProxyUrl.includes('?') ? '&' : '?'}prepare=1`
                   : protectedProxyUrl;
@@ -8015,7 +8079,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                         return {
                           range: activeRangeTransport,
                           length: totalBytes,
-                          rangeChunkSize: totalBytes > 20 * 1024 * 1024 ? 1048576 : 524288,
+                          rangeChunkSize: totalBytes > 100 * 1024 * 1024 ? 2097152 : (totalBytes > 20 * 1024 * 1024 ? 1048576 : 524288),
                           disableAutoFetch: true,
                           disableStream: true
                         };
@@ -8242,7 +8306,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                             pdfSource = {
                               range: directRange,
                               length: tot,
-                              rangeChunkSize: tot > 20 * 1024 * 1024 ? 1048576 : 524288,
+                              rangeChunkSize: tot > 100 * 1024 * 1024 ? 2097152 : (tot > 20 * 1024 * 1024 ? 1048576 : 524288),
                               disableAutoFetch: true,
                               disableStream: true
                             };
@@ -8401,6 +8465,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           if (_rpPdfOpenSessionId !== mySessionId) return;
 
           if (!customPdfDoc && pdfSource) {
+            await pdfJsPromise;
+            if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+            configurePdfJsWorker();
+            if (typeof pdfjsLib === 'undefined') {
+              throw new Error('PDF rendering library failed to load.');
+            }
             const statusMsgEl = document.getElementById('custom-pdf-status-msg');
             const setProg = typeof window.__rpSetActivePdfProgressUi === 'function' ? window.__rpSetActivePdfProgressUi : null;
             const startTrickle = typeof window.__rpStartActivePdfTrickle === 'function' ? window.__rpStartActivePdfTrickle : null;
@@ -8456,7 +8526,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                   pdfSource = {
                     range: freshRange,
                     length: rm.totalLength,
-                    rangeChunkSize: rm.totalLength > 20 * 1024 * 1024 ? 1048576 : 524288,
+                    rangeChunkSize: rm.mode === 'gas'
+                      ? (rm.totalLength > 20 * 1024 * 1024 ? 1048576 : 524288)
+                      : (rm.totalLength > 100 * 1024 * 1024 ? 2097152 : (rm.totalLength > 20 * 1024 * 1024 ? 1048576 : 524288)),
                     disableAutoFetch: true,
                     disableStream: true
                   };
@@ -9475,17 +9547,19 @@ export let customImageRotationDeg = 0;
 
 export function updateImageTransform() {
       const wrapper = document.getElementById('zoomable-image-wrapper');
+      const frame = document.getElementById('embedded-image-frame');
       const img = document.getElementById('embedded-modal-img');
       const topBar = document.getElementById('embedded-image-top-bar');
       const isBarHidden = Boolean(topBar && topBar.style.display === 'none');
       const pct = Math.round(customImageZoomLevel * 100);
+      const isQuarterTurn = Math.abs(customImageRotationDeg % 180) === 90;
       if (img) {
         if (customImageZoomLevel === 1) {
           img.style.width = 'auto';
           img.style.maxWidth = '98%';
           img.style.maxHeight = isBarHidden ? 'calc(100dvh - 14px)' : 'calc(100dvh - 54px)';
         } else {
-          img.style.width = `${pct}%`;
+          img.style.width = customImageZoomLevel > 1 ? '100%' : `${pct}%`;
           img.style.maxWidth = 'none';
           img.style.maxHeight = 'none';
         }
@@ -9493,6 +9567,18 @@ export function updateImageTransform() {
       }
       if (wrapper) {
         wrapper.style.width = customImageZoomLevel > 1 ? `${pct}%` : '100%';
+        wrapper.style.minWidth = customImageZoomLevel > 1 ? `${pct}%` : '100%';
+      }
+      if (frame) {
+        if (customImageZoomLevel > 1) {
+          frame.style.width = '100%';
+          frame.style.maxWidth = 'none';
+          frame.style.overflow = 'visible';
+        } else {
+          frame.style.width = 'auto';
+          frame.style.maxWidth = '100%';
+          frame.style.overflow = isQuarterTurn ? 'visible' : 'hidden';
+        }
       }
       const badge = document.getElementById('embedded-image-zoom-badge');
       if (badge) {
@@ -10997,7 +11083,7 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
       const baseTargetWpm = Math.max(40, Math.min(320, Number(currentDictationWpm || 80)));
       const surgeDeltaDisplay = window.isVariableSpeedDictationEnabled ? (Number(window._activeSurgeWpmDelta) || 0) : 0;
       const activeWpm = Math.max(40, Math.min(320, baseTargetWpm + surgeDeltaDisplay));
-      const desiredRate = window.isAudioSpeedSyncedWithWpm !== false
+      const desiredRate = (window.isAudioSpeedSyncedWithWpm !== false || window.isVariableSpeedDictationEnabled)
         ? Math.max(0.45, Math.min(4.0, Number((activeWpm / baseWpm).toFixed(4))))
         : 1.0;
       if (audioEl && !usingTtsFallback && Math.abs((Number(audioEl.playbackRate) || 1) - desiredRate) > 0.004) {
@@ -11006,7 +11092,7 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
           audioEl.defaultPlaybackRate = desiredRate;
           audioEl.playbackRate = desiredRate;
         } catch (_syncRateErr) {} finally {
-          setTimeout(() => { try { delete audioEl.dataset.rpEnforcingRate; } catch (_dErr) {} }, 60);
+          setTimeout(() => { try { delete audioEl.dataset.rpEnforcingRate; } catch (_dErr) {} }, 250);
         }
       }
       const effectiveRate = (audioEl && !usingTtsFallback && Number(audioEl.playbackRate) > 0.2)
@@ -12364,6 +12450,8 @@ export function cancelPreAudioStartAutoBeep() {
 export function playPreAudioStartAutoBeep(onAfterBeep) {
       cancelPreAudioStartAutoBeep();
       window.__rpPreBeepInProgress = true;
+      window._activeSurgeStepCount = 0;
+      window._activeSurgeWpmDelta = 0;
       const statusBadge = document.getElementById('stenoshala-audio-verify-status');
       if (statusBadge) {
         statusBadge.style.color = '#d97706';
@@ -12496,8 +12584,10 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           return;
         }
         if (!fromWordEngine && !options._after321Cue && typeof window.isDictation321CueEnabled === 'function' && window.isDictation321CueEnabled() && typeof window.runOptional321CueThen === 'function') {
+          window._activeSurgeStepCount = 0;
+          window._activeSurgeWpmDelta = 0;
           const startedCue = window.runOptional321CueThen(() => {
-            playOrVerifyStenoshalaDictationAudio('play', { ...options, _after321Cue: true });
+            playOrVerifyStenoshalaDictationAudio('play', { ...options, _after321Cue: true, skipAutoBeep: true });
           });
           if (startedCue) return;
         }
@@ -15784,7 +15874,7 @@ window.applyCurrentWpmSurgeRate = function(advanceStep = false) {
             } catch (_r3) {}
           }
         } finally {
-          setTimeout(() => { try { delete el.dataset.rpEnforcingRate; } catch (_dErr) {} }, 90);
+          setTimeout(() => { try { delete el.dataset.rpEnforcingRate; } catch (_dErr) {} }, 250);
         }
       });
       sendYouTubeAudioCommand('setPlaybackRate', [Math.max(0.25, Math.min(2.0, safeRate))]);
@@ -15818,13 +15908,31 @@ export function toggleVariableSpeedDictationMode(isChecked, opts = {}) {
         window._activeSurgeStepCount = 0;
         window._activeSurgeWpmDelta = 0;
         updateVariableSpeedDictationConfig({ silent: true });
-        window.applyCurrentWpmSurgeRate(false);
+        const isActuallyPlayingAudioNow = () => {
+          if (window.__rpPreBeepInProgress || window.__rpCue321Active) return false;
+          const dAudio = document.getElementById('stenoshala-dictation-audio');
+          const ytEl = document.getElementById('stenoshala-youtube-audio');
+          const html5Active = Boolean(dAudio && !dAudio.paused && !dAudio.ended && dAudio.readyState >= 2);
+          const ytActive = Boolean(ytEl && window.__rpYtDictationPlaying);
+          const ttsActive = Boolean(
+            (window.__rpTtsQueueState && window.__rpTtsQueueState.active && !window.__rpTtsQueueState.paused) ||
+            ('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused)
+          );
+          return html5Active || ytActive || ttsActive;
+        };
+        if (isActuallyPlayingAudioNow()) {
+          window.applyCurrentWpmSurgeRate(false);
+        } else if (badge) {
+          badge.innerText = 'RAMP ARMED';
+          badge.title = '±WPM speed ramp will start once dictation audio begins playing.';
+          badge.style.background = '#eef2ff';
+          badge.style.color = '#4338ca';
+          badge.style.borderColor = '#c7d2fe';
+        }
         portalState.variableSpeedIntervalId = setInterval(() => {
           if (!window.isVariableSpeedDictationEnabled) return;
-          const isPlayingNow = typeof window.isStenoshalaDictationCurrentlyPlaying === 'function'
-            ? window.isStenoshalaDictationCurrentlyPlaying()
-            : true;
-          window.applyCurrentWpmSurgeRate(Boolean(isPlayingNow));
+          if (!isActuallyPlayingAudioNow()) return;
+          window.applyCurrentWpmSurgeRate(true);
         }, 3500);
         if (!silent) {
           showToast('±WPM speed ramp enabled.');
@@ -18439,6 +18547,33 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
     let drawing = false;
     const strokes = (existingAnn && Array.isArray(existingAnn.strokes)) ? JSON.parse(JSON.stringify(existingAnn.strokes)) : [];
     let currentStroke = null;
+    let latestAnnotatedBy = (existingAnn && existingAnn.annotatedBy) ? String(existingAnn.annotatedBy) : '';
+    const invalidateScorecardPdfCache = () => {
+      try { window._rpCachedScorecardPdf = null; } catch (_cErr) {}
+    };
+    window._rpActivePadStateKey = testKey;
+    window.getActiveShorthandPadAnnotationSnapshot = () => {
+      if (window._rpActivePadStateKey !== testKey) return null;
+      const curImgEl = document.getElementById('rp-pad-ann-img');
+      const curNoteIn = document.getElementById('rp-pad-ann-feedback-note');
+      const curRoText = document.getElementById('rp-pad-ann-readonly-note-text');
+      const imgSrc = curImgEl ? String(curImgEl.getAttribute('src') || curImgEl.src || '').trim() : '';
+      const rawOrigSrc = curImgEl ? String(curImgEl.getAttribute('data-rp-orig-src') || '').trim() : '';
+      const validImgSrc = (imgSrc && imgSrc !== '-' && !imgSrc.startsWith('about:')) ? imgSrc : '';
+      const validOrigSrc = (rawOrigSrc && rawOrigSrc !== '-' && !rawOrigSrc.startsWith('about:')) ? rawOrigSrc : '';
+      const noteText = curNoteIn
+        ? String(curNoteIn.value || '').trim()
+        : (curRoText ? String(curRoText.textContent || '').trim() : String((existingAnn && existingAnn.feedbackNote) || '').trim());
+      return {
+        testKey,
+        imageUrl: validImgSrc,
+        rawOrigUrl: validOrigSrc,
+        strokes: strokes.slice(),
+        strokesCount: strokes.length,
+        feedbackNote: noteText,
+        annotatedBy: latestAnnotatedBy
+      };
+    };
 
     const resizeAndRedraw = () => {
       if (!canvas || !imgEl || !ctx) return;
@@ -18508,8 +18643,12 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
         currentStroke.points.push(getNormPt(ev));
         resizeAndRedraw();
       };
-      canvas.onpointerup = () => { drawing = false; currentStroke = null; };
+      canvas.onpointerup = () => { drawing = false; currentStroke = null; invalidateScorecardPdfCache(); };
       canvas.onpointercancel = () => { drawing = false; currentStroke = null; };
+    }
+
+    if (noteIn) {
+      noteIn.addEventListener('input', invalidateScorecardPdfCache);
     }
 
     card.querySelectorAll('#rp-pad-ann-toolbar [data-tool]').forEach((tBtn) => {
@@ -18522,9 +18661,9 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
     });
 
     const undoBtn = document.getElementById('rp-pad-ann-undo');
-    if (undoBtn) undoBtn.onclick = () => { strokes.pop(); resizeAndRedraw(); };
+    if (undoBtn) undoBtn.onclick = () => { strokes.pop(); resizeAndRedraw(); invalidateScorecardPdfCache(); };
     const clearBtn = document.getElementById('rp-pad-ann-clear');
-    if (clearBtn) clearBtn.onclick = () => { strokes.length = 0; resizeAndRedraw(); };
+    if (clearBtn) clearBtn.onclick = () => { strokes.length = 0; resizeAndRedraw(); invalidateScorecardPdfCache(); };
 
     const createRuledShorthandSheetDataUrl = () => {
       const c = document.createElement('canvas');
@@ -18560,9 +18699,11 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
         const sheetUrl = createRuledShorthandSheetDataUrl();
         if (imgEl && sheetUrl) {
           imgEl.src = sheetUrl;
+          imgEl.setAttribute('data-rp-orig-src', sheetUrl);
           if (stageEl) stageEl.style.display = 'inline-block';
           if (emptyMsg) emptyMsg.style.display = 'none';
           if (statusEl) statusEl.textContent = 'Ruled digital shorthand pad ready — draw outlines & click Save Annotation';
+          invalidateScorecardPdfCache();
         }
       };
     }
@@ -18586,15 +18727,17 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
               if (g) {
                 g.drawImage(tmpImg, 0, 0, c.width, c.height);
                 const compressed = c.toDataURL('image/jpeg', 0.78);
-                if (imgEl) imgEl.src = compressed;
+                if (imgEl) { imgEl.src = compressed; imgEl.setAttribute('data-rp-orig-src', compressed); }
               } else if (imgEl) {
                 imgEl.src = rawUrl;
+                imgEl.setAttribute('data-rp-orig-src', rawUrl);
               }
             } catch (_compErr) {
-              if (imgEl) imgEl.src = rawUrl;
+              if (imgEl) { imgEl.src = rawUrl; imgEl.setAttribute('data-rp-orig-src', rawUrl); }
             }
             if (stageEl) stageEl.style.display = 'inline-block';
             if (emptyMsg) emptyMsg.style.display = 'none';
+            invalidateScorecardPdfCache();
           };
           tmpImg.src = rawUrl;
         } catch (readErr) {
@@ -18643,9 +18786,11 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
           annotatedBy: (typeof portalState.currentUser !== 'undefined' && portalState.currentUser) ? portalState.currentUser.name : 'Reviewer',
           updatedAt: new Date().toISOString()
         };
+        latestAnnotatedBy = payload.annotatedBy;
         const map = getLocalPadAnnotationsMap();
         map[testKey] = payload;
         try { localStorage.setItem(PAD_ANNOTATIONS_KEY, JSON.stringify(map)); } catch (e) {}
+        invalidateScorecardPdfCache();
 
         if (statusEl) statusEl.textContent = 'Saving annotation...';
         if (typeof apiCall === 'function') {
@@ -18685,8 +18830,10 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
             if (fetchedPad && fetchedPad.imageUrl && imgEl) {
               const urlFinal = typeof getUniversalUrl === 'function' ? getUniversalUrl(fetchedPad.imageUrl, 'image') : fetchedPad.imageUrl;
               imgEl.src = urlFinal;
+              imgEl.setAttribute('data-rp-orig-src', fetchedPad.imageUrl);
               if (stageEl) stageEl.style.display = 'inline-block';
               if (emptyMsg) emptyMsg.style.display = 'none';
+              invalidateScorecardPdfCache();
             }
           }
         }).catch(() => {});
@@ -18694,6 +18841,7 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
       apiCall('getShorthandPadAnnotations', { testResultId: testKey, padId: pad ? pad.id : '' }, true).then((res) => {
         if (res && res.success && Array.isArray(res.annotations) && res.annotations.length > 0) {
           const latest = res.annotations[0];
+          if (latest.AnnotatedBy) latestAnnotatedBy = String(latest.AnnotatedBy);
           if (noteIn && !noteIn.value && latest.FeedbackNote) noteIn.value = latest.FeedbackNote;
           const roNoteWrap = document.getElementById('rp-pad-ann-readonly-note-wrap');
           const roNoteText = document.getElementById('rp-pad-ann-readonly-note-text');
@@ -18711,6 +18859,7 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
               }
             } catch (_stErr) {}
           }
+          invalidateScorecardPdfCache();
           if (statusEl) statusEl.textContent = `Cloud note by ${latest.AnnotatedBy || 'Faculty'} loaded`;
         }
       }).catch(() => {});

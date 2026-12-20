@@ -815,10 +815,7 @@ export async function downloadWatermarkedVirtualBook(bookId) {
     }
     const u = portalState.currentUser || {};
     const studentName = String(u.name || 'Student').trim() || 'Student';
-    const mobileRaw = String(u.mobile || u.phone || '').trim();
-    const rawStamp = mobileRaw
-      ? `RP SKILL | Ranjan Pathshala : ${studentName} | ${mobileRaw}`
-      : `RP SKILL | Ranjan Pathshala : ${studentName}`;
+    const rawStamp = `RP SKILL | Ranjan Pathshala : ${studentName}`;
     const wmResult = await stampTopWatermarkOnPdfBytes(rawBytes, rawStamp, { includeDiagonal: true });
     const outBytes = (wmResult && wmResult.bytes && wmResult.bytes.byteLength > 0) ? wmResult.bytes : rawBytes;
     const blob = new Blob([outBytes], { type: 'application/pdf' });
