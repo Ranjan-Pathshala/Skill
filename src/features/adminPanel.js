@@ -268,7 +268,9 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
       } catch (_syncBMapErr) {}
     }
     if (res.batchMonitorsMap && typeof res.batchMonitorsMap === 'object') {
-      saveBatchMonitorsMap(mergeBatchMonitorsMaps(getBatchMonitorsMap(), res.batchMonitorsMap));
+      portalState.adminData.batchMonitorsMap = res.batchMonitorsMap;
+      if (portalState.globalData) portalState.globalData.batchMonitorsMap = res.batchMonitorsMap;
+      saveBatchMonitorsMap(res.batchMonitorsMap);
     }
     if (res.batchMetaMap && typeof res.batchMetaMap === 'object') {
       window.rpBatchMetaMap = { ...res.batchMetaMap };
@@ -2592,19 +2594,18 @@ export function getBatchMonitorsMap() {
           });
         }
       } catch (e) {}
-      const serverGlobalMap = (portalState.globalData && (portalState.globalData.batchMonitorsMap || portalState.globalData.batchMonitors) && typeof (portalState.globalData.batchMonitorsMap || portalState.globalData.batchMonitors) === 'object')
-        ? (portalState.globalData.batchMonitorsMap || portalState.globalData.batchMonitors)
-        : {};
-      const serverAdminMap = (portalState.adminData && (portalState.adminData.batchMonitorsMap || portalState.adminData.batchMonitors) && typeof (portalState.adminData.batchMonitorsMap || portalState.adminData.batchMonitors) === 'object')
-        ? (portalState.adminData.batchMonitorsMap || portalState.adminData.batchMonitors)
-        : {};
-      const mergedServers = mergeBatchMonitorsMaps(serverGlobalMap, serverAdminMap);
-      const mergedAll = mergeBatchMonitorsMaps(mergedServers, localMap);
+      const rawServerAdminMap = portalState.adminData && (portalState.adminData.batchMonitorsMap || portalState.adminData.batchMonitors);
+      const rawServerGlobalMap = portalState.globalData && (portalState.globalData.batchMonitorsMap || portalState.globalData.batchMonitors);
+      const hasServerAdminMap = Boolean(rawServerAdminMap && typeof rawServerAdminMap === 'object');
+      const hasServerGlobalMap = Boolean(rawServerGlobalMap && typeof rawServerGlobalMap === 'object');
+      const baseMap = hasServerAdminMap
+        ? mergeBatchMonitorsMaps({}, rawServerAdminMap)
+        : (hasServerGlobalMap ? mergeBatchMonitorsMaps({}, rawServerGlobalMap) : mergeBatchMonitorsMaps({}, localMap));
       // Respect explicit local removals where a batch was cleared to []
       localExplicitEmpty.forEach(k => {
-        delete mergedAll[k];
+        delete baseMap[k];
       });
-      return mergedAll;
+      return baseMap;
     }
 
 export function getBatchMonitorsList(batchName, mapOverride = null) {
@@ -3067,7 +3068,9 @@ export async function pollRealtimeBatchDiscussionMessages(manualSync = false) {
       const res = await apiCall('getBatchGroupMessages', { userId: portalState.currentUser.userId }, true);
       if (res && res.success) {
         if (res.batchMonitorsMap && typeof res.batchMonitorsMap === 'object') {
-          saveBatchMonitorsMap(mergeBatchMonitorsMaps(getBatchMonitorsMap(), res.batchMonitorsMap));
+          if (portalState.globalData) portalState.globalData.batchMonitorsMap = res.batchMonitorsMap;
+          if (portalState.adminData) portalState.adminData.batchMonitorsMap = res.batchMonitorsMap;
+          saveBatchMonitorsMap(res.batchMonitorsMap);
         }
         if (Array.isArray(res.batchGroupMessages)) {
           const incomingMap = convertRawSourceToBatchMessagesMap(res.batchGroupMessages);

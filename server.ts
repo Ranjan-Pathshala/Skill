@@ -2135,7 +2135,7 @@ function buildGasProxyCacheInfo(rawBody: string, gasUrl: string): {
   }
 }
 
-const SESSION_VERIFY_CACHE = new Map<string, { valid: boolean; role: string; expiresAt: number }>();
+const SESSION_VERIFY_CACHE = new Map<string, { valid: boolean; role: string; adminPermissions: string; batch: string; expiresAt: number }>();
 
 function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_shared' | 'global', tokHash: string, action?: string): void {
   if (action === 'logout' || action === 'login' || action === 'verifyMfaOtp' || action === 'signup' || action === 'blockUser' || action === 'lockUserDevices' || action === 'deleteUser' || action === 'updateUser' || scope === 'global') {
@@ -2520,6 +2520,7 @@ async function startServer(): Promise<void> {
       }
     }
     const prev = LIVE_PROCTORING_SESSIONS.get(key);
+    const incomingSwitches = Math.max(0, Math.min(999, Number(body.tabSwitches ?? 0) || 0));
     LIVE_PROCTORING_SESSIONS.set(key, {
       userId,
       userName: sanitizeShortText(body.userName || prev?.userName || 'Student', 80),
@@ -2527,7 +2528,7 @@ async function startServer(): Promise<void> {
       liveTestId,
       liveTestTitle: sanitizeShortText(body.liveTestTitle || body.testTitle || prev?.liveTestTitle || 'Live Exam', 140),
       examType: sanitizeShortText(body.examType || body.examCategory || prev?.examType || 'LIVE', 32),
-      tabSwitches: Math.max(0, Math.min(999, Number(body.tabSwitches ?? prev?.tabSwitches ?? 0) || 0)),
+      tabSwitches: Math.max(prev?.tabSwitches ?? 0, incomingSwitches),
       lastSeenMs: now,
       startedAtMs: prev?.startedAtMs || now,
       ip: '',
@@ -2554,6 +2555,9 @@ async function startServer(): Promise<void> {
     for (const [k, s] of LIVE_PROCTORING_SESSIONS.entries()) {
       if (now - s.lastSeenMs > PROCTORING_TTL_MS) {
         LIVE_PROCTORING_SESSIONS.delete(k);
+        continue;
+      }
+      if (sessionCheck.role === 'admin' && !isBatchAllowedByServerPerms(sessionCheck.adminPermissions, s.batch)) {
         continue;
       }
       const { ip: _omitIp, ...safeSession } = s;
@@ -2871,14 +2875,59 @@ async function startServer(): Promise<void> {
     return null;
   };
 
-  const verifySessionWithGas = async (userId: string, sessionToken: string): Promise<{ valid: boolean; role: string }> => {
+  const isBatchAllowedByServerPerms = (rawPerms: string, batchStr: string): boolean => {
+    const cleanPerms = String(rawPerms || '').trim();
+    if (!cleanPerms || cleanPerms.toUpperCase() === 'ALL' || cleanPerms === '*') return true;
+    const segs = cleanPerms.split(';').map((s) => s.trim()).filter(Boolean);
+    let matBatches = '';
+    let upBatches = '';
+    let blockedBatches = '';
+    for (const seg of segs) {
+      const up = seg.toUpperCase();
+      if (up.startsWith('MAT_BATCHES=')) matBatches = seg.slice(12).trim();
+      else if (up.startsWith('BATCHES=')) upBatches = seg.slice(8).trim();
+      else if (up.startsWith('MAT_BLOCKED=')) blockedBatches = seg.slice(12).trim();
+    }
+    const parseList = (val: string): string[] | 'ALL' => {
+      const t = String(val || '').trim();
+      if (!t || t.toUpperCase() === 'ALL' || t === '*') return 'ALL';
+      if (t.toUpperCase() === 'NONE') return [];
+      const items = t.split(',').map((x) => x.trim()).filter(Boolean);
+      return items.some((x) => x.toUpperCase() === 'ALL' || x === '*') ? 'ALL' : items;
+    };
+    const matList = parseList(matBatches || 'ALL');
+    const upList = parseList(upBatches || 'ALL');
+    const blkParsed = parseList(blockedBatches || 'NONE');
+    const blocked = Array.isArray(blkParsed) ? blkParsed.map((b) => b.toLowerCase()) : [];
+    const hasAllow = Array.isArray(matList) || Array.isArray(upList);
+    if (!hasAllow && blocked.length === 0) return true;
+    const parts = String(batchStr || '').split(/[,;|]/).map((s) => {
+      const t = s.trim();
+      if (!t || t === '-') return '';
+      const low = t.toLowerCase();
+      if (low === 'general batch' || low === 'free tier') return 'rp-trail';
+      return low;
+    }).filter(Boolean);
+    if (!hasAllow) {
+      if (parts.length === 0) return true;
+      return parts.some((p) => !blocked.includes(p));
+    }
+    const allowList = (Array.isArray(matList) ? matList : (Array.isArray(upList) ? upList : [])).map((b) => b.toLowerCase());
+    if (parts.length === 0) return false;
+    return parts.some((p) => allowList.includes(p) && !blocked.includes(p));
+  };
+
+  const verifySessionWithGas = async (
+    userId: string,
+    sessionToken: string
+  ): Promise<{ valid: boolean; role: string; adminPermissions: string; batch: string }> => {
     if (!userId || !sessionToken || userId.toUpperCase() === 'GUEST') {
-      return { valid: false, role: '' };
+      return { valid: false, role: '', adminPermissions: 'ALL', batch: '' };
     }
     const verifyKey = buildScopedUserKey(userId, sessionToken);
     const cached = SESSION_VERIFY_CACHE.get(verifyKey);
     if (cached && cached.expiresAt > Date.now()) {
-      return { valid: cached.valid, role: cached.role };
+      return { valid: cached.valid, role: cached.role, adminPermissions: cached.adminPermissions, batch: cached.batch };
     }
     const res = await forwardGasActionSafe('verifySessionToken', {
       userId,
@@ -2888,7 +2937,12 @@ async function startServer(): Promise<void> {
       strictAuth: true,
     });
     if (res && res.valid === true) {
-      const verified = { valid: true, role: String(res.userRole || 'user').toLowerCase().trim() };
+      const verified = {
+        valid: true,
+        role: String(res.userRole || 'user').toLowerCase().trim(),
+        adminPermissions: String(res.adminPermissions || 'ALL').trim() || 'ALL',
+        batch: String(res.batch || 'RP-Trail').trim() || 'RP-Trail',
+      };
       if (SESSION_VERIFY_CACHE.size >= 400) {
         const oldest = SESSION_VERIFY_CACHE.keys().next().value;
         if (oldest) SESSION_VERIFY_CACHE.delete(oldest);
@@ -2897,7 +2951,7 @@ async function startServer(): Promise<void> {
       return verified;
     }
     SESSION_VERIFY_CACHE.delete(verifyKey);
-    return { valid: false, role: '' };
+    return { valid: false, role: '', adminPermissions: 'ALL', batch: '' };
   };
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -2919,13 +2973,33 @@ async function startServer(): Promise<void> {
     }
     const nowMs = Date.now();
     const maxAgeMs = 24 * 60 * 60 * 1000;
+    const callerBatchesLow = String(sessionCheck.batch || 'RP-Trail')
+      .split(/[,;|]+/)
+      .map((b) => b.trim().toLowerCase())
+      .filter(Boolean);
+    if (!callerBatchesLow.includes('rp-trail')) callerBatchesLow.push('rp-trail');
     const active: LiveTestReminderRecord[] = [];
     for (const [k, rec] of LIVE_TEST_REMINDER_STORE.entries()) {
       if ((nowMs - rec.sentAtMs) > maxAgeMs) {
         LIVE_TEST_REMINDER_STORE.delete(k);
-      } else {
-        active.push(rec);
+        continue;
       }
+      const targetParts = String(rec.targetBatch || 'ALL')
+        .split(/[,;|]+/)
+        .map((b) => b.trim().toLowerCase())
+        .filter(Boolean);
+      const isGlobalReminder =
+        targetParts.length === 0 ||
+        targetParts.some((b) => b === 'all' || b === 'all_batches' || b === 'public' || b === '-');
+      if (sessionCheck.role === 'admin') {
+        if (!isGlobalReminder && !isBatchAllowedByServerPerms(sessionCheck.adminPermissions, rec.targetBatch)) {
+          continue;
+        }
+      } else if (sessionCheck.role !== 'superadmin') {
+        const matchesUserBatch = isGlobalReminder || targetParts.some((b) => callerBatchesLow.includes(b));
+        if (!matchesUserBatch) continue;
+      }
+      active.push(rec);
     }
     active.sort((a, b) => b.sentAtMs - a.sentAtMs);
     res.setHeader('Cache-Control', 'no-store');
@@ -2957,6 +3031,10 @@ async function startServer(): Promise<void> {
       const minutesBeforeRaw = Number(body.minutesBefore ?? 15);
       const minutesBefore = Number.isFinite(minutesBeforeRaw) ? Math.max(1, Math.min(1440, Math.round(minutesBeforeRaw))) : 15;
       const isVerifiedAdmin = sessionCheck.role === 'admin' || sessionCheck.role === 'superadmin';
+      if (!isVerifiedAdmin) {
+        res.status(403).json({ success: false, message: 'Administrator authorization required to dispatch live test reminders.' });
+        return;
+      }
       const requestedChannelRaw = sanitizeShortText(body.deliveryChannel || (body.dispatchTelegram === true ? 'telegram' : 'both'), 20).toLowerCase();
       const deliveryChannel = (requestedChannelRaw === 'email' || requestedChannelRaw === 'telegram' || requestedChannelRaw === 'both')
         ? requestedChannelRaw
@@ -3127,14 +3205,12 @@ async function startServer(): Promise<void> {
         return;
       }
       const entries = sanitizeTrendEntries(body.entries ?? body.words ?? []);
-      const isStaffOrMonitor = body.isStaffOrMonitor === true;
 
       // Verify session & persist in Apps Script FIRST before mutating or evicting server-side caches
       const gasRes = await forwardGasActionSafe('saveWeeklyErrorTrend', {
         userId,
         authUserId: userId,
         authSessionToken: sessionToken,
-        isStaffOrMonitor,
         entries,
       }).catch(() => null);
 
@@ -3155,6 +3231,11 @@ async function startServer(): Promise<void> {
         });
         return;
       }
+
+      const gasTrendObj = (gasRes.weeklyErrorTrend && typeof gasRes.weeklyErrorTrend === 'object')
+        ? (gasRes.weeklyErrorTrend as Record<string, unknown>)
+        : null;
+      const isStaffOrMonitor = Boolean(gasTrendObj && gasTrendObj.isStaffOrMonitor === true);
 
       const scopedKey = buildScopedUserKey(userId, sessionToken);
       const userPrefix = `${userId.toLowerCase().trim()}::`;

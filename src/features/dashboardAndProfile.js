@@ -630,11 +630,16 @@ export async function confirmProfileUpdateWithOtp() {
         }, false, 0);
 
         if (res && res.success === true && res.verified === true && !res.deduplicated && !res.inProgress) {
+          const nextEmailVerified = res.emailVerified !== undefined ? Boolean(res.emailVerified) : true;
+          const nextMobileVerified = res.mobileVerified !== undefined ? Boolean(res.mobileVerified) : Boolean(portalState.currentUser.mobileVerified);
           let prevCustomPrefs = {};
           try { prevCustomPrefs = JSON.parse(localStorage.getItem('steno_user_custom_prefs') || '{}') || {}; } catch (_pe) {}
           const mergedPrefs = {
             ...prevCustomPrefs,
             ...preferences,
+            emailVerified: nextEmailVerified,
+            mobileVerified: nextMobileVerified,
+            ...(res.sessionToken ? { mustChangePassword: false } : {}),
             dismissedCommunityInvites: Array.from(new Set([
               ...(Array.isArray(prevCustomPrefs.dismissedCommunityInvites) ? prevCustomPrefs.dismissedCommunityInvites : []),
               ...(Array.isArray(portalState.currentUser?.preferences?.dismissedCommunityInvites) ? portalState.currentUser.preferences.dismissedCommunityInvites : []),
@@ -644,14 +649,19 @@ export async function confirmProfileUpdateWithOtp() {
           try {
             localStorage.setItem('steno_user_custom_prefs', JSON.stringify(mergedPrefs));
           } catch (e) {}
-          markUserEmailVerified(payload.email, portalState.currentUser.userId);
-          markUserMobileVerified(payload.mobile, portalState.currentUser.userId);
+          if (nextEmailVerified) markUserEmailVerified(payload.email, portalState.currentUser.userId);
+          if (nextMobileVerified) markUserMobileVerified(payload.mobile, portalState.currentUser.userId);
           portalState.currentUser.name = payload.name;
           portalState.currentUser.email = payload.email;
           portalState.currentUser.mobile = payload.mobile;
           portalState.currentUser.mfaEnabled = false;
-          portalState.currentUser.emailVerified = true;
-          portalState.currentUser.mobileVerified = true;
+          portalState.currentUser.emailVerified = nextEmailVerified;
+          portalState.currentUser.mobileVerified = nextMobileVerified;
+          if (res.sessionToken) {
+            portalState.currentUser.token = String(res.sessionToken);
+            portalState.currentUser.sessionToken = String(res.sessionToken);
+            portalState.currentUser.mustChangePassword = false;
+          }
           portalState.currentUser.preferences = mergedPrefs;
           delete portalState.currentUser.password;
 

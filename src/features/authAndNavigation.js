@@ -2047,13 +2047,18 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
       const sanitizedUser = { ...(userObj || {}) };
       delete sanitizedUser.password;
       const syncedToken = String(sanitizedUser.sessionToken || sanitizedUser.token || '').trim();
+      const mustChangePwFlag = Boolean(
+        sanitizedUser.mustChangePassword === true ||
+        (sanitizedUser.preferences && sanitizedUser.preferences.mustChangePassword === true)
+      );
       portalState.currentUser = {
         ...sanitizedUser,
         role: sanitizedUser.role || sanitizedUser.Role || 'user',
         token: syncedToken || sanitizedUser.token || '',
         sessionToken: syncedToken || sanitizedUser.sessionToken || '',
         emailVerified: wasEmailVerified,
-        mobileVerified: wasMobileVerified
+        mobileVerified: wasMobileVerified,
+        mustChangePassword: mustChangePwFlag
       };
       registerSingleDeviceSession(portalState.currentUser);
       ensureSessionVerifyLoopRunning();
@@ -2127,6 +2132,8 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
       }
       if (!wasEmailVerified || needsMobileBlock) {
         showToast(`🔐 Welcome ${portalState.currentUser.name || 'Candidate'}! Please Verify Your Email ID From Profile Section.`);
+      } else if (mustChangePwFlag) {
+        showToast('🔑 Security Notice: You signed in with a temporary onboarding password. Please set your own password in Profile.');
       }
     }
 

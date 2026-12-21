@@ -328,6 +328,7 @@ var WRITE_ACTIONS = {
   'adminReplyFeedback': true,
   'updateUserRoleStatus': true,
   'updateUserBatch': true,
+  'updateStudentTabPermissions': true,
   'bulkUpdateUserBatches': true,
   'appointBatchMonitor': true,
   'saveBatchGroupMessage': true,
@@ -570,6 +571,7 @@ function dispatchPortalAction(action, payload) {
       'updateUserRoleStatus': true,
       'updateMemberAccessScope': true,
       'updateUserBatch': true,
+      'updateStudentTabPermissions': true,
       'bulkUpdateUserBatches': true,
       'appointBatchMonitor': true,
       'manageSubtab': true,
@@ -653,7 +655,8 @@ function dispatchPortalAction(action, payload) {
       'archiveOldActivityLogs': true,
       'setupDailyDigestTrigger': true,
       'setupAutoDeleteMaterialsTrigger': true,
-      'setupMonthlyActivityArchivalTrigger': true
+      'setupMonthlyActivityArchivalTrigger': true,
+      'updateStudentTabPermissions': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
       'updateProfile': true,
@@ -866,6 +869,8 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'updateUserRoleStatus':
       case 'updateUserBatch':
+      case 'updateStudentTabPermissions':
+        payload._actionName = action;
         response = handleUpdateUserRoleStatus(payload);
         break;
       case 'bulkUpdateUserBatches':
@@ -1016,10 +1021,10 @@ function dispatchPortalAction(action, payload) {
         response = handleSaveFeeInstallmentRecord(payload);
         break;
       case 'getFeeInstallmentLedger':
-        response = handleGetFeeInstallmentLedger();
+        response = handleGetFeeInstallmentLedger(payload);
         break;
       case 'getGranularAuditDiffs':
-        response = handleGetGranularAuditDiffs();
+        response = handleGetGranularAuditDiffs(payload);
         break;
       case 'bulkOnboardStudentsCsv':
         response = handleBulkOnboardStudentsCsv(payload);
@@ -1419,7 +1424,7 @@ function resolveCallerContextForMaterials_(payload) {
           }
           var bStr = normalizeUserBatchesWithFreeTier(users[i].Batch || 'RP-Trail');
           var enrollValYmd = normalizeSheetDateYmd_((prefs && prefs.enrollmentValidUntil) || (users[i].BatchValidUntil && users[i].BatchValidUntil !== '-' ? users[i].BatchValidUntil : '') || '');
-          var isEnrollExpired = Boolean(enrollValYmd && enrollValYmd !== '-' && /^\d{4}-\d{2}-\d{2}$/.test(enrollValYmd) && todayIsoCtx > enrollValYmd);
+          var isEnrollExpired = Boolean((prefs && prefs.manuallyExpiredByAdmin === true) || (enrollValYmd && enrollValYmd !== '-' && /^\d{4}-\d{2}-\d{2}$/.test(enrollValYmd) && todayIsoCtx > enrollValYmd));
           if (isEnrollExpired) {
             batchesLower = ['rp-trail'];
           } else {
@@ -4463,9 +4468,13 @@ function parseInstituteBatchesMetaSettings(settingsData) {
 function isMemberAllAccessActive(roleVal, prefs, rowObj) {
   var r = String(roleVal || '').toLowerCase().trim();
   if (r !== 'member') return false;
+  if (prefs && prefs.manuallyExpiredByAdmin === true) return false;
   var validStr = String((prefs && prefs.membershipValidUntil) || (rowObj && rowObj.MembershipValidUntil) || (prefs && prefs.enrollmentValidUntil) || '').trim();
   if (!validStr || validStr === '-') return true;
-  var expMs = new Date(validStr + (validStr.length === 10 ? 'T23:59:59' : '')).getTime();
+  var normYmd = normalizeSheetDateYmd_(validStr);
+  var expMs = (normYmd && /^\d{4}-\d{2}-\d{2}$/.test(normYmd))
+    ? new Date(normYmd + 'T23:59:59').getTime()
+    : new Date(validStr).getTime();
   if (isNaN(expMs)) return true;
   return Date.now() <= expMs;
 }
@@ -5845,7 +5854,7 @@ function handleSignup(payload) {
   }
 
   var userId = 'USR-' + (users.length + 1) + '-' + Math.floor(1000 + Math.random() * 9000);
-  var isSuperAdmin = (users.length === 0 || isPrimarySuperadminEmail(email));
+  var isSuperAdmin = isPrimarySuperadminEmail(email);
   var role = isSuperAdmin ? 'superadmin' : 'user'; 
   var status = 'active';
   var createdDate = new Date().toISOString();
@@ -6168,6 +6177,7 @@ function handleLogin(payload, isInternalTrustedCall) {
             token: sessionToken,
             deviceId: incomingDeviceId || userPrefs.activeDeviceId || 'WEB-PRIMARY',
             role: roleVal,
+            adminPermissions: adminPerms,
             status: userStatusClean,
             batch: effectiveBatch,
             validUntil: String(userPrefs.enrollmentValidUntil || (user.BatchValidUntil && user.BatchValidUntil !== '-' ? user.BatchValidUntil : '') || '').trim(),
@@ -6289,6 +6299,7 @@ function handleLogin(payload, isInternalTrustedCall) {
         autoSwitchedToFreeTier: Boolean(userPrefs.autoSwitchedToFreeTier),
         previousBatch: userPrefs.previousBatch || '',
         onboardedViaCsv: Boolean(userPrefs.onboardedViaCsv),
+        mustChangePassword: Boolean(userPrefs && userPrefs.mustChangePassword === true),
         permissions: adminPerms,
         userPreferences: (function(p) {
           var cp = {};
@@ -6324,6 +6335,7 @@ function handleLogin(payload, isInternalTrustedCall) {
           autoSwitchedToFreeTier: Boolean(userPrefs.autoSwitchedToFreeTier),
           previousBatch: userPrefs.previousBatch || '',
           onboardedViaCsv: Boolean(userPrefs.onboardedViaCsv),
+          mustChangePassword: Boolean(userPrefs && userPrefs.mustChangePassword === true),
           emailVerified: isEmailVerified,
           mobileVerified: isMobileVerified,
           token: sessionToken,
@@ -6762,6 +6774,7 @@ function handleForgetPassword(payload) {
           var prefs = readUserSettingsFromRow(user, false);
           prefs.emailVerified = true;
           prefs.mobileVerified = true;
+          prefs.mustChangePassword = false;
           if (prefs.adminVisiblePassword) delete prefs.adminVisiblePassword;
           prefs.passwordUpdatedAt = new Date().toISOString();
           syncUserReadableColumns(userSheet, i + 2, user, prefs, true, {
@@ -6838,15 +6851,36 @@ function handleUpdateProfile(payload) {
   for (var i = 0; i < users.length; i++) {
     if (users[i].UserID === userId) {
       var prevEmail = String(users[i].Email || '').toLowerCase().trim();
+      var prevMobileDigits = normalizeMobile10_(users[i].Mobile || '');
+      var newMobileDigits = normalizeMobile10_(mobile);
+      for (var j = 0; j < users.length; j++) {
+        if (j === i) continue;
+        var otherEmail = String(users[j].Email || '').toLowerCase().trim();
+        var otherMobileDigits = normalizeMobile10_(users[j].Mobile || '');
+        if (email && otherEmail && otherEmail === email) {
+          return { success: false, message: 'This email address is already registered to another portal account.' };
+        }
+        if (newMobileDigits && otherMobileDigits && otherMobileDigits === newMobileDigits) {
+          return { success: false, message: 'This 10-digit mobile number is already registered to another portal account.' };
+        }
+      }
       var currentPass = String(users[i].Password || '');
       var cache = DbConnectionManager.getCache();
 
       // Step 1: Send 6-Digit Email OTP (and WhatsApp OTP only when Mandatory Mobile Verification is enabled & configured)
       var waProfWebhookEnabled = isMandatoryMobileVerificationEnabled() && isWhatsAppWebhookConfigured();
       if (step === 'sendOtp' || step === 'requestOtp') {
+        var profCooldownKey = 'OTP_COOLDOWN_PROFILE_' + userId;
+        if (cache && cache.get(profCooldownKey)) {
+          return { success: false, otpCooldown: true, message: 'Please wait 45 seconds before requesting another profile verification OTP.' };
+        }
+        if (password !== undefined && String(password).trim() !== '' && !isValidPassword(String(password).trim())) {
+          return { success: false, message: 'New password must be at least 8 characters long.' };
+        }
         var profileOtp = String(Math.floor(100000 + Math.random() * 900000));
         var profileWaOtp = waProfWebhookEnabled ? String(Math.floor(100000 + Math.random() * 900000)) : '';
         if (cache) {
+          cache.put(profCooldownKey, '1', 45);
           cache.put('PROFILE_OTP_' + userId, profileOtp, 600);
           cache.put('MFA_OTP_' + userId, profileOtp, 600);
           if (profileWaOtp) {
@@ -6884,6 +6918,10 @@ function handleUpdateProfile(payload) {
             ? ('6-digit Email OTP sent to ' + email + ' and WhatsApp OTP sent to +91-' + mobile + '.')
             : ('6-digit Email OTP sent to ' + email + '. Please check your inbox and enter the code to save your profile.')
         };
+      }
+
+      if (password !== undefined && String(password).trim() !== '' && !isValidPassword(String(password).trim())) {
+        return { success: false, otpRequired: true, message: 'New password must be at least 8 characters long.' };
       }
 
       // Step 2: Strictly verify 6-digit Email OTP (and WhatsApp OTP if webhook configured) before saving profile modifications
@@ -6924,6 +6962,8 @@ function handleUpdateProfile(payload) {
       var mobileColIdx = headers.indexOf('Mobile') + 1 || 4;
       var passColIdx = headers.indexOf('Password') + 1 || 5;
       var passwordChanged = false;
+      var rotatedSessionToken = '';
+      var existingPrefs = readUserSettingsFromRow(users[i], true);
       var profileExtraCols = {
         'Name': name,
         'Email': email,
@@ -6932,18 +6972,73 @@ function handleUpdateProfile(payload) {
       if (password && String(password).trim() !== '') {
         profileExtraCols['Password'] = hashPasswordWithSalt(String(password).trim());
         passwordChanged = true;
+        existingPrefs.mustChangePassword = false;
+        existingPrefs.passwordUpdatedAt = new Date().toISOString();
+        rotatedSessionToken = 'SESS-' + computeSha256Hex(Utilities.getUuid() + ':' + userId + ':' + Date.now()).substring(0, 36);
+        profileExtraCols['SessionToken'] = rotatedSessionToken;
       }
 
-      var existingPrefs = readUserSettingsFromRow(users[i], true);
       existingPrefs.emailVerified = true;
-      existingPrefs.mobileVerified = true;
+      if (waProfWebhookEnabled && mobileOtpInput && cachedProfWaOtp && String(cachedProfWaOtp).trim() === mobileOtpInput) {
+        existingPrefs.mobileVerified = true;
+      } else if (newMobileDigits !== prevMobileDigits && isMandatoryMobileVerificationEnabled()) {
+        existingPrefs.mobileVerified = false;
+      } else {
+        existingPrefs.mobileVerified = Boolean(existingPrefs.mobileVerified);
+      }
       if (existingPrefs.adminVisiblePassword) delete existingPrefs.adminVisiblePassword;
       if (payload.parentName !== undefined) existingPrefs.parentName = sanitizeInput(String(payload.parentName || '').trim());
       if (payload.parentMobile !== undefined) existingPrefs.parentMobile = String(payload.parentMobile || '').replace(/[^0-9]/g, '').slice(-10);
       if (payload.parentEmail !== undefined) existingPrefs.parentEmail = String(payload.parentEmail || '').toLowerCase().trim();
+      var ALLOWED_SELF_PROFILE_PREF_KEYS = {
+        'theme': true,
+        'heatmapOn': true,
+        'customPrefs': true,
+        'dailyGoalTarget': true,
+        'mfaEnabled': true,
+        'dismissedCommunityInvites': true,
+        'portalEnhancementPrefs': true,
+        'soundEnabled': true,
+        'preferredExam': true,
+        'showKeystrokeHeatmap': true
+      };
+      var BLOCKED_PRIVILEGED_PREF_KEYS = {
+        'adminVisiblePassword': true,
+        'emailVerified': true,
+        'mobileVerified': true,
+        'allowedPortalTabs': true,
+        'enrollmentValidUntil': true,
+        'membershipValidUntil': true,
+        'membershipPlan': true,
+        'memberAccessScope': true,
+        'memberIncludedBatches': true,
+        'memberIncludeUpcoming': true,
+        'feeStatus': true,
+        'allDevicesLocked': true,
+        'deviceBindingStrict': true,
+        'boundDeviceId': true,
+        'activeDeviceId': true,
+        'mustChangePassword': true,
+        'manuallyExpiredByAdmin': true,
+        'autoSwitchedToFreeTier': true,
+        'previousBatch': true,
+        'role': true
+      };
       if (payload.preferences && typeof payload.preferences === 'object') {
         for (var pk in payload.preferences) {
-          if (pk !== 'adminVisiblePassword') existingPrefs[pk] = payload.preferences[pk];
+          if (!payload.preferences.hasOwnProperty(pk)) continue;
+          if (!ALLOWED_SELF_PROFILE_PREF_KEYS[pk] || BLOCKED_PRIVILEGED_PREF_KEYS[pk]) continue;
+          if (pk === 'customPrefs' && payload.preferences[pk] && typeof payload.preferences[pk] === 'object') {
+            var safeCustomProf = {};
+            for (var cpk in payload.preferences[pk]) {
+              if (payload.preferences[pk].hasOwnProperty(cpk) && !BLOCKED_PRIVILEGED_PREF_KEYS[cpk]) {
+                safeCustomProf[cpk] = payload.preferences[pk][cpk];
+              }
+            }
+            existingPrefs.customPrefs = safeCustomProf;
+          } else {
+            existingPrefs[pk] = payload.preferences[pk];
+          }
         }
       }
       syncUserReadableColumns(userSheet, rowIndex, {
@@ -6953,6 +7048,25 @@ function handleUpdateProfile(payload) {
         Mobile: mobile,
         Role: users[i].Role
       }, existingPrefs, false, profileExtraCols);
+      if (rotatedSessionToken && cache) {
+        try {
+          cache.put('ACTIVE_SESS_' + userId, rotatedSessionToken, 21600);
+          var roleForSessMeta = isPrimarySuperadminEmail(email) ? 'superadmin' : String(users[i].Role || 'user').toLowerCase().trim();
+          cache.put('SESS_META_' + userId, JSON.stringify({
+            token: rotatedSessionToken,
+            deviceId: String(existingPrefs.activeDeviceId || payload.deviceId || 'WEB-PRIMARY'),
+            role: roleForSessMeta,
+            adminPermissions: String(users[i].AdminPermissions || 'ALL'),
+            status: String(users[i].Status || 'active').toLowerCase().trim(),
+            batch: String(users[i].Batch || 'RP-Trail'),
+            validUntil: String(existingPrefs.enrollmentValidUntil || ''),
+            autoSwitchedToFreeTier: Boolean(existingPrefs.autoSwitchedToFreeTier),
+            previousBatch: existingPrefs.previousBatch || '',
+            allDevicesLocked: Boolean(existingPrefs.allDevicesLocked),
+            deviceBindingStrict: Boolean(existingPrefs.deviceBindingStrict)
+          }), 1800);
+        } catch (_rotSessErr) {}
+      }
 
       invalidateSheetCache('USERS');
       try { propagateUserIdentityAcrossSheets_(userId, name, ''); } catch (_propErr) {}
@@ -7009,6 +7123,10 @@ function handleUpdateProfile(payload) {
         success: true,
         verified: true,
         emailSent: emailSent,
+        emailVerified: Boolean(existingPrefs.emailVerified),
+        mobileVerified: Boolean(existingPrefs.mobileVerified),
+        mustChangePassword: Boolean(existingPrefs.mustChangePassword === true),
+        sessionToken: rotatedSessionToken || undefined,
         preferences: existingPrefs,
         message: 'Email 2FA verified! Profile updated successfully. Confirmation email sent to ' + email + '.'
       };
@@ -8335,8 +8453,25 @@ function handleUpdateMaterial(payload) {
     var sheet = DbConnectionManager.getSheet(sheetNames[s]);
     if (!sheet) continue;
     var data = sheet.getDataRange().getValues();
+    var updHdrs = data.length > 0 ? data[0].map(function(h) { return String(h || '').trim().toLowerCase(); }) : [];
+    var updTypeIdx = updHdrs.indexOf('type');
+    var updBatchIdx = updHdrs.indexOf('targetbatch') !== -1 ? updHdrs.indexOf('targetbatch') : updHdrs.indexOf('batch');
+    var updAccessIdx = updHdrs.indexOf('accesslevel');
+    var updCallerRole = String(payload._verifiedRole || '').toLowerCase().trim();
     for (var i = 1; i < data.length; i++) {
       if (String(data[i][0] || '').trim() === id) {
+        var existingAccess = String(updAccessIdx >= 0 ? data[i][updAccessIdx] : '').toLowerCase().trim();
+        if ((existingAccess === 'superadmin' || existingAccess === 'superadmin_only') && updCallerRole !== 'superadmin') {
+          return { success: false, unauthorized: true, message: 'Forbidden: Superadmin-only materials cannot be edited by Admin.' };
+        }
+        if (updCallerRole === 'admin') {
+          var existingType = sheetNames[s] === 'HOMEWORK' ? 'homework' : (sheetNames[s] === 'ANNOUNCEMENTS' ? 'announcement' : String(updTypeIdx >= 0 ? data[i][updTypeIdx] : ''));
+          var existingBatch = String(updBatchIdx >= 0 ? data[i][updBatchIdx] : 'ALL_BATCHES');
+          var rowScopeCheck = checkServerAdminUploadScope(payload, existingType, existingBatch);
+          if (!rowScopeCheck.allowed) {
+            return { success: false, unauthorized: true, message: rowScopeCheck.reason };
+          }
+        }
         var rowIndex = i + 1;
         var finalContentOut = '';
         var finalThumbOut = '';
@@ -8596,6 +8731,7 @@ function cleanupMaterialChildRows_(idSet) {
 
 function handleDeleteMaterial(payload) {
   var id = payload.id;
+  var callerRole = String(payload._verifiedRole || '').toLowerCase().trim();
   var sheetNames = ['MATERIALS', 'HOMEWORK', 'ANNOUNCEMENTS'];
 
   for (var s = 0; s < sheetNames.length; s++) {
@@ -8604,15 +8740,35 @@ function handleDeleteMaterial(payload) {
     var data = sheet.getDataRange().getValues();
     var hdrs = data.length > 0 ? data[0] : [];
     var titleColIdx = -1;
+    var typeColIdx = -1;
+    var batchColIdx = -1;
+    var accessColIdx = -1;
     for (var hc = 0; hc < hdrs.length; hc++) {
       var hLow = String(hdrs[hc] || '').trim().toLowerCase();
       if (hLow === 'title') {
         titleColIdx = hc;
-        break;
+      } else if (hLow === 'type') {
+        typeColIdx = hc;
+      } else if (hLow === 'targetbatch' || hLow === 'batch') {
+        batchColIdx = hc;
+      } else if (hLow === 'accesslevel') {
+        accessColIdx = hc;
       }
     }
     for (var i = 1; i < data.length; i++) {
       if (String(data[i][0]) === String(id)) {
+        var rowAccess = String(accessColIdx >= 0 ? data[i][accessColIdx] : '').toLowerCase().trim();
+        if ((rowAccess === 'superadmin' || rowAccess === 'superadmin_only') && callerRole !== 'superadmin') {
+          return { success: false, unauthorized: true, message: 'Forbidden: Superadmin-only materials cannot be deleted by Admin.' };
+        }
+        if (callerRole === 'admin') {
+          var rowType = sheetNames[s] === 'HOMEWORK' ? 'homework' : (sheetNames[s] === 'ANNOUNCEMENTS' ? 'announcement' : String(typeColIdx >= 0 ? data[i][typeColIdx] : ''));
+          var rowBatch = String(batchColIdx >= 0 ? data[i][batchColIdx] : 'ALL_BATCHES');
+          var delScopeCheck = checkServerAdminUploadScope(payload, rowType, rowBatch);
+          if (!delScopeCheck.allowed) {
+            return { success: false, unauthorized: true, message: delScopeCheck.reason };
+          }
+        }
         var deletedTitle = String((titleColIdx >= 0 ? data[i][titleColIdx] : '') || data[i][4] || data[i][2] || id);
         sheet.deleteRow(i + 1);
         invalidateSheetCache(sheetNames[s]);
@@ -8622,7 +8778,7 @@ function handleDeleteMaterial(payload) {
           cleanupMaterialChildRows_(singleSet);
         }
         handleLogActivity({
-          userId: payload.actorId || 'ADMIN',
+          userId: payload._verifiedUserId || payload.actorId || 'ADMIN',
           userName: payload.actorName || 'Admin/Superadmin',
           activityType: 'MATERIAL_DELETE',
           details: 'Deleted material ID ' + id + ' ("' + deletedTitle + '")'
@@ -8639,6 +8795,7 @@ function handleBulkDeleteMaterials(payload) {
   if (!ids.length) {
     return { success: false, message: 'No material IDs provided for bulk deletion.' };
   }
+  var callerRole = String(payload._verifiedRole || '').toLowerCase().trim();
   var idSet = {};
   for (var idx = 0; idx < ids.length; idx++) {
     var cleanId = String(ids[idx] || '').trim();
@@ -8647,6 +8804,7 @@ function handleBulkDeleteMaterials(payload) {
 
   var sheetNames = ['MATERIALS', 'HOMEWORK', 'ANNOUNCEMENTS'];
   var deletedCount = 0;
+  var skippedRestricted = 0;
   var deletedIds = [];
   var deletedMaterialSet = {};
 
@@ -8654,10 +8812,34 @@ function handleBulkDeleteMaterials(payload) {
     var sheet = DbConnectionManager.getSheet(sheetNames[s]);
     if (!sheet) continue;
     var data = sheet.getDataRange().getValues();
+    var hdrs = data.length > 0 ? data[0] : [];
+    var typeColIdx = -1;
+    var batchColIdx = -1;
+    var accessColIdx = -1;
+    for (var hc = 0; hc < hdrs.length; hc++) {
+      var hLow = String(hdrs[hc] || '').trim().toLowerCase();
+      if (hLow === 'type') typeColIdx = hc;
+      else if (hLow === 'targetbatch' || hLow === 'batch') batchColIdx = hc;
+      else if (hLow === 'accesslevel') accessColIdx = hc;
+    }
     var sheetDeleted = 0;
     for (var i = data.length - 1; i >= 1; i--) {
       var rowId = String(data[i][0] || '').trim();
       if (idSet[rowId]) {
+        var rowAccess = String(accessColIdx >= 0 ? data[i][accessColIdx] : '').toLowerCase().trim();
+        if ((rowAccess === 'superadmin' || rowAccess === 'superadmin_only') && callerRole !== 'superadmin') {
+          skippedRestricted++;
+          continue;
+        }
+        if (callerRole === 'admin') {
+          var rowType = sheetNames[s] === 'HOMEWORK' ? 'homework' : (sheetNames[s] === 'ANNOUNCEMENTS' ? 'announcement' : String(typeColIdx >= 0 ? data[i][typeColIdx] : ''));
+          var rowBatch = String(batchColIdx >= 0 ? data[i][batchColIdx] : 'ALL_BATCHES');
+          var bulkDelScope = checkServerAdminUploadScope(payload, rowType, rowBatch);
+          if (!bulkDelScope.allowed) {
+            skippedRestricted++;
+            continue;
+          }
+        }
         sheet.deleteRow(i + 1);
         deletedCount++;
         sheetDeleted++;
@@ -8674,7 +8856,7 @@ function handleBulkDeleteMaterials(payload) {
 
   if (deletedCount > 0) {
     handleLogActivity({
-      userId: payload.actorId || payload._verifiedUserId || 'ADMIN',
+      userId: payload._verifiedUserId || payload.actorId || 'ADMIN',
       userName: payload.actorName || 'Admin/Superadmin',
       activityType: 'MATERIAL_BULK_DELETE',
       details: 'Bulk deleted ' + deletedCount + ' content item(s): ' + deletedIds.slice(0, 15).join(', ')
@@ -8684,10 +8866,11 @@ function handleBulkDeleteMaterials(payload) {
   return {
     success: deletedCount > 0,
     deletedCount: deletedCount,
+    skippedRestricted: skippedRestricted,
     deletedIds: deletedIds,
     message: deletedCount > 0
-      ? ('Successfully deleted ' + deletedCount + ' selected content item(s).')
-      : 'None of the selected items were found.'
+      ? ('Successfully deleted ' + deletedCount + ' selected content item(s).' + (skippedRestricted > 0 ? (' (' + skippedRestricted + ' restricted item(s) skipped)') : ''))
+      : (skippedRestricted > 0 ? 'Restricted: Selected content items are outside your Admin batch or category scope.' : 'None of the selected items were found.')
   };
 }
 
@@ -9245,6 +9428,51 @@ function isBatchAllowedForRestrictedAdminServer_(scope, batchStr) {
   return false;
 }
 
+function resolveCallerAdminScopeFromPayload_(payload) {
+  var roleLow = String((payload && payload._verifiedRole) || '').toLowerCase().trim();
+  var callerId = String((payload && (payload._verifiedUserId || payload.requesterId || payload.authUserId)) || '').trim();
+  if (roleLow !== 'admin' || !callerId) {
+    return { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
+  }
+  var usersAll = getSheetData('USERS') || [];
+  for (var i = 0; i < usersAll.length; i++) {
+    if (String(usersAll[i].UserID || '').trim() === callerId) {
+      return getRestrictedAdminBatchScopeServer_(usersAll[i]);
+    }
+  }
+  return { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
+}
+
+function findBatchMonitorsCaseInsensitive_(monitorsMap, batchName) {
+  if (!monitorsMap || typeof monitorsMap !== 'object' || !batchName) return [];
+  if (Object.prototype.hasOwnProperty.call(monitorsMap, batchName)) {
+    return normalizeBatchMonitorsEntry(monitorsMap[batchName]);
+  }
+  var targetLow = String(batchName).trim().toLowerCase();
+  var keys = Object.keys(monitorsMap);
+  for (var i = 0; i < keys.length; i++) {
+    if (String(keys[i] || '').trim().toLowerCase() === targetLow) {
+      return normalizeBatchMonitorsEntry(monitorsMap[keys[i]]);
+    }
+  }
+  return [];
+}
+
+function resolveUserDisplayNameServer_(uid, fallbackName) {
+  var cleanUid = String(uid || '').trim();
+  var fb = sanitizeInput(String(fallbackName || cleanUid || 'User').trim());
+  if (!cleanUid) return fb;
+  var users = getSheetData('USERS') || [];
+  for (var i = 0; i < users.length; i++) {
+    if (String(users[i].UserID || '').trim() === cleanUid) {
+      var nm = sanitizeInput(String(users[i].Name || '').trim());
+      if (nm && nm !== '-') return nm;
+      break;
+    }
+  }
+  return fb;
+}
+
 function handleAdminReplyFeedback(payload) {
   var feedbackId = payload.feedbackId;
   var adminResponse = sanitizeInput(payload.adminResponse);
@@ -9291,16 +9519,18 @@ function handleGetAdminData(payload) {
   var callerAdminId = String(payload._verifiedUserId || '').trim();
   var callerAdminRole = String(payload._verifiedRole || '').toLowerCase().trim();
   var callerAdminScope = { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
+  var callerRawAdminPerms = 'ALL';
   if (callerAdminRole === 'admin' && callerAdminId) {
     var checkUsers = getSheetData('USERS') || [];
     for (var cuIdx = 0; cuIdx < checkUsers.length; cuIdx++) {
       if (String(checkUsers[cuIdx].UserID || '').trim() === callerAdminId) {
         callerAdminScope = getRestrictedAdminBatchScopeServer_(checkUsers[cuIdx]);
+        callerRawAdminPerms = String(checkUsers[cuIdx].AdminPermissions || 'ALL').trim() || 'ALL';
         break;
       }
     }
   }
-  var isDefaultAdminSnap = !callerAdminScope.isRestricted && !payload.forceFresh &&
+  var isDefaultAdminSnap = !callerAdminScope.isRestricted && callerAdminRole === 'superadmin' && !payload.forceFresh &&
     !payload.startDate && !payload.endDate &&
     !(parseInt(payload.daysWindow || 0, 10) > 0) &&
     (payload.logsCursor === undefined || payload.logsCursor === null || payload.logsCursor === '') &&
@@ -9434,23 +9664,48 @@ function handleGetAdminData(payload) {
       return true;
     });
   }
-  var totalLogsCount = allLogs.length;
-  var violationCount = allLogs.filter(function(l) { return l.ActivityType === 'SECURITY_VIOLATION'; }).length;
-  var logs = allLogs.slice(logsStart, logsStart + logsLimit);
-  var logsHasMore = (logsStart + logs.length) < totalLogsCount;
-  var logsNextCursor = logsHasMore ? (logsStart + logs.length) : null;
-
   var fbUserBatchByUid = {};
   var fbUserBatchByName = {};
+  var staffUidSet = {};
+  var allowedStudentUidSet = {};
+  var allowedStudentNameSet = {};
   var allUsersForFb = getSheetData('USERS') || [];
   for (var fu = 0; fu < allUsersForFb.length; fu++) {
     var fUsr = allUsersForFb[fu];
     var fUid = String(fUsr.UserID || '').trim().toLowerCase();
     var fNm = String(fUsr.Name || '').trim().toLowerCase();
     var fBt = String(fUsr.Batch || 'RP-Trail').trim();
+    var fRoleLow = isPrimarySuperadminEmail(fUsr.Email) ? 'superadmin' : String(fUsr.Role || 'user').toLowerCase().trim();
     if (fUid) fbUserBatchByUid[fUid] = fBt;
     if (fNm) fbUserBatchByName[fNm] = fBt;
+    if (fRoleLow === 'admin' || fRoleLow === 'superadmin') {
+      if (fUid) staffUidSet[fUid] = true;
+    } else if (!callerAdminScope.isRestricted || isBatchAllowedForRestrictedAdminServer_(callerAdminScope, fBt)) {
+      if (fUid) allowedStudentUidSet[fUid] = true;
+      if (fNm) allowedStudentNameSet[fNm] = true;
+    }
   }
+  if (callerAdminScope.isRestricted) {
+    users = users.filter(function(su) {
+      var suRole = String(su.Role || 'user').toLowerCase().trim();
+      if (suRole === 'admin' || suRole === 'superadmin') return false;
+      return isBatchAllowedForRestrictedAdminServer_(callerAdminScope, su.Batch || 'RP-Trail');
+    });
+    allLogs = allLogs.filter(function(l) {
+      var lUid = String(l.UserID || l.userId || '').trim().toLowerCase();
+      if (lUid && callerAdminId && lUid === callerAdminId.toLowerCase()) return true;
+      if (!lUid || lUid === 'superadmin' || lUid === 'admin' || lUid === 'system' || staffUidSet[lUid]) return false;
+      if (allowedStudentUidSet[lUid]) return true;
+      var lBatch = String(fbUserBatchByUid[lUid] || '').trim();
+      return Boolean(lBatch && isBatchAllowedForRestrictedAdminServer_(callerAdminScope, lBatch));
+    });
+  }
+  var totalLogsCount = allLogs.length;
+  var violationCount = allLogs.filter(function(l) { return l.ActivityType === 'SECURITY_VIOLATION'; }).length;
+  var logs = allLogs.slice(logsStart, logsStart + logsLimit);
+  var logsHasMore = (logsStart + logs.length) < totalLogsCount;
+  var logsNextCursor = logsHasMore ? (logsStart + logs.length) : null;
+
   var feedback = getSheetData('FEEDBACK').slice().reverse().map(function(f) {
     var copy = {};
     for (var fk in f) { if (f.hasOwnProperty(fk)) copy[fk] = f[fk]; }
@@ -9483,6 +9738,15 @@ function handleGetAdminData(payload) {
       if (startBoundMs > 0 && ts < startBoundMs) return false;
       if (endBoundMs > 0 && ts > endBoundMs) return false;
       return true;
+    });
+  }
+  if (callerAdminScope.isRestricted) {
+    allHistory = allHistory.filter(function(h) {
+      var hUid = String(h.UserID || h.userId || '').trim().toLowerCase();
+      var hName = String(h.UserName || h.userName || h.Name || '').trim().toLowerCase();
+      if (staffUidSet[hUid]) return false;
+      var hBatch = String((h.Batch && h.Batch !== '-' ? h.Batch : '') || fbUserBatchByUid[hUid] || fbUserBatchByName[hName] || '').trim();
+      return isBatchAllowedForRestrictedAdminServer_(callerAdminScope, hBatch || 'RP-Trail');
     });
   }
   var totalHistoryCount = allHistory.length;
@@ -9528,6 +9792,18 @@ function handleGetAdminData(payload) {
   });
 
   var allMaterials = materials.concat(homework).concat(announcements);
+  if (callerAdminScope.isRestricted) {
+    allMaterials = allMaterials.filter(function(m) {
+      var mAccess = String(m.AccessLevel || 'public').toLowerCase().trim();
+      if (mAccess === 'superadmin' || mAccess === 'superadmin_only') return false;
+      var mRawB = String(m.TargetBatch || m.Batch || '').trim();
+      var mBatches = mRawB ? mRawB.split(/[,;|]+/).map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean) : [];
+      var mIsAll = mBatches.length === 0 || mBatches.some(function(b) {
+        return b === 'all' || b === 'all_batches' || b === '-' || b === 'none' || b === 'public' || b === 'everyone' || b === 'global';
+      });
+      return canAdminCallerViewMaterialByPerms_(callerRawAdminPerms, mAccess, mBatches, mIsAll, m.Type || '');
+    });
+  }
   var subtabs = getSheetData('SUBTABS');
   var settings = getSheetData('SETTINGS');
   var feeLedger = getSheetData('FEE_LEDGER').slice().reverse().map(function(r) {
@@ -9536,6 +9812,14 @@ function handleGetAdminData(payload) {
     c.Status = normalizeFeeStatusLabel(r.Status);
     return c;
   });
+  if (callerAdminScope.isRestricted) {
+    feeLedger = feeLedger.filter(function(fl) {
+      if (String(fl.FeeType || '').trim() === 'Member') return false;
+      var flUid = String(fl.UserID || '').trim().toLowerCase();
+      var flBatch = String((fl.Batch && fl.Batch !== '-' ? fl.Batch : '') || fbUserBatchByUid[flUid] || '').trim();
+      return isBatchAllowedForRestrictedAdminServer_(callerAdminScope, flBatch);
+    });
+  }
 
   var banner = parseBannerSettings(settings);
   var dashboardCustomBanner = parseDashboardCustomBannerSettings(settings);
@@ -9547,12 +9831,51 @@ function handleGetAdminData(payload) {
   var maintenance = parseMaintenanceSettings(settings);
   var feeConfig = parseFeeConfigSettings(settings);
   var telegramConfig = parseTelegramConfigSettings(settings);
+  if (callerAdminRole !== 'superadmin' && telegramConfig && typeof telegramConfig === 'object') {
+    var safeTgCfg = {};
+    for (var tgk in telegramConfig) {
+      if (telegramConfig.hasOwnProperty(tgk)) safeTgCfg[tgk] = telegramConfig[tgk];
+    }
+    safeTgCfg.hasBotToken = Boolean(safeTgCfg.botToken);
+    safeTgCfg.botToken = '';
+    telegramConfig = safeTgCfg;
+  }
 
   var evalRulesRes = handleGetEvaluationRules({});
   var evaluationRulesMap = evalRulesRes.rulesMap || {};
 
   var batchMonitors = parseBatchMonitorsSettings(settings);
   var batchGroupMessages = parseBatchGroupMessagesSettings(settings);
+  if (callerAdminScope.isRestricted) {
+    if (batchMonitors && typeof batchMonitors === 'object') {
+      var scopedMons = {};
+      for (var bmKey in batchMonitors) {
+        if (batchMonitors.hasOwnProperty(bmKey) && isBatchAllowedForRestrictedAdminServer_(callerAdminScope, bmKey)) {
+          scopedMons[bmKey] = batchMonitors[bmKey];
+        }
+      }
+      batchMonitors = scopedMons;
+    }
+    if (Array.isArray(batchGroupMessages)) {
+      batchGroupMessages = batchGroupMessages.filter(function(bgm) {
+        var bName = String((bgm && (bgm.batchName || bgm.batch)) || 'RP-Trail').trim();
+        return bName.toLowerCase() === 'all_batches' || isBatchAllowedForRestrictedAdminServer_(callerAdminScope, bName);
+      });
+    }
+    if (Array.isArray(scheduledLiveTests)) {
+      scheduledLiveTests = scheduledLiveTests.filter(function(slt) {
+        var sb = String((slt && (slt.targetBatch || slt.batch)) || 'ALL').trim();
+        var sbLow = sb.toLowerCase();
+        return !sb || sbLow === 'all' || sbLow === 'all_batches' || isBatchAllowedForRestrictedAdminServer_(callerAdminScope, sb);
+      });
+    }
+    if (Array.isArray(instituteBatches)) {
+      instituteBatches = instituteBatches.filter(function(ib) {
+        var ibStr = String(ib || '').trim();
+        return ibStr.toLowerCase() === 'rp-trail' || isBatchAllowedForRestrictedAdminServer_(callerAdminScope, ibStr);
+      });
+    }
+  }
   var contentAutoDeletePolicy = parseContentAutoDeletePolicy(settings);
   var adminAutoSched = parseAutoSendScheduleSettings_(settings);
 
@@ -9643,6 +9966,17 @@ function handleGetAdminData(payload) {
       } catch (_attSaveErr) {}
     }
     }
+  }
+  if (callerAdminScope.isRestricted && attendanceActivityMap && typeof attendanceActivityMap === 'object') {
+    var scopedAttMap = {};
+    for (var attKey in attendanceActivityMap) {
+      if (!attendanceActivityMap.hasOwnProperty(attKey)) continue;
+      var attKeyLow = String(attKey || '').toLowerCase().trim();
+      if (allowedStudentUidSet[attKeyLow] || allowedStudentNameSet[attKeyLow]) {
+        scopedAttMap[attKey] = attendanceActivityMap[attKey];
+      }
+    }
+    attendanceActivityMap = scopedAttMap;
   }
 
   var totalUsersCount = users.length;
@@ -9750,6 +10084,12 @@ function handleAdminUpdateUserDetails(payload) {
   var targetRole = isPrimarySuperadminEmail(targetUser.Email) ? 'superadmin' : String(targetUser.Role || 'user').toLowerCase().trim();
   if ((targetRole === 'admin' || targetRole === 'superadmin') && requesterRole !== 'superadmin') {
     return { success: false, message: 'Only a Superadmin can edit Admin or Superadmin account details.' };
+  }
+  if (requesterRole === 'admin') {
+    var admEditScope = resolveCallerAdminScopeFromPayload_(payload);
+    if (admEditScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(admEditScope, targetUser.Batch || 'RP-Trail')) {
+      return { success: false, unauthorized: true, message: 'Forbidden: Student "' + targetUserId + '" is outside your assigned Admin batch scope.' };
+    }
   }
 
   var newName = payload.name !== undefined ? sanitizeInput(String(payload.name).trim()) : String(targetUser.Name || '');
@@ -9917,6 +10257,27 @@ function handleUpdateUserRoleStatus(payload) {
       var modifiesAdminPerms = (adminPermissions !== undefined);
       if ((touchesPrivilegedAccount || assignsPrivilegedRole || modifiesAdminPerms) && requesterRole !== 'superadmin') {
         return { success: false, unauthorized: true, message: 'Forbidden: Only a Superadmin can modify Admin/Superadmin accounts or assign privileged roles.' };
+      }
+      var allowedRolesMap = { 'user': true, 'member': true, 'admin': true, 'superadmin': true };
+      if (newRole && !allowedRolesMap[newRole]) {
+        return { success: false, message: 'Invalid role value specified.' };
+      }
+      if (requesterRole === 'admin') {
+        var roleEditScope = resolveCallerAdminScopeFromPayload_(payload);
+        if (roleEditScope.isRestricted) {
+          if (studentTabPermissions !== undefined && payload._actionName === 'updateStudentTabPermissions') {
+            return { success: false, unauthorized: true, message: 'Forbidden: Superadmin authorization is required to update student tab permissions.' };
+          }
+          if (!isBatchAllowedForRestrictedAdminServer_(roleEditScope, users[i].Batch || 'RP-Trail')) {
+            return { success: false, unauthorized: true, message: 'Forbidden: Student "' + targetUserId + '" is outside your assigned Admin batch scope.' };
+          }
+          if (userBatch !== undefined && !isBatchAllowedForRestrictedAdminServer_(roleEditScope, String(userBatch))) {
+            return { success: false, unauthorized: true, message: 'Forbidden: Target batch "' + userBatch + '" is outside your assigned Admin batch scope.' };
+          }
+          if (newRole === 'member' || payload.memberAccessScope !== undefined) {
+            return { success: false, unauthorized: true, message: 'Forbidden: Restricted batch Admins cannot grant unrestricted Member all-access.' };
+          }
+        }
       }
       var roleCache = DbConnectionManager.getCache();
       if (roleCache) {
@@ -10129,6 +10490,12 @@ function handleLockUserDevices(payload) {
       }
       if ((targetRoleLow === 'admin' || targetRoleLow === 'superadmin') && requesterRole !== 'superadmin') {
         return { success: false, unauthorized: true, message: 'Forbidden: Only a Superadmin can lock or unlock Admin/Superadmin devices.' };
+      }
+      if (requesterRole === 'admin') {
+        var lockScope = resolveCallerAdminScopeFromPayload_(payload);
+        if (lockScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(lockScope, users[i].Batch || 'RP-Trail')) {
+          return { success: false, unauthorized: true, message: 'Forbidden: Student "' + targetUserId + '" is outside your assigned Admin batch scope.' };
+        }
       }
       var rowIndex = i + 2;
       var prefs = readUserSettingsFromRow(users[i], false);
@@ -10500,7 +10867,33 @@ function handleSaveTestHistory(payload) {
   var reqMatIdCheck = String(payload.materialId || payload.MaterialID || '').trim().toLowerCase();
   var reqLiveIdCheck = String(payload.liveTestId || payload.LiveTestID || payload.LiveTestId || '').trim();
   if (reqLiveIdCheck === '-') reqLiveIdCheck = '';
+  var verifiedRoleHist = String(payload._verifiedRole || '').toLowerCase().trim();
+  var isStaffHist = (verifiedRoleHist === 'admin' || verifiedRoleHist === 'superadmin');
   var reattemptLockedReq = Boolean(payload.reattemptLocked === true || payload.enforceSingleAttempt === true);
+  if (!isStaffHist && !reattemptLockedReq && reqUidCheck && reqUidCheck !== 'guest' && reqMatIdCheck && !reqLiveIdCheck) {
+    try {
+      var histMatRows = getSheetData('MATERIALS') || [];
+      var targetHistMat = null;
+      for (var hmIdx = 0; hmIdx < histMatRows.length; hmIdx++) {
+        if (String(histMatRows[hmIdx].ID || '').trim().toLowerCase() === reqMatIdCheck) {
+          targetHistMat = histMatRows[hmIdx];
+          break;
+        }
+      }
+      var matTypeNorm = targetHistMat ? String(targetHistMat.Type || '').toLowerCase().replace(/[-_\s]/g, '').trim() : String(payload.examCategory || payload.ExamCategory || payload.tabType || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+      var isLockedCategory = (matTypeNorm === 'audio' || matTypeNorm === 'dictation' || matTypeNorm === 'typingtest' || matTypeNorm === 'cbttest' || matTypeNorm === 'mcq' || matTypeNorm === 'pitman' || matTypeNorm === 'shorthand');
+      if (isLockedCategory && matTypeNorm !== 'learningtyping' && matTypeNorm !== 'learning') {
+        var histCallerCtx = resolveCallerContextForMaterials_({ _verifiedUserId: reqUidCheck, _verifiedRole: verifiedRoleHist });
+        var activePaidBatchesHist = (histCallerCtx && Array.isArray(histCallerCtx.batchesLower))
+          ? histCallerCtx.batchesLower.filter(function(b) { return b && b !== 'rp-trail' && b !== 'free tier' && b !== 'free' && b !== 'all' && b !== 'all_batches'; })
+          : [];
+        var hasActivePaidOrMemberHist = Boolean(activePaidBatchesHist.length > 0 || (histCallerCtx && histCallerCtx.role === 'member'));
+        if (!hasActivePaidOrMemberHist) {
+          reattemptLockedReq = true;
+        }
+      }
+    } catch (_reattSrvErr) {}
+  }
   if (reqUidCheck && reqUidCheck !== 'guest' && (attemptToken || reattemptLockedReq || reqLiveIdCheck)) {
     try {
       var liveReattemptAllowed = false;
@@ -10568,7 +10961,7 @@ function handleSaveTestHistory(payload) {
 
   var rawGrossVal = parseFloat(payload.grossSpeed !== undefined ? payload.grossSpeed : (payload.GrossSpeed !== undefined ? payload.GrossSpeed : 0)) || 0;
   var rawNetVal = parseFloat(payload.netSpeed !== undefined ? payload.netSpeed : (payload.NetSpeed !== undefined ? payload.NetSpeed : 0)) || 0;
-  var speedTamperFlagged = (rawGrossVal > 250 || rawNetVal > 250 || parsedAccRaw > 100 || parsedAccRaw < 0 || rawGrossVal < 0 || rawNetVal < 0);
+  var speedTamperFlagged = (rawGrossVal > 220 || rawNetVal > 220 || parsedAccRaw > 100 || parsedAccRaw < 0 || rawGrossVal < 0 || rawNetVal < 0);
 
   var verifiedSaveUid = String(payload._verifiedUserId || '').trim();
   var verifiedSaveRole = String(payload._verifiedRole || '').toLowerCase().trim();
@@ -10581,8 +10974,8 @@ function handleSaveTestHistory(payload) {
   payload.examName = payload.examName || payload.ExamName || 'Skill Test';
   payload.passageTitle = payload.passageTitle || payload.PassageTitle || '-';
   payload.date = payload.date || payload.Date || getScriptLocalDate();
-  payload.grossSpeed = Math.max(0, Math.min(250, rawGrossVal));
-  payload.netSpeed = Math.max(0, Math.min(250, rawNetVal));
+  payload.grossSpeed = Math.max(0, Math.min(220, rawGrossVal));
+  payload.netSpeed = Math.max(0, Math.min(220, rawNetVal));
   payload.accuracyPercentage = accuracy;
   payload.totalWord = Math.max(0, parseInt(payload.totalWord !== undefined ? payload.totalWord : (payload.TotalWord !== undefined ? payload.TotalWord : 0), 10) || 0);
   payload.totalCharacter = Math.max(0, parseInt(payload.totalCharacter !== undefined ? payload.totalCharacter : (payload.TotalCharacter !== undefined ? payload.TotalCharacter : 0), 10) || 0);
@@ -10611,11 +11004,11 @@ function handleSaveTestHistory(payload) {
     }
   }
   var elapsedTamperFlagged = false;
-  if (parsedElapsedSec > 0 && payload.totalTypedWords >= 50) {
+  if (parsedElapsedSec > 0 && payload.totalTypedWords >= 15) {
     var impliedWpm = payload.totalTypedWords / (parsedElapsedSec / 60);
-    if (parsedElapsedSec < 5 || impliedWpm > 250) {
+    if (parsedElapsedSec < 5 || impliedWpm > 220) {
       elapsedTamperFlagged = true;
-      payload.grossSpeed = Math.min(payload.grossSpeed, 250);
+      payload.grossSpeed = Math.min(payload.grossSpeed, 220);
       payload.netSpeed = Math.min(payload.netSpeed, payload.grossSpeed);
     }
   }
@@ -11605,6 +11998,7 @@ function handleGetOutlineRequests(payload) {
   var requesterRole = String(payload._verifiedRole || payload.role || payload.userRole || '').toLowerCase().trim();
   var isStaff = (requesterRole === 'admin' || requesterRole === 'superadmin' || requesterRole === 'instructor');
   var isMonitor = false;
+  var monitoredBatchesLower = [];
   if (!isStaff && requesterId) {
     try {
       var settings = getSheetData('SETTINGS');
@@ -11613,11 +12007,26 @@ function handleGetOutlineRequests(payload) {
       for (var k = 0; k < keys.length; k++) {
         if (isUserInBatchMonitorsList(mMap[keys[k]], requesterId)) {
           isMonitor = true;
-          break;
+          var monB = String(keys[k] || '').trim().toLowerCase();
+          if (monB && monitoredBatchesLower.indexOf(monB) === -1) monitoredBatchesLower.push(monB);
         }
       }
     } catch (e) {}
   }
+  var callerAdminScope = requesterRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : { isRestricted: false };
+  var userBatchByUid = {};
+  var userBatchByName = {};
+  try {
+    var allUsersOut = getSheetData('USERS') || [];
+    for (var ui = 0; ui < allUsersOut.length; ui++) {
+      var uo = allUsersOut[ui];
+      var uoId = String(uo.UserID || '').trim().toLowerCase();
+      var uoNm = String(uo.Name || '').trim().toLowerCase();
+      var uoBt = String(uo.Batch || 'RP-Trail').trim();
+      if (uoId) userBatchByUid[uoId] = uoBt;
+      if (uoNm) userBatchByName[uoNm] = uoBt;
+    }
+  } catch (_uMapErr) {}
 
   var fbRows = getSheetData('FEEDBACK');
   var results = [];
@@ -11630,12 +12039,26 @@ function handleGetOutlineRequests(payload) {
     var rawMsg = String(r.Message || '');
     var wordMatch = rawMsg.match(/Word:\s*"([^"]+)"/i);
     var batchMatch = rawMsg.match(/\(Batch:\s*([^)]+)\)/i);
+    var studentName = String(r.UserName || 'Student');
+    var reqBatch = (batchMatch && batchMatch[1])
+      ? String(batchMatch[1]).trim()
+      : (userBatchByUid[rUid.toLowerCase()] || userBatchByName[studentName.toLowerCase()] || 'RP-Trail');
+    if (!isStaff && isMonitor && (!requesterId || rUid !== requesterId)) {
+      var reqBatchParts = String(reqBatch || '').split(/[,;|]+/).map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+      var matchesMonitored = reqBatchParts.some(function(b) {
+        return b === 'all_batches' || monitoredBatchesLower.indexOf(b) !== -1;
+      });
+      if (!matchesMonitored) continue;
+    }
+    if (callerAdminScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(callerAdminScope, reqBatch)) {
+      continue;
+    }
+
     var replyText = String(r.AdminResponse || r.AdminReply || '').trim();
     var isAnswered = Boolean(replyText && replyText !== '-');
     var imgMatch = replyText.match(/Outline Image:\s*(https?:\/\/\S+)/i);
     var parsedImgUrl = imgMatch ? imgMatch[1].trim() : '';
     var ticketId = String(r.ID || r.FeedbackID || ('OUT-' + i));
-    var studentName = String(r.UserName || 'Student');
     var submittedDate = String(r.SubmittedDate || r.Date || '');
 
     results.push({
@@ -11648,7 +12071,7 @@ function handleGetOutlineRequests(payload) {
       requestedByName: studentName,
       studentName: studentName,
       word: wordMatch ? wordMatch[1] : rawMsg.replace(/^Shorthand Outline Request for Word:\s*/i, '').trim(),
-      batch: batchMatch ? batchMatch[1] : 'RP-Trail',
+      batch: reqBatch || 'RP-Trail',
       message: rawMsg,
       date: submittedDate,
       status: isAnswered ? 'Answered' : 'Pending Review',
@@ -11676,11 +12099,14 @@ function handleResolveOutlineRequest(payload) {
   var outlineImageUrl = String(payload.outlineImageUrl || payload.imageUrl || '').trim();
   var publishToLibrary = Boolean(payload.publishToDictionary || payload.publishToLibrary);
   var resolverId = String(payload._verifiedUserId || payload.userId || payload.authUserId || '').trim();
-  var resolverName = sanitizeInput(String(payload.repliedByName || payload.requesterName || payload.userName || 'Faculty').trim());
   var resolverRole = String(payload._verifiedRole || payload.repliedByRole || payload.role || payload.userRole || '').toLowerCase().trim();
 
   var isStaff = (resolverRole === 'admin' || resolverRole === 'superadmin' || resolverRole === 'instructor');
+  var resolverName = isStaff
+    ? sanitizeInput(String(payload.repliedByName || payload.requesterName || payload.userName || 'Faculty').trim())
+    : resolveUserDisplayNameServer_(resolverId, 'Batch Monitor');
   var isMonitor = false;
+  var monitoredBatchesLower = [];
   if (!isStaff && resolverId) {
     try {
       var settings = getSheetData('SETTINGS');
@@ -11689,7 +12115,8 @@ function handleResolveOutlineRequest(payload) {
       for (var k = 0; k < keys.length; k++) {
         if (isUserInBatchMonitorsList(mMap[keys[k]], resolverId)) {
           isMonitor = true;
-          break;
+          var monB = String(keys[k] || '').trim().toLowerCase();
+          if (monB && monitoredBatchesLower.indexOf(monB) === -1) monitoredBatchesLower.push(monB);
         }
       }
     } catch (e) {}
@@ -11701,6 +12128,25 @@ function handleResolveOutlineRequest(payload) {
   if (!requestId || (!answerText && !outlineImageUrl)) {
     return { success: false, message: 'Request ID and an outline explanation or image URL are required.' };
   }
+  if (outlineImageUrl) {
+    var safeOutlineUrl = outlineImageUrl.length <= 2048 && /^https?:\/\/[^\s<>"]+$/i.test(outlineImageUrl) && isSafeExternalFetchUrl(outlineImageUrl);
+    if (!safeOutlineUrl) {
+      return { success: false, message: 'Invalid outline image URL. Must be a valid external http(s) URL.' };
+    }
+  }
+
+  var resolverAdminScope = resolverRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : { isRestricted: false };
+  var usersForResolve = getSheetData('USERS') || [];
+  var resolveBatchByUid = {};
+  var resolveBatchByName = {};
+  for (var ru = 0; ru < usersForResolve.length; ru++) {
+    var rRow = usersForResolve[ru];
+    var ruId = String(rRow.UserID || '').trim().toLowerCase();
+    var ruNm = String(rRow.Name || '').trim().toLowerCase();
+    var ruBt = String(rRow.Batch || 'RP-Trail').trim();
+    if (ruId) resolveBatchByUid[ruId] = ruBt;
+    if (ruNm) resolveBatchByName[ruNm] = ruBt;
+  }
 
   var fbSheet = getOrCreateSheet('FEEDBACK');
   var data = fbSheet.getDataRange().getValues();
@@ -11708,8 +12154,23 @@ function handleResolveOutlineRequest(payload) {
   var formattedReply = '[' + resolverName + ' (' + (isStaff ? 'Faculty/Admin' : 'Batch Monitor') + ')]: ' + (answerText || 'Outline image provided') + (outlineImageUrl ? (' | Outline Image: ' + outlineImageUrl) : '');
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0] || '').trim() === requestId) {
+      var rowUid = String(data[i][1] || '').trim().toLowerCase();
+      var rowUName = String(data[i][2] || '').trim().toLowerCase();
+      var rowMsg = String(data[i][4] || '');
+      var rowBatchMatch = rowMsg.match(/\(Batch:\s*([^)]+)\)/i);
+      var reqBatch = (rowBatchMatch && rowBatchMatch[1])
+        ? String(rowBatchMatch[1]).trim()
+        : (resolveBatchByUid[rowUid] || resolveBatchByName[rowUName] || 'RP-Trail');
+      if (!isStaff) {
+        var reqParts = String(reqBatch || '').split(/[,;|]+/).map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+        var monMatch = reqParts.some(function(b) { return b === 'all_batches' || monitoredBatchesLower.indexOf(b) !== -1; });
+        if (!monMatch) {
+          return { success: false, unauthorized: true, message: 'Forbidden: You can only answer outline requests from your monitored batch(es).' };
+        }
+      } else if (resolverAdminScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(resolverAdminScope, reqBatch)) {
+        return { success: false, unauthorized: true, message: 'Forbidden: Outline request batch "' + reqBatch + '" is outside your Admin batch scope.' };
+      }
       if (!wordText) {
-        var rowMsg = String(data[i][4] || '');
         var wm = rowMsg.match(/Word:\s*"([^"]+)"/i);
         if (wm && wm[1]) wordText = wm[1].trim();
       }
@@ -11725,7 +12186,7 @@ function handleResolveOutlineRequest(payload) {
   }
 
   var publishedMaterialId = '';
-  if (publishToLibrary && wordText) {
+  if (publishToLibrary && wordText && isStaff) {
     try {
       var matSheet = getOrCreateSheet('MATERIALS');
       publishedMaterialId = 'WORD-' + Date.now();
@@ -13618,11 +14079,32 @@ function handleAppointBatchMonitor(payload) {
   if (!batchName) {
     return { success: false, message: 'Batch name is required.' };
   }
+  if (String(payload._verifiedRole || '').toLowerCase().trim() === 'admin') {
+    var monScope = resolveCallerAdminScopeFromPayload_(payload);
+    if (monScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(monScope, batchName)) {
+      return { success: false, unauthorized: true, message: 'Forbidden: Batch "' + batchName + '" is outside your assigned Admin batch scope.' };
+    }
+  }
+  var allMonUsers = getSheetData('USERS') || [];
+  var activeUsersByUid = {};
+  for (var au = 0; au < allMonUsers.length; au++) {
+    var aRow = allMonUsers[au];
+    var aUid = String(aRow.UserID || '').trim().toLowerCase();
+    if (aUid && !isInactiveUserStatus_(aRow.Status)) activeUsersByUid[aUid] = aRow;
+  }
 
   var settings = getSheetData('SETTINGS');
   var monitorsMap = parseBatchMonitorsSettings(settings) || {};
+  var matchedMonitorKey = batchName;
+  var existingKeys = Object.keys(monitorsMap);
+  for (var ek = 0; ek < existingKeys.length; ek++) {
+    if (String(existingKeys[ek] || '').trim().toLowerCase() === batchName.toLowerCase()) {
+      matchedMonitorKey = existingKeys[ek];
+      break;
+    }
+  }
 
-  var currentList = normalizeBatchMonitorsEntry(monitorsMap[batchName]);
+  var currentList = normalizeBatchMonitorsEntry(monitorsMap[matchedMonitorKey]);
   var nextList = currentList.slice();
 
   if (Array.isArray(payload.monitorsList)) {
@@ -13630,12 +14112,15 @@ function handleAppointBatchMonitor(payload) {
     for (var pIdx = 0; pIdx < payload.monitorsList.length; pIdx++) {
       var item = payload.monitorsList[pIdx];
       if (!item || !item.userId) continue;
+      var itemUidClean = String(item.userId).trim();
+      var verifiedRecList = activeUsersByUid[itemUidClean.toLowerCase()];
+      if (!verifiedRecList) continue;
       cleanPassed.push({
-        userId: String(item.userId).trim(),
-        userName: sanitizeInput(String(item.userName || item.name || item.userId)),
-        email: String(item.email || '-'),
-        mobile: String(item.mobile || '-'),
-        role: String(item.role || 'user'),
+        userId: itemUidClean,
+        userName: sanitizeInput(String(verifiedRecList.Name || item.userName || item.name || itemUidClean)),
+        email: String(verifiedRecList.Email || item.email || '-'),
+        mobile: String(verifiedRecList.Mobile || item.mobile || '-'),
+        role: String(verifiedRecList.Role || item.role || 'user'),
         monitorType: sanitizeInput(String(item.monitorType || item.designation || 'Top-Performing Student Monitor')),
         designation: sanitizeInput(String(item.designation || item.monitorType || 'Top-Performing Student Monitor')),
         appointedAt: String(item.appointedAt || new Date().toISOString()),
@@ -13644,6 +14129,12 @@ function handleAppointBatchMonitor(payload) {
     }
     nextList = normalizeBatchMonitorsEntry(cleanPassed);
   } else if (isMonitor && targetUserId) {
+    var verifiedMonRec = activeUsersByUid[targetUserId.toLowerCase()];
+    if (!verifiedMonRec) {
+      return { success: false, message: 'Cannot appoint monitor: User "' + targetUserId + '" was not found or is inactive.' };
+    }
+    var resolvedMonName = sanitizeInput(String(verifiedMonRec.Name || userName || targetUserId));
+    userName = resolvedMonName;
     var targetLow = targetUserId.toLowerCase();
     var existingIdx = -1;
     for (var ei = 0; ei < nextList.length; ei++) {
@@ -13657,15 +14148,15 @@ function handleAppointBatchMonitor(payload) {
         success: false,
         batchMonitors: monitorsMap,
         batchMonitorsMap: monitorsMap,
-        message: 'Maximum ' + MAX_BATCH_MONITORS_PER_BATCH + ' Batch Monitors can be appointed for "' + batchName + '". Remove an existing monitor first.'
+        message: 'Maximum ' + MAX_BATCH_MONITORS_PER_BATCH + ' Batch Monitors can be appointed for "' + matchedMonitorKey + '". Remove an existing monitor first.'
       };
     }
     var newMonitorObj = {
       userId: targetUserId,
-      userName: userName,
-      email: String(payload.email || '-'),
-      mobile: String(payload.mobile || '-'),
-      role: String(payload.role || 'user'),
+      userName: resolvedMonName,
+      email: String(verifiedMonRec.Email || payload.email || '-'),
+      mobile: String(verifiedMonRec.Mobile || payload.mobile || '-'),
+      role: String(verifiedMonRec.Role || payload.role || 'user'),
       monitorType: designation,
       designation: designation,
       appointedAt: new Date().toISOString(),
@@ -13688,25 +14179,25 @@ function handleAppointBatchMonitor(payload) {
   }
 
   if (nextList.length > 0) {
-    monitorsMap[batchName] = nextList.slice(0, MAX_BATCH_MONITORS_PER_BATCH);
+    monitorsMap[matchedMonitorKey] = nextList.slice(0, MAX_BATCH_MONITORS_PER_BATCH);
   } else {
-    delete monitorsMap[batchName];
+    delete monitorsMap[matchedMonitorKey];
   }
 
   writeBatchMonitorsTabular_(monitorsMap);
 
   handleLogActivity({
-    userId: payload.requesterId || 'ADMIN',
+    userId: payload._verifiedUserId || payload.requesterId || 'ADMIN',
     userName: payload.appointedBy || payload.requesterName || 'Admin',
     activityType: isMonitor ? 'APPOINT_BATCH_MONITOR' : 'REMOVE_BATCH_MONITOR',
     details: isMonitor
-      ? ('Appointed ' + userName + ' (' + targetUserId + ') as ' + designation + ' for batch "' + batchName + '" (' + (monitorsMap[batchName] ? monitorsMap[batchName].length : 0) + '/' + MAX_BATCH_MONITORS_PER_BATCH + ')')
-      : ('Removed Batch Monitor ' + (targetUserId ? ('(' + targetUserId + ') ') : '') + 'from batch "' + batchName + '" (' + (monitorsMap[batchName] ? monitorsMap[batchName].length : 0) + '/' + MAX_BATCH_MONITORS_PER_BATCH + ' remaining)')
+      ? ('Appointed ' + userName + ' (' + targetUserId + ') as ' + designation + ' for batch "' + matchedMonitorKey + '" (' + (monitorsMap[matchedMonitorKey] ? monitorsMap[matchedMonitorKey].length : 0) + '/' + MAX_BATCH_MONITORS_PER_BATCH + ')')
+      : ('Removed Batch Monitor ' + (targetUserId ? ('(' + targetUserId + ') ') : '') + 'from batch "' + matchedMonitorKey + '" (' + (monitorsMap[matchedMonitorKey] ? monitorsMap[matchedMonitorKey].length : 0) + '/' + MAX_BATCH_MONITORS_PER_BATCH + ' remaining)')
   });
 
   // Notify appointed / removed Batch Monitor(s) via Email
   try {
-    var monUsers = getSheetData('USERS');
+    var monUsers = allMonUsers;
     var findUserEmail = function(uid, fallbackEmail) {
       var fb = String(fallbackEmail || '').trim();
       if (fb && fb !== '-' && fb.indexOf('@') > 0) return fb;
@@ -13727,20 +14218,20 @@ function handleAppointBatchMonitor(payload) {
         nextIds[nk] = nextList[ni];
         if (!prevIds[nk]) {
           var emNew = findUserEmail(nextList[ni].userId, nextList[ni].email);
-          if (emNew) sendAccountLifecycleEmail_(emNew, nextList[ni].userName || nextList[ni].userId, 'BATCH_MONITOR_APPOINTED', { batch: batchName, designation: nextList[ni].designation || designation, updatedBy: monActor });
+          if (emNew) sendAccountLifecycleEmail_(emNew, nextList[ni].userName || nextList[ni].userId, 'BATCH_MONITOR_APPOINTED', { batch: matchedMonitorKey, designation: nextList[ni].designation || designation, updatedBy: monActor });
         }
       }
       for (var pk in prevIds) {
         if (!nextIds[pk]) {
           var emRem = findUserEmail(prevIds[pk].userId, prevIds[pk].email);
-          if (emRem) sendAccountLifecycleEmail_(emRem, prevIds[pk].userName || prevIds[pk].userId, 'BATCH_MONITOR_REMOVED', { batch: batchName, updatedBy: monActor });
+          if (emRem) sendAccountLifecycleEmail_(emRem, prevIds[pk].userName || prevIds[pk].userId, 'BATCH_MONITOR_REMOVED', { batch: matchedMonitorKey, updatedBy: monActor });
         }
       }
     } else if (targetUserId) {
       var monEmail = findUserEmail(targetUserId, payload.email);
       if (monEmail) {
         sendAccountLifecycleEmail_(monEmail, userName, isMonitor ? 'BATCH_MONITOR_APPOINTED' : 'BATCH_MONITOR_REMOVED', {
-          batch: batchName,
+          batch: matchedMonitorKey,
           designation: designation,
           updatedBy: monActor
         });
@@ -13752,11 +14243,11 @@ function handleAppointBatchMonitor(payload) {
     success: true,
     batchMonitors: monitorsMap,
     batchMonitorsMap: monitorsMap,
-    monitorsForBatch: monitorsMap[batchName] || [],
+    monitorsForBatch: monitorsMap[matchedMonitorKey] || [],
     maxMonitors: MAX_BATCH_MONITORS_PER_BATCH,
     message: isMonitor
-      ? ('Appointed ' + userName + ' as Batch Monitor for "' + batchName + '" (' + (monitorsMap[batchName] ? monitorsMap[batchName].length : 0) + '/' + MAX_BATCH_MONITORS_PER_BATCH + ').')
-      : ('Removed Batch Monitor for "' + batchName + '" (' + (monitorsMap[batchName] ? monitorsMap[batchName].length : 0) + '/' + MAX_BATCH_MONITORS_PER_BATCH + ' remaining).')
+      ? ('Appointed ' + userName + ' as Batch Monitor for "' + matchedMonitorKey + '" (' + (monitorsMap[matchedMonitorKey] ? monitorsMap[matchedMonitorKey].length : 0) + '/' + MAX_BATCH_MONITORS_PER_BATCH + ').')
+      : ('Removed Batch Monitor for "' + matchedMonitorKey + '" (' + (monitorsMap[matchedMonitorKey] ? monitorsMap[matchedMonitorKey].length : 0) + '/' + MAX_BATCH_MONITORS_PER_BATCH + ' remaining).')
   };
 }
 
@@ -13769,7 +14260,9 @@ function handleSaveBatchGroupMessage(payload) {
   var senderId = isVerifiedStaff
     ? String(payload.authorId || payload.senderId || payload.userId || verifiedActorId || 'ADMIN').trim()
     : (verifiedActorId || String(payload.authorId || payload.senderId || payload.userId || 'USER').trim());
-  var senderName = sanitizeInput(String(payload.authorName || payload.senderName || payload.userName || 'Batch Member'));
+  var senderName = isVerifiedStaff
+    ? sanitizeInput(String(payload.authorName || payload.senderName || payload.userName || 'Batch Member'))
+    : resolveUserDisplayNameServer_(senderId, 'Batch Member');
   var requestedRole = sanitizeInput(String(payload.authorRole || payload.senderRole || 'Student'));
   var messageText = sanitizeInput(String(payload.message || payload.messageText || '').trim());
   var msgType = sanitizeInput(String(payload.tag || payload.msgType || 'discussion'));
@@ -13782,39 +14275,37 @@ function handleSaveBatchGroupMessage(payload) {
   if (!messageText || messageText === '-') {
     return { success: false, message: 'Message text cannot be empty.' };
   }
+  if (verifiedActorRole === 'admin') {
+    var msgAdminScope = resolveCallerAdminScopeFromPayload_(payload);
+    if (msgAdminScope.isRestricted && batchName.toLowerCase() !== 'all_batches' && !isBatchAllowedForRestrictedAdminServer_(msgAdminScope, batchName)) {
+      return { success: false, unauthorized: true, message: 'Forbidden: Batch "' + batchName + '" is outside your assigned Admin batch scope.' };
+    }
+  }
 
   var settingsRows = getSheetData('SETTINGS');
   var monitorsMap = parseBatchMonitorsSettings(settingsRows) || {};
   var messagesList = parseBatchGroupMessagesSettings(settingsRows) || [];
 
   var isSuperOrAdmin = isVerifiedStaff;
-  var appointedListForBatch = normalizeBatchMonitorsEntry(monitorsMap[batchName]);
+  var appointedListForBatch = findBatchMonitorsCaseInsensitive_(monitorsMap, batchName);
   var primaryMonitorForBatch = appointedListForBatch.length > 0 ? appointedListForBatch[0] : null;
   var isMonitorOfTargetBatch = isUserInBatchMonitorsList(appointedListForBatch, senderId);
+  if (!isMonitorOfTargetBatch && senderId) {
+    var monBatchesFallback = getMonitoredBatchesForUserId(senderId).map(function(b) { return String(b || '').trim().toLowerCase(); });
+    isMonitorOfTargetBatch = monBatchesFallback.indexOf(batchName.toLowerCase()) !== -1;
+  }
   var senderRole = isSuperOrAdmin
     ? (requestedRole || (verifiedActorRole === 'superadmin' ? 'Superadmin' : 'Admin'))
     : (isMonitorOfTargetBatch ? 'Batch Monitor' : 'Student');
 
-  // Verify non-admin sender is actually enrolled in or appointed as Batch Monitor for target batchName
+  // Verify non-admin sender is actually enrolled (non-expired) or appointed as Batch Monitor for target batchName
   if (!isSuperOrAdmin && !isMonitorOfTargetBatch) {
-    var allUsersForCheck = getSheetData('USERS');
-    var senderAllowedInBatch = false;
-    for (var uChk = 0; uChk < allUsersForCheck.length; uChk++) {
-      if (String(allUsersForCheck[uChk].UserID) === String(senderId)) {
-        if (!payload.authorName && !payload.senderName && allUsersForCheck[uChk].Name) {
-          senderName = sanitizeInput(String(allUsersForCheck[uChk].Name));
-        }
-        var uBatchesRaw = normalizeUserBatchesWithFreeTier(allUsersForCheck[uChk].Batch || 'RP-Trail')
-          .split(',')
-          .map(function(b) { return b.trim().toLowerCase(); });
-        senderAllowedInBatch = uBatchesRaw.indexOf(String(batchName).toLowerCase()) !== -1;
-        break;
-      }
-    }
+    var senderCtx = resolveCallerContextForMaterials_({ _verifiedUserId: senderId, _verifiedRole: verifiedActorRole });
+    var senderAllowedInBatch = Array.isArray(senderCtx.batchesLower) && senderCtx.batchesLower.indexOf(String(batchName).toLowerCase()) !== -1;
     if (!senderAllowedInBatch) {
       return {
         success: false,
-        message: 'Access Restricted: You can only post or message inside batches in which you are enrolled or appointed as Batch Monitor.'
+        message: 'Access Restricted: You can only post or message inside active batches in which you are enrolled or appointed as Batch Monitor.'
       };
     }
   }
@@ -14016,7 +14507,9 @@ function handleReplyBatchGroupMessage(payload) {
   var replierId = isStaff
     ? String(payload.replierId || payload.userId || verifiedActorId || 'ADMIN').trim()
     : (verifiedActorId || String(payload.replierId || payload.userId || '').trim());
-  var replierName = sanitizeInput(String(payload.replierName || payload.userName || 'Batch Member'));
+  var replierName = isStaff
+    ? sanitizeInput(String(payload.replierName || payload.userName || 'Batch Member'))
+    : resolveUserDisplayNameServer_(replierId, 'Batch Member');
   var requestedReplierRole = sanitizeInput(String(payload.replierRole || payload.userRole || 'Student'));
   var newStatus = String(payload.status || '').toLowerCase().trim();
 
@@ -14035,7 +14528,7 @@ function handleReplyBatchGroupMessage(payload) {
       var targetThread = messagesList[m];
       var msgBatchName = String(targetThread.batchName || targetThread.batch || 'RP-Trail').trim();
       var msgBatchLower = msgBatchName.toLowerCase();
-      var isMonitorOfMsgBatch = Boolean(replierId && isUserInBatchMonitorsList(monitorsMap[msgBatchName], replierId));
+      var isMonitorOfMsgBatch = Boolean(replierId && isUserInBatchMonitorsList(findBatchMonitorsCaseInsensitive_(monitorsMap, msgBatchName), replierId));
       if (!isMonitorOfMsgBatch && replierId) {
         var monList = getMonitoredBatchesForUserId(replierId).map(function(b) { return String(b || '').toLowerCase().trim(); });
         isMonitorOfMsgBatch = monList.indexOf(msgBatchLower) !== -1;
@@ -14049,19 +14542,10 @@ function handleReplyBatchGroupMessage(payload) {
             return { success: false, unauthorized: true, message: 'Forbidden: Only the thread owner, assigned Batch Monitor, or Admin can reply to this private thread.' };
           }
         } else if (msgBatchLower !== 'all_batches') {
-          var usersCheck = getSheetData('USERS');
-          var inBatch = false;
-          for (var u = 0; u < usersCheck.length; u++) {
-            if (String(usersCheck[u].UserID) === replierId) {
-              var uBatches = normalizeUserBatchesWithFreeTier(usersCheck[u].Batch || 'RP-Trail')
-                .split(',')
-                .map(function(b) { return b.trim().toLowerCase(); });
-              inBatch = uBatches.indexOf(msgBatchLower) !== -1;
-              break;
-            }
-          }
+          var replyCtx = resolveCallerContextForMaterials_({ _verifiedUserId: replierId, _verifiedRole: verifiedActorRole });
+          var inBatch = Array.isArray(replyCtx.batchesLower) && replyCtx.batchesLower.indexOf(msgBatchLower) !== -1;
           if (!inBatch && !isThreadOwner) {
-            return { success: false, unauthorized: true, message: 'Forbidden: You can only reply inside batches you belong to.' };
+            return { success: false, unauthorized: true, message: 'Forbidden: You can only reply inside active batches you belong to.' };
           }
         }
       }
@@ -14085,7 +14569,9 @@ function handleReplyBatchGroupMessage(payload) {
         targetThread.replies.push(createdReplyObj);
       }
       if (newStatus === 'resolved' || newStatus === 'open' || newStatus === 'replied') {
-        targetThread.status = newStatus;
+        if (isStaff || isMonitorOfMsgBatch || isThreadOwner) {
+          targetThread.status = newStatus;
+        }
       } else if (replyText && replyText !== '-') {
         var rRoleLower = String(replierRole).toLowerCase();
         targetThread.status = (rRoleLower.indexOf('monitor') !== -1 || rRoleLower.indexOf('instructor') !== -1 || rRoleLower.indexOf('admin') !== -1) ? 'replied' : 'open';
@@ -14272,7 +14758,8 @@ function handleDeleteBatchGroupMessage(payload) {
   }
 
   var msgSenderId = String(targetMsg.authorId || targetMsg.senderId || targetMsg.userId || '').trim();
-  var msgBatchLower = String(targetMsg.batchName || targetMsg.batch || targetMsg.targetBatch || '').toLowerCase().trim();
+  var msgBatchRaw = String(targetMsg.batchName || targetMsg.batch || targetMsg.targetBatch || '').trim();
+  var msgBatchLower = msgBatchRaw.toLowerCase();
   var isAuthor = Boolean(actorId && msgSenderId && msgSenderId === actorId);
   var isMonitorForBatch = false;
   if (!isStaff && !isAuthor && actorId && msgBatchLower && msgBatchLower !== 'all_batches') {
@@ -14286,6 +14773,38 @@ function handleDeleteBatchGroupMessage(payload) {
       unauthorized: true,
       message: 'Forbidden: Only an Admin, the assigned Batch Monitor, or the original author can delete this message.'
     };
+  }
+  if (!isStaff && !isAuthor) {
+    var msgAuthorRoleLow = String(targetMsg.authorRole || targetMsg.senderRole || '').toLowerCase().trim();
+    var msgVisLow = String(targetMsg.visibility || '').toLowerCase().trim();
+    var authorUserIsStaff = false;
+    try {
+      var delCheckUsers = getSheetData('USERS') || [];
+      for (var dcu = 0; dcu < delCheckUsers.length; dcu++) {
+        if (String(delCheckUsers[dcu].UserID || '').trim() === msgSenderId) {
+          var dRole = isPrimarySuperadminEmail(delCheckUsers[dcu].Email) ? 'superadmin' : String(delCheckUsers[dcu].Role || '').toLowerCase().trim();
+          if (dRole === 'admin' || dRole === 'superadmin') authorUserIsStaff = true;
+          break;
+        }
+      }
+    } catch (_dcuErr) {}
+    if (authorUserIsStaff || msgAuthorRoleLow.indexOf('admin') !== -1 || msgAuthorRoleLow.indexOf('superadmin') !== -1 || msgVisLow === 'directive') {
+      return {
+        success: false,
+        unauthorized: true,
+        message: 'Forbidden: Batch Monitors cannot delete official Admin/Superadmin messages or directives.'
+      };
+    }
+  }
+  if (actorRole === 'admin') {
+    var delMsgScope = resolveCallerAdminScopeFromPayload_(payload);
+    if (delMsgScope.isRestricted && msgBatchLower !== 'all_batches' && !isBatchAllowedForRestrictedAdminServer_(delMsgScope, msgBatchRaw)) {
+      return {
+        success: false,
+        unauthorized: true,
+        message: 'Forbidden: Batch "' + msgBatchRaw + '" is outside your assigned Admin batch scope.'
+      };
+    }
   }
 
   var deleteRowsByMsgId = function(sheetName, colIdx) {
@@ -14331,12 +14850,32 @@ function handleVoteBatchPoll(payload) {
     return { success: false, message: 'Poll ID and Option ID or Option Index are required.' };
   }
 
-  var messagesList = parseBatchGroupMessagesSettings(getSheetData('SETTINGS')) || [];
+  var allSettingsForVote = getSheetData('SETTINGS');
+  var messagesList = parseBatchGroupMessagesSettings(allSettingsForVote) || [];
+  var batchMonitorsForVote = parseBatchMonitorsSettings(allSettingsForVote) || {};
+  var allowedVoterBatchesLower = [];
+  if (!isStaff) {
+    var voterCtx = resolveCallerContextForMaterials_({ _verifiedUserId: voterId, _verifiedRole: actorRole });
+    allowedVoterBatchesLower = Array.isArray(voterCtx && voterCtx.batchesLower) ? voterCtx.batchesLower.slice() : ['rp-trail'];
+    for (var vbKey in batchMonitorsForVote) {
+      if (!batchMonitorsForVote.hasOwnProperty(vbKey)) continue;
+      if (isUserInBatchMonitorsList(batchMonitorsForVote[vbKey], voterId)) {
+        var vbLow = String(vbKey || '').trim().toLowerCase();
+        if (vbLow && allowedVoterBatchesLower.indexOf(vbLow) === -1) allowedVoterBatchesLower.push(vbLow);
+      }
+    }
+  }
   var updatedPoll = null;
   var pollWindowError = '';
   for (var m = 0; m < messagesList.length; m++) {
     var msg = messagesList[m];
     if (String(msg.id) === pollId && Array.isArray(msg.pollOptions)) {
+      if (!isStaff) {
+        var pollBatchLow = String(msg.batchName || msg.batch || 'RP-Trail').trim().toLowerCase();
+        if (pollBatchLow !== 'all_batches' && allowedVoterBatchesLower.indexOf(pollBatchLow) === -1) {
+          return { success: false, unauthorized: true, message: 'Forbidden: Only students or monitors of "' + (msg.batchName || 'this batch') + '" can vote in this poll.' };
+        }
+      }
       var nowMs = Date.now();
       if (msg.pollStartTime) {
         var startMs = new Date(msg.pollStartTime).getTime();
@@ -14430,7 +14969,7 @@ function handleVoteBatchPoll(payload) {
   return {
     success: true,
     updatedPoll: updatedPoll,
-    batchGroupMessages: messagesList,
+    batchGroupMessages: isStaff ? messagesList : handleGetBatchGroupMessages({ _verifiedUserId: voterId, _verifiedRole: actorRole }).batchGroupMessages,
     message: 'Poll vote recorded!'
   };
 }
@@ -15145,6 +15684,11 @@ function handleBulkUpdateUserBatches(payload) {
   if (!userIds.length) {
     return { success: false, message: 'No user IDs provided for bulk batch update.' };
   }
+  var callerRoleBulk = String(payload._verifiedRole || '').toLowerCase().trim();
+  var bulkAdminScope = callerRoleBulk === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : { isRestricted: false };
+  if (bulkAdminScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(bulkAdminScope, targetBatch)) {
+    return { success: false, unauthorized: true, message: 'Forbidden: Target batch "' + targetBatch + '" is outside your assigned Admin batch scope.' };
+  }
   var idLookup = {};
   for (var u = 0; u < userIds.length; u++) {
     idLookup[userIds[u]] = true;
@@ -15154,6 +15698,8 @@ function handleBulkUpdateUserBatches(payload) {
   var data = sheet.getDataRange().getValues();
   var headers = data[0] || [];
   var nameColIdx = headers.indexOf('Name') + 1 || 2;
+  var emailColIdxLookup = headers.indexOf('Email') + 1 || 3;
+  var roleColIdx = headers.indexOf('Role') + 1 || 6;
   var batchColIdx = headers.indexOf('Batch') + 1;
   if (batchColIdx === 0) {
     batchColIdx = 11;
@@ -15173,7 +15719,13 @@ function handleBulkUpdateUserBatches(payload) {
     if (validUntilColVals) validUntilColVals[i - 1] = [data[i][validUntilColIdx - 1]];
     var uid = String(data[i][0]).trim();
     if (idLookup[uid]) {
+      var uRowEmail = String(data[i][emailColIdxLookup - 1] || '').trim().toLowerCase();
+      var uRowRole = isPrimarySuperadminEmail(uRowEmail) ? 'superadmin' : String(data[i][roleColIdx - 1] || 'user').toLowerCase().trim();
+      if (uRowRole === 'admin' || uRowRole === 'superadmin') continue;
       var curBatchVal = String(data[i][batchColIdx - 1] || '');
+      if (bulkAdminScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(bulkAdminScope, curBatchVal || 'RP-Trail')) {
+        continue;
+      }
       var mergedVal = normalizeUserBatchesWithFreeTier(targetBatch + (curBatchVal ? (', ' + curBatchVal) : ''));
       batchColVals[i - 1] = [mergedVal];
       if (validUntilColVals) {
@@ -15232,10 +15784,63 @@ function handleBulkUpdateUserBatches(payload) {
 
 // Multi-Device Cloud Storage Sync for User Preferences, Theme, Weak Words, Daily Goals & 24h Notifications
 function handleSyncUserCloudState(payload) {
-  var userId = String(payload.userId || '').trim();
+  var syncActorRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var isStaffSync = (syncActorRole === 'admin' || syncActorRole === 'superadmin');
+  var verifiedSyncUid = String(payload._verifiedUserId || '').trim();
+  var requestedSyncUid = String(payload.userId || '').trim();
+  if (!isStaffSync && verifiedSyncUid && requestedSyncUid && requestedSyncUid !== verifiedSyncUid) {
+    return { success: false, unauthorized: true, message: 'Forbidden: You can only sync your own cloud workspace.' };
+  }
+  var userId = isStaffSync ? (requestedSyncUid || verifiedSyncUid) : (verifiedSyncUid || requestedSyncUid);
   if (!userId || userId === 'GUEST') {
     return { success: false, message: 'Valid userId required for cloud state sync.' };
   }
+  var ALLOWED_CLOUD_STATE_KEYS = {
+    'theme': true,
+    'heatmapOn': true,
+    'customPrefs': true,
+    'ownerUserId': true,
+    'dailyGoalTarget': true,
+    'bestStreak': true,
+    'pinnedRules': true,
+    'weakOutlinesVault': true,
+    'cbtBookmarkedMcqs': true,
+    'cbtMistakeBank': true,
+    'weeklyStudyPlanner': true,
+    'bookWishlist': true,
+    'savedCatalogBookmarks': true,
+    'recentCatalogItems': true,
+    'videoResumeMap': true,
+    'pdfLastPageMap': true,
+    'pyramidConfig': true,
+    'portalEnhancementPrefs': true,
+    'dismissedCommunityInvites': true,
+    'notifications': true,
+    'portalNotifications': true,
+    'updatedAtMs': true
+  };
+  var BLOCKED_CUSTOM_PREF_KEYS = {
+    'adminVisiblePassword': true,
+    'emailVerified': true,
+    'mobileVerified': true,
+    'allowedPortalTabs': true,
+    'enrollmentValidUntil': true,
+    'membershipValidUntil': true,
+    'membershipPlan': true,
+    'memberAccessScope': true,
+    'memberIncludedBatches': true,
+    'memberIncludeUpcoming': true,
+    'feeStatus': true,
+    'allDevicesLocked': true,
+    'deviceBindingStrict': true,
+    'boundDeviceId': true,
+    'activeDeviceId': true,
+    'mustChangePassword': true,
+    'manuallyExpiredByAdmin': true,
+    'autoSwitchedToFreeTier': true,
+    'previousBatch': true,
+    'role': true
+  };
   var userSheet = getOrCreateSheet('USERS');
   var users = getSheetData('USERS');
   for (var i = 0; i < users.length; i++) {
@@ -15244,7 +15849,19 @@ function handleSyncUserCloudState(payload) {
       var existingPrefs = readUserSettingsFromRow(users[i], true);
       if (payload.cloudState && typeof payload.cloudState === 'object') {
         for (var k in payload.cloudState) {
-          if (k !== 'adminVisiblePassword') existingPrefs[k] = payload.cloudState[k];
+          if (!payload.cloudState.hasOwnProperty(k)) continue;
+          if (!ALLOWED_CLOUD_STATE_KEYS[k] || BLOCKED_CUSTOM_PREF_KEYS[k]) continue;
+          if (k === 'customPrefs' && payload.cloudState[k] && typeof payload.cloudState[k] === 'object') {
+            var safeCloudCustom = {};
+            for (var cck in payload.cloudState[k]) {
+              if (payload.cloudState[k].hasOwnProperty(cck) && !BLOCKED_CUSTOM_PREF_KEYS[cck]) {
+                safeCloudCustom[cck] = payload.cloudState[k][cck];
+              }
+            }
+            existingPrefs.customPrefs = safeCloudCustom;
+          } else {
+            existingPrefs[k] = payload.cloudState[k];
+          }
         }
       }
       existingPrefs.cloudSyncedAt = new Date().toISOString();
@@ -15377,6 +15994,78 @@ function handleSendBatchDigestEmail(payload) {
     var snap = payload.summary || {};
     var sName = String(snap.studentName || 'Student');
     var bName = String(snap.batchName || 'RP-Trail');
+    if (!isStaff && actorId) {
+      try {
+        var digestUsers = getSheetData('USERS') || [];
+        var matchedStudentRow = null;
+        for (var dui = 0; dui < digestUsers.length; dui++) {
+          if (String(digestUsers[dui].UserID || '').trim() === actorId) {
+            matchedStudentRow = digestUsers[dui];
+            break;
+          }
+        }
+        if (matchedStudentRow) {
+          sName = String(matchedStudentRow.Name || sName).trim() || 'Student';
+          bName = normalizeUserBatchesWithFreeTier(matchedStudentRow.Batch || 'RP-Trail');
+          var sevenDaysAgoMs = Date.now() - (7 * 24 * 60 * 60 * 1000);
+          var histAll = getSheetData('TEST_HISTORY') || [];
+          var weekTests = [];
+          var batchPeerMap = {};
+          var primaryBatchLow = String(bName.split(/[,;|]+/)[0] || 'rp-trail').trim().toLowerCase();
+          for (var hi = 0; hi < histAll.length; hi++) {
+            var hr = histAll[hi];
+            if (!hr) continue;
+            var hUid = String(hr.UserID || '').trim();
+            var hTs = new Date(String(hr.Timestamp || hr.Date || '').replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2')).getTime();
+            var hNet = Math.max(0, Math.min(220, parseFloat(hr.NetSpeed || 0) || 0));
+            var hAcc = Math.max(0, Math.min(100, parseFloat(hr.AccuracyPercentage || 0) || 0));
+            var hBatchLow = String(hr.Batch || '').toLowerCase();
+            if (hUid && (!hBatchLow || hBatchLow.indexOf(primaryBatchLow) !== -1)) {
+              if (!batchPeerMap[hUid]) batchPeerMap[hUid] = { bestNet: 0 };
+              if (hNet > batchPeerMap[hUid].bestNet) batchPeerMap[hUid].bestNet = hNet;
+            }
+            if (hUid === actorId && !isNaN(hTs) && hTs >= sevenDaysAgoMs) {
+              weekTests.push({ net: hNet, acc: hAcc });
+            }
+          }
+          var peerEntries = Object.keys(batchPeerMap).map(function(k) { return { uid: k, score: batchPeerMap[k].bestNet }; });
+          peerEntries.sort(function(a, b) { return b.score - a.score; });
+          var computedRank = '-';
+          for (var prIdx = 0; prIdx < peerEntries.length; prIdx++) {
+            if (peerEntries[prIdx].uid === actorId) {
+              computedRank = '#' + (prIdx + 1) + ' of ' + peerEntries.length;
+              break;
+            }
+          }
+          var activeDaySet = {};
+          var dgAll = getSheetData('DAILY_GOALS') || [];
+          for (var dgi = 0; dgi < dgAll.length; dgi++) {
+            if (String(dgAll[dgi].UserID || '').trim() !== actorId) continue;
+            var dgDate = normalizeSheetDateYmd_(dgAll[dgi].Date || dgAll[dgi].UpdatedAt || '');
+            var dgMs = dgDate ? new Date(dgDate + 'T12:00:00').getTime() : NaN;
+            if (!isNaN(dgMs) && dgMs >= sevenDaysAgoMs) activeDaySet[dgDate] = true;
+          }
+          for (var wi = 0; wi < histAll.length; wi++) {
+            if (String(histAll[wi].UserID || '').trim() !== actorId) continue;
+            var hDate = normalizeSheetDateYmd_(histAll[wi].Date || histAll[wi].Timestamp || '');
+            var hdMs = hDate ? new Date(hDate + 'T12:00:00').getTime() : NaN;
+            if (!isNaN(hdMs) && hdMs >= sevenDaysAgoMs) activeDaySet[hDate] = true;
+          }
+          var weekTestsCount = weekTests.length;
+          var avgNet = weekTestsCount ? Math.round((weekTests.reduce(function(s, x) { return s + x.net; }, 0) / weekTestsCount) * 10) / 10 : 0;
+          var avgAcc = weekTestsCount ? Math.round((weekTests.reduce(function(s, x) { return s + x.acc; }, 0) / weekTestsCount) * 10) / 10 : 0;
+          snap = {
+            studentName: sName,
+            batchName: bName,
+            attendance: Object.keys(activeDaySet).length + ' / 7 days active',
+            testsCompleted: weekTestsCount,
+            netSpeed: weekTestsCount ? (avgNet + ' WPM avg') : '0 WPM',
+            accuracy: weekTestsCount ? (avgAcc + '%') : 'N/A',
+            batchRank: computedRank
+          };
+        }
+      } catch (_srvSnapErr) {}
+    }
     var subj = '📊 Weekly Progress Report for ' + sName + ' — RP Skill | Ranjan Pathshala';
     var plain = 'Dear ' + gName + ',\n\nHere is the weekly progress summary for ' + sName + ' (' + bName + '):\n' +
       '• Weekly Attendance: ' + (snap.attendance || 'N/A') + '\n' +
@@ -17397,15 +18086,53 @@ function handleSaveFeeInstallmentRecord(payload) {
   };
 }
 
-function handleGetFeeInstallmentLedger() {
-  var rows = getSheetData('FEE_LEDGER');
+function handleGetFeeInstallmentLedger(payload) {
+  payload = payload || {};
+  var rows = getSheetData('FEE_LEDGER') || [];
+  if (String(payload._verifiedRole || '').toLowerCase().trim() === 'admin') {
+    var feeScope = resolveCallerAdminScopeFromPayload_(payload);
+    if (feeScope.isRestricted) {
+      rows = rows.filter(function(r) {
+        if (String(r.FeeType || '').trim() === 'Member') return false;
+        return isBatchAllowedForRestrictedAdminServer_(feeScope, r.Batch || '');
+      });
+    }
+  }
   return { success: true, ledger: rows };
 }
 
 // 3. Role-Based Granular Audit Log Diff Viewer
 
-function handleGetGranularAuditDiffs() {
-  var rows = getSheetData('AUDIT_DIFF_LOGS');
+function handleGetGranularAuditDiffs(payload) {
+  payload = payload || {};
+  var callerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var rows = getSheetData('AUDIT_DIFF_LOGS') || [];
+  if (callerRole !== 'superadmin') {
+    var usersAll = getSheetData('USERS') || [];
+    var uRoleById = {};
+    var uBatchById = {};
+    for (var ui = 0; ui < usersAll.length; ui++) {
+      var ur = usersAll[ui];
+      var uIdLow = String(ur.UserID || '').trim().toLowerCase();
+      if (!uIdLow) continue;
+      uRoleById[uIdLow] = isPrimarySuperadminEmail(ur.Email) ? 'superadmin' : String(ur.Role || 'user').toLowerCase().trim();
+      uBatchById[uIdLow] = String(ur.Batch || 'RP-Trail').trim();
+    }
+    var diffAdminScope = callerRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : { isRestricted: false };
+    rows = rows.filter(function(r) {
+      var actorIdLow = String(r.ActorID || r.UserID || '').trim().toLowerCase();
+      var targetIdLow = String(r.TargetID || r.TargetUserID || '').trim().toLowerCase();
+      var actionLow = String(r.Action || r.ActivityType || '').toLowerCase();
+      if (uRoleById[actorIdLow] === 'superadmin' || uRoleById[targetIdLow] === 'superadmin') return false;
+      if (actionLow.indexOf('settings') !== -1 || actionLow.indexOf('backup') !== -1 || actionLow.indexOf('maintenance') !== -1) return false;
+      if (diffAdminScope.isRestricted) {
+        if (uRoleById[actorIdLow] === 'admin' && actorIdLow !== String(payload._verifiedUserId || '').trim().toLowerCase()) return false;
+        var targetBatch = String(r.Batch || uBatchById[targetIdLow] || uBatchById[actorIdLow] || '').trim();
+        if (!targetBatch || !isBatchAllowedForRestrictedAdminServer_(diffAdminScope, targetBatch)) return false;
+      }
+      return true;
+    });
+  }
   return { success: true, diffs: rows };
 }
 
@@ -17415,6 +18142,8 @@ function handleBulkOnboardStudentsCsv(payload) {
   if (students.length === 0) {
     return { success: false, message: 'No student records provided for bulk onboarding.' };
   }
+  var csvCallerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var csvAdminScope = csvCallerRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : { isRestricted: false };
   var requireVerification = (payload.requireVerification !== false);
   var roleAlertCfgCsv = parseRoleAlertConfigSettings_(getSheetData('SETTINGS') || []);
   var allowWelcomeEmailCsv = isRoleAlertAllowed_(roleAlertCfgCsv, 'user', 'accountLifecycleEmail');
@@ -17437,9 +18166,15 @@ function handleBulkOnboardStudentsCsv(payload) {
     var rawMob = String(item.mobile || item.Mobile || '').replace(/[^0-9]/g, '');
     var mobile = rawMob.length >= 10 ? rawMob.slice(-10) : '';
     var batch = sanitizeInput(String(item.batch || item.Batch || 'RP-Trail').trim());
+    if (csvAdminScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(csvAdminScope, batch)) {
+      skippedCount++;
+      continue;
+    }
     var branch = String(item.branch || item.Branch || 'Main Branch').trim();
-    var validUntil = String(item.enrollmentValidUntil || item.validUntil || '').trim();
-    var password = String(item.password || item.Password || ('RP@' + Math.floor(1000 + Math.random() * 9000))).trim();
+    var validUntil = normalizeSheetDateYmd_(item.enrollmentValidUntil || item.validUntil || '');
+    if (validUntil === '-') validUntil = '';
+    var randomCsvPass = 'RP@' + Utilities.getUuid().replace(/[^a-zA-Z0-9]/g, '').slice(0, 8);
+    var password = String(item.password || item.Password || randomCsvPass).trim();
 
     if (!name || name === '-' || !email || email.indexOf('@') === -1) {
       skippedCount++;
@@ -18387,19 +19122,35 @@ function handleDeleteShorthandPad(payload) {
   var actorId = String(payload._verifiedUserId || '').trim();
   var role = String(payload._verifiedRole || 'user').toLowerCase().trim();
   var isAdminOrSuper = (role === 'admin' || role === 'superadmin');
+  var padAdminScope = role === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : { isRestricted: false };
   var monitoredBatchesLower = getMonitoredBatchesForUserId(actorId).map(function(b) { return b.toLowerCase(); });
   var padId = String(payload.padId || '').trim();
   if (!padId) return { success: false, message: 'Missing PadID.' };
 
   var sheet = getOrCreateSheet('SHORTHAND_PADS');
+  var hdrs = ensureSheetHeadersCached(sheet, 'SHORTHAND_PADS').map(function(h) { return String(h || '').trim().toLowerCase(); });
+  var revStatusIdx = hdrs.indexOf('reviewstatus');
+  var revRoleIdx = hdrs.indexOf('reviewerrole');
+  var batchColIdx = hdrs.indexOf('batch') !== -1 ? hdrs.indexOf('batch') : 3;
   var data = sheet.getDataRange().getValues();
   for (var i = data.length - 1; i >= 1; i--) {
     if (String(data[i][0] || '').trim() === padId) {
       var ownerId = String(data[i][1] || '').trim();
-      var targetBatches = String(data[i][3] || '').split(',').map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+      var padBatchRaw = String(data[i][batchColIdx] || '').trim();
+      var targetBatches = padBatchRaw.split(',').map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+      var isOwner = Boolean(actorId && ownerId && ownerId === actorId);
       var isMonitorForTarget = targetBatches.some(function(b) { return monitoredBatchesLower.indexOf(b) !== -1; });
-      if (!isAdminOrSuper && ownerId !== actorId && !isMonitorForTarget) {
+      if (!isAdminOrSuper && !isOwner && !isMonitorForTarget) {
         return { success: false, message: 'Permission denied to delete this shorthand pad submission.' };
+      }
+      if (!isAdminOrSuper) {
+        var revRoleLow = String((revRoleIdx >= 0 ? data[i][revRoleIdx] : '') || '').toLowerCase().trim();
+        var revStatusLow = String((revStatusIdx >= 0 ? data[i][revStatusIdx] : '') || '').toLowerCase().trim();
+        if (revRoleLow === 'admin' || revRoleLow === 'superadmin' || (!isOwner && (revStatusLow === 'reviewed' || revStatusLow === 'annotated'))) {
+          return { success: false, unauthorized: true, message: 'Permission denied: Admin-reviewed shorthand pads cannot be deleted.' };
+        }
+      } else if (padAdminScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(padAdminScope, padBatchRaw || 'RP-Trail')) {
+        return { success: false, unauthorized: true, message: 'Forbidden: Shorthand pad batch is outside your assigned Admin scope.' };
       }
       sheet.deleteRow(i + 1);
       invalidateSheetCache('SHORTHAND_PADS');
@@ -18528,6 +19279,19 @@ function sweepExpiredBatchValiditiesToFreeTier() {
 
 function handleApplyEnrollmentValidity(payload) {
   var target = String(payload.target || 'ALL_STUDENTS').trim();
+  var valCallerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var valAdminScope = valCallerRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : { isRestricted: false };
+  if (valAdminScope.isRestricted) {
+    if (target === 'ALL_STUDENTS') {
+      return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin or Unrestricted Admin can update validity across ALL students.' };
+    }
+    if (target.indexOf('BATCH::') === 0) {
+      var targetBCheck = target.replace('BATCH::', '').trim();
+      if (!isBatchAllowedForRestrictedAdminServer_(valAdminScope, targetBCheck)) {
+        return { success: false, unauthorized: true, message: 'Forbidden: Batch "' + targetBCheck + '" is outside your assigned Admin scope.' };
+      }
+    }
+  }
   var days = parseInt(payload.days, 10);
   var explicitDate = normalizeSheetDateYmd_(payload.validUntil || '');
   if (explicitDate === '-') explicitDate = '';
@@ -18577,6 +19341,12 @@ function handleApplyEnrollmentValidity(payload) {
       match = (uid === target.replace('USER::', '').trim());
     }
     if (!match) continue;
+    if (valAdminScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(valAdminScope, curBatch)) {
+      if (target.indexOf('USER::') === 0) {
+        return { success: false, unauthorized: true, message: 'Forbidden: Student "' + uid + '" is outside your assigned Admin batch scope.' };
+      }
+      continue;
+    }
 
     prefs.enrollmentValidUntil = validUntilIso;
     prefs.autoFreeTierOnExpiry = autoFreeTier;
@@ -19970,8 +20740,7 @@ function handleGetBatchLeaderboard(payload) {
   var cutoffMs = Date.now() - (daysWindow * 24 * 60 * 60 * 1000);
   var callerId = String(payload._verifiedUserId || payload.userId || '').trim();
   var callerRole = String(payload._verifiedRole || '').toLowerCase().trim();
-  // In student-facing Batch Leaderboard, superadmin is scoped to their approved non-expired batches just like students (full view stays in Admin Panel)
-  var isCallerAdmin = (callerRole === 'admin');
+  var isCallerAdmin = (callerRole === 'admin' || callerRole === 'superadmin');
   preloadCachedSheetsBatch_(['USERS', 'SETTINGS', 'TEST_HISTORY', 'INSTITUTE_BATCHES', 'BATCH_MONITORS', 'FEE_PLANS']);
 
   var users = getSheetData('USERS');
@@ -20069,6 +20838,8 @@ function handleGetBatchLeaderboard(payload) {
     var uInfo = userMap[hUid] || { userId: hUid, name: String(row.UserName || hUid), role: 'user', batches: ['RP-Trail'] };
     var wpm = parseFloat(row.NetSpeed || row.WPM || row.GrossSpeed || 0) || 0;
     var acc = parseFloat(row.AccuracyPercentage !== undefined ? row.AccuracyPercentage : (row.Accuracy || 0)) || 0;
+    var hIntegrity = String(row.IntegrityFlag || row.integrityFlag || '').trim().toUpperCase();
+    if (hIntegrity === 'ELAPSED_IMPOSSIBLE' || hIntegrity === 'METRICS_CLAMPED' || wpm > 220) continue;
     if (wpm <= 0 && acc <= 0) continue;
 
     var parseDurSecs_ = function(rawVal, defaultUnit) {
@@ -20367,7 +21138,9 @@ function handleSaveShorthandPadAnnotation(payload) {
     }
   }
   var cleanRemarks = sanitizeInput(String(payload.feedbackNote || payload.remarks || '').trim()).slice(0, 1000);
-  var reviewerLabel = sanitizeInput(String(payload.annotatedBy || payload.reviewerName || payload.requesterName || actorId));
+  var reviewerLabel = isStaff
+    ? sanitizeInput(String(payload.annotatedBy || payload.reviewerName || payload.requesterName || actorId))
+    : resolveUserDisplayNameServer_(actorId, isMonitor ? 'Batch Monitor' : 'Student');
   var nowIso = new Date().toISOString();
   var rawStrokesArr = Array.isArray(payload.strokes) ? payload.strokes.slice(0, 250) : [];
   var strokesJsonVal = '';
@@ -20434,7 +21207,44 @@ function handleGetShorthandPadAnnotations(payload) {
   var actorId = String(payload._verifiedUserId || '').trim();
   var actorRole = String(payload._verifiedRole || 'user').toLowerCase().trim();
   var isStaff = (actorRole === 'admin' || actorRole === 'superadmin');
-  var isMonitor = !isStaff && actorId ? (getMonitoredBatchesForUserId(actorId).length > 0) : false;
+  var monitoredBatchesLower = !isStaff && actorId ? getMonitoredBatchesForUserId(actorId).map(function(b) { return String(b || '').trim().toLowerCase(); }).filter(Boolean) : [];
+  var isMonitor = monitoredBatchesLower.length > 0;
+  var annAdminScope = actorRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : { isRestricted: false };
+  var keyBatchesMap = {};
+  var userBatchMap = {};
+  try {
+    var annUsers = getSheetData('USERS') || [];
+    for (var au = 0; au < annUsers.length; au++) {
+      var uUid = String(annUsers[au].UserID || '').trim();
+      if (uUid) userBatchMap[uUid] = String(annUsers[au].Batch || 'RP-Trail').trim();
+    }
+    var annPads = getSheetData('SHORTHAND_PADS') || [];
+    for (var ap = 0; ap < annPads.length; ap++) {
+      var apB = String(annPads[ap].Batch || annPads[ap].batch || '').trim();
+      var apPid = String(annPads[ap].PadID || annPads[ap].padId || '').trim();
+      var apTid = String(annPads[ap].TestID || annPads[ap].testId || '').trim();
+      if (apPid && apB) keyBatchesMap[apPid] = apB;
+      if (apTid && apB) keyBatchesMap[apTid] = apB;
+    }
+  } catch (_annMetaErr) {}
+  var isAnnotationVisibleToActor_ = function(item, keyStr) {
+    if (actorRole === 'superadmin') return true;
+    var resolvedBatch = String(
+      keyBatchesMap[keyStr] ||
+      (item.padId && keyBatchesMap[String(item.padId)]) ||
+      (item.testId && keyBatchesMap[String(item.testId)]) ||
+      (item.studentId && userBatchMap[String(item.studentId)]) ||
+      'RP-Trail'
+    ).trim();
+    if (actorRole === 'admin') {
+      return !annAdminScope.isRestricted || isBatchAllowedForRestrictedAdminServer_(annAdminScope, resolvedBatch);
+    }
+    if (!actorId) return false;
+    if (String(item.studentId || '') === actorId || String(item.reviewerId || '') === actorId) return true;
+    if (!isMonitor) return false;
+    var parts = resolvedBatch.split(/[,;|]+/).map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+    return parts.some(function(b) { return monitoredBatchesLower.indexOf(b) !== -1; });
+  };
   var lookupKeys = [
     String(payload.padKey || '').trim(),
     String(payload.testResultId || '').trim(),
@@ -20444,14 +21254,16 @@ function handleGetShorthandPadAnnotations(payload) {
   var map = readShorthandAnnotationsMap_();
   if (lookupKeys.length > 0) {
     var matched = null;
+    var matchedKey = '';
     for (var k = 0; k < lookupKeys.length; k++) {
       if (map[lookupKeys[k]]) {
         matched = map[lookupKeys[k]];
+        matchedKey = lookupKeys[k];
         break;
       }
     }
     if (matched) {
-      if (!isStaff && !isMonitor && actorId && matched.studentId && String(matched.studentId) !== actorId && String(matched.reviewerId || '') !== actorId) {
+      if (!isAnnotationVisibleToActor_(matched, matchedKey)) {
         return { success: true, annotation: null, annotations: [] };
       }
       if (!matched.FeedbackNote) matched.FeedbackNote = matched.remarks || '';
@@ -20468,10 +21280,8 @@ function handleGetShorthandPadAnnotations(payload) {
   for (var mk in map) {
     if (map.hasOwnProperty(mk) && map[mk]) {
       var item = map[mk];
-      if (!isStaff && !isMonitor && actorId) {
-        if (String(item.studentId || '') !== actorId && String(item.reviewerId || '') !== actorId) {
-          continue;
-        }
+      if (!isAnnotationVisibleToActor_(item, mk)) {
+        continue;
       }
       if (!item.FeedbackNote) item.FeedbackNote = item.remarks || '';
       if (!item.AnnotatedBy) item.AnnotatedBy = item.reviewerName || 'Faculty';
@@ -20479,7 +21289,7 @@ function handleGetShorthandPadAnnotations(payload) {
       filteredMap[mk] = item;
     }
   }
-  return { success: true, annotations: allList, annotationsMap: (isStaff || isMonitor) ? map : filteredMap };
+  return { success: true, annotations: allList, annotationsMap: filteredMap };
 }
 
 // =========================================================================
@@ -21487,6 +22297,9 @@ function handleSubmitStudentFeePayment(payload) {
     if (matchedBp && Array.isArray(matchedBp.includedBooks) && matchedBp.includedBooks.length > 0) {
       matchedPlanBooks = normalizePlanIncludedBooksServer_(matchedBp.includedBooks);
     }
+    if (matchedBp && matchedBp.validityDays && !isNaN(Number(matchedBp.validityDays))) {
+      if (!isStaffCaller || !payload.validityDays) validityDays = Math.max(1, parseInt(matchedBp.validityDays, 10) || 30);
+    }
     if (reqBillingCycle === 'till batch validity' || (matchedBp && String(matchedBp.cycle || '').toLowerCase().trim() === 'till batch validity') || planName.toLowerCase().indexOf('till batch') !== -1) {
       var bvYmd = resolveBatchValidityDateServer_(targetBatch, settings);
       var bvDays = computeDaysUntilYmdServer_(bvYmd);
@@ -21499,6 +22312,9 @@ function handleSubmitStudentFeePayment(payload) {
       var bfRaw = (bf && bf.amount !== undefined) ? bf.amount : (bf && bf.fee !== undefined ? bf.fee : undefined);
       if (bfRaw !== undefined && bfRaw !== '' && !isNaN(Number(bfRaw))) {
         configuredFee = Math.max(0, Number(bfRaw));
+      }
+      if ((!matchedBp || !validityDays) && bf && bf.validityDays && !isNaN(Number(bf.validityDays))) {
+        validityDays = Math.max(1, parseInt(bf.validityDays, 10) || 30);
       }
       if (!matchedPlanBooks.length && bf && Array.isArray(bf.includedBooks)) {
         matchedPlanBooks = normalizePlanIncludedBooksServer_(bf.includedBooks);
@@ -21526,6 +22342,11 @@ function handleSubmitStudentFeePayment(payload) {
           break;
         }
       }
+      if (matchedOpt && matchedOpt.validityDays && !isNaN(Number(matchedOpt.validityDays))) {
+        validityDays = Math.max(1, parseInt(matchedOpt.validityDays, 10) || 365);
+      } else if (mPlan.validityDays && !isNaN(Number(mPlan.validityDays))) {
+        validityDays = Math.max(1, parseInt(mPlan.validityDays, 10) || 365);
+      }
       if (matchedOpt && matchedOpt.amount !== undefined && !isNaN(Number(matchedOpt.amount))) {
         configuredFee = Math.max(0, Number(matchedOpt.amount));
       } else {
@@ -21537,7 +22358,7 @@ function handleSubmitStudentFeePayment(payload) {
       break;
     }
   }
-  if (!matchedPlanBooks.length && payload.includedBooks) {
+  if (!matchedPlanBooks.length && isStaffCaller && payload.includedBooks) {
     matchedPlanBooks = normalizePlanIncludedBooksServer_(payload.includedBooks);
   }
   var hasPhysicalBundledBook = matchedPlanBooks.some(function(bk) { return bk.formatType === 'physical'; });
@@ -21567,6 +22388,9 @@ function handleSubmitStudentFeePayment(payload) {
     discountAmount = cpEval.discountAmount;
   }
   var netPlanFee = Math.max(0, rawTotalFee - discountAmount);
+  if (!isStaffCaller && configuredFee === null && (netPlanFee <= 0 || hasZeroFeeFlag) && targetBatch.toLowerCase() !== 'rp-trail') {
+    return { success: false, message: 'Selected plan fee configuration was not found on the server. Please refresh plans and try again.' };
+  }
   var isZeroFeeApprovedFlow = Boolean(netPlanFee <= 0 || (configuredFee === 0) || (hasZeroFeeFlag && amountPaid <= 1 && netPlanFee <= 0));
 
   var utr = sanitizeInput(String(payload.utr || payload.transactionId || '').trim());
@@ -21921,6 +22745,27 @@ function handleVerifyFeePayment(payload) {
   if (targetRowIdx === -1 || !rec) {
     return { success: false, message: 'Fee receipt not found.' };
   }
+  var currentRecStatus = normalizeFeeStatusLabel(rec.Status);
+  if (currentRecStatus === 'Approved' || currentRecStatus === 'Rejected') {
+    return {
+      success: false,
+      alreadyProcessed: true,
+      status: currentRecStatus,
+      message: 'Receipt ' + receiptNo + ' has already been processed (' + currentRecStatus + ').'
+    };
+  }
+  var verifyCallerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (verifyCallerRole === 'admin') {
+    var verifyAdminScope = resolveCallerAdminScopeFromPayload_(payload);
+    if (verifyAdminScope.isRestricted) {
+      if (String(rec.FeeType || '').trim() === 'Member') {
+        return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin or Unrestricted Admin can approve Member All-Access fees.' };
+      }
+      if (!isBatchAllowedForRestrictedAdminServer_(verifyAdminScope, rec.Batch)) {
+        return { success: false, unauthorized: true, message: 'Forbidden: Batch "' + (rec.Batch || '-') + '" is outside your assigned Admin scope.' };
+      }
+    }
+  }
 
   var nowIso = new Date().toISOString();
   var settings = getSheetData('SETTINGS');
@@ -21930,7 +22775,7 @@ function handleVerifyFeePayment(payload) {
   var validityUntil = '-';
 
   if (isApprove) {
-    var days = parseInt(payload.validityDays || rec.ValidityDays || 0, 10) || 0;
+    var days = parseInt(payload.validityDays || 0, 10) || 0;
     var matchedMemberPlan = null;
     var matchedBatchPlanPre = null;
     if (feeType === 'Member' && Array.isArray(feeCfg.memberPlans)) {
@@ -21964,12 +22809,12 @@ function handleVerifyFeePayment(payload) {
     var resolvedBatchValidYmd = isTillBatchValidityPlan ? resolveBatchValidityDateServer_(rec.Batch, settings) : '';
     if (days <= 0) {
       if (feeType === 'Member') {
-        days = (matchedMemberPlan && matchedMemberPlan.validityDays) || feeCfg.memberValidityDays || 365;
+        days = (matchedMemberPlan && matchedMemberPlan.validityDays) || parseInt(rec.ValidityDays || 0, 10) || feeCfg.memberValidityDays || 365;
       } else if (resolvedBatchValidYmd) {
         days = computeDaysUntilYmdServer_(resolvedBatchValidYmd) || 30;
       } else {
         var bEntry = feeCfg.batchFees && feeCfg.batchFees[String(rec.Batch || '').trim()];
-        days = (bEntry && bEntry.validityDays) ? bEntry.validityDays : 30;
+        days = (matchedBatchPlanPre && matchedBatchPlanPre.validityDays) || (bEntry && bEntry.validityDays) || parseInt(rec.ValidityDays || 0, 10) || 30;
       }
     }
     var expDate = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
@@ -22149,13 +22994,16 @@ function handleVerifyFeePayment(payload) {
         break;
       }
     }
-    var resolvedPlanBooks = normalizePlanIncludedBooksServer_(rec.IncludedBooks);
+    var resolvedPlanBooks = [];
+    if (feeType === 'Member' && matchedMemberPlan && Array.isArray(matchedMemberPlan.includedBooks) && matchedMemberPlan.includedBooks.length > 0) {
+      resolvedPlanBooks = normalizePlanIncludedBooksServer_(matchedMemberPlan.includedBooks);
+    } else if (feeType === 'Batch' && matchedBatchPlanPre && Array.isArray(matchedBatchPlanPre.includedBooks) && matchedBatchPlanPre.includedBooks.length > 0) {
+      resolvedPlanBooks = normalizePlanIncludedBooksServer_(matchedBatchPlanPre.includedBooks);
+    } else if (feeType === 'Batch' && feeCfg.batchFees && feeCfg.batchFees[String(rec.Batch || '').trim()] && Array.isArray(feeCfg.batchFees[String(rec.Batch || '').trim()].includedBooks)) {
+      resolvedPlanBooks = normalizePlanIncludedBooksServer_(feeCfg.batchFees[String(rec.Batch || '').trim()].includedBooks);
+    }
     if (!resolvedPlanBooks.length) {
-      if (feeType === 'Member' && matchedMemberPlan && Array.isArray(matchedMemberPlan.includedBooks)) {
-        resolvedPlanBooks = normalizePlanIncludedBooksServer_(matchedMemberPlan.includedBooks);
-      } else if (feeType === 'Batch' && matchedBatchPlanPre && Array.isArray(matchedBatchPlanPre.includedBooks)) {
-        resolvedPlanBooks = normalizePlanIncludedBooksServer_(matchedBatchPlanPre.includedBooks);
-      }
+      resolvedPlanBooks = normalizePlanIncludedBooksServer_(rec.IncludedBooks);
     }
     var provisionedBooksCount = 0;
     if (resolvedPlanBooks.length > 0) {
@@ -22313,6 +23161,15 @@ function handleGetFeeLedger(payload) {
     return c;
   });
   if (role === 'admin' || role === 'superadmin') {
+    if (role === 'admin') {
+      var ledgerScope = resolveCallerAdminScopeFromPayload_(payload);
+      if (ledgerScope.isRestricted) {
+        all = all.filter(function(r) {
+          if (String(r.FeeType || '').trim() === 'Member') return false;
+          return isBatchAllowedForRestrictedAdminServer_(ledgerScope, r.Batch || '');
+        });
+      }
+    }
     return { success: true, ledger: all };
   }
   var own = all.filter(function(r) { return String(r.UserID || '') === uid; });
@@ -22323,6 +23180,12 @@ function handleUpdateMemberAccessScope(payload) {
   payload = payload || {};
   var targetUserId = String(payload.targetUserId || payload.userId || '').trim();
   if (!targetUserId) return { success: false, message: 'Target User ID is required.' };
+  if (String(payload._verifiedRole || '').toLowerCase().trim() === 'admin') {
+    var memScopeCheck = resolveCallerAdminScopeFromPayload_(payload);
+    if (memScopeCheck.isRestricted) {
+      return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin or Unrestricted Admin can modify Member all-access scopes.' };
+    }
+  }
   var userSheet = getOrCreateSheet('USERS');
   var users = getSheetData('USERS');
   for (var i = 0; i < users.length; i++) {
@@ -23929,7 +24792,6 @@ function handleSaveWeeklyErrorTrend(payload) {
     isStaff ||
     actorRole === 'monitor' ||
     actorRole === 'batch_monitor' ||
-    payload.isStaffOrMonitor === true ||
     staffOrMonitorSet[uidLow]
   );
   var entries = _normalizeWeeklyErrorTrendEntries_(payload.entries || payload.words || []);
@@ -25653,6 +26515,23 @@ function handleSubmitBookOrder(payload) {
   appendMappedSheetRow(orderSheet, 'BOOK_ORDERS', rowObj);
   invalidateSheetCache('BOOK_ORDERS');
 
+  if (initialStatus === 'APPROVED' && (fmt === 'physical' || fmt === 'combo')) {
+    try {
+      var bookSheetOrd = getOrCreateSheet('BOOKS');
+      var bookRowsOrd = getSheetData('BOOKS') || [];
+      for (var bri = 0; bri < bookRowsOrd.length; bri++) {
+        if (String(bookRowsOrd[bri].BookID || '').trim() === bid) {
+          var curStockOrd = Math.max(0, Number(bookRowsOrd[bri].StockQty || 0) || 0);
+          if (curStockOrd > 0) {
+            setRowNamedColumns(bookSheetOrd, 'BOOKS', bri + 2, { 'StockQty': curStockOrd - 1, 'UpdatedAt': nowIso });
+            invalidateSheetCache('BOOKS');
+          }
+          break;
+        }
+      }
+    } catch (_stkDecErr) {}
+  }
+
   if (appliedCouponCode !== '-') {
     try {
       var cRows = getSheetData('BOOK_COUPONS') || [];
@@ -25717,6 +26596,15 @@ function handleGetBookOrders(payload) {
   if (!isAdmin && !callerUid) {
     return { success: false, unauthorized: true, message: 'Authentication required.' };
   }
+  var bookAdminScope = role === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : { isRestricted: false };
+  var bookUserBatchMap = {};
+  if (bookAdminScope.isRestricted) {
+    var bUsers = getSheetData('USERS') || [];
+    for (var bu = 0; bu < bUsers.length; bu++) {
+      var bUid = String(bUsers[bu].UserID || '').trim();
+      if (bUid) bookUserBatchMap[bUid] = String(bUsers[bu].Batch || 'RP-Trail').trim();
+    }
+  }
   var rows = [];
   try { rows = getSheetData('BOOK_ORDERS') || []; } catch (_goErr) { rows = []; }
   var out = [];
@@ -25726,6 +26614,7 @@ function handleGetBookOrders(payload) {
     if (!oid || oid === '-') continue;
     var rowUid = String(r.UserID || '').trim();
     if (!isAdmin && rowUid !== callerUid) continue;
+    if (bookAdminScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(bookAdminScope, bookUserBatchMap[rowUid] || 'RP-Trail')) continue;
     var fmtVal = String(r.FormatChosen || r.FormatType || 'virtual').toLowerCase();
     var amtVal = Number(r.AmountPaid || r.Amount || 0) || 0;
     var pinVal = String(r.Pincode || '');
@@ -25986,6 +26875,17 @@ function handleBulkPromoteBatchUsers(payload) {
   var validUntil = String(payload.validUntil || '').trim();
   if (!sourceBatch || !targetBatch) {
     return { success: false, message: 'Source batch and target batch are required.' };
+  }
+  if (String(payload._verifiedRole || '').toLowerCase().trim() === 'admin') {
+    var promoScope = resolveCallerAdminScopeFromPayload_(payload);
+    if (promoScope.isRestricted) {
+      if (!isBatchAllowedForRestrictedAdminServer_(promoScope, sourceBatch) || !isBatchAllowedForRestrictedAdminServer_(promoScope, targetBatch)) {
+        return { success: false, unauthorized: true, message: 'Forbidden: Both source and target batches must be inside your assigned Admin batch scope.' };
+      }
+      if (nextRole && nextRole !== 'user') {
+        return { success: false, unauthorized: true, message: 'Forbidden: Restricted batch Admins cannot promote students to Member or privileged roles.' };
+      }
+    }
   }
   var userSheet = getOrCreateSheet('USERS');
   var userRawData = userSheet.getDataRange().getValues();
