@@ -1408,7 +1408,8 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
           window.showInstantPortalActionLoader('Loading Typing Passage…', item.Title || 'Syncing passage text', 12000);
         }
         try {
-          const hydrated = await resolveOrHydrateMaterialRecord(item, { type: 'typingtest', materialId: itemMatId, ignoreEpoch: isLiveTypingLaunch });
+          const activeLiveIdForTyping = String(item._liveTestObj?._combinedParentId || item._liveTestObj?.id || window.activeScheduledLiveTestObj?._combinedParentId || window.activeScheduledLiveTestObj?.id || '').trim();
+          const hydrated = await resolveOrHydrateMaterialRecord(item, { type: 'typingtest', materialId: itemMatId, liveTestId: activeLiveIdForTyping, ignoreEpoch: isLiveTypingLaunch });
           if (!isLiveTypingLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
           if (hydrated && isMaterialPayloadHydrated(hydrated, 'typingtest')) {
             item = { ...hydrated, ...(item._liveTestObj ? { _liveTestId: item._liveTestId, _liveTestObj: item._liveTestObj } : {}) };
@@ -2819,7 +2820,8 @@ export async function startPitmanTest(item, overrideRuleKey) {
       const isLivePitmanLaunch = Boolean(window.activeScheduledLiveTestObj);
       const pitMatId = String(item.ID || item.id || '').trim();
       if (pitMatId && typeof isMaterialPayloadHydrated === 'function' && !isMaterialPayloadHydrated(item, 'pitman') && typeof resolveOrHydrateMaterialRecord === 'function') {
-        const hydratedPit = await resolveOrHydrateMaterialRecord(item, { type: 'pitman', materialId: pitMatId, ignoreEpoch: isLivePitmanLaunch });
+        const activeLiveIdForPit = String(item._liveTestObj?._combinedParentId || item._liveTestObj?.id || window.activeScheduledLiveTestObj?._combinedParentId || window.activeScheduledLiveTestObj?.id || '').trim();
+        const hydratedPit = await resolveOrHydrateMaterialRecord(item, { type: 'pitman', materialId: pitMatId, liveTestId: activeLiveIdForPit, ignoreEpoch: isLivePitmanLaunch });
         if (hydratedPit && isMaterialPayloadHydrated(hydratedPit, 'pitman')) {
           item = { ...hydratedPit, ...(item._liveTestObj ? { _liveTestId: item._liveTestId, _liveTestObj: item._liveTestObj } : {}) };
         }
@@ -2856,6 +2858,7 @@ export async function startPitmanTest(item, overrideRuleKey) {
       }
       const rules = basePitmanRules ? { ...basePitmanRules } : null;
       if (!rules) {
+        if (isLivePitmanLaunch && typeof window.clearStuckLiveTestState === 'function') window.clearStuckLiveTestState();
         showToast('No evaluation rule is configured for this Pitman exercise yet.');
         return;
       }

@@ -438,7 +438,11 @@ export function getCbtResolvedTimerAndSectionsMeta(testObj) {
       };
     }
 
-export function getAllAvailableCbtTests() {
+export function getAllAvailableCbtTests(opts = {}) {
+      const options = (opts && typeof opts === 'object') ? opts : {};
+      const includeAdminPool = Boolean(options.includeAdminPool);
+      const includeUnpublished = Boolean(options.includeUnpublished);
+      const allowMaterialIdLow = String(options.allowMaterialId || '').replace(/^custom_cbt_/, '').trim().toLowerCase();
       const customTests = [];
       if (Array.isArray(window.__customRuntimeCbtTests) && window.__customRuntimeCbtTests.length > 0) {
         window.__customRuntimeCbtTests.forEach(rt => {
@@ -448,22 +452,28 @@ export function getAllAvailableCbtTests() {
         });
       }
 
-      // Combine materialsData and globalData.materials (deduped) so CBT tests load regardless of which source hydrated first
+      // Combine materialsData, globalData.materials, and optionally adminData.materials (deduped, case-insensitive)
       const rawPool = [];
       const seenMatIds = new Set();
       const pushPool = (arr) => {
         if (!Array.isArray(arr)) return;
         for (let i = 0; i < arr.length; i++) {
           const m = arr[i];
-          if (!m || !isMaterialPublishedAndVisible(m) || !isMaterialTypeMatch(m.Type || m.type, 'cbttest')) continue;
-          const mid = String(m.ID || m.id || '');
-          if (mid) {
-            if (seenMatIds.has(mid)) continue;
-            seenMatIds.add(mid);
+          if (!m || !isMaterialTypeMatch(m.Type || m.type, 'cbttest')) continue;
+          const mid = String(m.ID || m.id || '').trim();
+          const midLow = mid.toLowerCase();
+          const isExplicitlyAllowed = Boolean(allowMaterialIdLow && midLow === allowMaterialIdLow);
+          if (!includeUnpublished && !isExplicitlyAllowed && !isMaterialPublishedAndVisible(m)) continue;
+          if (midLow) {
+            if (seenMatIds.has(midLow)) continue;
+            seenMatIds.add(midLow);
           }
           rawPool.push(m);
         }
       };
+      if (includeAdminPool && portalState.adminData && Array.isArray(portalState.adminData.materials)) {
+        pushPool(portalState.adminData.materials);
+      }
       pushPool(portalState.materialsData);
       pushPool(portalState.globalData && portalState.globalData.materials);
 
@@ -1186,9 +1196,20 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         ? Number(overrideLiveMinutes)
         : null;
       try {
-      let tests = getAllAvailableCbtTests();
+      const activeLiveObjForCbt = window.activeScheduledLiveTestObj || null;
+      const activeLiveIdForCbt = String(activeLiveObjForCbt?._combinedParentId || activeLiveObjForCbt?.id || '').trim();
+      const cleanTargetLow = cleanTargetId.toLowerCase();
+      const rawCleanTargetLow = cleanTargetId.replace(/^custom_cbt_/, '').trim().toLowerCase();
+      const cbtLookupOpts = isLiveCbtLaunch
+        ? { includeAdminPool: true, includeUnpublished: true, allowMaterialId: rawCleanTargetLow }
+        : {};
+      let tests = getAllAvailableCbtTests(cbtLookupOpts);
       const matchTestById = (arr) => cleanTargetId
-        ? arr.find(t => String(t.id || '').trim() === cleanTargetId || String(t.ID || '').trim() === cleanTargetId)
+        ? arr.find(t => {
+            const tid = String(t.id || '').trim().toLowerCase();
+            const tID = String(t.ID || '').trim().toLowerCase();
+            return tid === cleanTargetLow || tID === cleanTargetLow || (rawCleanTargetLow && (tID === rawCleanTargetLow || tid === `custom_cbt_${rawCleanTargetLow}`));
+          })
         : arr[0];
       let foundRaw = matchTestById(tests);
       const rawMatId = String(foundRaw?.ID || foundRaw?.id || cleanTargetId || '').replace(/^custom_cbt_/, '').trim();
@@ -1197,18 +1218,24 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         if (typeof window.showInstantPortalActionLoader === 'function') {
           window.showInstantPortalActionLoader('Loading CBT Exam…', foundRaw?.title || 'Syncing questions…', 25000);
         }
-        await resolveOrHydrateMaterialRecord(rawMatId, { type: 'cbttest', materialId: rawMatId, ignoreEpoch: isLiveCbtLaunch });
+        await resolveOrHydrateMaterialRecord(rawMatId, {
+          type: 'cbttest',
+          materialId: rawMatId,
+          liveTestId: activeLiveIdForCbt,
+          ignoreEpoch: isLiveCbtLaunch
+        });
         if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) {
           if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
           return;
         }
-        tests = getAllAvailableCbtTests();
+        tests = getAllAvailableCbtTests(cbtLookupOpts);
         foundRaw = matchTestById(tests) || foundRaw;
         if (!foundRaw && typeof window.hideInstantPortalActionLoader === 'function') {
           window.hideInstantPortalActionLoader();
         }
       }
       if (!foundRaw) {
+        if (isLiveCbtLaunch && typeof window.clearStuckLiveTestState === 'function') window.clearStuckLiveTestState();
         showToast(window.isPortalDataLoading ? 'This CBT exam is still syncing. Please try again in a moment.' : 'CBT mock exam not found.');
         return;
       }

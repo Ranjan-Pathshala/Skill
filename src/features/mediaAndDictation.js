@@ -69,8 +69,9 @@ function _lookupLiveTestMaterialType(materialId) {
       }
       if (typeof getAllAvailableCbtTests === 'function') {
         try {
-          const cbtList = getAllAvailableCbtTests();
-          if (Array.isArray(cbtList) && cbtList.some(t => String(t.ID || t.id || '').trim() === mid)) {
+          const cbtList = getAllAvailableCbtTests({ includeAdminPool: true, includeUnpublished: true, allowMaterialId: mid });
+          const midLow = mid.toLowerCase();
+          if (Array.isArray(cbtList) && cbtList.some(t => String(t.ID || t.id || '').trim().toLowerCase() === midLow)) {
             return 'cbttest';
           }
         } catch (_e) {}
@@ -145,6 +146,7 @@ function normalizeScheduledLiveTestRecord(lt) {
         combinedTimingMode,
         combinedOverallMinutes,
         materialId: String(lt.materialId || lt.MaterialID || (combinedParts[0]?.materialId || '')).trim(),
+        materialTitle: String(lt.materialTitle || lt.MaterialTitle || (ov && ov.materialTitle) || '').trim(),
         evalRuleKey: String(lt.evalRuleKey || lt.EvalRuleKey || (combinedParts[0]?.evalRuleKey || '')).trim(),
         targetBatch,
         startTime: String(lt.startTime || lt.StartTime || '').trim(),
@@ -536,10 +538,13 @@ window.selectCombinedLiveTestStudioStage = function(stageIdx, forceRecopyOrigina
       const allMats = (portalState.adminData && Array.isArray(portalState.adminData.materials) && portalState.adminData.materials.length > 0)
         ? portalState.adminData.materials
         : (portalState.materialsData || []);
-      const cbtList = (stageCat === 'cbttest' && typeof getAllAvailableCbtTests === 'function') ? getAllAvailableCbtTests() : [];
+      const cbtList = (stageCat === 'cbttest' && typeof getAllAvailableCbtTests === 'function')
+        ? getAllAvailableCbtTests({ includeAdminPool: true, includeUnpublished: true })
+        : [];
+      const stageMatIdLow = String(stageMatId || '').trim().toLowerCase();
       const foundMat = stageCat === 'cbttest'
-        ? cbtList.find(m => String(m.ID || m.id) === stageMatId)
-        : allMats.find(m => String(m.ID || m.id) === stageMatId);
+        ? cbtList.find(m => String(m.ID || m.id || '').trim().toLowerCase() === stageMatIdLow)
+        : allMats.find(m => String(m.ID || m.id || '').trim().toLowerCase() === stageMatIdLow);
       const foundRule = stageRuleKey && portalState.allEvaluationRules ? portalState.allEvaluationRules[stageRuleKey] : null;
 
       if (helperEl) {
@@ -648,22 +653,37 @@ export function populateCombinedPartRowOptions(rowEl, prefill = {}) {
       );
       matSel.innerHTML = '<option value="">-- Select Material --</option>';
       if (cat === 'cbttest') {
-        const cbtList = typeof getAllAvailableCbtTests === 'function' ? getAllAvailableCbtTests() : [];
+        const cbtList = typeof getAllAvailableCbtTests === 'function'
+          ? getAllAvailableCbtTests({ includeAdminPool: true, includeUnpublished: true })
+          : [];
         cbtList.forEach(t => {
           const opt = document.createElement('option');
-          opt.value = t.ID || t.id;
+          opt.value = String(t.ID || t.id || '').trim();
           opt.innerText = `[CBT] ${t.Title || t.title}`;
           matSel.appendChild(opt);
         });
       } else {
-        allMats.filter(m => String(m.Type || '').toLowerCase() === cat).forEach(m => {
+        allMats.filter(m => _matchLiveTestCategoryToken(m.Type || m.type) === cat).forEach(m => {
           const opt = document.createElement('option');
-          opt.value = m.ID;
+          opt.value = String(m.ID || m.id || '').trim();
           opt.innerText = `[${(m.Subtab || cat).toUpperCase()}] ${m.Title}`;
           matSel.appendChild(opt);
         });
       }
-      if (prefill.materialId) matSel.value = String(prefill.materialId);
+      if (prefill.materialId) {
+        const prefId = String(prefill.materialId).trim();
+        const prefLow = prefId.toLowerCase();
+        const existingOpt = Array.from(matSel.options || []).find(o => String(o.value || '').trim().toLowerCase() === prefLow);
+        if (existingOpt) {
+          matSel.value = existingOpt.value;
+        } else {
+          const fbOpt = document.createElement('option');
+          fbOpt.value = prefId;
+          fbOpt.textContent = String(prefill.materialTitle || prefill.label || `Material (${prefId})`);
+          matSel.appendChild(fbOpt);
+          matSel.value = prefId;
+        }
+      }
 
       const allKeys = Object.keys(portalState.allEvaluationRules || {}).filter(k => k !== 'default' && k !== 'ephemeral_learning_once');
       let matchingKeys = allKeys.filter(k => {
@@ -861,10 +881,12 @@ export function populateLiveTestMaterialOptions(skipAutoCopy = false) {
 
       matSel.innerHTML = '<option value="">-- Select Material / Exercise --</option>';
       if (cat === 'cbttest') {
-        const cbtList = typeof getAllAvailableCbtTests === 'function' ? getAllAvailableCbtTests() : [];
+        const cbtList = typeof getAllAvailableCbtTests === 'function'
+          ? getAllAvailableCbtTests({ includeAdminPool: true, includeUnpublished: true })
+          : [];
         cbtList.forEach(t => {
           const opt = document.createElement('option');
-          opt.value = t.ID || t.id;
+          opt.value = String(t.ID || t.id || '').trim();
           opt.innerText = `[CBT] ${t.Title || t.title} (${t.Subtab || t.examCategory || 'CBT'})`;
           matSel.appendChild(opt);
         });
@@ -1248,11 +1270,16 @@ export function editScheduledLiveTest(id) {
       if (ov.passageText && String(ov.passageText).trim()) {
         setVal('live-test-custom-passage', ov.passageText);
       }
-      // If passage is still empty OR the dropdown only has a raw ID fallback, fetch full backing material record from server
+      // If passage is still empty OR the dropdown only has a raw ID fallback, fetch full backing material record from server (including CBT raw IDs)
       const curPassVal = String(document.getElementById('live-test-custom-passage')?.value || '').trim();
-      const curMatOpt = matEl ? Array.from(matEl.options).find(o => String(o.value || '').trim() === String(item.materialId || '').trim()) : null;
+      const itemMatIdLow = String(item.materialId || '').trim().toLowerCase();
+      const curMatOpt = matEl ? Array.from(matEl.options).find(o => String(o.value || '').trim().toLowerCase() === itemMatIdLow) : null;
       const curMatOptShowsRawId = Boolean(curMatOpt && (!curMatOpt.text || curMatOpt.text.indexOf(`Material (${item.materialId})`) !== -1));
-      if ((!curPassVal || curMatOptShowsRawId) && item.materialId && normCat !== 'cbttest' && typeof apiCall === 'function') {
+      const shouldFetchForTitleOrPassage = Boolean(item.materialId && typeof apiCall === 'function' && (curMatOptShowsRawId || (!curPassVal && normCat !== 'cbttest')));
+      if (shouldFetchForTitleOrPassage) {
+        if (curMatOpt && curMatOptShowsRawId) {
+          curMatOpt.text = `Material (${item.materialId}) — checking…`;
+        }
         apiCall('getStreamRecord', { collection: 'materials', id: String(item.materialId).trim(), liveTestId: String(item.id || '') }, true).then((sRes) => {
           if (String(document.getElementById('live-test-editing-id')?.value || '') !== String(item.id)) return;
           const rec = (sRes && (sRes.record || sRes.material || sRes.data)) || null;
@@ -1262,6 +1289,8 @@ export function editScheduledLiveTest(id) {
               if (typeof showToast === 'function') {
                 showToast(`⚠️ The linked material (${item.materialId}) was not found or was deleted. Please select a valid material and save.`, true);
               }
+            } else if (curMatOpt && curMatOptShowsRawId) {
+              curMatOpt.text = item.materialTitle || `Material (${item.materialId})`;
             }
             return;
           }
@@ -1269,6 +1298,7 @@ export function editScheduledLiveTest(id) {
             const subTag = (rec.Subtab && rec.Subtab !== '-') ? rec.Subtab : normCat;
             curMatOpt.text = `[${String(subTag).toUpperCase()}] ${String(rec.Title).trim()}`;
           }
+          if (normCat === 'cbttest') return;
           const extractedFresh = _extractLiveMaterialDetails(rec, normCat);
           const pEl = document.getElementById('live-test-custom-passage');
           if (pEl && !String(pEl.value || '').trim() && extractedFresh.passage) {
@@ -1280,7 +1310,11 @@ export function editScheduledLiveTest(id) {
             imgEl.value = extractedFresh.pitmanImageUrl;
             if (typeof window.updateLiveTestPitmanImagePreview === 'function') window.updateLiveTestPitmanImagePreview();
           }
-        }).catch(() => {});
+        }).catch(() => {
+          if (curMatOpt && curMatOptShowsRawId) {
+            curMatOpt.text = item.materialTitle || `Material (${item.materialId})`;
+          }
+        });
       }
       if (typeof window.updateLiveTestPitmanImagePreview === 'function') window.updateLiveTestPitmanImagePreview();
       if (typeof window.updateLiveTestAdjustedPassagePreview === 'function') window.updateLiveTestAdjustedPassagePreview();
@@ -1326,10 +1360,13 @@ window.loadSelectedMaterialAndRuleIntoLiveOverrides = function(forceOverwrite = 
       const allMats = (portalState.adminData && Array.isArray(portalState.adminData.materials) && portalState.adminData.materials.length > 0)
         ? portalState.adminData.materials
         : (portalState.materialsData || []);
-      const cbtList = (cat === 'cbttest' && typeof getAllAvailableCbtTests === 'function') ? getAllAvailableCbtTests() : [];
+      const cbtList = (cat === 'cbttest' && typeof getAllAvailableCbtTests === 'function')
+        ? getAllAvailableCbtTests({ includeAdminPool: true, includeUnpublished: true })
+        : [];
+      const matIdLow = String(matId || '').trim().toLowerCase();
       const foundMat = cat === 'cbttest'
-        ? cbtList.find(m => String(m.ID || m.id) === String(matId))
-        : allMats.find(m => String(m.ID || m.id) === String(matId));
+        ? cbtList.find(m => String(m.ID || m.id || '').trim().toLowerCase() === matIdLow)
+        : allMats.find(m => String(m.ID || m.id || '').trim().toLowerCase() === matIdLow);
       const foundRule = ruleKey && portalState.allEvaluationRules ? portalState.allEvaluationRules[ruleKey] : null;
 
       const setIf = (id, val) => {
@@ -2005,6 +2042,16 @@ export function renderAdminLiveTestsTable() {
           ? portalState.adminData.materials
           : (Array.isArray(portalState.materialsData) ? portalState.materialsData : []);
         const cleanLtMatId = String(lt.materialId || '').trim().toLowerCase();
+        const missingCombinedParts = (
+          String(lt.category || '').toLowerCase() === 'combined' &&
+          Array.isArray(lt.combinedParts) &&
+          loadedMatsPool.length > 0
+        ) ? lt.combinedParts.filter((p) => {
+          const pId = String((p && p.materialId) || '').trim().toLowerCase();
+          if (!pId) return false;
+          if (p && p.customOverrides && p.customOverrides.passageText && String(p.customOverrides.passageText).trim()) return false;
+          return !loadedMatsPool.some(m => m && String(m.ID || m.id || '').trim().toLowerCase() === pId);
+        }) : [];
         const isMatMissingInLoaded = Boolean(
           String(lt.category || '').toLowerCase() !== 'combined' &&
           cleanLtMatId &&
@@ -2014,7 +2061,9 @@ export function renderAdminLiveTestsTable() {
         );
         const missingMatBadgeHtml = isMatMissingInLoaded
           ? `<div style="font-size:10px; font-weight:800; color:#dc2626; margin-top:2px;"><i class="fa-solid fa-triangle-exclamation"></i> Material Missing (${escapeHtml(String(lt.materialId || ''))}) — Click Edit to re-link</div>`
-          : '';
+          : (missingCombinedParts.length > 0
+            ? `<div style="font-size:10px; font-weight:800; color:#dc2626; margin-top:2px;"><i class="fa-solid fa-triangle-exclamation"></i> Missing Stage Material (${escapeHtml(missingCombinedParts.map(p => String(p.materialId || '')).join(', '))}) — Click Edit</div>`
+            : '');
         html += `<tr>
           <td style="text-align: center;"><input type="checkbox" class="rp-live-test-row-chk" value="${safeLtId}" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(lt.title || 'Live Test')}" onchange="window.toggleAdminLiveTestSelection && window.toggleAdminLiveTestSelection('${safeLtId}', this.checked)" style="cursor:pointer; width:15px; height:15px;"></td>
           <td><span class="subtab-badge" style="white-space:nowrap;">${escapeHtml(catLabel)}</span></td>
@@ -3212,7 +3261,8 @@ function _isLiveTestMaterialHydratedForCard(lt) {
           if (pOv && pOv.passageText && String(pOv.passageText).trim()) return true;
           const pMatId = String((part && part.materialId) || '').trim();
           if (!pMatId) return true;
-          const pMat = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim() === pMatId);
+          const pMatLow = pMatId.toLowerCase();
+          const pMat = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === pMatLow);
           return Boolean(pMat && isMaterialPayloadHydrated(pMat, part.category || ''));
         });
       }
@@ -3221,7 +3271,8 @@ function _isLiveTestMaterialHydratedForCard(lt) {
       }
       const matId = String(lt.materialId || '').trim();
       if (!matId) return true;
-      const mat = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim() === matId);
+      const matLow = matId.toLowerCase();
+      const mat = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === matLow);
       return Boolean(mat && isMaterialPayloadHydrated(mat, catLow));
     }
 
@@ -3253,26 +3304,29 @@ function _prewarmUnhydratedLiveTestMaterials(items) {
         if (catLow === 'combined' && Array.isArray(lt.combinedParts)) {
           lt.combinedParts.forEach((part) => {
             const pMatId = String((part && part.materialId) || '').trim();
-            if (!pMatId || _liveTestMaterialPrewarmInFlight.has(pMatId)) return;
+            const pKey = pMatId.toLowerCase();
+            if (!pMatId || _liveTestMaterialPrewarmInFlight.has(pKey)) return;
             const pCat = normalizeLiveTestCategoryKey(part.category || 'typingtest') || 'typingtest';
-            const existing = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim() === pMatId);
+            const existing = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === pKey);
             if (!existing || !isMaterialPayloadHydrated(existing, pCat)) {
-              toHydrate.push({ matId: pMatId, type: pCat });
+              toHydrate.push({ matId: pMatId, type: pCat, liveTestId: String(lt.id || '').trim() });
             }
           });
         } else if (lt.materialId && !(lt.customOverrides && lt.customOverrides.passageText && String(lt.customOverrides.passageText).trim())) {
           const matId = String(lt.materialId).trim();
-          if (!matId || _liveTestMaterialPrewarmInFlight.has(matId)) return;
-          const existing = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim() === matId);
+          const matKey = matId.toLowerCase();
+          if (!matId || _liveTestMaterialPrewarmInFlight.has(matKey)) return;
+          const existing = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === matKey);
           if (!existing || !isMaterialPayloadHydrated(existing, catLow)) {
-            toHydrate.push({ matId, type: catLow });
+            toHydrate.push({ matId, type: catLow, liveTestId: String(lt.id || '').trim() });
           }
         }
       });
       if (toHydrate.length === 0) return;
-      toHydrate.slice(0, 6).forEach(({ matId, type }) => {
-        _liveTestMaterialPrewarmInFlight.add(matId);
-        resolveOrHydrateMaterialRecord(matId, { type, materialId: matId, ignoreEpoch: true, skipSyncWait: true })
+      toHydrate.slice(0, 6).forEach(({ matId, type, liveTestId }) => {
+        const keyLow = matId.toLowerCase();
+        _liveTestMaterialPrewarmInFlight.add(keyLow);
+        resolveOrHydrateMaterialRecord(matId, { type, materialId: matId, liveTestId, ignoreEpoch: true, skipSyncWait: true })
           .then((hydrated) => {
             if (hydrated) {
               const tabGrid = document.getElementById('dedicated-livetests-grid');
@@ -3285,7 +3339,7 @@ function _prewarmUnhydratedLiveTestMaterials(items) {
           })
           .catch(() => {})
           .finally(() => {
-            setTimeout(() => _liveTestMaterialPrewarmInFlight.delete(matId), 15000);
+            setTimeout(() => _liveTestMaterialPrewarmInFlight.delete(keyLow), 15000);
           });
       });
     }
@@ -4271,7 +4325,9 @@ function resolveLiveTestEvaluationRuleKey(lt) {
       }
       if (cat === 'cbttest' && lt.materialId && typeof getAllAvailableCbtTests === 'function') {
         try {
-          const cbtMat = getAllAvailableCbtTests().find(m => String(m.ID || m.id) === String(lt.materialId));
+          const ltMatLow = String(lt.materialId || '').trim().toLowerCase();
+          const cbtMat = getAllAvailableCbtTests({ includeAdminPool: true, includeUnpublished: true, allowMaterialId: lt.materialId })
+            .find(m => String(m.ID || m.id || '').trim().toLowerCase() === ltMatLow);
           const matRuleKey = String(cbtMat?.cbtEvalRuleKey || cbtMat?.CbtEvalRule || cbtMat?.cbtEvalRule || '').trim();
           if (matRuleKey && allRules[matRuleKey]) return matRuleKey;
         } catch (_cbtRkErr) {}
@@ -4583,7 +4639,9 @@ export async function launchScheduledLiveTest(liveTestId) {
           ? `Linked ${label} material (${lt.materialId}) could not be found or is unavailable. Please ask Admin to edit and re-link the material.`
           : `No ${label} material has been linked to this live test yet.`;
         if (ltCat === 'cbttest') {
-          const cbtList = typeof getAllAvailableCbtTests === 'function' ? getAllAvailableCbtTests() : [];
+          const cbtList = typeof getAllAvailableCbtTests === 'function'
+            ? getAllAvailableCbtTests({ includeAdminPool: true, includeUnpublished: true, allowMaterialId: lt.materialId })
+            : [];
           const targetCbt = lt.materialId
             ? (hydratedLinkedMat || cbtList.find(t => _sameMatId(t.ID || t.id, lt.materialId)))
             : cbtList[0];
@@ -4810,7 +4868,7 @@ export async function launchCombinedLiveTestStage(stageIdx) {
         await window.ensureEvaluationRulesHydrated(stageLt.evalRuleKey || '');
       }
       if (stage.materialId && typeof resolveOrHydrateMaterialRecord === 'function') {
-        await resolveOrHydrateMaterialRecord(stage.materialId, { type: stageCat, materialId: stage.materialId, ignoreEpoch: true });
+        await resolveOrHydrateMaterialRecord(stage.materialId, { type: stageCat, materialId: stage.materialId, liveTestId: String(parentLt.id || '').trim(), ignoreEpoch: true });
       }
 
       const eMs = new Date(parentLt.endTime).getTime();
@@ -4895,15 +4953,29 @@ export async function launchCombinedLiveTestStage(stageIdx) {
         ...((portalState.adminData && portalState.adminData.materials) || [])
       ];
 
+      const stageMatLow = String(stage.materialId || '').trim().toLowerCase();
+      const sameStageMat = (cand) => Boolean(stageMatLow && String(cand || '').trim().toLowerCase() === stageMatLow);
+      const handleMissingStage = (label) => {
+        if (window.isPortalDataLoading) {
+          clearStuckLiveTestState();
+          showToast(`Section ${stageIdx + 1} ${label} material (${stage.materialId || '-'}) is still syncing. Please retry in a moment.`, 'warning');
+          return;
+        }
+        showToast(`Section ${stageIdx + 1} ${label} material (${stage.materialId || '-'}) missing. Skipping to next stage.`, 'warning');
+        advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
+      };
+
       if (stageCat === 'cbttest') {
         const activeModal = document.getElementById('active-test-modal');
         if (activeModal) activeModal.style.display = 'none';
         if (portalState.activeTab !== 'cbttest') {
           navigateTo('cbttest', false, false);
         }
-        const cbtList = typeof getAllAvailableCbtTests === 'function' ? getAllAvailableCbtTests() : [];
+        const cbtList = typeof getAllAvailableCbtTests === 'function'
+          ? getAllAvailableCbtTests({ includeAdminPool: true, includeUnpublished: true, allowMaterialId: stage.materialId })
+          : [];
         const targetCbt = stage.materialId
-          ? cbtList.find(t => String(t.ID || t.id) === String(stage.materialId))
+          ? cbtList.find(t => sameStageMat(t.ID || t.id))
           : cbtList[0];
         if (targetCbt) {
           await startCbtMockTest(targetCbt.ID || targetCbt.id, null);
@@ -4918,11 +4990,10 @@ export async function launchCombinedLiveTestStage(stageIdx) {
           }
           renderCombinedExamSectionsBar();
         } else {
-          showToast(`Section ${stageIdx + 1} CBT material missing. Skipping to next stage.`, 'warning');
-          advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
+          handleMissingStage('CBT');
         }
       } else if (stageCat === 'pitman') {
-        const foundPitman = matsPool.find(m => String(m.ID || m.id) === String(stage.materialId));
+        const foundPitman = matsPool.find(m => m && sameStageMat(m.ID || m.id));
         if (foundPitman && resolvedRuleKey && clonedStageRule) {
           const clonedPit = applyStageOverridesToMaterial(foundPitman, 'pitman');
           window.currentExamRules = { ...clonedStageRule };
@@ -4933,11 +5004,10 @@ export async function launchCombinedLiveTestStage(stageIdx) {
           }
           renderCombinedExamSectionsBar();
         } else {
-          showToast(`Section ${stageIdx + 1} Pitman material/rule missing.`, 'warning');
-          advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
+          handleMissingStage('Pitman');
         }
       } else if (stageCat === 'audio') {
-        const foundAudio = matsPool.find(m => String(m.ID || m.id) === String(stage.materialId));
+        const foundAudio = matsPool.find(m => m && sameStageMat(m.ID || m.id));
         if (foundAudio) {
           const clonedAud = applyStageOverridesToMaterial(foundAudio, 'audio');
           await startAudioDictationTestById(foundAudio.ID || foundAudio.id, { ...clonedAud, _liveTestId: stageLt.id, _liveTestObj: window.activeScheduledLiveTestObj }, true);
@@ -4947,11 +5017,10 @@ export async function launchCombinedLiveTestStage(stageIdx) {
           }
           renderCombinedExamSectionsBar();
         } else {
-          showToast(`Section ${stageIdx + 1} Audio material missing.`, 'warning');
-          advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
+          handleMissingStage('Audio');
         }
       } else {
-        const foundTyping = matsPool.find(m => String(m.ID || m.id) === String(stage.materialId));
+        const foundTyping = matsPool.find(m => m && sameStageMat(m.ID || m.id));
         if (foundTyping) {
           const clonedTyp = applyStageOverridesToMaterial(foundTyping, 'typingtest');
           if (resolvedRuleKey && clonedStageRule) {
@@ -4964,8 +5033,7 @@ export async function launchCombinedLiveTestStage(stageIdx) {
           }
           renderCombinedExamSectionsBar();
         } else {
-          showToast(`Section ${stageIdx + 1} Typing passage missing.`, 'warning');
-          advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
+          handleMissingStage('Typing');
         }
       }
       } finally {
@@ -14200,20 +14268,32 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
       if (!acquireMaterialOpenLock(lockKey, 12000)) return;
       const startTab = String(portalState.activeTab || '').trim();
       try {
-      let item = overrideItemObj || (portalState.materialsData || []).find(m => m && String(m.ID || m.id) === cleanId) || null;
+      const cleanIdLow = cleanId.toLowerCase();
+      const audioPool = [
+        ...(portalState.materialsData || []),
+        ...((portalState.adminData && Array.isArray(portalState.adminData.materials)) ? portalState.adminData.materials : [])
+      ];
+      let item = overrideItemObj || audioPool.find(m => m && String(m.ID || m.id || '').trim().toLowerCase() === cleanIdLow) || null;
+      const activeLiveIdForAudio = String(overrideItemObj?._liveTestObj?._combinedParentId || overrideItemObj?._liveTestObj?.id || window.activeScheduledLiveTestObj?._combinedParentId || window.activeScheduledLiveTestObj?.id || '').trim();
       if (!item || !isMaterialPayloadHydrated(item, 'audio')) {
         if (typeof window.showInstantPortalActionLoader === 'function') {
           window.showInstantPortalActionLoader('Loading Audio Dictation…', item?.Title || 'Preparing audio & passage', 15000);
         }
         window._rpDictationWordsHydrating = true;
         try {
-          item = await resolveOrHydrateMaterialRecord(item || cleanId, { type: 'audio', materialId: cleanId, ignoreEpoch: Boolean(isLiveLaunch || window.activeScheduledLiveTestObj) }) || item;
+          item = await resolveOrHydrateMaterialRecord(item || cleanId, {
+            type: 'audio',
+            materialId: cleanId,
+            liveTestId: activeLiveIdForAudio,
+            ignoreEpoch: Boolean(isLiveLaunch || window.activeScheduledLiveTestObj)
+          }) || item;
         } finally {
           window._rpDictationWordsHydrating = false;
         }
         if (!isLiveLaunch && !window.activeScheduledLiveTestObj && startTab && portalState.activeTab && portalState.activeTab !== startTab) return;
       }
       if (!item || !isMaterialPayloadHydrated(item, 'audio')) {
+        if ((isLiveLaunch || window.activeScheduledLiveTestObj) && typeof clearStuckLiveTestState === 'function') clearStuckLiveTestState();
         showToast(window.isPortalDataLoading ? 'This dictation material is loading. Please try again in a moment.' : 'Audio dictation exercise not found.');
         return;
       }

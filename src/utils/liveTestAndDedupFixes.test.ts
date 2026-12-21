@@ -119,3 +119,39 @@ test('Bug 3: duplicate-click protection on frontend and backend write handlers',
   assert.ok(codeGs.includes('_ledDedupErr'), 'handleSaveFeeInstallmentRecord must guard against duplicate fee installments');
   assert.ok(codeGs.includes('_msgDedupErr'), 'handleSaveBatchGroupMessage must guard against duplicate posts');
 });
+
+test('Turn 3 Deep Audit: student & staff Live Test fixes across backend, CBT, Typing, Pitman, Audio, and Combined', () => {
+  const cbtJs = fs.readFileSync('src/features/cbtArena.js', 'utf8');
+  const typingJs = fs.readFileSync('src/features/typingAndEvaluation.js', 'utf8');
+
+  // 1. Backend unredacts linked material ONLY for eligible active live-test callers (never superadmin_only or unauthorized guests)
+  assert.ok(codeGs.includes('allowUnredactedForEligibleLiveTest'), 'handleGetStreamRecord must track allowUnredactedForEligibleLiveTest');
+  assert.ok(codeGs.includes("matchedAccessLow !== 'superadmin' && matchedAccessLow !== 'superadmin_only'"), 'handleGetStreamRecord must never expose superadmin_only materials via live tests');
+  assert.ok(codeGs.includes("callerUidForLt && callerRoleForLt !== 'guest'"), 'handleGetStreamRecord must require verified logged-in caller before unredacting restricted live test material');
+
+  // 2. Apps Script CacheService keys bumped to flush stale snapshots upon redeployment
+  assert.ok(codeGs.includes('RP_ADMIN_DATA_SNAP_V3_'), 'admin snapshot cache key must be bumped to V3');
+  assert.ok(!codeGs.includes('RP_ADMIN_DATA_SNAP_V2_'), 'stale RP_ADMIN_DATA_SNAP_V2_ key references must be removed');
+  assert.ok(codeGs.includes("'_lt2'"), 'dashboard cache key must include _lt2 suffix while keeping RP_DASH_RESP_V1_ prefix');
+
+  // 3. CBT lookup includes adminData.materials & unpublished items when requested
+  assert.ok(cbtJs.includes('includeAdminPool') && cbtJs.includes('includeUnpublished') && cbtJs.includes('allowMaterialId'), 'getAllAvailableCbtTests must support includeAdminPool/includeUnpublished/allowMaterialId');
+  assert.ok(cbtJs.includes('liveTestId: activeLiveIdForCbt'), 'startCbtMockTest must forward liveTestId');
+  assert.ok(cbtJs.includes('isLiveCbtLaunch && typeof window.clearStuckLiveTestState'), 'startCbtMockTest must clear stuck live test state when CBT exam fails to load');
+
+  // 4. Typing, Pitman, Audio, and Combined launchers forward liveTestId and clean up stuck state
+  assert.ok(typingJs.includes('liveTestId: activeLiveIdForTyping'), 'startTypingExam must forward liveTestId');
+  assert.ok(typingJs.includes('liveTestId: activeLiveIdForPit'), 'startPitmanTest must forward liveTestId');
+  assert.ok(typingJs.includes('isLivePitmanLaunch && typeof window.clearStuckLiveTestState'), 'startPitmanTest must clear stuck live test state if rule is missing');
+  assert.ok(mediaJs.includes('liveTestId: activeLiveIdForAudio'), 'startAudioDictationTestById must forward liveTestId');
+  assert.ok(mediaJs.includes('liveTestId: String(parentLt.id || \'\').trim()'), 'launchCombinedLiveTestStage must forward parent liveTestId');
+  assert.ok(mediaJs.includes('handleMissingStage'), 'launchCombinedLiveTestStage must avoid silently skipping stages during sync');
+
+  // 5. Staff Admin Edit & Combined Builder & Table checks
+  assert.ok(mediaJs.includes('shouldFetchForTitleOrPassage'), 'editScheduledLiveTest must fetch raw-ID titles for CBT live tests as well');
+  assert.ok(mediaJs.includes('checking…'), 'editScheduledLiveTest must show checking status while resolving raw material ID');
+  assert.ok(mediaJs.includes('missingCombinedParts'), 'renderAdminLiveTestsTable must warn staff about missing materials inside Combined Live Tests');
+  assert.ok(mediaJs.includes('fbOpt.textContent = String(prefill.materialTitle || prefill.label || `Material (${prefId})`)'), 'populateCombinedPartRowOptions must preserve fallback option instead of blanking out');
+  assert.ok(mediaJs.includes('materialTitle: String(lt.materialTitle || lt.MaterialTitle || (ov && ov.materialTitle) || \'\').trim()'), 'normalizeScheduledLiveTestRecord must preserve materialTitle');
+});
+

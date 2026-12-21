@@ -51,7 +51,7 @@ function setupAndRepairAllSheets() {
       if (cache) {
         var ssKey = DbConnectionManager.getSpreadsheetCacheTag();
         cache.put('RP_SHEETS_INIT_V46_' + ssKey, '1', 21600);
-        cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V2_' + ssKey);
+        cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V3_' + ssKey);
         cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V3_' + ssKey);
       }
     } catch (_cErr) {}
@@ -4800,7 +4800,7 @@ function invalidateSheetCache(sheetName, scopedUserId) {
         sheetName === 'SHORTHAND_ANNOTATIONS'
       );
       if (!isUserPrivateSheet) {
-        cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V2_' + ssTag);
+        cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V3_' + ssTag);
       }
       if (sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE' || sheetName === 'TEST_HISTORY' || sheetName === 'DAILY_GOALS') {
         cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V3_' + ssTag);
@@ -7140,7 +7140,7 @@ function handleGetDashboardData(payload) {
       var dashVer = dashCache.get('RP_DASH_CACHE_VER_' + ssTagDash) || '0';
       var matVerDash = dashCache.get('RP_MAT_CACHE_VER_' + ssTagDash) || '0';
       var userDashVer = dashCache.get('RP_USER_DASH_VER_' + ssTagDash + '_' + uidDashKeyPart) || '0';
-      dashCacheKey = 'RP_DASH_RESP_V1_' + ssTagDash + '_' + dashVer + '_' + matVerDash + '_' + userDashVer + '_' + verifiedRoleFast + '_' + uidDashKeyPart;
+      dashCacheKey = 'RP_DASH_RESP_V1_' + ssTagDash + '_' + dashVer + '_' + matVerDash + '_' + userDashVer + '_' + verifiedRoleFast + '_' + uidDashKeyPart + '_lt2';
       var cachedDashRaw = cacheGetChunked(dashCache, dashCacheKey);
       if (cachedDashRaw) {
         var parsedDashCached = JSON.parse(cachedDashRaw);
@@ -9250,7 +9250,7 @@ function handleGetAdminData(payload) {
     !(parseInt(payload.usersLimit || 0, 10) > 0) &&
     !(parseInt(payload.materialsLimit || 0, 10) > 0);
   var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
-  var adminSnapKey = 'RP_ADMIN_DATA_SNAP_V2_' + ssTag;
+  var adminSnapKey = 'RP_ADMIN_DATA_SNAP_V3_' + ssTag;
   var sweepLockKey = 'RP_BATCH_EXPIRY_SWEEP_V2_' + ssTag;
   var attMapKey = 'RP_ATTENDANCE_MAP_V3_' + ssTag;
   if (isDefaultAdminSnap) {
@@ -22272,11 +22272,16 @@ function handleGetStreamRecord(payload) {
     var requestedLiveTestId = String(payload.liveTestId || '').trim();
     var allMats = getSheetData('MATERIALS');
     var allowScheduledForActiveLiveTest = false;
+    var allowUnredactedForEligibleLiveTest = false;
     if (!includeScheduled && targetId) {
       try {
         var ltRowsForStream = parseScheduledLiveTestsSettings(getSheetData('SETTINGS') || []) || [];
         var ltStreamNow = Date.now();
         var targetIdLow = targetId.toLowerCase();
+        var callerBatchesLowForLt = Array.isArray(streamCallerCtx && streamCallerCtx.batchesLower) ? streamCallerCtx.batchesLower : [];
+        var callerMemberScopeForLt = String((streamCallerCtx && streamCallerCtx.memberAccessScope) || '').toUpperCase().trim();
+        var callerRoleForLt = String((streamCallerCtx && streamCallerCtx.role) || role || 'guest').toLowerCase().trim();
+        var callerUidForLt = String((streamCallerCtx && streamCallerCtx.uid) || uid || '').trim();
         for (var lts = 0; lts < ltRowsForStream.length; lts++) {
           var ltEntry = ltRowsForStream[lts];
           if (!ltEntry) continue;
@@ -22285,20 +22290,36 @@ function handleGetStreamRecord(payload) {
           var ltEndMs = parseModernTimeMs(ltEntry.endTime);
           var isWindowActive = ltStartMs && ltEndMs && ltStreamNow >= (ltStartMs - 5 * 60000) && ltStreamNow <= (ltEndMs + 10 * 60000);
           if (!isWindowActive) continue;
-          if (String(ltEntry.materialId || '').trim().toLowerCase() === targetIdLow) {
-            allowScheduledForActiveLiveTest = true;
-            break;
-          }
-          if (Array.isArray(ltEntry.combinedParts)) {
+          var matchesLtMat = String(ltEntry.materialId || '').trim().toLowerCase() === targetIdLow;
+          if (!matchesLtMat && Array.isArray(ltEntry.combinedParts)) {
             for (var cpi = 0; cpi < ltEntry.combinedParts.length; cpi++) {
               var cpMat = String((ltEntry.combinedParts[cpi] && ltEntry.combinedParts[cpi].materialId) || '').trim().toLowerCase();
               if (cpMat && cpMat === targetIdLow) {
-                allowScheduledForActiveLiveTest = true;
+                matchesLtMat = true;
                 break;
               }
             }
           }
-          if (allowScheduledForActiveLiveTest) break;
+          if (!matchesLtMat) continue;
+          allowScheduledForActiveLiveTest = true;
+          if (isAdmin) {
+            allowUnredactedForEligibleLiveTest = true;
+            break;
+          }
+          if (callerUidForLt && callerRoleForLt !== 'guest') {
+            var ltBatchRaw = String(ltEntry.targetBatch || 'ALL').trim().toLowerCase();
+            var ltBatchTokens = ltBatchRaw ? ltBatchRaw.split(/[,;|]+/).map(function(b) { return b.trim(); }).filter(Boolean) : [];
+            var isOpenLtBatch = ltBatchTokens.length === 0 || ltBatchTokens.some(function(b) {
+              return b === 'all' || b === 'all_batches' || b === '-' || b === 'none' || b === 'public' || b === 'open' || b === 'everyone' || b === 'global';
+            });
+            var isBatchEligibleForLt = isOpenLtBatch || ltBatchTokens.some(function(tb) {
+              return callerBatchesLowForLt.indexOf(tb) !== -1;
+            }) || (callerRoleForLt === 'member' && (!callerMemberScopeForLt || callerMemberScopeForLt === 'ALL_PAST_CURRENT_UPCOMING'));
+            if (isBatchEligibleForLt) {
+              allowUnredactedForEligibleLiveTest = true;
+              break;
+            }
+          }
         }
       } catch (_ltStreamErr) {}
     }
@@ -22316,7 +22337,12 @@ function handleGetStreamRecord(payload) {
             var hydratedSingle = hydrateCbtMaterialsWithQuestions_([matchedRow]);
             matchedRow = (hydratedSingle && hydratedSingle[0]) ? hydratedSingle[0] : matchedRow;
           }
-          foundMat = redactLockedMaterialForCaller_(matchedRow, streamCallerCtx);
+          var matchedAccessLow = String(matchedRow.AccessLevel || '').toLowerCase().trim();
+          if (allowUnredactedForEligibleLiveTest && matchedAccessLow !== 'superadmin' && matchedAccessLow !== 'superadmin_only') {
+            foundMat = matchedRow;
+          } else {
+            foundMat = redactLockedMaterialForCaller_(matchedRow, streamCallerCtx);
+          }
           break;
         }
       }
