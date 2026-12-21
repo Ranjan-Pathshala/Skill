@@ -912,7 +912,21 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
                 },
                 ...(wtGetCtrl ? { signal: wtGetCtrl.signal } : {})
             })
-                .then(r => (r.ok ? r.json() : null))
+                .then(r => {
+                    if (r && (r.status === 404 || r.status === 405)) {
+                        window._rpGasProxyUnavailable = true;
+                        window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+                        try {
+                            const origin = String(window.location?.origin || '').trim();
+                            if (origin) {
+                                sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
+                                localStorage.setItem('rp_gas_proxy_unavail_v1', JSON.stringify({ origin, exp: Date.now() + 24 * 60 * 60 * 1000 }));
+                            }
+                        } catch (_sErr) {}
+                        return null;
+                    }
+                    return r && r.ok ? r.json() : null;
+                })
                 .then(resData => applyTrendData(resData))
                 .finally(() => { if (wtGetTimer) clearTimeout(wtGetTimer); })
                 .catch(() => false);

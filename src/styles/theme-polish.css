@@ -14476,3 +14476,25 @@ body.dark-mode #admin-live-tests-table-container .table-responsive > table thead
     box-sizing: border-box !important;
   }
 }
+
+/* Mobile Auth UX: surface Log In / Sign Up immediately above the fold */
+@media (max-width: 900px) {
+  .rp-saas-auth-shell .rp-vibrant-auth-card {
+    order: -1;
+  }
+  .rp-saas-auth-shell .rp-vibrant-auth-hero {
+    min-height: 0 !important;
+    padding: 24px 20px !important;
+  }
+  .rp-auth-orb {
+    animation: none !important;
+    filter: blur(28px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rp-auth-orb {
+    animation: none !important;
+  }
+}
+

@@ -3354,7 +3354,10 @@ export function warmGasProxyOnce() {
             if (r.status === 404 || r.status === 405) {
               try {
                 const origin = String(window.location?.origin || '').trim();
-                if (origin) sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
+                if (origin) {
+                  sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
+                  localStorage.setItem('rp_gas_proxy_unavail_v1', JSON.stringify({ origin, exp: Date.now() + 24 * 60 * 60 * 1000 }));
+                }
               } catch (_sErr) {}
             }
             return null;
@@ -4562,6 +4565,47 @@ onDomReady(() => {
       renderUnsyncedTestRetryBanner();
     });
 
+const STANDALONE_ENV_BROKEN_KEY = 'rp_env_gas_broken_v1';
+const isStandaloneEnvGasBroken = (envUrl) => {
+  const cleanUrl = String(envUrl || '').trim();
+  if (!cleanUrl) return false;
+  if (typeof window !== 'undefined' && window._rpStandaloneEnvGasBroken === cleanUrl) return true;
+  if (typeof window !== 'undefined' && window._rpStandaloneEnvGasBroken === true) return true;
+  try {
+    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(STANDALONE_ENV_BROKEN_KEY) === cleanUrl) {
+      return true;
+    }
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(STANDALONE_ENV_BROKEN_KEY);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.url === cleanUrl && Number(parsed.exp) > Date.now()) {
+            return true;
+          }
+          if (parsed && parsed.url === cleanUrl && Number(parsed.exp) <= Date.now()) {
+            localStorage.removeItem(STANDALONE_ENV_BROKEN_KEY);
+          }
+        } catch (_parseErr) {
+          localStorage.removeItem(STANDALONE_ENV_BROKEN_KEY);
+        }
+      }
+    }
+  } catch (_sErr) {}
+  return false;
+};
+const markStandaloneEnvGasBroken = (envUrl) => {
+  const cleanUrl = String(envUrl || '').trim();
+  if (typeof window !== 'undefined') window._rpStandaloneEnvGasBroken = cleanUrl || true;
+  if (!cleanUrl) return;
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(STANDALONE_ENV_BROKEN_KEY, cleanUrl);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STANDALONE_ENV_BROKEN_KEY, JSON.stringify({ url: cleanUrl, exp: Date.now() + 24 * 60 * 60 * 1000 }));
+    }
+  } catch (_sErr) {}
+};
+
 if (typeof window !== 'undefined' && !window._rpPendingSubBeaconWired) {
   window._rpPendingSubBeaconWired = true;
   window.addEventListener('pagehide', () => {
@@ -4570,7 +4614,11 @@ if (typeof window !== 'undefined' && !window._rpPendingSubBeaconWired) {
       const pendingList = getFailedTestSubmissionQueue().filter(p => p && p.action === 'saveTestHistory' && p.payload);
       if (!pendingList.length) return;
       const isStaticDeploy = isKnownStaticHost();
-      const standaloneUrl = (typeof resolveStandaloneBackendUrl === 'function' ? resolveStandaloneBackendUrl() : '') || String(DEFAULT_APPS_SCRIPT_URL || '').trim();
+      const configuredStandaloneUrl = typeof resolveStandaloneBackendUrl === 'function' ? resolveStandaloneBackendUrl() : '';
+      const defaultGasUrl = String(DEFAULT_APPS_SCRIPT_URL || '').trim();
+      const standaloneUrl = (configuredStandaloneUrl && defaultGasUrl && configuredStandaloneUrl !== defaultGasUrl && isStandaloneEnvGasBroken(configuredStandaloneUrl))
+        ? defaultGasUrl
+        : (configuredStandaloneUrl || defaultGasUrl);
       const targetUrl = (!isStaticDeploy && !window._rpGasProxyUnavailable) ? '/api/gas-proxy' : standaloneUrl;
       if (!targetUrl) return;
       const isProxy = targetUrl === '/api/gas-proxy';
@@ -4915,7 +4963,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           } else {
             const configuredStandaloneUrl = typeof resolveStandaloneBackendUrl === 'function' ? resolveStandaloneBackendUrl() : '';
             const defaultGasUrl = String(DEFAULT_APPS_SCRIPT_URL || '').trim();
-            const standaloneUrl = (window._rpStandaloneEnvGasBroken && defaultGasUrl)
+            const standaloneUrl = (configuredStandaloneUrl && defaultGasUrl && configuredStandaloneUrl !== defaultGasUrl && isStandaloneEnvGasBroken(configuredStandaloneUrl))
               ? defaultGasUrl
               : (configuredStandaloneUrl || defaultGasUrl);
             const isFileProtocol = Boolean(window.location && window.location.protocol === 'file:');
@@ -5078,11 +5126,13 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               };
             };
 
-            const runStandaloneGasFallback = async (overrideGasUrl) => {
+            const runStandaloneGasFallback = async (overrideGasUrl, maxTimeoutOverrideMs = 0) => {
               const targetGas = String(overrideGasUrl || standaloneUrl || defaultGasUrl || '').trim();
               if (!targetGas) throw new Error('No backend endpoint configured');
               const fbCtrl = new AbortController();
-              const fbTimeoutMs = timeoutBudget.fallbackTimeoutMs;
+              const fbTimeoutMs = (maxTimeoutOverrideMs > 0)
+                ? Math.min(timeoutBudget.fallbackTimeoutMs, maxTimeoutOverrideMs)
+                : timeoutBudget.fallbackTimeoutMs;
               const fbTimer = setTimeout(() => { try { fbCtrl.abort(); } catch (_a) {} }, fbTimeoutMs);
               const onParentCancel = () => {
                 if (controller._rpUserCancelled) {
@@ -5098,7 +5148,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                 }
                 const defReply = await executeHttpPost(defaultGasUrl, fbCtrl.signal);
                 if (defReply && parseJsonSafe(defReply.rawText)) {
-                  window._rpStandaloneEnvGasBroken = true;
+                  markStandaloneEnvGasBroken(targetGas);
                   return defReply;
                 }
                 return firstReply;
@@ -5110,7 +5160,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                 ) {
                   const defReply = await executeHttpPost(defaultGasUrl, fbCtrl.signal);
                   if (defReply && parseJsonSafe(defReply.rawText)) {
-                    window._rpStandaloneEnvGasBroken = true;
+                    markStandaloneEnvGasBroken(targetGas);
                     return defReply;
                   }
                 }
@@ -5143,7 +5193,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                   const defReply = await runStandaloneGasFallback(defaultGasUrl);
                   const defParsed = defReply ? parseJsonSafe(defReply.rawText) : null;
                   if (defParsed) {
-                    window._rpStandaloneEnvGasBroken = true;
+                    markStandaloneEnvGasBroken(primaryEndpoint);
                     replyObj = defReply;
                     parsedJson = defParsed;
                   }
@@ -5172,12 +5222,16 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                   if (proxyReply.status === 404 || proxyReply.status === 405) {
                     try {
                       const origin = String(window.location?.origin || '').trim();
-                      if (origin) sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
+                      if (origin) {
+                        sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
+                        localStorage.setItem('rp_gas_proxy_unavail_v1', JSON.stringify({ origin, exp: Date.now() + 24 * 60 * 60 * 1000 }));
+                      }
                     } catch (_sErr) {}
                   }
                 }
+                const proxyTimedOut = Boolean(proxyReply && (proxyReply.status === 502 || proxyReply.status === 504));
                 try {
-                  const standaloneReply = await runStandaloneGasFallback(standaloneUrl || defaultGasUrl);
+                  const standaloneReply = await runStandaloneGasFallback(standaloneUrl || defaultGasUrl, proxyTimedOut ? 10000 : 0);
                   const standaloneParsed = standaloneReply ? parseJsonSafe(standaloneReply.rawText) : null;
                   if (standaloneParsed) {
                     replyObj = standaloneReply;
@@ -5201,7 +5255,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                   const defReply = await runStandaloneGasFallback(defaultGasUrl);
                   const defParsed = defReply ? parseJsonSafe(defReply.rawText) : null;
                   if (defParsed) {
-                    window._rpStandaloneEnvGasBroken = true;
+                    markStandaloneEnvGasBroken(primaryEndpoint);
                     replyObj = defReply;
                     parsedJson = defParsed;
                     directErr = null;

@@ -7743,6 +7743,22 @@ export async function refreshAdminLiveProctoringMonitor() {
           if (hbTimer) clearTimeout(hbTimer);
         }
         if (!resp || !resp.ok) {
+          if (resp && (resp.status === 404 || resp.status === 405)) {
+            window._rpGasProxyUnavailable = true;
+            window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+            try {
+              const origin = String(window.location?.origin || '').trim();
+              if (origin) {
+                sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
+                localStorage.setItem('rp_gas_proxy_unavail_v1', JSON.stringify({ origin, exp: Date.now() + 24 * 60 * 60 * 1000 }));
+              }
+            } catch (_sErr) {}
+            badge.textContent = 'Cloud Mode';
+            badge.style.background = 'rgba(100,116,139,0.12)';
+            badge.style.color = '#64748b';
+            details.innerHTML = `<span style="color:var(--text-muted);">Live proctoring telemetry is unavailable in standard cloud mode.</span>`;
+            return;
+          }
           badge.textContent = 'Auth Required';
           return;
         }

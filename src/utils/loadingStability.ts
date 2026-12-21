@@ -132,10 +132,14 @@ export function canReuseInFlightReadEntry(
 
 export function compactFieldFingerprint(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const s = String(value);
+  const s = typeof value === 'string' ? value : String(value);
   const len = s.length;
   if (len <= 64) return s;
-  return `${len}:${s.slice(0, 24)}..${s.slice(-12)}`;
+  let head = '';
+  for (let i = 0; i < 24; i++) head += s[i];
+  let tail = '';
+  for (let i = len - 12; i < len; i++) tail += s[i];
+  return `${len}:${head}..${tail}`;
 }
 
 export function buildCompactMaterialSignature(materials: unknown): string {

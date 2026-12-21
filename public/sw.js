@@ -38,8 +38,10 @@ function resolveInScope(relPath) {
 function toCleanResponse(res) {
   if (!res || !res.redirected) return res;
   try {
-    return new Response(res.body, {
-      status: res.status || 200,
+    const status = res.status || 200;
+    const isNullBody = status === 204 || status === 205 || status === 304;
+    return new Response(isNullBody ? null : res.body, {
+      status,
       statusText: res.statusText || 'OK',
       headers: new Headers(res.headers),
     });

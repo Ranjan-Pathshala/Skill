@@ -10,10 +10,11 @@ export interface MaterialCacheEntry {
 }
 
 const DB_NAME = 'rp_material_bytes_cache_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'materials';
-const MEMORY_MAX_ITEMS = 8;
-const MEMORY_MAX_BYTES_PER_ITEM = 40 * 1024 * 1024;
+const META_STORE_NAME = 'materials_meta';
+const MEMORY_MAX_ITEMS = 4;
+const MEMORY_MAX_BYTES_PER_ITEM = 16 * 1024 * 1024;
 const IDB_MAX_BYTES_PER_ITEM = 40 * 1024 * 1024;
 const IDB_MAX_TOTAL_BYTES = 160 * 1024 * 1024;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -91,14 +92,25 @@ function openMaterialDb(): Promise<IDBDatabase | null> {
           if (!db.objectStoreNames.contains(STORE_NAME)) {
             db.createObjectStore(STORE_NAME, { keyPath: 'key' });
           }
+          if (!db.objectStoreNames.contains(META_STORE_NAME)) {
+            db.createObjectStore(META_STORE_NAME, { keyPath: 'key' });
+          }
         } catch {
           // ignore schema errors
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-      req.onblocked = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          try { db.close(); } catch { /* ignore */ }
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => { dbPromise = null; resolve(null); };
+      req.onblocked = () => { dbPromise = null; resolve(null); };
     } catch {
+      dbPromise = null;
       resolve(null);
     }
   });
@@ -138,8 +150,10 @@ export async function getCachedMaterialBytes(rawUrl: string, materialId = ''): P
         const cachedAt = Number(row.cachedAt || 0);
         if (cachedAt > 0 && Date.now() - cachedAt > CACHE_TTL_MS) {
           try {
-            const delTx = db.transaction(STORE_NAME, 'readwrite');
+            const hasMeta = db.objectStoreNames.contains(META_STORE_NAME);
+            const delTx = db.transaction(hasMeta ? [STORE_NAME, META_STORE_NAME] : [STORE_NAME], 'readwrite');
             delTx.objectStore(STORE_NAME).delete(key);
+            if (hasMeta) delTx.objectStore(META_STORE_NAME).delete(key);
           } catch {
             // ignore
           }
@@ -197,7 +211,9 @@ export async function putCachedMaterialBytes(
 
   return await new Promise((resolve) => {
     try {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const hasMetaStore = db.objectStoreNames.contains(META_STORE_NAME);
+      const txStores = hasMetaStore ? [STORE_NAME, META_STORE_NAME] : [STORE_NAME];
+      const tx = db.transaction(txStores, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       store.put({
         key,
@@ -208,33 +224,46 @@ export async function putCachedMaterialBytes(
         byteLength: cloned.byteLength,
       });
 
-      const listReq = store.getAll();
-      listReq.onsuccess = () => {
-        try {
-          const rows = (Array.isArray(listReq.result) ? listReq.result : []) as Array<{
-            key?: string;
-            byteLength?: number;
-            lastAccessAt?: number;
-            cachedAt?: number;
-          }>;
-          const expired = rows.filter((r) => r.cachedAt && now - r.cachedAt > CACHE_TTL_MS);
-          expired.forEach((r) => {
-            if (r.key && r.key !== key) store.delete(r.key);
-          });
-          const active = rows
-            .filter((r) => !(r.cachedAt && now - r.cachedAt > CACHE_TTL_MS))
-            .sort((a, b) => Number(a.lastAccessAt || a.cachedAt || 0) - Number(b.lastAccessAt || b.cachedAt || 0));
-          let totalBytes = active.reduce((sum, r) => sum + Number(r.byteLength || 0), 0);
-          for (let i = 0; i < active.length && totalBytes > IDB_MAX_TOTAL_BYTES; i++) {
-            const victim = active[i];
-            if (!victim.key || victim.key === key) continue;
-            store.delete(victim.key);
-            totalBytes -= Number(victim.byteLength || 0);
+      if (hasMetaStore) {
+        const metaStore = tx.objectStore(META_STORE_NAME);
+        metaStore.put({
+          key,
+          byteLength: cloned.byteLength,
+          cachedAt: now,
+          lastAccessAt: now,
+        });
+        const listReq = metaStore.getAll();
+        listReq.onsuccess = () => {
+          try {
+            const rows = (Array.isArray(listReq.result) ? listReq.result : []) as Array<{
+              key?: string;
+              byteLength?: number;
+              lastAccessAt?: number;
+              cachedAt?: number;
+            }>;
+            const expired = rows.filter((r) => r.cachedAt && now - r.cachedAt > CACHE_TTL_MS);
+            expired.forEach((r) => {
+              if (r.key && r.key !== key) {
+                store.delete(r.key);
+                metaStore.delete(r.key);
+              }
+            });
+            const active = rows
+              .filter((r) => !(r.cachedAt && now - r.cachedAt > CACHE_TTL_MS))
+              .sort((a, b) => Number(a.lastAccessAt || a.cachedAt || 0) - Number(b.lastAccessAt || b.cachedAt || 0));
+            let totalBytes = active.reduce((sum, r) => sum + Number(r.byteLength || 0), 0);
+            for (let i = 0; i < active.length && totalBytes > IDB_MAX_TOTAL_BYTES; i++) {
+              const victim = active[i];
+              if (!victim.key || victim.key === key) continue;
+              store.delete(victim.key);
+              metaStore.delete(victim.key);
+              totalBytes -= Number(victim.byteLength || 0);
+            }
+          } catch {
+            // ignore pruning error
           }
-        } catch {
-          // ignore pruning error
-        }
-      };
+        };
+      }
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
     } catch {
@@ -258,8 +287,10 @@ export async function clearAllMaterialBytesCache(): Promise<void> {
       const existingDb = await dbPromise.catch(() => null);
       if (existingDb) {
         try {
-          const tx = existingDb.transaction(STORE_NAME, 'readwrite');
+          const hasMeta = existingDb.objectStoreNames.contains(META_STORE_NAME);
+          const tx = existingDb.transaction(hasMeta ? [STORE_NAME, META_STORE_NAME] : [STORE_NAME], 'readwrite');
           tx.objectStore(STORE_NAME).clear();
+          if (hasMeta) tx.objectStore(META_STORE_NAME).clear();
         } catch {
           // ignore
         }
