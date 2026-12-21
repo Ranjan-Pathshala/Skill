@@ -2472,7 +2472,8 @@ function sanitizeInput(str) {
   if (trimmed.length > 48500) {
     trimmed = trimmed.substring(0, 48500);
   }
-  if (/^[=+\-@]/.test(trimmed) && trimmed !== '-') {
+  var formulaProbe = trimmed.replace(/^[\s\x00-\x1F\x7F]+/, '');
+  if (/^[=+\-@]/.test(formulaProbe) && formulaProbe !== '-') {
     return "'" + trimmed;
   }
   return trimmed;
@@ -2483,7 +2484,7 @@ function defaultDash(val) {
   if (typeof val === 'string') {
     var cleaned = val.replace(/\t+/g, ' ');
     if (cleaned.length > 48500) cleaned = cleaned.substring(0, 48500);
-    var trimmedCheck = cleaned.trim();
+    var trimmedCheck = cleaned.replace(/^[\s\x00-\x1F\x7F]+/, '');
     if (/^[=+\-@]/.test(trimmedCheck) && trimmedCheck !== '-') {
       return "'" + cleaned;
     }
@@ -6779,16 +6780,14 @@ function handleForgetPassword(payload) {
         invalidateSheetCache('USERS');
       }
 
-      var emailSent = sendPortalEmailNotification(
-        email,
-        'Password Updated Successfully - RP Skill | Ranjan Pathshala',
-        'Hello ' + userName + ',\n\n' +
+      var pwConfSubj = 'Password Updated Successfully - RP Skill | Ranjan Pathshala';
+      var pwConfPlain = 'Hello ' + userName + ',\n\n' +
         'Your Email 2FA OTP verification succeeded and your password has been updated to Your Preferred Password in the RP Skill | Ranjan Pathshala portal.\n\n' +
         'Registered Email ID: ' + email + '\n' +
         'Registered Mobile No: ' + normInputMobile + '\n\n' +
         'For your security, passwords are never emailed in plaintext. You can now log in using Your Preferred Password.\n\n' +
-        'Best Regards,\nRP Skill | Ranjan Pathshala Team',
-        '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">' +
+        'Best Regards,\nRP Skill | Ranjan Pathshala Team';
+      var pwConfHtml = '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">' +
           '<h2 style="margin:0 0 12px 0;color:#4f46e5;">Password Updated Successfully - RP Skill</h2>' +
           '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + escapeTelegramHtml(userName) + '</strong>, your 2FA verification succeeded and your password has been securely updated:</p>' +
           '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:16px 0;font-size:13.5px;line-height:1.7;">' +
@@ -6797,8 +6796,9 @@ function handleForgetPassword(payload) {
             '<div><strong>Password Security:</strong> Your Preferred Password (all prior sessions revoked)</div>' +
           '</div>' +
           '<p style="font-size:12px;color:#64748b;margin-top:20px;">If you did not request this reset, contact the Administrator immediately.<br><strong>RP Skill | Ranjan Pathshala</strong></p>' +
-        '</div>'
-      );
+        '</div>';
+      var pwQueueRes = enqueueAsyncQueueJob_('email', { to: email, subject: pwConfSubj, body: pwConfPlain, htmlBody: pwConfHtml });
+      var emailSent = Boolean(pwQueueRes && pwQueueRes.queued) || Boolean(sendPortalEmailNotification(email, pwConfSubj, pwConfPlain, pwConfHtml));
       handleLogActivity({
         userId: user.UserID || 'USER',
         userName: userName,
@@ -10572,7 +10572,13 @@ function handleSaveTestHistory(payload) {
   var rawNetVal = parseFloat(payload.netSpeed !== undefined ? payload.netSpeed : (payload.NetSpeed !== undefined ? payload.NetSpeed : 0)) || 0;
   var speedTamperFlagged = (rawGrossVal > 250 || rawNetVal > 250 || parsedAccRaw > 100 || parsedAccRaw < 0 || rawGrossVal < 0 || rawNetVal < 0);
 
-  payload.userId = payload.userId || payload.UserID || 'STUDENT';
+  var verifiedSaveUid = String(payload._verifiedUserId || '').trim();
+  var verifiedSaveRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (verifiedSaveUid && verifiedSaveRole !== 'admin' && verifiedSaveRole !== 'superadmin') {
+    payload.userId = verifiedSaveUid;
+  } else {
+    payload.userId = payload.userId || payload.UserID || verifiedSaveUid || 'STUDENT';
+  }
   payload.userName = payload.userName || payload.UserName || 'Student';
   payload.examName = payload.examName || payload.ExamName || 'Skill Test';
   payload.passageTitle = payload.passageTitle || payload.PassageTitle || '-';
@@ -12922,10 +12928,8 @@ function handleVerifyMfaOtp(payload) {
         ]);
 
         var regDateFormatted = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'dd MMM yyyy, hh:mm:ss a');
-        sendPortalEmailNotification(
-          pending.email,
-          'Registration Successfully — Welcome to RP Skill | Ranjan Pathshala',
-          'Dear ' + pending.name + ',\n\n' +
+        var welcomeSubj = 'Registration Successfully — Welcome to RP Skill | Ranjan Pathshala';
+        var welcomePlain = 'Dear ' + pending.name + ',\n\n' +
           'Congratulations! Your registration on RP Skill | Ranjan Pathshala is now complete and your email has been verified.\n\n' +
           '--- YOUR OFFICIAL REGISTERED ACCOUNT SUMMARY ---\n' +
           'User ID: ' + pending.userId + '\n' +
@@ -12937,8 +12941,8 @@ function handleVerifyMfaOtp(payload) {
           'Batch: ' + (pending.batch || 'RP-Trail') + '\n' +
           'Account Status: ACTIVE & EMAIL VERIFIED\n' +
           'Registration Date: ' + regDateFormatted + '\n\n' +
-          'Best Regards,\nExamination & Academic Cell\nRP Skill | Ranjan Pathshala',
-          '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:580px;margin:0 auto;padding:24px;border:1px solid #cbd5e1;border-top:5px solid #10b981;border-radius:14px;background:#ffffff;color:#0f172a;">' +
+          'Best Regards,\nExamination & Academic Cell\nRP Skill | Ranjan Pathshala';
+        var welcomeHtml = '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:580px;margin:0 auto;padding:24px;border:1px solid #cbd5e1;border-top:5px solid #10b981;border-radius:14px;background:#ffffff;color:#0f172a;">' +
             '<h2 style="margin:0 0 10px 0;color:#059669;font-size:20px;">🎉 Registration Completed — Welcome to RP Skill | Ranjan Pathshala!</h2>' +
             '<p style="font-size:14px;line-height:1.6;color:#334155;">Dear <strong>' + escapeTelegramHtml(pending.name) + '</strong>, your email verification is complete and your official candidate account is now active:</p>' +
             '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px;margin:16px 0;font-size:13.5px;line-height:1.85;color:#0f172a;">' +
@@ -12954,8 +12958,11 @@ function handleVerifyMfaOtp(payload) {
             '</div>' +
             '<p style="font-size:12.5px;color:#475569;line-height:1.5;">You can log in anytime using your <strong>Email ID / Mobile No</strong> and your chosen password.</p>' +
             '<p style="font-size:12px;color:#64748b;margin-top:18px;">Best Regards,<br><strong>RP Skill | Ranjan Pathshala Team</strong></p>' +
-          '</div>'
-        );
+          '</div>';
+        var welcomeQueueRes = enqueueAsyncQueueJob_('email', { to: pending.email, subject: welcomeSubj, body: welcomePlain, htmlBody: welcomeHtml });
+        if (!welcomeQueueRes || !welcomeQueueRes.queued) {
+          sendPortalEmailNotification(pending.email, welcomeSubj, welcomePlain, welcomeHtml);
+        }
 
         handleLogActivity({
           userId: pending.userId,
@@ -18299,8 +18306,9 @@ function handleReviewShorthandPad(payload) {
       });
       invalidateSheetCache('SHORTHAND_PADS');
 
-      // Notify the student via email when a review / remark is saved (non-blocking if email quota/config fails)
+      // Queue the student review email asynchronously so the write lock releases immediately (sync fallback if queue unavailable)
       var studentEmailSent = false;
+      var studentEmailQueued = false;
       if (targetStudentUid && (reviewRemarks || reviewStatus)) {
         try {
           var targetStudentEmail = '';
@@ -18328,7 +18336,18 @@ function handleReviewShorthandPad(payload) {
               + '</div>'
               + '<p style="font-size:12px;color:#64748b;">Open the RP Skill Portal → Batch Monitor &amp; Communication → Shorthand Pads to view your submission.</p>'
               + '</div>';
-            studentEmailSent = Boolean(sendPortalEmailNotification(targetStudentEmail, emailSubject, plainMsg, htmlMsg, targetStudentName, targetStudentRole));
+            var qRes = enqueueAsyncQueueJob_('email', {
+              to: targetStudentEmail,
+              subject: emailSubject,
+              body: plainMsg,
+              htmlBody: htmlMsg
+            });
+            if (qRes && qRes.queued) {
+              studentEmailQueued = true;
+              studentEmailSent = true;
+            } else {
+              studentEmailSent = Boolean(sendPortalEmailNotification(targetStudentEmail, emailSubject, plainMsg, htmlMsg, targetStudentName, targetStudentRole));
+            }
           }
         } catch (_mailErr) {
           studentEmailSent = false;
@@ -18344,15 +18363,18 @@ function handleReviewShorthandPad(payload) {
 
       return {
         success: true,
-        message: studentEmailSent
-          ? 'Shorthand pad review saved and emailed to the student.'
-          : 'Shorthand pad review saved successfully.',
+        message: studentEmailQueued
+          ? 'Shorthand pad review saved and student email queued for delivery.'
+          : (studentEmailSent
+            ? 'Shorthand pad review saved and emailed to the student.'
+            : 'Shorthand pad review saved successfully.'),
         reviewedAt: nowIso,
         reviewedBy: reviewerName,
         reviewerRole: roleLabel,
         reviewStatus: reviewStatus || 'Reviewed',
         reviewerRemarks: reviewRemarks,
-        studentEmailSent: studentEmailSent
+        studentEmailSent: studentEmailSent,
+        studentEmailQueued: studentEmailQueued
       };
     }
   }

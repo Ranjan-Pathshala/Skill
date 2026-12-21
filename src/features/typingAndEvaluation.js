@@ -1881,7 +1881,7 @@ export function updateLiveTypingStatusBar(statusText = 'Typing...') {
         } else {
           ind.style.background = '#dbeafe';
           ind.style.color = '#1d4ed8';
-          ind.innerHTML = `<i class="fa-solid fa-circle" style="font-size: 8px;"></i> ${statusText}`;
+          ind.innerHTML = `<i class="fa-solid fa-circle" style="font-size: 8px;"></i> ${window.escapeHtml ? window.escapeHtml(statusText) : statusText}`;
         }
       }
 

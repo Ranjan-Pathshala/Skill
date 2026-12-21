@@ -138,7 +138,7 @@ test('Shorthand notebook review accepts reviewerRemarks, saves it, and emails th
   const gs = read('backend/Code.gs');
   const startIdx = gs.indexOf('function handleReviewShorthandPad(payload)');
   assert.ok(startIdx > -1, 'handleReviewShorthandPad must exist');
-  const block = gs.slice(startIdx, startIdx + 5500);
+  const block = gs.slice(startIdx, startIdx + 7000);
   assert.ok(block.includes('payload.reviewerRemarks'), 'Backend must read payload.reviewerRemarks');
   assert.ok(block.includes('payload.reviewRemarks'), 'Backend must keep legacy payload.reviewRemarks fallback');
   assert.ok(block.includes('sendPortalEmailNotification('), 'Backend must email student on review');

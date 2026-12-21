@@ -3396,7 +3396,7 @@ export function renderDashboardBatchMonitoringHub() {
           tagSelect.disabled = !isMonitorForActiveBatch;
         }
         if (composerTitle) {
-          composerTitle.innerHTML = `<i class="fa-solid fa-bullhorn" style="color:#0d9488;"></i> Post Official Directive or Study Target to Main Announcement Feed (${activeBatch})`;
+          composerTitle.innerHTML = `<i class="fa-solid fa-bullhorn" style="color:#0d9488;"></i> Post Official Directive or Study Target to Main Announcement Feed (${window.escapeHtml(activeBatch)})`;
         }
         if (msgInputEl) {
           msgInputEl.disabled = !isMonitorForActiveBatch;
@@ -3829,7 +3829,7 @@ export function renderDashboardBatchMonitoringHub() {
         }
         const visibleRows = isMonitorForActiveBatch ? studentRows : [myOwnRow];
         if (visibleRows.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding: 14px; color: var(--text-muted);">No students assigned to "${activeBatch}" yet.</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding: 14px; color: var(--text-muted);">No students assigned to "${window.escapeHtml(activeBatch)}" yet.</td></tr>`;
         } else {
           tbody.innerHTML = visibleRows.map((stu, idx) => {
             const rowBg = (isMonitorForActiveBatch && stu.needsAutoNudgeHighlight)
@@ -13332,9 +13332,7 @@ function renderFranchiseBranchesListOnly() {
   if (branches.length === 0) {
     branchListEl.innerHTML = window.buildRpEmptyStateHtml(
       'No multi-branch centers configured yet',
-      'Add a branch name, city, center head, and assigned batches above to manage multiple institute locations.',
-      'Add First Branch',
-      "document.getElementById('admin-branch-name-input')?.focus()"
+      'Use the form above to add a branch name, city, center head, and assigned batches.'
     );
     return;
   }

@@ -599,11 +599,11 @@
                 <select id="suite-telegram-batch-select" class="form-control" style="font-size: 11.5px; font-weight: 700;">
                   <option value="">-- Select Batch --</option>
                 </select>
-                <input type="url" id="suite-telegram-batch-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Batch Channel Link (https://t.me/...)">
+                <input type="url" id="suite-telegram-batch-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Batch Channel Link (https://t.me/...)" oninput="checkAdminBatchTelegramDupWarning(this)">
                 <input type="text" id="suite-telegram-batch-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Chat ID (@batch or -100...)" oninput="checkAdminBatchTelegramDupWarning(this)">
               </div>
               <div id="suite-telegram-batch-dup-warn" style="display:none; font-size:11px; font-weight:700; color:#b45309; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.35); border-radius:7px; padding:5px 8px; margin-bottom:6px;">
-                <i class="fa-solid fa-triangle-exclamation"></i> This Chat ID matches your Common Channel ID — using a separate channel avoids duplicate Telegram alerts.
+                <i class="fa-solid fa-triangle-exclamation"></i> This Batch Channel Link or Chat ID matches your Common Channel — using a separate channel avoids duplicate Telegram alerts.
               </div>
               <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end;">
                 <button type="button" id="suite-telegram-batch-cancel-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="cancelEditAdminBatchTelegramChannel()">

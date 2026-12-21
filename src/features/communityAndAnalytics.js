@@ -2347,7 +2347,7 @@ window.checkAndSubmitWordOutlineRequest = async function(optionalWord, sourceCon
           statusBox.style.background = 'rgba(245, 158, 11, 0.14)';
           statusBox.style.border = '1px solid #f59e0b';
           statusBox.style.color = '#b45309';
-          statusBox.innerHTML = `<i class="fa-solid fa-circle-info"></i> ${dupMsg}`;
+          statusBox.innerHTML = `<i class="fa-solid fa-circle-info"></i> ${window.escapeHtml ? window.escapeHtml(dupMsg) : dupMsg}`;
         }
       }
       return { exists: true, item: res.existingItem };
@@ -3244,13 +3244,18 @@ window.clearAdminTelegramChannelConfig = function(skipConfirm = false) {
     if (typeof showToast === 'function') showToast('🗑️ Common Telegram channel deleted.');
   };
 
-window.checkAdminBatchTelegramDupWarning = function(el) {
+window.checkAdminBatchTelegramDupWarning = function(_el) {
   try {
     const warnEl = document.getElementById('suite-telegram-batch-dup-warn');
     if (!warnEl) return;
+    const normLink = (v) => String(v || '').trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/+$/, '');
     const commonId = String(document.getElementById('suite-telegram-chat-id')?.value || '').trim().toLowerCase();
-    const batchId = String((el && el.value) || '').trim().toLowerCase();
-    warnEl.style.display = (batchId && commonId && batchId === commonId) ? 'block' : 'none';
+    const commonLink = normLink(document.getElementById('suite-telegram-channel-link')?.value || '');
+    const batchId = String(document.getElementById('suite-telegram-batch-chat-id')?.value || '').trim().toLowerCase();
+    const batchLink = normLink(document.getElementById('suite-telegram-batch-link')?.value || '');
+    const dupId = Boolean(batchId && commonId && batchId === commonId);
+    const dupLink = Boolean(batchLink && commonLink && batchLink === commonLink);
+    warnEl.style.display = (dupId || dupLink) ? 'block' : 'none';
   } catch (_e) {}
 };
 
