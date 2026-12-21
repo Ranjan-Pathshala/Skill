@@ -566,7 +566,7 @@ test('Fast-load & runtime hardening invariants: non-blocking fonts, Apps Script 
 
   const gasSrc = fs.readFileSync(CODE_GS_PATH, 'utf8');
   assert.ok(gasSrc.includes('RP_PUBLIC_STATS_V1_'), 'backend/Code.gs handleGetPublicStats must use CacheService caching');
-  assert.ok(gasSrc.includes("cache.remove('RP_PUBLIC_STATS_V1_' + ssTag)"), 'invalidateSheetCache must purge RP_PUBLIC_STATS_V1_ cache on relevant writes');
+  assert.ok(gasSrc.includes("cacheRemoveChunked(cache, 'RP_PUBLIC_STATS_V1_' + ssTag)") || gasSrc.includes("cache.remove('RP_PUBLIC_STATS_V1_' + ssTag)"), 'invalidateSheetCache must purge RP_PUBLIC_STATS_V1_ cache on relevant writes');
 });
 
 test('Tab-navigation cancellation, fast open timeouts & installed PWA reliability invariants', () => {

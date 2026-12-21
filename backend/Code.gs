@@ -4809,8 +4809,8 @@ function invalidateSheetCache(sheetName, scopedUserId) {
       if (sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE') {
         cache.remove('RP_FAST_VISITS_V3_' + ssTag);
       }
-      if (sheetName === 'SETTINGS' || sheetName === 'USERS' || sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE') {
-        cache.remove('RP_PUBLIC_STATS_V1_' + ssTag);
+      if (sheetName === 'SETTINGS' || sheetName === 'USERS') {
+        cacheRemoveChunked(cache, 'RP_PUBLIC_STATS_V1_' + ssTag);
       }
       if (sheetName === 'BOOKS' || sheetName === 'BOOK_COUPONS' || sheetName === 'BOOK_REVIEWS') {
         cacheRemoveChunked(cache, 'RP_BOOKS_CATALOG_V1_' + ssTag);
@@ -6010,8 +6010,7 @@ function handleLogout(payload) {
         'ACTIVE_PING_' + String(userId).toLowerCase().trim(),
         'MFA_OTP_' + userId,
         'PROFILE_OTP_' + userId,
-        'FORGET_OTP_' + userId,
-        'RP_PUBLIC_STATS_V1_' + ssLogoutTag
+        'FORGET_OTP_' + userId
       ]);
     } catch (e2) {}
   }
@@ -6160,7 +6159,7 @@ function handleLogin(payload, isInternalTrustedCall) {
       if (loginCache) {
         try {
           var ssLoginTag = DbConnectionManager.getSpreadsheetCacheTag();
-          loginCache.removeAll(['BLOCKED_USER_' + user.UserID, 'LOCKED_USER_' + user.UserID, 'RP_PUBLIC_STATS_V1_' + ssLoginTag]);
+          loginCache.removeAll(['BLOCKED_USER_' + user.UserID, 'LOCKED_USER_' + user.UserID]);
           var sessPutBatch = {};
           sessPutBatch['ACTIVE_SESS_' + user.UserID] = sessionToken;
           if (incomingDeviceId) sessPutBatch['ACTIVE_DEV_' + user.UserID] = incomingDeviceId;
@@ -6202,7 +6201,6 @@ function handleLogin(payload, isInternalTrustedCall) {
               var ssWarmTag = DbConnectionManager.getSpreadsheetCacheTag();
               var usersCacheKeyWarm = 'SHEET_CACHE_V38_' + ssWarmTag + '_USERS';
               cachePutChunked(loginCache, usersCacheKeyWarm, JSON.stringify(users), 300);
-              loginCache.remove('RP_PUBLIC_STATS_V1_' + ssWarmTag);
             } catch (_warmUsrErr) {
               invalidateSheetCache('USERS');
             }
@@ -7152,7 +7150,7 @@ function handleGetDashboardData(payload) {
             if (!parsedDashCached.stats || typeof parsedDashCached.stats !== 'object') {
               parsedDashCached.stats = {};
             }
-            var cachedPubStatsRaw = dashCache.get('RP_PUBLIC_STATS_V1_' + ssTagDash);
+            var cachedPubStatsRaw = cacheGetChunked(dashCache, 'RP_PUBLIC_STATS_V1_' + ssTagDash);
             if (cachedPubStatsRaw) {
               var parsedPubStats = JSON.parse(cachedPubStatsRaw);
               if (parsedPubStats && parsedPubStats.stats) {
@@ -7651,7 +7649,7 @@ function handleGetPublicStats(payload) {
     pubCache = DbConnectionManager.getCache();
     if (pubCache) {
       pubCacheKey = 'RP_PUBLIC_STATS_V1_' + DbConnectionManager.getSpreadsheetCacheTag();
-      var cachedPubJson = pubCache.get(pubCacheKey);
+      var cachedPubJson = cacheGetChunked(pubCache, pubCacheKey);
       if (cachedPubJson) {
         var cachedPubObj = JSON.parse(cachedPubJson);
         if (cachedPubObj && cachedPubObj.success) {
@@ -7695,8 +7693,8 @@ function handleGetPublicStats(payload) {
   try {
     if (pubCache && pubCacheKey) {
       var serializedPub = JSON.stringify(publicStatsResp);
-      if (serializedPub && serializedPub.length < 95000) {
-        pubCache.put(pubCacheKey, serializedPub, 60);
+      if (serializedPub) {
+        cachePutChunked(pubCache, pubCacheKey, serializedPub, 180);
       }
     }
   } catch (_pubCachePutErr) {}
@@ -15409,11 +15407,15 @@ function handleSendBatchDigestEmail(payload) {
         message: 'User / Student alert emails are currently turned OFF in Role-Based Alert Controls.'
       };
     }
-    var sentOk = sendPortalEmailNotification(pEmail, subj, plain, html);
+    var wkQRes = enqueueAsyncQueueJob_('email', { to: pEmail, subject: subj, body: plain, htmlBody: html });
+    var sentOk = Boolean(wkQRes && wkQRes.queued) || Boolean(sendPortalEmailNotification(pEmail, subj, plain, html));
     return {
       success: sentOk,
+      queued: Boolean(wkQRes && wkQRes.queued),
       parentEmail: pEmail,
-      message: sentOk ? ('Weekly Progress Summary emailed to ' + pEmail) : ('Queued Weekly Progress Summary for ' + pEmail)
+      message: (wkQRes && wkQRes.queued)
+        ? ('Weekly Progress Summary queued for delivery to ' + pEmail)
+        : (sentOk ? ('Weekly Progress Summary emailed to ' + pEmail) : ('Queued Weekly Progress Summary for ' + pEmail))
     };
   }
   var bulkActorRole = String((payload && payload._verifiedRole) || '').toLowerCase().trim();
@@ -19659,11 +19661,10 @@ function handleSendBulkVerificationReminders(payload) {
       var missingList = [];
       if (prefs.emailVerified !== true) missingList.push('Email ID');
       if (prefs.mobileVerified !== true) missingList.push('Mobile Number');
-      var ok = sendPortalEmailNotification(
-        u.Email,
-        'Action Required: Verify Your ' + missingList.join(' & ') + ' — RP Skill | Ranjan Pathshala',
-        'Hello ' + String(u.Name || 'Student') + ',\n\nYour ' + missingList.join(' & ') + ' verification is currently pending on RP Skill | Ranjan Pathshala.\n\nPlease sign in to your account and open the "Verify Email & Mobile" prompt on your Dashboard to enter/confirm your details and complete OTP verification.\n\nBest Regards,\nRP Skill | Ranjan Pathshala'
-      );
+      var verSubj = 'Action Required: Verify Your ' + missingList.join(' & ') + ' — RP Skill | Ranjan Pathshala';
+      var verPlain = 'Hello ' + String(u.Name || 'Student') + ',\n\nYour ' + missingList.join(' & ') + ' verification is currently pending on RP Skill | Ranjan Pathshala.\n\nPlease sign in to your account and open the "Verify Email & Mobile" prompt on your Dashboard to enter/confirm your details and complete OTP verification.\n\nBest Regards,\nRP Skill | Ranjan Pathshala';
+      var verQRes = enqueueAsyncQueueJob_('email', { to: String(u.Email), subject: verSubj, body: verPlain });
+      var ok = Boolean(verQRes && verQRes.queued) || Boolean(sendPortalEmailNotification(u.Email, verSubj, verPlain));
       if (ok) sentCount++;
     }
   }
@@ -19672,7 +19673,7 @@ function handleSendBulkVerificationReminders(payload) {
     pendingCount: pendingCount,
     sentCount: sentCount,
     message: allowUserAcctEmail
-      ? ('Dispatched ' + sentCount + ' verification reminder email(s) (' + pendingCount + ' pending account(s) detected).')
+      ? ('Queued ' + sentCount + ' verification reminder email(s) (' + pendingCount + ' pending account(s) detected).')
       : ('User/Student email alerts are OFF in Role-Based Alert Controls (' + pendingCount + ' pending account(s) detected, 0 sent).')
   };
 }

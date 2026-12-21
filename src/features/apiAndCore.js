@@ -3524,6 +3524,7 @@ export async function fetchPublicFooterStats(force = false, cacheHydrateOnly = f
         portalState.globalData.activeUsers = authoritative.activeUsers;
         portalState.globalData.totalUsers = authoritative.totalUsers;
         portalState.globalData.totalVisits = authoritative.totalVisits;
+        window._rpFooterStatsMemCache = authoritative;
         try {
           localStorage.setItem('rp_public_footer_stats_cache_v1', JSON.stringify(authoritative));
         } catch (e) {}
@@ -4723,6 +4724,8 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         logActivity: true,
         verifySessionToken: true,
         getPublicStats: true,
+        getEvaluationRules: true,
+        getHelpContacts: true,
         getBatchGroupMessages: true,
         getStreamRecord: true,
         syncUserCloudState: true,

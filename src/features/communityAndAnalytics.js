@@ -2820,20 +2820,40 @@ onDomReady(function() {
       }
     };
 
+    let _syncTimer = 0;
     const scheduleSync = () => {
-      if (_syncRaf) return;
-      _syncRaf = requestAnimationFrame(() => {
-        _syncRaf = 0;
-        syncImmersiveState();
-      });
+      if (_syncRaf || _syncTimer) return;
+      _syncTimer = setTimeout(() => {
+        _syncTimer = 0;
+        if (_syncRaf) return;
+        _syncRaf = requestAnimationFrame(() => {
+          _syncRaf = 0;
+          syncImmersiveState();
+        });
+      }, 60);
     };
 
     window.syncPortalModalScrollLock = syncImmersiveState;
 
+    const NON_MODAL_CHROME_IDS = {
+      'announcement-banner': true,
+      'banner-text-content': true,
+      'dashboard-custom-promo-banner': true,
+      'dashboard-community-invites-banner': true,
+      'dashboard-telegram-channel-banner': true,
+      'help-telegram-channel-banner': true,
+      'footer-active-users': true,
+      'footer-total-users': true,
+      'footer-total-visits': true,
+      'bg-sync-indicator': true,
+      'rp-download-progress-hud': true,
+      'toast-container': true
+    };
     const isOverlayRelevantNode = (el) => {
       if (!el || el.nodeType !== 1) return false;
       if (el === document.body) return true;
       const id = el.id || '';
+      if (NON_MODAL_CHROME_IDS[id]) return false;
       if (id === 'notification-center-drawer' || id === 'main-nav-tabs' || id === 'active-test-modal' || id === 'cbt-active-interface' || id === 'reader-modal' || id === 'embedded-image-modal' || id === 'reference-video-modal' || id === 'universal-media-modal' || id === 'rp-admin-material-preview-overlay' || id.endsWith('-modal') || id.endsWith('-modal-overlay')) {
         return true;
       }
@@ -2859,7 +2879,10 @@ onDomReady(function() {
               scheduleSync();
               return;
             }
-            // Fast-path: bulk card/table renders inside #app-viewport views are never top-level modals
+            // Fast-path: bulk card/table/banner renders inside #app-viewport or non-modal chrome are never top-level modals
+            if (m.target && m.target.id && NON_MODAL_CHROME_IDS[m.target.id]) {
+              continue;
+            }
             if (appViewportEl && appViewportEl.contains(m.target) && !isOverlayRelevantNode(m.target)) {
               continue;
             }
@@ -4247,11 +4270,19 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
 
     const invites = Array.from(activeMap.values());
     if (invites.length === 0) {
-      container.style.display = 'none';
-      container.innerHTML = '';
+      if (container.style.display !== 'none' || container.innerHTML !== '') {
+        container.style.display = 'none';
+        container.innerHTML = '';
+        container.dataset.rpLastSig = '';
+      }
       return;
     }
 
+    const nextSig = invites.map(inv => `${inv.key}|${inv.platform}|${inv.scope}|${inv.link}`).join(';;');
+    if (container.dataset.rpLastSig === nextSig && container.style.display === 'block') {
+      return;
+    }
+    container.dataset.rpLastSig = nextSig;
     container.style.display = 'block';
     container.innerHTML = `
       <div class="rp-community-invite-card rp-community-invite-strip">
@@ -4962,16 +4993,34 @@ window.syncFooterActiveAndTotalUsers = function() {
     const activeEl = document.getElementById('footer-active-users');
     const totalEl = document.getElementById('footer-total-users');
     const visitsEl = document.getElementById('footer-total-visits');
-    const allUsers = (portalState.adminData && Array.isArray(portalState.adminData.users) && portalState.adminData.users.length > 0)
-      ? portalState.adminData.users
-      : ((portalState.globalData && Array.isArray(portalState.globalData.users)) ? portalState.globalData.users : []);
-    let cachedStats = {};
-    try {
-      cachedStats = JSON.parse(localStorage.getItem('rp_public_footer_stats_cache_v1') || '{}') || {};
-    } catch (e) {}
+    if (!activeEl && !totalEl && !visitsEl) return;
+
+    const hasAuthoritative = Boolean(portalState.globalData?._authoritativeServerStats);
     const statsObj = (portalState.globalData && portalState.globalData.stats && typeof portalState.globalData.stats === 'object')
       ? portalState.globalData.stats
       : null;
+
+    // Fast path: skip scanning the full user directory when authoritative server stats are already loaded
+    if (hasAuthoritative && statsObj) {
+      const aTxt = Number(statsObj.activeUsers ?? portalState.globalData.activeUsers ?? 0).toLocaleString('en-US');
+      const tTxt = Number(statsObj.totalUsers ?? portalState.globalData.totalUsers ?? 0).toLocaleString('en-US');
+      const vTxt = Number(statsObj.totalVisits ?? portalState.globalData.totalVisits ?? 0).toLocaleString('en-US');
+      if (activeEl && activeEl.textContent !== aTxt) activeEl.textContent = aTxt;
+      if (totalEl && totalEl.textContent !== tTxt) totalEl.textContent = tTxt;
+      if (visitsEl && visitsEl.textContent !== vTxt) visitsEl.textContent = vTxt;
+      return;
+    }
+
+    const allUsers = (portalState.adminData && Array.isArray(portalState.adminData.users) && portalState.adminData.users.length > 0)
+      ? portalState.adminData.users
+      : ((portalState.globalData && Array.isArray(portalState.globalData.users)) ? portalState.globalData.users : []);
+    let cachedStats = window._rpFooterStatsMemCache || null;
+    if (!cachedStats) {
+      try {
+        cachedStats = JSON.parse(localStorage.getItem('rp_public_footer_stats_cache_v1') || '{}') || {};
+        window._rpFooterStatsMemCache = cachedStats;
+      } catch (e) { cachedStats = {}; }
+    }
 
     const eligibleUsersList = allUsers.filter((u) => {
       if (!u || typeof u !== 'object') return false;
@@ -4993,7 +5042,6 @@ window.syncFooterActiveAndTotalUsers = function() {
       return !isNaN(ms) && ms >= recentCutoffMs;
     }).length;
 
-    const hasAuthoritative = Boolean(portalState.globalData?._authoritativeServerStats);
     const hasCachedStats = Boolean(
       cachedStats && typeof cachedStats === 'object' && (
         cachedStats.totalUsers !== undefined ||

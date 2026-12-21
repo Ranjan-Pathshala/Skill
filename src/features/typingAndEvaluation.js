@@ -5155,6 +5155,16 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         const linesPerPage = 36;
         const totalPages = Math.max(1, Math.ceil(lines.length / linesPerPage));
         for (let p = 0; p < totalPages; p++) {
+          if (p > 0 && p % 4 === 0) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            _updateDownloadProgressHud({
+              title: `${baseName}.pdf`,
+              stage: `Generating page ${p + 1} of ${totalPages}...`,
+              pct: Math.min(96, 86 + Math.round((p / totalPages) * 10)),
+              kind: 'pdf',
+              status: 'securing'
+            });
+          }
           const page = pdfDoc.addPage([595.28, 841.89]);
           page.drawText(watermarkText, {
             x: Math.max(20, (595.28 - wmWidth) / 2),

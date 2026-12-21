@@ -1274,12 +1274,16 @@ export function renderPromoBanner() {
           ? 'Full Site Maintenance'
           : `Partial Maintenance`;
         const cleanMsg = String(maintCfg.message || 'Scheduled maintenance is in progress. Please check back shortly.').trim();
-        bannerElem.classList.add('rp-maint-solid-banner');
-        bannerElem.style.display = 'flex';
-        bannerElem.style.background = '#92400e';
-        bannerElem.style.borderBottom = '2px solid #f59e0b';
-        if (bannerTextElem) {
-          bannerTextElem.innerHTML = `<span class="rp-maint-solid-inner"><i class="fa-solid fa-triangle-exclamation"></i> <strong>${escapeHtml(scopeInfo)}:</strong> ${escapeHtml(cleanMsg)}</span>`;
+        const maintSig = `maint|${scopeInfo}|${cleanMsg}`;
+        if (bannerElem.dataset.rpLastSig !== maintSig) {
+          bannerElem.dataset.rpLastSig = maintSig;
+          bannerElem.classList.add('rp-maint-solid-banner');
+          bannerElem.style.display = 'flex';
+          bannerElem.style.background = '#92400e';
+          bannerElem.style.borderBottom = '2px solid #f59e0b';
+          if (bannerTextElem) {
+            bannerTextElem.innerHTML = `<span class="rp-maint-solid-inner"><i class="fa-solid fa-triangle-exclamation"></i> <strong>${escapeHtml(scopeInfo)}:</strong> ${escapeHtml(cleanMsg)}</span>`;
+          }
         }
         return;
       }
@@ -1524,8 +1528,10 @@ export function renderDashboardCustomBanner() {
       const isDateMismatch = Boolean(scheduleType === 'specific_date' && cfg && cfg.targetDate && String(cfg.targetDate).trim() !== '' && cfg.targetDate !== todayStr);
 
       if (!cfg || cfg.mode === 'hidden' || isDateMismatch) {
-        container.style.display = 'none';
-        container.innerHTML = '';
+        if (container.style.display !== 'none' || container.innerHTML !== '') {
+          container.style.display = 'none';
+          container.innerHTML = '';
+        }
         _dashBannerSlidesTotal = 0;
         return;
       }
