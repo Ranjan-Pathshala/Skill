@@ -489,15 +489,49 @@ function injectAudioFxBarsIfNeeded() {
 // #5 LIVE TESTS — POST-EXAM PERCENTILE & SPEED DISTRIBUTION GRAPH
 // ===========================================================================
 window.openLiveTestDistributionModal = function (liveTestId) {
-  const history = Array.isArray(window.portalState?.allTestHistoryList) ? window.portalState.allTestHistoryList : [];
   const ltId = String(liveTestId || '').trim();
-  const rows = history.filter((h) => !ltId || String(h.liveTestId || h.LiveTestID || h.LiveTestId || '') === ltId);
-  const speeds = rows.map((r) => Number(r.netSpeed ?? r.NetSpeed ?? r.wpm ?? 0)).filter((n) => n > 0);
-  const pool = speeds.length ? speeds : history.map((r) => Number(r.netSpeed ?? r.NetSpeed ?? 0)).filter((n) => n > 0);
+  const ltList = typeof window.getScheduledLiveTestsList === 'function' ? window.getScheduledLiveTestsList() : [];
+  const ltObj = ltId ? ltList.find((x) => x && String(x.id) === ltId) : null;
+  const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-  const myUid = String(window.portalState?.currentUser?.userId || '').toLowerCase();
-  const myRow = rows.find((r) => String(r.userId || r.UserID || '').toLowerCase() === myUid) || rows[0];
-  const myVal = Number(myRow?.netSpeed ?? myRow?.NetSpeed ?? 0);
+  const isCbt = Boolean(ltObj && (
+    typeof window.normalizeLiveTestCategoryKey === 'function'
+      ? window.normalizeLiveTestCategoryKey(ltObj.category || ltObj.type, ltObj) === 'cbttest'
+      : String(ltObj.category || '').toLowerCase() === 'cbttest'
+  ));
+
+  let rows = [];
+  let myVal = 0;
+  let hasMyAttempt = false;
+  if (ltId && ltObj && typeof window._collectLiveTestParticipantsAndUserStatus === 'function') {
+    const status = window._collectLiveTestParticipantsAndUserStatus(ltObj);
+    rows = Array.isArray(status?.participants) ? status.participants : [];
+    if (status?.attempted && status.userRecord) {
+      hasMyAttempt = true;
+      myVal = isCbt
+        ? Number(status.userRecord._m ?? status.userRecord.MarksObtained ?? status.userRecord.marksObtained ?? 0)
+        : Number(status.userRecord._w ?? status.userRecord.NetSpeed ?? status.userRecord.netSpeed ?? 0);
+    }
+  } else {
+    const history = Array.isArray(window.portalState?.allTestHistoryList) ? window.portalState.allTestHistoryList : [];
+    rows = ltId
+      ? history.filter((h) => String(h.liveTestId || h.LiveTestID || h.LiveTestId || '') === ltId)
+      : history;
+    const myUid = String(window.portalState?.currentUser?.userId || '').toLowerCase();
+    const myRow = rows.find((r) => String(r.userId || r.UserID || '').toLowerCase() === myUid) || rows[0];
+    if (myRow) {
+      hasMyAttempt = true;
+      myVal = Number(myRow?.netSpeed ?? myRow?.NetSpeed ?? myRow?._w ?? 0);
+    }
+  }
+
+  // Strictly avoid leaking unrelated practice tests into a specific Live Test analytics graph
+  const values = rows
+    .map((r) => isCbt
+      ? Number(r._m ?? r.MarksObtained ?? r.marksObtained ?? NaN)
+      : Number(r._w ?? r.netSpeed ?? r.NetSpeed ?? r.wpm ?? NaN))
+    .filter((n) => Number.isFinite(n) && (isCbt ? n >= 0 : n > 0));
+  if (!Number.isFinite(myVal)) myVal = 0;
 
   let modal = document.getElementById('rp-lt-dist-modal');
   if (!modal) {
@@ -508,47 +542,64 @@ window.openLiveTestDistributionModal = function (liveTestId) {
     document.body.appendChild(modal);
   }
 
-  const buckets = [
-    { label: '0–40', min: 0, max: 40, count: 0 },
-    { label: '41–60', min: 41, max: 60, count: 0 },
-    { label: '61–80', min: 61, max: 80, count: 0 },
-    { label: '81–100', min: 81, max: 100, count: 0 },
-    { label: '101–120', min: 101, max: 120, count: 0 },
-    { label: '121+', min: 121, max: 999, count: 0 }
-  ];
-  pool.forEach((s) => {
+  const unit = isCbt ? 'Marks' : 'WPM';
+  const maxScoreRef = isCbt
+    ? Math.max(10, Number(ltObj?.totalMarks || 0), ...values, myVal)
+    : 0;
+  const buckets = isCbt
+    ? [0, 1, 2, 3, 4].map((i) => {
+        const lo = Math.round((maxScoreRef * i) / 5);
+        const hi = i === 4 ? Math.ceil(maxScoreRef) : Math.max(lo, Math.round((maxScoreRef * (i + 1)) / 5) - (i < 4 ? 1 : 0));
+        return { label: `${lo}–${hi}`, min: lo, max: i === 4 ? Infinity : hi + 0.999, count: 0 };
+      })
+    : [
+        { label: '0–40', min: 0, max: 40, count: 0 },
+        { label: '41–60', min: 40.001, max: 60, count: 0 },
+        { label: '61–80', min: 60.001, max: 80, count: 0 },
+        { label: '81–100', min: 80.001, max: 100, count: 0 },
+        { label: '101–120', min: 100.001, max: 120, count: 0 },
+        { label: '121+', min: 120.001, max: Infinity, count: 0 }
+      ];
+  values.forEach((s) => {
     const b = buckets.find((x) => s >= x.min && s <= x.max);
     if (b) b.count++;
   });
   const maxC = Math.max(1, ...buckets.map((b) => b.count));
-  const below = pool.filter((s) => s <= myVal).length;
-  const percentile = pool.length ? Math.round((below / pool.length) * 100) : 0;
+  const below = values.filter((s) => s <= myVal).length;
+  const percentile = values.length && hasMyAttempt ? Math.round((below / values.length) * 100) : 0;
+  const modalTitle = ltObj ? `Post-Exam Distribution — ${esc(ltObj.title || 'Live Test')}` : 'Overall Percentile & Speed Distribution';
 
-  modal.innerHTML = `<div style="width:min(580px, calc(100% - 16px)); max-height:92vh; overflow-y:auto; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; box-shadow:0 24px 48px rgba(0,0,0,0.28); box-sizing:border-box;">
+  modal.innerHTML = `<div style="width:min(600px, calc(100% - 16px)); max-height:92vh; overflow-y:auto; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; box-shadow:0 24px 48px rgba(0,0,0,0.28); box-sizing:border-box;">
     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:12px;">
       <div style="flex:1 1 auto; min-width:0;">
         <div style="font-size:11px; font-weight:800; color:var(--primary); text-transform:uppercase;">Live Test Analytics</div>
-        <h4 style="margin:2px 0 0; color:var(--secondary);">Post-Exam Percentile &amp; Speed Distribution</h4>
+        <h4 style="margin:2px 0 0; color:var(--secondary); overflow-wrap:anywhere;">${modalTitle}</h4>
       </div>
       <button type="button" class="btn btn-secondary btn-sm" style="flex-shrink:0; white-space:nowrap;" onclick="document.getElementById('rp-lt-dist-modal').style.display='none'">✕ Close</button>
     </div>
-    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 92px), 1fr)); gap:8px; margin-bottom:14px;">
-      <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Participants</div><div style="font-size:18px; font-weight:800;">${pool.length}</div></div>
-      <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Your Speed</div><div style="font-size:18px; font-weight:800; color:var(--primary);">${myVal.toFixed(1)} WPM</div></div>
-      <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Percentile</div><div style="font-size:18px; font-weight:800; color:#059669;">${percentile}%ile</div></div>
-    </div>
-    <div style="display:flex; align-items:flex-end; gap:10px; height:150px; padding:12px; background:var(--background); border-radius:10px; border:1px solid var(--border);">
-      ${buckets.map((b) => {
-        const hPct = Math.max(4, Math.round((b.count / maxC) * 100));
-        const isMine = myVal >= b.min && myVal <= b.max;
-        return `<div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; gap:4px;">
-          <span style="font-size:10.5px; font-weight:800; color:var(--secondary);">${b.count}</span>
-          <div style="width:100%; height:${hPct}%; border-radius:6px 6px 2px 2px; background:${isMine ? 'linear-gradient(180deg, #059669, #10b981)' : 'linear-gradient(180deg, var(--primary), #60a5fa)'};" title="${b.label} WPM: ${b.count} students"></div>
-          <span style="font-size:10px; color:${isMine ? '#059669' : 'var(--text-muted)'}; font-weight:${isMine ? '800' : '600'};">${b.label}</span>
-        </div>`;
-      }).join('')}
-    </div>
-    <div style="margin-top:8px; font-size:11px; color:var(--text-muted); text-align:center;">Green bar marks your speed bracket (WPM).</div>
+    ${values.length === 0 ? `
+      <div style="padding:28px 16px; text-align:center; background:var(--background); border:1px dashed var(--border); border-radius:10px; color:var(--text-muted); font-size:13px;">
+        No evaluated attempts recorded for this ${ltObj ? 'Live Test' : 'analytics view'} yet.
+      </div>
+    ` : `
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 92px), 1fr)); gap:8px; margin-bottom:14px;">
+        <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Participants</div><div style="font-size:18px; font-weight:800;">${values.length}</div></div>
+        <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Your ${isCbt ? 'Marks' : 'Speed'}</div><div style="font-size:18px; font-weight:800; color:var(--primary);">${hasMyAttempt ? `${myVal.toFixed(1)} ${unit}` : '—'}</div></div>
+        <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Percentile</div><div style="font-size:18px; font-weight:800; color:#059669;">${hasMyAttempt ? `${percentile}%ile` : '—'}</div></div>
+      </div>
+      <div style="display:flex; align-items:flex-end; gap:10px; height:150px; padding:12px; background:var(--background); border-radius:10px; border:1px solid var(--border);">
+        ${buckets.map((b) => {
+          const hPct = b.count === 0 ? 3 : Math.max(8, Math.round((b.count / maxC) * 100));
+          const isMine = hasMyAttempt && myVal >= b.min && myVal <= b.max;
+          return `<div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; gap:4px;">
+            <span style="font-size:10.5px; font-weight:800; color:var(--secondary);">${b.count}</span>
+            <div style="width:100%; height:${hPct}%; border-radius:6px 6px 2px 2px; background:${isMine ? 'linear-gradient(180deg, #059669, #10b981)' : (b.count === 0 ? 'rgba(148,163,184,0.28)' : 'linear-gradient(180deg, var(--primary), #60a5fa)')};" title="${b.label} ${unit}: ${b.count} students"></div>
+            <span style="font-size:10px; color:${isMine ? '#059669' : 'var(--text-muted)'}; font-weight:${isMine ? '800' : '600'}; white-space:nowrap;">${b.label}</span>
+          </div>`;
+        }).join('')}
+      </div>
+      <div style="margin-top:8px; font-size:11px; color:var(--text-muted); text-align:center;">Green bar marks your ${isCbt ? 'marks' : 'speed'} bracket (${unit}).</div>
+    `}
   </div>`;
   modal.style.display = 'flex';
 };

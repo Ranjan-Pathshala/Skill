@@ -7368,66 +7368,219 @@ window.rpAudioCacheManager = (function () {
           return true;
         };
 
-        const activeTr = queue[activeIdx] || null;
-        const primaryUrl = activeStreamUrl || (activeTr && activeTr.url ? resolveTrackStreamUrl(activeTr.url) : '');
-        if (!canPrebufferStream(primaryUrl)) return;
+        window.__rpTrackPreloadDone = window.__rpTrackPreloadDone || {};
+        window.__rpTrackPreloadFallback = window.__rpTrackPreloadFallback || {};
 
-        const alreadyCached = Boolean((activeTr && activeTr._cachedDataUrl) || blobUrlMap.get(primaryUrl));
-        const initialAudioEl = document.getElementById('stenoshala-dictation-audio');
-        const alreadyPlayable = Boolean(
-          initialAudioEl && (initialAudioEl.dataset.useTtsFallback === 'true' || (!initialAudioEl.paused && !initialAudioEl.ended))
-        );
-        if (!alreadyCached && !alreadyPlayable && !window.__rpYtDictationPlaying) {
-          if (typeof window.setDictationAudioLoadingState === 'function') {
-            window.setDictationAudioLoadingState(true, 'Loading Audio...', 0);
-          }
-        }
+        const probeBlobDurationAndWarm = (idx, origUrl, objUrl) => {
+          try {
+            const warm = new Audio();
+            warm.preload = 'auto';
+            warm.src = objUrl;
+            warm.addEventListener('loadedmetadata', () => {
+              if (isFinite(warm.duration) && warm.duration > 0.5) {
+                if (!Array.isArray(window.__rpMergedTrackRawDurations)) {
+                  window.__rpMergedTrackRawDurations = queue.map(() => null);
+                }
+                window.__rpMergedTrackRawDurations[idx] = warm.duration;
+                if (typeof window._syncWordPauseStateToUnifiedWindow === 'function') {
+                  try { window._syncWordPauseStateToUnifiedWindow(); } catch (_swErr) {}
+                }
+                if (typeof window.updateDictationClipDurationDisplay === 'function') {
+                  try { window.updateDictationClipDurationDisplay(); } catch (_udErr) {}
+                }
+              }
+            }, { once: true });
+            try { warm.load(); } catch (_wldErr) {}
+            window.__rpPrebufferedTrackMap = window.__rpPrebufferedTrackMap || {};
+            window.__rpPrebufferedTrackMap[idx] = { idx, url: origUrl, streamUrl: objUrl, el: warm, isDrive: false, isBlob: true };
+          } catch (_pErr) {}
+        };
 
-        const primaryObjUrl = await prebufferUrl(primaryUrl, (pct) => {
-          if (activeIdx !== Number(window.activeDictationTrackIndex || 0)) return;
-          if (typeof window.setDictationAudioLoadingState === 'function' && !alreadyPlayable) {
-            window.setDictationAudioLoadingState(true, pct > 0 ? `Loading Audio (${pct}%)...` : 'Loading Audio...', pct);
-          }
-        });
+        // Single-track fast path
+        if (queue.length <= 1) {
+          const activeTr = queue[activeIdx] || null;
+          const primaryUrl = activeStreamUrl || (activeTr && activeTr.url ? resolveTrackStreamUrl(activeTr.url) : '');
+          if (!canPrebufferStream(primaryUrl)) return;
 
-        if (primaryObjUrl) {
-          if (activeTr) activeTr._cachedDataUrl = primaryObjUrl;
-          if (activeIdx === Number(window.activeDictationTrackIndex || 0)) {
-            const dictAudio = document.getElementById('stenoshala-dictation-audio');
-            if (dictAudio && dictAudio.paused && (dictAudio.currentTime || 0) < 0.1 && dictAudio.dataset.rpSessionStarted !== 'true') {
-              const prevSeek = dictAudio.dataset.pendingWordRangeSeekSec || '';
-              dictAudio.dataset.rpFullyBufferedBlob = 'true';
-              dictAudio.src = primaryObjUrl;
-              if (prevSeek) dictAudio.dataset.pendingWordRangeSeekSec = prevSeek;
-              delete dictAudio.dataset.useTtsFallback;
-              try { dictAudio.load(); } catch (_ldErr) {}
-            }
+          const alreadyCached = Boolean((activeTr && activeTr._cachedDataUrl) || blobUrlMap.get(primaryUrl));
+          const initialAudioEl = document.getElementById('stenoshala-dictation-audio');
+          const alreadyPlayable = Boolean(
+            initialAudioEl && (initialAudioEl.dataset.useTtsFallback === 'true' || (!initialAudioEl.paused && !initialAudioEl.ended))
+          );
+          if (!alreadyCached && !alreadyPlayable && !window.__rpYtDictationPlaying) {
             if (typeof window.setDictationAudioLoadingState === 'function') {
-              window.setDictationAudioLoadingState(false, queue.length > 1 ? `Audio Ready (Part ${activeIdx + 1}/${queue.length})` : 'Audio Ready (Cached)', 100);
+              window.setDictationAudioLoadingState(true, 'Loading Audio...', 0);
             }
           }
-        } else {
-          // CORS-blocked or non-fetchable stream: keep Play gated until native <audio> fires canplaythrough
-          const dictAudio = document.getElementById('stenoshala-dictation-audio');
-          if (dictAudio && dictAudio.dataset.useTtsFallback !== 'true') {
-            if (dictAudio.readyState >= 4 || (dictAudio.duration > 0 && dictAudio.buffered && dictAudio.buffered.length > 0 && dictAudio.buffered.end(dictAudio.buffered.length - 1) >= dictAudio.duration - 1)) {
+
+          const primaryObjUrl = await prebufferUrl(primaryUrl, (pct) => {
+            if (activeIdx !== Number(window.activeDictationTrackIndex || 0)) return;
+            if (typeof window.setDictationAudioLoadingState === 'function' && !alreadyPlayable) {
+              window.setDictationAudioLoadingState(true, pct > 0 ? `Loading Audio (${pct}%)...` : 'Loading Audio...', pct);
+            }
+          });
+
+          if (primaryObjUrl) {
+            if (activeTr) activeTr._cachedDataUrl = primaryObjUrl;
+            window.__rpTrackPreloadDone[activeIdx] = true;
+            if (activeIdx === Number(window.activeDictationTrackIndex || 0)) {
+              const dictAudio = document.getElementById('stenoshala-dictation-audio');
+              if (dictAudio && dictAudio.paused && (dictAudio.currentTime || 0) < 0.1 && dictAudio.dataset.rpSessionStarted !== 'true') {
+                const prevSeek = dictAudio.dataset.pendingWordRangeSeekSec || '';
+                dictAudio.dataset.rpFullyBufferedBlob = 'true';
+                dictAudio.src = primaryObjUrl;
+                if (prevSeek) dictAudio.dataset.pendingWordRangeSeekSec = prevSeek;
+                delete dictAudio.dataset.useTtsFallback;
+                try { dictAudio.load(); } catch (_ldErr) {}
+              }
               if (typeof window.setDictationAudioLoadingState === 'function') {
-                window.setDictationAudioLoadingState(false, 'Audio Ready', 100);
+                window.setDictationAudioLoadingState(false, 'Audio Ready (Cached)', 100);
+              }
+            }
+          } else {
+            window.__rpTrackPreloadFallback[activeIdx] = true;
+            const dictAudio = document.getElementById('stenoshala-dictation-audio');
+            if (dictAudio && dictAudio.dataset.useTtsFallback !== 'true') {
+              if (dictAudio.readyState >= 4 || (dictAudio.duration > 0 && dictAudio.buffered && dictAudio.buffered.length > 0 && dictAudio.buffered.end(dictAudio.buffered.length - 1) >= dictAudio.duration - 1)) {
+                if (typeof window.setDictationAudioLoadingState === 'function') {
+                  window.setDictationAudioLoadingState(false, 'Audio Ready', 100);
+                }
               }
             }
           }
+          return;
         }
 
-        // Low-data rule: only prebuffer next track sequentially AFTER active track completes,
-        // and skip prefetch completely when the user is on Save-Data or 2G.
-        if (!isLowDataConnection() && queue.length > activeIdx + 1) {
-          const nextTr = queue[activeIdx + 1];
-          const nextUrl = nextTr && nextTr.url ? resolveTrackStreamUrl(nextTr.url) : '';
-          if (canPrebufferStream(nextUrl) && !nextTr._cachedDataUrl && !blobUrlMap.get(nextUrl)) {
-            prebufferUrl(nextUrl).then((objUrl) => {
-              if (objUrl) nextTr._cachedDataUrl = objUrl;
-            }).catch(() => {});
+        // Combined multi-track mode: download & probe ALL audio tracks BEFORE unlocking Play
+        const totalTracks = queue.length;
+        const trackPcts = queue.map(() => 0);
+        const sessionTokenAtStart = window.__rpAudioPrepSessionToken || 0;
+        const reportAggregateProgress = (currentIdxLabel) => {
+          if ((window.__rpAudioPrepSessionToken || 0) !== sessionTokenAtStart) return;
+          if (window.__rpDictationUserWantsPlaying || window.__rpYtDictationPlaying) return;
+          const sumPct = trackPcts.reduce((a, b) => a + b, 0);
+          const avgPct = Math.min(99, Math.max(0, Math.round(sumPct / totalTracks)));
+          if (typeof window.setDictationAudioLoadingState === 'function') {
+            window.setDictationAudioLoadingState(
+              true,
+              `Loading Part ${currentIdxLabel}/${totalTracks} (${avgPct}%)...`,
+              avgPct
+            );
           }
+        };
+
+        const downloadableJobs = queue.map((tr, idx) => async () => {
+          if (!tr || !tr.url) {
+            trackPcts[idx] = 100;
+            window.__rpTrackPreloadDone[idx] = true;
+            return;
+          }
+          const rawUrl = String(tr.url).trim();
+          const info = typeof window.classifyAndConvertVoiceMediaUrl === 'function'
+            ? window.classifyAndConvertVoiceMediaUrl(rawUrl)
+            : { isYouTube: /youtube\.com|youtu\.be/i.test(rawUrl), isDrive: false, streamUrl: rawUrl };
+
+          if (info.isYouTube) {
+            trackPcts[idx] = 100;
+            window.__rpTrackPreloadDone[idx] = true;
+            return;
+          }
+          if (tr._cachedDataUrl) {
+            trackPcts[idx] = 100;
+            window.__rpTrackPreloadDone[idx] = true;
+            if (idx > 0) probeBlobDurationAndWarm(idx, rawUrl, tr._cachedDataUrl);
+            return;
+          }
+          if (info.isDrive) {
+            // Drive files are loaded into _cachedDataUrl by _probeAllMergedTrackDurations / tryLoadDriveAudioIntoElement
+            const m = rawUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || rawUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+            if (m && m[1] && typeof window.apiCall === 'function') {
+              reportAggregateProgress(idx + 1);
+              try {
+                const res = await window.apiCall('getDriveFileBase64', { fileId: m[1] }, true);
+                if (res && res.success && res.dataUrl) {
+                  tr._cachedDataUrl = res.dataUrl;
+                  window.__rpTrackPreloadDone[idx] = true;
+                  trackPcts[idx] = 100;
+                  if (idx === activeIdx) {
+                    const dictAudio = document.getElementById('stenoshala-dictation-audio');
+                    if (dictAudio && dictAudio.paused && (dictAudio.currentTime || 0) < 0.1 && dictAudio.dataset.rpSessionStarted !== 'true') {
+                      dictAudio.dataset.rpFullyBufferedBlob = 'true';
+                      dictAudio.src = res.dataUrl;
+                      delete dictAudio.dataset.useTtsFallback;
+                      try { dictAudio.load(); } catch (_dLd) {}
+                    }
+                  } else {
+                    probeBlobDurationAndWarm(idx, rawUrl, res.dataUrl);
+                  }
+                  return;
+                }
+              } catch (_drErr) {}
+            }
+            window.__rpTrackPreloadFallback[idx] = true;
+            trackPcts[idx] = 100;
+            return;
+          }
+
+          const sUrl = info.streamUrl || resolveTrackStreamUrl(rawUrl);
+          if (!canPrebufferStream(sUrl)) {
+            window.__rpTrackPreloadFallback[idx] = true;
+            trackPcts[idx] = 100;
+            return;
+          }
+
+          const objUrl = await prebufferUrl(sUrl, (pct) => {
+            trackPcts[idx] = Math.max(trackPcts[idx], Math.min(100, Number(pct) || 0));
+            reportAggregateProgress(idx + 1);
+          });
+
+          if ((window.__rpAudioPrepSessionToken || 0) !== sessionTokenAtStart) return;
+          if (objUrl) {
+            tr._cachedDataUrl = objUrl;
+            window.__rpTrackPreloadDone[idx] = true;
+            trackPcts[idx] = 100;
+            if (idx === activeIdx) {
+              const dictAudio = document.getElementById('stenoshala-dictation-audio');
+              if (dictAudio && dictAudio.paused && (dictAudio.currentTime || 0) < 0.1 && dictAudio.dataset.rpSessionStarted !== 'true') {
+                const prevSeek = dictAudio.dataset.pendingWordRangeSeekSec || '';
+                dictAudio.dataset.rpFullyBufferedBlob = 'true';
+                dictAudio.src = objUrl;
+                if (prevSeek) dictAudio.dataset.pendingWordRangeSeekSec = prevSeek;
+                delete dictAudio.dataset.useTtsFallback;
+                try { dictAudio.load(); } catch (_ld2Err) {}
+              }
+            } else {
+              probeBlobDurationAndWarm(idx, rawUrl, objUrl);
+            }
+          } else {
+            window.__rpTrackPreloadFallback[idx] = true;
+            trackPcts[idx] = 100;
+          }
+          reportAggregateProgress(Math.min(totalTracks, idx + 1));
+        });
+
+        // Show loading gate immediately before starting downloads
+        if (!window.__rpDictationUserWantsPlaying && !window.__rpYtDictationPlaying) {
+          reportAggregateProgress(1);
+        }
+        // Download all tracks in parallel (max 2-3 tracks typical) so combined audio finishes fast with zero gap
+        await Promise.allSettled(downloadableJobs.map((job) => job()));
+
+        if ((window.__rpAudioPrepSessionToken || 0) !== sessionTokenAtStart) return;
+        const activeAudioAfterAll = document.getElementById('stenoshala-dictation-audio');
+        const activeCanUnlock = Boolean(
+          !activeAudioAfterAll ||
+          activeAudioAfterAll.dataset.useTtsFallback === 'true' ||
+          activeAudioAfterAll.dataset.rpFullyBufferedBlob === 'true' ||
+          activeAudioAfterAll.readyState >= 4 ||
+          (activeAudioAfterAll.readyState >= 2 && window.__rpTrackPreloadFallback[activeIdx]) ||
+          window.__rpYtDictationPlaying
+        );
+        if (activeCanUnlock && typeof window.setDictationAudioLoadingState === 'function') {
+          window.setDictationAudioLoadingState(false, `All ${totalTracks} Audio Parts Ready`, 100);
+        }
+        if (typeof window.updateDictationClipDurationDisplay === 'function') {
+          try { window.updateDictationClipDurationDisplay(activeAudioAfterAll); } catch (_udFin) {}
         }
       }
     };

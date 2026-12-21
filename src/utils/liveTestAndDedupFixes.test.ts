@@ -155,3 +155,131 @@ test('Turn 3 Deep Audit: student & staff Live Test fixes across backend, CBT, Ty
   assert.ok(mediaJs.includes('materialTitle: String(lt.materialTitle || lt.MaterialTitle || (ov && ov.materialTitle) || \'\').trim()'), 'normalizeScheduledLiveTestRecord must preserve materialTitle');
 });
 
+test('Turn 4: gapless combined audio handoff, speed/WPM preservation across tracks, and GitHub Pages boot safety', () => {
+  const indexHtml = fs.readFileSync('index.html', 'utf8');
+  const swJs = fs.readFileSync('public/sw.js', 'utf8');
+
+  // 1. Prebuffered track map is populated AND reused in switchDictationMergedTrack
+  assert.ok(
+    mediaJs.includes('window.__rpPrebufferedTrackMap = window.__rpPrebufferedTrackMap || {};') &&
+    mediaJs.includes('const preEntry = window.__rpPrebufferedTrackMap && window.__rpPrebufferedTrackMap[nextIdx];') &&
+    mediaJs.includes('mount.appendChild(el);'),
+    'switchDictationMergedTrack must reuse prebuffered <audio> elements from window.__rpPrebufferedTrackMap'
+  );
+
+  // 2. Auto-advance starts at readyState >= 2 instead of waiting for 100% download (readyState >= 4)
+  assert.ok(
+    mediaJs.includes("audioEl.dataset.rpAllowCanPlayStart === 'true'") &&
+    mediaJs.includes('if (cachedBlob || el.readyState >= 2)'),
+    'merged track auto-advance must begin playback at readyState >= 2 without stalling for full download'
+  );
+
+  // 3. Speed / WPM preserved across Track 1 -> Track 2 for HTML5, Drive, YouTube, and Live Exam badge
+  assert.ok(
+    mediaJs.includes('const preservedTargetWpm =') &&
+    mediaJs.includes('const preservedBaseWpm =') &&
+    mediaJs.includes('window.__rpSessionBaseWpmLocked = true;') &&
+    mediaJs.includes('const liveSpeedBadgeSw = document.getElementById(\'rp-live-locked-speed-badge\');'),
+    'switchDictationMergedTrack must snapshot, lock, restore WPM/baseWpm, and sync live badge'
+  );
+  assert.ok(
+    mediaJs.includes("parsed.event === 'onReady'") &&
+    mediaJs.includes("sendYouTubeAudioCommand('setPlaybackRate', [ytTargetRate])"),
+    'YouTube track transitions must reapply playbackRate on load, onReady, and playing'
+  );
+  assert.ok(
+    mediaJs.includes("_reapplyAuthoritativeDictationSpeed('drive_restore_seek')"),
+    'tryLoadDriveAudioIntoElement must reapply authoritative playback speed before playing'
+  );
+
+  // 4. ratechange guard must NOT ignore browser resets to 1.0 during rpEnforcingRate window
+  assert.ok(
+    mediaJs.includes('rpEnforcingRateTarget') &&
+    mediaJs.includes('Math.abs(actualRate - enfTarget) <= 0.004'),
+    'ratechange handlers must only ignore matching target rates, never browser resets to 1.0'
+  );
+  assert.ok(
+    mediaJs.includes('remainingTrackSec <= 10'),
+    'updateDictationClipDurationDisplay should pre-arm next merged track near end of current track'
+  );
+
+  // 5. GitHub Pages anti-white-screen entry chunk recovery & SW HTML-MIME poisoning guard
+  assert.ok(
+    indexHtml.includes('rp_entry_recover_once') &&
+    indexHtml.includes('rp-boot-recovery-box') &&
+    indexHtml.includes('rp-boot-recover-btn'),
+    'index.html must include early entry-chunk error auto-recovery alongside recovery box'
+  );
+  assert.ok(
+    swJs.includes("ct.includes('text/html')") &&
+    swJs.includes('NAVIGATE_NETWORK_TIMEOUT_MS = 1800'),
+    'public/sw.js must refuse to cache HTML fallback responses as JS/CSS static assets'
+  );
+});
+test('Turn 5: combined audio all-track preload, YouTube warm-iframe transition, Pause/Play crash-proofing, and Live Tests fixes', () => {
+  const enhJs = fs.readFileSync('src/utils/studentEnhancements2026.js', 'utf8');
+
+  // 1. All combined tracks downloaded & probed BEFORE unlocking Play
+  assert.ok(
+    apiCoreJs.includes('Promise.allSettled(') &&
+    apiCoreJs.includes('Loading Part ') &&
+    apiCoreJs.includes('All ${totalTracks} Audio Parts Ready'),
+    'prepareAndPrebuffer must download all combined tracks in parallel with aggregate progress before unlocking Play'
+  );
+  assert.ok(
+    mediaJs.includes('window._areAllDictationTracksReady = function()') &&
+    mediaJs.includes('if (!isAllMultiReady()) return false;'),
+    '_attachDictationAudioReadyGate must wait for all combined tracks to be ready'
+  );
+
+  // 2. Duration accuracy: don't calibrate base WPM before all track durations are known
+  assert.ok(
+    mediaJs.includes('uniNow && uniNow.allDurationsKnown === true') &&
+    mediaJs.includes('uniChk && uniChk.allDurationsKnown === true'),
+    'multi-track base WPM calibration must wait until allDurationsKnown === true'
+  );
+
+  // 3. YouTube warm-iframe preloading & promotion (zero iframe boot gap)
+  assert.ok(
+    mediaJs.includes('id="stenoshala-yt-prewarm-mount"') &&
+    mediaJs.includes('window._prewarmYouTubeTrackIframe = function(') &&
+    mediaJs.includes('const canPromotePrewarm = Boolean(prewarmedYt'),
+    'switchDictationMergedTrack must promote pre-warmed #stenoshala-youtube-prewarm iframe when switching to a YouTube track'
+  );
+
+  // 4. AbortController listener cleanup on reused audio elements
+  assert.ok(
+    mediaJs.includes('el._rpSwitchAbort = swAbort') &&
+    mediaJs.includes('audioEl._rpReadyGateAbort = new AbortController()'),
+    'reused <audio> elements must abort previous event listeners via AbortController'
+  );
+
+  // 5. Pause/Play never locked out while buffering/playing & YouTube pauses inside togglePauseStenoTest
+  assert.ok(
+    mediaJs.includes('const isPlaying = rawPlaying || wantsPlaying;') &&
+    mediaJs.includes('window.isStenoshalaDictationCurrentlyPlaying() || window.__rpDictationUserWantsPlaying') &&
+    mediaJs.includes('delete dictAudio.dataset.rpPlayWhenLoaded;') &&
+    mediaJs.includes("sendYouTubeAudioCommand('pauseVideo')"),
+    'Pause/Play controls must track __rpDictationUserWantsPlaying, clear queued auto-play on pause, and pause/resume YouTube inside togglePauseStenoTest'
+  );
+
+  // 6. Live Tests & Contests: Speed Graph uses exact participants + CBT Marks, Lobby guards NaN & pre-warms combinedParts, Merit modal normalizes CBT category
+  assert.ok(
+    mediaJs.includes('window._collectLiveTestParticipantsAndUserStatus = _collectLiveTestParticipantsAndUserStatus;') &&
+    mediaJs.includes('window.getScheduledLiveTestsList = getScheduledLiveTestsList;') &&
+    mediaJs.includes('window.normalizeLiveTestCategoryKey = normalizeLiveTestCategoryKey;') &&
+    mediaJs.includes('window._syncWordPauseStateToUnifiedWindow = _syncWordPauseStateToUnifiedWindow;'),
+    'mediaAndDictation.js must expose Live Test & audio sync helpers on window'
+  );
+  assert.ok(
+    enhJs.includes('window._collectLiveTestParticipantsAndUserStatus(ltObj)') &&
+    enhJs.includes('Marks'),
+    'openLiveTestDistributionModal must use _collectLiveTestParticipantsAndUserStatus and support CBT Marks'
+  );
+  assert.ok(
+    mediaJs.includes("if (!Number.isFinite(sMs))") &&
+    mediaJs.includes("if (lobbyCat === 'combined' && Array.isArray(lt.combinedParts))") &&
+    mediaJs.includes("const isCbtContest = normalizeLiveTestCategoryKey(lt.category || lt.type, lt) === 'cbttest';"),
+    'Live test lobby must guard NaN startTime & pre-warm combinedParts, and merit modal must normalize CBT category'
+  );
+});

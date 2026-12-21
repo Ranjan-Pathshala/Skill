@@ -231,7 +231,11 @@ self.addEventListener('fetch', (event) => {
           const fresh = await fetch(req);
           if (fresh && (fresh.status === 200 || fresh.type === 'opaque')) {
             const clean = toCleanResponse(fresh);
-            cache.put(req, clean.clone()).catch(() => {});
+            const ct = (clean.headers && clean.headers.get ? String(clean.headers.get('content-type') || '') : '').toLowerCase();
+            const isJsOrCssReq = /\.(?:m?js|css)$/i.test(url.pathname);
+            if (!(isJsOrCssReq && ct.includes('text/html'))) {
+              cache.put(req, clean.clone()).catch(() => {});
+            }
             return clean;
           }
           return toCleanResponse(fresh);
