@@ -26,7 +26,7 @@
               <option value="MY_BATCH">My Batch Only</option>
               <option value="BATCH_LOCKED">Other Batches</option>
             </select>
-            <button type="button" class="btn btn-secondary btn-sm rp-lt-refresh-btn" onclick="if(typeof renderLiveTestsEverywhere==='function') renderLiveTestsEverywhere(); showToast('Live Tests refreshed.');">
+            <button type="button" class="btn btn-secondary btn-sm rp-lt-refresh-btn" onclick="if(typeof window.refreshLiveTestsFromServer==='function'){window.refreshLiveTestsFromServer(this);}else{if(typeof renderLiveTestsEverywhere==='function')renderLiveTestsEverywhere();showToast('Live Tests refreshed.');}">
               <i class="fa-solid fa-rotate"></i> Refresh
             </button>
           </div>

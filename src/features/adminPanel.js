@@ -9948,15 +9948,17 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
           }
         }
         syncClipHud();
-        if (hasEnd && Number(mediaEl.currentTime || 0) >= safeEndSec - 0.08 && !clipEndedTriggered) {
+        if (hasEnd && Number(mediaEl.currentTime || 0) >= safeEndSec - 0.12 && !clipEndedTriggered) {
           clipEndedTriggered = true;
           try { mediaEl.pause(); } catch (e) {}
           try { mediaEl.currentTime = safeEndSec; } catch (e) {}
-          syncClipHud();
           if (typeof onClipComplete === 'function') {
             onClipComplete();
-          } else if (typeof showToast === 'function') {
-            showToast(`⏹️ Reached configured clip end time (${window.formatMediaClipSec(safeEndSec)}).`);
+          } else {
+            syncClipHud();
+            if (typeof showToast === 'function') {
+              showToast(`⏹️ Reached configured clip end time (${window.formatMediaClipSec(safeEndSec)}).`);
+            }
           }
         }
       };

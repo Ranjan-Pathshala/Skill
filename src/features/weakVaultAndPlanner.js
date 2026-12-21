@@ -925,9 +925,9 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
         if (typeof apiCall === 'function') {
             apiCall('getWeeklyErrorTrend', { userId: uid, includeOverall: true, _bypassCache: true }, true)
                 .then(data => {
-                    const gotOverall = applyTrendData(data);
-                    if (!gotOverall) return fetchExpressFallback();
-                    return true;
+                    applyTrendData(data);
+                    if (data && data.success) return true;
+                    return fetchExpressFallback();
                 })
                 .catch(() => fetchExpressFallback())
                 .finally(done);
@@ -1395,6 +1395,7 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
         ? (overallStats.usedFallback ? ' · All-Time' : ' · 7d')
         : '';
 
+    const isStaffViewer = typeof isCurrentUserStaffOrMonitor === 'function' ? isCurrentUserStaffOrMonitor() : false;
     const myColumnHtml = `
       <div class="rp-trend-col is-mine">
         <div class="rp-trend-col-head">
@@ -3127,10 +3128,36 @@ window.rewindAudioDictationByPedal = function(seconds) {
             if (typeof showToast === 'function') showToast('🚫 Rewind is disabled during Live Exam.', 'warning');
             return;
         }
+        const delta = Math.max(1, Number(seconds) || 3);
         const audio = getActiveDictationAudioElement();
-        const delta = Number(seconds) || 3;
-        if (audio && !isNaN(audio.currentTime)) {
-            audio.currentTime = Math.max(0, audio.currentTime - delta);
+        if (audio && isFinite(audio.currentTime) && audio.readyState >= 1) {
+            const minStart = Number(audio.dataset.clipStartSec || 0) || 0;
+            try {
+                audio.currentTime = Math.max(minStart, audio.currentTime - delta);
+                if (typeof window.updateDictationClipDurationDisplay === 'function') {
+                    window.updateDictationClipDurationDisplay(audio);
+                }
+                if (typeof showToast === 'function') showToast(`Foot Pedal: Rewound ${delta} seconds`, 'info');
+            } catch (_rwErr) {}
+            return;
+        }
+        const ytIframe = document.getElementById('stenoshala-youtube-audio');
+        if (ytIframe && typeof window.sendYouTubeAudioCommand === 'function') {
+            const vp = window.__rpDictationVirtualProgress || {};
+            const tr = Array.isArray(window.activeDictationTrackQueue)
+                ? window.activeDictationTrackQueue[Number(window.activeDictationTrackIndex || 0)]
+                : null;
+            const minStart = (tr && tr.startSec > 0) ? Number(tr.startSec) : 0;
+            const curAbs = isFinite(vp.ytCurrentSec) && vp.ytCurrentSec > 0
+                ? Number(vp.ytCurrentSec)
+                : (minStart + Math.max(0, Number(vp.elapsedSec || 0)));
+            const targetAbs = Math.max(minStart, curAbs - delta);
+            vp.elapsedSec = Math.max(0, targetAbs - minStart);
+            vp.ytCurrentSec = targetAbs;
+            try { window.sendYouTubeAudioCommand('seekTo', [targetAbs, true]); } catch (_ytRwErr) {}
+            if (typeof window.updateDictationClipDurationDisplay === 'function') {
+                window.updateDictationClipDurationDisplay();
+            }
             if (typeof showToast === 'function') showToast(`Foot Pedal: Rewound ${delta} seconds`, 'info');
         }
     };

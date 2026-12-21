@@ -246,3 +246,42 @@ export async function putCachedMaterialBytes(
 export function clearMemoryMaterialCacheForTests(): void {
   memoryCache.clear();
 }
+
+export async function clearAllMaterialBytesCache(): Promise<void> {
+  memoryCache.clear();
+  if (typeof indexedDB === 'undefined') {
+    dbPromise = null;
+    return;
+  }
+  try {
+    if (dbPromise) {
+      const existingDb = await dbPromise.catch(() => null);
+      if (existingDb) {
+        try {
+          const tx = existingDb.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).clear();
+        } catch {
+          // ignore
+        }
+        try {
+          existingDb.close();
+        } catch {
+          // ignore
+        }
+      }
+      dbPromise = null;
+    }
+    await new Promise<void>((resolve) => {
+      try {
+        const delReq = indexedDB.deleteDatabase(DB_NAME);
+        delReq.onsuccess = () => resolve();
+        delReq.onerror = () => resolve();
+        delReq.onblocked = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  } catch {
+    dbPromise = null;
+  }
+}

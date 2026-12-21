@@ -4814,6 +4814,9 @@ function invalidateSheetCache(sheetName, scopedUserId) {
       if (sheetName === 'BOOKS' || sheetName === 'BOOK_COUPONS' || sheetName === 'BOOK_REVIEWS') {
         cacheRemoveChunked(cache, 'RP_BOOKS_CATALOG_V1_' + ssTag);
       }
+      if (sheetName === 'EVALUATION_RULES') {
+        cacheRemoveChunked(cache, 'RP_EVAL_RULES_MAP_V1_' + ssTag);
+      }
       if (sheetName === 'MATERIALS' || sheetName === 'SUBTABS' || sheetName === 'CBT_QUESTIONS' || sheetName === 'INSTITUTE_BATCHES' || sheetName === 'SETTINGS') {
         try { cache.put('RP_MAT_CACHE_VER_' + ssTag, String(Date.now()), 21600); } catch (_mvErr) {}
       }
@@ -7829,10 +7832,54 @@ function handleGetMaterials(payload) {
   var page = hasPagination ? Math.max(1, parseInt(payload.page || 1, 10) || 1) : 0;
   var pageSize = hasPagination ? Math.min(500, Math.max(10, parseInt(payload.pageSize || payload.limit || 100, 10) || 100)) : 0;
 
+  var requestedLiveTestId = String(payload.liveTestId || '').replace(/__STAGE_\d+$/i, '').trim().toLowerCase();
+  var liveTestEligibleMatIds = null;
+  if (requestedLiveTestId) {
+    try {
+      var ltRowsForMat = parseScheduledLiveTestsSettings(getSheetData('SETTINGS') || []) || [];
+      var ltMatNow = Date.now();
+      var matCallerBatchesLow = Array.isArray(callerCtx && callerCtx.batchesLower) ? callerCtx.batchesLower : [];
+      var matCallerRole = String((callerCtx && callerCtx.role) || 'guest').toLowerCase().trim();
+      var matCallerUid = String((callerCtx && callerCtx.uid) || '').trim();
+      var matCallerMemberScope = String((callerCtx && callerCtx.memberAccessScope) || '').toUpperCase().trim();
+      for (var lmi = 0; lmi < ltRowsForMat.length; lmi++) {
+        var ltM = ltRowsForMat[lmi];
+        if (!ltM) continue;
+        var ltMSt = String(ltM.status || '').toLowerCase().trim();
+        if (ltMSt === 'hidden' || ltMSt === 'archived' || ltMSt === 'deleted') continue;
+        if (String(ltM.id || '').trim().toLowerCase() !== requestedLiveTestId) continue;
+        var ltMStart = parseModernTimeMs(ltM.startTime);
+        var ltMEnd = parseModernTimeMs(ltM.endTime);
+        if (!(ltMStart && ltMEnd && ltMatNow >= (ltMStart - 10 * 60000) && ltMatNow <= (ltMEnd + 15 * 60000))) continue;
+        var batchTokensM = String(ltM.targetBatch || 'ALL').trim().toLowerCase().replace(/[\s-]+/g, '_').split(/[,;|]+/).map(function(b) { return b.trim(); }).filter(Boolean);
+        var isOpenM = batchTokensM.length === 0 || batchTokensM.some(function(b) {
+          return b === 'all' || b === 'all_batches' || b === 'all_india' || b === '-' || b === 'none' || b === 'public' || b === 'open' || b === 'everyone' || b === 'global';
+        });
+        var isEligibleM = isStaff || (matCallerUid && matCallerRole !== 'guest' && (
+          isOpenM ||
+          batchTokensM.some(function(tb) { return matCallerBatchesLow.indexOf(tb) !== -1; }) ||
+          (matCallerRole === 'member' && (!matCallerMemberScope || matCallerMemberScope === 'ALL_PAST_CURRENT_UPCOMING'))
+        ));
+        if (isEligibleM) {
+          liveTestEligibleMatIds = {};
+          var rootLtMat = String(ltM.materialId || '').trim().toLowerCase();
+          if (rootLtMat) liveTestEligibleMatIds[rootLtMat] = true;
+          if (Array.isArray(ltM.combinedParts)) {
+            for (var cpiM = 0; cpiM < ltM.combinedParts.length; cpiM++) {
+              var cpMatM = String((ltM.combinedParts[cpiM] && ltM.combinedParts[cpiM].materialId) || '').trim().toLowerCase();
+              if (cpMatM) liveTestEligibleMatIds[cpMatM] = true;
+            }
+          }
+        }
+        break;
+      }
+    } catch (_ltMatErr) {}
+  }
+
   // Fast 90s versioned CacheService snapshot strictly isolated by caller's real access profile (role, batches, modules, member scope, admin permissions)
   var matCache = null;
   var matCacheKey = '';
-  if (!searchQ) {
+  if (!searchQ && !liveTestEligibleMatIds) {
     try {
       matCache = DbConnectionManager.getCache();
       if (matCache) {
@@ -7873,7 +7920,13 @@ function handleGetMaterials(payload) {
 
   var allMats = getSheetData('MATERIALS');
   if (!includeScheduled) {
-    allMats = allMats.filter(isMaterialWithinScheduleWindow);
+    allMats = allMats.filter(function(m) {
+      if (liveTestEligibleMatIds) {
+        var mIdLow = String((m && (m.ID || m.id)) || '').trim().toLowerCase();
+        if (mIdLow && liveTestEligibleMatIds[mIdLow]) return true;
+      }
+      return isMaterialWithinScheduleWindow(m);
+    });
   }
   var allSubtabs = getSheetData('SUBTABS');
 
@@ -7888,7 +7941,16 @@ function handleGetMaterials(payload) {
     materials = attachCbtQuestionCountsOnly_(materials);
   }
   // Keep locked material cards visible with safe metadata while stripping protected URLs/passages/CBT keys
-  materials = materials.map(function(m) { return redactLockedMaterialForCaller_(m, callerCtx); });
+  materials = materials.map(function(m) {
+    if (liveTestEligibleMatIds) {
+      var mIdUnredLow = String((m && (m.ID || m.id)) || '').trim().toLowerCase();
+      var mAccLow = String((m && m.AccessLevel) || '').toLowerCase().trim();
+      if (mIdUnredLow && liveTestEligibleMatIds[mIdUnredLow] && mAccLow !== 'superadmin' && mAccLow !== 'superadmin_only') {
+        return m;
+      }
+    }
+    return redactLockedMaterialForCaller_(m, callerCtx);
+  });
   var subtabs = (!type || type === 'all') ? allSubtabs : allSubtabs.filter(function(s) {
     return isTypeMatch(s.Type, type);
   });
@@ -11190,6 +11252,23 @@ function handleSaveEvaluationRules(payload) {
 }
 
 function handleGetEvaluationRules(payload) {
+  var rulesCache = null;
+  var rulesCacheKey = '';
+  try {
+    rulesCache = DbConnectionManager.getCache();
+    if (rulesCache) {
+      var ssTagR = DbConnectionManager.getSpreadsheetCacheTag();
+      rulesCacheKey = 'RP_EVAL_RULES_MAP_V1_' + ssTagR;
+      var cachedRulesRaw = cacheGetChunked(rulesCache, rulesCacheKey);
+      if (cachedRulesRaw) {
+        var parsedRulesMap = JSON.parse(cachedRulesRaw);
+        if (parsedRulesMap && typeof parsedRulesMap === 'object' && !Array.isArray(parsedRulesMap)) {
+          return { success: true, rulesMap: parsedRulesMap, cached: true };
+        }
+      }
+    }
+  } catch (_rcErr) {}
+
   var rulesList = getSheetData('EVALUATION_RULES');
   var rulesMap = {};
   for (var i = 0; i < rulesList.length; i++) {
@@ -11199,6 +11278,11 @@ function handleGetEvaluationRules(payload) {
         rulesMap[rKey] = JSON.parse(rulesList[i].RuleJson);
       }
     } catch (e) {}
+  }
+  if (rulesCache && rulesCacheKey) {
+    try {
+      cachePutChunked(rulesCache, rulesCacheKey, JSON.stringify(rulesMap), 300);
+    } catch (_rcPutErr) {}
   }
   return { success: true, rulesMap: rulesMap };
 }
@@ -22269,7 +22353,7 @@ function handleGetStreamRecord(payload) {
     var streamCallerCtx = resolveCallerContextForMaterials_(payload);
     var type = String(payload.type || '').toLowerCase().trim();
     var includeScheduled = Boolean((payload.includeScheduled || targetId) && isAdmin);
-    var requestedLiveTestId = String(payload.liveTestId || '').trim();
+    var requestedLiveTestId = String(payload.liveTestId || '').replace(/__STAGE_\d+$/i, '').trim().toLowerCase();
     var allMats = getSheetData('MATERIALS');
     var allowScheduledForActiveLiveTest = false;
     var allowUnredactedForEligibleLiveTest = false;
@@ -22285,10 +22369,12 @@ function handleGetStreamRecord(payload) {
         for (var lts = 0; lts < ltRowsForStream.length; lts++) {
           var ltEntry = ltRowsForStream[lts];
           if (!ltEntry) continue;
-          if (requestedLiveTestId && String(ltEntry.id || '').trim() !== requestedLiveTestId) continue;
+          var ltEntrySt = String(ltEntry.status || '').toLowerCase().trim();
+          if (ltEntrySt === 'hidden' || ltEntrySt === 'archived' || ltEntrySt === 'deleted') continue;
+          if (requestedLiveTestId && String(ltEntry.id || '').trim().toLowerCase() !== requestedLiveTestId) continue;
           var ltStartMs = parseModernTimeMs(ltEntry.startTime);
           var ltEndMs = parseModernTimeMs(ltEntry.endTime);
-          var isWindowActive = ltStartMs && ltEndMs && ltStreamNow >= (ltStartMs - 5 * 60000) && ltStreamNow <= (ltEndMs + 10 * 60000);
+          var isWindowActive = ltStartMs && ltEndMs && ltStreamNow >= (ltStartMs - 10 * 60000) && ltStreamNow <= (ltEndMs + 15 * 60000);
           if (!isWindowActive) continue;
           var matchesLtMat = String(ltEntry.materialId || '').trim().toLowerCase() === targetIdLow;
           if (!matchesLtMat && Array.isArray(ltEntry.combinedParts)) {
@@ -22307,10 +22393,10 @@ function handleGetStreamRecord(payload) {
             break;
           }
           if (callerUidForLt && callerRoleForLt !== 'guest') {
-            var ltBatchRaw = String(ltEntry.targetBatch || 'ALL').trim().toLowerCase();
+            var ltBatchRaw = String(ltEntry.targetBatch || 'ALL').trim().toLowerCase().replace(/[\s-]+/g, '_');
             var ltBatchTokens = ltBatchRaw ? ltBatchRaw.split(/[,;|]+/).map(function(b) { return b.trim(); }).filter(Boolean) : [];
             var isOpenLtBatch = ltBatchTokens.length === 0 || ltBatchTokens.some(function(b) {
-              return b === 'all' || b === 'all_batches' || b === '-' || b === 'none' || b === 'public' || b === 'open' || b === 'everyone' || b === 'global';
+              return b === 'all' || b === 'all_batches' || b === 'all_india' || b === '-' || b === 'none' || b === 'public' || b === 'open' || b === 'everyone' || b === 'global';
             });
             var isBatchEligibleForLt = isOpenLtBatch || ltBatchTokens.some(function(tb) {
               return callerBatchesLowForLt.indexOf(tb) !== -1;
@@ -22350,7 +22436,7 @@ function handleGetStreamRecord(payload) {
         var hwsStream = getSheetData('HOMEWORK');
         for (var hi = 0; hi < hwsStream.length; hi++) {
           var hwRow = hwsStream[hi];
-          if (String(hwRow.ID || hwRow.id || '').trim() === targetId) {
+          if (String(hwRow.ID || hwRow.id || '').trim().toLowerCase() === targetIdNorm) {
             foundMat = {
               ID: hwRow.ID,
               Type: 'homework',
@@ -22375,7 +22461,7 @@ function handleGetStreamRecord(payload) {
         var annsStream = getSheetData('ANNOUNCEMENTS');
         for (var ani = 0; ani < annsStream.length; ani++) {
           var annRow = annsStream[ani];
-          if (String(annRow.ID || annRow.id || '').trim() === targetId) {
+          if (String(annRow.ID || annRow.id || '').trim().toLowerCase() === targetIdNorm) {
             foundMat = {
               ID: annRow.ID,
               Type: 'announcement',
@@ -23252,7 +23338,8 @@ function parseModernTimeMs(val, fallbackMs) {
   if (val !== undefined && val !== null && val !== '' && val !== '-') {
     var asNum = Number(val);
     if (!isNaN(asNum) && asNum >= minValidYearMs) return asNum;
-    var parsed = new Date(String(val)).getTime();
+    var normalizedStr = String(val).trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2');
+    var parsed = new Date(normalizedStr).getTime();
     if (!isNaN(parsed) && parsed >= minValidYearMs) return parsed;
   }
   return (typeof fallbackMs === 'number' && !isNaN(fallbackMs) && fallbackMs >= minValidYearMs) ? fallbackMs : 0;

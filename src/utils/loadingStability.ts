@@ -322,6 +322,11 @@ export function invalidateMemoizedJsonStorage(key: string): void {
   _memoJsonValByKey.delete(key);
 }
 
+export function clearAllMemoizedJsonStorage(): void {
+  _memoJsonRawByKey.clear();
+  _memoJsonValByKey.clear();
+}
+
 export function isSafeOverlayAssetUrl(rawUrl: unknown): boolean {
   const s = String(rawUrl || '').trim();
   if (!s || s.length > 2048) return false;

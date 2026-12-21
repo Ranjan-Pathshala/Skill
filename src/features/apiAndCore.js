@@ -22,6 +22,7 @@ import { resolveInitialPortalTab } from '../utils/performanceHelpers.ts';
 import {
   buildCompactMaterialSignature,
   canReuseInFlightReadEntry,
+  clearAllMemoizedJsonStorage,
   computeApiTimeoutBudget,
   computeLoaderWatchdogConfig,
   sanitizeFastCacheValue,
@@ -29,6 +30,7 @@ import {
   shouldMarkGasProxyUnavailable,
   shouldRetryFailedApiRequest
 } from '../utils/loadingStability.ts';
+import { clearAllMaterialBytesCache } from '../utils/materialCache.ts';
 if (typeof window !== 'undefined') window.formatAlertTitleCase = formatAlertTitleCase;
 
 const _rpDebouncedActionTimers = new Map();
@@ -942,9 +944,10 @@ const _isDeferredPayloadRef = (v) => {
       return s.startsWith('STREAM_REF:') || s.startsWith('CBT_SHEET:');
     };
 
-export function isMaterialPayloadHydrated(item, typeHint = '') {
+export function isMaterialPayloadHydrated(item, typeHint = '', opts = null) {
       if (!item || typeof item !== 'object') return false;
-      if (item.Locked === true) return true;
+      const ignoreLocked = Boolean(opts && opts.ignoreLocked);
+      if (item.Locked === true) return !ignoreLocked;
       const t = String(typeHint || item.Type || item.type || '').toLowerCase().trim();
       const rawFields = [
         item.ContentOrUrl,
@@ -986,7 +989,14 @@ export function isMaterialPayloadHydrated(item, typeHint = '') {
         return Boolean(cUrl || thumb);
       }
       if (t === 'audio' || t === 'audios') {
-        return Boolean(cUrl || (voice && thumb));
+        let hasMergedTracks = Array.isArray(item.MergedAudioTracks) && item.MergedAudioTracks.length > 0;
+        if (!hasMergedTracks && item.ExtraMetaJson && item.ExtraMetaJson !== '-') {
+          try {
+            const em = typeof item.ExtraMetaJson === 'string' ? JSON.parse(item.ExtraMetaJson) : item.ExtraMetaJson;
+            hasMergedTracks = Boolean(em && Array.isArray(em.MergedAudioTracks) && em.MergedAudioTracks.length > 0);
+          } catch (_emErr) {}
+        }
+        return Boolean(cUrl || thumb || voice || hasMergedTracks);
       }
       if (t === 'word' || t === 'words') {
         return Boolean(thumb || cUrl);
@@ -1002,7 +1012,25 @@ export function isMaterialPayloadHydrated(item, typeHint = '') {
 
 let _inFlightEvalRulesHydration = null;
 
+function _hydrateEvalRulesFromLocalCachesIntoState() {
+      if (!portalState.allEvaluationRules || typeof portalState.allEvaluationRules !== 'object') {
+        portalState.allEvaluationRules = {};
+      }
+      try {
+        ['steno_all_eval_rules', 'rp_eval_rules_cache_v1'].forEach((k) => {
+          const raw = localStorage.getItem(k);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length > 0) {
+            portalState.allEvaluationRules = { ...parsed, ...portalState.allEvaluationRules };
+          }
+        });
+        window.allEvaluationRules = portalState.allEvaluationRules;
+      } catch (_hrErr) {}
+    }
+
 export async function ensureEvaluationRulesHydrated(requiredRuleKey = '') {
+      _hydrateEvalRulesFromLocalCachesIntoState();
       const rules = portalState.allEvaluationRules;
       const hasRules = Boolean(rules && typeof rules === 'object' && Object.keys(rules).length > 0);
       const reqKey = String(requiredRuleKey || '').trim();
@@ -1012,30 +1040,36 @@ export async function ensureEvaluationRulesHydrated(requiredRuleKey = '') {
       ));
       if (hasRules && hasRequired) return portalState.allEvaluationRules;
 
-      if (_inFlightDashboardSyncPromise) {
-        try {
-          await Promise.race([
-            _inFlightDashboardSyncPromise.catch(() => null),
-            new Promise((resolve) => setTimeout(resolve, 4500))
-          ]);
-        } catch (_wErr) {}
-        const afterSync = portalState.allEvaluationRules;
-        const okAfterSync = Boolean(afterSync && typeof afterSync === 'object' && Object.keys(afterSync).length > 0 && (
-          !reqKey || afterSync[reqKey] || Object.keys(afterSync).some((k) => String(k).toLowerCase() === reqKey.toLowerCase())
-        ));
-        if (okAfterSync) return portalState.allEvaluationRules;
-      }
-
       if (_inFlightEvalRulesHydration) return _inFlightEvalRulesHydration;
       _inFlightEvalRulesHydration = (async () => {
         try {
-          const res = await apiCall('getEvaluationRules', {}, true, 1, 450);
+          const directFetch = apiCall('getEvaluationRules', {}, true, 1, 450);
+          const raceList = [directFetch.catch(() => null)];
+          if (_inFlightDashboardSyncPromise) {
+            raceList.push(_inFlightDashboardSyncPromise.catch(() => null));
+          }
+          const res = await Promise.race(raceList);
           const incomingMap = (res && res.success)
-            ? (res.rulesMap || res.evaluationRulesMap || res.rules || null)
+            ? (res.rulesMap || res.evaluationRulesMap || res.rules || (res.data && !Array.isArray(res.data) ? res.data : null))
             : null;
           if (incomingMap && typeof incomingMap === 'object' && Object.keys(incomingMap).length > 0) {
             portalState.allEvaluationRules = { ...(portalState.allEvaluationRules || {}), ...incomingMap };
-            try { localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules)); } catch (_lsErr) {}
+            window.allEvaluationRules = portalState.allEvaluationRules;
+            const serialized = JSON.stringify(portalState.allEvaluationRules);
+            try { localStorage.setItem('steno_all_eval_rules', serialized); } catch (_lsErr) {}
+            try { localStorage.setItem('rp_eval_rules_cache_v1', serialized); } catch (_lsErr2) {}
+          } else {
+            const finalRes = await directFetch.catch(() => null);
+            const finalMap = (finalRes && finalRes.success)
+              ? (finalRes.rulesMap || finalRes.evaluationRulesMap || finalRes.rules || (finalRes.data && !Array.isArray(finalRes.data) ? finalRes.data : null))
+              : null;
+            if (finalMap && typeof finalMap === 'object' && Object.keys(finalMap).length > 0) {
+              portalState.allEvaluationRules = { ...(portalState.allEvaluationRules || {}), ...finalMap };
+              window.allEvaluationRules = portalState.allEvaluationRules;
+              const serializedFinal = JSON.stringify(portalState.allEvaluationRules);
+              try { localStorage.setItem('steno_all_eval_rules', serializedFinal); } catch (_lsErr3) {}
+              try { localStorage.setItem('rp_eval_rules_cache_v1', serializedFinal); } catch (_lsErr4) {}
+            }
           }
         } catch (_erErr) {
         } finally {
@@ -1049,6 +1083,7 @@ export async function ensureEvaluationRulesHydrated(requiredRuleKey = '') {
 export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
       const startTab = String(portalState.activeTab || '').trim();
       const ignoreEpoch = Boolean(opts && opts.ignoreEpoch);
+      const liveTestIdClean = String((opts && opts.liveTestId) || '').replace(/__STAGE_\d+$/i, '').trim();
       const itemObj = (idOrItem && typeof idOrItem === 'object') ? idOrItem : null;
       const matId = String(
         (itemObj && (itemObj.ID || itemObj.id || itemObj.MaterialID)) ||
@@ -1056,6 +1091,7 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
         opts.materialId ||
         ''
       ).trim();
+      const matIdLow = matId.toLowerCase();
       const hintType = String(opts.type || (itemObj && (itemObj.Type || itemObj.type)) || '').toLowerCase().trim();
       const titleHint = String((itemObj && (itemObj.Title || itemObj.Name)) || opts.title || '').trim().toLowerCase();
 
@@ -1065,15 +1101,20 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
         return Boolean(curr && curr !== startTab);
       };
 
+      const isHydratedEnough = (rec) => {
+        if (!rec || typeof rec !== 'object') return false;
+        return isMaterialPayloadHydrated(rec, hintType, { ignoreLocked: Boolean(liveTestIdClean) });
+      };
+
       const findInState = () => {
         const pools = [
           Array.isArray(portalState.materialsData) ? portalState.materialsData : [],
           Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : [],
           Array.isArray(portalState.globalData?.materials) ? portalState.globalData.materials : []
         ];
-        if (matId) {
+        if (matIdLow) {
           for (const arr of pools) {
-            const hit = arr.find((m) => m && String(m.ID || m.id || m.MaterialID || '').trim() === matId);
+            const hit = arr.find((m) => m && String(m.ID || m.id || m.MaterialID || '').trim().toLowerCase() === matIdLow);
             if (hit) return hit;
           }
         }
@@ -1095,10 +1136,11 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
         if (!rec || typeof rec !== 'object') return null;
         const norm = normalizeMaterialRecord({ ...rec });
         const resolvedId = String(norm.ID || norm.id || matId || '').trim();
+        const resolvedIdLow = resolvedId.toLowerCase();
         if (!Array.isArray(portalState.materialsData)) portalState.materialsData = [];
-        if (resolvedId) {
-          const idx = portalState.materialsData.findIndex((m) => m && String(m.ID || m.id || '').trim() === resolvedId);
-          if (idx >= 0) portalState.materialsData[idx] = { ...portalState.materialsData[idx], ...norm };
+        if (resolvedIdLow) {
+          const idx = portalState.materialsData.findIndex((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === resolvedIdLow);
+          if (idx >= 0) portalState.materialsData[idx] = _mergeSingleMaterialPreservingHydrated(portalState.materialsData[idx], norm);
           else portalState.materialsData.push(norm);
         }
         if (portalState.globalData) portalState.globalData.materials = portalState.materialsData;
@@ -1107,11 +1149,11 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
       };
 
       let current = findInState();
-      if (current && isMaterialPayloadHydrated(current, hintType)) {
+      if (current && isHydratedEnough(current)) {
         return current;
       }
 
-      const hydKey = matId || `${hintType}:${titleHint}`;
+      const hydKey = `${matIdLow || `${hintType}:${titleHint}`}${liveTestIdClean ? `::lt:${liveTestIdClean.toLowerCase()}` : ''}`;
       if (hydKey && _inFlightMaterialHydrations.has(hydKey)) {
         const shared = await _inFlightMaterialHydrations.get(hydKey);
         if (hasSwitchedAwayTab()) return null;
@@ -1123,14 +1165,15 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
           // 1. Fast single-record hydration via getStreamRecord (no 4.5s wait behind full dashboard sync)
           if (matId) {
             const streamPayload = { collection: 'materials', id: matId };
-            if (opts && opts.liveTestId) streamPayload.liveTestId = String(opts.liveTestId).trim();
+            if (liveTestIdClean) streamPayload.liveTestId = liveTestIdClean;
+            if (ignoreEpoch || liveTestIdClean) streamPayload._keepAliveOnNav = true;
             const singleRes = await apiCall('getStreamRecord', streamPayload, true, 2, 400).catch(() => null);
             const rec = (singleRes && singleRes.success)
               ? (singleRes.record || singleRes.item || (Array.isArray(singleRes.items) ? singleRes.items[0] : null))
               : null;
             if (rec && typeof rec === 'object') {
               const norm = mergeHydratedIntoState(rec);
-              if (norm && isMaterialPayloadHydrated(norm, hintType)) {
+              if (norm && isHydratedEnough(norm)) {
                 return norm;
               }
             }
@@ -1141,27 +1184,33 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
             try {
               await Promise.race([
                 _inFlightDashboardSyncPromise.catch(() => null),
-                new Promise((resolve) => setTimeout(resolve, 8000))
+                new Promise((resolve) => setTimeout(resolve, 6000))
               ]);
             } catch (_swErr) {}
             const afterSync = findInState();
-            if (afterSync && isMaterialPayloadHydrated(afterSync, hintType)) {
+            if (afterSync && isHydratedEnough(afterSync)) {
               return afterSync;
             }
           }
 
           // 3. Fallback: fetch the material list for this type directly so the item opens without requiring a page refresh
           if (hintType || matId) {
-            const matRes = await apiCall('getMaterials', { type: hintType || '' }, true, 1, 500).catch(() => null);
+            const matReqPayload = { type: hintType || '' };
+            if (liveTestIdClean) {
+              matReqPayload.liveTestId = liveTestIdClean;
+              matReqPayload.includeScheduled = true;
+            }
+            if (ignoreEpoch || liveTestIdClean) matReqPayload._keepAliveOnNav = true;
+            const matRes = await apiCall('getMaterials', matReqPayload, true, 1, 500).catch(() => null);
             const list = (matRes && matRes.success && Array.isArray(matRes.materials)) ? matRes.materials : [];
             if (list.length > 0) {
-              if (hintType) {
+              if (hintType && !liveTestIdClean) {
                 mergeMaterialsByType(hintType, list);
               } else {
                 list.forEach((rawM) => mergeHydratedIntoState(rawM));
               }
               const hit = findInState();
-              if (hit && isMaterialPayloadHydrated(hit, hintType)) {
+              if (hit && isHydratedEnough(hit)) {
                 return hit;
               }
             }
@@ -2466,14 +2515,79 @@ if (typeof window !== 'undefined') {
   window.isMaterialPublishedAndVisible = isMaterialPublishedAndVisible;
 }
 
+export function _mergeSingleMaterialPreservingHydrated(prevMat, normMat) {
+      if (!normMat || typeof normMat !== 'object') return prevMat || normMat;
+      if (!prevMat || typeof prevMat !== 'object') return normMat;
+      const merged = { ...normMat };
+      const isBlankOrPlaceholder = (v) => {
+        const s = String(v ?? '').trim();
+        return !s || s === '-' || _isDeferredPayloadRef(s);
+      };
+      ['ContentOrUrl', 'ThumbnailUrl', 'VoiceUrl', 'AudioUrl', 'AttachedPdfUrl', 'QuestionsUrl'].forEach((fld) => {
+        if (isBlankOrPlaceholder(merged[fld]) && !isBlankOrPlaceholder(prevMat[fld])) {
+          merged[fld] = prevMat[fld];
+        }
+      });
+      if (!Number(merged.AudioBaseWpm) && Number(prevMat.AudioBaseWpm) >= 40) {
+        merged.AudioBaseWpm = Number(prevMat.AudioBaseWpm);
+      }
+      if ((!Array.isArray(merged.Questions) || !merged.Questions.length) && Array.isArray(prevMat.Questions) && prevMat.Questions.length) {
+        merged.Questions = prevMat.Questions;
+      }
+      if ((!Array.isArray(merged.CbtQuestions) || !merged.CbtQuestions.length) && Array.isArray(prevMat.CbtQuestions) && prevMat.CbtQuestions.length) {
+        merged.CbtQuestions = prevMat.CbtQuestions;
+      }
+      if ((!Array.isArray(merged.MergedAudioTracks) || !merged.MergedAudioTracks.length) && Array.isArray(prevMat.MergedAudioTracks) && prevMat.MergedAudioTracks.length) {
+        merged.MergedAudioTracks = prevMat.MergedAudioTracks;
+      }
+      const incExtra = String(merged.ExtraMetaJson ?? '').trim();
+      const prevExtra = String(prevMat.ExtraMetaJson ?? '').trim();
+      if ((!incExtra || incExtra === '-') && prevExtra && prevExtra !== '-') {
+        merged.ExtraMetaJson = prevMat.ExtraMetaJson;
+      }
+      // Never revert an unredacted live/unlocked material back to Locked: true during catalog sync
+      const prevWasUnlocked = prevMat.Locked === false || prevMat.Locked === 'false';
+      const hasRichPayload = !isBlankOrPlaceholder(merged.ContentOrUrl) ||
+        !isBlankOrPlaceholder(merged.ThumbnailUrl) ||
+        !isBlankOrPlaceholder(merged.VoiceUrl || merged.AudioUrl) ||
+        (Array.isArray(merged.MergedAudioTracks) && merged.MergedAudioTracks.length > 0) ||
+        (Array.isArray(merged.Questions) && merged.Questions.length > 0);
+      if (prevWasUnlocked && hasRichPayload) {
+        merged.Locked = false;
+      }
+      return merged;
+    }
+
 export function mergeMaterialsByType(type, incomingMaterials, incomingSubtabs, options = {}) {
       const normType = String(type || '').toLowerCase().trim();
       if (Array.isArray(incomingMaterials)) {
-        const normalizedIncoming = incomingMaterials.map(normalizeMaterialRecord);
+        const prevById = new Map();
+        (portalState.materialsData || []).forEach((pm) => {
+          const pid = String((pm && (pm.ID || pm.id)) || '').trim().toLowerCase();
+          if (pid) prevById.set(pid, pm);
+        });
+        const normalizedIncoming = incomingMaterials.map((rawM) => {
+          const norm = normalizeMaterialRecord(rawM);
+          const pid = String((norm && (norm.ID || norm.id)) || '').trim().toLowerCase();
+          return (pid && prevById.has(pid))
+            ? _mergeSingleMaterialPreservingHydrated(prevById.get(pid), norm)
+            : norm;
+        });
         if (!normType || normType === 'all') {
           portalState.materialsData = normalizedIncoming;
         } else {
-          const others = (portalState.materialsData || []).filter(m => !isMaterialTypeMatch(m.Type || m.type, normType));
+          const incomingIds = new Set(
+            normalizedIncoming
+              .map((m) => String((m && (m.ID || m.id)) || '').trim().toLowerCase())
+              .filter(Boolean)
+          );
+          const others = (portalState.materialsData || []).filter((m) => {
+            if (!m) return false;
+            const pid = String(m.ID || m.id || '').trim().toLowerCase();
+            if (!isMaterialTypeMatch(m.Type || m.type, normType)) return true;
+            // Preserve live-test unredacted materials of the same type if excluded from redacted catalog response
+            return Boolean(pid && !incomingIds.has(pid) && m.Locked === false);
+          });
           portalState.materialsData = [...others, ...normalizedIncoming];
         }
         if (portalState.globalData) portalState.globalData.materials = portalState.materialsData;
@@ -2925,32 +3039,14 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
             if (Array.isArray(dashRes.materials)) {
               const prevHydratedById = new Map();
               (portalState.materialsData || []).forEach((pm) => {
-                const pid = String(pm && (pm.ID || pm.id) || '').trim();
+                const pid = String(pm && (pm.ID || pm.id) || '').trim().toLowerCase();
                 if (pid) prevHydratedById.set(pid, pm);
               });
               const incomingMats = dashRes.materials.map((rawMat) => {
                 const norm = normalizeMaterialRecord(rawMat);
-                const idKey = String(norm && (norm.ID || norm.id) || '').trim();
+                const idKey = String(norm && (norm.ID || norm.id) || '').trim().toLowerCase();
                 const prevMat = idKey ? prevHydratedById.get(idKey) : null;
-                if (prevMat) {
-                  ['ContentOrUrl', 'ThumbnailUrl', 'VoiceUrl', 'AudioUrl', 'AttachedPdfUrl', 'QuestionsUrl'].forEach((fld) => {
-                    const incVal = String(norm[fld] ?? '').trim();
-                    const prevVal = String(prevMat[fld] ?? '').trim();
-                    if ((!incVal || _isDeferredPayloadRef(incVal)) && prevVal && !_isDeferredPayloadRef(prevVal)) {
-                      norm[fld] = prevMat[fld];
-                    }
-                  });
-                  if (!Number(norm.AudioBaseWpm) && Number(prevMat.AudioBaseWpm) >= 40) {
-                    norm.AudioBaseWpm = Number(prevMat.AudioBaseWpm);
-                  }
-                  if ((!Array.isArray(norm.Questions) || !norm.Questions.length) && Array.isArray(prevMat.Questions) && prevMat.Questions.length) {
-                    norm.Questions = prevMat.Questions;
-                  }
-                  if ((!Array.isArray(norm.CbtQuestions) || !norm.CbtQuestions.length) && Array.isArray(prevMat.CbtQuestions) && prevMat.CbtQuestions.length) {
-                    norm.CbtQuestions = prevMat.CbtQuestions;
-                  }
-                }
-                return norm;
+                return prevMat ? _mergeSingleMaterialPreservingHydrated(prevMat, norm) : norm;
               });
               portalState.materialsData = incomingMats;
               portalState.globalData.materials = portalState.materialsData;
@@ -3881,6 +3977,7 @@ export function clearAllPortalCacheOnLogout() {
           'steno_date_specific_banners',
           'steno_portal_notifications_v1',
           'steno_user_engagement_analytics_v1',
+          'steno_all_eval_rules',
           'rp_skill_last_active_tab',
           'rp_skill_active_session_map',
           'rp_skill_weak_outlines_vault_v1',
@@ -3898,24 +3995,43 @@ export function clearAllPortalCacheOnLogout() {
           'rp_attempt_latency_cache_v1',
           'rp_eval_rules_cache_v1',
           'rp_live_scheduled_tests_v1',
+          'rp_saved_bookmarks_v1',
+          'rp_recent_items_v1',
+          'rp_video_resume_v1',
+          'rp_pdf_last_page_v1',
+          'rp_audio_prefs_v1',
+          'rp_video_speed_pref_v1',
+          'rp_reading_preset_v1',
+          'rp_vc_audio_only_default_v1',
+          'rp_pinned_eval_rules_v1',
+          'rp_blocked_users_map',
+          'rp_global_device_locks_v1',
+          'rp_triggered_live_reminders_v1',
+          'rp_dismissed_live_reminders_v1',
           'steno_test_history',
           'steno_login_attempts'
         ];
         keysToRemove.forEach(k => {
           try { localStorage.removeItem(k); } catch (e) {}
         });
-        // Also remove any per-user daily goal, live-test attempt, or ephemeral session keys in localStorage
+        // Preserve user's UI theme (steno_theme) and browser device binding ID (rp_client_device_id_v1), wipe all user/session caches
+        const preservedKeys = new Set(['steno_theme', 'rp_client_device_id_v1']);
         const allLocalKeys = [];
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
+          if (!k || preservedKeys.has(k)) continue;
           if (
-            k &&
-            (k.startsWith('rp_daily_goal_') ||
-              k.startsWith('rp_live_test_attempts_') ||
-              k.startsWith('rp_active_') ||
-              k.startsWith('rp_client_') ||
-              k.startsWith('rp_portal_') ||
-              k.startsWith('steno_'))
+            k.startsWith('rp_skill_') ||
+            k.startsWith('rp_daily_goal') ||
+            k.startsWith('rp_live_test_attempts_') ||
+            k.startsWith('rp_active_') ||
+            k.startsWith('rp_portal_') ||
+            k.startsWith('rp_best_streak_') ||
+            k.startsWith('rp_dictation_') ||
+            k.startsWith('rp_triggered_') ||
+            k.startsWith('rp_dismissed_') ||
+            k.startsWith('rp_cbt_') ||
+            k.startsWith('steno_')
           ) {
             allLocalKeys.push(k);
           }
@@ -3925,8 +4041,11 @@ export function clearAllPortalCacheOnLogout() {
         });
       } catch (e) {}
       try { sessionStorage.clear(); } catch (e) {}
+      try { clearAllMemoizedJsonStorage(); } catch (e) {}
+      try { clearAllMaterialBytesCache(); } catch (e) {}
       try { resetMaterialSessionLocksAndSyncState(); } catch (e) {}
       try { _shortReadCache.clear(); _inFlightReadRequests.clear(); } catch (e) {}
+      try { _inFlightEvalRulesHydration = null; _inFlightMaterialHydrations.clear(); } catch (e) {}
       try {
         if ('caches' in window && window.caches && typeof window.caches.keys === 'function') {
           window.caches.keys().then(names => {
@@ -3936,8 +4055,20 @@ export function clearAllPortalCacheOnLogout() {
       } catch (e) {}
       // Reset in-memory cached state & transient subtab/mode filters so no previous session state persists
       portalState.currentSubtabFilter = { audio: 'ALL', pdf: 'ALL', pitman: 'ALL', videocourse: 'ALL', cbttest: 'ALL' };
+      portalState.allEvaluationRules = {};
+      window.allEvaluationRules = {};
       window.activeScheduledLiveTestObj = null;
+      window._rpActiveCombinedLiveTestState = null;
       window._rpActiveTypingSplitLayout = '';
+      window.__rpDriveFallbackCache = {};
+      window.__rpPrebufferedTrackMap = {};
+      window.__rpMergedTrackRawDurations = [];
+      window.__rpMergedTrackDurations = [];
+      window.activeDictationTrackQueue = [];
+      window.activeDictationTrackIndex = 0;
+      if (window.rpAudioCacheManager && typeof window.rpAudioCacheManager.clearBlobUrls === 'function') {
+        try { window.rpAudioCacheManager.clearBlobUrls(); } catch (_cbErr) {}
+      }
       portalState.globalData = {
         stats: { activeUsers: 0, materialsCount: 0, testsTaken: 0 },
         homework: [],
@@ -7201,11 +7332,45 @@ window.rpAudioCacheManager = (function () {
     const blobUrlMap = new Map();
     const inFlightMap = new Map();
 
+    function _detachMediaUsingBlobUrl(targetUrl) {
+      try {
+        const matchUrl = String(targetUrl || '').trim();
+        const detachEl = (m) => {
+          if (!m) return;
+          const cur = String(m.currentSrc || m.src || (m.getAttribute && m.getAttribute('src')) || '').trim();
+          const hasSourceMatch = (typeof m.querySelectorAll === 'function')
+            ? Array.from(m.querySelectorAll('source')).some((s) => {
+                const su = String(s.src || (s.getAttribute && s.getAttribute('src')) || '').trim();
+                return matchUrl ? su === matchUrl : su.startsWith('blob:');
+              })
+            : false;
+          const curMatches = matchUrl ? (cur === matchUrl) : cur.startsWith('blob:');
+          if (curMatches || hasSourceMatch) {
+            try { m.pause(); } catch (_p) {}
+            try { m.removeAttribute('src'); } catch (_r) {}
+            if (typeof m.querySelectorAll === 'function') {
+              m.querySelectorAll('source').forEach((s) => { try { s.removeAttribute('src'); } catch (_sr) {} });
+            }
+            try { m.load(); } catch (_l) {}
+          }
+        };
+        if (typeof document !== 'undefined') {
+          document.querySelectorAll('audio, video').forEach(detachEl);
+        }
+        if (typeof window !== 'undefined' && window.__rpPrebufferedTrackMap && typeof window.__rpPrebufferedTrackMap === 'object') {
+          Object.values(window.__rpPrebufferedTrackMap).forEach((entry) => {
+            if (entry && entry.el) detachEl(entry.el);
+          });
+        }
+      } catch (_detErr) {}
+    }
+
     function setBoundedBlobUrl(key, objUrl) {
       if (blobUrlMap.has(key)) {
         const prev = blobUrlMap.get(key);
         blobUrlMap.delete(key);
         if (prev && prev !== objUrl) {
+          _detachMediaUsingBlobUrl(prev);
           try { URL.revokeObjectURL(prev); } catch (_r) {}
         }
       }
@@ -7215,17 +7380,30 @@ window.rpAudioCacheManager = (function () {
         const oldestUrl = blobUrlMap.get(oldestKey);
         blobUrlMap.delete(oldestKey);
         if (oldestUrl) {
+          _detachMediaUsingBlobUrl(oldestUrl);
           try { URL.revokeObjectURL(oldestUrl); } catch (_r) {}
         }
       }
       blobUrlMap.set(key, objUrl);
     }
 
-    function clearBlobUrls() {
-      for (const objUrl of blobUrlMap.values()) {
-        try { URL.revokeObjectURL(objUrl); } catch (_r) {}
-      }
+    function clearBlobUrls(ev) {
+      _detachMediaUsingBlobUrl('');
+      const urlsToRevoke = Array.from(blobUrlMap.values());
       blobUrlMap.clear();
+      if (typeof window !== 'undefined') {
+        window.__rpPrebufferedTrackMap = {};
+      }
+      const revokeAll = () => {
+        urlsToRevoke.forEach((objUrl) => {
+          try { URL.revokeObjectURL(objUrl); } catch (_r) {}
+        });
+      };
+      if (ev && ev.type === 'pagehide') {
+        revokeAll();
+      } else {
+        setTimeout(revokeAll, 150);
+      }
     }
 
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -7371,12 +7549,19 @@ window.rpAudioCacheManager = (function () {
         window.__rpTrackPreloadDone = window.__rpTrackPreloadDone || {};
         window.__rpTrackPreloadFallback = window.__rpTrackPreloadFallback || {};
 
-        const probeBlobDurationAndWarm = (idx, origUrl, objUrl) => {
+        const probeBlobDurationAndWarm = (idx, origUrl, objUrl, isBlob = true) => new Promise((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            resolve();
+          };
+          const timer = setTimeout(finish, isBlob ? 2500 : 4000);
           try {
             const warm = new Audio();
             warm.preload = 'auto';
             warm.src = objUrl;
-            warm.addEventListener('loadedmetadata', () => {
+            const onReadyMeta = () => {
               if (isFinite(warm.duration) && warm.duration > 0.5) {
                 if (!Array.isArray(window.__rpMergedTrackRawDurations)) {
                   window.__rpMergedTrackRawDurations = queue.map(() => null);
@@ -7389,12 +7574,19 @@ window.rpAudioCacheManager = (function () {
                   try { window.updateDictationClipDurationDisplay(); } catch (_udErr) {}
                 }
               }
-            }, { once: true });
+              clearTimeout(timer);
+              finish();
+            };
+            warm.addEventListener('loadedmetadata', onReadyMeta, { once: true });
+            warm.addEventListener('error', () => { clearTimeout(timer); finish(); }, { once: true });
             try { warm.load(); } catch (_wldErr) {}
             window.__rpPrebufferedTrackMap = window.__rpPrebufferedTrackMap || {};
-            window.__rpPrebufferedTrackMap[idx] = { idx, url: origUrl, streamUrl: objUrl, el: warm, isDrive: false, isBlob: true };
-          } catch (_pErr) {}
-        };
+            window.__rpPrebufferedTrackMap[idx] = { idx, url: origUrl, streamUrl: objUrl, el: warm, isDrive: false, isBlob };
+          } catch (_pErr) {
+            clearTimeout(timer);
+            finish();
+          }
+        });
 
         // Single-track fast path
         if (queue.length <= 1) {
@@ -7441,7 +7633,7 @@ window.rpAudioCacheManager = (function () {
             window.__rpTrackPreloadFallback[activeIdx] = true;
             const dictAudio = document.getElementById('stenoshala-dictation-audio');
             if (dictAudio && dictAudio.dataset.useTtsFallback !== 'true') {
-              if (dictAudio.readyState >= 4 || (dictAudio.duration > 0 && dictAudio.buffered && dictAudio.buffered.length > 0 && dictAudio.buffered.end(dictAudio.buffered.length - 1) >= dictAudio.duration - 1)) {
+              if (dictAudio.readyState >= 2 || (dictAudio.duration > 0 && dictAudio.buffered && dictAudio.buffered.length > 0 && dictAudio.buffered.end(dictAudio.buffered.length - 1) >= dictAudio.duration - 1)) {
                 if (typeof window.setDictationAudioLoadingState === 'function') {
                   window.setDictationAudioLoadingState(false, 'Audio Ready', 100);
                 }
@@ -7488,11 +7680,10 @@ window.rpAudioCacheManager = (function () {
           if (tr._cachedDataUrl) {
             trackPcts[idx] = 100;
             window.__rpTrackPreloadDone[idx] = true;
-            if (idx > 0) probeBlobDurationAndWarm(idx, rawUrl, tr._cachedDataUrl);
+            if (idx > 0) await probeBlobDurationAndWarm(idx, rawUrl, tr._cachedDataUrl, true);
             return;
           }
           if (info.isDrive) {
-            // Drive files are loaded into _cachedDataUrl by _probeAllMergedTrackDurations / tryLoadDriveAudioIntoElement
             const m = rawUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || rawUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
             if (m && m[1] && typeof window.apiCall === 'function') {
               reportAggregateProgress(idx + 1);
@@ -7511,7 +7702,7 @@ window.rpAudioCacheManager = (function () {
                       try { dictAudio.load(); } catch (_dLd) {}
                     }
                   } else {
-                    probeBlobDurationAndWarm(idx, rawUrl, res.dataUrl);
+                    await probeBlobDurationAndWarm(idx, rawUrl, res.dataUrl, true);
                   }
                   return;
                 }
@@ -7524,6 +7715,9 @@ window.rpAudioCacheManager = (function () {
 
           const sUrl = info.streamUrl || resolveTrackStreamUrl(rawUrl);
           if (!canPrebufferStream(sUrl)) {
+            if (sUrl && idx > 0) {
+              await probeBlobDurationAndWarm(idx, rawUrl, sUrl, false);
+            }
             window.__rpTrackPreloadFallback[idx] = true;
             trackPcts[idx] = 100;
             return;
@@ -7550,9 +7744,12 @@ window.rpAudioCacheManager = (function () {
                 try { dictAudio.load(); } catch (_ld2Err) {}
               }
             } else {
-              probeBlobDurationAndWarm(idx, rawUrl, objUrl);
+              await probeBlobDurationAndWarm(idx, rawUrl, objUrl, true);
             }
           } else {
+            if (sUrl && idx > 0) {
+              await probeBlobDurationAndWarm(idx, rawUrl, sUrl, false);
+            }
             window.__rpTrackPreloadFallback[idx] = true;
             trackPcts[idx] = 100;
           }
@@ -7563,24 +7760,48 @@ window.rpAudioCacheManager = (function () {
         if (!window.__rpDictationUserWantsPlaying && !window.__rpYtDictationPlaying) {
           reportAggregateProgress(1);
         }
-        // Download all tracks in parallel (max 2-3 tracks typical) so combined audio finishes fast with zero gap
+        // Download & duration-probe ALL tracks in parallel so combined audio plays seamlessly without gaps
         await Promise.allSettled(downloadableJobs.map((job) => job()));
 
         if ((window.__rpAudioPrepSessionToken || 0) !== sessionTokenAtStart) return;
         const activeAudioAfterAll = document.getElementById('stenoshala-dictation-audio');
+        // Wait briefly on existing active <audio> metadata (zero extra download) so Track 0 duration is known before showing total time & unlocking Play
+        if (activeAudioAfterAll && activeAudioAfterAll.dataset.useTtsFallback !== 'true' && !(isFinite(activeAudioAfterAll.duration) && activeAudioAfterAll.duration > 0.4)) {
+          await new Promise((resolve) => {
+            let done = false;
+            const fin = () => { if (!done) { done = true; resolve(); } };
+            const t = setTimeout(fin, 1800);
+            activeAudioAfterAll.addEventListener('loadedmetadata', () => { clearTimeout(t); fin(); }, { once: true });
+            activeAudioAfterAll.addEventListener('error', () => { clearTimeout(t); fin(); }, { once: true });
+          });
+          if ((window.__rpAudioPrepSessionToken || 0) !== sessionTokenAtStart) return;
+        }
+        if (activeAudioAfterAll && isFinite(activeAudioAfterAll.duration) && activeAudioAfterAll.duration > 0.4) {
+          if (!Array.isArray(window.__rpMergedTrackRawDurations) || window.__rpMergedTrackRawDurations.length !== queue.length) {
+            window.__rpMergedTrackRawDurations = queue.map(() => null);
+          }
+          window.__rpMergedTrackRawDurations[activeIdx] = activeAudioAfterAll.duration;
+        }
+        if (typeof window._syncWordPauseStateToUnifiedWindow === 'function') {
+          try { window._syncWordPauseStateToUnifiedWindow(); } catch (_swFinErr) {}
+        }
+        if (typeof window.updateDictationClipDurationDisplay === 'function') {
+          try { window.updateDictationClipDurationDisplay(activeAudioAfterAll); } catch (_udFin) {}
+        }
         const activeCanUnlock = Boolean(
           !activeAudioAfterAll ||
           activeAudioAfterAll.dataset.useTtsFallback === 'true' ||
           activeAudioAfterAll.dataset.rpFullyBufferedBlob === 'true' ||
           activeAudioAfterAll.readyState >= 4 ||
           (activeAudioAfterAll.readyState >= 2 && window.__rpTrackPreloadFallback[activeIdx]) ||
+          window.__rpTrackPreloadFallback[activeIdx] ||
           window.__rpYtDictationPlaying
         );
         if (activeCanUnlock && typeof window.setDictationAudioLoadingState === 'function') {
           window.setDictationAudioLoadingState(false, `All ${totalTracks} Audio Parts Ready`, 100);
         }
         if (typeof window.updateDictationClipDurationDisplay === 'function') {
-          try { window.updateDictationClipDurationDisplay(activeAudioAfterAll); } catch (_udFin) {}
+          try { window.updateDictationClipDurationDisplay(activeAudioAfterAll); } catch (_udFin2) {}
         }
       }
     };

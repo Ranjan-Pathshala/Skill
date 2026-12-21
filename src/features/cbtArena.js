@@ -51,15 +51,18 @@ function _hydrateCbtRulesFromLocalCache() {
       if (!portalState.allEvaluationRules || typeof portalState.allEvaluationRules !== 'object') {
         portalState.allEvaluationRules = {};
       }
+      let hydrated = false;
       try {
-        const cached = JSON.parse(localStorage.getItem('rp_eval_rules_cache_v1') || 'null');
-        if (cached && typeof cached === 'object' && Object.keys(cached).length > 0) {
-          portalState.allEvaluationRules = { ...cached, ...portalState.allEvaluationRules };
-          window.allEvaluationRules = portalState.allEvaluationRules;
-          return true;
-        }
+        ['rp_eval_rules_cache_v1', 'steno_all_eval_rules'].forEach((cacheKey) => {
+          const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+          if (cached && typeof cached === 'object' && !Array.isArray(cached) && Object.keys(cached).length > 0) {
+            portalState.allEvaluationRules = { ...cached, ...portalState.allEvaluationRules };
+            window.allEvaluationRules = portalState.allEvaluationRules;
+            hydrated = true;
+          }
+        });
       } catch (_cacheErr) {}
-      return false;
+      return hydrated;
 }
 
 function _readCachedRemoteCbtQuestions(url) {
@@ -120,13 +123,20 @@ export async function ensureCbtEvaluationRulesLoaded(force = false) {
       _cbtRulesFetchInFlight = (async () => {
         try {
           const res = await apiCall('getEvaluationRules', {}, true);
-          const fetched = (res && res.success && res.rules && typeof res.rules === 'object')
-            ? res.rules
-            : ((res && res.data && typeof res.data === 'object' && !Array.isArray(res.data)) ? res.data : null);
+          const fetched = (res && res.success)
+            ? (
+              (res.rulesMap && typeof res.rulesMap === 'object' && res.rulesMap) ||
+              (res.evaluationRulesMap && typeof res.evaluationRulesMap === 'object' && res.evaluationRulesMap) ||
+              (res.rules && typeof res.rules === 'object' && res.rules) ||
+              ((res.data && typeof res.data === 'object' && !Array.isArray(res.data)) ? res.data : null)
+            )
+            : null;
           if (fetched && Object.keys(fetched).length > 0) {
             portalState.allEvaluationRules = { ...(portalState.allEvaluationRules || {}), ...fetched };
             window.allEvaluationRules = portalState.allEvaluationRules;
-            try { localStorage.setItem('rp_eval_rules_cache_v1', JSON.stringify(portalState.allEvaluationRules)); } catch (_lsErr) {}
+            const serialized = JSON.stringify(portalState.allEvaluationRules);
+            try { localStorage.setItem('rp_eval_rules_cache_v1', serialized); } catch (_lsErr) {}
+            try { localStorage.setItem('steno_all_eval_rules', serialized); } catch (_lsErr2) {}
           }
         } catch (_err) {
           // Non-fatal: caller will handle missing rule cleanly

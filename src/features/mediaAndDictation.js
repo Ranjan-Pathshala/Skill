@@ -114,7 +114,8 @@ function normalizeScheduledLiveTestRecord(lt) {
       if (!lt || typeof lt !== 'object') return null;
       const category = normalizeLiveTestCategoryKey(lt.category || lt.type || lt.testType, lt);
       const rawBatch = String(lt.targetBatch || 'ALL').trim();
-      const targetBatch = (!rawBatch || rawBatch === '-' || rawBatch.toUpperCase() === 'ALL_BATCHES') ? 'ALL' : rawBatch;
+      const rawBatchNorm = rawBatch.toLowerCase().replace(/[\s-]+/g, '_');
+      const targetBatch = (!rawBatch || rawBatch === '-' || ['all', 'all_batches', 'all_india', 'everyone', 'open', 'public', 'all_users'].includes(rawBatchNorm)) ? 'ALL' : rawBatch;
       const ov = (lt.customOverrides && typeof lt.customOverrides === 'object') ? { ...lt.customOverrides } : null;
       const combinedPartsRaw = Array.isArray(lt.combinedParts)
         ? lt.combinedParts
@@ -947,15 +948,21 @@ function _extractLiveMaterialDetails(foundMat, cat) {
       const rawLogo = String(foundMat.LogoUrl || '').trim();
       let passage = '';
       let pitmanImageUrl = '';
+      const _isValidPassagePayload = (val) => {
+        const s = String(val || '').trim();
+        if (!s || s === '-') return false;
+        if (/^(STREAM_REF:|CBT_SHEET:|data:|blob:|__LOCKED__|\[LOCKED\])/i.test(s)) return false;
+        return !_isLiveMediaUrlString(s);
+      };
       if (c === 'audio') {
-        passage = (rawThumb && rawThumb !== '-' && !_isLiveMediaUrlString(rawThumb))
+        passage = _isValidPassagePayload(rawThumb)
           ? rawThumb
-          : (rawContent && rawContent !== '-' && !_isLiveMediaUrlString(rawContent) ? rawContent : '');
+          : (_isValidPassagePayload(rawContent) ? rawContent : '');
       } else {
         // Typing Test & Pitman Book store passage text in ContentOrUrl
-        passage = (rawContent && rawContent !== '-' && !_isLiveMediaUrlString(rawContent))
+        passage = _isValidPassagePayload(rawContent)
           ? rawContent
-          : (rawThumb && rawThumb !== '-' && !_isLiveMediaUrlString(rawThumb) ? rawThumb : '');
+          : (_isValidPassagePayload(rawThumb) ? rawThumb : '');
       }
       if (c === 'pitman') {
         pitmanImageUrl = _isLiveMediaUrlString(rawThumb)
@@ -2826,9 +2833,12 @@ function _resolveLiveTestCardMeta(lt) {
         const combinedStagesMeta = lt.combinedParts.map((part, idx) => {
           const pCat = normalizeLiveTestCategoryKey(part.category || 'typingtest') || 'typingtest';
           const pMeta = getCombinedStageMeta(pCat);
-          const pMat = pCat === 'cbttest'
-            ? cbtList.find(m => String(m.ID || m.id) === String(part.materialId))
-            : allMats.find(m => String(m.ID || m.id) === String(part.materialId));
+          const pMatIdLow = String(part.materialId || '').trim().toLowerCase();
+          const pMat = pMatIdLow
+            ? (pCat === 'cbttest'
+              ? cbtList.find(m => String(m.ID || m.id || '').trim().toLowerCase() === pMatIdLow)
+              : allMats.find(m => String(m.ID || m.id || '').trim().toLowerCase() === pMatIdLow))
+            : null;
           const pRuleKey = resolveLiveTestEvaluationRuleKey({ evalRuleKey: part.evalRuleKey, category: pCat, materialId: part.materialId });
           const pRule = (pRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[pRuleKey])
             ? portalState.allEvaluationRules[pRuleKey]
@@ -2899,9 +2909,12 @@ function _resolveLiveTestCardMeta(lt) {
         };
       }
 
-      const foundMat = cat === 'cbttest'
-        ? cbtList.find(m => String(m.ID || m.id) === String(lt.materialId))
-        : allMats.find(m => String(m.ID || m.id) === String(lt.materialId));
+      const ltMatIdLow = String((lt && lt.materialId) || '').trim().toLowerCase();
+      const foundMat = ltMatIdLow
+        ? (cat === 'cbttest'
+          ? cbtList.find(m => String(m.ID || m.id || '').trim().toLowerCase() === ltMatIdLow)
+          : allMats.find(m => String(m.ID || m.id || '').trim().toLowerCase() === ltMatIdLow))
+        : null;
 
       const ruleKey = resolveLiveTestEvaluationRuleKey(lt);
       const ruleObj = (ruleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[ruleKey]) ? portalState.allEvaluationRules[ruleKey] : null;
@@ -3267,7 +3280,7 @@ function _isLiveTestMaterialHydratedForCard(lt) {
           if (!pMatId) return true;
           const pMatLow = pMatId.toLowerCase();
           const pMat = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === pMatLow);
-          return Boolean(pMat && isMaterialPayloadHydrated(pMat, part.category || ''));
+          return Boolean(pMat && isMaterialPayloadHydrated(pMat, part.category || '', { ignoreLocked: true }));
         });
       }
       if (lt.customOverrides && lt.customOverrides.passageText && String(lt.customOverrides.passageText).trim()) {
@@ -3277,7 +3290,7 @@ function _isLiveTestMaterialHydratedForCard(lt) {
       if (!matId) return true;
       const matLow = matId.toLowerCase();
       const mat = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === matLow);
-      return Boolean(mat && isMaterialPayloadHydrated(mat, catLow));
+      return Boolean(mat && isMaterialPayloadHydrated(mat, catLow, { ignoreLocked: true }));
     }
 
 function _buildLiveTestListStructuralSig(items, nowMs, extraPrefix = '') {
@@ -3312,7 +3325,7 @@ function _prewarmUnhydratedLiveTestMaterials(items) {
             if (!pMatId || _liveTestMaterialPrewarmInFlight.has(pKey)) return;
             const pCat = normalizeLiveTestCategoryKey(part.category || 'typingtest') || 'typingtest';
             const existing = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === pKey);
-            if (!existing || !isMaterialPayloadHydrated(existing, pCat)) {
+            if (!existing || !isMaterialPayloadHydrated(existing, pCat, { ignoreLocked: true })) {
               toHydrate.push({ matId: pMatId, type: pCat, liveTestId: String(lt.id || '').trim() });
             }
           });
@@ -3321,18 +3334,20 @@ function _prewarmUnhydratedLiveTestMaterials(items) {
           const matKey = matId.toLowerCase();
           if (!matId || _liveTestMaterialPrewarmInFlight.has(matKey)) return;
           const existing = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === matKey);
-          if (!existing || !isMaterialPayloadHydrated(existing, catLow)) {
+          if (!existing || !isMaterialPayloadHydrated(existing, catLow, { ignoreLocked: true })) {
             toHydrate.push({ matId, type: catLow, liveTestId: String(lt.id || '').trim() });
           }
         }
       });
       if (toHydrate.length === 0) return;
-      toHydrate.slice(0, 6).forEach(({ matId, type, liveTestId }) => {
+      toHydrate.slice(0, 12).forEach(({ matId, type, liveTestId }) => {
         const keyLow = matId.toLowerCase();
         _liveTestMaterialPrewarmInFlight.add(keyLow);
+        let didHydrate = false;
         resolveOrHydrateMaterialRecord(matId, { type, materialId: matId, liveTestId, ignoreEpoch: true, skipSyncWait: true })
           .then((hydrated) => {
-            if (hydrated) {
+            didHydrate = Boolean(hydrated && isMaterialPayloadHydrated(hydrated, type, { ignoreLocked: true }));
+            if (didHydrate) {
               const tabGrid = document.getElementById('dedicated-livetests-grid');
               if (tabGrid) delete tabGrid.dataset.rpRenderSig;
               const dashStrip = document.getElementById('dashboard-live-tests-strip');
@@ -3343,10 +3358,43 @@ function _prewarmUnhydratedLiveTestMaterials(items) {
           })
           .catch(() => {})
           .finally(() => {
-            setTimeout(() => _liveTestMaterialPrewarmInFlight.delete(keyLow), 15000);
+            setTimeout(() => _liveTestMaterialPrewarmInFlight.delete(keyLow), didHydrate ? 15000 : 1000);
           });
       });
     }
+
+export async function refreshLiveTestsFromServer(btnEl = null) {
+      const btn = btnEl && btnEl.tagName ? btnEl : document.querySelector('.rp-lt-refresh-btn');
+      const prevHtml = btn ? btn.innerHTML : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Syncing...';
+      }
+      try {
+        if (typeof window.syncPortalDataInBackground === 'function') {
+          await Promise.race([
+            window.syncPortalDataInBackground(true),
+            new Promise((resolve) => setTimeout(resolve, 6000))
+          ]);
+        }
+        const tabGrid = document.getElementById('dedicated-livetests-grid');
+        if (tabGrid) delete tabGrid.dataset.rpRenderSig;
+        const dashStrip = document.getElementById('dashboard-live-tests-strip');
+        if (dashStrip) delete dashStrip.dataset.rpRenderSig;
+        if (typeof renderLiveTestsEverywhere === 'function') renderLiveTestsEverywhere();
+        if (typeof renderDedicatedLiveTestsTab === 'function') renderDedicatedLiveTestsTab();
+        if (typeof showToast === 'function') showToast('🔄 Live Tests & Contests updated.');
+      } catch (_rfErr) {
+        if (typeof renderLiveTestsEverywhere === 'function') renderLiveTestsEverywhere();
+        if (typeof showToast === 'function') showToast('Refreshed local Live Tests list.', 'info');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = prevHtml || '<i class="fa-solid fa-rotate"></i> Refresh';
+        }
+      }
+    }
+if (typeof window !== 'undefined') window.refreshLiveTestsFromServer = refreshLiveTestsFromServer;
 
 export function formatLiveTestScheduleWindow(sMs, eMs) {
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -3390,9 +3438,10 @@ export function renderDedicatedLiveTestsTab() {
           }).allowed;
         }
         const tb = String(lt.targetBatch || 'ALL').trim();
-        if (!tb || tb.toUpperCase() === 'ALL') return false;
+        const tbNorm = tb.toLowerCase().replace(/[\s-]+/g, '_');
+        if (!tb || ['all', 'all_batches', 'all_india', 'everyone', 'open', 'public'].includes(tbNorm)) return false;
         const targets = tb.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
-        return !targets.some(t => t === 'all' || myBatchSet.has(t));
+        return !targets.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public'].includes(t) || myBatchSet.has(t));
       };
       const _parseLtMs = (val) => {
         const ms = new Date(val).getTime();
@@ -3486,7 +3535,8 @@ export function renderDedicatedLiveTestsTab() {
         }
         if (scopeFilter !== 'ALL') {
           const tbRaw = String(lt.targetBatch || 'ALL').trim();
-          const isAllIndia = !tbRaw || tbRaw.toUpperCase() === 'ALL' || tbRaw.toLowerCase().split(/[,;|]/).map(b => b.trim()).includes('all');
+          const tbTokens = tbRaw ? tbRaw.toLowerCase().replace(/[\s-]+/g, '_').split(/[,;|]/).map(b => b.trim()).filter(Boolean) : [];
+          const isAllIndia = tbTokens.length === 0 || tbTokens.some(t => ['all', 'all_batches', 'all_india', 'everyone', 'open', 'public'].includes(t));
           const locked = isBatchLockedForUser(lt);
           if (scopeFilter === 'ALL_INDIA' && !isAllIndia) return false;
           if (scopeFilter === 'MY_BATCH' && (isAllIndia || locked)) return false;
@@ -3756,9 +3806,10 @@ export function renderLiveTestsEverywhere() {
           }).allowed;
         }
         const tb = String(lt.targetBatch || 'ALL').trim();
-        if (!tb || tb.toUpperCase() === 'ALL') return false;
+        const tbNorm = tb.toLowerCase().replace(/[\s-]+/g, '_');
+        if (!tb || ['all', 'all_batches', 'all_india', 'everyone', 'open', 'public'].includes(tbNorm)) return false;
         const targets = tb.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
-        return !targets.some(t => t === 'all' || myBatchSet.has(t));
+        return !targets.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public'].includes(t) || myBatchSet.has(t));
       };
       // Apply auto-hide strictly (supports 0 mins = immediate hide on end) & explicit hidden statuses for all roles
       const list = rawList.filter(lt => {
@@ -4098,7 +4149,7 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
           window._rpReminderDispatchChain = next;
           return next;
         };
-        if (!window._rpGasProxyUnavailable && typeof window.isKnownStaticHost === 'function' && !window.isKnownStaticHost()) {
+        if (isAdmin && !window._rpGasProxyUnavailable && typeof window.isKnownStaticHost === 'function' && !window.isKnownStaticHost()) {
           runQueuedReminder(async () => {
             const remCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
             const remTimer = remCtrl ? setTimeout(() => { try { remCtrl.abort(); } catch (_e) {} }, 12000) : null;
@@ -4402,13 +4453,14 @@ export async function launchScheduledLiveTest(liveTestId) {
         }
         const isLauncherAdmin = portalState.currentUser && ['admin', 'superadmin'].includes(String(portalState.currentUser.role || '').toLowerCase());
         const tbLaunch = String(lt.targetBatch || 'ALL').trim();
-        if (!isLauncherAdmin && tbLaunch && tbLaunch.toUpperCase() !== 'ALL') {
+        const tbLaunchNorm = tbLaunch.toLowerCase().replace(/[\s-]+/g, '_');
+        if (!isLauncherAdmin && tbLaunch && !['all', 'all_batches', 'all_india', 'everyone', 'open', 'public'].includes(tbLaunchNorm)) {
           const myBatchLaunch = portalState.currentUser && typeof getUserAssignedBatch === 'function'
             ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
             : 'RP-Trail';
           const mySetLaunch = new Set(String(myBatchLaunch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
           const targetsLaunch = tbLaunch.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
-          if (!targetsLaunch.some(t => t === 'all' || mySetLaunch.has(t))) {
+          if (!targetsLaunch.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public'].includes(t) || mySetLaunch.has(t))) {
             showToast(`🔒 Locked: This Live Test is restricted to Batch: ${tbLaunch}.`);
             return;
           }
@@ -4439,11 +4491,6 @@ export async function launchScheduledLiveTest(liveTestId) {
         }
         if (nowMs >= eMs) {
           showToast('🛑 This Live Test window has already ended.');
-          return;
-        }
-        if (!_isLiveTestMaterialHydratedForCard(lt) && window.isPortalDataLoading) {
-          _prewarmUnhydratedLiveTestMaterials([lt]);
-          showToast('⏳ Loading passage info… Please wait a moment for the test to be ready.');
           return;
         }
 
@@ -4511,7 +4558,7 @@ export async function launchScheduledLiveTest(liveTestId) {
         const hydrateTargetLiveMaterial = async (matId, catType) => {
           const cleanMatId = String(matId || '').trim();
           let existing = cleanMatId ? allKnownMats().find(m => _sameMatId(m.ID || m.id, cleanMatId)) : null;
-          if (existing && isMaterialPayloadHydrated(existing, catType)) return existing;
+          if (existing && isMaterialPayloadHydrated(existing, catType, { ignoreLocked: true })) return existing;
 
           if (cleanMatId && typeof resolveOrHydrateMaterialRecord === 'function') {
             const hydrated = await resolveOrHydrateMaterialRecord(existing || cleanMatId, {
@@ -4520,13 +4567,13 @@ export async function launchScheduledLiveTest(liveTestId) {
               liveTestId: String(lt.id || '').trim(),
               ignoreEpoch: true
             });
-            if (hydrated && isMaterialPayloadHydrated(hydrated, catType)) return hydrated;
+            if (hydrated && isMaterialPayloadHydrated(hydrated, catType, { ignoreLocked: true })) return hydrated;
             if (hydrated) existing = hydrated;
           }
 
-          if (!existing || !isMaterialPayloadHydrated(existing, catType)) {
+          if (!existing || !isMaterialPayloadHydrated(existing, catType, { ignoreLocked: true })) {
             try {
-              const fastCatalogFetch = apiCall('getMaterials', { type: catType || 'all', includeScheduled: true }, true);
+              const fastCatalogFetch = apiCall('getMaterials', { type: catType || 'all', includeScheduled: true, liveTestId: String(lt.id || '').trim() }, true);
               const matRes = await Promise.race([
                 fastCatalogFetch,
                 new Promise((resolve) => setTimeout(() => resolve(null), 4500))
@@ -4542,7 +4589,7 @@ export async function launchScheduledLiveTest(liveTestId) {
             } catch (_fetchErr) {}
             if (cleanMatId) {
               existing = allKnownMats().find(m => _sameMatId(m.ID || m.id, cleanMatId)) || existing;
-              if (existing && !isMaterialPayloadHydrated(existing, catType) && typeof resolveOrHydrateMaterialRecord === 'function') {
+              if (existing && !isMaterialPayloadHydrated(existing, catType, { ignoreLocked: true }) && typeof resolveOrHydrateMaterialRecord === 'function') {
                 existing = await resolveOrHydrateMaterialRecord(existing, {
                   type: catType,
                   materialId: cleanMatId,
@@ -4655,6 +4702,7 @@ export async function launchScheduledLiveTest(liveTestId) {
               cloned.ContentOrUrl = finalText;
             }
           }
+          cloned.Locked = false;
           cloned._liveTestId = String(lt.id || '');
           cloned._liveTestObj = { ...lt, category: ltCat, type: ltCat, _resolvedEvalRuleKey: resolvedRuleKey, _clonedRule: clonedRule, _originTab: originTabBeforeLive };
           return cloned;
@@ -4693,7 +4741,7 @@ export async function launchScheduledLiveTest(liveTestId) {
           if (!foundPitman && hasCustomOverridePassage) {
             foundPitman = { ID: lt.materialId || lt.id, Type: 'pitman', Title: lt.title, ContentOrUrl: ov.passageText, ThumbnailUrl: ov.pitmanImageUrl || '', AccessLevel: 'public' };
           }
-          if (!foundPitman || (!hasCustomOverridePassage && !isMaterialPayloadHydrated(foundPitman, 'pitman'))) {
+          if (!foundPitman || (!hasCustomOverridePassage && !isMaterialPayloadHydrated(foundPitman, 'pitman', { ignoreLocked: true }))) {
             clearStuckLiveTestState();
             showToast(window.isPortalDataLoading ? 'This Live Pitman exercise is still syncing from server. Please try again in a moment.' : missingMatMsg('Pitman'), 'warning');
             return;
@@ -4712,7 +4760,7 @@ export async function launchScheduledLiveTest(liveTestId) {
           if (!foundAudio && hasCustomOverridePassage) {
             foundAudio = { ID: lt.materialId || lt.id, Type: 'audio', Title: lt.title, ContentOrUrl: '', ThumbnailUrl: ov.passageText, AccessLevel: 'public' };
           }
-          if (!foundAudio || (!hasCustomOverridePassage && !isMaterialPayloadHydrated(foundAudio, 'audio'))) {
+          if (!foundAudio || (!hasCustomOverridePassage && !isMaterialPayloadHydrated(foundAudio, 'audio', { ignoreLocked: true }))) {
             clearStuckLiveTestState();
             showToast(window.isPortalDataLoading ? 'This Live Audio dictation is still syncing from server. Please try again in a moment.' : missingMatMsg('Audio'), 'warning');
             return;
@@ -4726,7 +4774,7 @@ export async function launchScheduledLiveTest(liveTestId) {
           if (!foundPassage && hasCustomOverridePassage) {
             foundPassage = { ID: lt.materialId || lt.id, Type: 'typingtest', Title: lt.title, ContentOrUrl: ov.passageText, AccessLevel: 'public' };
           }
-          if (!foundPassage || (!hasCustomOverridePassage && !isMaterialPayloadHydrated(foundPassage, 'typingtest'))) {
+          if (!foundPassage || (!hasCustomOverridePassage && !isMaterialPayloadHydrated(foundPassage, 'typingtest', { ignoreLocked: true }))) {
             clearStuckLiveTestState();
             showToast(window.isPortalDataLoading ? 'This Live Typing passage is still syncing from server. Please try again in a moment.' : missingMatMsg('Typing'), 'warning');
             return;
@@ -4959,10 +5007,42 @@ export async function launchCombinedLiveTestStage(stageIdx) {
       const applyStageOverridesToMaterial = (origMat, catKind) => {
         if (!origMat) return null;
         const cloned = normalizeMaterialRecord({ ...origMat });
+        cloned.Locked = false;
         cloned.Title = stageLt.title;
         if (!stageOv) return cloned;
         if (catKind === 'pitman' && stageOv.pitmanImageUrl && String(stageOv.pitmanImageUrl).trim()) {
           cloned.ThumbnailUrl = String(stageOv.pitmanImageUrl).trim();
+        }
+        if (catKind === 'audio') {
+          let extraObj = {};
+          if (cloned.ExtraMetaJson && cloned.ExtraMetaJson !== '-') {
+            if (typeof cloned.ExtraMetaJson === 'object') extraObj = { ...cloned.ExtraMetaJson };
+            else {
+              try { extraObj = JSON.parse(String(cloned.ExtraMetaJson)); } catch (_pe) {}
+            }
+          }
+          if (stageOv.mediaStartTime !== undefined && stageOv.mediaStartTime !== null && String(stageOv.mediaStartTime).trim() !== '') {
+            const normS = normalizeMediaClipTimeValue(stageOv.mediaStartTime);
+            cloned.MediaStartTime = normS;
+            extraObj.MediaStartTime = normS;
+          }
+          if (stageOv.mediaEndTime !== undefined && stageOv.mediaEndTime !== null && String(stageOv.mediaEndTime).trim() !== '') {
+            const normE = normalizeMediaClipTimeValue(stageOv.mediaEndTime);
+            cloned.MediaEndTime = normE;
+            extraObj.MediaEndTime = normE;
+          }
+          if (Array.isArray(stageOv.mergedAudioTracks) && stageOv.mergedAudioTracks.length > 0) {
+            const normMerged = stageOv.mergedAudioTracks.map(tr => ({
+              ...tr,
+              startTime: normalizeMediaClipTimeValue(tr && (tr.startTime ?? tr.startSec)),
+              endTime: normalizeMediaClipTimeValue(tr && (tr.endTime ?? tr.endSec))
+            }));
+            cloned.MergedAudioTracks = normMerged;
+            extraObj.MergedAudioTracks = normMerged;
+          }
+          if (Object.keys(extraObj).length > 0) {
+            cloned.ExtraMetaJson = JSON.stringify(extraObj);
+          }
         }
         const extractedOrig = _extractLiveMaterialDetails(cloned, catKind);
         const basePass = (stageOv.passageText && String(stageOv.passageText).trim())
@@ -5039,7 +5119,10 @@ export async function launchCombinedLiveTestStage(stageIdx) {
           handleMissingStage('Pitman');
         }
       } else if (stageCat === 'audio') {
-        const foundAudio = matsPool.find(m => m && sameStageMat(m.ID || m.id));
+        let foundAudio = matsPool.find(m => m && sameStageMat(m.ID || m.id));
+        if (!foundAudio && stageOv && stageOv.passageText && String(stageOv.passageText).trim()) {
+          foundAudio = { ID: stage.materialId || stageLt.id, Type: 'audio', Title: stageLt.title, ContentOrUrl: '', ThumbnailUrl: String(stageOv.passageText).trim(), AccessLevel: 'public' };
+        }
         if (foundAudio) {
           const clonedAud = applyStageOverridesToMaterial(foundAudio, 'audio');
           await startAudioDictationTestById(foundAudio.ID || foundAudio.id, { ...clonedAud, _liveTestId: stageLt.id, _liveTestObj: window.activeScheduledLiveTestObj }, true);
@@ -6639,10 +6722,11 @@ if (typeof window !== 'undefined' && !window.__rpAudioVisibilityGuardBound) {
 export function setAudioSpeed(rate, btn, wpmLabel = null, opts = {}) {
       const silent = Boolean(opts && opts.silent);
       const baseWpm = (window.isAudioSpeedSyncedWithWpm !== false && window.detectedSourceAudioBaseWpm) ? window.detectedSourceAudioBaseWpm : 80;
-      const rawComputedWpm = wpmLabel || Math.max(40, Math.min(320, Math.round((Number(rate) || 1.0) * baseWpm)));
-      const computedWpm = window.isAudioSpeedSyncedWithWpm !== false
-        ? Math.max(40, Math.min(320, Math.floor((rawComputedWpm + 1e-6) / 5) * 5))
-        : Math.max(40, Math.min(320, Math.floor((rawComputedWpm + 1e-6) / 5) * 5));
+      const parsedWpmLabel = (wpmLabel !== null && wpmLabel !== undefined && wpmLabel !== '') ? parseFloat(String(wpmLabel)) : NaN;
+      const rawComputedWpm = (Number.isFinite(parsedWpmLabel) && parsedWpmLabel > 0)
+        ? parsedWpmLabel
+        : Math.max(40, Math.min(320, Math.round((Number(rate) || 1.0) * baseWpm)));
+      const computedWpm = Math.max(40, Math.min(320, Math.floor((rawComputedWpm + 1e-6) / 5) * 5));
       currentDictationWpm = computedWpm;
       const surgeDelta = window.isVariableSpeedDictationEnabled ? (Number(window._activeSurgeWpmDelta) || 0) : 0;
       const effectiveWpm = Math.max(40, Math.min(320, computedWpm + surgeDelta));
@@ -10713,6 +10797,12 @@ window._prewarmYouTubeTrackIframe = function(ytVideoId, startSec = null, endSec 
         preMount.innerHTML = `
           <iframe id="stenoshala-youtube-prewarm" data-yt-id="${escapeHtml(String(ytVideoId))}" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(String(ytVideoId))}?autoplay=0&mute=1&enablejsapi=1&vq=tiny&playsinline=1&controls=0&modestbranding=1&rel=0&iv_load_policy=3${clipQ}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
         `;
+        const pwIframe = document.getElementById('stenoshala-youtube-prewarm');
+        if (pwIframe) {
+          pwIframe.addEventListener('load', () => {
+            try { if (pwIframe.contentWindow) pwIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_pwListenErr) {}
+          }, { once: true });
+        }
       } catch (_ytPwErr) {}
     };
 
@@ -11331,11 +11421,19 @@ if (!window.__rpYtInfoMessageListenerAttached) {
           if (!ev || typeof ev.data !== 'string' || !ev.origin) return;
           const ytOriginHost = new URL(ev.origin).hostname.toLowerCase();
           if (ytOriginHost !== 'www.youtube.com' && ytOriginHost !== 'youtube.com' && ytOriginHost !== 'www.youtube-nocookie.com' && ytOriginHost !== 'youtube-nocookie.com') return;
+          const activeYtIframe = document.getElementById('stenoshala-youtube-audio');
+          if (!activeYtIframe || !activeYtIframe.contentWindow || ev.source !== activeYtIframe.contentWindow) return;
           const parsed = JSON.parse(ev.data);
           if (parsed && parsed.event === 'onReady') {
             const authRateReady = _getAuthoritativeDictationPlaybackRate();
             const ytRateReady = Math.max(0.25, Math.min(2.0, authRateReady));
             try { sendYouTubeAudioCommand('setPlaybackRate', [ytRateReady]); } catch (_ytRr) {}
+            if (window.__rpDictationUserWantsPlaying) {
+              try {
+                sendYouTubeAudioCommand('unMute');
+                sendYouTubeAudioCommand('playVideo');
+              } catch (_ytReadyPlayErr) {}
+            }
           }
           if (parsed && parsed.event === 'infoDelivery' && parsed.info) {
             const vp = window.__rpDictationVirtualProgress;
@@ -11351,18 +11449,34 @@ if (!window.__rpYtInfoMessageListenerAttached) {
               }
             }
             if (parsed.info.playerState === 1) {
-              window.__rpYtDictationPlaying = true;
-              const authRatePlay = _getAuthoritativeDictationPlaybackRate();
-              const ytRatePlay = Math.max(0.25, Math.min(2.0, authRatePlay));
-              try { sendYouTubeAudioCommand('setPlaybackRate', [ytRatePlay]); } catch (_ytRp) {}
+              const recentlyPausedByUser = Boolean(!window.__rpDictationUserWantsPlaying && (Date.now() - (window.__rpDictationUserPausedAtMs || 0)) < 2500);
+              if (recentlyPausedByUser) {
+                window.__rpYtDictationPlaying = false;
+                try { sendYouTubeAudioCommand('pauseVideo'); } catch (_ytHoldPauseErr) {}
+              } else {
+                window.__rpYtDictationPlaying = true;
+                window.__rpDictationUserWantsPlaying = true;
+                const authRatePlay = _getAuthoritativeDictationPlaybackRate();
+                const ytRatePlay = Math.max(0.25, Math.min(2.0, authRatePlay));
+                try { sendYouTubeAudioCommand('setPlaybackRate', [ytRatePlay]); } catch (_ytRp) {}
+                if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
+              }
             } else if (parsed.info.playerState === 2 || parsed.info.playerState === 0) {
               window.__rpYtDictationPlaying = false;
-              if (parsed.info.playerState === 0 && window.activeScheduledLiveTestObj) {
-                const queue = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
-                const curIdx = Number(window.activeDictationTrackIndex || 0);
-                if (queue.length <= 1 || curIdx >= queue.length - 1) {
-                  if (typeof window._markLiveDictationCompletedOnce === 'function') {
+              const queue = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
+              const curIdx = Number(window.activeDictationTrackIndex || 0);
+              if (parsed.info.playerState === 0) {
+                if (queue.length > 1 && curIdx + 1 < queue.length && typeof window.switchDictationMergedTrack === 'function') {
+                  if (window.__rpYtAdvancingTrack !== curIdx) {
+                    window.__rpYtAdvancingTrack = curIdx;
+                    window.switchDictationMergedTrack(curIdx + 1, true, 0, { preserveWordState: true, isAutoAdvance: true });
+                  }
+                } else {
+                  window.__rpDictationUserWantsPlaying = false;
+                  if (window.activeScheduledLiveTestObj && typeof window._markLiveDictationCompletedOnce === 'function') {
                     window._markLiveDictationCompletedOnce();
+                  } else if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') {
+                    window.syncStenoshalaPlayPauseButtonUI(false);
                   }
                 }
               }
@@ -11913,7 +12027,7 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
         }
 
         const isOnLastMergedTrack = uni.tracks.length <= 1 || uni.activeIdx >= uni.tracks.length - 1;
-        if (!isOnLastMergedTrack && audioEl && !audioEl.paused && seg && seg.hasKnownDuration) {
+        if (!isOnLastMergedTrack && audioEl && !audioEl.paused && !audioEl.ended && seg && seg.hasKnownDuration) {
           const remainingTrackSec = seg.clipDurationSec - curTrackRel;
           if (remainingTrackSec <= 10) {
             if (typeof _prebufferNextMergedTrack === 'function') _prebufferNextMergedTrack(uni.activeIdx);
@@ -11930,6 +12044,16 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
                   nextPre.el.currentTime = nextStart;
                 }
               } catch (_armErr) {}
+            }
+            // Gapless pre-handoff for full tracks when next track is buffered so transition is instantaneous without decoder tail pause
+            const nextIsReady = Boolean((nextPre && nextPre.el && nextPre.el.readyState >= 2) || (queue[uni.activeIdx + 1] && queue[uni.activeIdx + 1]._cachedDataUrl));
+            const nextIsYt = Boolean(nextTr && nextTr.url && /youtube\.com|youtu\.be/i.test(String(nextTr.url)));
+            if (!nextIsYt && nextIsReady && remainingTrackSec <= 0.09 && window.__rpGaplessAdvancingFrom !== uni.activeIdx && !(window.__rpWordPauseState && window.__rpWordPauseState.stopAtSec !== null && uni.activeIdx >= Number(window.__rpWordPauseState.stopTrackIdx || 0))) {
+              window.__rpGaplessAdvancingFrom = uni.activeIdx;
+              if (typeof window.switchDictationMergedTrack === 'function') {
+                window.switchDictationMergedTrack(uni.activeIdx + 1, true, 0, { preserveWordState: true, isAutoAdvance: true });
+                return;
+              }
             }
           }
         }
@@ -13241,6 +13365,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       if (action === 'pause') {
         if (typeof window.cancel321Cue === 'function') window.cancel321Cue();
         window.__rpAudioPlaybackToken = (window.__rpAudioPlaybackToken || 0) + 1;
+        window.__rpDictationUserPausedAtMs = Date.now();
         cancelPreAudioStartAutoBeep();
         stopWordPauseYouTubeTimer();
         window.__rpYtDictationPlaying = false;
@@ -13553,13 +13678,19 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         const ytStartSec = (activeTrYt && activeTrYt.startSec > 0) ? Number(activeTrYt.startSec) : (Number(window.__rpOriginalDictationClip?.startSec || 0) || 0);
         const ytPlayRate = Math.max(0.25, Math.min(2.0, _getAuthoritativeDictationPlaybackRate()));
         window.__rpYtAdvancingTrack = null;
+        window.__rpDictationUserWantsPlaying = true;
         if (ytStartSec > 0 && (!window.__rpDictationVirtualProgress || (window.__rpDictationVirtualProgress.elapsedSec || 0) < 0.2)) {
           sendYouTubeAudioCommand('seekTo', [ytStartSec, true]);
         }
+        sendYouTubeAudioCommand('unMute');
         sendYouTubeAudioCommand('setPlaybackQuality', ['tiny']);
         sendYouTubeAudioCommand('playVideo');
         [80, 350, 900].forEach((ms) => {
-          setTimeout(() => sendYouTubeAudioCommand('setPlaybackRate', [ytPlayRate]), ms);
+          setTimeout(() => {
+            if (window.__rpDictationUserWantsPlaying || window.__rpYtDictationPlaying) {
+              sendYouTubeAudioCommand('setPlaybackRate', [ytPlayRate]);
+            }
+          }, ms);
         });
         try { if (ytIframe.contentWindow) ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_e) {}
         if (window.__rpDictationVirtualProgress) {
@@ -13576,8 +13707,20 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       }
 
       if (dictAudio && dictAudio.dataset.useTtsFallback !== 'true') {
+        if (
+          action === 'play' &&
+          !window.activeScheduledLiveTestObj &&
+          Array.isArray(window.activeDictationTrackQueue) &&
+          window.activeDictationTrackQueue.length > 1 &&
+          Number(window.activeDictationTrackIndex || 0) >= window.activeDictationTrackQueue.length - 1 &&
+          dictAudio.ended &&
+          typeof window.switchDictationMergedTrack === 'function'
+        ) {
+          window.switchDictationMergedTrack(0, true, 0, { preserveWordState: true });
+          return;
+        }
         const srcEl = dictAudio.querySelector('source');
-        const srcUrl = (srcEl ? srcEl.getAttribute('src') : dictAudio.getAttribute('src')) || '';
+        const srcUrl = (srcEl ? srcEl.getAttribute('src') : dictAudio.getAttribute('src')) || dictAudio.currentSrc || '';
         const isPlayableUrl = /^https?:\/\//i.test(srcUrl) || srcUrl.startsWith('data:audio') || srcUrl.startsWith('blob:') || srcUrl.startsWith('/');
         if (isPlayableUrl) {
           stopOtherDictationSources('html5');
@@ -15060,8 +15203,13 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
 
       if (isYouTube && ytVideoId) {
         const ytIframeEl = document.getElementById('stenoshala-youtube-audio');
-        if (ytIframeEl && typeof window._attachYouTubeReadyGate === 'function') {
-          window._attachYouTubeReadyGate(ytIframeEl);
+        if (ytIframeEl) {
+          ytIframeEl.addEventListener('load', () => {
+            try { if (ytIframeEl.contentWindow) ytIframeEl.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_ytLoadErr) {}
+          }, { once: true });
+          if (typeof window._attachYouTubeReadyGate === 'function') {
+            window._attachYouTubeReadyGate(ytIframeEl);
+          }
         }
       } else if (mediaInfo.isDrive && (!hasMergedTracks || !window.rpAudioCacheManager || typeof window.rpAudioCacheManager.prepareAndPrebuffer !== 'function')) {
         tryLoadDriveAudioIntoElement(effectiveInitialUrl, 'stenoshala-dictation-audio');
@@ -15245,8 +15393,15 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
               switchDictationMergedTrack(window.activeDictationTrackIndex + 1, true, 0, { preserveWordState: true, isAutoAdvance: true });
             } else if (window.activeScheduledLiveTestObj) {
               if (typeof window._markLiveDictationCompletedOnce === 'function') window._markLiveDictationCompletedOnce();
-            } else if (activeTrack.endSec !== null) {
-              showToast(`⏹️ Reached dictation end time (${activeTrack.endLabel}).`);
+            } else {
+              window.__rpDictationUserWantsPlaying = false;
+              if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
+              if (typeof window.updateDictationClipDurationDisplay === 'function') window.updateDictationClipDurationDisplay(dictAudioEl);
+              if (activeTrack.endSec !== null) {
+                showToast(`⏹️ Reached dictation end time (${activeTrack.endLabel}).`);
+              } else {
+                showToast('✅ Completed audio dictation!');
+              }
             }
           });
         }
@@ -15410,6 +15565,7 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
       }
 
       window.activeDictationTrackIndex = nextIdx;
+      window.__rpGaplessAdvancingFrom = null;
       window.__rpYtAdvancingTrack = null;
       const tr = queue[nextIdx];
       window.__rpOriginalDictationClip = { startSec: tr.startSec !== undefined ? tr.startSec : null, endSec: tr.endSec !== undefined ? tr.endSec : null };
@@ -15450,6 +15606,15 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
       };
 
       if (mount) {
+        // Cleanly stop previous track element before mounting the next track so orphaned audio/iframe cannot emit stray ended/rate events
+        try {
+          const prevAudioEl = document.getElementById('stenoshala-dictation-audio');
+          if (prevAudioEl) {
+            if (typeof prevAudioEl._cleanupClipBounds === 'function') prevAudioEl._cleanupClipBounds();
+            if (prevAudioEl._rpSwitchAbort && typeof prevAudioEl._rpSwitchAbort.abort === 'function') prevAudioEl._rpSwitchAbort.abort();
+            prevAudioEl.pause();
+          }
+        } catch (_prevCleanErr) {}
         if (mediaInfo.isYouTube && mediaInfo.ytVideoId) {
           window.__rpYtDictationPlaying = Boolean(autoPlayNow);
           window.__rpDictationUserWantsPlaying = Boolean(autoPlayNow);
@@ -15465,13 +15630,19 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
             prewarmedYt.style.cssText = 'width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;';
             mount.appendChild(prewarmedYt);
             ytIframeSw = prewarmedYt;
+            try { if (ytIframeSw.contentWindow) ytIframeSw.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_ytLstErr) {}
             if (autoPlayNow) {
-              try {
-                sendYouTubeAudioCommand('unMute');
-                if (effTrackStart > 0) sendYouTubeAudioCommand('seekTo', [Math.floor(effTrackStart), true]);
-                sendYouTubeAudioCommand('setPlaybackRate', [ytTargetRate]);
-                sendYouTubeAudioCommand('playVideo');
-              } catch (_ytPromErr) {}
+              const pushPromotedPlay = () => {
+                if (!window.__rpDictationUserWantsPlaying) return;
+                try {
+                  sendYouTubeAudioCommand('unMute');
+                  if (effTrackStart > 0) sendYouTubeAudioCommand('seekTo', [Math.floor(effTrackStart), true]);
+                  sendYouTubeAudioCommand('setPlaybackRate', [ytTargetRate]);
+                  sendYouTubeAudioCommand('playVideo');
+                } catch (_ytPromErr) {}
+              };
+              pushPromotedPlay();
+              [120, 450, 1000].forEach((ms) => setTimeout(pushPromotedPlay, ms));
               if (typeof window.setDictationAudioLoadingState === 'function') {
                 window.setDictationAudioLoadingState(false, 'Low-Data Audio Ready', 100);
               }
@@ -15488,11 +15659,15 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
             ytIframeSw = document.getElementById('stenoshala-youtube-audio');
             if (ytIframeSw) {
               const pushYtRate = () => {
+                try { if (ytIframeSw.contentWindow) ytIframeSw.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_ytLst2Err) {}
                 try { sendYouTubeAudioCommand('setPlaybackRate', [ytTargetRate]); } catch (_ytRateErr) {}
+                if (autoPlayNow && window.__rpDictationUserWantsPlaying) {
+                  try { sendYouTubeAudioCommand('unMute'); sendYouTubeAudioCommand('playVideo'); } catch (_ytPlErr) {}
+                }
               };
               ytIframeSw.addEventListener('load', () => {
                 pushYtRate();
-                setTimeout(pushYtRate, 500);
+                setTimeout(pushYtRate, 450);
               }, { once: true });
             }
             if (!autoPlayNow && ytIframeSw && typeof window._attachYouTubeReadyGate === 'function') {
@@ -15503,7 +15678,7 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
             startWordPauseYouTubeTimer();
             if (effTrackStart > 0 && !canPromotePrewarm) {
               setTimeout(() => {
-                if (window.__rpYtDictationPlaying) {
+                if (window.__rpYtDictationPlaying || window.__rpDictationUserWantsPlaying) {
                   sendYouTubeAudioCommand('seekTo', [Math.floor(effTrackStart), true]);
                   sendYouTubeAudioCommand('setPlaybackRate', [ytTargetRate]);
                 }
@@ -15541,6 +15716,10 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
             el.oncontextmenu = () => false;
             el.style.display = 'none';
             if (cachedBlob) el.dataset.rpFullyBufferedBlob = 'true';
+            try {
+              el.defaultPlaybackRate = preservedRate;
+              el.playbackRate = preservedRate;
+            } catch (_preRateErr) {}
             mount.appendChild(el);
           } else {
             mount.innerHTML = `
@@ -15549,6 +15728,15 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
               </audio>
             `;
             el = document.getElementById('stenoshala-dictation-audio');
+            if (el) {
+              try {
+                el.defaultPlaybackRate = preservedRate;
+                el.playbackRate = preservedRate;
+              } catch (_newRateErr) {}
+              if (initialSrc) {
+                try { el.load(); } catch (_swLdErr) {}
+              }
+            }
           }
           if (el) {
             if (el._rpSwitchAbort && typeof el._rpSwitchAbort.abort === 'function') {
@@ -15628,12 +15816,15 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
                   if (typeof window._markLiveDictationCompletedOnce === 'function') window._markLiveDictationCompletedOnce();
                 } else {
                   window.__rpDictationUserWantsPlaying = false;
+                  if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
+                  if (typeof window.updateDictationClipDurationDisplay === 'function') window.updateDictationClipDurationDisplay(el);
                   showToast('✅ Completed merged audio dictation!');
                 }
               });
             }
+            delete el.dataset.rpReadyGateBound;
             if (typeof window._attachDictationAudioReadyGate === 'function') {
-              window._attachDictationAudioReadyGate(el, mediaInfo, { isCached: Boolean(cachedBlob) });
+              window._attachDictationAudioReadyGate(el, mediaInfo, { isCached: Boolean(cachedBlob || canReusePreEl) });
             }
             window.ensureDictationProgressTicker();
             enforceCurrentTrackSpeed('track_switch_init');
@@ -15657,8 +15848,11 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
               if (cachedBlob || el.readyState >= 2) {
                 try {
                   const p = el.play();
-                  if (p && typeof p.catch === 'function') {
-                    p.catch((err) => {
+                  if (p && typeof p.then === 'function') {
+                    p.then(() => {
+                      enforceCurrentTrackSpeed('track_switch_play_resolved');
+                      if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
+                    }).catch((err) => {
                       if (err && err.name === 'AbortError') return;
                       if (err && err.name === 'NotAllowedError') {
                         window.__rpDictationUserWantsPlaying = false;
@@ -15681,11 +15875,18 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
           : `<i class="fa-solid fa-circle-check"></i> Audio Stream Ready`;
       }
       const isSwYt = Boolean(mediaInfo.isYouTube && mediaInfo.ytVideoId);
+      window.detectedSourceAudioBaseWpm = preservedBaseWpm;
+      window.isAudioSpeedSyncedWithWpm = preservedSyncEnabled;
+      if (!isSwYt) {
+        currentDictationWpm = preservedTargetWpm;
+      }
       syncDictationWpmOptionsAndBounds({ isYouTube: isSwYt });
       if (!isSwYt) {
-        window.detectedSourceAudioBaseWpm = preservedBaseWpm;
-        window.isAudioSpeedSyncedWithWpm = preservedSyncEnabled;
         currentDictationWpm = preservedTargetWpm;
+        const wpmSelEl = document.getElementById('audio-tab-target-wpm-select');
+        if (wpmSelEl && String(preservedTargetWpm)) {
+          wpmSelEl.value = String(preservedTargetWpm);
+        }
       }
       enforceCurrentTrackSpeed('track_switch_final');
       const liveSpeedBadgeSw = document.getElementById('rp-live-locked-speed-badge');
