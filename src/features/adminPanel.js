@@ -12154,6 +12154,7 @@ export async function deleteBannerItem(id, skipConfirm = false) {
     }
 
 export function handleSaveDateSpecificBanner() {
+      return rpWithActionLock('admin_save_date_banner', null, async () => {
       const dateEl = document.getElementById('date-banner-date-input') || document.getElementById('banner-specific-date-input');
       const textEl = document.getElementById('date-banner-text-input') || document.getElementById('banner-specific-text-input');
       const dateVal = dateEl ? dateEl.value.trim() : '';
@@ -12175,7 +12176,7 @@ export function handleSaveDateSpecificBanner() {
         updatedBy: portalState.currentUser?.name || 'Admin',
         updatedAt: new Date().toISOString()
       };
-      saveDateSpecificBannersMap(map);
+      await saveDateSpecificBannersMap(map);
       if (typeof logPortalAction === 'function') {
         logPortalAction('DATE_BANNER_SAVE', `Saved Date-Specific Top Banner for ${dateVal}: "${textVal}"`);
       }
@@ -12183,6 +12184,7 @@ export function handleSaveDateSpecificBanner() {
       renderAdminDateBannersTable();
       renderPromoBanner();
       showToast(`✅ Date-Specific Top Banner saved for ${dateVal}!`);
+      });
     }
 
 export function editDateSpecificBanner(dateKey) {

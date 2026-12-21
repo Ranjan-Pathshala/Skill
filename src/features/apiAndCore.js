@@ -234,6 +234,7 @@ export const AUTH_NON_RETRY_ACTIONS = {
 };
 
 export const _inFlightReadRequests = new Map();
+export const _inFlightWriteRequests = new Map();
 export const _shortReadCache = new Map();
 export const SHORT_READ_CACHE_TTL_MS = 60000;
 
@@ -1121,7 +1122,9 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
         try {
           // 1. Fast single-record hydration via getStreamRecord (no 4.5s wait behind full dashboard sync)
           if (matId) {
-            const singleRes = await apiCall('getStreamRecord', { collection: 'materials', id: matId }, true, 2, 400).catch(() => null);
+            const streamPayload = { collection: 'materials', id: matId };
+            if (opts && opts.liveTestId) streamPayload.liveTestId = String(opts.liveTestId).trim();
+            const singleRes = await apiCall('getStreamRecord', streamPayload, true, 2, 400).catch(() => null);
             const rec = (singleRes && singleRes.success)
               ? (singleRes.record || singleRes.item || (Array.isArray(singleRes.items) ? singleRes.items[0] : null))
               : null;
@@ -4470,6 +4473,7 @@ const NON_IDEMPOTENT_NO_RETRY_ACTIONS = {
   sendTelegramReport: true,
   sendTelegramBatchWebhookAlert: true,
   publishLiveTestRankList: true,
+  dispatchLiveTestAutoReminder: true,
   sendDailyCategoryTestReport: true,
   sendBatchDigestEmail: true,
   sendWeeklyProgressReport: true,
@@ -4480,7 +4484,31 @@ const NON_IDEMPOTENT_NO_RETRY_ACTIONS = {
   deleteMaterial: true,
   bulkDeleteMaterials: true,
   purgeExpiredMaterials: true,
-  deleteUser: true
+  deleteUser: true,
+  saveScheduledLiveTests: true,
+  saveBatchGroupMessage: true,
+  submitOutlineRequest: true,
+  submitStudentFeePayment: true,
+  submitBookStoreOrder: true,
+  submitBookOrder: true,
+  submitBookReview: true,
+  submitBookRefundRequest: true,
+  requestBookRefund: true,
+  submitFeedback: true,
+  manageSubtab: true,
+  saveFeeInstallmentRecord: true,
+  saveAdminBook: true,
+  saveBook: true,
+  saveAdminBookCoupon: true,
+  saveBookCoupons: true,
+  saveShorthandPad: true,
+  uploadShorthandPad: true,
+  saveFranchiseBranches: true,
+  saveSettings: true,
+  applyEnrollmentValidity: true,
+  bulkOnboardStudentsCsv: true,
+  sendBulkVerificationReminders: true,
+  createSpreadsheetBackup: true
 };
 
 const NON_CATALOG_INVALIDATING_WRITES = {
@@ -4500,11 +4528,34 @@ const NON_CATALOG_INVALIDATING_WRITES = {
   toggleStudentWishlist: true
 };
 
+function _buildWriteInFlightSignature(action, rawPayload) {
+  try {
+    const clean = {};
+    if (rawPayload && typeof rawPayload === 'object') {
+      Object.keys(rawPayload).sort().forEach((k) => {
+        if (k === '_requestId' || k === '_quietBackground' || k === '_quietPrefetch' || k === 'authSessionToken' || k === 'sessionToken' || k === 'deviceId' || k === 'authDeviceId') return;
+        clean[k] = rawPayload[k];
+      });
+    }
+    return `${action}::${JSON.stringify(clean)}`;
+  } catch (_e) {
+    return '';
+  }
+}
+
 export async function _coreApiCall(action, payload = {}, silent = false, retries = null, delay = 750, skipQueue = false) {
       const isReadAction = !!READ_ONLY_ACTIONS[action];
+      let writeInFlightKey = '';
       if (!isReadAction) {
         if (!NON_CATALOG_INVALIDATING_WRITES[action]) {
           clearShortReadApiCache();
+        }
+        // Coalesce identical concurrent mutating requests so rapid double-clicks cannot create duplicate records
+        if (action !== 'logActivity' && action !== 'saveExamDraft' && action !== 'syncUserCloudState') {
+          writeInFlightKey = _buildWriteInFlightSignature(action, payload);
+          if (writeInFlightKey && _inFlightWriteRequests.has(writeInFlightKey)) {
+            return _inFlightWriteRequests.get(writeInFlightKey);
+          }
         }
         if (payload && typeof payload === 'object' && !payload._requestId) {
           payload._requestId = 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
@@ -4515,7 +4566,8 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           retries = 2;
           if (delay === 750) delay = 550;
         } else {
-          retries = (AUTH_NON_RETRY_ACTIONS[action] || NON_IDEMPOTENT_NO_RETRY_ACTIONS[action]) ? 0 : (isReadAction ? 1 : 1);
+          // Never auto-retry non-idempotent mutating writes (only read actions retry once by default)
+          retries = (AUTH_NON_RETRY_ACTIONS[action] || NON_IDEMPOTENT_NO_RETRY_ACTIONS[action]) ? 0 : (isReadAction ? 1 : 0);
         }
       }
 
@@ -5224,11 +5276,19 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               _inFlightReadRequests.delete(cacheKey);
             }
           }
+          if (writeInFlightKey) {
+            if (_inFlightWriteRequests.get(writeInFlightKey) === execPromise) {
+              _inFlightWriteRequests.delete(writeInFlightKey);
+            }
+          }
         }
       })();
 
       if (canShortCache) {
         _inFlightReadRequests.set(cacheKey, { promise: execPromise, controller, aborted: false });
+      }
+      if (writeInFlightKey) {
+        _inFlightWriteRequests.set(writeInFlightKey, execPromise);
       }
       return execPromise;
     }
