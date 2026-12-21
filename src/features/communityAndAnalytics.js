@@ -3711,12 +3711,15 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
       if (!cfg.commonLink) {
         savedBox.innerHTML = `<div style="padding:8px 10px; border-radius:8px; border:1px dashed var(--border); font-size:11px; color:var(--text-muted); background:var(--bg);">No Common WhatsApp Group Link saved yet. Paste your official WhatsApp invite link above so new students receive it automatically.</div>`;
       } else {
-        const safeLink = escapeHtml(cfg.commonLink);
+        const sanitizedCommon = rpSanitizeUrl(String(cfg.commonLink || '').trim());
+        const safeLink = sanitizedCommon ? escapeHtml(sanitizedCommon) : '';
         savedBox.innerHTML = `
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border-radius:9px; border:1px solid rgba(16,185,129,0.35); background:rgba(16,185,129,0.08); font-size:11.5px;">
             <div style="flex:1; min-width:180px; word-break:break-all;">
               <strong style="color:#059669;"><i class="fa-brands fa-whatsapp"></i> Common WhatsApp Group:</strong>
-              <a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color:#047857; font-weight:700; text-decoration:underline; margin-left:4px;">${safeLink}</a>
+              ${safeLink
+                ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color:#047857; font-weight:700; text-decoration:underline; margin-left:4px;">${safeLink}</a>`
+                : `<span style="color:#b45309; font-weight:700; margin-left:4px;">Invalid link blocked</span>`}
             </div>
             <button type="button" class="btn btn-danger btn-sm" style="padding:3px 9px; font-size:10.5px;" onclick="window.clearAdminWhatsAppCommonLink()">
               <i class="fa-solid fa-trash-can"></i> Remove
@@ -3735,12 +3738,15 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
         batchListBox.innerHTML = groups.map((g) => {
           const safeIdJs = String(g.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
           const safeBatch = escapeHtml(String(g.batchName || 'Batch'));
-          const safeUrl = typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(String(g.groupLink || '')) : escapeHtml(String(g.groupLink || ''));
+          const sanitizedGroupUrl = rpSanitizeUrl(String(g.groupLink || '').trim());
+          const safeUrl = sanitizedGroupUrl ? escapeHtml(sanitizedGroupUrl) : '';
           return `
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border-radius:9px; border:1px solid rgba(16,185,129,0.28); background:rgba(16,185,129,0.05); font-size:11.5px;">
               <div style="flex:1; min-width:170px; line-height:1.45; word-break:break-all;">
                 <div style="font-weight:900; color:#047857;"><i class="fa-solid fa-layer-group"></i> ${safeBatch}</div>
-                <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#059669; font-weight:700; text-decoration:underline;">${safeUrl}</a>
+                ${safeUrl
+                  ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#059669; font-weight:700; text-decoration:underline;">${safeUrl}</a>`
+                  : `<span style="color:#b45309; font-weight:700;">Invalid link blocked</span>`}
               </div>
               <div style="display:flex; gap:5px; align-items:center;">
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:10.5px;" onclick="window.editAdminBatchWhatsAppGroup('${safeIdJs}')">

@@ -15,7 +15,7 @@ test('Strict Hosting Confidentiality: zero frontend/backend hosting disclosures 
   const codeGs = read('backend/Code.gs');
 
   assert.doesNotMatch(adminHtml, /fa-google-drive|Google Drive|Upload to Drive|Upload PDF to Drive|Drive Photo|Drive or Direct Link|Drive \/ HTTPS/i);
-  assert.doesNotMatch(adminJs, /fa-google-drive|Google Drive|YouTube \/ Drive \/ MP4|optional Drive file link|public Google Drive, GitHub/i);
+  assert.doesNotMatch(adminJs, /fa-google-drive|Google Drive|YouTube \/ Drive \/ MP4|YouTube \/ Drive URL|optional Drive file link|public Google Drive, GitHub/i);
   assert.doesNotMatch(adminSuite, /check Drive,|like Drive or YouTube/i);
 
   assert.ok(!mediaJs.includes('Saved to Google Drive & Sheet'), 'Shorthand pad badge must not expose backend storage');
@@ -27,6 +27,12 @@ test('Strict Hosting Confidentiality: zero frontend/backend hosting disclosures 
   assert.ok(!codeGs.includes('before Apps Script time limit'), 'Timeout message must not mention Apps Script');
   assert.ok(!codeGs.includes('Google Drive Vault'), 'Backend logs/messages must not mention Google Drive Vault');
   assert.ok(!codeGs.includes('daily Google email quota'), 'Email quota notice must stay generic');
+  assert.ok(!codeGs.includes('Missing valid public Drive File ID'), 'File reader error must not expose Drive');
+  assert.ok(!codeGs.includes('Created full Google Spreadsheet snapshot backup'), 'Backup log must not expose Spreadsheet');
+  assert.ok(!codeGs.includes('Unable to read BOOKS sheet safely'), 'Catalog error must not expose internal sheet name');
+  assert.ok(!codeGs.includes('Brand-new spreadsheet detected'), 'Migration status must not expose spreadsheet');
+  assert.ok(!codeGs.includes('Unable to access TEST_HISTORY or TEST_HISTORY_ARCHIVE sheet'), 'Archival error must not expose sheet name');
+  assert.ok(!codeGs.includes('Unable to access ACTIVITY_LOGS or ACTIVITY_LOGS_ARCHIVE sheet'), 'Log archival error must not expose sheet name');
 
   // Verify proxy diagnostic messages disclose zero hosting internals
   const samples = [
@@ -44,14 +50,21 @@ test('Strict Hosting Confidentiality: zero frontend/backend hosting disclosures 
 test('Security Hardening: email HTML escaping, outline-request IDOR guard, and link protocol sanitization', () => {
   const codeGs = read('backend/Code.gs');
   const mediaJs = read('src/features/mediaAndDictation.js');
+  const commJs = read('src/features/communityAndAnalytics.js');
 
   assert.ok(codeGs.includes('Hello <strong>\' + escapeTelegramHtml(name)'), 'Profile OTP email HTML must escape name');
   assert.ok(codeGs.includes('Dear <strong>\' + escapeTelegramHtml(pending.name)'), 'Welcome email HTML must escape pending.name');
   assert.ok(codeGs.includes('escapeTelegramHtml(pending.userId)') && codeGs.includes('escapeTelegramHtml(pending.email)'), 'Welcome email HTML must escape userId and email');
   assert.ok(codeGs.includes('if (!isStaff && !isMonitor && (!requesterId || rUid !== requesterId)) continue;'), 'handleGetOutlineRequests must reject missing requesterId for non-staff');
 
+  assert.ok(codeGs.includes('var userId = isStaff ? (payload.userId || payload._verifiedUserId) : String(payload._verifiedUserId || \'\').trim();'), 'handleGetFeedbackHistory must not trust client userId for non-staff');
+  assert.ok(codeGs.includes('var callerUid = isAdmin ? String(payload._verifiedUserId || payload.userId || \'\').trim() : String(payload._verifiedUserId || \'\').trim();'), 'handleGetBookOrders must not trust client userId for non-admin');
+  assert.ok(codeGs.includes(': (Boolean(uid) && String(r2.UserID || \'\').trim() === uid);'), 'handleGetTestHistoryDetail fallback match must enforce verified ownership');
+
   assert.ok(mediaJs.includes('const safeLinkUrl = rpSanitizeUrl(url);'), 'Notice link modal must sanitize URLs with rpSanitizeUrl');
   assert.ok(!mediaJs.includes('<a href="${escapeHtml(url)}"'), 'Notice link modal must not render unsanitized href');
+  assert.ok(commJs.includes('const sanitizedCommon = rpSanitizeUrl(String(cfg.commonLink || \'\').trim());'), 'Common WhatsApp link must be protocol-sanitized');
+  assert.ok(commJs.includes('const safeUrl = sanitizedGroupUrl ? escapeHtml(sanitizedGroupUrl) : \'\';'), 'Batch WhatsApp link must be protocol-sanitized and HTML-escaped');
 
   // Strict ES5 check on backend/Code.gs
   assert.doesNotThrow(() => new Function(codeGs));

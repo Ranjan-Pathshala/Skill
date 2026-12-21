@@ -9052,7 +9052,10 @@ function handleSubmitFeedback(payload) {
 function handleGetFeedbackHistory(payload) {
   var actorRole = String(payload._verifiedRole || '').toLowerCase().trim();
   var isStaff = (actorRole === 'admin' || actorRole === 'superadmin');
-  var userId = isStaff ? (payload.userId || payload._verifiedUserId) : (payload._verifiedUserId || payload.userId);
+  var userId = isStaff ? (payload.userId || payload._verifiedUserId) : String(payload._verifiedUserId || '').trim();
+  if (!isStaff && !userId) {
+    return { success: false, unauthorized: true, message: 'Authentication required.' };
+  }
   var feedbackList = getSheetData('FEEDBACK');
   var userFeedback = feedbackList.filter(function(f) { return String(f.UserID) === String(userId); }).reverse();
   
@@ -12048,7 +12051,7 @@ function handleGetDriveFileBase64(payload) {
   try {
     var candidateUrls = buildCandidateUrls();
     if (candidateUrls.length === 0) {
-      return { success: false, message: 'Missing valid public Drive File ID or HTTPS document URL.' };
+      return { success: false, message: 'Missing valid cloud document ID or HTTPS document URL.' };
     }
 
     var stdHeaders = {
@@ -15098,7 +15101,7 @@ function handleCreateSpreadsheetBackup(payload) {
       userId: (payload && payload.actorId) || 'SUPERADMIN',
       userName: (payload && payload.actorName) || 'Admin/Superadmin',
       activityType: 'GOOGLE_DRIVE_SNAPSHOT_BACKUP',
-      details: 'Created full Google Spreadsheet snapshot backup "' + backupName + '" (ID: ' + copiedFileId + ')'
+      details: 'Created full cloud database snapshot backup "' + backupName + '" (ID: ' + copiedFileId + ')'
     });
 
     return {
@@ -16543,7 +16546,7 @@ function handleArchiveOldTestHistoryRows(payload) {
   var mainSheet = getOrCreateSheet('TEST_HISTORY');
   var archiveSheet = getOrCreateSheet('TEST_HISTORY_ARCHIVE');
   if (!mainSheet || !archiveSheet) {
-    return { success: false, message: 'Unable to access TEST_HISTORY or TEST_HISTORY_ARCHIVE sheet.' };
+    return { success: false, message: 'Unable to access test history or archive data store.' };
   }
 
   var data = mainSheet.getDataRange().getValues();
@@ -16600,7 +16603,7 @@ function handleArchiveOldTestHistoryRows(payload) {
     userId: (payload && payload.actorId) || 'SUPERADMIN',
     userName: (payload && payload.actorName) || 'Admin/Superadmin',
     activityType: 'SHEET_ARCHIVAL_SHARDING',
-    details: 'Archived ' + archivedCount + ' TEST_HISTORY row(s) older than ' + daysThreshold + ' days into TEST_HISTORY_ARCHIVE.'
+    details: 'Archived ' + archivedCount + ' historical test record(s) older than ' + daysThreshold + ' days into archive storage.'
   });
 
   return {
@@ -16609,7 +16612,7 @@ function handleArchiveOldTestHistoryRows(payload) {
     remainingCount: keptRows.length - 1,
     daysThreshold: daysThreshold,
     lastRunAt: nowIso,
-    message: 'Archived ' + archivedCount + ' historical test record(s) older than ' + daysThreshold + ' days into TEST_HISTORY_ARCHIVE (' + (keptRows.length - 1) + ' active rows retained).'
+    message: 'Archived ' + archivedCount + ' historical test record(s) older than ' + daysThreshold + ' days into archive storage (' + (keptRows.length - 1) + ' active records retained).'
   };
 }
 
@@ -16633,7 +16636,7 @@ function handleArchiveOldActivityLogs(payload) {
   var mainSheet = getOrCreateSheet('ACTIVITY_LOGS');
   var archiveSheet = getOrCreateSheet('ACTIVITY_LOGS_ARCHIVE');
   if (!mainSheet || !archiveSheet) {
-    return { success: false, message: 'Unable to access ACTIVITY_LOGS or ACTIVITY_LOGS_ARCHIVE sheet.' };
+    return { success: false, message: 'Unable to access activity logs or archive data store.' };
   }
 
   var data = mainSheet.getDataRange().getValues();
@@ -16717,7 +16720,7 @@ function handleArchiveOldActivityLogs(payload) {
     userId: payload.actorId || 'SUPERADMIN',
     userName: payload.actorName || 'Admin/Superadmin',
     activityType: 'ACTIVITY_LOGS_ARCHIVAL',
-    details: 'Archived ' + archivedCount + ' ACTIVITY_LOGS row(s) older than ' + retentionDays + ' days into ACTIVITY_LOGS_ARCHIVE (' + activeRemaining + ' active rows retained).'
+    details: 'Archived ' + archivedCount + ' activity log(s) older than ' + retentionDays + ' days into archive storage (' + activeRemaining + ' active records retained).'
   });
 
   return {
@@ -16727,7 +16730,7 @@ function handleArchiveOldActivityLogs(payload) {
     activeLogCount: activeRemaining,
     lastRunAt: nowIso,
     retentionDays: retentionDays,
-    message: 'Archived ' + archivedCount + ' activity log(s) older than ' + retentionDays + ' days into ACTIVITY_LOGS_ARCHIVE (' + activeRemaining + ' active rows retained).'
+    message: 'Archived ' + archivedCount + ' activity log(s) older than ' + retentionDays + ' days into archive storage (' + activeRemaining + ' active records retained).'
   };
 }
 
@@ -21935,7 +21938,11 @@ function provisionPlanIncludedBookOrdersServer_(opts) {
 function handleGetFeeLedger(payload) {
   payload = payload || {};
   var role = String(payload._verifiedRole || 'user').toLowerCase().trim();
-  var uid = String(payload._verifiedUserId || payload.userId || '').trim();
+  var isStaff = (role === 'admin' || role === 'superadmin');
+  var uid = isStaff ? String(payload._verifiedUserId || payload.userId || '').trim() : String(payload._verifiedUserId || '').trim();
+  if (!isStaff && !uid) {
+    return { success: false, unauthorized: true, message: 'Authentication required.' };
+  }
   var all = getSheetData('FEE_LEDGER').slice().reverse().map(function(r) {
     var c = {};
     for (var k in r) { if (r.hasOwnProperty(k)) c[k] = r[k]; }
@@ -22285,9 +22292,12 @@ function handleGetStreamRecord(payload) {
 function handleGetTestHistoryDetail(payload) {
   payload = payload || {};
   var historyId = String(payload.historyId || '').trim();
-  var uid = String(payload._verifiedUserId || payload.userId || '').trim();
   var role = String(payload._verifiedUserRole || payload._verifiedRole || 'user').toLowerCase().trim();
   var isStaff = (role === 'admin' || role === 'superadmin');
+  var uid = isStaff ? String(payload._verifiedUserId || payload.userId || '').trim() : String(payload._verifiedUserId || '').trim();
+  if (!isStaff && !uid) {
+    return { success: false, unauthorized: true, message: 'Authentication required.' };
+  }
   var fallbackExam = String(payload.examName || '').trim().toLowerCase();
   var fallbackDate = String(payload.date || '').trim();
   if (!historyId && !fallbackExam) return { success: false, message: 'History ID required.' };
@@ -22324,7 +22334,9 @@ function handleGetTestHistoryDetail(payload) {
     if (fallbackExam) {
       for (var j = rows.length - 1; j >= 0; j--) {
         var r2 = rows[j];
-        var sameUser = !uid || String(r2.UserID || '').trim() === uid;
+        var sameUser = isStaff
+          ? (!uid || String(r2.UserID || '').trim() === uid)
+          : (Boolean(uid) && String(r2.UserID || '').trim() === uid);
         var sameExam = String(r2.ExamName || '').trim().toLowerCase() === fallbackExam;
         var rowDateIso = normalizeMatchDateIso(r2.Date || r2.Timestamp || '');
         var sameDate = !fallbackDateIso || !rowDateIso || rowDateIso === fallbackDateIso;
@@ -22473,7 +22485,7 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
       );
       if (!hasAnyLegacyData) {
         if (props) props.setProperty(migPropKey, 'DONE');
-        return { skipped: true, message: 'Brand-new spreadsheet detected; no legacy data to migrate.' };
+        return { skipped: true, message: 'Brand-new database detected; no legacy data to migrate.' };
       }
     } catch (_fastSkipErr) {}
   }
@@ -24931,7 +24943,7 @@ function handleSaveBook(payload) {
 
   var existing = getSheetData('BOOKS');
   if (!Array.isArray(existing)) {
-    return { success: false, message: 'Unable to read BOOKS sheet safely. Please retry.' };
+    return { success: false, message: 'Unable to read books catalog safely. Please retry.' };
   }
   var outRows = [];
   var updated = false;
@@ -25011,7 +25023,7 @@ function handleDeleteBook(payload) {
   if (!bid) return { success: false, message: 'Book ID is required.' };
   var existing = getSheetData('BOOKS');
   if (!Array.isArray(existing)) {
-    return { success: false, message: 'Unable to read BOOKS sheet safely. Please retry.' };
+    return { success: false, message: 'Unable to read books catalog safely. Please retry.' };
   }
   var kept = [];
   for (var i = 0; i < existing.length; i++) {
@@ -25196,8 +25208,11 @@ function handleSubmitBookOrder(payload) {
 function handleGetBookOrders(payload) {
   payload = payload || {};
   var role = String(payload._verifiedRole || 'user').toLowerCase().trim();
-  var callerUid = String(payload._verifiedUserId || payload.userId || '').trim();
   var isAdmin = (role === 'admin' || role === 'superadmin');
+  var callerUid = isAdmin ? String(payload._verifiedUserId || payload.userId || '').trim() : String(payload._verifiedUserId || '').trim();
+  if (!isAdmin && !callerUid) {
+    return { success: false, unauthorized: true, message: 'Authentication required.' };
+  }
   var rows = [];
   try { rows = getSheetData('BOOK_ORDERS') || []; } catch (_goErr) { rows = []; }
   var out = [];
