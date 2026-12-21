@@ -18252,7 +18252,10 @@ function handleReviewShorthandPad(payload) {
 
   var padId = String(payload.padId || '').trim();
   var reviewStatus = sanitizeInput(String(payload.reviewStatus || 'Reviewed').trim());
-  var reviewRemarks = sanitizeInput(String(payload.reviewRemarks || '').trim()).slice(0, 800);
+  var rawRemarks = payload.reviewerRemarks !== undefined && payload.reviewerRemarks !== null && String(payload.reviewerRemarks).trim() !== ''
+    ? payload.reviewerRemarks
+    : (payload.reviewRemarks || '');
+  var reviewRemarks = sanitizeInput(String(rawRemarks).trim()).slice(0, 800);
   if (!padId) {
     return { success: false, message: 'Missing Shorthand Pad submission ID.' };
   }
@@ -18270,6 +18273,9 @@ function handleReviewShorthandPad(payload) {
 
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0] || '').trim() === padId) {
+      var targetStudentUid = String(data[i][1] || '').trim();
+      var targetStudentName = String(data[i][2] || 'Student').trim();
+      var targetMaterialTitle = String(data[i][5] || 'Shorthand Dictation').trim();
       var targetBatches = String(data[i][3] || '').split(',').map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
       var isMonitorForTarget = false;
       for (var m = 0; m < targetBatches.length; m++) {
@@ -18293,19 +18299,60 @@ function handleReviewShorthandPad(payload) {
       });
       invalidateSheetCache('SHORTHAND_PADS');
 
+      // Notify the student via email when a review / remark is saved (non-blocking if email quota/config fails)
+      var studentEmailSent = false;
+      if (targetStudentUid && (reviewRemarks || reviewStatus)) {
+        try {
+          var targetStudentEmail = '';
+          var targetStudentRole = 'user';
+          for (var su = 0; su < usersList.length; su++) {
+            if (String(usersList[su].UserID || '').trim().toLowerCase() === targetStudentUid.toLowerCase()) {
+              targetStudentEmail = String(usersList[su].Email || '').trim();
+              targetStudentRole = String(usersList[su].Role || 'user').trim();
+              if (usersList[su].Name) targetStudentName = String(usersList[su].Name).trim();
+              break;
+            }
+          }
+          if (targetStudentEmail && targetStudentEmail.indexOf('@') !== -1) {
+            var emailSubject = 'Shorthand Notebook Reviewed: ' + targetMaterialTitle + ' (' + (reviewStatus || 'Reviewed') + ')';
+            var remarkDisplay = reviewRemarks || 'Marked as ' + (reviewStatus || 'Reviewed') + '.';
+            var plainMsg = 'Your shorthand notebook submission for "' + targetMaterialTitle + '" has been reviewed by ' + reviewerName + ' (' + roleLabel + ').\n\n'
+              + 'Status: ' + (reviewStatus || 'Reviewed') + '\n'
+              + 'Reviewer Remarks: ' + remarkDisplay + '\n\n'
+              + 'Please log in to the RP Skill Portal → Batch Monitor & Communication → Shorthand Pads to view full feedback.';
+            var htmlMsg = '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#1e293b;">'
+              + '<p>Your shorthand notebook submission for <strong>' + _escapeDailyReportHtml_(targetMaterialTitle) + '</strong> has been reviewed by <strong>' + _escapeDailyReportHtml_(reviewerName) + '</strong> (' + _escapeDailyReportHtml_(roleLabel) + ').</p>'
+              + '<p><strong>Status:</strong> ' + _escapeDailyReportHtml_(reviewStatus || 'Reviewed') + '</p>'
+              + '<div style="padding:12px 14px;border-radius:8px;background:#f0fdf4;border-left:4px solid #16a34a;margin:12px 0;">'
+              + '<strong>Reviewer Remarks:</strong><br>' + _escapeDailyReportHtml_(remarkDisplay)
+              + '</div>'
+              + '<p style="font-size:12px;color:#64748b;">Open the RP Skill Portal → Batch Monitor &amp; Communication → Shorthand Pads to view your submission.</p>'
+              + '</div>';
+            studentEmailSent = Boolean(sendPortalEmailNotification(targetStudentEmail, emailSubject, plainMsg, htmlMsg, targetStudentName, targetStudentRole));
+          }
+        } catch (_mailErr) {
+          studentEmailSent = false;
+        }
+      }
+
       handleLogActivity({
         userId: reviewerId,
         userName: reviewerName,
         activityType: 'SHORTHAND_PAD_REVIEW',
-        details: roleLabel + ' reviewed shorthand pad ' + padId + ' (' + reviewStatus + ')'
+        details: roleLabel + ' reviewed shorthand pad ' + padId + ' (' + reviewStatus + ')' + (reviewRemarks ? ' — Remark: ' + reviewRemarks.slice(0, 120) : '')
       });
 
       return {
         success: true,
-        message: 'Shorthand pad review saved successfully.',
+        message: studentEmailSent
+          ? 'Shorthand pad review saved and emailed to the student.'
+          : 'Shorthand pad review saved successfully.',
         reviewedAt: nowIso,
         reviewedBy: reviewerName,
-        reviewerRole: roleLabel
+        reviewerRole: roleLabel,
+        reviewStatus: reviewStatus || 'Reviewed',
+        reviewerRemarks: reviewRemarks,
+        studentEmailSent: studentEmailSent
       };
     }
   }

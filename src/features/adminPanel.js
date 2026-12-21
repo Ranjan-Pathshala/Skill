@@ -3620,8 +3620,32 @@ export function renderDashboardBatchMonitoringHub() {
       let batchAccSum = 0;
       let studentsWithTests = 0;
 
+      // Pre-index history and today's auto-nudges in O(N+M) so Batch Monitor never freezes with large datasets
+      const historyByUidMap = new Map();
+      for (let hi = 0; hi < allHistoryPool.length; hi++) {
+        const hRec = allHistoryPool[hi];
+        const hUid = String((hRec && (hRec.UserID || hRec.userId)) || '').trim();
+        if (!hUid) continue;
+        let bucket = historyByUidMap.get(hUid);
+        if (!bucket) {
+          bucket = [hRec];
+          historyByUidMap.set(hUid, bucket);
+        } else {
+          bucket.push(hRec);
+        }
+      }
+      const nudgedTodayUidSet = new Set();
+      for (let qi = 0; qi < allBatchPrivateQueries.length; qi++) {
+        const qRec = allBatchPrivateQueries[qi];
+        if (!qRec) continue;
+        if (String(qRec.timestamp || '').slice(0, 10) === todayIso && /Auto-Nudge|Daily Study Target/i.test(String(qRec.message || ''))) {
+          const qUid = String(qRec.studentUserId || '').trim();
+          if (qUid) nudgedTodayUidSet.add(qUid);
+        }
+      }
+
       const studentRows = Array.from(rosterMap.values()).map(stu => {
-        const stuTests = allHistoryPool.filter(h => String(h.UserID || h.userId || '').trim() === stu.userId);
+        const stuTests = historyByUidMap.get(stu.userId) || [];
         const testsCount = stuTests.length;
         const avgWpm = stuTests.length > 0
           ? (stuTests.reduce((s, r) => s + (parseFloat(r.WPM || r.wpm || r.NetSpeed || r.netSpeed) || 0), 0) / stuTests.length)
@@ -3641,11 +3665,7 @@ export function renderDashboardBatchMonitoringHub() {
           if (requiredTargetAcc > 0 && a < requiredTargetAcc * 0.85) return false;
           return true;
         }));
-        const alreadyNudgedToday = allBatchPrivateQueries.some(q =>
-          String(q.studentUserId || '') === stu.userId &&
-          String(q.timestamp || '').slice(0, 10) === todayIso &&
-          /Auto-Nudge|Daily Study Target/i.test(String(q.message || ''))
-        );
+        const alreadyNudgedToday = nudgedTodayUidSet.has(stu.userId);
         if (practicedToday) activeTodayCount++;
         if (testsCount > 0) {
           studentsWithTests++;

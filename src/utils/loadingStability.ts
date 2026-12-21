@@ -396,3 +396,54 @@ export function isNonLockingFloatingOverlayId(id: unknown): boolean {
 export function shouldResetWeakVaultSyncedKeys(_vaultLength: number, _syncedKeysSize: number): boolean {
   return false;
 }
+
+export interface CatalogLoadingInput {
+  itemCount: number;
+  isPortalDataLoading?: boolean;
+  isTypeInFlight?: boolean;
+  isTypeLoaded?: boolean;
+  hasUser?: boolean;
+  isOfflineOrFailed?: boolean;
+  hasActiveFilter?: boolean;
+}
+
+/**
+ * Ensures catalog tabs show a Loading state instead of misleading
+ * "No matching items / Reset Search & Filters" while initial data is still loading.
+ */
+export function shouldShowCatalogLoadingState(input: CatalogLoadingInput): boolean {
+  if (!input || Number(input.itemCount || 0) > 0) return false;
+  if (input.isOfflineOrFailed) return false;
+  if (input.isPortalDataLoading || input.isTypeInFlight) return true;
+  if (input.hasUser && !input.isTypeLoaded && !input.hasActiveFilter) return true;
+  return false;
+}
+
+export interface LiveTestButtonReadinessInput extends LiveTestReadinessInput {
+  hasMaterialLink?: boolean;
+  hasCustomPassage?: boolean;
+  isPrewarmFailed?: boolean;
+  isTypeLoaded?: boolean;
+}
+
+export type LiveTestButtonState = 'ready' | 'loading' | 'unavailable';
+
+/**
+ * Distinguishes honestly between:
+ *  - 'loading': linked material metadata/payload is genuinely still loading
+ *  - 'unavailable': loading finished (or prewarm failed) and no usable material/passage exists
+ *  - 'ready': Start / Reattempt Live Test can launch cleanly
+ */
+export function resolveLiveTestCardButtonState(input: LiveTestButtonReadinessInput): LiveTestButtonState {
+  if (!input) return 'unavailable';
+  if (input.hasCustomPassage) return 'ready';
+  if (input.isMaterialReady) {
+    if (isLiveTestCardPassageLoading(input)) return 'loading';
+    return 'ready';
+  }
+  if (input.isPortalDataLoading) return 'loading';
+  if (input.isPrewarmFailed) return 'unavailable';
+  if (input.hasMaterialLink && input.isTypeLoaded) return 'unavailable';
+  return 'loading';
+}
+

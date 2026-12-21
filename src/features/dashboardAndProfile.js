@@ -20,7 +20,7 @@ import { resolveAuthoritativeFooterStats, resolveHomeworkDateSelection } from '.
 import { ensureChartJs, ensureD3 } from '../utils/lazyScripts.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryNode } from '../utils/cardErrorBoundary.ts';
-import { buildCompactSwrMaterialsPayload, buildCompactTypeMaterialsSignature } from '../utils/loadingStability.ts';
+import { buildCompactSwrMaterialsPayload, buildCompactTypeMaterialsSignature, shouldShowCatalogLoadingState } from '../utils/loadingStability.ts';
 import { readFileAsDataUrlSafe } from '../utils/fileReadHelpers.ts';
 
 const populateAdminValidityTargetDropdown = (...args) => (typeof window.populateAdminValidityTargetDropdown === 'function' ? window.populateAdminValidityTargetDropdown(...args) : undefined);
@@ -4265,6 +4265,37 @@ if (typeof window !== 'undefined' && !window.__rpIdlePrefetchInteractionBound) {
       window.addEventListener('pointerdown', _markInteract, { passive: true, capture: true });
       window.addEventListener('keydown', _markInteract, { passive: true, capture: true });
     }
+const _failedMaterialTabsState = {};
+
+export function isMaterialTypeLoaded(type) {
+  const normType = String(type || '').toLowerCase().trim();
+  if (!normType) return false;
+  if (_loadedMaterialTabsState[normType]) return true;
+  const mats = Array.isArray(portalState.materialsData) ? portalState.materialsData : [];
+  return mats.some(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, normType) : String(m.Type || m.type || '').toLowerCase().trim() === normType));
+}
+
+export function isMaterialTypeLoading(type, opts = {}) {
+  const normType = String(type || '').toLowerCase().trim();
+  const isOfflineOrFailed = (typeof navigator !== 'undefined' && navigator.onLine === false)
+    || Boolean(window._rpMaterialsLoadFailed)
+    || Boolean(_failedMaterialTabsState[normType]);
+  return shouldShowCatalogLoadingState({
+    itemCount: Number(opts?.itemCount || 0),
+    isPortalDataLoading: Boolean(window.isPortalDataLoading),
+    isTypeInFlight: Boolean(_inFlightMaterialChecks[normType]),
+    isTypeLoaded: isMaterialTypeLoaded(normType),
+    hasUser: Boolean(portalState.currentUser),
+    isOfflineOrFailed,
+    hasActiveFilter: Boolean(opts?.hasActiveFilter)
+  });
+}
+
+if (typeof window !== 'undefined') {
+  window.isMaterialTypeLoaded = isMaterialTypeLoaded;
+  window.isMaterialTypeLoading = isMaterialTypeLoading;
+}
+
 export function prefetchCoreMaterialTabsIdle() {
       const scopeSig = _getMatSwrUserScopeSig();
       if (!portalState.currentUser || _idleMaterialPrefetchStartedForSig === scopeSig) return;
@@ -4274,43 +4305,52 @@ export function prefetchCoreMaterialTabsIdle() {
         if (conn?.saveData || eff === 'slow-2g' || eff === '2g') return;
       } catch (_cErr) {}
       _idleMaterialPrefetchStartedForSig = scopeSig;
-      const coreTypes = ['audio', 'pitman', 'typingtest', 'cbttest', 'pdf'];
+      const coreTypes = ['audio', 'pitman', 'typingtest', 'cbttest', 'word', 'pdf', 'videocourse', 'learningtyping'];
       let cursor = 0;
+      let activeWorkers = 0;
+      const MAX_CONCURRENCY = 2;
 
       const scheduleNext = (delayMs) => {
-        const runStep = async () => {
+        const runStep = () => {
           if (!portalState.currentUser || _getMatSwrUserScopeSig() !== scopeSig) return;
           if (cursor >= coreTypes.length) return;
-          // Pause idle prefetch whenever user is actively interacting or a foreground load is running
-          const recentlyInteracted = _rpLastUserInteractionAtMs > 0 && (Date.now() - _rpLastUserInteractionAtMs) < 1800;
-          const hasForegroundLoad = Boolean(
+          const recentlyInteracted = _rpLastUserInteractionAtMs > 0 && (Date.now() - _rpLastUserInteractionAtMs) < 900;
+          const hasHeavyForeground = Boolean(
             recentlyInteracted ||
-            _inFlightDashboardSyncPromise ||
-            (window._activeApiControllers && window._activeApiControllers.size > 0) ||
             document.getElementById('global-loader')?.style.display === 'flex'
           );
-          if (hasForegroundLoad) {
-            scheduleNext(2000);
+          if (hasHeavyForeground) {
+            scheduleNext(1000);
             return;
           }
-          const t = coreTypes[cursor++];
-          const alreadyMem = (Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
-            .some(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, t) : String(m.Type || m.type || '').toLowerCase().trim() === t));
-          if (alreadyMem) {
-            _writeMatSwrCache(t, portalState.materialsData, portalState.subtabsData);
-            scheduleNext(250);
-            return;
-          }
-          const swr = _readMatSwrCache(t);
-          if (swr && swr.materials.length > 0) {
-            mergeMaterialsByType(t, swr.materials, swr.subtabs, { skipCache: true });
-            scheduleNext(250);
-            return;
-          }
-          if (!_inFlightMaterialChecks[t]) {
+          while (activeWorkers < MAX_CONCURRENCY && cursor < coreTypes.length) {
+            const t = coreTypes[cursor++];
+            const alreadyMem = (Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
+              .some(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, t) : String(m.Type || m.type || '').toLowerCase().trim() === t));
+            if (alreadyMem) {
+              if (!_loadedMaterialTabsState[t]) {
+                _loadedMaterialTabsState[t] = {
+                  checkedAt: Date.now(),
+                  sig: buildMaterialsTypeSignature(t, portalState.materialsData, portalState.subtabsData)
+                };
+              }
+              continue;
+            }
+            const swr = _readMatSwrCache(t);
+            if (swr && swr.materials.length > 0) {
+              mergeMaterialsByType(t, swr.materials, swr.subtabs, { skipCache: true });
+              _loadedMaterialTabsState[t] = {
+                checkedAt: Date.now() - 60000,
+                sig: buildMaterialsTypeSignature(t, portalState.materialsData, portalState.subtabsData)
+              };
+              continue;
+            }
+            if (_inFlightMaterialChecks[t]) continue;
+            activeWorkers++;
             const p = apiCall('getMaterials', { type: t, _quietBackground: true }, true)
               .then((res) => {
                 if (res && res.success && Array.isArray(res.materials)) {
+                  delete _failedMaterialTabsState[t];
                   const normMats = res.materials.map(r => (typeof normalizeMaterialRecord === 'function' ? normalizeMaterialRecord(r) : r));
                   mergeMaterialsByType(t, normMats, res.subtabs);
                   _writeMatSwrCache(t, normMats, res.subtabs);
@@ -4321,29 +4361,37 @@ export function prefetchCoreMaterialTabsIdle() {
                   if ((t === 'audio' || t === 'pitman' || t === 'typingtest' || t === 'cbttest') && typeof renderLiveTestsEverywhere === 'function') {
                     renderLiveTestsEverywhere();
                   }
+                  const activeTabLow = String(portalState.activeTab || '').toLowerCase();
+                  if ((activeTabLow === t) || (activeTabLow === 'words' && t === 'word')) {
+                    if (t === 'word') { buildAlphabetBar(); populateWordsCategoryDropdown(); renderWords(); }
+                    else if (t === 'pitman') renderPitmanSubtabs();
+                    else if (t === 'cbttest' && typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
+                    else if (t === 'videocourse' && typeof renderVideoCourseView === 'function') renderVideoCourseView();
+                    else if (t === 'audio' || t === 'pdf') renderSubtabs(t);
+                  }
                 }
               })
               .catch(() => {})
               .finally(() => {
+                activeWorkers = Math.max(0, activeWorkers - 1);
                 if (_inFlightMaterialChecks[t] === p) delete _inFlightMaterialChecks[t];
+                if (cursor < coreTypes.length) scheduleNext(180);
               });
             _inFlightMaterialChecks[t] = p;
-            try { await p; } catch (_e) {}
           }
-          scheduleNext(550);
         };
 
         setTimeout(() => {
           if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-            window.requestIdleCallback(() => { runStep(); }, { timeout: 3500 });
+            window.requestIdleCallback(() => { runStep(); }, { timeout: 1200 });
           } else {
             runStep();
           }
         }, delayMs);
       };
 
-      // Wait briefly after initial dashboard paint so initial render & user interactions never compete with prefetch
-      scheduleNext(2600);
+      // Begin staggered background prefetch promptly after dashboard paint so every tab opens near-instantly
+      scheduleNext(600);
     }
 if (typeof window !== 'undefined') {
       window.prefetchCoreMaterialTabsIdle = prefetchCoreMaterialTabsIdle;
@@ -4470,7 +4518,9 @@ export async function loadMaterials(type, silent = true) {
         return _inFlightMaterialChecks[normType];
       }
       const firstLoadPromise = (async () => {
+        let settledFailed = false;
         try {
+          delete _failedMaterialTabsState[normType];
           const res = await apiCall('getMaterials', { type: normType }, true);
           if (res && res.success) {
             const incomingMats = Array.isArray(res.materials)
@@ -4482,19 +4532,27 @@ export async function loadMaterials(type, silent = true) {
               checkedAt: Date.now(),
               sig: buildMaterialsTypeSignature(normType, portalState.materialsData, portalState.subtabsData)
             };
-            renderByType();
             if (normType === 'cbttest' && incomingMats.length === 0 && typeof syncPortalDataInBackground === 'function') {
               syncPortalDataInBackground(false);
             }
+          } else {
+            settledFailed = true;
+            _failedMaterialTabsState[normType] = Date.now();
           }
+        } catch (_firstErr) {
+          settledFailed = true;
+          _failedMaterialTabsState[normType] = Date.now();
         } finally {
           if (_inFlightMaterialChecks[normType] === firstLoadPromise) {
             delete _inFlightMaterialChecks[normType];
           }
+          renderByType();
         }
       })();
       firstLoadPromise._rpEpoch = activeEpoch;
       _inFlightMaterialChecks[normType] = firstLoadPromise;
+      // Trigger immediate Loading state render while firstLoadPromise is in-flight
+      renderByType();
       return firstLoadPromise;
     }
 

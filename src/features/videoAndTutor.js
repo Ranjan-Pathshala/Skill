@@ -112,7 +112,10 @@ export function renderVideoCourseList(subtab = 'ALL') {
 
       if (list.length === 0) {
         container.innerHTML = '';
-        if (window.isPortalDataLoading) {
+        const isVcLoading = (typeof window.isMaterialTypeLoading === 'function')
+          ? window.isMaterialTypeLoading('videocourse', { itemCount: 0, hasActiveFilter: Boolean(query || subtab !== 'ALL') })
+          : Boolean(window.isPortalDataLoading);
+        if (isVcLoading) {
           container.appendChild(createInlineDataLoadStatusEl(true, true, container.id));
         } else {
           const vcOffline = (typeof navigator !== 'undefined' && navigator.onLine === false) || Boolean(window._rpMaterialsLoadFailed);

@@ -2680,7 +2680,14 @@ export function renderPitmanList(filterSubtab = 'ALL') {
         });
       }
       grid.classList.toggle('rp-single-card-grid', items.length === 1);
-      if (items.length === 0 && !window.isPortalDataLoading) {
+      if (items.length === 0) {
+        const isPitLoading = (typeof window.isMaterialTypeLoading === 'function')
+          ? window.isMaterialTypeLoading('pitman', { itemCount: 0, hasActiveFilter: Boolean(searchQuery || filterSubtab !== 'ALL') })
+          : Boolean(window.isPortalDataLoading);
+        if (isPitLoading) {
+          grid.innerHTML = `<div class="rp-catalog-loading-state" style="grid-column: 1 / -1; text-align:center; padding:36px 18px; color:var(--text-muted); font-weight:700;"><i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:8px;"></i> Loading Pitman exercises…</div>`;
+          return;
+        }
         const pitEmptyOffline = (typeof navigator !== 'undefined' && navigator.onLine === false) || Boolean(window._rpMaterialsLoadFailed);
         const hasAnyMaterials = Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0;
         if (pitEmptyOffline && !hasAnyMaterials && typeof window.renderCatalogRetryState === 'function') {
@@ -3260,7 +3267,15 @@ export function renderWords(debounced = false, preserveWindow = false) {
 
     const visibleEntries = startIndex > 0 ? orderedEntries.slice(startIndex) : orderedEntries;
     const highlightSerial = Number(window._rpWordsHighlightSerial || 0);
-    if (visibleEntries.length === 0 && !window.isPortalDataLoading) {
+    if (visibleEntries.length === 0) {
+      const hasWordFilter = Boolean((document.getElementById('word-search')?.value || '').trim() || (document.getElementById('word-category-filter')?.value || 'ALL') !== 'ALL');
+      const isWordsLoading = (typeof window.isMaterialTypeLoading === 'function')
+        ? window.isMaterialTypeLoading('word', { itemCount: 0, hasActiveFilter: hasWordFilter })
+        : Boolean(window.isPortalDataLoading);
+      if (isWordsLoading) {
+        grid.innerHTML = `<div class="rp-catalog-loading-state" style="grid-column: 1 / -1; text-align:center; padding:36px 18px; color:var(--text-muted); font-weight:700;"><i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:8px;"></i> Loading Words &amp; Outlines…</div>`;
+        return;
+      }
       const wordsOffline = (typeof navigator !== 'undefined' && navigator.onLine === false) || Boolean(window._rpMaterialsLoadFailed);
       const hasAnyWords = Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0;
       if (wordsOffline && !hasAnyWords && typeof window.renderCatalogRetryState === 'function') {
@@ -3753,7 +3768,15 @@ export function renderMaterialsList(type, filterSubtab) {
       const acc = String(m.AccessLevel || 'public').toLowerCase();
       return getEnrollmentFilterBucket(acc, getCachedPerms(m));
     });
-    if (items.length === 0 && !window.isPortalDataLoading) {
+    if (items.length === 0) {
+      const isMatLoading = (typeof window.isMaterialTypeLoading === 'function')
+        ? window.isMaterialTypeLoading(normalizedTargetType, { itemCount: 0, hasActiveFilter: Boolean((document.getElementById(`${normalizedTargetType}-search`)?.value || '').trim()) })
+        : Boolean(window.isPortalDataLoading);
+      if (isMatLoading) {
+        const label = normalizedTargetType === 'audio' ? 'audio dictations' : 'PDFs';
+        grid.innerHTML = `<div class="rp-catalog-loading-state" style="grid-column: 1 / -1; text-align:center; padding:36px 18px; color:var(--text-muted); font-weight:700;"><i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:8px;"></i> Loading ${label}…</div>`;
+        return;
+      }
       const matOffline = (typeof navigator !== 'undefined' && navigator.onLine === false) || Boolean(window._rpMaterialsLoadFailed);
       const hasAnyMats = Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0;
       if (matOffline && !hasAnyMats && typeof window.renderCatalogRetryState === 'function') {

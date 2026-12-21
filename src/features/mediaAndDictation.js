@@ -25,7 +25,7 @@ import { normalizeUniversalSourceUrl } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
 import { isStrictAudioDictationReport } from '../utils/evaluationEngine.ts';
 import { buildAllowedDictationWpmOptions, clampDictationWpmForSource } from '../utils/performanceHelpers.ts';
-import { invalidateMemoizedJsonStorage, isLiveTestCardPassageLoading, readMemoizedJsonStorage } from '../utils/loadingStability.ts';
+import { invalidateMemoizedJsonStorage, isLiveTestCardPassageLoading, readMemoizedJsonStorage, resolveLiveTestCardButtonState } from '../utils/loadingStability.ts';
 import { readFileAsDataUrlSafe } from '../utils/fileReadHelpers.ts';
 
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -3270,46 +3270,59 @@ window.openMyLiveTestScorecard = function(liveTestId, fromAdminPanel = false, at
     };
 
 function _isLiveTestMaterialHydratedForCard(lt) {
-      if (!lt) return true;
+      if (!lt) return false;
       const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type, lt);
+      const matsPool = (Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0)
+        ? portalState.materialsData
+        : ((portalState.adminData && Array.isArray(portalState.adminData.materials)) ? portalState.adminData.materials : []);
+      const cbtPool = (typeof getAllAvailableCbtTests === 'function') ? getAllAvailableCbtTests() : [];
+      const findMatByCatAndId = (cat, idLow) => (cat === 'cbttest'
+        ? cbtPool.find((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === idLow)
+        : null) || matsPool.find((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === idLow);
       if (catLow === 'combined' && Array.isArray(lt.combinedParts) && lt.combinedParts.length > 0) {
         return lt.combinedParts.every((part) => {
           const pOv = part && part.customOverrides;
           if (pOv && pOv.passageText && String(pOv.passageText).trim()) return true;
+          const pCat = normalizeLiveTestCategoryKey(part.category || 'typingtest', part) || 'typingtest';
           const pMatId = String((part && part.materialId) || '').trim();
-          if (!pMatId) return true;
-          const pMatLow = pMatId.toLowerCase();
-          const pMat = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === pMatLow);
-          return Boolean(pMat && isMaterialPayloadHydrated(pMat, part.category || '', { ignoreLocked: true }));
+          if (!pMatId) return false;
+          const pMat = findMatByCatAndId(pCat, pMatId.toLowerCase());
+          return Boolean(pMat && isMaterialPayloadHydrated(pMat, pCat, { ignoreLocked: true }));
         });
       }
       if (lt.customOverrides && lt.customOverrides.passageText && String(lt.customOverrides.passageText).trim()) {
         return true;
       }
       const matId = String(lt.materialId || '').trim();
-      if (!matId) return true;
-      const matLow = matId.toLowerCase();
-      const mat = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim().toLowerCase() === matLow);
+      if (!matId) {
+        // Without a materialId or custom passage, only ready if at least one matching material exists in pool
+        if (catLow === 'cbttest') return cbtPool.length > 0;
+        return matsPool.some((m) => m && _matchLiveTestCategoryToken(m.Type || m.type) === catLow && isMaterialPayloadHydrated(m, catLow, { ignoreLocked: true }));
+      }
+      const mat = findMatByCatAndId(catLow, matId.toLowerCase());
       return Boolean(mat && isMaterialPayloadHydrated(mat, catLow, { ignoreLocked: true }));
     }
 
 function _buildLiveTestListStructuralSig(items, nowMs, extraPrefix = '') {
       const loadingFlag = window.isPortalDataLoading ? 1 : 0;
       const matsCount = Array.isArray(portalState.materialsData) ? portalState.materialsData.length : 0;
-      return `${extraPrefix}|L=${loadingFlag}|M=${matsCount}|` + (items || []).map(lt => {
+      const failCount = _liveTestMaterialPrewarmFailed ? _liveTestMaterialPrewarmFailed.size : 0;
+      return `${extraPrefix}|L=${loadingFlag}|M=${matsCount}|F=${failCount}|` + (items || []).map(lt => {
         const sMs = new Date(lt.startTime).getTime();
         const eMs = new Date(lt.endTime).getTime();
         const phase = nowMs < sMs ? 'up' : (nowMs < eMs ? 'live' : 'end');
         const ann = getLiveTestResultAnnouncementState(lt);
         const stInfo = _collectLiveTestParticipantsAndUserStatus(lt);
         const matReady = _isLiveTestMaterialHydratedForCard(lt) ? 1 : 0;
+        const matFail = (lt.materialId && _liveTestMaterialPrewarmFailed.has(String(lt.materialId).trim().toLowerCase())) ? 1 : 0;
         const meta = _resolveLiveTestCardMeta(lt);
         const ovSig = lt.customOverrides ? `${lt.customOverrides.wordFrom || ''}-${lt.customOverrides.wordTo || ''}-${(lt.customOverrides.passageText || '').length}` : '';
-        return `${lt.id}:${phase}:${ann.announced ? 1 : 0}:${stInfo.attempted ? 1 : 0}:${stInfo.userRank}/${stInfo.totalParticipants}:${matReady}:${meta.wordCount || 0}:${meta.questionCount || 0}:${meta.evalDuration || 0}:${lt.category}:${lt.title}:${lt.targetBatch}:${lt.evalRuleKey || ''}:${lt.materialId || ''}:${ovSig}`;
+        return `${lt.id}:${phase}:${ann.announced ? 1 : 0}:${stInfo.attempted ? 1 : 0}:${stInfo.userRank}/${stInfo.totalParticipants}:${matReady}:${matFail}:${meta.wordCount || 0}:${meta.questionCount || 0}:${meta.evalDuration || 0}:${lt.category}:${lt.title}:${lt.targetBatch}:${lt.evalRuleKey || ''}:${lt.materialId || ''}:${ovSig}`;
       }).join('||');
     }
 
 const _liveTestMaterialPrewarmInFlight = new Set();
+const _liveTestMaterialPrewarmFailed = new Set();
 
 function _prewarmUnhydratedLiveTestMaterials(items) {
       if (!Array.isArray(items) || items.length === 0) return;
@@ -3348,17 +3361,25 @@ function _prewarmUnhydratedLiveTestMaterials(items) {
           .then((hydrated) => {
             didHydrate = Boolean(hydrated && isMaterialPayloadHydrated(hydrated, type, { ignoreLocked: true }));
             if (didHydrate) {
-              const tabGrid = document.getElementById('dedicated-livetests-grid');
-              if (tabGrid) delete tabGrid.dataset.rpRenderSig;
-              const dashStrip = document.getElementById('dashboard-live-tests-strip');
-              if (dashStrip) delete dashStrip.dataset.rpRenderSig;
-              if (portalState.activeTab === 'livetests') renderDedicatedLiveTestsTab();
-              renderLiveTestsEverywhere();
+              _liveTestMaterialPrewarmFailed.delete(keyLow);
+            } else {
+              _liveTestMaterialPrewarmFailed.add(keyLow);
             }
+            const tabGrid = document.getElementById('dedicated-livetests-grid');
+            if (tabGrid) delete tabGrid.dataset.rpRenderSig;
+            const dashStrip = document.getElementById('dashboard-live-tests-strip');
+            if (dashStrip) delete dashStrip.dataset.rpRenderSig;
+            if (portalState.activeTab === 'livetests') renderDedicatedLiveTestsTab();
+            renderLiveTestsEverywhere();
           })
-          .catch(() => {})
+          .catch(() => {
+            _liveTestMaterialPrewarmFailed.add(keyLow);
+            const tabGrid = document.getElementById('dedicated-livetests-grid');
+            if (tabGrid) delete tabGrid.dataset.rpRenderSig;
+            if (portalState.activeTab === 'livetests') renderDedicatedLiveTestsTab();
+          })
           .finally(() => {
-            setTimeout(() => _liveTestMaterialPrewarmInFlight.delete(keyLow), didHydrate ? 15000 : 1000);
+            setTimeout(() => _liveTestMaterialPrewarmInFlight.delete(keyLow), didHydrate ? 15000 : 12000);
           });
       });
     }
@@ -3584,15 +3605,28 @@ export function renderDedicatedLiveTestsTab() {
         }[catLow] || { label: 'Live Test', icon: 'fa-tower-broadcast', color: '#2563eb', bg: 'linear-gradient(135deg,#1e3a8a,#0d9488)' };
 
         const meta = _resolveLiveTestCardMeta(lt);
-        const isMetaStillLoading = isLiveTestCardPassageLoading({
+        const hasCustomPassage = Boolean(lt.customOverrides && lt.customOverrides.passageText && String(lt.customOverrides.passageText).trim());
+        const ltMatKeyLow = String(lt.materialId || '').trim().toLowerCase();
+        const isPrewarmFailed = Boolean(ltMatKeyLow && _liveTestMaterialPrewarmFailed.has(ltMatKeyLow));
+        const isTypeLoadedNow = (typeof window.isMaterialTypeLoaded === 'function')
+          ? window.isMaterialTypeLoaded(catLow === 'combined' ? 'typingtest' : catLow)
+          : false;
+        const liveBtnState = resolveLiveTestCardButtonState({
           category: catLow,
           isMaterialReady: meta.isMaterialReady,
           isPortalDataLoading: Boolean(window.isPortalDataLoading),
           wordCount: meta.wordCount,
           strokeCount: meta.strokeCount,
-          questionCount: meta.questionCount
+          questionCount: meta.questionCount,
+          hasMaterialLink: Boolean(ltMatKeyLow),
+          hasCustomPassage,
+          isPrewarmFailed,
+          isTypeLoaded: isTypeLoadedNow
         });
+        const isMetaStillLoading = liveBtnState === 'loading';
+        const isMaterialUnavailable = liveBtnState === 'unavailable';
         const disabledLoadingLiveBtnHtml = `<button type="button" class="btn btn-secondary btn-sm" disabled aria-disabled="true" data-rp-lt-loading-btn="1" style="opacity:0.76; cursor:not-allowed; background:var(--border); color:var(--text-muted);" title="Loading passage info… Please wait"><i class="fa-solid fa-spinner fa-spin"></i> Loading passage…</button>`;
+        const unavailableLiveBtnHtml = `<button type="button" class="btn btn-secondary btn-sm" data-rp-lt-unavailable-btn="1" style="opacity:0.86; background:var(--border); color:var(--text-muted);" onclick="if(typeof refreshLiveTestsFromServer==='function') refreshLiveTestsFromServer(this)" title="Linked material is currently unavailable or not synced. Click to retry sync."><i class="fa-solid fa-triangle-exclamation"></i> Sync Material</button>`;
         const announceState = getLiveTestResultAnnouncementState(lt);
         const attemptStatus = _collectLiveTestParticipantsAndUserStatus(lt);
         const batchLocked = isBatchLockedForUser(lt);
@@ -3617,7 +3651,9 @@ export function renderDedicatedLiveTestsTab() {
           const reattemptBtnHtml = canPaidReattempt
             ? (isMetaStillLoading
               ? disabledLoadingLiveBtnHtml
-              : `<button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-rotate-right"></i> Reattempt Live Test</button>`)
+              : (isMaterialUnavailable
+                ? unavailableLiveBtnHtml
+                : `<button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-rotate-right"></i> Reattempt Live Test</button>`))
             : '';
           if (announceState.announced) {
             const myAcc = Number(ur._a ?? ur.AccuracyPercentage ?? ur.accuracyPercentage ?? 0).toFixed(1);
@@ -3656,9 +3692,11 @@ export function renderDedicatedLiveTestsTab() {
           statusHtml = `<span class="rp-lt-status-pill mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px; display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; max-width:100%;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="● LIVE · Ends in " data-lt-suffix="">● LIVE · Ends in ${liveRemLabel}</span>`;
           actionHtml = isMetaStillLoading
             ? disabledLoadingLiveBtnHtml
-            : `
+            : (isMaterialUnavailable
+              ? unavailableLiveBtnHtml
+              : `
             <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
-          `;
+          `);
         } else if (isUp) {
           const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
           const untilLabel = formatLiveTestCountdown(secsUntil);
@@ -11199,14 +11237,28 @@ function bindWordPauseToHtml5Audio(audioEl) {
       if (!audioEl || audioEl.dataset.rpWordPauseBound === 'true') return;
       audioEl.dataset.rpWordPauseBound = 'true';
       const unmuteAfterSeek = () => {
+        if (audioEl._rpSeekUnmuteTimer) {
+          clearTimeout(audioEl._rpSeekUnmuteTimer);
+          audioEl._rpSeekUnmuteTimer = null;
+        }
         if (audioEl.dataset.rpSeekMuted === 'true' || audioEl.dataset.rpClipSeekMuted === 'true') {
           audioEl.muted = false;
+          if (audioEl.volume === 0) audioEl.volume = 1;
           delete audioEl.dataset.rpSeekMuted;
           delete audioEl.dataset.rpClipSeekMuted;
           delete audioEl.dataset.rpPrevMuted;
         }
         delete audioEl.dataset.pendingWordRangeSeekSec;
       };
+      const scheduleSafeUnmute = (delayMs = 850) => {
+        if (audioEl._rpSeekUnmuteTimer) clearTimeout(audioEl._rpSeekUnmuteTimer);
+        audioEl._rpSeekUnmuteTimer = setTimeout(() => {
+          audioEl._rpSeekUnmuteTimer = null;
+          unmuteAfterSeek();
+        }, delayMs);
+      };
+      audioEl._rpScheduleSafeUnmute = scheduleSafeUnmute;
+      audioEl._rpUnmuteAfterSeek = unmuteAfterSeek;
       const enforceWordRangeSeekOnElement = (forceIfBeforeStart = true) => {
         const st = window.__rpWordPauseState;
         if (!st) return;
@@ -11296,8 +11348,11 @@ function bindWordPauseToHtml5Audio(audioEl) {
             return;
           }
         }
-        if (audioEl.dataset.rpSeekMuted === 'true') {
-          unmuteAfterSeek();
+        if (audioEl.dataset.rpSeekMuted === 'true' || audioEl.dataset.rpClipSeekMuted === 'true') {
+          const clipMinStart = Number(audioEl.dataset.clipStartSec || 0) || 0;
+          if (audioEl.currentTime >= Math.max(0, clipMinStart - 0.75) || !audioEl._rpSeekUnmuteTimer) {
+            unmuteAfterSeek();
+          }
         }
 
         // Path A: Exact unified passage-to-audio timestamp stop (supports multi-track & cropped ranges!)
@@ -11644,6 +11699,12 @@ window._attachDictationAudioReadyGate = function(audioEl, mediaInfo, opts = {}) 
         if (audioEl.dataset.rpPlayWhenLoaded === 'true') {
           delete audioEl.dataset.rpPlayWhenLoaded;
           if (audioEl.dataset.rpUserPaused !== 'true') {
+            if (window.isVariableSpeedDictationEnabled && typeof window.applyCurrentWpmSurgeRate === 'function') {
+              window.applyCurrentWpmSurgeRate(false);
+            } else {
+              _reapplyAuthoritativeDictationSpeed('canplaythrough_play');
+            }
+            if (typeof audioEl._rpScheduleSafeUnmute === 'function') audioEl._rpScheduleSafeUnmute(700);
             audioEl.dataset.skipNextAutoBeep = 'true';
             audioEl.play().catch(() => {});
           }
@@ -13647,6 +13708,19 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
             dictAudio.dataset.rpPrevMuted = dictAudio.muted ? 'true' : 'false';
             dictAudio.muted = true;
             dictAudio.dataset.rpClipSeekMuted = 'true';
+            if (typeof dictAudio._rpScheduleSafeUnmute === 'function') {
+              dictAudio._rpScheduleSafeUnmute(950);
+            } else {
+              setTimeout(() => {
+                if (myPlayToken === window.__rpAudioPlaybackToken && dictAudio.dataset.rpClipSeekMuted === 'true') {
+                  dictAudio.muted = false;
+                  if (dictAudio.volume === 0) dictAudio.volume = 1;
+                  delete dictAudio.dataset.rpClipSeekMuted;
+                  delete dictAudio.dataset.rpSeekMuted;
+                  delete dictAudio.dataset.rpPrevMuted;
+                }
+              }, 950);
+            }
           }
           try { if (dictAudio.readyState >= 1) dictAudio.currentTime = rangeStartSec; } catch (_rsErr) {}
           dictAudio.dataset.skipNextAutoBeep = 'true';
@@ -13732,6 +13806,19 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
             dictAudio.dataset.rpPrevMuted = dictAudio.muted ? 'true' : 'false';
             dictAudio.muted = true;
             dictAudio.dataset.rpClipSeekMuted = 'true';
+            if (typeof dictAudio._rpScheduleSafeUnmute === 'function') {
+              dictAudio._rpScheduleSafeUnmute(950);
+            } else {
+              setTimeout(() => {
+                if (myPlayToken === window.__rpAudioPlaybackToken && dictAudio.dataset.rpClipSeekMuted === 'true') {
+                  dictAudio.muted = false;
+                  if (dictAudio.volume === 0) dictAudio.volume = 1;
+                  delete dictAudio.dataset.rpClipSeekMuted;
+                  delete dictAudio.dataset.rpSeekMuted;
+                  delete dictAudio.dataset.rpPrevMuted;
+                }
+              }, 950);
+            }
             try {
               if (dictAudio.readyState >= 1) dictAudio.currentTime = effClipStart;
               else dictAudio.load();
@@ -15837,6 +15924,19 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
                   el.dataset.rpPrevMuted = el.muted ? 'true' : 'false';
                   el.muted = true;
                   el.dataset.rpClipSeekMuted = 'true';
+                  if (typeof el._rpScheduleSafeUnmute === 'function') {
+                    el._rpScheduleSafeUnmute(1100);
+                  } else {
+                    setTimeout(() => {
+                      if (el.dataset.rpClipSeekMuted === 'true') {
+                        el.muted = false;
+                        if (el.volume === 0) el.volume = 1;
+                        delete el.dataset.rpClipSeekMuted;
+                        delete el.dataset.rpSeekMuted;
+                        delete el.dataset.rpPrevMuted;
+                      }
+                    }, 1100);
+                  }
                 }
               } else if (el.readyState >= 1 && Number(el.currentTime || 0) > 0.25) {
                 try { el.currentTime = 0; } catch (_seekZeroErr) {}
@@ -16091,6 +16191,19 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
                   audioEl.dataset.rpPrevMuted = audioEl.muted ? 'true' : 'false';
                   audioEl.muted = true;
                   audioEl.dataset.rpClipSeekMuted = 'true';
+                  if (typeof audioEl._rpScheduleSafeUnmute === 'function') {
+                    audioEl._rpScheduleSafeUnmute(1100);
+                  } else {
+                    setTimeout(() => {
+                      if (audioEl.dataset.rpClipSeekMuted === 'true') {
+                        audioEl.muted = false;
+                        if (audioEl.volume === 0) audioEl.volume = 1;
+                        delete audioEl.dataset.rpClipSeekMuted;
+                        delete audioEl.dataset.rpSeekMuted;
+                        delete audioEl.dataset.rpPrevMuted;
+                      }
+                    }, 1100);
+                  }
                 }
                 audioEl.dataset.rpUserPaused = 'false';
                 audioEl.dataset.rpSessionStarted = 'true';
@@ -18093,30 +18206,54 @@ window.adjustShorthandPadLightboxZoom = function(delta) {
         if (lbl) lbl.textContent = pct + '%';
     };
 
+let _shorthandPadsInFlight = null;
+let _shorthandPadsLastLoadedAt = 0;
+
 window.loadShorthandPadsFromServer = async function(targetContext = 'batchhub', showToastOnDone = false) {
         if (!portalState.currentUser || !portalState.currentUser.userId) return;
         const listEl = document.getElementById(targetContext === 'admin' ? 'admin-shorthand-pads-list' : 'batchhub-shorthand-pads-list');
-        if (listEl) {
+        const hasCache = Array.isArray(window.__serverShorthandPadsCache);
+        const now = Date.now();
+        // Fast render from recent cache when switching tabs so Batch Monitor never stalls on duplicate fetches
+        if (!showToastOnDone && hasCache && (now - _shorthandPadsLastLoadedAt) < 15000) {
+            window.renderShorthandPadsGallery(targetContext);
+            return;
+        }
+        if (hasCache && window.__serverShorthandPadsCache.length > 0 && !showToastOnDone) {
+            window.renderShorthandPadsGallery(targetContext);
+        } else if (listEl && !hasCache) {
             listEl.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 20px; color: var(--text-muted); font-size: 12.5px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading shorthand pad submissions from server...</div>';
         }
-        try {
-            const res = await apiCall('getShorthandPads', {}, true);
-            if (res && res.success) {
-                window.__serverShorthandPadsCache = Array.isArray(res.pads) ? res.pads : [];
-                window.__canReviewShorthandPads = Boolean(res.canReview);
-                window.renderShorthandPadsGallery('batchhub');
-                window.renderShorthandPadsGallery('admin');
-                if (showToastOnDone && typeof showToast === 'function') {
-                    showToast(`Loaded ${window.__serverShorthandPadsCache.length} shorthand pad submission(s) from server.`);
-                }
-            } else {
-                throw new Error((res && (res.message || res.error)) || 'Failed to fetch shorthand pads');
-            }
-        } catch (err) {
-            if (listEl) {
-                listEl.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 18px; color: #dc2626; font-size: 12.5px; border: 1px dashed rgba(220,38,38,0.35); border-radius: 10px;">Unable to load shorthand pad submissions from server (${escapeHtml(err.message || 'Error')}).</div>`;
-            }
+        if (_shorthandPadsInFlight && !showToastOnDone) {
+            try { await _shorthandPadsInFlight; } catch (_e) {}
+            window.renderShorthandPadsGallery(targetContext);
+            return;
         }
+        const reqPromise = (async () => {
+            try {
+                const res = await apiCall('getShorthandPads', {}, true);
+                if (res && res.success) {
+                    window.__serverShorthandPadsCache = Array.isArray(res.pads) ? res.pads : [];
+                    window.__canReviewShorthandPads = Boolean(res.canReview);
+                    _shorthandPadsLastLoadedAt = Date.now();
+                    window.renderShorthandPadsGallery('batchhub');
+                    window.renderShorthandPadsGallery('admin');
+                    if (showToastOnDone && typeof showToast === 'function') {
+                        showToast(`Loaded ${window.__serverShorthandPadsCache.length} shorthand pad submission(s) from server.`);
+                    }
+                } else {
+                    throw new Error((res && (res.message || res.error)) || 'Failed to fetch shorthand pads');
+                }
+            } catch (err) {
+                if (listEl && !hasCache) {
+                    listEl.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 18px; color: #dc2626; font-size: 12.5px; border: 1px dashed rgba(220,38,38,0.35); border-radius: 10px;">Unable to load shorthand pad submissions from server (${escapeHtml(err.message || 'Error')}).</div>`;
+                }
+            } finally {
+                if (_shorthandPadsInFlight === reqPromise) _shorthandPadsInFlight = null;
+            }
+        })();
+        _shorthandPadsInFlight = reqPromise;
+        return reqPromise;
     };
 
 window.__rpShorthandPadsUiState = window.__rpShorthandPadsUiState || {
@@ -18427,14 +18564,33 @@ window.renderShorthandPadsGallery = function(targetContext = 'batchhub', opts = 
 window.submitShorthandPadReview = async function(padId, targetContext = 'batchhub') {
         const statusEl = document.getElementById(`pad-review-status-${targetContext}-${padId}`);
         const remarksEl = document.getElementById(`pad-review-remarks-${targetContext}-${padId}`);
+        const nextStatus = statusEl ? statusEl.value : 'Reviewed';
+        const nextRemarks = remarksEl ? remarksEl.value.trim() : '';
         try {
             const res = await apiCall('reviewShorthandPad', {
                 padId: padId,
-                reviewStatus: statusEl ? statusEl.value : 'Reviewed',
-                reviewerRemarks: remarksEl ? remarksEl.value.trim() : ''
+                reviewStatus: nextStatus,
+                reviewerRemarks: nextRemarks,
+                reviewRemarks: nextRemarks
             });
             if (res && res.success) {
-                if (typeof showToast === 'function') showToast('Shorthand pad review saved!');
+                // Optimistically update local cache so reviewer & student immediately see saved remark
+                if (Array.isArray(window.__serverShorthandPadsCache)) {
+                    const targetRow = window.__serverShorthandPadsCache.find(p => String(p && p.PadID || '') === String(padId));
+                    if (targetRow) {
+                        targetRow.ReviewStatus = res.reviewStatus || nextStatus;
+                        targetRow.ReviewerRemarks = (res.reviewerRemarks !== undefined ? res.reviewerRemarks : nextRemarks);
+                        targetRow.ReviewedBy = res.reviewedBy || targetRow.ReviewedBy || '';
+                        targetRow.ReviewerRole = res.reviewerRole || targetRow.ReviewerRole || '';
+                        targetRow.ReviewedAt = res.reviewedAt || new Date().toISOString();
+                    }
+                    window.renderShorthandPadsGallery('batchhub');
+                    window.renderShorthandPadsGallery('admin');
+                }
+                _shorthandPadsLastLoadedAt = 0;
+                if (typeof showToast === 'function') {
+                    showToast(res.studentEmailSent ? 'Review saved & emailed to student!' : 'Shorthand pad review saved!');
+                }
                 window.loadShorthandPadsFromServer(targetContext, false);
             } else {
                 throw new Error((res && (res.message || res.error)) || 'Could not save review');

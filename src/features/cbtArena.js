@@ -17,6 +17,7 @@ import { CBT_BOOKMARKS_STORAGE_KEY, CBT_MISTAKES_STORAGE_KEY } from './weakVault
 import { getPunctRuleModeLabel } from '../utils/evaluationEngine.ts';
 import { computeBatchAndAllIndiaPercentile, computeCbtSectionTimeAnalytics } from '../utils/enterpriseHelpers.ts';
 import { readFileAsTextSafe } from '../utils/fileReadHelpers.ts';
+import { isKnownStaticHost } from '../core/config.ts';
 
 const renderCbtSectionsBar = (...args) => (typeof window.renderCbtSectionsBar === 'function' ? window.renderCbtSectionsBar(...args) : undefined);
 const renderCbtPalette = (...args) => (typeof window.renderCbtPalette === 'function' ? window.renderCbtPalette(...args) : undefined);
@@ -70,7 +71,7 @@ function _readCachedRemoteCbtQuestions(url) {
       if (!key) return null;
       if (_cbtRemoteQuestionsMemCache.has(key)) return _cbtRemoteQuestionsMemCache.get(key);
       try {
-        const raw = sessionStorage.getItem(_CBT_REMOTE_Q_CACHE_PREFIX + key);
+        const raw = sessionStorage.getItem(_CBT_REMOTE_Q_CACHE_PREFIX + key) || localStorage.getItem(_CBT_REMOTE_Q_CACHE_PREFIX + key);
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed) && parsed.length > 0) {
@@ -88,7 +89,11 @@ function _writeCachedRemoteCbtQuestions(url, questions) {
       _cbtRemoteQuestionsMemCache.set(key, questions);
       try {
         if (questions.length <= 250) {
-          sessionStorage.setItem(_CBT_REMOTE_Q_CACHE_PREFIX + key, JSON.stringify(questions));
+          const json = JSON.stringify(questions);
+          sessionStorage.setItem(_CBT_REMOTE_Q_CACHE_PREFIX + key, json);
+          if (json.length < 250000) {
+            localStorage.setItem(_CBT_REMOTE_Q_CACHE_PREFIX + key, json);
+          }
         }
       } catch (_e) {}
 }
@@ -667,7 +672,10 @@ export function renderCbtTestCatalog() {
       if (tests.length === 0) {
         container.classList.remove('rp-single-card-grid');
         container.innerHTML = '';
-        if (window.isPortalDataLoading) {
+        const isCbtLoading = (typeof window.isMaterialTypeLoading === 'function')
+          ? window.isMaterialTypeLoading('cbttest', { itemCount: 0, hasActiveFilter: Boolean(query || activeCbtCategoryFilter !== 'ALL') })
+          : Boolean(window.isPortalDataLoading);
+        if (isCbtLoading) {
           container.appendChild(createInlineDataLoadStatusEl(true));
         } else {
           const cbtOffline = (typeof navigator !== 'undefined' && navigator.onLine === false) || Boolean(window._rpMaterialsLoadFailed);
@@ -1228,12 +1236,20 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         if (typeof window.showInstantPortalActionLoader === 'function') {
           window.showInstantPortalActionLoader('Loading CBT Exam…', foundRaw?.title || 'Syncing questions…', 25000);
         }
-        await resolveOrHydrateMaterialRecord(rawMatId, {
-          type: 'cbttest',
-          materialId: rawMatId,
-          liveTestId: activeLiveIdForCbt,
-          ignoreEpoch: isLiveCbtLaunch
-        });
+        // Fetch material payload and evaluation rules in parallel to cut cold-start latency in half
+        if (!_hasAnyCbtRuleInState()) _hydrateCbtRulesFromLocalCache();
+        const parallelTasks = [
+          resolveOrHydrateMaterialRecord(rawMatId, {
+            type: 'cbttest',
+            materialId: rawMatId,
+            liveTestId: activeLiveIdForCbt,
+            ignoreEpoch: isLiveCbtLaunch
+          })
+        ];
+        if (!_hasAnyCbtRuleInState()) {
+          parallelTasks.push(ensureCbtEvaluationRulesLoaded(false).catch(() => null));
+        }
+        await Promise.all(parallelTasks);
         if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) {
           if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
           return;
@@ -1445,9 +1461,10 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
               window.showInstantPortalActionLoader('Loading CBT Exam…', found.title || 'Preparing Question Paper', 25000);
             }
             let remoteText = '';
+            const canUseMediaProxy = !isKnownStaticHost() && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false;
             if (rUrl.includes('drive.google.com') || rUrl.includes('docs.google.com')) {
               const driveMatch = rUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || rUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-              if (driveMatch && driveMatch[1] && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+              if (driveMatch && driveMatch[1] && canUseMediaProxy) {
                 try {
                   const pResp = await timedCbtFetch(`/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=file`, { credentials: 'same-origin' });
                   const pCt = String(pResp.headers.get('content-type') || '').toLowerCase();
@@ -1470,7 +1487,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
                 fetchUrl = fetchUrl.replace(/[?&]dl=0\b/i, (m) => m[0] + 'dl=1');
                 if (!/[?&]dl=1\b/i.test(fetchUrl)) fetchUrl += (fetchUrl.includes('?') ? '&' : '?') + 'dl=1';
               }
-              if (window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+              if (canUseMediaProxy) {
                 try {
                   const resp = await timedCbtFetch(`/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`, { credentials: 'same-origin' });
                   const rCt = String(resp.headers.get('content-type') || '').toLowerCase();

@@ -2237,10 +2237,14 @@ window.findExistingWordInWordsTabData = function(rawWord) {
     const globalPool = (portalState.globalData && Array.isArray(portalState.globalData.materials))
       ? portalState.globalData.materials
       : ((window.globalData && Array.isArray(window.globalData.materials)) ? window.globalData.materials : []);
-    const pool = primaryPool.length > 0 ? primaryPool : globalPool;
+    const pool = (primaryPool.length > 0 && globalPool.length > 0 && globalPool !== primaryPool)
+      ? [...primaryPool, ...globalPool]
+      : (primaryPool.length > 0 ? primaryPool : globalPool);
     const firstId = pool[0] ? String(pool[0].ID || pool[0].id || '') : '';
+    const midIdx = pool.length > 2 ? Math.floor(pool.length / 2) : -1;
+    const midId = midIdx >= 0 && pool[midIdx] ? String(pool[midIdx].ID || pool[midIdx].id || '') : '';
     const lastId = pool.length > 0 && pool[pool.length - 1] ? String(pool[pool.length - 1].ID || pool[pool.length - 1].id || '') : '';
-    const sig = `${pool.length}:${firstId}:${lastId}`;
+    const sig = `${pool.length}:${firstId}:${midId}:${lastId}`;
     if (_rpWordLookupSig !== sig) {
       const nextMap = new Map();
       const pushWordKey = (k, item) => {

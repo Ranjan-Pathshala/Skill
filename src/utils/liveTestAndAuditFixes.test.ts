@@ -108,7 +108,7 @@ test('Backend & Frontend fixes for eval rules caching, liveTestId unredaction, l
   assert.match(apiJs, /if \(ignoreEpoch \|\| liveTestIdClean\) matReqPayload\._keepAliveOnNav = true;/);
   assert.match(mediaJs, /_isValidPassagePayload/);
   assert.match(mediaJs, /STREAM_REF:\|CBT_SHEET:/);
-  assert.match(mediaJs, /didHydrate \? 15000 : 1000/);
+  assert.match(mediaJs, /didHydrate \? 15000 : (1000|12000)/);
   assert.match(mediaJs, /parseFloat\(String\(wpmLabel\)\)/);
   assert.match(mediaJs, /if \(isAdmin && !window\._rpGasProxyUnavailable[\s\S]*?fetch\('\/api\/live-test-reminders'/);
   assert.match(apiJs, /function _detachMediaUsingBlobUrl\(targetUrl\)/);

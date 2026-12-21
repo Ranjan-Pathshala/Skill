@@ -1777,9 +1777,15 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                     }
                 }, 260);
             } else if (!hasRemainingUnprocessed) {
-                const histPoolA = Array.isArray(portalState.globalData && portalState.globalData.userHistory) ? portalState.globalData.userHistory.length : 0;
-                const histPoolB = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList.length : 0;
-                window.__rpWeakVaultBackfillSettledSig = `${currentUid}|${histPoolA}|${histPoolB}|${vault.length}`;
+                const arrA = Array.isArray(portalState.globalData && portalState.globalData.userHistory) ? portalState.globalData.userHistory : [];
+                const arrB = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [];
+                const histEdgeKey = (arr) => {
+                    if (!arr.length) return '0';
+                    const f = arr[0] || {};
+                    const l = arr[arr.length - 1] || {};
+                    return `${arr.length}:${String(f.ResultID || f.resultId || f.Timestamp || f.Date || '')}:${String(l.ResultID || l.resultId || l.Timestamp || l.Date || '')}`;
+                };
+                window.__rpWeakVaultBackfillSettledSig = `${currentUid}|${histEdgeKey(arrA)}|${histEdgeKey(arrB)}|${vault.length}`;
                 if (window.__rpWeakVaultPendingCloudSync) {
                     window.__rpWeakVaultPendingCloudSync = false;
                     if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
@@ -1811,9 +1817,15 @@ window.seedWeakVaultFromHistoryOrMaterials = function() {
             window.__rpWeakVaultBackfillSettledSig = '';
             try { localStorage.setItem(`${WEAK_VAULT_STORAGE_KEY}::${currentUid}`, '[]'); } catch (e) {}
         }
-        const histPoolA = Array.isArray(portalState.globalData && portalState.globalData.userHistory) ? portalState.globalData.userHistory.length : 0;
-        const histPoolB = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList.length : 0;
-        const fastSig = `${currentUid}|${histPoolA}|${histPoolB}|${vault.length}`;
+        const arrA = Array.isArray(portalState.globalData && portalState.globalData.userHistory) ? portalState.globalData.userHistory : [];
+        const arrB = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [];
+        const histEdgeKey = (arr) => {
+            if (!arr.length) return '0';
+            const f = arr[0] || {};
+            const l = arr[arr.length - 1] || {};
+            return `${arr.length}:${String(f.ResultID || f.resultId || f.Timestamp || f.Date || '')}:${String(l.ResultID || l.resultId || l.Timestamp || l.Date || '')}`;
+        };
+        const fastSig = `${currentUid}|${histEdgeKey(arrA)}|${histEdgeKey(arrB)}|${vault.length}`;
         if (!window.__rpWeakVaultBackfillTimer && window.__rpWeakVaultBackfillSettledSig === fastSig) {
             return vault;
         }
