@@ -738,7 +738,7 @@ export function saveUserDailyPracticeGoal(customVal) {
       const val = Math.max(50, Math.min(25000, parseInt(rawVal) || 1000));
       if (input) input.value = val;
       const key = portalState.currentUser ? `rp_daily_goal_${portalState.currentUser.userId}` : 'rp_daily_goal_default';
-      localStorage.setItem(key, String(val));
+      try { localStorage.setItem(key, String(val)); } catch (_dgLsErr) {}
       if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#view-planner-goals', false);
       renderDailyPracticeGoalUI();
       logPortalAction('SET_DAILY_GOAL', `Set Personal Daily Practice Goal to ${val} words`);
@@ -1867,7 +1867,7 @@ export function startToppersCarouselAutoScroll() {
           return;
         }
         const track = document.getElementById('toppers-autoscroll-track');
-        if (!track || track.offsetParent === null) return;
+        if (!track || track.children.length <= 1 || track.offsetParent === null) return;
         if (track.scrollWidth <= track.clientWidth + 4) return;
         if (track.scrollLeft + track.clientWidth >= track.scrollWidth - 8) {
           track.scrollTo({ left: 0, behavior: 'smooth' });

@@ -18475,30 +18475,44 @@ function enforceBatchValidityAutoFreeTierForRow(userRow, rowIndex, userSheet, us
 }
 
 function sweepExpiredBatchValiditiesToFreeTier() {
+  var findExpiredIndices_ = function(usersList, todayIso) {
+    var out = [];
+    for (var fi = 0; fi < usersList.length; fi++) {
+      var fu = usersList[fi];
+      var fRole = String(fu.Role || 'user').toLowerCase().trim();
+      var fEmail = String(fu.Email || '').toLowerCase().trim();
+      if (fRole === 'admin' || fRole === 'superadmin' || isPrimarySuperadminEmail(fEmail)) continue;
+      var fPrefs = readUserSettingsFromRow(fu, false);
+      var fValidUntil = String(fPrefs.enrollmentValidUntil || '').trim();
+      if (!fValidUntil || fValidUntil === '-') continue;
+      var fRawB = String(fu.Batch || '').trim();
+      var fCurBatch = (!fRawB || fRawB === '-' || fRawB.toLowerCase() === 'general batch' || fRawB.toLowerCase() === 'free tier') ? 'RP-Trail' : fRawB;
+      if (todayIso > fValidUntil && fCurBatch.toLowerCase() !== 'rp-trail') {
+        out.push({ idx: fi, user: fu, prefs: fPrefs, curBatch: fCurBatch });
+      }
+    }
+    return out;
+  };
+  var preTodayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+  var preUsers = getSheetData('USERS');
+  if (!preUsers.length || findExpiredIndices_(preUsers, preTodayIso).length === 0) {
+    return 0;
+  }
   var doSweep_ = function() {
     var userSheet = getOrCreateSheet('USERS');
     var users = getSheetData('USERS');
     if (!users.length) return 0;
     var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+    var expiredItems = findExpiredIndices_(users, todayIso);
     var switchedCount = 0;
-    for (var i = 0; i < users.length; i++) {
-      var u = users[i];
-      var roleVal = String(u.Role || 'user').toLowerCase().trim();
-      var emailVal = String(u.Email || '').toLowerCase().trim();
-      if (roleVal === 'admin' || roleVal === 'superadmin' || isPrimarySuperadminEmail(emailVal)) continue;
-      var prefs = readUserSettingsFromRow(u, false);
-      var validUntil = String(prefs.enrollmentValidUntil || '').trim();
-      if (!validUntil || validUntil === '-') continue;
-      var rawB = String(u.Batch || '').trim();
-      var curBatch = (!rawB || rawB === '-' || rawB.toLowerCase() === 'general batch' || rawB.toLowerCase() === 'free tier') ? 'RP-Trail' : rawB;
-      if (todayIso > validUntil && curBatch.toLowerCase() !== 'rp-trail') {
-        prefs.previousBatch = curBatch;
-        prefs.autoSwitchedToFreeTier = true;
-        prefs.autoSwitchedAt = new Date().toISOString();
-        setRowNamedColumns(userSheet, 'USERS', i + 2, { 'Batch': 'RP-Trail' });
-        syncUserReadableColumns(userSheet, i + 2, u, prefs);
-        switchedCount++;
-      }
+    for (var i = 0; i < expiredItems.length; i++) {
+      var item = expiredItems[i];
+      var prefs = item.prefs;
+      prefs.previousBatch = item.curBatch;
+      prefs.autoSwitchedToFreeTier = true;
+      prefs.autoSwitchedAt = new Date().toISOString();
+      syncUserReadableColumns(userSheet, item.idx + 2, item.user, prefs, false, { 'Batch': 'RP-Trail' });
+      switchedCount++;
     }
     if (switchedCount > 0) {
       invalidateSheetCache('USERS');

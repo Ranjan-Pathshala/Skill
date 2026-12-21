@@ -2985,6 +2985,7 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
                 totalUsers: resolvedDashStats.totalUsers,
                 totalVisits: resolvedDashStats.totalVisits
               };
+              window._rpFooterStatsMemCache = resolvedDashStats;
               try {
                 localStorage.setItem('rp_public_footer_stats_cache_v1', JSON.stringify(resolvedDashStats));
               } catch (_fsCacheErr) {}
@@ -3057,7 +3058,7 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
             }
             if (dashRes.evaluationRulesMap && typeof dashRes.evaluationRulesMap === 'object') {
               portalState.allEvaluationRules = { ...dashRes.evaluationRulesMap };
-              localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules));
+              try { localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules)); } catch (_erLsErr) {}
             }
             if (dashRes.maintenance && typeof dashRes.maintenance === 'object') {
               saveMaintenanceConfigToStorage(dashRes.maintenance, false);
