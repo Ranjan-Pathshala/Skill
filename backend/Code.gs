@@ -21,7 +21,7 @@ function authorizeAllPortalPermissions() {
     }
   }
   if (!ss) {
-    throw new Error('No active Google Sheet found. Open your Google Sheet -> Extensions -> Apps Script, paste Code.gs there, and run authorizeAllPortalPermissions() again (or set SPREADSHEET_ID in Script Properties).');
+    throw new Error('No active portal data store found. Verify your server binding and run authorizeAllPortalPermissions() again (or configure SPREADSHEET_ID).');
   }
   DbConnectionManager.open();
   try {
@@ -43,7 +43,7 @@ function setupAndRepairAllSheets() {
   try {
     var ss = DbConnectionManager.getSpreadsheet();
     if (!ss) {
-      throw new Error('No active Google Sheet found. Bind Code.gs to your Google Sheet or set SPREADSHEET_ID in Script Properties.');
+      throw new Error('No active portal data store found. Bind the backend data source or set SPREADSHEET_ID in configuration.');
     }
     var report = initSheets(true);
     try {
@@ -6800,7 +6800,7 @@ function handleForgetPassword(payload) {
         userId: user.UserID || 'USER',
         userName: userName,
         activityType: 'PASSWORD_RESET_COMPLETED',
-        details: 'Email 2FA OTP verified & hashed password updated in Google Sheet for ' + email
+        details: 'Email 2FA OTP verified & hashed password updated in portal database for ' + email
       });
       return {
         success: true,
@@ -6863,7 +6863,7 @@ function handleUpdateProfile(payload) {
           'Best Regards,\nRP Skill Security Cell',
           '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">' +
             '<h2 style="margin:0 0 12px 0;color:#4f46e5;">🔐 Profile Update 2FA Verification</h2>' +
-            '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + name + '</strong>, enter this 6-digit Email OTP to authorize and save your profile update:</p>' +
+            '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + escapeTelegramHtml(name) + '</strong>, enter this 6-digit Email OTP to authorize and save your profile update:</p>' +
             '<div style="background:#eef2ff;border:2px dashed #4f46e5;border-radius:10px;padding:16px;text-align:center;margin:16px 0;">' +
               '<span style="font-size:28px;font-weight:900;letter-spacing:6px;color:#312e81;">' + profileOtp + '</span>' +
             '</div>' +
@@ -11476,7 +11476,7 @@ function handleGetOutlineRequests(payload) {
     var r = fbRows[i];
     if (String(r.Category || '').trim() !== 'Outline Query') continue;
     var rUid = String(r.UserID || '').trim();
-    if (!isStaff && !isMonitor && requesterId && rUid !== requesterId) continue;
+    if (!isStaff && !isMonitor && (!requesterId || rUid !== requesterId)) continue;
 
     var rawMsg = String(r.Message || '');
     var wordMatch = rawMsg.match(/Word:\s*"([^"]+)"/i);
@@ -12795,17 +12795,17 @@ function handleVerifyMfaOtp(payload) {
           'Best Regards,\nExamination & Academic Cell\nRP Skill | Ranjan Pathshala',
           '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:580px;margin:0 auto;padding:24px;border:1px solid #cbd5e1;border-top:5px solid #10b981;border-radius:14px;background:#ffffff;color:#0f172a;">' +
             '<h2 style="margin:0 0 10px 0;color:#059669;font-size:20px;">🎉 Registration Completed — Welcome to RP Skill | Ranjan Pathshala!</h2>' +
-            '<p style="font-size:14px;line-height:1.6;color:#334155;">Dear <strong>' + pending.name + '</strong>, your email verification is complete and your official candidate account is now active:</p>' +
+            '<p style="font-size:14px;line-height:1.6;color:#334155;">Dear <strong>' + escapeTelegramHtml(pending.name) + '</strong>, your email verification is complete and your official candidate account is now active:</p>' +
             '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px;margin:16px 0;font-size:13.5px;line-height:1.85;color:#0f172a;">' +
-              '<div><strong>User ID:</strong> <code style="background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:4px;font-weight:bold;">' + pending.userId + '</code></div>' +
-              '<div><strong>Full Name:</strong> ' + pending.name + '</div>' +
-              '<div><strong>Email ID:</strong> ' + pending.email + '</div>' +
-              '<div><strong>Mobile No:</strong> ' + pending.mobile + '</div>' +
+              '<div><strong>User ID:</strong> <code style="background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:4px;font-weight:bold;">' + escapeTelegramHtml(pending.userId) + '</code></div>' +
+              '<div><strong>Full Name:</strong> ' + escapeTelegramHtml(pending.name) + '</div>' +
+              '<div><strong>Email ID:</strong> ' + escapeTelegramHtml(pending.email) + '</div>' +
+              '<div><strong>Mobile No:</strong> ' + escapeTelegramHtml(pending.mobile) + '</div>' +
               '<div><strong>Password Security:</strong> Your Preferred Password</div>' +
-              '<div><strong>Account Role:</strong> ' + String(pending.role || 'user').toUpperCase() + '</div>' +
-              '<div><strong>Assigned Batch:</strong> ' + (pending.batch || 'RP-Trail') + '</div>' +
+              '<div><strong>Account Role:</strong> ' + escapeTelegramHtml(String(pending.role || 'user').toUpperCase()) + '</div>' +
+              '<div><strong>Assigned Batch:</strong> ' + escapeTelegramHtml(pending.batch || 'RP-Trail') + '</div>' +
               '<div><strong>Verification Status:</strong> <span style="color:#059669;font-weight:bold;">VERIFIED &amp; ACTIVE</span></div>' +
-              '<div><strong>Registered On:</strong> ' + regDateFormatted + '</div>' +
+              '<div><strong>Registered On:</strong> ' + escapeTelegramHtml(regDateFormatted) + '</div>' +
             '</div>' +
             '<p style="font-size:12.5px;color:#475569;line-height:1.5;">You can log in anytime using your <strong>Email ID / Mobile No</strong> and your chosen password.</p>' +
             '<p style="font-size:12px;color:#64748b;margin-top:18px;">Best Regards,<br><strong>RP Skill | Ranjan Pathshala Team</strong></p>' +
@@ -12816,7 +12816,7 @@ function handleVerifyMfaOtp(payload) {
           userId: pending.userId,
           userName: pending.name + ' (' + String(pending.role).toUpperCase() + ')',
           activityType: 'NEW_USER_REGISTERED',
-          details: 'New user verified 6-digit OTP, hashed account created in Google Sheets, and welcome email sent to: ' + pending.email
+          details: 'New user verified 6-digit OTP, hashed account created in portal database, and welcome email sent to: ' + pending.email
         });
 
         var signupLoginRes = handleLogin({
@@ -16421,7 +16421,7 @@ function handleSendWeeklyReportToAll(payload) {
       var runStartMs = Date.now();
       for (var u = 0; u < users.length; u++) {
         if ((Date.now() - runStartMs) > 230000) {
-          stoppedEarlyReason = 'Paused safely before Apps Script time limit';
+          stoppedEarlyReason = 'Paused safely before server execution time limit';
           break;
         }
         try {
@@ -16928,7 +16928,7 @@ function handleGetSystemAutomationStatus(payload) {
       }
     }
   } catch (err) {
-    triggerWarning = 'Saved schedules loaded from Google Sheets. To sync Apps Script background triggers, run authorizeSystemAutomationTriggers() once inside the Apps Script Editor (' + err.toString() + ').';
+    triggerWarning = 'Saved schedules loaded from portal database. To sync background triggers, run authorizeSystemAutomationTriggers() once in server automation setup (' + err.toString() + ').';
   }
 
   return {
@@ -17045,7 +17045,7 @@ function handleConfigureSystemAutomationTriggers(payload) {
       }
     }
   } catch (err) {
-    triggerWarning = 'Schedule saved in Google Sheets, but Apps Script background trigger needs one-time authorization: open Apps Script Editor and run authorizeSystemAutomationTriggers() once.';
+    triggerWarning = 'Schedule saved in portal database, but background automation trigger needs one-time server authorization via authorizeSystemAutomationTriggers().';
   }
 
   handleLogActivity({
@@ -17598,7 +17598,7 @@ function handleSendTelegramBatchWebhookAlert(payload) {
           try {
             remainingQ = MailApp.getRemainingDailyQuota();
             if (remainingQ <= 3) {
-              emailErrors.push('Paused safely — daily Google email quota nearly exhausted (' + remainingQ + ' left)');
+              emailErrors.push('Paused safely — daily email quota nearly exhausted (' + remainingQ + ' left)');
               break;
             }
           } catch (_qErr) {}
@@ -17917,8 +17917,8 @@ function handleUploadShorthandPad(payload) {
       ReviewedAt: ''
     },
     message: driveFileId
-      ? 'Shorthand notebook photo saved to Google Drive & Google Sheet! Your Batch Monitor & Admin can now inspect it.'
-      : 'Shorthand notebook photo saved to Google Sheet! (Re-authorize Drive scope in Apps Script if you also want Drive folder copies.)'
+      ? 'Shorthand notebook photo saved to Cloud Vault & portal database! Your Batch Monitor & Admin can now inspect it.'
+      : 'Shorthand notebook photo saved to portal database! (Check cloud storage permissions if you also want remote folder copies.)'
   };
 }
 
@@ -19440,7 +19440,7 @@ function handleUploadAudioToDrive(payload) {
       userId: String(payload._verifiedUserId || 'ADMIN'),
       userName: String(payload.requesterName || 'Administrator'),
       activityType: 'DRIVE_AUDIO_UPLOAD',
-      details: 'Uploaded dictation audio "' + fileName + '" directly to Google Drive Vault (File ID: ' + fileId + ').'
+      details: 'Uploaded dictation audio "' + fileName + '" directly to Cloud Vault (File ID: ' + fileId + ').'
     });
     return {
       success: true,
@@ -19486,7 +19486,7 @@ function handleUploadImageToDrive(payload) {
       userId: String(payload._verifiedUserId || 'ADMIN'),
       userName: String(payload.requesterName || 'Administrator'),
       activityType: 'DRIVE_IMAGE_UPLOAD',
-      details: 'Uploaded image "' + fileName + '" to Google Drive (' + folderName + ', File ID: ' + fileId + ').'
+      details: 'Uploaded image "' + fileName + '" to Cloud Vault (' + folderName + ', File ID: ' + fileId + ').'
     });
     return {
       success: true,
@@ -19537,7 +19537,7 @@ function handleUploadFileToDrive(payload) {
       userId: String(payload._verifiedUserId || 'ADMIN'),
       userName: String(payload.requesterName || 'Administrator'),
       activityType: 'DRIVE_FILE_UPLOAD',
-      details: 'Uploaded file "' + fileName + '" (' + mimeType + ') to Google Drive Vault (' + folderName + ', File ID: ' + fileId + ').'
+      details: 'Uploaded file "' + fileName + '" (' + mimeType + ') to Cloud Vault (' + folderName + ', File ID: ' + fileId + ').'
     });
     return {
       success: true,
@@ -19589,7 +19589,7 @@ function handleSaveParentDetails(payload) {
         parentEmail: parentEmail || uEmail,
         parentIsFallback: !(parentName || parentMobile || parentEmail),
         message: (parentName || parentMobile || parentEmail)
-          ? 'Parent / Guardian details saved successfully to Google Sheets!'
+          ? 'Parent / Guardian details saved successfully!'
           : 'Parent details cleared — defaulting to your own Student details.'
       };
     }

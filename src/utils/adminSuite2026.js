@@ -864,7 +864,7 @@ function buildContentMoneySection() {
       <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:8px;">
         ${['ALL', 'BROKEN', 'WARN', 'OK'].map((st) => `<button type="button" class="btn btn-sm ${mediaAuditFilter === st ? 'btn-primary' : 'btn-secondary'}" style="padding:2px 8px; font-size:11px;" onclick="window.asFilterMediaAudit('${st}')">${st}</button>`).join('')}
       </div>
-      ${filteredAudit.length === 0 ? `<div style="font-size:12px; color:var(--text-muted);">Click "Syntax Audit" or "Live Probe" to check Drive, audio, video, and PDF links.</div>` : `
+      ${filteredAudit.length === 0 ? `<div style="font-size:12px; color:var(--text-muted);">Click "Syntax Audit" or "Live Probe" to check cloud storage, audio, video, and PDF links.</div>` : `
         <div style="max-height:220px; overflow-y:auto; display:flex; flex-direction:column; gap:4px;">
           ${filteredAudit.slice(0, 50).map((it) => {
             const col = it.status === 'BROKEN' ? '#dc2626' : (it.status === 'WARN' ? '#d97706' : '#059669');
@@ -875,7 +875,7 @@ function buildContentMoneySection() {
           }).join('')}
         </div>
       `}
-      <div class="rp-ps-card-note">Note: External hosts (like Drive or YouTube) may block detailed HTTP status codes in browsers, so live probes report reachability only.</div>
+      <div class="rp-ps-card-note">Note: External cloud or video hosts may block detailed HTTP status codes in browsers, so live probes report reachability only.</div>
     </div>
 
     <div data-ps-mode="local" data-ps-desc="Paste a dictation passage to check difficulty and recommended WPM." style="${cardStyle()}">

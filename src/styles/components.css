@@ -75,9 +75,17 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       flex-wrap: nowrap;
       align-items: center;
       white-space: nowrap;
-      padding-left: 100%;
-      animation: marqueeRightToLeft 22s linear -5s infinite;
+      padding-left: 16px;
+      animation: marqueeRightToLeft 22s linear 0s infinite;
       will-change: transform;
+    }
+
+.banner-marquee-container.rp-banner-marquee-static {
+      animation: none !important;
+      padding-left: 0;
+      width: 100%;
+      justify-content: center;
+      will-change: auto;
     }
 
 #banner-text-content {
@@ -540,6 +548,8 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
 .form-control:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,0.12); }
 
 .password-wrapper { position: relative; }
+
+.password-wrapper .form-control { padding-right: 40px; }
 
 .password-toggle { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--text-muted); z-index: 10; }
 

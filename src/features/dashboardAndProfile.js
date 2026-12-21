@@ -1195,6 +1195,11 @@ export function renderDashboardFreeTierNotice() {
       if (typeof window.renderDashboardExpiryRenewalAlert === 'function') window.renderDashboardExpiryRenewalAlert();
       const el = document.getElementById('dashboard-free-tier-notice');
       if (!el || !portalState.currentUser) return;
+      const authExpiryBanner = document.getElementById('dashboard-plan-expiry-alert-banner');
+      if (authExpiryBanner && authExpiryBanner.style.display !== 'none' && authExpiryBanner.innerHTML.trim()) {
+        el.style.display = 'none';
+        return;
+      }
       const roleStr = String(portalState.currentUser.role || portalState.currentUser.Role || 'user').toLowerCase();
       if (roleStr === 'admin' || roleStr === 'superadmin') {
         el.style.display = 'none';
@@ -1404,12 +1409,24 @@ export function renderPromoBanner() {
           .join('');
         bannerTextElem.innerHTML = itemsHtml;
 
+        const marqueeWrapper = bannerElem.querySelector('.banner-marquee-wrapper');
         const marqueeContainer = bannerElem.querySelector('.banner-marquee-container');
         if (marqueeContainer) {
-          const totalChars = activeTopBanners.reduce((acc, s) => acc + s.length, 0) + (activeTopBanners.length - 1) * 18;
-          const durationSec = Math.max(18, Math.min(90, Math.round(totalChars * 0.22)));
-          marqueeContainer.style.animationDuration = `${durationSec}s`;
-          marqueeContainer.style.animationDelay = `-${Math.max(4, Math.round(durationSec * 0.22))}s`;
+          const isSingleShortBanner = activeTopBanners.length === 1
+            && marqueeWrapper
+            && bannerTextElem.scrollWidth > 0
+            && (bannerTextElem.scrollWidth + 24) <= marqueeWrapper.clientWidth;
+          if (isSingleShortBanner) {
+            marqueeContainer.classList.add('rp-banner-marquee-static');
+            marqueeContainer.style.animationDuration = '';
+            marqueeContainer.style.animationDelay = '';
+          } else {
+            marqueeContainer.classList.remove('rp-banner-marquee-static');
+            const totalChars = activeTopBanners.reduce((acc, s) => acc + s.length, 0) + (activeTopBanners.length - 1) * 18;
+            const durationSec = Math.max(18, Math.min(90, Math.round(totalChars * 0.24)));
+            marqueeContainer.style.animationDuration = `${durationSec}s`;
+            marqueeContainer.style.animationDelay = '0s';
+          }
         }
       }
     }
@@ -4085,6 +4102,13 @@ export function renderVideoReferences() {
       if (!grid) return;
 
       const videos = sortMaterialsLatestFirst((portalState.globalData.materials || []).filter(m => m.Type === 'video'));
+      const cardEl = document.getElementById('dashboard-video-tutorials-card');
+      if (videos.length === 0) {
+        if (cardEl) cardEl.style.display = 'none';
+        grid.innerHTML = '';
+        return;
+      }
+      if (cardEl) cardEl.style.display = 'block';
       streamRenderCardsToContainer(grid, videos, (vid) => {
         const card = document.createElement('div');
         card.className = 'card video-card';
@@ -5642,12 +5666,17 @@ export function makeCommandDeckShowAllData() {
     const showBlockIds = [
       'dashboard-analytics-hub-card',
       'dashboard-toppers-leaderboard-card',
-      'dashboard-video-tutorials-card',
       'ai-coach-banner',
       'dashboard-parent-guardian-summary-bar',
       'dashboard-alumni-hall-of-fame-bar',
       'dashboard-pinned-directives-card'
     ];
+    const vidCardEl = document.getElementById('dashboard-video-tutorials-card');
+    const vidGridEl = document.getElementById('video-grid');
+    if (vidCardEl) {
+      const hasVids = Boolean(vidGridEl && vidGridEl.querySelector('.video-card'));
+      vidCardEl.style.display = hasVids ? 'block' : 'none';
+    }
     showBlockIds.forEach(id => {
       const el = document.getElementById(id);
       if (el) el.style.display = 'block';

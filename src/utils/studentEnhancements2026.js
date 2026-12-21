@@ -1096,11 +1096,26 @@ export function initStudentEnhancements2026() {
       window.renderCbtQuestionTimerBreakdown();
     }
   };
-  const mo = new MutationObserver(() => {
+  const mo = new MutationObserver((mutations) => {
     if (tickTimer) return;
     if (document.body.classList.contains('cbt-exam-fullscreen-lock') || document.body.classList.contains('rp-learning-practice-active')) {
       return;
     }
+    let hasRelevantAddedEl = false;
+    for (let i = 0; i < mutations.length; i++) {
+      const m = mutations[i];
+      if (!m.addedNodes || m.addedNodes.length === 0) continue;
+      const tgt = m.target;
+      if (tgt && typeof tgt.closest === 'function' && tgt.closest('#test-user-input, tbody')) continue;
+      for (let j = 0; j < m.addedNodes.length; j++) {
+        if (m.addedNodes[j] && m.addedNodes[j].nodeType === 1) {
+          hasRelevantAddedEl = true;
+          break;
+        }
+      }
+      if (hasRelevantAddedEl) break;
+    }
+    if (!hasRelevantAddedEl) return;
     tickTimer = setTimeout(() => {
       tickTimer = null;
       if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {

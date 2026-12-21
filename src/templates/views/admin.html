@@ -960,10 +960,10 @@
           </div>
           <div style="margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid rgba(2,132,199,0.32); display: flex; flex-direction: column; gap: 6px;">
             <label for="adm-cbt-json-link-input" style="margin: 0; font-size: 11.5px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 6px;">
-              <i class="fa-solid fa-link" style="color: #0284c7;"></i> Or Paste CBT Questions JSON File Link (Google Drive / GitHub / Dropbox / Direct HTTPS .json)
+              <i class="fa-solid fa-link" style="color: #0284c7;"></i> Or Paste CBT Questions JSON File Link (Cloud Storage / Direct HTTPS .json)
             </label>
             <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-              <input type="url" id="adm-cbt-json-link-input" class="form-control" placeholder="https://drive.google.com/file/d/... or https://.../questions.json" oninput="window.syncCbtJsonLinkToContentField && window.syncCbtJsonLinkToContentField(this.value)" style="flex: 1; min-width: min(100%, 200px); margin: 0; font-size: 12px; min-height: 34px;">
+              <input type="url" id="adm-cbt-json-link-input" class="form-control" placeholder="https://.../questions.json or public cloud link" oninput="window.syncCbtJsonLinkToContentField && window.syncCbtJsonLinkToContentField(this.value)" style="flex: 1; min-width: min(100%, 200px); margin: 0; font-size: 12px; min-height: 34px;">
               <button type="button" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; font-weight: 800; white-space: nowrap;" onclick="window.verifyAndBindCbtJsonLink && window.verifyAndBindCbtJsonLink()">
                 <i class="fa-solid fa-circle-check"></i> Verify &amp; Use JSON Link
               </button>
@@ -1000,10 +1000,10 @@
           <textarea id="adm-upload-url" class="form-control" rows="3" placeholder="Paste content or URL here..." oninput="autoCalculateWordsAndStrokes(); window.syncAdminUploadSubmitButtonState && window.syncAdminUploadSubmitButtonState();"></textarea>
           <div id="adm-auto-stats" style="font-size: 11px; color: var(--primary); font-weight: 600; margin-top: 4px;"></div>
           <div style="margin-top: 8px; padding: 8px 10px; border-radius: 9px; background: var(--background); border: 1px dashed rgba(37,99,235,0.35); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <span id="adm-drive-content-uploader-label" style="font-size: 11.5px; font-weight: 800; color: var(--secondary);"><i class="fa-brands fa-google-drive" style="color: #2563eb;"></i> Direct Google Drive File Upload (PDF / Audio / Image):</span>
+            <span id="adm-drive-content-uploader-label" style="font-size: 11.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-cloud-arrow-up" style="color: #2563eb;"></i> Direct Cloud File Upload (PDF / Audio / Image):</span>
             <input type="file" id="adm-drive-content-file-input" class="form-control" style="flex: 1; min-width: min(100%, 190px); margin: 0; padding: 4px 8px; font-size: 11.5px;">
             <button type="button" class="btn btn-primary btn-sm" onclick="if(typeof window.uploadFileToDriveVault==='function') window.uploadFileToDriveVault('adm-drive-content-file-input','adm-upload-url','adm-drive-content-upload-status','Portal_Materials')">
-              <i class="fa-solid fa-cloud-arrow-up"></i> Upload to Drive
+              <i class="fa-solid fa-cloud-arrow-up"></i> Upload to Cloud
             </button>
             <span id="adm-drive-content-upload-status" style="font-size: 11px; color: var(--text-muted); width: 100%;"></span>
           </div>
@@ -1018,7 +1018,7 @@
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; align-items: end; margin-bottom: 8px;">
             <div>
               <label for="adm-upload-attached-pdf" style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 4px; color: var(--secondary);">Lecture PDF / Notes URL</label>
-              <input type="url" id="adm-upload-attached-pdf" class="form-control" placeholder="Paste Google Drive / Direct PDF link (optional)" style="margin: 0;">
+              <input type="url" id="adm-upload-attached-pdf" class="form-control" placeholder="Paste Cloud Storage / Direct PDF link (optional)" style="margin: 0;">
             </div>
             <div>
               <label for="adm-upload-attached-pdf-downloadable" style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 4px; color: #b91c1c;">Lecture PDF Download Permission</label>
@@ -1035,7 +1035,7 @@
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <input type="file" id="adm-drive-video-pdf-file-input" accept="application/pdf,.pdf" class="form-control" style="flex: 1; min-width: min(100%, 190px); margin: 0; padding: 4px 8px; font-size: 11.5px;">
             <button type="button" class="btn btn-primary btn-sm" style="font-size: 11.5px; background: #b91c1c; border-color: #b91c1c;" onclick="if(typeof window.uploadFileToDriveVault==='function') window.uploadFileToDriveVault('adm-drive-video-pdf-file-input','adm-upload-attached-pdf','adm-drive-video-pdf-upload-status','Video_Course_PDFs')">
-              <i class="fa-brands fa-google-drive"></i> Upload PDF to Drive
+              <i class="fa-solid fa-cloud-arrow-up"></i> Upload PDF to Cloud
             </button>
           </div>
           <div id="adm-drive-video-pdf-upload-status" style="font-size: 11px; color: var(--text-muted); margin-top: 4px;"></div>
@@ -1083,7 +1083,7 @@
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
                 <div>
                   <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-layer-group" style="color: #7c3aed;"></i> Additional Audio Links / Multi-Part Dictation (Optional)</strong>
-                  <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Add 2 or more audio links (Google Drive, MP3, or YouTube) to play sequentially as one dictation test.</div>
+                  <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Add 2 or more audio links (Cloud Storage, MP3, or YouTube) to play sequentially as one dictation test.</div>
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed;" onclick="addAdminMergeAudioTrackRow()">
                   <i class="fa-solid fa-plus"></i> Add Another Audio Link
@@ -1124,7 +1124,7 @@
           <div style="margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
             <input type="file" id="adm-drive-thumb-file-input" accept="image/*" class="form-control" style="flex: 1; min-width: min(100%, 150px); margin: 0; padding: 4px 6px; font-size: 11px;">
             <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px;" onclick="if(typeof window.uploadFileToDriveVault==='function') window.uploadFileToDriveVault('adm-drive-thumb-file-input','adm-upload-thumb','adm-drive-thumb-upload-status','Material_Thumbnails')">
-              <i class="fa-brands fa-google-drive"></i> Drive Photo
+              <i class="fa-solid fa-cloud-arrow-up"></i> Upload Photo
             </button>
           </div>
           <div id="adm-drive-thumb-upload-status" style="font-size: 11px; color: var(--text-muted); margin-top: 3px;"></div>
@@ -2683,7 +2683,7 @@
             <div class="live-type-field-group" data-live-types="pitman" style="display: flex; flex-direction: column; gap: 8px;">
               <div class="form-group" style="margin: 0;">
                 <label style="font-size: 11.5px;"><i class="fa-solid fa-image" style="color: #0d9488;"></i> Pitman Shorthand Plate / Book Image Link (Isolated Copy)</label>
-                <input type="url" id="live-test-custom-pitman-image-url" class="form-control" placeholder="Auto-copied from Pitman Exercise Image URL (Google Drive / Direct Image Link)..." oninput="window.updateLiveTestPitmanImagePreview && window.updateLiveTestPitmanImagePreview()">
+                <input type="url" id="live-test-custom-pitman-image-url" class="form-control" placeholder="Auto-copied from Pitman Exercise Image URL (Cloud Storage / Direct Image Link)..." oninput="window.updateLiveTestPitmanImagePreview && window.updateLiveTestPitmanImagePreview()">
               </div>
               <div id="live-test-custom-pitman-image-preview-wrap" style="display: none; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 9px; background: var(--background); border: 1px dashed var(--border);">
                 <img id="live-test-custom-pitman-image-preview" src="" alt="Pitman Plate Preview" loading="lazy" decoding="async" referrerpolicy="no-referrer" style="width: 96px; height: 72px; object-fit: contain; border-radius: 7px; border: 1px solid var(--border); background: #fff; padding: 2px;">
@@ -2964,7 +2964,7 @@
             <i class="fa-solid fa-images" style="color: var(--primary);"></i> Dashboard Multi-Image Auto-Scrolling Banner Studio
           </h4>
           <p style="font-size: 12px; color: var(--text-muted); margin: 2px 0 0 0;">
-            Add multiple promotional banner images (paste URL / Drive link or upload directly). All added images automatically scroll on the Student Dashboard with smooth transitions.
+            Add multiple promotional banner images (paste URL / cloud link or upload directly). All added images automatically scroll on the Student Dashboard with smooth transitions.
           </p>
         </div>
         <span id="admin-dash-slides-count-label" style="font-size: 12px; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums;">0 Slides</span>
@@ -3013,8 +3013,8 @@
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px;">
           <!-- Image URL or Upload Column -->
           <div class="form-group" id="dash-banner-photo-col" style="margin-bottom: 0;">
-            <label style="font-weight: 700; font-size: 11.5px;">Banner Image URL (Drive or Direct Link)</label>
-            <input type="text" id="dash-banner-image-url" class="form-control" placeholder="https://... or paste Google Drive image link" oninput="updateDashboardBannerAdminLivePreview()">
+            <label style="font-weight: 700; font-size: 11.5px;">Banner Image URL (Cloud or Direct Link)</label>
+            <input type="text" id="dash-banner-image-url" class="form-control" placeholder="https://... or paste cloud image link" oninput="updateDashboardBannerAdminLivePreview()">
             <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap;">
               <label class="btn btn-secondary btn-sm" style="margin: 0; cursor: pointer;">
                 <i class="fa-solid fa-upload"></i> Upload Image from Device
@@ -3697,8 +3697,8 @@
               </select>
             </div>
             <div class="form-group" style="margin: 0;">
-              <label>Cover Image URL (Drive / HTTPS)</label>
-              <input type="text" id="admin-book-cover-url" class="form-control" placeholder="https://... or Google Drive link" oninput="updateAdminBookCoverPreview()">
+              <label>Cover Image URL (Cloud / HTTPS)</label>
+              <input type="text" id="admin-book-cover-url" class="form-control" placeholder="https://... or cloud image link" oninput="updateAdminBookCoverPreview()">
             </div>
             <div class="form-group" style="margin: 0;">
               <label>Store Status</label>
@@ -3773,7 +3773,7 @@
                 <input type="date" id="admin-book-virtual-validity-date" class="form-control">
               </div>
               <div class="form-group" style="margin:0; grid-column: 1 / -1;">
-                <label>eBook PDF URL (Drive / HTTPS)</label>
+                <label>eBook PDF URL (Cloud / HTTPS)</label>
                 <input type="text" id="admin-book-virtual-url" class="form-control" placeholder="PDF link unlocked after approval">
               </div>
             </div>

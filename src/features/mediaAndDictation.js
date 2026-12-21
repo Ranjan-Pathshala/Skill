@@ -10,7 +10,7 @@ import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, apiCall, getEvaluationRulesF
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, getCbtResolvedTimerAndSectionsMeta, startCbtMockTest } from './cbtArena.js';
 import { PAD_ANNOTATIONS_KEY, getEffectiveAdminRawPermissionsString, getInstituteBatchesList, getUserAssignedBatch, getUserMonitorBatchesList, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
-import { escapeHtml, formatHumanReadableDate, formatLiveTestCountdown, getLocalDateString, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
+import { escapeHtml, formatHumanReadableDate, formatLiveTestCountdown, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
 import { checkMaterialAccessPermissions, getUniversalUrl, handleTypingInputProgress, isElementVisibleInDom, preparePassageForInitialWordsRule, renderMaterialsList, renderPitmanList, renderWords, startPitmanTest, startTestTimer, startTypingExam, toggleMobileExamFocusMode, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, renderVideoCourseList, updateLearningDisplayAndKeyHighlight, updateLearningStudioCompleteRules } from './videoAndTutor.js';
 import { countMasterPassageStrokes, countMasterPassageWords, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
@@ -7802,7 +7802,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
         const defaultReaderMsg = window.__RP_MEDIA_PROXY_AVAILABLE__ === false
           ? 'This document could not be loaded directly in the browser. You can retry or use Download Material below if enabled.'
-          : 'This PDF could not be opened right now. Please verify the source link is set to "Anyone with the link" or hosted on GitHub / official website, then retry.';
+          : 'This PDF could not be opened right now. Please verify the source link has public viewing enabled, then retry.';
         return `
           <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; padding:28px; text-align:center; color:#334155; gap:10px;">
             <i class="fa-solid fa-shield-halved" style="font-size:32px; color:#2563eb;"></i>
@@ -15238,7 +15238,7 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
 
       const mediaInfo = classifyAndConvertVoiceMediaUrl(rawUrl);
       if (!mediaInfo.isValidMedia) {
-        showToast('⚠️ Invalid URL. Paste a valid https:// video/audio link from Drive, GitHub, cloud storage, or direct media.');
+        showToast('⚠️ Invalid URL. Paste a valid https:// video/audio link from cloud storage or direct media.');
         return;
       }
 
@@ -17208,13 +17208,13 @@ window.uploadShorthandPadToServer = async function() {
                 } catch (_lsErr) {}
                 if (statusBadge) {
                     statusBadge.textContent = storedInDrive
-                      ? 'Saved to Google Drive & Sheet'
+                      ? 'Saved to Cloud Vault'
                       : 'Submitted to Monitor & Admin';
                     statusBadge.style.color = '#059669';
                 }
                 if (typeof showToast === 'function') {
                     showToast(res.message || (storedInDrive
-                      ? 'Shorthand pad photo saved to Google Drive & Sheet! Your Batch Monitor & Admin can now inspect it.'
+                      ? 'Shorthand pad photo saved to Cloud Vault! Your Batch Monitor & Admin can now inspect it.'
                       : 'Shorthand pad photo uploaded! Your Batch Monitor & Admin can now inspect it.'));
                 }
                 if (typeof loadShorthandPadsFromServer === 'function') {
@@ -18258,9 +18258,9 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
         if (globalWmEl) globalWmEl.style.display = 'flex';
         if (titleElem) titleElem.innerText = title || 'Attached Resource Link';
         if (inlineControls) inlineControls.innerHTML = '';
+        const safeLinkUrl = rpSanitizeUrl(url);
         let hostLabel = 'External Resource';
-        try { hostLabel = new URL(url).hostname; } catch (_uErr) {}
-        const safeUrlJsAttr = url.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        try { if (safeLinkUrl) hostLabel = new URL(safeLinkUrl).hostname; } catch (_uErr) {}
         viewport.innerHTML = `
           <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; height:100%; padding:24px; box-sizing:border-box; background:var(--background);">
             <div style="max-width:560px; width:100%; background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:24px; text-align:center; box-shadow:0 12px 30px rgba(15,23,42,0.12); display:flex; flex-direction:column; gap:14px; align-items:center;">
@@ -18270,15 +18270,17 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
               <div>
                 <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:var(--primary); margin-bottom:4px;">Notice / Homework Attached Link (${escapeHtml(hostLabel)})</div>
                 <h3 style="margin:0; font-size:16px; font-weight:800; color:var(--secondary);">${escapeHtml(title || 'Attached Resource')}</h3>
-                <div style="margin-top:8px; font-size:12px; color:var(--text-muted); word-break:break-all; background:var(--background); padding:8px 10px; border-radius:8px; border:1px solid var(--border);">${escapeHtml(url)}</div>
+                <div style="margin-top:8px; font-size:12px; color:var(--text-muted); word-break:break-all; background:var(--background); padding:8px 10px; border-radius:8px; border:1px solid var(--border);">${escapeHtml(safeLinkUrl || 'Unsupported or unsafe link')}</div>
               </div>
               <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center; width:100%;">
-                <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="text-decoration:none; font-weight:800;">
-                  <i class="fa-solid fa-up-right-from-square"></i> Open Official Link
-                </a>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="if(navigator.clipboard){navigator.clipboard.writeText('${safeUrlJsAttr}').then(()=>showToast('Link copied!'));}">
-                  <i class="fa-regular fa-copy"></i> Copy Link
-                </button>
+                ${safeLinkUrl
+                  ? `<a href="${escapeHtml(safeLinkUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="text-decoration:none; font-weight:800;">
+                      <i class="fa-solid fa-up-right-from-square"></i> Open Official Link
+                    </a>
+                    <button type="button" class="btn btn-secondary btn-sm" data-copy-url="${escapeHtml(safeLinkUrl)}" onclick="const u=this.dataset.copyUrl||'';if(u&&navigator.clipboard){navigator.clipboard.writeText(u).then(()=>showToast('Link copied!'));}">
+                      <i class="fa-regular fa-copy"></i> Copy Link
+                    </button>`
+                  : `<span style="font-size:12px; color:#dc2626; font-weight:700;">This link protocol is blocked for security.</span>`}
               </div>
             </div>
           </div>
@@ -18689,7 +18691,7 @@ window.uploadSelectedAudioToDriveVault = async function (customBlob, customFileN
 
     const maxBytes = Math.round(10.5 * 1024 * 1024);
     if (fileObj.size > maxBytes) {
-      safeNotify('Audio file exceeds the 10.5 MB direct upload limit. Please compress to MP3 or paste a Google Drive share link.');
+      safeNotify('Audio file exceeds the 10.5 MB direct upload limit. Please compress to MP3 or paste a cloud share link.');
       return;
     }
 
@@ -18698,7 +18700,7 @@ window.uploadSelectedAudioToDriveVault = async function (customBlob, customFileN
 
     _rpActiveDriveUploads.add('__audio__');
     if (btn) btn.disabled = true;
-    if (statusEl) statusEl.innerHTML = `<span style="color: var(--primary); font-weight: 700;"><i class="fa-solid fa-spinner fa-spin"></i> Uploading "${escapeHtml(fileName)}" (${(fileObj.size / (1024 * 1024)).toFixed(1)} MB) to Google Drive Vault...</span>`;
+    if (statusEl) statusEl.innerHTML = `<span style="color: var(--primary); font-weight: 700;"><i class="fa-solid fa-spinner fa-spin"></i> Uploading "${escapeHtml(fileName)}" (${(fileObj.size / (1024 * 1024)).toFixed(1)} MB) to Cloud Vault...</span>`;
 
     try {
       const base64Data = await readFileAsDataUrlSafe(fileObj);
@@ -18714,9 +18716,9 @@ window.uploadSelectedAudioToDriveVault = async function (customBlob, customFileN
       if (res && res.success && res.streamUrl) {
         if (urlField) urlField.value = res.streamUrl;
         if (statusEl) {
-          statusEl.innerHTML = `<span style="color: #059669; font-weight: 700;"><i class="fa-solid fa-circle-check"></i> Uploaded to <code>RP_Skill_Media_Vault/Dictation_Audio</code> — Streaming link auto-filled above!</span>`;
+          statusEl.innerHTML = `<span style="color: #059669; font-weight: 700;"><i class="fa-solid fa-circle-check"></i> Uploaded to Cloud Vault — Streaming link auto-filled above!</span>`;
         }
-        safeNotify('Audio uploaded to Google Drive Vault & streaming link filled!');
+        safeNotify('Audio uploaded to Cloud Vault & streaming link filled!');
       } else {
         throw new Error((res && res.message) || 'Upload failed');
       }
@@ -18724,7 +18726,7 @@ window.uploadSelectedAudioToDriveVault = async function (customBlob, customFileN
       if (statusEl) {
         statusEl.innerHTML = `<span style="color: #dc2626; font-weight: 700;">Upload failed: ${escapeHtml(err.message || err)}</span>`;
       }
-      safeNotify('Google Drive audio upload failed: ' + (err.message || err));
+      safeNotify('Cloud audio upload failed: ' + (err.message || err));
     } finally {
       _rpActiveDriveUploads.delete('__audio__');
       if (btn) btn.disabled = false;
@@ -18751,13 +18753,13 @@ window.uploadFileToDriveVault = async function (fileInputId, targetUrlInputId, s
     const isImageFile = /^image\/(jpeg|jpg|png|webp)$/i.test(mimeType);
     const maxBytes = Math.round(10.5 * 1024 * 1024);
     if (!isImageFile && fileObj.size > maxBytes) {
-      safeNotify('File exceeds the 10.5 MB direct upload limit. For larger PDFs/videos, upload directly to Google Drive and paste the share link.');
+      safeNotify('File exceeds the 10.5 MB direct upload limit. For larger PDFs/videos, upload to cloud storage and paste the share link.');
       if (fileInput) fileInput.value = '';
       return;
     }
     _rpActiveDriveUploads.add(uploadLockKey);
     if (statusEl) {
-      statusEl.innerHTML = `<span style="color: var(--primary); font-weight: 700;"><i class="fa-solid fa-spinner fa-spin"></i> ${isImageFile && fileObj.size > 650 * 1024 ? 'Optimizing & uploading' : 'Uploading'} "${escapeHtml(fileName)}" to Google Drive Vault...</span>`;
+      statusEl.innerHTML = `<span style="color: var(--primary); font-weight: 700;"><i class="fa-solid fa-spinner fa-spin"></i> ${isImageFile && fileObj.size > 650 * 1024 ? 'Optimizing & uploading' : 'Uploading'} "${escapeHtml(fileName)}" to Cloud Vault...</span>`;
     }
     try {
       let base64Data = '';
@@ -18770,7 +18772,7 @@ window.uploadFileToDriveVault = async function (fileInputId, targetUrlInputId, s
       }
       if (!base64Data) {
         if (fileObj.size > maxBytes) {
-          throw new Error('File exceeds 10.5 MB direct upload limit. Please compress or paste a Google Drive link.');
+          throw new Error('File exceeds 10.5 MB direct upload limit. Please compress or paste a cloud share link.');
         }
         base64Data = await readFileAsDataUrlSafe(fileObj);
       }

@@ -154,21 +154,25 @@ test('startup & backend performance invariants hold across index.html and backen
   );
 });
 
-test('diagnoseGasNonJsonResponse classifies doPost missing, Google login gate, 404, and unbound sheet errors', () => {
+test('diagnoseGasNonJsonResponse classifies doPost missing, access gate, 404, and unbound store errors without exposing hosting details', () => {
   const jaDoPost = diagnoseGasNonJsonResponse('<title>エラー</title>スクリプト関数が見つかりません: doPost', 200);
-  assert.match(jaDoPost, /missing doPost/i);
+  assert.match(jaDoPost, /missing its active API entry handler/i);
 
   const enDoPost = diagnoseGasNonJsonResponse('Script function not found: doPost', 200);
-  assert.match(enDoPost, /missing doPost/i);
+  assert.match(enDoPost, /missing its active API entry handler/i);
 
   const authGate = diagnoseGasNonJsonResponse('<html><a href="https://accounts.google.com/ServiceLogin">Sign in</a></html>', 200);
-  assert.match(authGate, /Who has access: Anyone/i);
+  assert.match(authGate, /public access permissions/i);
 
   const notFound = diagnoseGasNonJsonResponse('Sorry, unable to open the file at this time.', 404);
   assert.match(notFound, /404/);
 
   const unbound = diagnoseGasNonJsonResponse('TypeError: Cannot read properties of null (reading getSheetByName)', 500);
-  assert.match(unbound, /not linked to a Google Sheet/i);
+  assert.match(unbound, /not linked to its active data store/i);
+
+  for (const msg of [jaDoPost, enDoPost, authGate, notFound, unbound]) {
+    assert.doesNotMatch(msg, /apps script|google sheet|code\.gs|github|google drive/i);
+  }
 });
 
 test('resolveInitialPortalTab maps legacy browser history hashes and guards admin routes for students', () => {

@@ -150,8 +150,8 @@ export function normalizeProxyCachePayload(
 }
 
 /**
- * Classifies non-JSON HTML responses returned by Google Apps Script Web Apps
- * so users receive an actionable diagnostic message instead of a generic 502 / Failed to fetch.
+ * Classifies non-JSON HTML responses returned by the backend service
+ * so users receive an actionable diagnostic message without exposing hosting details.
  */
 export function diagnoseGasNonJsonResponse(rawBody: string, status = 502): string {
   const body = String(rawBody || '');
@@ -162,7 +162,7 @@ export function diagnoseGasNonJsonResponse(rawBody: string, status = 502): strin
     body.includes('スクリプト関数が見つかりません: doPost') ||
     lower.includes('dopost')
   ) {
-    return 'Google Apps Script Web App is missing doPost(). Paste backend/Code.gs into Extensions -> Apps Script, save, and create a NEW deployment (Web app -> Execute as: Me -> Who has access: Anyone), then update APPS_SCRIPT_URL.';
+    return 'Portal backend service is missing its active API entry handler. Please check your backend deployment configuration and public access permissions.';
   }
 
   if (
@@ -170,7 +170,7 @@ export function diagnoseGasNonJsonResponse(rawBody: string, status = 502): strin
     lower.includes('servicelogin') ||
     (lower.includes('sign in') && lower.includes('google'))
   ) {
-    return 'Google Apps Script Web App requires Google sign-in. Redeploy the Web App with "Who has access: Anyone" and update APPS_SCRIPT_URL.';
+    return 'Portal backend requires public access permissions. Please verify the deployed backend endpoint allows anonymous portal requests.';
   }
 
   if (
@@ -178,17 +178,17 @@ export function diagnoseGasNonJsonResponse(rawBody: string, status = 502): strin
     lower.includes('sorry, unable to open the file') ||
     lower.includes('page not found')
   ) {
-    return 'Google Apps Script Web App URL was not found (404). Verify your deployed /exec URL in APPS_SCRIPT_URL.';
+    return 'Portal backend endpoint was not found (404). Please verify the configured backend service URL.';
   }
 
   if (
     lower.includes('getactivespreadsheet') ||
     lower.includes('cannot read properties of null')
   ) {
-    return 'Google Apps Script is not linked to a Google Sheet. Open Extensions -> Apps Script from inside your Google Sheet and redeploy.';
+    return 'Portal backend is not linked to its active data store. Please check the backend storage connection and redeploy.';
   }
 
-  return 'Portal backend returned an unexpected non-JSON response. Please verify your Google Apps Script Web App deployment.';
+  return 'Portal backend returned an unexpected non-JSON response. Please check your backend service deployment.';
 }
 
 const PORTAL_TAB_ALIASES: Record<string, string> = {

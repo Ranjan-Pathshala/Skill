@@ -314,21 +314,12 @@ export function renderDashboardInsightsAndChecklist() {
   const hist = _getHistoryList();
   const streaks = computeStudyStreaks(hist);
 
-  // Inject/update Streak badge inside Daily Goal card
-  const goalBody = document.getElementById('rp-dashboard-goal-body');
-  if (goalBody) {
-    let badge = document.getElementById('rp-dash-streak-inline');
-    const goalCopy = goalBody.querySelector('.rp-goal-copy');
-    if (goalCopy) {
-      if (!badge) {
-        badge = document.createElement('div');
-        badge.id = 'rp-dash-streak-inline';
-        badge.className = 'rp-streak-badges-row';
-        goalCopy.appendChild(badge);
-      }
-      badge.innerHTML = `<span class="rp-streak-chip${streaks.current > 0 ? ' is-hot' : ''}"><i class="fa-solid fa-fire" aria-hidden="true"></i> ${streaks.current}-day streak</span>
-        <span class="rp-streak-chip is-best"><i class="fa-solid fa-award" aria-hidden="true"></i> Best: ${streaks.best}d</span>`;
-    }
+  // Keep Streak display unified on the hero #dash-welcome-streak-pill (avoid duplicate streak badges on Dashboard)
+  const existingDupBadge = document.getElementById('rp-dash-streak-inline');
+  if (existingDupBadge) existingDupBadge.remove();
+  const heroStreakPill = document.getElementById('dash-welcome-streak-pill');
+  if (heroStreakPill) {
+    heroStreakPill.title = `Current Streak: ${streaks.current} day(s) · Personal Best: ${streaks.best} day(s)`;
   }
 
   // Create or refresh #rp-dashboard-insights-strip directly after #rp-dashboard-personal-hub
@@ -976,14 +967,29 @@ function _bootEnhancements() {
   const dictAudio = document.getElementById('stenoshala-dictation-audio');
   if (dictAudio) bindAudioPrefsToElement(dictAudio);
 
-  // Light MutationObserver watches only for dynamically opened scorecard / dictation player bars
+  // Light MutationObserver watches only for newly added element nodes outside typing/table churn
   let moTimer = null;
   if (typeof MutationObserver !== 'undefined' && document.body) {
-    const mo = new MutationObserver(() => {
+    const mo = new MutationObserver((mutations) => {
       if (moTimer) return;
       if (document.body.classList.contains('cbt-exam-fullscreen-lock') || document.body.classList.contains('rp-learning-practice-active')) {
         return;
       }
+      let hasRelevantAddedEl = false;
+      for (let i = 0; i < mutations.length; i++) {
+        const m = mutations[i];
+        if (!m.addedNodes || m.addedNodes.length === 0) continue;
+        const tgt = m.target;
+        if (tgt && typeof tgt.closest === 'function' && tgt.closest('#test-user-input, #leaderboard-container, tbody')) continue;
+        for (let j = 0; j < m.addedNodes.length; j++) {
+          if (m.addedNodes[j] && m.addedNodes[j].nodeType === 1) {
+            hasRelevantAddedEl = true;
+            break;
+          }
+        }
+        if (hasRelevantAddedEl) break;
+      }
+      if (!hasRelevantAddedEl) return;
       moTimer = setTimeout(() => {
         moTimer = null;
         if (document.getElementById('rp-dictation-speed-voice-controls') && !document.getElementById('rp-dict-321-cue-label')) {

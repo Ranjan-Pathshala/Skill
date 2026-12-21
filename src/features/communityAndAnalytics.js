@@ -1486,12 +1486,12 @@ window.checkAndRenderSubscriptionExpiryAutomation = function(overrideDaysRemaini
             host.insertBefore(banner, host.firstChild);
         }
 
-        // Avoid showing two expiry banners on the same Dashboard: authoritative #dashboard-plan-expiry-alert-banner takes precedence
+        // Avoid showing two expiry banners on the same Dashboard: authoritative expiry or free-tier notices take precedence
         const authExpiryBanner = document.getElementById('dashboard-plan-expiry-alert-banner');
+        const freeTierBanner = document.getElementById('dashboard-free-tier-notice');
         const authExpiryVisible = Boolean(
-            authExpiryBanner &&
-            authExpiryBanner.style.display !== 'none' &&
-            authExpiryBanner.innerHTML.trim()
+            (authExpiryBanner && authExpiryBanner.style.display !== 'none' && authExpiryBanner.innerHTML.trim()) ||
+            (freeTierBanner && freeTierBanner.style.display !== 'none' && freeTierBanner.innerHTML.trim())
         );
         if (daysLeft > 5 || authExpiryVisible) {
             banner.style.display = 'none';
@@ -4978,13 +4978,32 @@ window.syncFooterActiveAndTotalUsers = function() {
       return !isNaN(ms) && ms >= recentCutoffMs;
     }).length;
 
+    const hasAuthoritative = Boolean(portalState.globalData?._authoritativeServerStats);
+    const hasCachedStats = Boolean(
+      cachedStats && typeof cachedStats === 'object' && (
+        cachedStats.totalUsers !== undefined ||
+        cachedStats.totalVisits !== undefined ||
+        cachedStats.activeUsers !== undefined
+      )
+    );
+    const hasTopLevelStats = Boolean(
+      portalState.globalData && (
+        portalState.globalData.totalUsers !== undefined ||
+        portalState.globalData.totalVisits !== undefined ||
+        (statsObj && (statsObj.totalUsers !== undefined || statsObj.totalVisits !== undefined))
+      )
+    );
+    if (!hasAuthoritative && !hasCachedStats && !hasTopLevelStats && eligibleUsersList.length === 0) {
+      return;
+    }
+
     const resolved = resolveAuthoritativeFooterStats({
       serverStats: statsObj,
       topLevelState: portalState.globalData,
       cachedStats,
       loadedUsersCount: eligibleUsersList.length,
       recentlyActiveFromList,
-      hasAuthoritativeServerStats: Boolean(portalState.globalData?._authoritativeServerStats)
+      hasAuthoritativeServerStats: hasAuthoritative
     });
     if (activeEl) activeEl.textContent = Number(resolved.activeUsers || 0).toLocaleString('en-US');
     if (totalEl) totalEl.textContent = Number(resolved.totalUsers || 0).toLocaleString('en-US');

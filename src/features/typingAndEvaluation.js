@@ -4400,8 +4400,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
     }
 
     if (/(?:^https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\//i.test(rawUrl)) {
-      pushHud('YouTube videos stream online and cannot be saved directly as MP4. Use a Drive, GitHub, or direct MP4 link for downloads.', 100, 'error');
-      showToast('YouTube links cannot be downloaded directly as MP4. Upload a Google Drive, GitHub, or direct MP4 video link to enable downloads.');
+      pushHud('YouTube videos stream online and cannot be saved directly as MP4. Use a cloud storage or direct MP4 link for downloads.', 100, 'error');
+      showToast('YouTube links cannot be downloaded directly as MP4. Upload a cloud storage or direct MP4 video link to enable downloads.');
       return;
     }
 
@@ -4818,7 +4818,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                 if (isPdfResp) {
                   const wmRes = await tryServerWatermarkPdfDownload(safeFileNameWithExt, cLen, null);
                   if (wmRes.ok) return;
-                  pushHud(`Watermark failed (${wmRes.reason === 'static-host' ? 'static host' : 'server error'}) — saving original PDF...`, 92, 'warning', safeFileNameWithExt);
+                  pushHud(`Watermark unavailable — saving original PDF...`, 92, 'warning', safeFileNameWithExt);
                   _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
                   pushHud(`Saved unwatermarked PDF (${formatSizeMb(cLen)}) — retry watermark in a moment`, 100, 'done', safeFileNameWithExt);
                   return;
@@ -5053,7 +5053,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             if (wmRes.ok) return;
             pushHud(`Finalizing large PDF (${formatSizeMb(downloadedBytes.byteLength)})...`, 96, 'loading', finalFileName);
             _triggerBrowserBlobDownload(new Blob([downloadedBytes], { type: 'application/pdf' }), finalFileName);
-            pushHud(`Large PDF saved (${formatSizeMb(downloadedBytes.byteLength)}) — ${wmRes.reason === 'static-host' ? 'server watermark unavailable on static host' : 'server watermark failed, saved original'}`, 100, 'done', finalFileName);
+            pushHud(`Large PDF saved (${formatSizeMb(downloadedBytes.byteLength)}) — saved original`, 100, 'done', finalFileName);
             return;
           }
           if (pdfLibWarmPromise) await pdfLibWarmPromise;
@@ -5863,6 +5863,7 @@ export async function submitStenoTest(event) {
   if (_subBtnNow) _subBtnNow.disabled = true;
 
   window._rpStenoSubmitting = true;
+  let _rpSubReachedFinalize = false;
   const _yieldFrame = () => new Promise((resolve) => {
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => setTimeout(resolve, 0));
@@ -6893,9 +6894,11 @@ export async function submitStenoTest(event) {
   if (typeof window.clearActiveTypingExamDraft === 'function') {
     window.clearActiveTypingExamDraft();
   }
+  _rpSubReachedFinalize = true;
   try { portalHooks.emit('afterStenoTestSubmit', ...arguments); } catch (_hk) {}
   } finally {
     window._rpStenoSubmitting = false;
+    if (!_rpSubReachedFinalize && _subBtnNow) _subBtnNow.disabled = false;
     hideTestSubmissionProgressOverlay();
   }
 }
@@ -10724,6 +10727,7 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
   }
 
   window._rpScorecardEmailInFlight = true;
+  try {
   showScorecardTransferOverlay('email', 'Emailing PDF Scorecard...', `Preparing & sending Official Scorecard PDF to ${userEmail}`);
   await new Promise((resolve) => requestAnimationFrame(() => resolve()));
   const d = await _prepareScorecardExportData(rawExportData);
@@ -10826,7 +10830,6 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
       }))
     : undefined;
 
-  try {
     const res = await apiCall('sendScorecardPdf', {
       channel: 'email',
       pdfFileName: safeFileName,
@@ -12047,65 +12050,74 @@ export async function downloadOfficialEvaluatedAnswerSheetPdf() {
   if (typeof window.notifyPortalDownload === 'function') {
     window.notifyPortalDownload(safeFileName, 'starting', 'Preparing Official Scorecard PDF');
   }
-  showScorecardTransferOverlay('download', 'Generating Official PDF...', safeFileName);
-  await new Promise((r) => requestAnimationFrame(r));
-  const d = await _prepareScorecardExportData(rawExportData);
-  // Fast Path (<120ms): Use pure vector jsPDF for English/Latin scorecards (no slow html2canvas DOM rasterization!)
-  const cbtSampleForDl = _normalizeCbtReviewRowsForPdf(d)
-    .map((r) => `${r.qText} ${r.options.map((o) => o.text).join(' ')} ${r.explanation}`)
-    .join(' ');
-  const sampleText = `${d.passageTitle || ''} ${d.examNameVal || ''} ${d.annotatedRefHtmlStr || ''} ${d.annotatedUserHtmlStr || ''} ${cbtSampleForDl}`;
-  if (!_rpHasUnsupportedPdfScript(sampleText)) {
-    try {
-      const okVector = await generateFastVectorScorecardPdf(d, safeFileName);
-      if (okVector) {
-        updateScorecardTransferOverlayDone(true, 'PDF Downloaded Instantly!', safeFileName);
-        hideScorecardTransferOverlay(380);
-        if (typeof window.notifyPortalDownload === 'function') {
-          window.notifyPortalDownload(safeFileName, 'done', 'Official Scorecard PDF');
-        } else {
-          showToast(`✅ Downloaded Official Color-Coded Scorecard PDF (${safeFileName})!`);
+  try {
+    showScorecardTransferOverlay('download', 'Generating Official PDF...', safeFileName);
+    await new Promise((r) => requestAnimationFrame(r));
+    const d = await _prepareScorecardExportData(rawExportData);
+    // Fast Path (<120ms): Use pure vector jsPDF for English/Latin scorecards (no slow html2canvas DOM rasterization!)
+    const cbtSampleForDl = _normalizeCbtReviewRowsForPdf(d)
+      .map((r) => `${r.qText} ${r.options.map((o) => o.text).join(' ')} ${r.explanation}`)
+      .join(' ');
+    const sampleText = `${d.passageTitle || ''} ${d.examNameVal || ''} ${d.annotatedRefHtmlStr || ''} ${d.annotatedUserHtmlStr || ''} ${cbtSampleForDl}`;
+    if (!_rpHasUnsupportedPdfScript(sampleText)) {
+      try {
+        const okVector = await generateFastVectorScorecardPdf(d, safeFileName);
+        if (okVector) {
+          updateScorecardTransferOverlayDone(true, 'PDF Downloaded Instantly!', safeFileName);
+          hideScorecardTransferOverlay(380);
+          if (typeof window.notifyPortalDownload === 'function') {
+            window.notifyPortalDownload(safeFileName, 'done', 'Official Scorecard PDF');
+          } else {
+            showToast(`✅ Downloaded Official Color-Coded Scorecard PDF (${safeFileName})!`);
+          }
+          return;
         }
-        return;
+      } catch (vecErr) {
+        console.warn('Fast vector PDF path fallback:', vecErr);
+        hideScorecardTransferOverlay(0);
       }
-    } catch (vecErr) {
-      console.warn('Fast vector PDF path fallback:', vecErr);
+    }
+
+    // Non-ASCII / Hindi Unicode Fast Isolated-Iframe Fallback
+    const htmlDoc = buildOfficialEvaluatedScorecardHtml(d);
+    const ok = await exportHtmlDocumentToPdf(htmlDoc, safeFileName, 'Downloading Official PDF...', `Preparing ${safeFileName}`);
+    if (ok) {
+      if (typeof window.notifyPortalDownload === 'function') {
+        window.notifyPortalDownload(safeFileName, 'done', 'Official Scorecard PDF');
+      } else {
+        showToast(`✅ Downloaded Official Color-Coded Scorecard PDF (${safeFileName})!`);
+      }
+      return;
+    }
+
+    // Emergency fallback to binary PDFLib download if canvas rendering is blocked
+    const generated = await generateDetailedScorecardPdfBase64(d);
+    if (generated && generated.bytes) {
+      const pdfBlob = new Blob([generated.bytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(pdfBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = generated.fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      updateScorecardTransferOverlayDone(true, 'PDF Downloaded!', generated.fileName);
+      hideScorecardTransferOverlay(900);
+      if (typeof window.notifyPortalDownload === 'function') {
+        window.notifyPortalDownload(generated.fileName, 'done', 'Official Scorecard PDF');
+      } else {
+        showToast(`📄 Downloaded Official Scorecard PDF (${generated.fileName})!`);
+      }
+    } else {
       hideScorecardTransferOverlay(0);
+      if (typeof window.notifyPortalDownload === 'function') {
+        window.notifyPortalDownload(safeFileName, 'failed', 'Could not generate PDF');
+      } else {
+        showToast('⚠️ Could not generate PDF file. Please try again.');
+      }
     }
-  }
-
-  // Non-ASCII / Hindi Unicode Fast Isolated-Iframe Fallback
-  const htmlDoc = buildOfficialEvaluatedScorecardHtml(d);
-  const ok = await exportHtmlDocumentToPdf(htmlDoc, safeFileName, 'Downloading Official PDF...', `Preparing ${safeFileName}`);
-  if (ok) {
-    if (typeof window.notifyPortalDownload === 'function') {
-      window.notifyPortalDownload(safeFileName, 'done', 'Official Scorecard PDF');
-    } else {
-      showToast(`✅ Downloaded Official Color-Coded Scorecard PDF (${safeFileName})!`);
-    }
-    return;
-  }
-
-  // Emergency fallback to binary PDFLib download if canvas rendering is blocked
-  const generated = await generateDetailedScorecardPdfBase64(d);
-  if (generated && generated.bytes) {
-    const pdfBlob = new Blob([generated.bytes], { type: 'application/pdf' });
-    const url = URL.createObjectURL(pdfBlob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = generated.fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-    updateScorecardTransferOverlayDone(true, 'PDF Downloaded!', generated.fileName);
-    hideScorecardTransferOverlay(900);
-    if (typeof window.notifyPortalDownload === 'function') {
-      window.notifyPortalDownload(generated.fileName, 'done', 'Official Scorecard PDF');
-    } else {
-      showToast(`📄 Downloaded Official Scorecard PDF (${generated.fileName})!`);
-    }
-  } else {
+  } catch (pdfExportErr) {
     hideScorecardTransferOverlay(0);
     if (typeof window.notifyPortalDownload === 'function') {
       window.notifyPortalDownload(safeFileName, 'failed', 'Could not generate PDF');

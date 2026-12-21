@@ -163,6 +163,24 @@ export function mountPortalShell(): void {
     coreModalsHost.outerHTML = `${coreModalsHtml}\n${enterpriseModalsHtml}`;
   }
 
+  try {
+    const rawFooterCache = localStorage.getItem('rp_public_footer_stats_cache_v1');
+    if (rawFooterCache) {
+      const parsed = JSON.parse(rawFooterCache);
+      if (parsed && typeof parsed === 'object') {
+        const aEl = document.getElementById('footer-active-users');
+        const tEl = document.getElementById('footer-total-users');
+        const vEl = document.getElementById('footer-total-visits');
+        const activeN = Number(parsed.activeUsers || 0);
+        const totalN = Number(parsed.totalUsers || 0);
+        const visitsN = Number(parsed.totalVisits || 0);
+        if (aEl && activeN > 0) aEl.textContent = activeN.toLocaleString('en-US');
+        if (tEl && totalN > 0) tEl.textContent = totalN.toLocaleString('en-US');
+        if (vEl && visitsN > 0) vEl.textContent = visitsN.toLocaleString('en-US');
+      }
+    }
+  } catch { /* ignore storage parse issues */ }
+
   root.dataset.rpMounted = '1';
 
   if (typeof window !== 'undefined') {

@@ -8301,9 +8301,9 @@ export function adjustAdminUploadForm() {
       // Unconditionally reset Drive uploader label
       if (driveUploaderLabel) {
         if (normalizedType === 'homework' || normalizedType === 'announcement' || normalizedType === 'announcements') {
-          driveUploaderLabel.innerHTML = '<i class="fa-brands fa-google-drive" style="color: #2563eb;"></i> Optional Attachment Upload (Google Drive):';
+          driveUploaderLabel.innerHTML = '<i class="fa-solid fa-cloud-arrow-up" style="color: #2563eb;"></i> Optional Attachment Upload (Cloud Vault):';
         } else {
-          driveUploaderLabel.innerHTML = '<i class="fa-brands fa-google-drive" style="color: #2563eb;"></i> Direct Google Drive File Upload (PDF / Audio / Image):';
+          driveUploaderLabel.innerHTML = '<i class="fa-solid fa-cloud-arrow-up" style="color: #2563eb;"></i> Direct Cloud File Upload (PDF / Audio / Image):';
         }
       }
 
@@ -8376,8 +8376,8 @@ export function adjustAdminUploadForm() {
         if (titleLabel) titleLabel.innerHTML = (normalizedType === 'videocourse' ? 'Video Course Lecture Title' : 'Reference Video Title') + ' <span class="required-star">*</span>';
         if (titleInput) titleInput.placeholder = normalizedType === 'videocourse' ? 'e.g. Lecture 01 — Strokes & Vowels Basics' : 'e.g. How to Hold a Steno Pencil';
         if (subtabLabel) subtabLabel.innerHTML = 'Course Subtab / Batch <span class="required-star">*</span>';
-        if (urlLabel) urlLabel.innerHTML = 'Video URL (YouTube / Drive / MP4) <span class="required-star">*</span>';
-        if (urlInput) urlInput.placeholder = 'https://www.youtube.com/watch?v=... or Drive / MP4 URL';
+        if (urlLabel) urlLabel.innerHTML = 'Video URL (YouTube / Cloud / MP4) <span class="required-star">*</span>';
+        if (urlInput) urlInput.placeholder = 'https://www.youtube.com/watch?v=... or Cloud / MP4 URL';
         if (groupSubtab) groupSubtab.style.display = (normalizedType === 'videocourse') ? 'block' : 'none';
         if (groupTimeLimit) groupTimeLimit.style.display = 'block';
         if (autoFetchVideoBtn) autoFetchVideoBtn.style.display = 'inline-flex';
@@ -8398,7 +8398,7 @@ export function adjustAdminUploadForm() {
         if (titleInput) titleInput.placeholder = 'e.g. KC Vol 1 — Transcription No. 4 (80 WPM)';
         if (subtabLabel) subtabLabel.innerHTML = 'Subtab <span class="required-star">*</span>';
         if (urlLabel) urlLabel.innerHTML = 'Audio Link / URL <span class="required-star">*</span>';
-        if (urlInput) urlInput.placeholder = 'https://... direct MP3 / WAV / Google Drive audio URL';
+        if (urlInput) urlInput.placeholder = 'https://... direct MP3 / WAV / Cloud Storage audio URL';
         if (groupSubtab) groupSubtab.style.display = 'block';
       } else if (normalizedType === 'pitman') {
         if (titleLabel) titleLabel.innerHTML = 'Exercise Title <span class="required-star">*</span>';
@@ -8418,7 +8418,7 @@ export function adjustAdminUploadForm() {
         if (titleInput) titleInput.placeholder = 'e.g. SSC Steno Previous Year Paper (PDF)';
         if (subtabLabel) subtabLabel.innerHTML = 'Subtab <span class="required-star">*</span>';
         if (urlLabel) urlLabel.innerHTML = 'PDF URL <span class="required-star">*</span>';
-        if (urlInput) urlInput.placeholder = 'https://... Google Drive or direct PDF link';
+        if (urlInput) urlInput.placeholder = 'https://... Cloud Storage or direct PDF link';
         if (groupSubtab) groupSubtab.style.display = 'block';
       } else if (normalizedType === 'word') {
         if (titleLabel) titleLabel.innerHTML = 'Word & Outline Title <span class="required-star">*</span>';
@@ -8430,7 +8430,7 @@ export function adjustAdminUploadForm() {
         if (titleLabel) titleLabel.innerHTML = 'Homework Title <span class="required-star">*</span>';
         if (titleInput) titleInput.placeholder = 'e.g. Daily Transcribe & Outline Drill — 18 Dec';
         if (urlLabel) urlLabel.innerHTML = 'Homework Instructions / Content <span class="required-star">*</span>';
-        if (urlInput) urlInput.placeholder = 'Write homework tasks, passage instructions, or paste an optional Drive file link...';
+        if (urlInput) urlInput.placeholder = 'Write homework tasks, passage instructions, or paste an optional Cloud file link...';
         if (groupSubtab) groupSubtab.style.display = 'none';
       } else if (normalizedType === 'announcement' || normalizedType === 'announcements') {
         if (titleLabel) titleLabel.innerHTML = 'Announcement Headline <span class="required-star">*</span>';
@@ -9711,7 +9711,7 @@ window.verifyAndBindCbtJsonLink = async function() {
       ) {
         if (statusEl) {
           statusEl.style.color = '#dc2626';
-          statusEl.textContent = 'Private or local network links are not allowed. Use a public Google Drive, GitHub, Dropbox, or HTTPS JSON link.';
+          statusEl.textContent = 'Private or local network links are not allowed. Use a public cloud storage or HTTPS JSON link.';
         }
         showToast('Private or local network links are not allowed.');
         return;
