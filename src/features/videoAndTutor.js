@@ -2133,8 +2133,11 @@ export function purgeFakeInjectedRules() {
         }
       });
       if (modified) {
+        window.allEvaluationRules = portalState.allEvaluationRules;
         try {
-          localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules));
+          const serialized = JSON.stringify(portalState.allEvaluationRules);
+          localStorage.setItem('steno_all_eval_rules', serialized);
+          localStorage.setItem('rp_eval_rules_cache_v1', serialized);
         } catch (e) {}
       }
     }

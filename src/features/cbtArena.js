@@ -49,19 +49,22 @@ const _cbtRemoteQuestionsMemCache = new Map();
 const _CBT_REMOTE_Q_CACHE_PREFIX = 'rp_cbt_remote_q_v1:';
 
 function _hydrateCbtRulesFromLocalCache() {
-      if (!portalState.allEvaluationRules || typeof portalState.allEvaluationRules !== 'object') {
+      if (!portalState.allEvaluationRules || typeof portalState.allEvaluationRules !== 'object' || Array.isArray(portalState.allEvaluationRules)) {
         portalState.allEvaluationRules = {};
       }
       let hydrated = false;
       try {
-        ['rp_eval_rules_cache_v1', 'steno_all_eval_rules'].forEach((cacheKey) => {
-          const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+        for (const cacheKey of ['steno_all_eval_rules', 'rp_eval_rules_cache_v1']) {
+          const raw = localStorage.getItem(cacheKey);
+          if (!raw || raw === 'undefined') continue;
+          const cached = JSON.parse(raw);
           if (cached && typeof cached === 'object' && !Array.isArray(cached) && Object.keys(cached).length > 0) {
             portalState.allEvaluationRules = { ...cached, ...portalState.allEvaluationRules };
             window.allEvaluationRules = portalState.allEvaluationRules;
             hydrated = true;
+            break;
           }
-        });
+        }
       } catch (_cacheErr) {}
       return hydrated;
 }
@@ -137,11 +140,19 @@ export async function ensureCbtEvaluationRulesLoaded(force = false) {
             )
             : null;
           if (fetched && Object.keys(fetched).length > 0) {
-            portalState.allEvaluationRules = { ...(portalState.allEvaluationRules || {}), ...fetched };
+            portalState.allEvaluationRules = force
+              ? { ...fetched }
+              : { ...(portalState.allEvaluationRules || {}), ...fetched };
             window.allEvaluationRules = portalState.allEvaluationRules;
             const serialized = JSON.stringify(portalState.allEvaluationRules);
-            try { localStorage.setItem('rp_eval_rules_cache_v1', serialized); } catch (_lsErr) {}
-            try { localStorage.setItem('steno_all_eval_rules', serialized); } catch (_lsErr2) {}
+            try {
+              if (localStorage.getItem('steno_all_eval_rules') !== serialized) {
+                localStorage.setItem('steno_all_eval_rules', serialized);
+              }
+              if (localStorage.getItem('rp_eval_rules_cache_v1') !== serialized) {
+                localStorage.setItem('rp_eval_rules_cache_v1', serialized);
+              }
+            } catch (_lsErr) {}
           }
         } catch (_err) {
           // Non-fatal: caller will handle missing rule cleanly

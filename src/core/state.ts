@@ -107,10 +107,14 @@ function loadInitialUser(): PortalUser | null {
 function loadInitialEvaluationRules(): Record<string, unknown> {
   if (typeof window === 'undefined') return {};
   try {
-    const saved = window.localStorage.getItem('steno_all_eval_rules');
-    if (saved && saved !== 'undefined') {
-      const parsed = JSON.parse(saved);
-      if (parsed && typeof parsed === 'object') return parsed as Record<string, unknown>;
+    for (const key of ['steno_all_eval_rules', 'rp_eval_rules_cache_v1']) {
+      const saved = window.localStorage.getItem(key);
+      if (saved && saved !== 'undefined') {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length > 0) {
+          return parsed as Record<string, unknown>;
+        }
+      }
     }
   } catch {
     // Ignore

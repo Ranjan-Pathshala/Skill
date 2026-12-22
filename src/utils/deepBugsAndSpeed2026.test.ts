@@ -163,4 +163,71 @@ test('GAS-only speed pass: 6h Evaluation Rules cache, separate unrestricted Admi
   assert.ok(pwa512Size < 90000, `public/pwa-512x512.png should stay optimized (<90KB), got ${pwa512Size}`);
 });
 
+test('pre-launch deep bug pass: dual eval-rule cache sync prevents deleted-rule resurrection, logout resets typingtest filter & ambience writes are guarded', () => {
+  const api = readText('src/features/apiAndCore.js');
+  assert.ok(api.includes('function _syncEvalRulesCaches(rulesMap)'), 'apiAndCore.js must centralize dual eval-rule cache writes');
+  assert.ok(
+    api.includes("for (const k of ['steno_all_eval_rules', 'rp_eval_rules_cache_v1'])") &&
+      api.includes('chosen = parsed;\n            break;'),
+    '_hydrateEvalRulesFromLocalCachesIntoState must use fallback-only order instead of merging stale secondary cache'
+  );
+  assert.ok(
+    api.includes("localStorage.removeItem('steno_all_eval_rules');\n          localStorage.removeItem('rp_eval_rules_cache_v1');"),
+    'runOneTimeZeroSeedPurge must clear both eval-rule cache keys'
+  );
+  assert.ok(
+    api.includes("portalState.currentSubtabFilter = { audio: 'ALL', pdf: 'ALL', pitman: 'ALL', typingtest: 'ALL', videocourse: 'ALL', cbttest: 'ALL' };"),
+    'logout reset must clear typingtest subtab filter alongside all other tabs'
+  );
+  assert.ok(
+    api.includes('_syncEvalRulesCaches({ ...dashRes.evaluationRulesMap });'),
+    'dashboard sync must persist both eval-rule cache keys and window.allEvaluationRules'
+  );
 
+  const media = readText('src/features/mediaAndDictation.js');
+  const delStart = media.indexOf('export async function deleteEvaluationRuleByKey(');
+  const delBody = media.slice(delStart, delStart + 900);
+  assert.ok(
+    delBody.includes("localStorage.setItem('steno_all_eval_rules', serialized);") &&
+      delBody.includes("localStorage.setItem('rp_eval_rules_cache_v1', serialized);"),
+    'deleteEvaluationRuleByKey must update both eval-rule cache keys'
+  );
+
+  const video = readText('src/features/videoAndTutor.js');
+  const purgeStart = video.indexOf('export function purgeFakeInjectedRules()');
+  const purgeBody = video.slice(purgeStart, purgeStart + 900);
+  assert.ok(
+    purgeBody.includes("localStorage.setItem('steno_all_eval_rules', serialized);") &&
+      purgeBody.includes("localStorage.setItem('rp_eval_rules_cache_v1', serialized);"),
+    'purgeFakeInjectedRules must update both eval-rule cache keys'
+  );
+
+  const cbt = readText('src/features/cbtArena.js');
+  assert.ok(
+    cbt.includes("for (const cacheKey of ['steno_all_eval_rules', 'rp_eval_rules_cache_v1'])") &&
+      cbt.includes('break;'),
+    'CBT cache hydration must stop at first populated cache to avoid resurrecting deleted rules'
+  );
+  assert.ok(
+    cbt.includes('force\n              ? { ...fetched }'),
+    'forced CBT rule refresh must replace local state with server map'
+  );
+
+  const admin = readText('src/features/adminPanel.js');
+  assert.ok(
+    admin.includes("if (typeof window.purgeFakeInjectedRules === 'function') window.purgeFakeInjectedRules();\n      window.allEvaluationRules = portalState.allEvaluationRules;"),
+    'loadAdminData must keep window.allEvaluationRules synchronized'
+  );
+
+  const stateTs = readText('src/core/state.ts');
+  assert.ok(
+    stateTs.includes('!Array.isArray(parsed)') && stateTs.includes("'rp_eval_rules_cache_v1'"),
+    'loadInitialEvaluationRules must reject arrays and fall back to rp_eval_rules_cache_v1'
+  );
+
+  const se2026 = readText('src/utils/studentEnhancements2026.js');
+  assert.ok(
+    se2026.includes('try { localStorage.setItem(TYPING_HALL_STORAGE_KEY, JSON.stringify(prefs)); } catch {}'),
+    'Typing Hall ambience localStorage writes must be guarded against restricted/full storage'
+  );
+});

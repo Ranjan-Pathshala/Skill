@@ -771,7 +771,7 @@ function startTypingHallAmbience(prefs) {
 
 window.toggleTypingHallAmbience = function (enabled) {
   const prefs = { ...getTypingHallPrefs(), enabled: Boolean(enabled) };
-  localStorage.setItem(TYPING_HALL_STORAGE_KEY, JSON.stringify(prefs));
+  try { localStorage.setItem(TYPING_HALL_STORAGE_KEY, JSON.stringify(prefs)); } catch {}
   scheduleStudentFxCloudSync();
   startTypingHallAmbience(prefs);
   toast(prefs.enabled ? 'Typing Exam Hall ambience ON.' : 'Typing Exam Hall ambience OFF.');
@@ -780,7 +780,7 @@ window.toggleTypingHallAmbience = function (enabled) {
 window.updateTypingHallAmbience = function (field, val) {
   const cur = getTypingHallPrefs();
   const prefs = { ...cur, [field]: field === 'volume' ? Number(val) : val };
-  localStorage.setItem(TYPING_HALL_STORAGE_KEY, JSON.stringify(prefs));
+  try { localStorage.setItem(TYPING_HALL_STORAGE_KEY, JSON.stringify(prefs)); } catch {}
   scheduleStudentFxCloudSync();
   if (prefs.enabled) startTypingHallAmbience(prefs);
 };

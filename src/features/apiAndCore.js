@@ -323,12 +323,17 @@ export const ADMIN_USERS_PER_PAGE = 30;
 portalState.currentAdminUserPage = 1;
 
 try {
-  const savedRules = localStorage.getItem('steno_all_eval_rules');
-  if (savedRules && savedRules !== 'undefined') {
-    portalState.allEvaluationRules = JSON.parse(savedRules);
+  const savedRulesRaw = localStorage.getItem('steno_all_eval_rules') || localStorage.getItem('rp_eval_rules_cache_v1');
+  if (savedRulesRaw && savedRulesRaw !== 'undefined') {
+    const parsedRules = JSON.parse(savedRulesRaw);
+    if (parsedRules && typeof parsedRules === 'object' && !Array.isArray(parsedRules)) {
+      portalState.allEvaluationRules = parsedRules;
+      window.allEvaluationRules = portalState.allEvaluationRules;
+    }
   }
 } catch (e) {
   try { localStorage.removeItem('steno_all_eval_rules'); } catch (_e) {}
+  try { localStorage.removeItem('rp_eval_rules_cache_v1'); } catch (_e2) {}
   portalState.allEvaluationRules = {};
 }
 
@@ -1032,19 +1037,39 @@ export function isMaterialPayloadHydrated(item, typeHint = '', opts = null) {
 
 let _inFlightEvalRulesHydration = null;
 
+function _syncEvalRulesCaches(rulesMap) {
+      const safeRules = (rulesMap && typeof rulesMap === 'object' && !Array.isArray(rulesMap)) ? rulesMap : {};
+      portalState.allEvaluationRules = safeRules;
+      window.allEvaluationRules = safeRules;
+      try {
+        const serialized = JSON.stringify(safeRules);
+        if (localStorage.getItem('steno_all_eval_rules') !== serialized) {
+          localStorage.setItem('steno_all_eval_rules', serialized);
+        }
+        if (localStorage.getItem('rp_eval_rules_cache_v1') !== serialized) {
+          localStorage.setItem('rp_eval_rules_cache_v1', serialized);
+        }
+      } catch (_lsErr) {}
+    }
+
 function _hydrateEvalRulesFromLocalCachesIntoState() {
-      if (!portalState.allEvaluationRules || typeof portalState.allEvaluationRules !== 'object') {
+      if (!portalState.allEvaluationRules || typeof portalState.allEvaluationRules !== 'object' || Array.isArray(portalState.allEvaluationRules)) {
         portalState.allEvaluationRules = {};
       }
       try {
-        ['steno_all_eval_rules', 'rp_eval_rules_cache_v1'].forEach((k) => {
+        let chosen = null;
+        for (const k of ['steno_all_eval_rules', 'rp_eval_rules_cache_v1']) {
           const raw = localStorage.getItem(k);
-          if (!raw) return;
+          if (!raw || raw === 'undefined') continue;
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length > 0) {
-            portalState.allEvaluationRules = { ...parsed, ...portalState.allEvaluationRules };
+            chosen = parsed;
+            break;
           }
-        });
+        }
+        if (chosen) {
+          portalState.allEvaluationRules = { ...chosen, ...portalState.allEvaluationRules };
+        }
         window.allEvaluationRules = portalState.allEvaluationRules;
       } catch (_hrErr) {}
     }
@@ -1073,22 +1098,14 @@ export async function ensureEvaluationRulesHydrated(requiredRuleKey = '') {
             ? (res.rulesMap || res.evaluationRulesMap || res.rules || (res.data && !Array.isArray(res.data) ? res.data : null))
             : null;
           if (incomingMap && typeof incomingMap === 'object' && Object.keys(incomingMap).length > 0) {
-            portalState.allEvaluationRules = { ...(portalState.allEvaluationRules || {}), ...incomingMap };
-            window.allEvaluationRules = portalState.allEvaluationRules;
-            const serialized = JSON.stringify(portalState.allEvaluationRules);
-            try { localStorage.setItem('steno_all_eval_rules', serialized); } catch (_lsErr) {}
-            try { localStorage.setItem('rp_eval_rules_cache_v1', serialized); } catch (_lsErr2) {}
+            _syncEvalRulesCaches({ ...(portalState.allEvaluationRules || {}), ...incomingMap });
           } else {
             const finalRes = await directFetch.catch(() => null);
             const finalMap = (finalRes && finalRes.success)
               ? (finalRes.rulesMap || finalRes.evaluationRulesMap || finalRes.rules || (finalRes.data && !Array.isArray(finalRes.data) ? finalRes.data : null))
               : null;
             if (finalMap && typeof finalMap === 'object' && Object.keys(finalMap).length > 0) {
-              portalState.allEvaluationRules = { ...(portalState.allEvaluationRules || {}), ...finalMap };
-              window.allEvaluationRules = portalState.allEvaluationRules;
-              const serializedFinal = JSON.stringify(portalState.allEvaluationRules);
-              try { localStorage.setItem('steno_all_eval_rules', serializedFinal); } catch (_lsErr3) {}
-              try { localStorage.setItem('rp_eval_rules_cache_v1', serializedFinal); } catch (_lsErr4) {}
+              _syncEvalRulesCaches({ ...(portalState.allEvaluationRules || {}), ...finalMap });
             }
           }
         } catch (_erErr) {
@@ -1465,6 +1482,7 @@ export function runOneTimeZeroSeedPurge() {
       try {
         if (!localStorage.getItem('steno_clean_zero_seed_v10')) {
           localStorage.removeItem('steno_all_eval_rules');
+          localStorage.removeItem('rp_eval_rules_cache_v1');
           localStorage.removeItem('steno_live_scheduled_tests');
           localStorage.removeItem('steno_dashboard_custom_banner');
           localStorage.removeItem('steno_date_specific_banners');
@@ -3110,8 +3128,7 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
               portalState.globalData.subtabs = portalState.subtabsData;
             }
             if (dashRes.evaluationRulesMap && typeof dashRes.evaluationRulesMap === 'object') {
-              portalState.allEvaluationRules = { ...dashRes.evaluationRulesMap };
-              try { localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules)); } catch (_erLsErr) {}
+              _syncEvalRulesCaches({ ...dashRes.evaluationRulesMap });
             }
             if (dashRes.maintenance && typeof dashRes.maintenance === 'object') {
               saveMaintenanceConfigToStorage(dashRes.maintenance, false);
@@ -3445,11 +3462,13 @@ export async function initApp() {
         hydrateFastPortalCache();
       }
       try {
-        const cachedRules = localStorage.getItem('steno_all_eval_rules');
-        portalState.allEvaluationRules = cachedRules ? (JSON.parse(cachedRules) || {}) : {};
+        const cachedRulesRaw = localStorage.getItem('steno_all_eval_rules') || localStorage.getItem('rp_eval_rules_cache_v1');
+        const parsedCached = (cachedRulesRaw && cachedRulesRaw !== 'undefined') ? JSON.parse(cachedRulesRaw) : null;
+        portalState.allEvaluationRules = (parsedCached && typeof parsedCached === 'object' && !Array.isArray(parsedCached)) ? parsedCached : {};
       } catch (e) {
         portalState.allEvaluationRules = {};
       }
+      window.allEvaluationRules = portalState.allEvaluationRules;
 
       if (portalState.currentUser && (portalState.currentUser.token || portalState.currentUser.userId)) {
         setupAuthenticatedUI();
@@ -4129,7 +4148,7 @@ export function clearAllPortalCacheOnLogout() {
         }
       } catch (e) {}
       // Reset in-memory cached state & transient subtab/mode filters so no previous session state persists
-      portalState.currentSubtabFilter = { audio: 'ALL', pdf: 'ALL', pitman: 'ALL', videocourse: 'ALL', cbttest: 'ALL' };
+      portalState.currentSubtabFilter = { audio: 'ALL', pdf: 'ALL', pitman: 'ALL', typingtest: 'ALL', videocourse: 'ALL', cbttest: 'ALL' };
       portalState.allEvaluationRules = {};
       window.allEvaluationRules = {};
       window.activeScheduledLiveTestObj = null;
@@ -7052,7 +7071,7 @@ export async function saveEvaluationRulesSettings() {
 
   try {
     portalState.allEvaluationRules[key] = ruleData;
-    try { localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules)); } catch (_lsErr) {}
+    _syncEvalRulesCaches(portalState.allEvaluationRules);
 
     const res = await apiCall('saveEvaluationRules', {
       ruleKey: key,
@@ -7163,7 +7182,7 @@ export async function handleUploadEvaluationRuleJsonFile(event) {
       return;
     }
 
-    try { localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules)); } catch (_lsErr) {}
+    _syncEvalRulesCaches(portalState.allEvaluationRules);
     if (customNameInput) customNameInput.value = '';
 
     // Load the first imported rule into the form immediately

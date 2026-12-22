@@ -10385,7 +10385,12 @@ export async function deleteEvaluationRuleByKey(key, skipConfirm = false) {
         return;
       }
       delete portalState.allEvaluationRules[key];
-      try { localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules)); } catch (_lsErr) {}
+      window.allEvaluationRules = portalState.allEvaluationRules;
+      try {
+        const serialized = JSON.stringify(portalState.allEvaluationRules);
+        localStorage.setItem('steno_all_eval_rules', serialized);
+        localStorage.setItem('rp_eval_rules_cache_v1', serialized);
+      } catch (_lsErr) {}
       
       if (typeof populateSavedRulesQuickDropdown === 'function') populateSavedRulesQuickDropdown();
       if (typeof renderAdminEvaluationRulesTable === 'function') renderAdminEvaluationRulesTable();

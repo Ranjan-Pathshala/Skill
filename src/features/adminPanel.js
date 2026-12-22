@@ -211,6 +211,7 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
     if (res.evaluationRulesMap && typeof res.evaluationRulesMap === 'object') {
       portalState.allEvaluationRules = { ...res.evaluationRulesMap };
       if (typeof window.purgeFakeInjectedRules === 'function') window.purgeFakeInjectedRules();
+      window.allEvaluationRules = portalState.allEvaluationRules;
       try {
         const serializedEvalRules = JSON.stringify(portalState.allEvaluationRules);
         if (localStorage.getItem('steno_all_eval_rules') !== serializedEvalRules) {
