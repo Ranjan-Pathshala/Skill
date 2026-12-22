@@ -1,9 +1,15 @@
 (function () {
   try {
-    var clearAndReload = function () {
+    var clearAndReload = function (isManual) {
       var go = function () {
         window.location.reload();
       };
+      try {
+        if (isManual) {
+          sessionStorage.removeItem('rp_entry_recover_once');
+          sessionStorage.removeItem('rp_preload_reload_once');
+        }
+      } catch (_rf) {}
       try {
         if ('caches' in window) {
           caches
@@ -33,7 +39,9 @@
         var exBtn = document.getElementById('rp-boot-recover-btn');
         if (exBtn && !exBtn.dataset.rpBound) {
           exBtn.dataset.rpBound = '1';
-          exBtn.addEventListener('click', clearAndReload);
+          exBtn.addEventListener('click', function () {
+            clearAndReload(true);
+          });
         }
         return;
       }
@@ -50,7 +58,9 @@
       btn.textContent = 'Reload & Clear Cache';
       btn.style.cssText =
         'margin-top:9px;padding:7px 14px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;';
-      btn.addEventListener('click', clearAndReload);
+      btn.addEventListener('click', function () {
+        clearAndReload(true);
+      });
       b.appendChild(msg);
       b.appendChild(br);
       b.appendChild(btn);

@@ -188,7 +188,12 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
         const existingLocalLogs = (portalState.adminData && Array.isArray(portalState.adminData.logs)) ? portalState.adminData.logs : [];
         portalState.adminData = res;
     if (!Array.isArray(portalState.adminData.users)) portalState.adminData.users = [];
-    portalState.adminData.users = portalState.adminData.users.map(normalizeUserRecord);
+    portalState.adminData.users = portalState.adminData.users.map((u) => {
+      const n = normalizeUserRecord(u);
+      if (n && typeof n === 'object') n._rpNorm = true;
+      return n;
+    });
+    window._rpLastAdminBatchSig = '';
     if (!Array.isArray(portalState.adminData.logs)) portalState.adminData.logs = [];
     existingLocalLogs.forEach(ll => {
       if (!portalState.adminData.logs.some(rl => rl.LogID === ll.LogID)) {
@@ -5567,7 +5572,13 @@ export async function sendBulkVerificationRemindersNow() {
 
 export function renderAdminUsers() {
       try {
-        if (typeof populateAllBatchSelectDropdowns === 'function') populateAllBatchSelectDropdowns();
+        const curBatchSig = Array.isArray(portalState.adminData?.instituteBatches)
+          ? portalState.adminData.instituteBatches.join('|')
+          : String((portalState.globalData?.instituteBatches || []).length);
+        if (window._rpLastAdminBatchSig !== curBatchSig && typeof populateAllBatchSelectDropdowns === 'function') {
+          window._rpLastAdminBatchSig = curBatchSig;
+          populateAllBatchSelectDropdowns();
+        }
       } catch (e) {}
       const tbody = document.getElementById('admin-users-tbody');
       const pageIndicator = document.getElementById('admin-users-page-indicator');
@@ -5603,7 +5614,12 @@ export function renderAdminUsers() {
       };
 
       let allUsersRaw = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(u => {
-        try { return normalizeUserRecord(u); } catch (e) { return u || {}; }
+        if (u && u._rpNorm === true) return u;
+        try {
+          const norm = normalizeUserRecord(u);
+          if (norm && typeof norm === 'object') norm._rpNorm = true;
+          return norm;
+        } catch (e) { return u || {}; }
       }) : [];
       if (allUsersRaw.length === 0 && Array.isArray(portalState.globalData?.adminContacts) && portalState.globalData.adminContacts.length > 0) {
         allUsersRaw = portalState.globalData.adminContacts.map(c => normalizeUserRecord({
@@ -7745,6 +7761,7 @@ export async function refreshAdminLiveProctoringMonitor() {
       if (!badge || !details) return;
       try {
         if (window._rpGasProxyUnavailable || (typeof window.isKnownStaticHost === 'function' && window.isKnownStaticHost())) {
+          stopAdminProctoringAutoPoll();
           badge.textContent = 'Cloud Mode';
           badge.style.background = 'rgba(100,116,139,0.12)';
           badge.style.color = '#64748b';
@@ -7779,6 +7796,7 @@ export async function refreshAdminLiveProctoringMonitor() {
                 localStorage.setItem('rp_gas_proxy_unavail_v1', JSON.stringify({ origin, exp: Date.now() + 24 * 60 * 60 * 1000 }));
               }
             } catch (_sErr) {}
+            stopAdminProctoringAutoPoll();
             badge.textContent = 'Cloud Mode';
             badge.style.background = 'rgba(100,116,139,0.12)';
             badge.style.color = '#64748b';
@@ -7823,7 +7841,13 @@ export function toggleAdminProctoringAutoPoll() {
         return;
       }
       refreshAdminLiveProctoringMonitor();
-      _adminProctorPollTimer = setInterval(refreshAdminLiveProctoringMonitor, 8000);
+      if (window._rpGasProxyUnavailable || (typeof window.isKnownStaticHost === 'function' && window.isKnownStaticHost())) {
+        return;
+      }
+      _adminProctorPollTimer = setInterval(() => {
+        if (document.hidden || portalState.activeTab !== 'admin') return;
+        refreshAdminLiveProctoringMonitor();
+      }, 8000);
       if (btn) btn.innerHTML = '<i class="fa-solid fa-stop" style="color:#dc2626;"></i> Stop Live Poll';
     }
 window.toggleAdminProctoringAutoPoll = toggleAdminProctoringAutoPoll;
@@ -8930,21 +8954,13 @@ export async function handleAdminMaterialUpload() {
         showToast('⚠️ Please paste an image URL in the Thumbnail field (not a video link).');
         return;
       }
-      const _chkStartSec = window.parseMediaClipTimeSec ? window.parseMediaClipTimeSec(mediaStartTimeVal) : null;
-      const _chkEndSec = window.parseMediaClipTimeSec ? window.parseMediaClipTimeSec(mediaEndTimeVal) : null;
-      if (_chkStartSec !== null && _chkEndSec !== null && _chkEndSec <= _chkStartSec) {
-        showToast('⚠️ Clip End Time must be greater than Clip Start Time (or leave End Time blank to play till the end).');
-        return;
-      }
-
       const editIdSnapshot = editingMaterialId ? String(editingMaterialId).trim() : '';
       let preservedMergedTracks = [];
       if (editIdSnapshot) {
-        const editPools = [
-          ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : []),
-          ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
-        ];
-        const prevEditMat = editPools.find(m => String(m.ID || m.id || '').trim() === editIdSnapshot);
+        const matchByEditId = (m) => String(m.ID || m.id || '').trim() === editIdSnapshot;
+        const prevEditMat =
+          (Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials.find(matchByEditId) : null) ||
+          (Array.isArray(portalState.materialsData) ? portalState.materialsData.find(matchByEditId) : null);
         if (prevEditMat) {
           if (Array.isArray(prevEditMat.MergedAudioTracks)) preservedMergedTracks = prevEditMat.MergedAudioTracks;
           else {
@@ -9152,9 +9168,15 @@ export async function handleAdminMaterialUpload() {
               });
             }
           } else {
-            if (Array.isArray(portalState.materialsData)) portalState.materialsData.unshift(newMatObj);
-            if (portalState.globalData && Array.isArray(portalState.globalData.materials)) portalState.globalData.materials.unshift(newMatObj);
-            if (portalState.adminData && Array.isArray(portalState.adminData.materials)) portalState.adminData.materials.unshift(newMatObj);
+            const targetPools = new Set();
+            if (Array.isArray(portalState.materialsData)) targetPools.add(portalState.materialsData);
+            if (portalState.globalData && Array.isArray(portalState.globalData.materials)) targetPools.add(portalState.globalData.materials);
+            if (portalState.adminData && Array.isArray(portalState.adminData.materials)) targetPools.add(portalState.adminData.materials);
+            targetPools.forEach((arr) => {
+              const dupIdx = arr.findIndex(x => String(x.ID || x.id || '').trim() === resolvedMatId);
+              if (dupIdx === -1) arr.unshift(newMatObj);
+              else arr[dupIdx] = { ...arr[dupIdx], ...newMatObj };
+            });
             if (normalizedType === 'homework' && portalState.globalData && Array.isArray(portalState.globalData.homework)) {
               portalState.globalData.homework.unshift({
                 ID: resolvedMatId,
@@ -9189,7 +9211,7 @@ export async function handleAdminMaterialUpload() {
           if (normalizedType === 'homework' && typeof window.renderHomework === 'function') window.renderHomework();
           if ((normalizedType === 'announcement' || normalizedType === 'announcements') && typeof window.renderAnnouncements === 'function') window.renderAnnouncements();
           if (typeof populateLiveTestMaterialOptions === 'function') populateLiveTestMaterialOptions();
-          // Render the uploaded material type immediately; defer other inactive tabs to keep upload snappy
+          // Render only the uploaded material type (and active tab if it differs) so uploads stay instantaneous
           const runTypeRender = (tKey) => {
             try {
               if (tKey === 'pitman' && typeof renderPitmanList === 'function') renderPitmanList();
@@ -9199,11 +9221,10 @@ export async function handleAdminMaterialUpload() {
             } catch (e) {}
           };
           runTypeRender(normalizedType);
-          setTimeout(() => {
-            ['pdf', 'audio', 'typingtest', 'cbttest', 'pitman', 'word', 'video'].forEach((tKey) => {
-              if (tKey !== normalizedType) runTypeRender(tKey);
-            });
-          }, 120);
+          const activeTabNorm = String(portalState.activeTab || '').toLowerCase().trim();
+          if (activeTabNorm && activeTabNorm !== normalizedType && activeTabNorm !== 'admin') {
+            requestAnimationFrame(() => runTypeRender(activeTabNorm));
+          }
 
           if (typeof pushPortalNotification === 'function') {
             const tabRouteMap = {
@@ -11317,7 +11338,10 @@ export function renderAdminMaterialsTable() {
       const nextBtn = document.getElementById('admin-materials-next-btn');
 
       if (!container) return;
-      hydrateAdminAutoDeletePolicyUI();
+      if (!window._rpAutoDeleteUiHydratedOnce) {
+        window._rpAutoDeleteUiHydratedOnce = true;
+        hydrateAdminAutoDeletePolicyUI();
+      }
 
       const { filtered, search } = getFilteredAdminMaterials();
       lastFilteredAdminMaterialIds = filtered.map(m => String(m.ID || '')).filter(Boolean);
@@ -12388,7 +12412,9 @@ export function updateDashboardBannerAdminLivePreview() {
         return;
       }
       previewBox.style.display = 'block';
-      previewBox.innerHTML = `<img src="${escapeHtml(resolved)}" alt="Preview" style="width:100%; max-height:110px; object-fit:cover; display:block;" onerror="this.parentElement.style.display='none'">`;
+      previewBox.innerHTML = `<img src="${escapeHtml(resolved)}" alt="Preview" style="width:100%; max-height:110px; object-fit:cover; display:block;">`;
+      const prevImg = previewBox.querySelector('img');
+      if (prevImg) prevImg.addEventListener('error', () => { previewBox.style.display = 'none'; }, { once: true });
     }
 
 window._adminDashBannerSlidesDraft = window._adminDashBannerSlidesDraft || [];

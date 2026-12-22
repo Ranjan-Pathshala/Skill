@@ -787,22 +787,25 @@ export function showGuidedPwaInstallModal(alreadyInstalled = false) {
         <div style="background:var(--surface); border:1px solid var(--border); border-radius:14px; max-width:460px; width:100%; max-height:90dvh; overflow-y:auto; padding:20px 22px; box-shadow:0 20px 50px rgba(0,0,0,0.35);">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
             <div style="display:flex; align-items:center; gap:10px;">
-              <img src="./pwa-192x192.png" alt="RP Skill" style="width:40px; height:40px; border-radius:10px; border:1px solid var(--border); object-fit:contain; background:#fff;" onerror="this.src='./logo.png'">
+              <img src="./pwa-192x192.png" alt="RP Skill" style="width:40px; height:40px; border-radius:10px; border:1px solid var(--border); object-fit:contain; background:#fff;">
               <div>
                 <h4 style="margin:0; font-size:16px; font-weight:800; color:var(--secondary);">${alreadyInstalled ? 'RP Skill App Installed' : 'Install RP Skill App'}</h4>
                 <div style="font-size:11.5px; color:var(--text-muted);">${alreadyInstalled ? 'How to open your installed app window' : 'Fast offline-ready desktop &amp; mobile app'}</div>
               </div>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('rp-pwa-install-guide-modal')?.remove()">✕</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-rp-close-pwa-guide="1" aria-label="Close">✕</button>
           </div>
           <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:14px;">
             ${stepsHtml}
           </div>
           <div style="display:flex; justify-content:flex-end; gap:8px;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('rp-pwa-install-guide-modal')?.remove()">Got It</button>
+            <button type="button" class="btn btn-primary btn-sm" data-rp-close-pwa-guide="1">Got It</button>
           </div>
         </div>
       `;
+      overlay.querySelectorAll('[data-rp-close-pwa-guide="1"]').forEach((btn) => {
+        btn.addEventListener('click', () => overlay.remove());
+      });
       overlay.addEventListener('click', (ev) => {
         if (ev.target === overlay) overlay.remove();
       });

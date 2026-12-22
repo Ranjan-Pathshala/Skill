@@ -145,7 +145,7 @@ export function mountPortalShell(): void {
     const w = window as unknown as Record<string, unknown>;
     w.__RP_MEDIA_PROXY_AVAILABLE__ = false;
     w._rpGasProxyUnavailable = true;
-    effectiveShellHtml = effectiveShellHtml.replace(
+    effectiveShellHtml = effectiveShellHtml.replaceAll(
       'src="/api/media-proxy?driveId=1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_&kind=image"',
       'src="./logo.png"'
     );

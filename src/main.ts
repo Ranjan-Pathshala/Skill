@@ -280,15 +280,57 @@ function initGlobalCrashRecoveryBoundary(): void {
       globalLoader.classList.remove('rp-loader-instant-active');
       globalLoader.style.display = 'none';
     }
+    const submitOverlay = document.getElementById('rp-test-submit-progress-overlay');
+    if (submitOverlay && submitOverlay.style.display !== 'none') {
+      submitOverlay.style.display = 'none';
+      submitOverlay.setAttribute('aria-hidden', 'true');
+    }
 
-    // 2. Re-enable login / signup buttons if stuck in loading state
-    const stuckBtnIds = ['btn-login-submit', 'btn-signup-submit', 'btn-mfa-verify-submit', 'btn-forget-submit'];
+    // 2. Re-enable auth & exam submit buttons if stuck in loading/disabled state
+    const stuckBtnIds = [
+      'btn-login-submit',
+      'btn-signup-submit',
+      'btn-mfa-verify-submit',
+      'btn-forget-submit',
+      'cbt-bottom-submit-test-btn',
+      'cbt-palette-submit-btn',
+      'test-submit-btn'
+    ];
     for (const id of stuckBtnIds) {
       const btn = document.getElementById(id) as HTMLButtonElement | null;
       if (btn && btn.disabled) btn.disabled = false;
     }
 
-    // 3. Notify user gently at most once every 6 seconds
+    // 3. Release orphaned scroll or fullscreen locks when no active exam or modal is visibly open
+    try {
+      const isElVisible = (el: HTMLElement | null): boolean => {
+        if (!el) return false;
+        const st = window.getComputedStyle(el);
+        return st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0';
+      };
+      const examModalVisible =
+        isElVisible(document.getElementById('active-test-modal')) ||
+        isElVisible(document.getElementById('cbt-active-interface')) ||
+        isElVisible(document.getElementById('cbt-exam-interface'));
+      const anyVisibleModal =
+        examModalVisible ||
+        Array.from(document.querySelectorAll<HTMLElement>('.modal-backdrop, .modal-overlay, [role="dialog"]')).some((el) =>
+          isElVisible(el)
+        );
+      if (!examModalVisible) {
+        document.body.classList.remove('immersive-fullscreen-lock', 'cbt-exam-fullscreen-lock');
+      }
+      if (!anyVisibleModal) {
+        document.documentElement.classList.remove('rp-scroll-locked', 'rp-modal-scroll-locked');
+        document.body.classList.remove('rp-modal-scroll-locked');
+        if (document.documentElement.style.overflow === 'hidden') document.documentElement.style.overflow = '';
+        if (document.body.style.overflow === 'hidden') document.body.style.overflow = '';
+      }
+    } catch {
+      // ignore layout inspection issues
+    }
+
+    // 4. Notify user gently at most once every 6 seconds
     const now = Date.now();
     if (now - lastToastAt > 6000 && typeof w.showToast === 'function') {
       lastToastAt = now;

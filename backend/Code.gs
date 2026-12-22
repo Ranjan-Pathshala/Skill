@@ -8293,8 +8293,8 @@ function handleUploadMaterial(payload) {
 
   // Deduplication guard: prevent accidental double-submit / retry from creating duplicate rows in Google Sheets
   try {
-    var existingRows = getSheetData(sheetName) || [];
     var normTitleIn = sanitizeInput(String(payload.title || '').trim()).toLowerCase();
+    var existingRows = normTitleIn ? (getSheetData(sheetName) || []) : [];
     var normSubIn = sanitizeInput(String(payload.subtab || '-').trim()).toLowerCase();
     for (var dupI = existingRows.length - 1; dupI >= Math.max(0, existingRows.length - 40); dupI--) {
       var er = existingRows[dupI] || {};
@@ -8406,8 +8406,7 @@ function handleUploadMaterial(payload) {
     if (storedContentOrUrl.length > 45000) {
       try {
         var bigBlob = Utilities.newBlob(storedContentOrUrl, 'application/json', id + '_payload.json');
-        var bigFolderIter = DriveApp.getFoldersByName('RP_Skill_Large_Payloads');
-        var bigFolder = bigFolderIter.hasNext() ? bigFolderIter.next() : DriveApp.createFolder('RP_Skill_Large_Payloads');
+        var bigFolder = getOrCreateDriveMediaSubfolder('RP_Skill_Large_Payloads');
         var bigFile = bigFolder.createFile(bigBlob);
         hardenDriveFileSharing_(bigFile);
         storedContentOrUrl = 'https://drive.google.com/uc?export=download&id=' + bigFile.getId();
@@ -9625,6 +9624,7 @@ function handleGetAdminData(payload) {
   var callerAdminScope = { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
   var callerRawAdminPerms = 'ALL';
   if (callerAdminRole === 'admin' && callerAdminIdLow) {
+    preloadCachedSheetsBatch_(['USERS']);
     var checkUsers = getSheetData('USERS') || [];
     for (var cuIdx = 0; cuIdx < checkUsers.length; cuIdx++) {
       if (String(checkUsers[cuIdx].UserID || '').trim().toLowerCase() === callerAdminIdLow) {
@@ -11000,7 +11000,16 @@ function handleSaveTestHistory(payload) {
   var verifiedRoleHist = String(payload._verifiedRole || '').toLowerCase().trim();
   var isStaffHist = (verifiedRoleHist === 'admin' || verifiedRoleHist === 'superadmin');
   var reattemptLockedReq = Boolean(payload.reattemptLocked === true || payload.enforceSingleAttempt === true);
-  if (!isStaffHist && !reattemptLockedReq && reqUidCheck && reqUidCheck !== 'guest' && reqMatIdCheck && !reqLiveIdCheck) {
+  var needMaterialsChk = Boolean(!isStaffHist && !reattemptLockedReq && reqUidCheck && reqUidCheck !== 'guest' && reqMatIdCheck && !reqLiveIdCheck);
+  var needDupHistoryChk = Boolean(reqUidCheck && reqUidCheck !== 'guest' && (attemptToken || reattemptLockedReq || reqLiveIdCheck));
+  if (needMaterialsChk || needDupHistoryChk) {
+    var preloadHistSheets = [];
+    if (needMaterialsChk) preloadHistSheets.push('MATERIALS');
+    if (needDupHistoryChk && reqLiveIdCheck) preloadHistSheets.push('SETTINGS');
+    if (needDupHistoryChk) preloadHistSheets.push('TEST_HISTORY');
+    if (preloadHistSheets.length > 0) preloadCachedSheetsBatch_(preloadHistSheets);
+  }
+  if (needMaterialsChk) {
     try {
       var histMatRows = getSheetData('MATERIALS') || [];
       var targetHistMat = null;
@@ -11039,13 +11048,21 @@ function handleSaveTestHistory(payload) {
         }
       }
       var existingHistRows = getSheetData('TEST_HISTORY');
+      var reqLiveIdLow = reqLiveIdCheck.toLowerCase();
       for (var ehIdx = existingHistRows.length - 1; ehIdx >= 0; ehIdx--) {
         var ehRow = existingHistRows[ehIdx];
         if (!ehRow) continue;
         var rowUidLow = String(ehRow.UserID || '').trim().toLowerCase();
         if (rowUidLow !== reqUidCheck) continue;
+        var directLtId = String(ehRow.LiveTestID || '').trim();
+        var directMatId = String(ehRow.MaterialID || '').trim().toLowerCase();
+        var needMetaParse = Boolean(
+          ehRow.ExtraMetaJson &&
+          ehRow.ExtraMetaJson !== '-' &&
+          (attemptToken || (!directLtId && reqLiveIdCheck && !liveReattemptAllowed) || (!directMatId && reattemptLockedReq && reqMatIdCheck))
+        );
         var parsedMetaChk = null;
-        if (ehRow.ExtraMetaJson && ehRow.ExtraMetaJson !== '-') {
+        if (needMetaParse) {
           try { parsedMetaChk = typeof ehRow.ExtraMetaJson === 'string' ? JSON.parse(ehRow.ExtraMetaJson) : ehRow.ExtraMetaJson; } catch (_pmErr) { parsedMetaChk = null; }
         }
         if (attemptToken && parsedMetaChk && String(parsedMetaChk.attemptToken || '') === attemptToken) {
@@ -11056,8 +11073,8 @@ function handleSaveTestHistory(payload) {
           };
         }
         if (reqLiveIdCheck && !liveReattemptAllowed) {
-          var rowLtId = String((parsedMetaChk && parsedMetaChk.liveTestId) || ehRow.LiveTestID || '').trim();
-          if (rowLtId && rowLtId !== '-' && rowLtId.toLowerCase() === reqLiveIdCheck.toLowerCase()) {
+          var rowLtId = String((parsedMetaChk && parsedMetaChk.liveTestId) || directLtId || '').trim();
+          if (rowLtId && rowLtId !== '-' && rowLtId.toLowerCase() === reqLiveIdLow) {
             return {
               success: false,
               duplicateBlocked: true,
@@ -11066,7 +11083,7 @@ function handleSaveTestHistory(payload) {
           }
         }
         if (reattemptLockedReq && reqMatIdCheck) {
-          var rowMatId = String((parsedMetaChk && parsedMetaChk.materialId) || ehRow.MaterialID || '').trim().toLowerCase();
+          var rowMatId = String((parsedMetaChk && parsedMetaChk.materialId) || directMatId || '').trim().toLowerCase();
           if (rowMatId && rowMatId === reqMatIdCheck) {
             return {
               success: false,
@@ -19107,11 +19124,41 @@ function getMonitoredBatchesForUserId(userId) {
 function getOrCreateDriveMediaSubfolder(subFolderName) {
   if (typeof DriveApp === 'undefined') return null;
   var rootName = 'RP_Skill_Media_Vault';
-  var rootIter = DriveApp.getFoldersByName(rootName);
-  var rootFolder = rootIter.hasNext() ? rootIter.next() : DriveApp.createFolder(rootName);
+  var cache = null;
+  try { cache = CacheService.getScriptCache(); } catch (_cErr) { cache = null; }
+
+  var resolveCachedFolder = function(cacheKey, finderFn, creatorFn) {
+    if (cache) {
+      try {
+        var cachedId = cache.get(cacheKey);
+        if (cachedId) {
+          var cachedFolder = DriveApp.getFolderById(cachedId);
+          if (cachedFolder && (!cachedFolder.isTrashed || !cachedFolder.isTrashed())) {
+            return cachedFolder;
+          }
+        }
+      } catch (_getErr) {}
+    }
+    var iter = finderFn();
+    var folder = iter.hasNext() ? iter.next() : creatorFn();
+    if (cache && folder) {
+      try { cache.put(cacheKey, folder.getId(), 21600); } catch (_putErr) {}
+    }
+    return folder;
+  };
+
+  var rootFolder = resolveCachedFolder(
+    'RP_DRIVE_FOLDER_ROOT',
+    function() { return DriveApp.getFoldersByName(rootName); },
+    function() { return DriveApp.createFolder(rootName); }
+  );
   if (!subFolderName) return rootFolder;
-  var subIter = rootFolder.getFoldersByName(subFolderName);
-  return subIter.hasNext() ? subIter.next() : rootFolder.createFolder(subFolderName);
+  var safeSub = String(subFolderName).trim();
+  return resolveCachedFolder(
+    'RP_DRIVE_SUB_' + safeSub.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64),
+    function() { return rootFolder.getFoldersByName(safeSub); },
+    function() { return rootFolder.createFolder(safeSub); }
+  );
 }
 
 function saveShorthandPadImageToDriveOrSheet(dataUrl, padId, userId, returnMeta) {
@@ -20943,150 +20990,158 @@ function handleSaveBatchValidityMap(payload) {
   };
 }
 
-function handleUploadAudioToDrive(payload) {
-  payload = payload || {};
-  var rawData = String(payload.audioDataUrl || payload.base64Data || '').trim();
-  var fileName = sanitizeInput(String(payload.fileName || ('Dictation_' + Date.now() + '.mp3')).trim()).replace(/[^a-zA-Z0-9._-]/g, '_');
-  if (!rawData) {
-    return { success: false, message: 'Audio file data is required for cloud upload.' };
-  }
-  if (typeof DriveApp === 'undefined') {
-    return { success: false, message: 'Cloud storage service is not authorized yet.' };
-  }
-  try {
-    var mimeType = String(payload.mimeType || 'audio/mpeg').trim();
-    var base64Body = rawData;
-    var match = rawData.match(/^data:([^;]+);base64,(.+)$/);
-    if (match) {
-      mimeType = match[1];
-      base64Body = match[2];
-    }
-    var bytes = Utilities.base64Decode(base64Body);
-    var blob = Utilities.newBlob(bytes, mimeType, fileName);
-    var folder = getOrCreateDriveMediaSubfolder('Dictation_Audio');
-    var file = folder.createFile(blob);
-    hardenDriveFileSharing_(file);
-    var fileId = file.getId();
-    var streamUrl = 'https://docs.google.com/uc?export=download&id=' + fileId;
-    var previewUrl = 'https://drive.google.com/file/d/' + fileId + '/view';
-    handleLogActivity({
-      userId: String(payload._verifiedUserId || 'ADMIN'),
-      userName: String(payload.requesterName || 'Administrator'),
-      activityType: 'DRIVE_AUDIO_UPLOAD',
-      details: 'Uploaded dictation audio "' + fileName + '" directly to Cloud Vault (File ID: ' + fileId + ').'
-    });
-    return {
-      success: true,
-      fileId: fileId,
-      fileName: fileName,
-      streamUrl: streamUrl,
-      previewUrl: previewUrl,
-      message: 'Audio file uploaded to secure cloud storage with fast streaming link!'
-    };
-  } catch (err) {
-    return { success: false, message: 'Cloud audio upload failed: ' + err.toString() };
-  }
+function isDangerousUploadMime_(mimeType) {
+  var low = String(mimeType || '').toLowerCase().split(';')[0].trim();
+  return (
+    low === 'text/html' ||
+    low === 'application/xhtml+xml' ||
+    low === 'image/svg+xml' ||
+    low === 'text/javascript' ||
+    low === 'application/javascript' ||
+    low === 'application/x-javascript' ||
+    low === 'text/xml' ||
+    low === 'application/xml'
+  );
 }
 
-function handleUploadImageToDrive(payload) {
+function uploadBase64AssetToDrive_(payload, opts) {
   payload = payload || {};
-  var rawData = String(payload.imageDataUrl || payload.base64Data || '').trim();
-  var folderName = sanitizeInput(String(payload.folderName || 'Dashboard_Banners').trim()).replace(/[^a-zA-Z0-9_-]/g, '_') || 'Dashboard_Banners';
-  var fileName = sanitizeInput(String(payload.fileName || ('Banner_' + Date.now() + '.jpg')).trim()).replace(/[^a-zA-Z0-9._-]/g, '_');
+  opts = opts || {};
+  var rawData = String(opts.rawData || '').trim();
   if (!rawData) {
-    return { success: false, message: 'Image data is required for cloud upload.' };
+    return { success: false, message: opts.missingMsg || 'File data is required for cloud upload.' };
   }
   if (typeof DriveApp === 'undefined') {
     return { success: false, message: 'Cloud storage service is not authorized yet.' };
   }
+  var folderName = opts.folderName || 'Portal_Materials';
+  var fileName = opts.fileName || ('Material_' + Date.now());
   try {
-    var mimeType = String(payload.mimeType || 'image/jpeg').trim();
+    var mimeType = String(opts.defaultMime || 'application/octet-stream').trim();
     var base64Body = rawData;
     var match = rawData.match(/^data:([^;]+);base64,(.+)$/);
     if (match) {
       mimeType = match[1];
       base64Body = match[2];
     }
+    if (isDangerousUploadMime_(mimeType)) {
+      return { success: false, message: 'This file type is blocked for security reasons.' };
+    }
     var bytes = Utilities.base64Decode(base64Body);
+    if (!bytes || !bytes.length) {
+      return { success: false, message: 'Uploaded file payload is empty.' };
+    }
     var blob = Utilities.newBlob(bytes, mimeType, fileName);
     var folder = getOrCreateDriveMediaSubfolder(folderName);
     var file = folder.createFile(blob);
     hardenDriveFileSharing_(file);
     var fileId = file.getId();
-    var imageUrl = 'https://lh3.googleusercontent.com/d/' + fileId + '=s1600';
-    var viewUrl = 'https://drive.google.com/file/d/' + fileId + '/view';
-    handleLogActivity({
-      userId: String(payload._verifiedUserId || 'ADMIN'),
-      userName: String(payload.requesterName || 'Administrator'),
-      activityType: 'DRIVE_IMAGE_UPLOAD',
-      details: 'Uploaded image "' + fileName + '" to Cloud Vault (' + folderName + ', File ID: ' + fileId + ').'
-    });
-    return {
-      success: true,
-      fileId: fileId,
-      fileName: fileName,
-      imageUrl: imageUrl,
-      viewUrl: viewUrl,
-      message: 'Photo uploaded cleanly to cloud storage!'
-    };
-  } catch (err) {
-    return { success: false, message: 'Cloud image upload failed: ' + err.toString() };
-  }
-}
-
-function handleUploadFileToDrive(payload) {
-  payload = payload || {};
-  var rawData = String(payload.fileDataUrl || payload.base64Data || payload.imageDataUrl || payload.audioDataUrl || '').trim();
-  var folderName = sanitizeInput(String(payload.folderName || 'Portal_Materials').trim()).replace(/[^a-zA-Z0-9_-]/g, '_') || 'Portal_Materials';
-  var fileName = sanitizeInput(String(payload.fileName || ('Material_' + Date.now())).trim()).replace(/[^a-zA-Z0-9._-]/g, '_');
-  if (!rawData) {
-    return { success: false, message: 'File data is required for cloud upload.' };
-  }
-  if (typeof DriveApp === 'undefined') {
-    return { success: false, message: 'Cloud storage service is not authorized yet.' };
-  }
-  try {
-    var mimeType = String(payload.mimeType || 'application/octet-stream').trim();
-    var base64Body = rawData;
-    var match = rawData.match(/^data:([^;]+);base64,(.+)$/);
-    if (match) {
-      mimeType = match[1];
-      base64Body = match[2];
-    }
-    var bytes = Utilities.base64Decode(base64Body);
-    var blob = Utilities.newBlob(bytes, mimeType, fileName);
-    var folder = getOrCreateDriveMediaSubfolder(folderName);
-    var file = folder.createFile(blob);
-    hardenDriveFileSharing_(file);
-    var fileId = file.getId();
-    var isImg = mimeType.toLowerCase().indexOf('image/') === 0;
-    var isAud = mimeType.toLowerCase().indexOf('audio/') === 0;
     var previewUrl = 'https://drive.google.com/file/d/' + fileId + '/preview';
     var viewUrl = 'https://drive.google.com/file/d/' + fileId + '/view';
     var streamUrl = 'https://docs.google.com/uc?export=download&id=' + fileId;
     var imageUrl = 'https://lh3.googleusercontent.com/d/' + fileId + '=s1600';
-    var resolvedUrl = isImg ? imageUrl : (isAud ? streamUrl : previewUrl);
-    handleLogActivity({
-      userId: String(payload._verifiedUserId || 'ADMIN'),
-      userName: String(payload.requesterName || 'Administrator'),
-      activityType: 'DRIVE_FILE_UPLOAD',
-      details: 'Uploaded file "' + fileName + '" (' + mimeType + ') to Cloud Vault (' + folderName + ', File ID: ' + fileId + ').'
+    var logUserId = String(payload._verifiedUserId || 'ADMIN');
+    var logUserName = String(payload.requesterName || 'Administrator');
+    var logType = opts.activityType || 'DRIVE_FILE_UPLOAD';
+    var logDetails = (opts.buildLogDetails ? opts.buildLogDetails(fileName, fileId, mimeType, folderName) : ('Uploaded file "' + fileName + '" to Cloud Vault (File ID: ' + fileId + ').'));
+    enqueuePostLockTask_(function() {
+      handleLogActivity({
+        userId: logUserId,
+        userName: logUserName,
+        activityType: logType,
+        details: logDetails
+      });
     });
     return {
       success: true,
       fileId: fileId,
       fileName: fileName,
       mimeType: mimeType,
-      url: resolvedUrl,
       previewUrl: previewUrl,
       viewUrl: viewUrl,
       streamUrl: streamUrl,
-      imageUrl: imageUrl,
-      message: 'File uploaded to secure cloud storage!'
+      imageUrl: imageUrl
     };
   } catch (err) {
-    return { success: false, message: 'Cloud file upload failed: ' + err.toString() };
+    return { success: false, message: (opts.failPrefix || 'Cloud upload failed: ') + err.toString() };
   }
+}
+
+function handleUploadAudioToDrive(payload) {
+  payload = payload || {};
+  var res = uploadBase64AssetToDrive_(payload, {
+    rawData: payload.audioDataUrl || payload.base64Data || '',
+    folderName: 'Dictation_Audio',
+    fileName: sanitizeInput(String(payload.fileName || ('Dictation_' + Date.now() + '.mp3')).trim()).replace(/[^a-zA-Z0-9._-]/g, '_'),
+    defaultMime: payload.mimeType || 'audio/mpeg',
+    missingMsg: 'Audio file data is required for cloud upload.',
+    failPrefix: 'Cloud audio upload failed: ',
+    activityType: 'DRIVE_AUDIO_UPLOAD',
+    buildLogDetails: function(fn, fid) { return 'Uploaded dictation audio "' + fn + '" directly to Cloud Vault (File ID: ' + fid + ').'; }
+  });
+  if (!res.success) return res;
+  return {
+    success: true,
+    fileId: res.fileId,
+    fileName: res.fileName,
+    streamUrl: res.streamUrl,
+    previewUrl: res.viewUrl,
+    message: 'Audio file uploaded to secure cloud storage with fast streaming link!'
+  };
+}
+
+function handleUploadImageToDrive(payload) {
+  payload = payload || {};
+  var folderName = sanitizeInput(String(payload.folderName || 'Dashboard_Banners').trim()).replace(/[^a-zA-Z0-9_-]/g, '_') || 'Dashboard_Banners';
+  var res = uploadBase64AssetToDrive_(payload, {
+    rawData: payload.imageDataUrl || payload.base64Data || '',
+    folderName: folderName,
+    fileName: sanitizeInput(String(payload.fileName || ('Banner_' + Date.now() + '.jpg')).trim()).replace(/[^a-zA-Z0-9._-]/g, '_'),
+    defaultMime: payload.mimeType || 'image/jpeg',
+    missingMsg: 'Image data is required for cloud upload.',
+    failPrefix: 'Cloud image upload failed: ',
+    activityType: 'DRIVE_IMAGE_UPLOAD',
+    buildLogDetails: function(fn, fid, _m, fldr) { return 'Uploaded image "' + fn + '" to Cloud Vault (' + fldr + ', File ID: ' + fid + ').'; }
+  });
+  if (!res.success) return res;
+  return {
+    success: true,
+    fileId: res.fileId,
+    fileName: res.fileName,
+    imageUrl: res.imageUrl,
+    viewUrl: res.viewUrl,
+    message: 'Photo uploaded cleanly to cloud storage!'
+  };
+}
+
+function handleUploadFileToDrive(payload) {
+  payload = payload || {};
+  var folderName = sanitizeInput(String(payload.folderName || 'Portal_Materials').trim()).replace(/[^a-zA-Z0-9_-]/g, '_') || 'Portal_Materials';
+  var res = uploadBase64AssetToDrive_(payload, {
+    rawData: payload.fileDataUrl || payload.base64Data || payload.imageDataUrl || payload.audioDataUrl || '',
+    folderName: folderName,
+    fileName: sanitizeInput(String(payload.fileName || ('Material_' + Date.now())).trim()).replace(/[^a-zA-Z0-9._-]/g, '_'),
+    defaultMime: payload.mimeType || 'application/octet-stream',
+    missingMsg: 'File data is required for cloud upload.',
+    failPrefix: 'Cloud file upload failed: ',
+    activityType: 'DRIVE_FILE_UPLOAD',
+    buildLogDetails: function(fn, fid, mt, fldr) { return 'Uploaded file "' + fn + '" (' + mt + ') to Cloud Vault (' + fldr + ', File ID: ' + fid + ').'; }
+  });
+  if (!res.success) return res;
+  var lowMime = String(res.mimeType || '').toLowerCase();
+  var resolvedUrl = lowMime.indexOf('image/') === 0 ? res.imageUrl : (lowMime.indexOf('audio/') === 0 ? res.streamUrl : res.previewUrl);
+  return {
+    success: true,
+    fileId: res.fileId,
+    fileName: res.fileName,
+    mimeType: res.mimeType,
+    url: resolvedUrl,
+    previewUrl: res.previewUrl,
+    viewUrl: res.viewUrl,
+    streamUrl: res.streamUrl,
+    imageUrl: res.imageUrl,
+    message: 'File uploaded to secure cloud storage!'
+  };
 }
 
 function handleSaveParentDetails(payload) {
@@ -27772,69 +27827,7 @@ function handleGetBookReviews(payload) {
   return { success: true, reviews: out.reverse(), avgRating: avgRating, count: out.length };
 }
 
-// ============================================================================
-// CHUNKED SCRIPTCACHE HELPERS (<90KB/key for Apps Script 100KB limit)
-// ============================================================================
-var RP_CHUNK_SIZE_ = 85000;
-
-function putChunkedScriptCache_(baseKey, jsonString, ttlSeconds) {
-  try {
-    var cache = CacheService.getScriptCache();
-    if (!cache || !baseKey || typeof jsonString !== 'string') return false;
-    var ttl = Math.max(30, Math.min(21600, Number(ttlSeconds) || 300));
-    var totalLen = jsonString.length;
-    if (totalLen <= RP_CHUNK_SIZE_) {
-      cache.put(baseKey + '__META', JSON.stringify({ n: 1, t: Date.now() }), ttl);
-      cache.put(baseKey + '__0', jsonString, ttl);
-      return true;
-    }
-    var count = Math.ceil(totalLen / RP_CHUNK_SIZE_);
-    if (count > 20) return false;
-    var payload = {};
-    payload[baseKey + '__META'] = JSON.stringify({ n: count, t: Date.now() });
-    for (var i = 0; i < count; i++) {
-      payload[baseKey + '__' + i] = jsonString.slice(i * RP_CHUNK_SIZE_, (i + 1) * RP_CHUNK_SIZE_);
-    }
-    cache.putAll(payload, ttl);
-    return true;
-  } catch (_ccErr) {
-    return false;
-  }
-}
-
-function getChunkedScriptCache_(baseKey) {
-  try {
-    var cache = CacheService.getScriptCache();
-    if (!cache || !baseKey) return null;
-    var metaRaw = cache.get(baseKey + '__META');
-    if (!metaRaw) return null;
-    var meta = JSON.parse(metaRaw);
-    var count = Number(meta && meta.n) || 0;
-    if (count <= 0 || count > 20) return null;
-    var keys = [];
-    for (var i = 0; i < count; i++) keys.push(baseKey + '__' + i);
-    var chunks = cache.getAll(keys);
-    var out = '';
-    for (var j = 0; j < count; j++) {
-      var part = chunks[baseKey + '__' + j];
-      if (part === undefined || part === null) return null;
-      out += part;
-    }
-    return out;
-  } catch (_gcErr) {
-    return null;
-  }
-}
-
-function removeChunkedScriptCache_(baseKey) {
-  try {
-    var cache = CacheService.getScriptCache();
-    if (!cache || !baseKey) return;
-    var keys = [baseKey + '__META'];
-    for (var i = 0; i < 20; i++) keys.push(baseKey + '__' + i);
-    cache.removeAll(keys);
-  } catch (_rcErr) {}
-}
+// (Removed unused putChunkedScriptCache_/getChunkedScriptCache_/removeChunkedScriptCache_; canonical helpers are cachePutChunked/cacheGetChunked)
 
 // ============================================================================
 // PERSISTENT ASYNC NOTIFICATION QUEUE (Non-Blocking Emails & Telegram Alerts)

@@ -12,6 +12,8 @@ const NAVIGATE_NETWORK_TIMEOUT_MS = 1800;
 const PRECACHE_REL_PATHS = [
   './',
   './index.html',
+  './boot-theme.js',
+  './boot-recovery.js',
   './manifest.json',
   './pwa-192x192.png',
   './pwa-512x512.png',
@@ -19,6 +21,22 @@ const PRECACHE_REL_PATHS = [
   './apple-touch-icon.png',
   './logo.png',
 ];
+
+const BOOT_SCRIPT_RE = /\/boot-(?:theme|recovery)\.js$/i;
+const FETCH_ASSET_TIMEOUT_MS = 12000;
+const FETCH_INSTALL_TIMEOUT_MS = 8000;
+
+function fetchWithTimeout(input, init, timeoutMs) {
+  if (typeof AbortController === 'undefined' || !timeoutMs || timeoutMs <= 0) {
+    return fetch(input, init);
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => {
+    try { ctrl.abort(); } catch {}
+  }, timeoutMs);
+  const opts = Object.assign({}, init || {}, { signal: ctrl.signal });
+  return fetch(input, opts).finally(() => clearTimeout(timer));
+}
 
 const CACHEABLE_CDN_HOSTS = [
   'cdnjs.cloudflare.com',
@@ -73,7 +91,7 @@ async function precacheAssetsFromIndexHtml(htmlText) {
     assetUrls.map(async (assetUrl) => {
       const existing = await assetCache.match(assetUrl, { ignoreSearch: true });
       if (existing) return;
-      const res = await fetch(assetUrl, { cache: 'default' });
+      const res = await fetchWithTimeout(assetUrl, { cache: 'default' }, FETCH_INSTALL_TIMEOUT_MS);
       if (res && res.ok) {
         await assetCache.put(assetUrl, toCleanResponse(res));
       }
@@ -96,7 +114,7 @@ self.addEventListener('install', (event) => {
       PRECACHE_REL_PATHS.map(async (p) => {
         const target = resolveInScope(p);
         try {
-          const res = await fetch(target, { cache: 'no-store' });
+          const res = await fetchWithTimeout(target, { cache: 'no-store' }, FETCH_INSTALL_TIMEOUT_MS);
           if (res && res.ok) {
             const clean = toCleanResponse(res);
             if (p === './index.html' || p === './') {
@@ -135,7 +153,7 @@ async function getCachedShellFallback() {
     (await cache.match(resolveInScope('./index.html'), { ignoreSearch: true })) ||
     (await cache.match(resolveInScope('./'), { ignoreSearch: true })) ||
     new Response(
-      '<!doctype html><html><body style="font-family:sans-serif;padding:24px;text-align:center;"><h2>Offline</h2><p>Please check your internet connection and reload RP Skill.</p></body></html>',
+      '<!doctype html><html><body style="font-family:sans-serif;padding:24px;text-align:center;"><h2>Offline</h2><p>Please check your internet connection and reload RP Skill.</p><a href="" style="display:inline-block;margin-top:8px;padding:10px 18px;border-radius:8px;background:#2563eb;color:#fff;font-weight:700;text-decoration:none;">Retry</a></body></html>',
       { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
     )
   );
@@ -175,10 +193,10 @@ self.addEventListener('fetch', (event) => {
   const isSameOrigin = url.origin === self.location.origin;
   const isTrustedCdn = CACHEABLE_CDN_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith('.' + h));
 
-  // Fast-start Network-first (2.2s timeout) with cached HTML + bundle fallback for installed PWA & browser navigations
+  // Fast-start Network-first (1.8s fast fallback, 12s socket abort) with cached HTML + bundle fallback for GitHub Pages & PWA
   if (isSameOrigin && req.mode === 'navigate') {
     event.respondWith((async () => {
-      const networkPromise = fetch(req, { cache: 'no-store' })
+      const networkPromise = fetchWithTimeout(req, { cache: 'no-store' }, FETCH_ASSET_TIMEOUT_MS)
         .then(async (res) => {
           if (res && res.status === 200) {
             const clean = toCleanResponse(res);
@@ -208,10 +226,41 @@ self.addEventListener('fetch', (event) => {
 
       const awaitedNet = await networkPromise;
       return awaitedNet || cached || new Response(
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline — RP Skill</title></head><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#0f172a;text-align:center;padding:24px;"><div><h2 style="margin:0 0 8px;">You are offline</h2><p style="margin:0 0 16px;color:#475569;">Please check your internet connection and reload.</p><button onclick="location.reload()" style="padding:10px 18px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;">Retry</button></div></body></html>',
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline — RP Skill</title></head><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#0f172a;text-align:center;padding:24px;"><div><h2 style="margin:0 0 8px;">You are offline</h2><p style="margin:0 0 16px;color:#475569;">Please check your internet connection and reload.</p><a href="" style="display:inline-block;padding:10px 18px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-weight:700;text-decoration:none;cursor:pointer;">Retry</a></div></body></html>',
         { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
       );
     })());
+    return;
+  }
+
+  // Stale-while-revalidate for root boot scripts (instant offline boot + seamless updates on GitHub Pages)
+  if (isSameOrigin && BOOT_SCRIPT_RE.test(url.pathname)) {
+    event.respondWith(
+      caches.open(SHELL_CACHE).then(async (cache) => {
+        const cached =
+          (await cache.match(req)) ||
+          (await cache.match(req, { ignoreSearch: true })) ||
+          (await caches.match(req, { ignoreSearch: true }));
+        const netPromise = fetchWithTimeout(req, { cache: 'no-store' }, FETCH_ASSET_TIMEOUT_MS)
+          .then((fresh) => {
+            if (fresh && fresh.status === 200) {
+              const clean = toCleanResponse(fresh);
+              const ct = (clean.headers && clean.headers.get ? String(clean.headers.get('content-type') || '') : '').toLowerCase();
+              if (!ct.includes('text/html')) {
+                cache.put(req, clean.clone()).catch(() => {});
+              }
+              return clean;
+            }
+            return null;
+          })
+          .catch(() => null);
+        if (cached) {
+          event.waitUntil(netPromise);
+          return cached;
+        }
+        return (await netPromise) || Response.error();
+      })
+    );
     return;
   }
 
@@ -230,7 +279,7 @@ self.addEventListener('fetch', (event) => {
           (await caches.match(req, { ignoreSearch: true }));
         if (cached) return cached;
         try {
-          const fresh = await fetch(req);
+          const fresh = await fetchWithTimeout(req, undefined, FETCH_ASSET_TIMEOUT_MS);
           if (fresh && (fresh.status === 200 || fresh.type === 'opaque')) {
             const clean = toCleanResponse(fresh);
             const ct = (clean.headers && clean.headers.get ? String(clean.headers.get('content-type') || '') : '').toLowerCase();

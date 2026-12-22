@@ -14540,3 +14540,18 @@ body.dark-mode #admin-live-tests-table-container .table-responsive > table thead
   }
 }
 
+/* Performance containment: skip layout/paint for off-screen rows and inactive heavy views */
+.app-view:not(.active):not(.active-view) {
+  contain: layout style;
+}
+.admin-subtab-pane[style*="display: none"],
+.admin-subtab-pane[style*="display:none"] {
+  contain: layout style;
+}
+.rp-admin-clean-table tbody tr,
+#admin-users-tbody tr,
+#test-history-tbody tr {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+

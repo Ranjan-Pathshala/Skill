@@ -2087,9 +2087,9 @@ const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> 
 };
 
 const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
-  getDashboardData: { ttlMs: 45000, swrMs: 600000 },
-  getMaterials: { ttlMs: 60000, swrMs: 600000 },
-  getAdminData: { ttlMs: 60000, swrMs: 600000 },
+  getDashboardData: { ttlMs: 60000, swrMs: 600000 },
+  getMaterials: { ttlMs: 90000, swrMs: 600000 },
+  getAdminData: { ttlMs: 90000, swrMs: 600000 },
   getBatchLeaderboard: { ttlMs: 35000, swrMs: 300000 },
   getTestHistory: { ttlMs: 30000, swrMs: 240000 },
   getUserHistory: { ttlMs: 30000, swrMs: 240000 },
@@ -4475,7 +4475,7 @@ async function startServer(): Promise<void> {
           ? 'no-cache, no-store, must-revalidate'
           : (isHashed ? 'public, max-age=31536000, immutable' : 'no-cache');
         entry = { contentType: mime, cacheControl };
-        if (STATIC_COMPRESSED_CACHE.size < 160) STATIC_COMPRESSED_CACHE.set(resolved, entry);
+        if (STATIC_COMPRESSED_CACHE.size < 240) STATIC_COMPRESSED_CACHE.set(resolved, entry);
         if (wantsBr) {
           entry.br = zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } });
         }
