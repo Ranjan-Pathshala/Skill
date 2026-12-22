@@ -5374,8 +5374,7 @@ export async function saveUserMultipleBatches(userId, batchesArray, userName = '
         portalState.currentUser.StudentTabPermissions = resolvedBatchTabs;
         if (!matchedEmail) matchedEmail = String(portalState.currentUser.email || '');
         if (!matchedMobile) matchedMobile = String(portalState.currentUser.mobile || '');
-        if (typeof window.safeStorageSet === 'function') window.safeStorageSet('steno_user', JSON.stringify(portalState.currentUser));
-        else { try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (_e) {} }
+        if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
         if (typeof applyStudentPortalTabPermissions === 'function') applyStudentPortalTabPermissions();
         renderDailyPracticeGoalUI();
         if (typeof syncProfileTabUI === 'function') syncProfileTabUI();
@@ -6471,7 +6470,7 @@ export async function saveAdminEditedUserDetails() {
             portalState.currentUser.name = name;
             portalState.currentUser.email = email;
             portalState.currentUser.mobile = mobile;
-            try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (_e) {}
+            if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
             setupAuthenticatedUI();
           }
           if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#admin-edit-user-modal', false);
@@ -7399,7 +7398,7 @@ export async function updateUserRole(userId, role, status, adminPermissions = 'A
         portalState.currentUser.adminUploadBatches = resolvedUploadBatches;
         portalState.currentUser.studentTabPermissions = studentTabPermissions;
         portalState.currentUser.StudentTabPermissions = studentTabPermissions;
-        try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (_e) {}
+        if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
         setupAuthenticatedUI();
       }
       renderAdminUsers();

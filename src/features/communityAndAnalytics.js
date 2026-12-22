@@ -1398,7 +1398,7 @@ window.saveParentWeeklySummaryPreferences = async function() {
             window.currentUser.parentName = prefs.guardianName || window.currentUser.name || '';
             window.currentUser.parentMobile = prefs.whatsapp || window.currentUser.mobile || '';
             window.currentUser.parentEmail = prefs.email || window.currentUser.email || '';
-            try { localStorage.setItem('steno_user', JSON.stringify(window.currentUser)); } catch (e) {}
+            if (typeof window.persistPortalUser === 'function') window.persistPortalUser(window.currentUser);
             if (typeof window.syncProfileParentDetailsInputs === 'function') window.syncProfileParentDetailsInputs();
             if (typeof apiCall === 'function') {
                 try {
@@ -4190,9 +4190,7 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
         }
         portalState.currentUser.preferences.dismissedCommunityInvites = mergedDismissed;
         portalState.currentUser.dismissedCommunityInvites = mergedDismissed;
-        try {
-          localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
-        } catch (_ue) {}
+        if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
       }
       if (typeof syncUserCloudStateToBackend === 'function') {
         syncUserCloudStateToBackend({ customPrefs: prefsObj, dismissedCommunityInvites: mergedDismissed }, true);

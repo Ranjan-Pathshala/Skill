@@ -58,6 +58,9 @@ function getRequestHost(req: Request): string {
 const SESSION_COOKIE_SECRET =
   process.env.SESSION_COOKIE_SECRET ||
   crypto.randomBytes(32).toString('hex');
+if (IS_PROD && !process.env.SESSION_COOKIE_SECRET) {
+  console.warn('[Startup Warning] SESSION_COOKIE_SECRET is unset; sessions will reset on restart or across instances.');
+}
 
 function getClientIp(req: Request): string {
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
@@ -66,27 +69,49 @@ function getClientIp(req: Request): string {
   return raw.replace(/^::ffff:/, '').slice(0, 64) || 'unknown';
 }
 
-function createSignedPortalSid(): string {
+interface VerifiedPortalSidInfo {
+  valid: boolean;
+  userId: string;
+  role: string;
+}
+
+function createSignedPortalSid(userId = '', role = ''): string {
   const ts = Date.now().toString(36);
   const nonce = crypto.randomBytes(10).toString('hex');
-  const payload = `${ts}.${nonce}`;
-  const sig = crypto.createHmac('sha256', SESSION_COOKIE_SECRET).update(payload).digest('hex').slice(0, 24);
+  const uidB64 = userId ? Buffer.from(String(userId).trim().slice(0, 80), 'utf8').toString('base64url') : '';
+  const roleB64 = role ? Buffer.from(String(role).trim().toLowerCase().slice(0, 24), 'utf8').toString('base64url') : '';
+  const payload = `${ts}.${nonce}.${uidB64}.${roleB64}`;
+  const sig = crypto.createHmac('sha256', SESSION_COOKIE_SECRET).update(payload).digest('hex').slice(0, 32);
   return `${payload}.${sig}`;
 }
 
-function verifySignedPortalSid(token: string): boolean {
+function parseSignedPortalSid(token: string): VerifiedPortalSidInfo {
   const parts = String(token || '').trim().split('.');
-  if (parts.length !== 3) return false;
-  const [ts, nonce, sig] = parts;
-  if (!ts || !nonce || !sig) return false;
+  if (parts.length !== 3 && parts.length !== 5) return { valid: false, userId: '', role: '' };
+  const sig = parts[parts.length - 1];
+  const ts = parts[0];
+  const nonce = parts[1];
+  if (!ts || !nonce || !sig) return { valid: false, userId: '', role: '' };
   const issuedMs = parseInt(ts, 36);
-  if (!Number.isFinite(issuedMs) || Date.now() - issuedMs > 7 * 24 * 60 * 60 * 1000) return false;
-  const expected = crypto.createHmac('sha256', SESSION_COOKIE_SECRET).update(`${ts}.${nonce}`).digest('hex').slice(0, 24);
-  try {
-    return crypto.timingSafeEqual(Buffer.from(sig, 'utf8'), Buffer.from(expected, 'utf8'));
-  } catch {
-    return false;
+  if (!Number.isFinite(issuedMs) || Date.now() - issuedMs > 7 * 24 * 60 * 60 * 1000) {
+    return { valid: false, userId: '', role: '' };
   }
+  const body = parts.slice(0, -1).join('.');
+  const expectedLen = parts.length === 3 ? 24 : 32;
+  const expected = crypto.createHmac('sha256', SESSION_COOKIE_SECRET).update(body).digest('hex').slice(0, expectedLen);
+  try {
+    const ok = sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig, 'utf8'), Buffer.from(expected, 'utf8'));
+    if (!ok) return { valid: false, userId: '', role: '' };
+    const userId = parts.length === 5 && parts[2] ? Buffer.from(parts[2], 'base64url').toString('utf8') : '';
+    const role = parts.length === 5 && parts[3] ? Buffer.from(parts[3], 'base64url').toString('utf8') : '';
+    return { valid: true, userId, role };
+  } catch {
+    return { valid: false, userId: '', role: '' };
+  }
+}
+
+function verifySignedPortalSid(token: string): boolean {
+  return parseSignedPortalSid(token).valid;
 }
 
 function createIpRateLimiter(maxRequests: number, windowMs: number) {
@@ -124,17 +149,74 @@ function createIpRateLimiter(maxRequests: number, windowMs: number) {
   };
 }
 
-function hasPortalSessionCookie(req: Request): boolean {
+const PORTAL_TOKEN_ENC_KEY = crypto.createHash('sha256').update(SESSION_COOKIE_SECRET + ':rp_tok_v1').digest();
+
+function encryptPortalSessionToken(userId: string, role: string, sessionToken: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', PORTAL_TOKEN_ENC_KEY, iv);
+  const plain = JSON.stringify({ u: userId, r: role, t: sessionToken, iat: Date.now() });
+  const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${enc.toString('base64url')}`;
+}
+
+function decryptPortalSessionToken(cookieVal: string): { valid: boolean; userId: string; role: string; sessionToken: string } {
+  const parts = String(cookieVal || '').trim().split('.');
+  if (parts.length !== 3) return { valid: false, userId: '', role: '', sessionToken: '' };
+  try {
+    const iv = Buffer.from(parts[0], 'base64url');
+    const tag = Buffer.from(parts[1], 'base64url');
+    const enc = Buffer.from(parts[2], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', PORTAL_TOKEN_ENC_KEY, iv);
+    decipher.setAuthTag(tag);
+    const plain = Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+    const obj = JSON.parse(plain) as { u?: string; r?: string; t?: string; iat?: number };
+    if (!obj || !obj.u || !obj.t) return { valid: false, userId: '', role: '', sessionToken: '' };
+    if (obj.iat && Date.now() - obj.iat > 7 * 24 * 60 * 60 * 1000) {
+      return { valid: false, userId: '', role: '', sessionToken: '' };
+    }
+    return {
+      valid: true,
+      userId: String(obj.u).trim(),
+      role: String(obj.r || '').toLowerCase().trim(),
+      sessionToken: String(obj.t).trim(),
+    };
+  } catch {
+    return { valid: false, userId: '', role: '', sessionToken: '' };
+  }
+}
+
+function getPortalSessionTokenCookie(req: Request): { valid: boolean; userId: string; role: string; sessionToken: string } {
+  const cookieHeader = String(req.headers.cookie || '');
+  const match = cookieHeader.match(/(?:^|;\s*)rp_portal_tok=([^;]+)/);
+  if (!match || !match[1]) return { valid: false, userId: '', role: '', sessionToken: '' };
+  return decryptPortalSessionToken(decodeURIComponent(match[1].trim()));
+}
+
+function getPortalSessionCookieInfo(req: Request): VerifiedPortalSidInfo {
   const cookieHeader = String(req.headers.cookie || '');
   const match = cookieHeader.match(/(?:^|;\s*)rp_portal_sid=([^;]+)/);
-  if (!match || !match[1]) return false;
-  return verifySignedPortalSid(decodeURIComponent(match[1].trim()));
+  if (!match || !match[1]) return { valid: false, userId: '', role: '' };
+  return parseSignedPortalSid(decodeURIComponent(match[1].trim()));
+}
+
+function hasPortalSessionCookie(req: Request): boolean {
+  return getPortalSessionCookieInfo(req).valid || getPortalSessionTokenCookie(req).valid;
 }
 
 function isAuthorizedMediaProxyRequest(req: Request): boolean {
-  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
-  if (secFetchSite === 'same-origin' || secFetchSite === 'same-site') return true;
   if (hasPortalSessionCookie(req)) return true;
+
+  // Protected non-image proxy requests (PDFs, audio, Drive files) require a verified session cookie;
+  // allow same-origin image thumbnails/public banners for the login screen & public assets.
+  const kind = String(req.query?.kind || '').trim().toLowerCase();
+  const isPublicImage = kind === 'image' && !req.query?.download;
+  if (!isPublicImage && req.path === '/api/media-proxy') {
+    return false;
+  }
+
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  if (secFetchSite === 'same-origin') return true;
 
   const reqHost = getRequestHost(req);
   if (reqHost) {
@@ -154,22 +236,55 @@ function isAuthorizedMediaProxyRequest(req: Request): boolean {
 
 function syncPortalSessionCookieFromGas(req: Request, res: Response, rawBody: string, responseText: string): void {
   try {
-    const reqObj = JSON.parse(rawBody || '{}') as { action?: string };
+    const reqObj = JSON.parse(rawBody || '{}') as { action?: string; payload?: Record<string, unknown> };
     const action = String(reqObj?.action || '').trim();
-    const resObj = JSON.parse(responseText || '{}') as { success?: boolean; valid?: boolean; sessionInvalid?: boolean };
+    const resObj = JSON.parse(responseText || '{}') as {
+      success?: boolean;
+      valid?: boolean;
+      sessionInvalid?: boolean;
+      userRole?: string;
+      sessionToken?: string;
+      token?: string;
+      user?: { userId?: string; UserID?: string; role?: string; Role?: string; sessionToken?: string; token?: string };
+    };
     const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').toLowerCase().includes('https');
     const cookieFlags = isHttps
       ? 'Path=/; HttpOnly; Secure; SameSite=None; Partitioned'
       : 'Path=/; HttpOnly; SameSite=Lax';
 
     if (action === 'logout' || resObj?.sessionInvalid === true) {
-      res.setHeader('Set-Cookie', `rp_portal_sid=; ${cookieFlags}; Max-Age=0`);
+      res.setHeader('Set-Cookie', [
+        `rp_portal_sid=; ${cookieFlags}; Max-Age=0`,
+        `rp_portal_tok=; ${cookieFlags}; Max-Age=0`,
+      ]);
       return;
     }
     const isAuthAction = action === 'login' || action === 'verifySession' || action === 'verifySessionToken' || action === 'getDashboardData';
     if (isAuthAction && (resObj?.success === true || resObj?.valid === true)) {
-      const signedSid = createSignedPortalSid();
-      res.setHeader('Set-Cookie', `rp_portal_sid=${encodeURIComponent(signedSid)}; ${cookieFlags}; Max-Age=86400`);
+      const uid = String(
+        resObj?.user?.userId ||
+        resObj?.user?.UserID ||
+        reqObj?.payload?.authUserId ||
+        reqObj?.payload?.userId ||
+        ''
+      ).trim();
+      const role = String(resObj?.user?.role || resObj?.user?.Role || resObj?.userRole || '').toLowerCase().trim();
+      const rawTok = String(
+        resObj?.sessionToken ||
+        resObj?.token ||
+        resObj?.user?.sessionToken ||
+        resObj?.user?.token ||
+        reqObj?.payload?.authSessionToken ||
+        reqObj?.payload?.sessionToken ||
+        ''
+      ).trim();
+      const signedSid = createSignedPortalSid(uid, role);
+      const cookies = [`rp_portal_sid=${encodeURIComponent(signedSid)}; ${cookieFlags}; Max-Age=86400`];
+      if (uid && rawTok) {
+        const encTok = encryptPortalSessionToken(uid, role, rawTok);
+        cookies.push(`rp_portal_tok=${encodeURIComponent(encTok)}; ${cookieFlags}; Max-Age=86400`);
+      }
+      res.setHeader('Set-Cookie', cookies);
     }
   } catch {
     // ignore non-JSON payloads
@@ -2135,7 +2250,7 @@ function buildGasProxyCacheInfo(rawBody: string, gasUrl: string): {
   }
 }
 
-const SESSION_VERIFY_CACHE = new Map<string, { valid: boolean; role: string; adminPermissions: string; batch: string; expiresAt: number }>();
+const SESSION_VERIFY_CACHE = new Map<string, { valid: boolean; role: string; adminPermissions: string; batch: string; isMemberAllAccess?: boolean; memberIncludedBatches?: string; expiresAt: number }>();
 
 function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_shared' | 'global', tokHash: string, action?: string): void {
   if (action === 'logout' || action === 'login' || action === 'verifyMfaOtp' || action === 'signup' || action === 'blockUser' || action === 'lockUserDevices' || action === 'deleteUser' || action === 'updateUser' || scope === 'global') {
@@ -2255,10 +2370,18 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
   try {
     const parsedReq = JSON.parse(rawBody || '{}');
     if (parsedReq && typeof parsedReq === 'object' && !Array.isArray(parsedReq)) {
-      if (parsedReq.payload && typeof parsedReq.payload === 'object' && !Array.isArray(parsedReq.payload)) {
-        parsedReq.payload._clientIp = clientIp;
-      } else {
-        parsedReq._clientIp = clientIp;
+      const targetPayload = (parsedReq.payload && typeof parsedReq.payload === 'object' && !Array.isArray(parsedReq.payload))
+        ? parsedReq.payload
+        : parsedReq;
+      targetPayload._clientIp = clientIp;
+      // Inject verified HttpOnly cookie token server-side when client omits headers/token
+      if (!targetPayload.authSessionToken && !targetPayload.sessionToken) {
+        const cookieTok = getPortalSessionTokenCookie(req);
+        if (cookieTok.valid && cookieTok.userId && cookieTok.sessionToken) {
+          if (!targetPayload.authUserId) targetPayload.authUserId = cookieTok.userId;
+          targetPayload.authSessionToken = cookieTok.sessionToken;
+          if (!targetPayload.sessionToken) targetPayload.sessionToken = cookieTok.sessionToken;
+        }
       }
       forwardedBody = JSON.stringify(parsedReq);
     }
@@ -2456,7 +2579,11 @@ async function startServer(): Promise<void> {
     if (!req.path.startsWith('/api/')) {
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self' https: data: blob:; object-src 'none'; base-uri 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://d3js.org https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; connect-src 'self' https: ws: wss: blob: data:; frame-src 'self' blob: data: https://www.youtube.com https://www.youtube-nocookie.com https://docs.google.com https://drive.google.com; media-src 'self' blob: data: https:; worker-src 'self' blob: https://cdnjs.cloudflare.com;"
+        "default-src 'self' https: data: blob:; object-src 'none'; base-uri 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://d3js.org https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; connect-src 'self' https: ws: wss: blob: data:; frame-src 'self' blob: data: https://www.youtube.com https://www.youtube-nocookie.com https://docs.google.com https://drive.google.com; media-src 'self' blob: data: https:; worker-src 'self' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;"
+      );
+      res.setHeader(
+        'Content-Security-Policy-Report-Only',
+        "default-src 'self' https: data: blob:; object-src 'none'; base-uri 'self'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://d3js.org https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; connect-src 'self' https: ws: wss: blob: data:; frame-src 'self' blob: data: https://www.youtube.com https://www.youtube-nocookie.com https://docs.google.com https://drive.google.com; media-src 'self' blob: data: https:; worker-src 'self' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;"
       );
     }
     next();
@@ -2464,6 +2591,7 @@ async function startServer(): Promise<void> {
 
   const apiGasLimiter = createIpRateLimiter(180, 60 * 1000);
   const apiMediaLimiter = createIpRateLimiter(240, 60 * 1000);
+  const apiWatermarkLimiter = createIpRateLimiter(20, 60 * 1000);
   const apiAuxLimiter = createIpRateLimiter(120, 60 * 1000);
 
   // Real-Time Live Exam Proctoring Heartbeat Store (in-memory, auto-pruned after 45s)
@@ -2485,8 +2613,9 @@ async function startServer(): Promise<void> {
 
   app.post('/api/proctoring-heartbeat', apiAuxLimiter, express.json({ limit: '16kb' }), async (req: Request, res: Response) => {
     const body = (req.body && typeof req.body === 'object') ? (req.body as Record<string, unknown>) : {};
-    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || body.authUserId || body.userId || '', 80);
-    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || body.authSessionToken || '', 180);
+    const cookieTok = getPortalSessionTokenCookie(req);
+    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || body.authUserId || body.userId || (cookieTok.valid ? cookieTok.userId : ''), 80);
+    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || body.authSessionToken || (cookieTok.valid ? cookieTok.sessionToken : ''), 180);
     if (!authUserId || !authSessionToken || authUserId.toUpperCase() === 'GUEST') {
       res.status(401).json({ success: false, message: 'Authentication required.' });
       return;
@@ -2524,7 +2653,7 @@ async function startServer(): Promise<void> {
     LIVE_PROCTORING_SESSIONS.set(key, {
       userId,
       userName: sanitizeShortText(body.userName || prev?.userName || 'Student', 80),
-      batch: sanitizeShortText(body.batch || prev?.batch || 'General', 80),
+      batch: sanitizeShortText(sessionCheck.batch || prev?.batch || 'RP-Trail', 80),
       liveTestId,
       liveTestTitle: sanitizeShortText(body.liveTestTitle || body.testTitle || prev?.liveTestTitle || 'Live Exam', 140),
       examType: sanitizeShortText(body.examType || body.examCategory || prev?.examType || 'LIVE', 32),
@@ -2538,8 +2667,9 @@ async function startServer(): Promise<void> {
   });
 
   app.get('/api/proctoring-heartbeat', apiAuxLimiter, async (req: Request, res: Response) => {
-    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || '', 80);
-    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || '', 180);
+    const cookieTok = getPortalSessionTokenCookie(req);
+    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || (cookieTok.valid ? cookieTok.userId : ''), 80);
+    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || (cookieTok.valid ? cookieTok.sessionToken : ''), 180);
     if (!authUserId || !authSessionToken || authUserId.toUpperCase() === 'GUEST') {
       res.status(401).json({ success: false, message: 'Admin authentication required.' });
       return;
@@ -2708,10 +2838,42 @@ async function startServer(): Promise<void> {
     mastered: boolean;
   }
 
+  const REMINDER_STATE_DIR = path.join(os.tmpdir(), 'rp-skill-state');
+  const REMINDER_STATE_FILE = path.join(REMINDER_STATE_DIR, 'live-test-reminders.json');
   const LIVE_TEST_REMINDER_STORE = new Map<string, LiveTestReminderRecord>();
   const WEEKLY_ERROR_TREND_STORE = new Map<string, { userId: string; isStaffOrMonitor?: boolean; updatedAt: string; updatedAtMs: number; entries: WeeklyErrorWordEntry[]; overallTopWords?: unknown[] }>();
   const MAX_REMINDER_RECORDS = 200;
   const MAX_TREND_USERS = 400;
+
+  // Hydrate active live-test reminders across restarts (pruned to last 24h)
+  try {
+    if (fs.existsSync(REMINDER_STATE_FILE)) {
+      const rawRem = JSON.parse(fs.readFileSync(REMINDER_STATE_FILE, 'utf8')) as unknown;
+      if (Array.isArray(rawRem)) {
+        const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+        for (const item of rawRem) {
+          const rec = item as LiveTestReminderRecord;
+          if (rec && rec.key && typeof rec.sentAtMs === 'number' && rec.sentAtMs >= cutoffMs) {
+            LIVE_TEST_REMINDER_STORE.set(rec.key, rec);
+          }
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: fall back to fresh in-memory store
+  }
+
+  const persistLiveTestReminders = (): void => {
+    try {
+      fs.mkdirSync(REMINDER_STATE_DIR, { recursive: true });
+      const tmpFile = `${REMINDER_STATE_FILE}.tmp`;
+      const data = Array.from(LIVE_TEST_REMINDER_STORE.values()).slice(-MAX_REMINDER_RECORDS);
+      fs.writeFileSync(tmpFile, JSON.stringify(data), 'utf8');
+      fs.renameSync(tmpFile, REMINDER_STATE_FILE);
+    } catch {
+      // Non-fatal when filesystem is read-only
+    }
+  };
 
   const aggregateServerOverallTopWords = (): unknown[] => {
     const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
@@ -2920,14 +3082,21 @@ async function startServer(): Promise<void> {
   const verifySessionWithGas = async (
     userId: string,
     sessionToken: string
-  ): Promise<{ valid: boolean; role: string; adminPermissions: string; batch: string }> => {
+  ): Promise<{ valid: boolean; role: string; adminPermissions: string; batch: string; isMemberAllAccess?: boolean; memberIncludedBatches?: string }> => {
     if (!userId || !sessionToken || userId.toUpperCase() === 'GUEST') {
       return { valid: false, role: '', adminPermissions: 'ALL', batch: '' };
     }
     const verifyKey = buildScopedUserKey(userId, sessionToken);
     const cached = SESSION_VERIFY_CACHE.get(verifyKey);
     if (cached && cached.expiresAt > Date.now()) {
-      return { valid: cached.valid, role: cached.role, adminPermissions: cached.adminPermissions, batch: cached.batch };
+      return {
+        valid: cached.valid,
+        role: cached.role,
+        adminPermissions: cached.adminPermissions,
+        batch: cached.batch,
+        isMemberAllAccess: cached.isMemberAllAccess,
+        memberIncludedBatches: cached.memberIncludedBatches,
+      };
     }
     const res = await forwardGasActionSafe('verifySessionToken', {
       userId,
@@ -2942,6 +3111,8 @@ async function startServer(): Promise<void> {
         role: String(res.userRole || 'user').toLowerCase().trim(),
         adminPermissions: String(res.adminPermissions || 'ALL').trim() || 'ALL',
         batch: String(res.batch || 'RP-Trail').trim() || 'RP-Trail',
+        isMemberAllAccess: Boolean(res.isMemberAllAccess),
+        memberIncludedBatches: String(res.memberIncludedBatches || '').trim(),
       };
       if (SESSION_VERIFY_CACHE.size >= 400) {
         const oldest = SESSION_VERIFY_CACHE.keys().next().value;
@@ -2960,8 +3131,9 @@ async function startServer(): Promise<void> {
   });
 
   app.get('/api/live-test-reminders', apiAuxLimiter, async (req: Request, res: Response) => {
-    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || '', 80);
-    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || '', 180);
+    const cookieTok = getPortalSessionTokenCookie(req);
+    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || (cookieTok.valid ? cookieTok.userId : ''), 80);
+    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || (cookieTok.valid ? cookieTok.sessionToken : ''), 180);
     if (!authUserId || !authSessionToken || authUserId.toUpperCase() === 'GUEST') {
       res.status(401).json({ success: false, message: 'Authentication required.' });
       return;
@@ -2977,7 +3149,13 @@ async function startServer(): Promise<void> {
       .split(/[,;|]+/)
       .map((b) => b.trim().toLowerCase())
       .filter(Boolean);
+    if (sessionCheck.memberIncludedBatches) {
+      for (const mb of sessionCheck.memberIncludedBatches.split(/[,;|]+/).map((b) => b.trim().toLowerCase()).filter(Boolean)) {
+        if (!callerBatchesLow.includes(mb)) callerBatchesLow.push(mb);
+      }
+    }
     if (!callerBatchesLow.includes('rp-trail')) callerBatchesLow.push('rp-trail');
+    const isAllAccessMember = Boolean(sessionCheck.isMemberAllAccess);
     const active: LiveTestReminderRecord[] = [];
     for (const [k, rec] of LIVE_TEST_REMINDER_STORE.entries()) {
       if ((nowMs - rec.sentAtMs) > maxAgeMs) {
@@ -2995,7 +3173,7 @@ async function startServer(): Promise<void> {
         if (!isGlobalReminder && !isBatchAllowedByServerPerms(sessionCheck.adminPermissions, rec.targetBatch)) {
           continue;
         }
-      } else if (sessionCheck.role !== 'superadmin') {
+      } else if (sessionCheck.role !== 'superadmin' && !isAllAccessMember) {
         const matchesUserBatch = isGlobalReminder || targetParts.some((b) => callerBatchesLow.includes(b));
         if (!matchesUserBatch) continue;
       }
@@ -3009,8 +3187,9 @@ async function startServer(): Promise<void> {
   app.post('/api/live-test-reminders', apiAuxLimiter, express.json({ limit: '128kb' }), async (req: Request, res: Response) => {
     try {
       const body = (req.body && typeof req.body === 'object') ? (req.body as Record<string, unknown>) : {};
-      const authUserId = sanitizeShortText(req.header('x-rp-user-id') || body.authUserId || '', 80);
-      const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || body.authSessionToken || '', 180);
+      const cookieTok = getPortalSessionTokenCookie(req);
+      const authUserId = sanitizeShortText(req.header('x-rp-user-id') || body.authUserId || (cookieTok.valid ? cookieTok.userId : ''), 80);
+      const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || body.authSessionToken || (cookieTok.valid ? cookieTok.sessionToken : ''), 180);
       if (!authUserId || !authSessionToken || authUserId.toUpperCase() === 'GUEST') {
         res.status(401).json({ success: false, message: 'Authentication required to record live test reminders.' });
         return;
@@ -3056,6 +3235,10 @@ async function startServer(): Promise<void> {
       const title = sanitizeShortText(body.title || 'Scheduled Live Test', 140);
       const category = sanitizeShortText(body.category || 'LIVE TEST', 30).toUpperCase();
       const targetBatch = sanitizeShortText(body.targetBatch || 'ALL', 80);
+      if (sessionCheck.role === 'admin' && !isBatchAllowedByServerPerms(sessionCheck.adminPermissions, targetBatch)) {
+        res.status(403).json({ success: false, message: 'Forbidden: Target batch is outside your assigned Admin scope.' });
+        return;
+      }
       const startTime = sanitizeShortText(body.startTime || '', 64);
 
       let dispatchedTelegram = Boolean(existing?.dispatchedTelegram);
@@ -3095,6 +3278,7 @@ async function startServer(): Promise<void> {
           if (oldestKey) LIVE_TEST_REMINDER_STORE.delete(oldestKey);
         }
         LIVE_TEST_REMINDER_STORE.set(key, record);
+        persistLiveTestReminders();
       }
       const gasSuccess = gasRes ? (gasRes.success !== false) : true;
       const gasMsg = gasRes && typeof gasRes.message === 'string' ? gasRes.message : '';
@@ -3113,8 +3297,9 @@ async function startServer(): Promise<void> {
 
   app.get('/api/weekly-error-trend', apiAuxLimiter, async (req: Request, res: Response) => {
     try {
-      const userId = sanitizeShortText(req.header('x-rp-user-id') || req.query.userId || '', 80);
-      const sessionToken = sanitizeShortText(req.header('x-rp-session-token') || '', 180);
+      const cookieTok = getPortalSessionTokenCookie(req);
+      const userId = sanitizeShortText(req.header('x-rp-user-id') || req.query.userId || (cookieTok.valid ? cookieTok.userId : ''), 80);
+      const sessionToken = sanitizeShortText(req.header('x-rp-session-token') || (cookieTok.valid ? cookieTok.sessionToken : ''), 180);
       const includeOverall = String(req.query.includeOverall ?? 'true').toLowerCase() !== 'false';
       const bypassCache = String(req.query.refresh ?? '') === '1';
       if (!userId || !sessionToken || userId.toUpperCase() === 'GUEST') {
@@ -3198,8 +3383,9 @@ async function startServer(): Promise<void> {
   app.post('/api/weekly-error-trend', apiAuxLimiter, express.json({ limit: '256kb' }), async (req: Request, res: Response) => {
     try {
       const body = (req.body && typeof req.body === 'object') ? (req.body as Record<string, unknown>) : {};
-      const userId = sanitizeShortText(req.header('x-rp-user-id') || body.userId || body.authUserId || '', 80);
-      const sessionToken = sanitizeShortText(req.header('x-rp-session-token') || body.authSessionToken || '', 180);
+      const cookieTok = getPortalSessionTokenCookie(req);
+      const userId = sanitizeShortText(req.header('x-rp-user-id') || body.userId || body.authUserId || (cookieTok.valid ? cookieTok.userId : ''), 80);
+      const sessionToken = sanitizeShortText(req.header('x-rp-session-token') || body.authSessionToken || (cookieTok.valid ? cookieTok.sessionToken : ''), 180);
       if (!userId || !sessionToken || userId.toUpperCase() === 'GUEST') {
         res.status(401).json({ success: false, message: 'Authentication required.' });
         return;
@@ -3244,7 +3430,7 @@ async function startServer(): Promise<void> {
           WEEKLY_ERROR_TREND_STORE.delete(existingKey);
         } else if (!isStaffOrMonitor) {
           const otherRec = WEEKLY_ERROR_TREND_STORE.get(existingKey);
-          if (otherRec) otherRec.overallTopWords = undefined;
+          if (otherRec && otherRec.isStaffOrMonitor) otherRec.overallTopWords = undefined;
         }
       }
       const prevCached = WEEKLY_ERROR_TREND_STORE.get(scopedKey);
@@ -3576,6 +3762,7 @@ async function startServer(): Promise<void> {
   interface WatermarkJobEntry {
     jobId: string;
     cacheKey: string;
+    ownerUid: string;
     status: 'queued' | 'downloading' | 'watermarking' | 'ready' | 'error';
     stage: string;
     receivedBytes: number;
@@ -3589,7 +3776,7 @@ async function startServer(): Promise<void> {
     updatedAt: number;
   }
   const WATERMARK_JOBS = new Map<string, WatermarkJobEntry>();
-  const WATERMARK_ARTIFACTS = new Map<string, { filePath: string; size: number; filename: string; expiresAt: number; jobId: string }>();
+  const WATERMARK_ARTIFACTS = new Map<string, { filePath: string; size: number; filename: string; expiresAt: number; jobId: string; ownerUid: string }>();
   const WATERMARK_JOB_TTL_MS = 20 * 60 * 1000;
   const MAX_WATERMARK_ARTIFACTS_BYTES = 1200 * 1024 * 1024;
   let totalWatermarkArtifactBytes = 0;
@@ -3641,6 +3828,7 @@ async function startServer(): Promise<void> {
       filename: job.filename || 'document.pdf',
       expiresAt: Date.now() + WATERMARK_JOB_TTL_MS,
       jobId: job.jobId,
+      ownerUid: job.ownerUid || '',
     });
     totalWatermarkArtifactBytes += size;
     job.token = token;
@@ -3898,13 +4086,31 @@ async function startServer(): Promise<void> {
   };
 
   const isAuthorizedWatermarkRequest = (req: Request): boolean => {
-    if (isAuthorizedMediaProxyRequest(req)) return true;
-    if (getAllowedWatermarkOrigin(req.headers.origin)) return true;
-    // Allow native cross-site GET <a href> downloads for unguessable prepared artifact tokens
+    // Allow native GET downloads for unguessable prepared artifact tokens (owner check runs in handler)
     if (req.method === 'GET' && /^[a-f0-9]{36}$/i.test(String(req.query.token || '').trim())) {
       return true;
     }
+    if (hasPortalSessionCookie(req)) return true;
+    const hdrUid = sanitizeShortText(req.header('x-rp-user-id') || '', 80);
+    const hdrTok = sanitizeShortText(req.header('x-rp-session-token') || '', 180);
+    if (hdrUid && hdrTok && hdrUid.toUpperCase() !== 'GUEST') return true;
+    if (getAllowedWatermarkOrigin(req.headers.origin)) return true;
     return false;
+  };
+
+  const resolveWatermarkCaller = async (req: Request): Promise<{ ok: boolean; userId: string; role: string }> => {
+    const cookieTok = getPortalSessionTokenCookie(req);
+    const hdrUid = sanitizeShortText(req.header('x-rp-user-id') || (cookieTok.valid ? cookieTok.userId : ''), 80);
+    const hdrTok = sanitizeShortText(req.header('x-rp-session-token') || (cookieTok.valid ? cookieTok.sessionToken : ''), 180);
+    if (hdrUid && hdrTok && hdrUid.toUpperCase() !== 'GUEST') {
+      const check = await verifySessionWithGas(hdrUid, hdrTok);
+      if (check.valid) return { ok: true, userId: hdrUid, role: check.role };
+      return { ok: false, userId: '', role: '' };
+    }
+    const sid = getPortalSessionCookieInfo(req);
+    if (sid.valid) return { ok: true, userId: sid.userId, role: sid.role };
+    if (getAllowedWatermarkOrigin(req.headers.origin)) return { ok: true, userId: '', role: '' };
+    return { ok: false, userId: '', role: '' };
   };
 
   app.options('/api/watermark-pdf', (req: Request, res: Response) => {
@@ -3932,6 +4138,13 @@ async function startServer(): Promise<void> {
         res.status(404).json({ error: 'Watermarked PDF expired or not found. Please retry download.' });
         return;
       }
+      if (art.ownerUid) {
+        const sidInfo = getPortalSessionCookieInfo(req);
+        if (sidInfo.valid && sidInfo.userId && sidInfo.userId !== art.ownerUid && sidInfo.role !== 'admin' && sidInfo.role !== 'superadmin') {
+          res.status(403).json({ error: 'Forbidden: Watermarked artifact belongs to another user.' });
+          return;
+        }
+      }
       const dlName = String(req.query.filename || art.filename || 'document.pdf').trim();
       const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
       res.setHeader('X-RP-Watermarked', 'ghostscript-top-band');
@@ -3947,6 +4160,12 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    const caller = await resolveWatermarkCaller(req);
+    if (!caller.ok) {
+      res.status(401).json({ error: 'Authentication required for PDF watermarking.' });
+      return;
+    }
+
     // Mode B: Poll status of an async background watermark job (tiny JSON, never hits reverse-proxy timeout)
     const statusJobId = String(req.query.status === '1' ? (req.query.jobId || '') : '').trim();
     if (statusJobId) {
@@ -3954,6 +4173,10 @@ async function startServer(): Promise<void> {
       const job = WATERMARK_JOBS.get(statusJobId);
       if (!job) {
         res.status(404).json({ ok: false, status: 'error', error: 'Watermark job expired. Please retry.' });
+        return;
+      }
+      if (job.ownerUid && caller.userId && job.ownerUid !== caller.userId && caller.role !== 'admin' && caller.role !== 'superadmin') {
+        res.status(403).json({ ok: false, status: 'error', error: 'Forbidden: Watermark job belongs to another user.' });
         return;
       }
       res.setHeader('Cache-Control', 'no-store');
@@ -3981,13 +4204,16 @@ async function startServer(): Promise<void> {
       res.status(src.status || 400).json({ error: src.error || 'Invalid watermark request.' });
       return;
     }
+    const effectiveWmText = caller.userId
+      ? `RP Skill | ${caller.userId}`
+      : src.watermarkText;
 
     // Mode C: Async prepare job (returns 202/200 JSON immediately so 35-400 MB PDFs never hit reverse-proxy timeouts!)
     if (String(req.query.prepare || '') === '1') {
       cleanupExpiredWatermarkJobs();
-      const jobCacheKey = `${src.cacheKeys[0] || src.rawUrl}::${sanitizeWatermarkForPostScript(src.watermarkText)}`;
+      const jobCacheKey = `${src.cacheKeys[0] || src.rawUrl}::${caller.userId || 'ext'}::${sanitizeWatermarkForPostScript(effectiveWmText)}`;
       for (const existing of WATERMARK_JOBS.values()) {
-        if (existing.cacheKey === jobCacheKey && existing.status !== 'error') {
+        if (existing.cacheKey === jobCacheKey && existing.ownerUid === caller.userId && existing.status !== 'error') {
           if (existing.status === 'ready' && existing.token && WATERMARK_ARTIFACTS.has(existing.token)) {
             res.setHeader('Cache-Control', 'no-store');
             res.json({ ok: true, jobId: existing.jobId, status: 'ready', stage: existing.stage, token: existing.token, size: existing.outputSize });
@@ -4005,6 +4231,7 @@ async function startServer(): Promise<void> {
       const job: WatermarkJobEntry = {
         jobId,
         cacheKey: jobCacheKey,
+        ownerUid: caller.userId,
         status: 'queued',
         stage: 'Preparing watermark job...',
         receivedBytes: 0,
@@ -4055,7 +4282,7 @@ async function startServer(): Promise<void> {
           job.status = 'watermarking';
           job.stage = 'Stamping top watermark on all pages...';
           job.updatedAt = Date.now();
-          await stampLargePdfFileWithGhostscript(fetchedSrc.inputPath, tmpOutPath, src.watermarkText);
+          await stampLargePdfFileWithGhostscript(fetchedSrc.inputPath, tmpOutPath, effectiveWmText);
 
           if (!fs.existsSync(tmpOutPath) || !hasPdfFileMagicHeader(tmpOutPath)) {
             throw new Error('OUTPUT_INVALID');
@@ -4107,7 +4334,7 @@ async function startServer(): Promise<void> {
       );
       if (fetchedSrc.shouldCleanupInput) cleanupList.push(tmpInPath);
 
-      await stampLargePdfFileWithGhostscript(fetchedSrc.inputPath, tmpOutPath, src.watermarkText);
+      await stampLargePdfFileWithGhostscript(fetchedSrc.inputPath, tmpOutPath, effectiveWmText);
       streamWatermarkedFileToResponse(res, tmpOutPath, src.requestedFilename, cleanupList);
     } catch (err) {
       for (const p of cleanupList) safeUnlinkFile(p);
@@ -4127,10 +4354,15 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.post('/api/watermark-pdf', apiMediaLimiter, async (req: Request, res: Response) => {
+  app.post('/api/watermark-pdf', apiWatermarkLimiter, async (req: Request, res: Response) => {
     applyWatermarkCorsHeaders(req, res);
     if (!isAuthorizedWatermarkRequest(req)) {
       res.status(403).json({ error: 'Unauthorized PDF watermark request.' });
+      return;
+    }
+    const caller = await resolveWatermarkCaller(req);
+    if (!caller.ok) {
+      res.status(401).json({ error: 'Authentication required for PDF watermarking.' });
       return;
     }
     if (!fs.existsSync(GS_BINARY_PATH)) {
@@ -4141,7 +4373,9 @@ async function startServer(): Promise<void> {
       res.status(429).json({ error: 'Server watermark processor busy. Please retry in a few seconds.' });
       return;
     }
-    const watermarkText = String(req.headers['x-rp-watermark'] || req.query.watermark || 'RP Skill Portal').trim();
+    const watermarkText = caller.userId
+      ? `RP Skill | ${caller.userId}`
+      : String(req.headers['x-rp-watermark'] || req.query.watermark || 'RP Skill Portal').trim();
     const requestedFilename = String(req.headers['x-rp-filename'] || req.query.filename || 'document.pdf').trim();
     const jobId = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
     const tmpInPath = path.join(os.tmpdir(), `rp-wm-up-${jobId}.pdf`);

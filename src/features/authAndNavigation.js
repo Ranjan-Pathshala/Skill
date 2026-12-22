@@ -635,7 +635,7 @@ window.openAdminLoginFromMaintenance = function() {
   try {
     portalState.currentUser = null;
     window.__adminSessionPasswordCache = {};
-    localStorage.removeItem('steno_user');
+    if (typeof window.clearPortalUserStorage === 'function') window.clearPortalUserStorage(); else try { localStorage.removeItem('steno_user'); } catch (_rm) {}
     localStorage.removeItem('rp_admin_saved_passwords_v1');
   } catch (e) {}
   document.body.classList.remove('rp-authenticated');
@@ -1255,7 +1255,7 @@ export function markUserEmailVerified(email, userId) {
       if (portalState.currentUser) {
         portalState.currentUser.emailVerified = true;
         portalState.currentUser.preferences = { ...(portalState.currentUser.preferences || {}), emailVerified: true };
-        try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (e) {}
+        if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
       }
     }
 
@@ -1272,7 +1272,7 @@ export function markUserMobileVerified(mobile, userId) {
       if (portalState.currentUser) {
         portalState.currentUser.mobileVerified = true;
         portalState.currentUser.preferences = { ...(portalState.currentUser.preferences || {}), mobileVerified: true };
-        try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (e) {}
+        if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
       }
     }
 
@@ -1454,7 +1454,7 @@ export async function saveOwnContactBeforeVerify() {
       if (res && res.success) {
         if (res.email) portalState.currentUser.email = res.email;
         if (res.mobile) portalState.currentUser.mobile = res.mobile;
-        try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (e) {}
+        if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
         const emailAddrEl = document.getElementById('modal-verify-email-addr');
         const mobNumEl = document.getElementById('modal-verify-mobile-num');
         if (emailAddrEl) emailAddrEl.textContent = portalState.currentUser.email || 'Not set';
@@ -1520,7 +1520,7 @@ export async function sendExistingUserWhatsAppOtpOnly() {
       });
       if (res && res.success) {
         portalState.currentUser.mobile = targetMob;
-        try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (e) {}
+        if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
         const mobNumEl = document.getElementById('modal-verify-mobile-num');
         if (mobNumEl) mobNumEl.textContent = targetMob;
         const waCard = document.getElementById('modal-wa-otp-free-card');
@@ -1557,7 +1557,7 @@ export async function verifyExistingUserDualOtp(mode) {
           if (mRes.mobile) portalState.currentUser.mobile = mRes.mobile;
           portalState.currentUser.mobileVerified = true;
           markUserMobileVerified(portalState.currentUser.mobile, portalState.currentUser.userId);
-          try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (e) {}
+          if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
           setBadgeVerifiedState(document.getElementById('modal-verify-mobile-badge'), true, '📱 Mobile');
           const mobIn = document.getElementById('modal-mobile-otp-input');
           if (mobIn) { mobIn.disabled = true; mobIn.value = ''; mobIn.placeholder = '✅ Mobile Verified'; }
@@ -1606,7 +1606,7 @@ export async function verifyExistingUserDualOtp(mode) {
             mobileVerifyFailedMsg = (mRes && mRes.message) || '❌ Invalid or expired 6-digit Mobile OTP.';
           }
         }
-        try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (e) {}
+        if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
         setBadgeVerifiedState(document.getElementById('modal-verify-email-badge'), isUserEmailAlreadyVerified(portalState.currentUser), '📧 Email');
         setBadgeVerifiedState(document.getElementById('modal-verify-mobile-badge'), isUserMobileAlreadyVerified(portalState.currentUser), '📱 Mobile');
         syncUnverifiedEmailPortalLockUI(false);
@@ -1991,7 +1991,7 @@ export async function verifyInPortalEmailOtpNow() {
         };
         const safePersistUser = { ...portalState.currentUser };
         delete safePersistUser.password;
-        try { localStorage.setItem('steno_user', JSON.stringify(safePersistUser)); } catch (_e) {}
+        if (typeof window.persistPortalUser === 'function') window.persistPortalUser(safePersistUser);
 
         const eIn = document.getElementById('inportal-email-verify-otp-input');
         const mIn = document.getElementById('inportal-wa-verify-otp-input');
@@ -2067,7 +2067,7 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
       registerSingleDeviceSession(portalState.currentUser);
       ensureSessionVerifyLoopRunning();
       try {
-        localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
+        if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
         localStorage.removeItem('rp_admin_saved_passwords_v1');
       } catch (e) {}
       try {
@@ -3305,12 +3305,12 @@ try {
     if (rawSaved) {
       const parsed = JSON.parse(rawSaved);
       if (!parsed || (!parsed.userId && !parsed.token && !parsed.email && !parsed.mobile)) {
-        localStorage.removeItem('steno_user');
+        if (typeof window.clearPortalUserStorage === 'function') window.clearPortalUserStorage(); else try { localStorage.removeItem('steno_user'); } catch (_rm) {}
         portalState.currentUser = null;
       }
     }
   } catch (e) {
-    localStorage.removeItem('steno_user');
+    if (typeof window.clearPortalUserStorage === 'function') window.clearPortalUserStorage(); else try { localStorage.removeItem('steno_user'); } catch (_rm) {}
     portalState.currentUser = null;
   }
 

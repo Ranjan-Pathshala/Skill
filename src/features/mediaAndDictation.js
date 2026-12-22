@@ -8932,6 +8932,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               const task = pdfjsLib.getDocument({
                 ...pdfSource,
                 disableWorker: Boolean(disableWorkerFlag),
+                isEvalSupported: false,
                 cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
                 cMapPacked: true
               });

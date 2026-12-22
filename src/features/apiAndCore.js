@@ -15,6 +15,12 @@ import { getDateSpecificBannersMap, getWatermarkText, refreshVisibleDataLoadFoot
 import { classifyAndConvertVoiceMediaUrl, deleteEvaluationRuleByKey, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { initTypingTestWizard, mergeHistoryTranscriptsPreservingCache, renderMaterialsList, renderPitmanList, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
 import { DEFAULT_APPS_SCRIPT_URL, isKnownStaticHost, resolveStandaloneBackendUrl } from '../core/config.ts';
+import {
+  clearPortalUserStorage,
+  hasActivePortalSession,
+  hydratePortalUserFromStorage,
+  persistPortalUser,
+} from '../core/sessionStoragePolicy.ts';
 import { escapeHtml, formatAlertTitleCase, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { normalizePunctRuleMode } from '../utils/evaluationEngine.ts';
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
@@ -285,13 +291,19 @@ export const QUEUEABLE_WRITE_ACTIONS = {
 };
 
 
+if (typeof window !== 'undefined') {
+  window.persistPortalUser = persistPortalUser;
+  window.clearPortalUserStorage = clearPortalUserStorage;
+  window.hasActivePortalSession = hasActivePortalSession;
+}
+
 try {
-  const savedUser = localStorage.getItem('steno_user');
-  if (savedUser && savedUser !== 'undefined') {
-    portalState.currentUser = JSON.parse(savedUser);
+  const savedUser = hydratePortalUserFromStorage();
+  if (savedUser) {
+    portalState.currentUser = savedUser;
   }
 } catch (e) {
-  try { localStorage.removeItem('steno_user'); } catch (_e) {}
+  clearPortalUserStorage();
 }
 
 export const HISTORY_PER_PAGE = 30;
@@ -1920,7 +1932,7 @@ export function applyUserCloudStateFromBackend(cloudState) {
           if (portalState.currentUser) {
             portalState.currentUser.preferences = merged;
             portalState.currentUser.dismissedCommunityInvites = mergedDismissed;
-            try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (_ue) {}
+            persistPortalUser(portalState.currentUser);
           }
           if (typeof window.renderStudentCommunityInviteBanner === 'function') {
             window.renderStudentCommunityInviteBanner();
@@ -2616,7 +2628,7 @@ onDomReady(() => {
       safeBoot(() => registerPwaServiceWorker());
       safeBoot(() => hydrateFastPortalCache());
       safeBoot(() => initApp());
-      if (!portalState.currentUser || !(portalState.currentUser.sessionToken || portalState.currentUser.token)) {
+      if (!hasActivePortalSession(portalState.currentUser)) {
         safeBoot(() => fetchPublicFooterStats());
       } else {
         // Hydrate cached footer stats immediately for 0ms paint; getDashboardData (already in flight) updates authoritative counts without a redundant Apps Script call
@@ -2901,7 +2913,7 @@ export function showPortalLoadRetryBanner(show, message) {
     }
 
 export async function syncPortalDataInBackground(force = false, _isQuietRecoveryPass = false) {
-      if (!portalState.currentUser || !portalState.currentUser.userId || !(portalState.currentUser.sessionToken || portalState.currentUser.token)) {
+      if (!hasActivePortalSession(portalState.currentUser)) {
         if (typeof fetchPublicFooterStats === 'function') {
           fetchPublicFooterStats();
         }
@@ -3170,7 +3182,15 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
               if (bs.parentName) portalState.currentUser.parentName = bs.parentName;
               if (bs.parentMobile) portalState.currentUser.parentMobile = bs.parentMobile;
               if (bs.parentEmail) portalState.currentUser.parentEmail = bs.parentEmail;
-              try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (e) {}
+              portalState.currentUser.isBatchMonitor = Boolean(
+                dashRes.isBatchMonitor === true ||
+                bs.isBatchMonitor === true ||
+                (Array.isArray(dashRes.monitoredBatches) && dashRes.monitoredBatches.length > 0)
+              );
+              portalState.currentUser.monitoredBatches = Array.isArray(dashRes.monitoredBatches)
+                ? dashRes.monitoredBatches.slice()
+                : (Array.isArray(bs.monitoredBatches) ? bs.monitoredBatches.slice() : []);
+              persistPortalUser(portalState.currentUser);
               if (typeof renderDashboardFreeTierNotice === 'function') renderDashboardFreeTierNotice();
               if (portalState.activeTab === 'profile' && typeof syncProfileTabUI === 'function') syncProfileTabUI();
             }
@@ -4232,18 +4252,20 @@ export async function verifyUserSession(forceRemote = false) {
       if (_sessionVerifyInFlightPromise) {
         return _sessionVerifyInFlightPromise;
       }
-      const sessToken = portalState.currentUser.sessionToken || portalState.currentUser.token;
-      if (sessToken) {
+      const sessToken = portalState.currentUser.sessionToken || portalState.currentUser.token || '';
+      if (hasActivePortalSession(portalState.currentUser)) {
         _lastRemoteSessionVerifyAtMs = nowMs;
         _sessionVerifyInFlightPromise = (async () => {
           try {
-            const checkRes = await apiCall('verifySessionToken', {
+            const verifyPayload = {
               userId: portalState.currentUser.userId,
-              sessionToken: sessToken,
               deviceId: CLIENT_DEVICE_ID
-            }, true);
+            };
+            if (sessToken) verifyPayload.sessionToken = sessToken;
+            const checkRes = await apiCall('verifySessionToken', verifyPayload, true);
             if (checkRes && (checkRes.valid === false || checkRes.sessionInvalid === true || checkRes.blocked === true || checkRes.lockedAcrossDevices === true || checkRes.differentDevice === true)) {
-              if (!portalState.currentUser || (portalState.currentUser.sessionToken || portalState.currentUser.token) !== sessToken) return;
+              const curTokNow = (portalState.currentUser && (portalState.currentUser.sessionToken || portalState.currentUser.token)) || '';
+              if (!portalState.currentUser || (sessToken && curTokNow !== sessToken)) return;
               const isBlocked = Boolean(checkRes.blocked || checkRes.lockedAcrossDevices || checkRes.reason === 'ACCOUNT_BLOCKED' || checkRes.reason === 'DEVICE_LOCKED');
               const msg = checkRes.message || (isBlocked
                 ? '🔒 Your account has been locked across all devices by the Administrator.'
@@ -4261,7 +4283,7 @@ export async function verifyUserSession(forceRemote = false) {
                 userChanged = true;
               }
               if (userChanged) {
-                try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (_uSyncErr) {}
+                persistPortalUser(portalState.currentUser);
                 if (typeof window.applyAdminTabPermissions === 'function') window.applyAdminTabPermissions();
               }
             }
@@ -4388,9 +4410,7 @@ export function logPortalAction(activityType, details, overrideUserId = null, ov
       const normType = String(activityType || '').toUpperCase().trim();
       if (
         !LOCAL_ONLY_NOISY_ACTIVITY_TYPES[normType] &&
-        portalState.currentUser &&
-        portalState.currentUser.userId &&
-        (portalState.currentUser.sessionToken || portalState.currentUser.token)
+        hasActivePortalSession(portalState.currentUser)
       ) {
         apiCall('logActivity', {
           userId: uid,

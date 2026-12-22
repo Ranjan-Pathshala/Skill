@@ -51,7 +51,7 @@
                 <div id="auth-security-termination-title" style="font-size: 13.5px; font-weight: 900; color: var(--danger); margin-bottom: 3px;">Session Terminated</div>
                 <div id="auth-security-termination-msg" style="font-size: 12px; font-weight: 600; color: var(--text); line-height: 1.45;">Your session was logged out for security reasons.</div>
               </div>
-              <button type="button" onclick="document.getElementById('auth-security-termination-banner').classList.add('hidden')" style="background: transparent; border: none; color: var(--danger); font-weight: 900; cursor: pointer; font-size: 15px; padding: 0 4px;">✕</button>
+              <button type="button" data-rp-click="add-class-hidden" data-rp-arg="auth-security-termination-banner" style="background: transparent; border: none; color: var(--danger); font-weight: 900; cursor: pointer; font-size: 15px; padding: 0 4px;">✕</button>
             </div>
           </div>
           <!-- Maintenance Mode Notice Banner on Login Page (Admins & Staff can still sign in below) -->
@@ -69,28 +69,28 @@
           </div>
           <div class="rp-auth-tabs-header" style="margin-bottom: 14px;">
             <div class="auth-tabs rp-vibrant-auth-tabs" style="width: 100%; margin-bottom: 0;">
-              <button type="button" class="auth-tab-btn active" id="btn-show-login" onclick="switchAuthTab('login')"><i class="fa-solid fa-right-to-bracket"></i> Log In</button>
-              <button type="button" class="auth-tab-btn" id="btn-show-signup" onclick="switchAuthTab('signup')"><i class="fa-solid fa-user-plus"></i> Sign Up</button>
+              <button type="button" class="auth-tab-btn active" id="btn-show-login" data-rp-click="switch-auth-tab" data-rp-arg="login"><i class="fa-solid fa-right-to-bracket"></i> Log In</button>
+              <button type="button" class="auth-tab-btn" id="btn-show-signup" data-rp-click="switch-auth-tab" data-rp-arg="signup"><i class="fa-solid fa-user-plus"></i> Sign Up</button>
             </div>
           </div>
 
-          <form id="form-login" class="rp-auth-animated-form" novalidate onsubmit="event.preventDefault(); handleLoginSubmit();">
+          <form id="form-login" class="rp-auth-animated-form" novalidate data-rp-submit="submit-login">
             <div class="rp-auth-form-intro rp-intro-login">
               <h3>Welcome Back</h3>
               <p>Sign in with your Email ID or 10-digit Mobile Number.</p>
             </div>
             <div class="form-group">
               <label for="login-identifier">Email ID / Mobile Number <span class="required-star">*</span></label>
-              <input type="text" id="login-identifier" class="form-control" autocomplete="username" placeholder="Enter Email ID or 10-Digit Mobile" required oninput="this.value = this.value.toLowerCase(); var b=document.getElementById('login-rate-limit-msg'); if(b && !b.dataset.locked){ b.style.display='none'; }">
+              <input type="text" id="login-identifier" class="form-control" autocomplete="username" placeholder="Enter Email ID or 10-Digit Mobile" required data-rp-input="input-lowercase" data-rp-arg="login-rate-limit-msg">
             </div>
             <div class="form-group">
               <div style="display: flex; justify-content: space-between; align-items: center;">
                 <label for="login-password">Password <span class="required-star">*</span></label>
-                <a href="#" class="rp-forgot-link" onclick="switchAuthTab('forget'); return false;">Forgot Password?</a>
+                <a href="#" class="rp-forgot-link" data-rp-click="switch-auth-tab" data-rp-arg="forget">Forgot Password?</a>
               </div>
               <div class="password-wrapper">
-                <input type="password" id="login-password" class="form-control" autocomplete="current-password" placeholder="Enter Your Password" required oninput="var b=document.getElementById('login-rate-limit-msg'); if(b && !b.dataset.locked){ b.style.display='none'; }">
-                <i class="fa-solid fa-eye password-toggle" onclick="togglePasswordVisibility('login-password', this)"></i>
+                <input type="password" id="login-password" class="form-control" autocomplete="current-password" placeholder="Enter Your Password" required data-rp-input="input-clear-error" data-rp-arg="login-rate-limit-msg">
+                <i class="fa-solid fa-eye password-toggle" data-rp-click="toggle-password-visibility" data-rp-arg="login-password"></i>
               </div>
             </div>
             <div id="login-rate-limit-msg" style="display:none; color: var(--danger); font-size: 12px; font-weight: 700; margin-bottom: 12px; padding: 10px 12px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); border-radius: 10px; line-height: 1.45;"></div>
@@ -98,46 +98,46 @@
             <button type="submit" id="btn-login-submit" class="btn btn-primary rp-auth-cta-login" style="width: 100%; margin-top: 8px;"><i class="fa-solid fa-right-to-bracket"></i> Log In</button>
           </form>
 
-          <form id="form-signup" class="rp-auth-animated-form" novalidate style="display: none;" onsubmit="event.preventDefault(); handleSignupSubmit();">
+          <form id="form-signup" class="rp-auth-animated-form" novalidate style="display: none;" data-rp-submit="submit-signup">
             <div class="rp-auth-form-intro rp-intro-signup">
               <h3>Create Candidate Account</h3>
               <p>Join Ranjan Pathshala Skill Studio in seconds.</p>
             </div>
             <div class="form-group">
               <label for="signup-name">Full Name <span class="required-star">*</span></label>
-              <input type="text" id="signup-name" class="form-control" autocomplete="name" placeholder="Enter Full Name" required oninput="var b=document.getElementById('signup-error-box'); if(b){ b.style.display='none'; }">
+              <input type="text" id="signup-name" class="form-control" autocomplete="name" placeholder="Enter Full Name" required data-rp-input="input-clear-error" data-rp-arg="signup-error-box">
             </div>
             <div class="form-group">
               <label for="signup-email">Email ID <span class="required-star">*</span></label>
-              <input type="email" id="signup-email" class="form-control" autocomplete="email" placeholder="Enter Email ID" required oninput="this.value = this.value.toLowerCase(); var b=document.getElementById('signup-error-box'); if(b){ b.style.display='none'; }">
+              <input type="email" id="signup-email" class="form-control" autocomplete="email" placeholder="Enter Email ID" required data-rp-input="input-lowercase" data-rp-arg="signup-error-box">
             </div>
             <div class="form-group">
               <label for="signup-mobile">Mobile Number <span class="required-star">*</span></label>
-              <input type="tel" id="signup-mobile" class="form-control" autocomplete="tel" placeholder="Enter 10-Digit Mobile No." maxlength="14" required oninput="var d=this.value.replace(/[^0-9]/g,''); this.value = d.length > 10 ? d.slice(-10) : d; var b=document.getElementById('signup-error-box'); if(b){ b.style.display='none'; }">
+              <input type="tel" id="signup-mobile" class="form-control" autocomplete="tel" placeholder="Enter 10-Digit Mobile No." maxlength="14" required data-rp-input="input-digits-10" data-rp-arg="signup-error-box">
             </div>
             <div class="form-group">
               <label for="signup-password">Password <span class="required-star">*</span></label>
               <div class="password-wrapper">
-                <input type="password" id="signup-password" class="form-control" autocomplete="new-password" placeholder="Create Password (Min 8 Characters)" minlength="8" required oninput="var b=document.getElementById('signup-error-box'); if(b){ b.style.display='none'; }">
-                <i class="fa-solid fa-eye password-toggle" onclick="togglePasswordVisibility('signup-password', this)"></i>
+                <input type="password" id="signup-password" class="form-control" autocomplete="new-password" placeholder="Create Password (Min 8 chars)" minlength="8" required data-rp-input="input-clear-error" data-rp-arg="signup-error-box">
+                <i class="fa-solid fa-eye password-toggle" data-rp-click="toggle-password-visibility" data-rp-arg="signup-password"></i>
               </div>
             </div>
             <div id="signup-error-box" style="display: none; color: #b91c1c; font-size: 12px; font-weight: 700; margin-bottom: 12px; padding: 10px 12px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.35); border-radius: 10px; line-height: 1.45;"></div>
             <button type="submit" id="btn-signup-submit" class="btn btn-primary rp-auth-cta-signup" style="width: 100%; margin-top: 8px;"><i class="fa-solid fa-user-plus"></i> Create Account</button>
           </form>
 
-          <form id="form-forget" class="rp-auth-animated-form" novalidate style="display: none;" onsubmit="event.preventDefault(); handleForgetPasswordSubmit();">
+          <form id="form-forget" class="rp-auth-animated-form" novalidate style="display: none;" data-rp-submit="submit-forget">
             <div class="rp-auth-form-intro rp-intro-forget">
               <h3>Password Recovery &amp; Reset</h3>
               <p>Verified Dual-OTP protection for your account.</p>
             </div>
             <div class="form-group">
               <label for="forget-email">Registered Email ID <span class="required-star">*</span></label>
-              <input type="email" id="forget-email" class="form-control" placeholder="Enter Registered Email ID" required oninput="this.value = this.value.toLowerCase()">
+              <input type="email" id="forget-email" class="form-control" placeholder="Enter Registered Email ID" required data-rp-input="input-lowercase">
             </div>
             <div class="form-group">
               <label for="forget-mobile">Registered 10-Digit Mobile No. <span class="required-star">*</span></label>
-              <input type="tel" id="forget-mobile" class="form-control" placeholder="Enter 10-Digit Mobile No." maxlength="14" required oninput="var d=this.value.replace(/[^0-9]/g,''); this.value = d.length > 10 ? d.slice(-10) : d;">
+              <input type="tel" id="forget-mobile" class="form-control" placeholder="Enter 10-Digit Mobile No." maxlength="14" required data-rp-input="input-digits-10">
             </div>
 
             <!-- Step 2: Dual Email OTP + Free WhatsApp Mobile OTP Verification & New Password Box -->
@@ -152,28 +152,28 @@
               <div id="forget-wa-otp-free-box" class="wa-free-otp-card" style="display: none; margin-bottom: 10px;"></div>
               <div class="form-group" style="margin-bottom: 10px;">
                 <label>1. 6-Digit Email 2FA OTP <span class="required-star">*</span></label>
-                <input type="text" id="forget-otp-input" class="form-control" placeholder="Enter 6-Digit Email OTP" maxlength="6" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px;">
+                <input type="text" id="forget-otp-input" class="form-control" placeholder="Enter 6-Digit Email OTP" maxlength="6" data-rp-input="input-digits-6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px;">
               </div>
               <div class="form-group" style="margin-bottom: 10px;">
                 <label>2. 6-Digit Free WhatsApp Mobile OTP <span class="required-star">*</span></label>
-                <input type="text" id="forget-wa-otp-input" class="form-control" placeholder="Enter 6-Digit WhatsApp OTP" maxlength="6" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px; border-color: #10b981;">
+                <input type="text" id="forget-wa-otp-input" class="form-control" placeholder="Enter 6-Digit WhatsApp OTP" maxlength="6" data-rp-input="input-digits-6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px; border-color: #10b981;">
               </div>
               <div class="form-group" style="margin-bottom: 6px;">
                 <label>Set New Password <span class="required-star">*</span> <small style="color: var(--text-muted); font-weight: 600;">(Updates after Dual OTP verification)</small></label>
                 <div class="password-wrapper">
                   <input type="password" id="forget-new-password" class="form-control" placeholder="Enter New Password (min 8 chars)" minlength="8">
-                  <i class="fa-solid fa-eye password-toggle" onclick="togglePasswordVisibility('forget-new-password', this)"></i>
+                  <i class="fa-solid fa-eye password-toggle" data-rp-click="toggle-password-visibility" data-rp-arg="forget-new-password"></i>
                 </div>
               </div>
               <div id="forget-recovered-pass-display" style="display: none; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #ecfdf5; border: 1px solid #10b981; color: #065f46; font-size: 12.5px; font-weight: 800; text-align: center;"></div>
             </div>
 
             <button type="submit" id="btn-forget-submit" class="btn btn-primary rp-auth-cta-forget" style="width: 100%; margin-bottom: 10px;"><i class="fa-solid fa-paper-plane"></i> Send Recovery OTP</button>
-            <button type="button" class="btn btn-secondary" style="width: 100%;" onclick="resetForgetPasswordFlow(); switchAuthTab('login')"><i class="fa-solid fa-arrow-left"></i> Back To Login</button>
+            <button type="button" class="btn btn-secondary" style="width: 100%;" data-rp-click="reset-forget-and-login"><i class="fa-solid fa-arrow-left"></i> Back To Login</button>
           </form>
 
           <!-- Multi-Factor Authentication (2FA / MFA) Step: Dual Email OTP + 100% Free WhatsApp Mobile OTP Verification -->
-          <form id="form-mfa-verify" novalidate style="display: none;" onsubmit="event.preventDefault(); handleMfaVerifySubmit();">
+          <form id="form-mfa-verify" novalidate style="display: none;" data-rp-submit="submit-mfa">
             <div style="background: rgba(37,99,235,0.08); border: 1px solid rgba(37,99,235,0.25); border-radius: 10px; padding: 12px; margin-bottom: 12px;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
                 <div style="font-weight: 800; font-size: 13.5px; color: var(--primary);">
@@ -197,23 +197,23 @@
               <label style="display: flex; justify-content: space-between; align-items: center;">
                 <span>📧 1. 6-Digit Email Verification OTP <span class="required-star">*</span></span>
               </label>
-              <input type="text" id="mfa-otp-input" class="form-control" placeholder="Enter 6-Digit Email OTP" maxlength="6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px;" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)">
+              <input type="text" id="mfa-otp-input" class="form-control" placeholder="Enter 6-Digit Email OTP" maxlength="6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px;" data-rp-input="input-digits-6">
             </div>
             <div class="form-group" id="mfa-mobile-otp-group" style="margin-bottom: 10px;">
               <label style="display: flex; justify-content: space-between; align-items: center;">
                 <span>📲 2. 6-Digit Free WhatsApp Mobile OTP <span class="required-star">*</span></span>
                 <span style="font-size: 10px; font-weight: 800; color: #059669;">100% FREE</span>
               </label>
-              <input type="text" id="mfa-wa-otp-input" class="form-control" placeholder="Enter 6-Digit WhatsApp OTP" maxlength="6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px; border-color: #10b981;" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)">
+              <input type="text" id="mfa-wa-otp-input" class="form-control" placeholder="Enter 6-Digit WhatsApp OTP" maxlength="6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px; border-color: #10b981;" data-rp-input="input-digits-6">
             </div>
             <div id="mfa-error" style="display: none; font-size: 11.5px; color: #dc2626; font-weight: 700; margin: 0 0 10px 0; padding: 6px 10px; border-radius: 6px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3);"></div>
             <button type="submit" id="btn-mfa-verify-submit" class="btn btn-primary" style="width: 100%; margin-bottom: 8px; background: linear-gradient(135deg, #2563eb 0%, #16a34a 100%);"><i class="fa-solid fa-check-double"></i> Verify Email &amp; Mobile (WhatsApp) &amp; Continue</button>
-            <button type="button" id="btn-mfa-continue-dashboard" class="btn btn-secondary btn-sm" style="display: none; width: 100%; margin-bottom: 8px; border-color: rgba(245,158,11,0.45); color: #b45309; font-weight: 800;" onclick="skipLoginEmailVerifyToDashboardLock()">
+            <button type="button" id="btn-mfa-continue-dashboard" class="btn btn-secondary btn-sm" style="display: none; width: 100%; margin-bottom: 8px; border-color: rgba(245,158,11,0.45); color: #b45309; font-weight: 800;" data-rp-click="skip-mfa-to-dashboard">
               <i class="fa-solid fa-arrow-right"></i> Continue to Dashboard &amp; Verify From Dashboard Banner
             </button>
             <div style="display: flex; gap: 8px;">
-              <button type="button" class="btn btn-secondary btn-sm" style="flex: 1;" onclick="resendMfaOtpCode()"><i class="fa-solid fa-paper-plane"></i> Resend Email + WhatsApp OTP</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="flex: 1;" onclick="switchAuthTab('login')">Back to Login</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="flex: 1;" data-rp-click="resend-mfa-otp"><i class="fa-solid fa-paper-plane"></i> Resend Email + WhatsApp OTP</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="flex: 1;" data-rp-click="switch-auth-tab" data-rp-arg="login">Back to Login</button>
             </div>
           </form>
         </div>
@@ -231,20 +231,20 @@
           </p>
           <div class="rp-showcase-filter-bar" role="tablist" aria-label="Filter training tracks">
             <div class="rp-showcase-filter-pills">
-              <button type="button" class="rp-showcase-filter-btn active" onclick="filterAuthShowcaseTrack('all', this)">All 4 Tracks (18)</button>
-              <button type="button" class="rp-showcase-filter-btn" onclick="filterAuthShowcaseTrack('track-1', this)">01 · Stenography (5)</button>
-              <button type="button" class="rp-showcase-filter-btn" onclick="filterAuthShowcaseTrack('track-2', this)">02 · Typing &amp; CBT (5)</button>
-              <button type="button" class="rp-showcase-filter-btn" onclick="filterAuthShowcaseTrack('track-3', this)">03 · Analytics &amp; Plan (4)</button>
-              <button type="button" class="rp-showcase-filter-btn" onclick="filterAuthShowcaseTrack('track-4', this)">04 · Batch &amp; Library (4)</button>
+              <button type="button" class="rp-showcase-filter-btn active" data-rp-click="filter-auth-showcase" data-rp-arg="all">All 4 Tracks (18)</button>
+              <button type="button" class="rp-showcase-filter-btn" data-rp-click="filter-auth-showcase" data-rp-arg="track-1">01 · Stenography (5)</button>
+              <button type="button" class="rp-showcase-filter-btn" data-rp-click="filter-auth-showcase" data-rp-arg="track-2">02 · Typing &amp; CBT (5)</button>
+              <button type="button" class="rp-showcase-filter-btn" data-rp-click="filter-auth-showcase" data-rp-arg="track-3">03 · Analytics &amp; Plan (4)</button>
+              <button type="button" class="rp-showcase-filter-btn" data-rp-click="filter-auth-showcase" data-rp-arg="track-4">04 · Batch &amp; Library (4)</button>
             </div>
             <div class="rp-showcase-scroll-controls">
-              <button type="button" class="rp-showcase-filter-btn rp-showcase-step-btn" onclick="stepAuthShowcaseMarquee(-1)" title="Scroll Modules Left" aria-label="Scroll Modules Left">
+              <button type="button" class="rp-showcase-filter-btn rp-showcase-step-btn" data-rp-click="step-auth-marquee" data-rp-arg="-1" title="Scroll Modules Left" aria-label="Scroll Modules Left">
                 <i class="fa-solid fa-chevron-left"></i>
               </button>
-              <button type="button" id="rp-showcase-marquee-toggle-btn" class="rp-showcase-filter-btn rp-showcase-pause-btn" onclick="toggleAuthShowcaseAutoScroll(this)" title="Pause or Resume Auto-Scrolling Modules">
+              <button type="button" id="rp-showcase-marquee-toggle-btn" class="rp-showcase-filter-btn rp-showcase-pause-btn" data-rp-click="toggle-auth-marquee" title="Pause or Resume Auto-Scrolling Modules">
                 <i class="fa-solid fa-pause"></i> Pause Scroll
               </button>
-              <button type="button" class="rp-showcase-filter-btn rp-showcase-step-btn" onclick="stepAuthShowcaseMarquee(1)" title="Scroll Modules Right" aria-label="Scroll Modules Right">
+              <button type="button" class="rp-showcase-filter-btn rp-showcase-step-btn" data-rp-click="step-auth-marquee" data-rp-arg="1" title="Scroll Modules Right" aria-label="Scroll Modules Right">
                 <i class="fa-solid fa-chevron-right"></i>
               </button>
             </div>
@@ -471,7 +471,7 @@
 
         <div class="rp-showcase-bottom-cta">
           <span>Ready to start with free <strong>RP-Trial</strong> access or join a batch?</span>
-          <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('view-auth')?.scrollIntoView({ behavior: 'smooth', block: 'start' })">
+          <button type="button" class="btn btn-primary btn-sm" data-rp-click="scroll-to-element" data-rp-arg="view-auth">
             Sign In / Create Free Account
           </button>
         </div>

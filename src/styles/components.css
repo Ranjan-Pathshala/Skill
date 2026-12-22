@@ -113,6 +113,39 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       flex-shrink: 0;
     }
 
+@media (max-width: 640px) {
+      #announcement-banner {
+        padding: 9px 12px;
+        font-size: 12px;
+        align-items: center;
+      }
+      .banner-marquee-container {
+        animation: none !important;
+        padding-left: 0;
+        white-space: normal;
+        width: 100%;
+      }
+      #banner-text-content {
+        display: block;
+        white-space: normal;
+        line-height: 1.38;
+        word-break: break-word;
+      }
+      .rp-banner-marquee-item {
+        display: inline;
+        white-space: normal;
+      }
+      .rp-banner-marquee-sep {
+        display: inline-block;
+        padding: 0 8px;
+      }
+      /* Hide duplicated seamless-scroll copy after the separator on mobile so text is never repeated */
+      #banner-text-content .rp-banner-marquee-item ~ .rp-banner-marquee-sep,
+      #banner-text-content .rp-banner-marquee-item ~ .rp-banner-marquee-sep ~ * {
+        display: none;
+      }
+    }
+
 .nav-container { max-width: 1280px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; gap: 10px; }
 
 .brand { display: flex; align-items: center; gap: 10px; user-select: none; }

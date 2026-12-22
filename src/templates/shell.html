@@ -23,7 +23,7 @@
       <div class="rp-studio-loader-bar" aria-hidden="true">
         <span class="rp-studio-loader-bar-fill"></span>
       </div>
-      <button type="button" id="global-loader-cancel-btn" class="rp-studio-loader-cancel" onclick="if(typeof cancelGlobalLoaderAndRequests==='function') cancelGlobalLoaderAndRequests();" style="display: none;">
+      <button type="button" id="global-loader-cancel-btn" class="rp-studio-loader-cancel" data-rp-click="cancel-global-loader" style="display: none;">
         <i class="fa-solid fa-xmark"></i> Cancel Request
       </button>
     </div>
@@ -35,7 +35,7 @@
         <span id="banner-text-content"></span>
       </div>
     </div>
-    <i class="fa-solid fa-xmark" style="cursor: pointer; margin-left: 12px; z-index: 5; flex-shrink: 0;" onclick="document.getElementById('announcement-banner').style.display='none'"></i>
+    <i class="fa-solid fa-xmark" style="cursor: pointer; margin-left: 12px; z-index: 5; flex-shrink: 0;" data-rp-click="hide-element" data-rp-arg="announcement-banner"></i>
   </div>
 
   <!-- Real-Time Notification Center Drawer (Auto-Cleared After 7 Days) -->
@@ -52,8 +52,8 @@
         </div>
       </div>
       <div class="rp-notif-drawer-actions">
-        <button type="button" class="btn btn-secondary btn-sm rp-notif-mark-read-btn" onclick="markAllNotificationsRead()">Mark Read</button>
-        <button type="button" class="rp-notif-close-btn" onclick="toggleNotificationCenterDrawer(false)" aria-label="Close alerts" title="Close">
+        <button type="button" class="btn btn-secondary btn-sm rp-notif-mark-read-btn" data-rp-click="mark-all-notifications-read">Mark Read</button>
+        <button type="button" class="rp-notif-close-btn" data-rp-click="toggle-notification-drawer" data-rp-arg="false" aria-label="Close alerts" title="Close">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
@@ -62,28 +62,28 @@
     <div id="notification-center-footer" class="rp-notif-drawer-footer" style="display: none;"></div>
   </div>
 
-<div class="nav-menu-backdrop" id="nav-menu-backdrop" onclick="closeAllDeviceNavMenu()"></div>
+<div class="nav-menu-backdrop" id="nav-menu-backdrop" data-rp-click="close-nav-menu"></div>
 <header>
     <div class="nav-container">
       <div style="display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; width: 100%; justify-content: space-between; min-width: 0;">
         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; min-width: 0; flex: 1 1 auto;">
-          <button type="button" id="all-device-menu-btn" onclick="toggleAllDeviceNavMenu(event)" title="Toggle Workspace Menu" aria-label="Toggle Workspace Menu" aria-expanded="false">
+          <button type="button" id="all-device-menu-btn" data-rp-click="toggle-nav-menu" title="Toggle Workspace Menu" aria-label="Toggle Workspace Menu" aria-expanded="false">
             <span class="rp-interactive-menu-bars" aria-hidden="true"><span></span><span></span><span></span></span>
             <span>Menu</span>
           </button>
-          <div class="brand" onclick="navigateTo('dashboard', true, true)" style="cursor: pointer; min-width: 0;" title="Go to Dashboard">
-            <img id="app-logo" src="./logo.png" alt="Ranjan Pathshala Skill Logo" fetchpriority="high" decoding="async" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='./pwa-192x192.png';}">
+          <div class="brand" data-rp-click="navigate-to" data-rp-arg="dashboard" style="cursor: pointer; min-width: 0;" title="Go to Dashboard">
+            <img id="app-logo" src="./logo.png" alt="Ranjan Pathshala Skill Logo" fetchpriority="high" decoding="async" data-rp-err-fallback="./pwa-192x192.png">
             <span class="brand-title">Ranjan Pathshala Skill</span>
           </div>
         </div>
 
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; flex-shrink: 0;">
-          <button type="button" id="nav-public-theme-toggle-btn" class="rp-auth-theme-btn rp-nav-public-theme-btn" onclick="toggleAppTheme()" title="Switch Light / Dark Mode" aria-label="Switch Light or Dark Mode">
+          <button type="button" id="nav-public-theme-toggle-btn" class="rp-auth-theme-btn rp-nav-public-theme-btn" data-rp-click="toggle-app-theme" title="Switch Light / Dark Mode" aria-label="Switch Light or Dark Mode">
             <i id="nav-public-theme-toggle-icon" class="fa-solid fa-moon" aria-hidden="true"></i>
             <span id="nav-public-theme-toggle-label">Dark</span>
           </button>
           <!-- Notification Bell Icon with 7-Day Upload & Live Alerts (Visible Only When Logged In) -->
-          <button type="button" id="header-notification-bell-btn" class="rp-notif-bell-btn" style="display: none;" onclick="toggleNotificationCenterDrawer()" title="Upload &amp; Live Alerts" aria-label="Notifications">
+          <button type="button" id="header-notification-bell-btn" class="rp-notif-bell-btn" style="display: none;" data-rp-click="toggle-notification-drawer" title="Upload &amp; Live Alerts" aria-label="Notifications">
             <svg class="rp-notif-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M5.2 5.8C3.8 7.3 3 9.2 3 11.3" stroke="#FEF08A" stroke-width="1.9" stroke-linecap="round"/>
               <path d="M18.8 5.8C20.2 7.3 21 9.2 21 11.3" stroke="#FEF08A" stroke-width="1.9" stroke-linecap="round"/>
@@ -94,7 +94,7 @@
             <span id="header-notification-badge" style="display: none;">0</span>
           </button>
 
-          <div id="active-tab-header-badge" class="active-tab-pill-indicator" style="display: none;" onclick="toggleAllDeviceNavMenu(event)" title="Current Active Tab (Select tabs from Menu)">
+          <div id="active-tab-header-badge" class="active-tab-pill-indicator" style="display: none;" data-rp-click="toggle-nav-menu" title="Current Active Tab (Select tabs from Menu)">
             <span id="active-tab-header-label"><i class="fa-solid fa-compass" style="margin-right:4px;"></i> Dashboard</span>
             <i class="fa-solid fa-chevron-down" style="font-size: 10px; opacity: 0.75;"></i>
           </div>
@@ -110,7 +110,7 @@
               <span style="font-size: 10.5px; color: var(--text-muted);">RP Skill Portal</span>
             </div>
           </div>
-          <button type="button" class="rp-nav-collapse-btn" onclick="closeAllDeviceNavMenu(true, true)" title="Collapse Menu" aria-label="Close Navigation Drawer"><i class="fa-solid fa-angles-left"></i></button>
+          <button type="button" class="rp-nav-collapse-btn" data-rp-click="close-nav-menu" data-rp-arg="true" data-rp-arg2="true" title="Collapse Menu" aria-label="Close Navigation Drawer"><i class="fa-solid fa-angles-left"></i></button>
         </li>
 
         <li style="padding-bottom: 10px; margin-bottom: 4px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px;">
@@ -120,7 +120,7 @@
             </div>
 
             <div style="display: flex; flex-direction: column; width: 100%;">
-              <div class="user-profile-menu" id="user-menu-trigger" onclick="toggleProfileCard()" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 9px 11px; display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; transition: border-color 0.16s ease;">
+              <div class="user-profile-menu" id="user-menu-trigger" data-rp-click="toggle-profile-card" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 9px 11px; display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; transition: border-color 0.16s ease;">
                 <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
                   <span style="width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, var(--primary), #1d4ed8); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; flex-shrink: 0;">
                     <i class="fa-solid fa-user"></i>
@@ -137,7 +137,7 @@
             </div>
 
             <div style="display: flex; gap: 6px; width: 100%;">
-              <button type="button" id="menu-theme-toggle-btn" class="rp-menu-theme-btn" style="flex: 1;" onclick="toggleAppTheme()" role="switch" aria-checked="false" title="Switch Light / Dark Theme" aria-label="Switch Light or Dark Theme">
+              <button type="button" id="menu-theme-toggle-btn" class="rp-menu-theme-btn" style="flex: 1;" data-rp-click="toggle-app-theme" role="switch" aria-checked="false" title="Switch Light / Dark Theme" aria-label="Switch Light or Dark Theme">
                 <span class="rp-menu-theme-left">
                   <i id="theme-toggle-icon" class="fa-solid fa-sun" aria-hidden="true"></i>
                   <span id="theme-toggle-label">Light Theme</span>
@@ -155,47 +155,47 @@
         <!-- Well-Structured Workspace Navigation -->
         <div id="menu-authenticated-tabs-list" style="display: none; flex-direction: column; gap: 2px;">
           <li class="nav-category-divider"><i class="fa-solid fa-compass"></i> 1. Home &amp; Live Exams</li>
-          <li><button type="button" class="nav-tab-btn active" data-tab="dashboard" onclick="navigateTo('dashboard', true, true)"><i class="fa-solid fa-house rp-nav-ico"></i><span>Dashboard</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="livetests" onclick="navigateTo('livetests', true, true)"><i class="fa-solid fa-tower-broadcast rp-nav-ico"></i><span>Live Tests &amp; Contests</span></button></li>
+          <li><button type="button" class="nav-tab-btn active" data-tab="dashboard" data-rp-click="navigate-to" data-rp-arg="dashboard"><i class="fa-solid fa-house rp-nav-ico"></i><span>Dashboard</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="livetests" data-rp-click="navigate-to" data-rp-arg="livetests"><i class="fa-solid fa-tower-broadcast rp-nav-ico"></i><span>Live Tests &amp; Contests</span></button></li>
 
           <li class="nav-category-divider"><i class="fa-solid fa-headphones"></i> 2. Stenography</li>
-          <li><button type="button" class="nav-tab-btn" data-tab="audio" onclick="navigateTo('audio', true, true)"><i class="fa-solid fa-headphones rp-nav-ico"></i><span>Stenography Test</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="pitman" onclick="navigateTo('pitman', true, true)"><i class="fa-solid fa-book-open rp-nav-ico"></i><span>Pitman Book</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="words" onclick="navigateTo('words', true, true)"><i class="fa-solid fa-pen-nib rp-nav-ico"></i><span>Words &amp; Outlines</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="weak-vault" onclick="navigateTo('weak-vault', true, true)"><i class="fa-solid fa-vault rp-nav-ico"></i><span>Mistake Bank</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="audio" data-rp-click="navigate-to" data-rp-arg="audio"><i class="fa-solid fa-headphones rp-nav-ico"></i><span>Stenography Test</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="pitman" data-rp-click="navigate-to" data-rp-arg="pitman"><i class="fa-solid fa-book-open rp-nav-ico"></i><span>Pitman Book</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="words" data-rp-click="navigate-to" data-rp-arg="words"><i class="fa-solid fa-pen-nib rp-nav-ico"></i><span>Words &amp; Outlines</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="weak-vault" data-rp-click="navigate-to" data-rp-arg="weak-vault"><i class="fa-solid fa-vault rp-nav-ico"></i><span>Mistake Bank</span></button></li>
 
           <li class="nav-category-divider"><i class="fa-solid fa-desktop"></i> 3. CBT &amp; MCQs</li>
-          <li><button type="button" class="nav-tab-btn" data-tab="cbttest" onclick="navigateTo('cbttest', true, true)"><i class="fa-solid fa-desktop rp-nav-ico"></i><span>Mock Exams (CBT)</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="cbt-revision" onclick="navigateTo('cbt-revision', true, true)"><i class="fa-solid fa-bookmark rp-nav-ico"></i><span>Saved MCQs</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="cbttest" data-rp-click="navigate-to" data-rp-arg="cbttest"><i class="fa-solid fa-desktop rp-nav-ico"></i><span>Mock Exams (CBT)</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="cbt-revision" data-rp-click="navigate-to" data-rp-arg="cbt-revision"><i class="fa-solid fa-bookmark rp-nav-ico"></i><span>Saved MCQs</span></button></li>
 
           <li class="nav-category-divider"><i class="fa-solid fa-keyboard"></i> 4. Typing</li>
-          <li><button type="button" class="nav-tab-btn" data-tab="learningtyping" onclick="navigateTo('learningtyping', true, true)"><i class="fa-solid fa-graduation-cap rp-nav-ico"></i><span>Typing for Beginners</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="typingtest" onclick="navigateTo('typingtest', true, true)"><i class="fa-solid fa-keyboard rp-nav-ico"></i><span>Daily Typing Test</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="learningtyping" data-rp-click="navigate-to" data-rp-arg="learningtyping"><i class="fa-solid fa-graduation-cap rp-nav-ico"></i><span>Typing for Beginners</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="typingtest" data-rp-click="navigate-to" data-rp-arg="typingtest"><i class="fa-solid fa-keyboard rp-nav-ico"></i><span>Daily Typing Test</span></button></li>
 
           <li class="nav-category-divider"><i class="fa-solid fa-chart-line"></i> 5. Progress &amp; Community</li>
-          <li><button type="button" class="nav-tab-btn" data-tab="test" onclick="navigateTo('test', true, true)"><i class="fa-solid fa-award rp-nav-ico"></i><span>Results &amp; History</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="attendance-matrix" onclick="navigateTo('attendance-matrix', true, true)"><i class="fa-solid fa-calendar-check rp-nav-ico"></i><span>Attendance &amp; Streak</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="planner-goals" onclick="navigateTo('planner-goals', true, true)"><i class="fa-solid fa-calendar-week rp-nav-ico"></i><span>Study Planner</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="batch-leaderboard" onclick="navigateTo('batch-leaderboard', true, true)"><i class="fa-solid fa-trophy rp-nav-ico"></i><span>Batch Leaderboard</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="batchhub" onclick="navigateTo('batchhub', true, true)"><i class="fa-solid fa-people-group rp-nav-ico"></i><span>Batch Monitor &amp; Communication</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="test" data-rp-click="navigate-to" data-rp-arg="test"><i class="fa-solid fa-award rp-nav-ico"></i><span>Results &amp; History</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="attendance-matrix" data-rp-click="navigate-to" data-rp-arg="attendance-matrix"><i class="fa-solid fa-calendar-check rp-nav-ico"></i><span>Attendance &amp; Streak</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="planner-goals" data-rp-click="navigate-to" data-rp-arg="planner-goals"><i class="fa-solid fa-calendar-week rp-nav-ico"></i><span>Study Planner</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="batch-leaderboard" data-rp-click="navigate-to" data-rp-arg="batch-leaderboard"><i class="fa-solid fa-trophy rp-nav-ico"></i><span>Batch Leaderboard</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="batchhub" data-rp-click="navigate-to" data-rp-arg="batchhub"><i class="fa-solid fa-people-group rp-nav-ico"></i><span>Batch Monitor &amp; Communication</span></button></li>
 
           <li class="nav-category-divider"><i class="fa-solid fa-book-open-reader"></i> 6. Library &amp; Support</li>
-          <li><button type="button" class="nav-tab-btn" data-tab="videocourse" onclick="navigateTo('videocourse', true, true)"><i class="fa-solid fa-clapperboard rp-nav-ico"></i><span>Video Courses</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="pdf" onclick="navigateTo('pdf', true, true)"><i class="fa-solid fa-file-pdf rp-nav-ico"></i><span>PDF Library</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="books" onclick="navigateTo('books', true, true)"><i class="fa-solid fa-book-bookmark rp-nav-ico"></i><span>RP Book Store</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="feedback" onclick="navigateTo('feedback', true, true)"><i class="fa-solid fa-headset rp-nav-ico"></i><span>Help Desk &amp; Contacts</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="videocourse" data-rp-click="navigate-to" data-rp-arg="videocourse"><i class="fa-solid fa-clapperboard rp-nav-ico"></i><span>Video Courses</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="pdf" data-rp-click="navigate-to" data-rp-arg="pdf"><i class="fa-solid fa-file-pdf rp-nav-ico"></i><span>PDF Library</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="books" data-rp-click="navigate-to" data-rp-arg="books"><i class="fa-solid fa-book-bookmark rp-nav-ico"></i><span>RP Book Store</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="feedback" data-rp-click="navigate-to" data-rp-arg="feedback"><i class="fa-solid fa-headset rp-nav-ico"></i><span>Help Desk &amp; Contacts</span></button></li>
 
           <li class="nav-category-divider" id="admin-nav-category-divider" style="display: none;"><i class="fa-solid fa-shield-halved"></i> 7. Administration</li>
-          <li id="admin-nav-item" style="display: none;"><button type="button" class="nav-tab-btn" data-tab="admin" onclick="navigateTo('admin', true, true)"><i class="fa-solid fa-shield-halved rp-nav-ico"></i><span>Admin Control Center</span></button></li>
+          <li id="admin-nav-item" style="display: none;"><button type="button" class="nav-tab-btn" data-tab="admin" data-rp-click="navigate-to" data-rp-arg="admin"><i class="fa-solid fa-shield-halved rp-nav-ico"></i><span>Admin Control Center</span></button></li>
         </div>
 
         <!-- Bottom Utility Bar inside Workspace Menu Drawer -->
         <li id="menu-bottom-utility-bar" style="margin-top: auto; padding-top: 10px; margin-bottom: 6px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; width: 100%; flex-shrink: 0;">
-          <button type="button" id="pwa-install-btn" class="pwa-install-btn" style="width: 100%; justify-content: center; min-height: 36px; font-size: 11.5px; font-weight: 800;" onclick="triggerPwaInstall()" title="Install RP Skill Portal as a Desktop / Mobile App">
+          <button type="button" id="pwa-install-btn" class="pwa-install-btn" style="width: 100%; justify-content: center; min-height: 36px; font-size: 11.5px; font-weight: 800;" data-rp-click="trigger-pwa-install" title="Install RP Skill Portal as a Desktop / Mobile App">
             <i class="fa-solid fa-download"></i>
             <span>Install App</span>
           </button>
-          <button type="button" id="menu-logout-btn" class="rp-menu-logout-outline-btn" onclick="executeLogout()" title="Log Out of RP Skill Portal">
+          <button type="button" id="menu-logout-btn" class="rp-menu-logout-outline-btn" data-rp-click="execute-logout" title="Log Out of RP Skill Portal">
             <i class="fa-solid fa-right-from-bracket"></i>
             <span>Log Out</span>
           </button>

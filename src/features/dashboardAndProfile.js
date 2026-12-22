@@ -338,7 +338,7 @@ export async function saveParentDetailsFromProfile() {
           parentEmail: pe
         };
         try {
-          localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
+          if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
           localStorage.setItem('steno_user_custom_prefs', JSON.stringify(portalState.currentUser.preferences));
           localStorage.setItem('rp_parent_weekly_summary_prefs_v1', JSON.stringify({
             guardianName: effName,
@@ -663,7 +663,7 @@ export async function confirmProfileUpdateWithOtp() {
           portalState.currentUser.preferences = mergedPrefs;
           delete portalState.currentUser.password;
 
-          localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
+          if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
           // Propagate updated identity everywhere in client-side caches immediately
           const updatedUidStr = String(portalState.currentUser.userId || '').trim().toLowerCase();
           const syncIdentityInRows = (rows) => {

@@ -135,5 +135,6 @@ test('Pre-launch bug fixes & error boundary wiring regressions stay locked in', 
   assert.ok(apiJs.includes('window._rpGasWarmSent = true;\n    fetch(\'/api/gas-warm\''));
   assert.ok(mediaJs.includes('STREAM_REF:|CBT_SHEET:'));
   assert.ok(feesJs.includes('saveInstituteBatchesList'));
-  assert.ok(indexHtml.includes('id="rp-boot-splash"') && indexHtml.includes("localStorage.getItem('steno_theme')"));
+  const bootThemeJs = fs.readFileSync(path.resolve(process.cwd(), 'public/boot-theme.js'), 'utf8');
+  assert.ok(indexHtml.includes('id="rp-boot-splash"') && indexHtml.includes('./boot-theme.js') && bootThemeJs.includes("localStorage.getItem('steno_theme')"));
 });

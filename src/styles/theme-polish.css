@@ -5464,13 +5464,24 @@ body.dark-mode .rp-studio-loader-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
-  padding: 0 0 10px;
-  margin-bottom: 14px;
+  gap: 3px;
+  padding: 6px 0 11px;
+  margin-top: 4px;
+  margin-bottom: 16px;
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
+}
+
+.rp-vibrant-auth-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.rp-vibrant-auth-card .rp-auth-tabs-header {
+  margin-bottom: 18px !important;
 }
 
 .rp-auth-form-intro h3 {
@@ -12550,17 +12561,33 @@ body.rp-learning-practice-active .app-view {
   .rp-showcase-filter-pills .rp-showcase-filter-btn {
     flex: 0 0 auto;
     white-space: nowrap;
-    font-size: 11.5px;
-    padding: 6px 11px;
+    font-size: 12px;
+    padding: 8px 13px;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .rp-showcase-scroll-controls {
-    margin-top: 2px;
+    margin-top: 4px;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .rp-showcase-step-btn {
+    min-width: 40px;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
     justify-content: center;
   }
 
   .rp-showcase-pause-btn {
     display: inline-flex !important;
+    min-height: 40px;
+    padding: 0 14px;
+    align-items: center;
   }
 
   .rp-showcase-marquee-viewport {
@@ -12614,8 +12641,23 @@ body.rp-learning-practice-active .app-view {
   }
 
   .rp-vibrant-auth-tabs .auth-tab-btn {
-    font-size: 13px !important;
-    padding: 8px 10px !important;
+    font-size: 13.5px !important;
+    padding: 10px 12px !important;
+    min-height: 42px !important;
+  }
+  #nav-public-theme-toggle-btn,
+  #menu-theme-toggle-btn {
+    min-width: 42px !important;
+    min-height: 42px !important;
+  }
+  #btn-login-submit,
+  #btn-signup-submit,
+  .rp-showcase-bottom-cta .btn {
+    min-height: 42px !important;
+  }
+  .rp-showcase-step-btn {
+    min-width: 40px !important;
+    min-height: 40px !important;
   }
 }
 

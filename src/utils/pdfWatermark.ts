@@ -284,7 +284,7 @@ async function renderWatermarkedPdfViaPdfJs(
 
   let pdfJsDoc: { numPages: number; getPage: (n: number) => Promise<unknown>; destroy?: () => Promise<void> } | null = null;
   try {
-    pdfJsDoc = await pdfjsLib.getDocument({ data: rawBytes.slice() }).promise;
+    pdfJsDoc = await pdfjsLib.getDocument({ data: rawBytes.slice(), isEvalSupported: false }).promise;
     const numPages = pdfJsDoc.numPages || 0;
     const maxPages = options.maxPdfJsFallbackPages ?? 200;
     if (numPages <= 0 || numPages > maxPages) return null;

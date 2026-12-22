@@ -547,7 +547,6 @@ function dispatchPortalAction(action, payload) {
       'sendMfaOtp': true,
       'verifyMfaOtp': true,
       'sendWhatsAppOtp': true,
-      'verifyWhatsAppOtp': true,
       'getPublicStats': true,
       'getHelpContacts': true,
       'getEvaluationRules': true,
@@ -656,7 +655,14 @@ function dispatchPortalAction(action, payload) {
       'setupDailyDigestTrigger': true,
       'setupAutoDeleteMaterialsTrigger': true,
       'setupMonthlyActivityArchivalTrigger': true,
-      'updateStudentTabPermissions': true
+      'updateStudentTabPermissions': true,
+      'updateUserRoleStatus': true,
+      'purgeExpiredMaterials': true,
+      'saveEvaluationRules': true,
+      'saveBookCoupons': true,
+      'saveBookBundleEmiConfig': true,
+      'manageSubtab': true,
+      'testAlertWebhook': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
       'updateProfile': true,
@@ -675,6 +681,7 @@ function dispatchPortalAction(action, payload) {
       'updateOwnContactBeforeVerify': true,
       'sendMobileVerificationOtp': true,
       'verifyMobileOtp': true,
+      'verifyWhatsAppOtp': true,
       'saveParentDetails': true,
       'submitStudentFeePayment': true,
       'validateFeeCoupon': true,
@@ -1929,6 +1936,13 @@ function computeSha256Hex(inputStr) {
     hex += (b < 16 ? '0' : '') + b.toString(16);
   }
   return hex;
+}
+
+function generateSecureSixDigitOtp_() {
+  var entropy = Utilities.getUuid() + ':' + Utilities.getUuid() + ':' + Date.now() + ':' + Math.random();
+  var hex = computeSha256Hex(entropy);
+  var num = parseInt(hex.substring(0, 8), 16) >>> 0;
+  return String(100000 + (num % 900000));
 }
 
 function hashPasswordWithSalt(plainPassword, existingSalt) {
@@ -5853,12 +5867,9 @@ function handleSignup(payload) {
   preloadCachedSheetsBatch_(['USERS', 'SETTINGS']);
   var users = getSheetData('USERS');
   for (var i = 0; i < users.length; i++) {
-    if (String(users[i].Email || '').toLowerCase().trim() === email) {
-      return { success: false, message: 'Email address already registered in system.' };
-    }
     var existingMob = String(users[i].Mobile || '').replace(/\D/g, '').slice(-10);
-    if (existingMob && existingMob === mobile) {
-      return { success: false, message: 'Mobile number already registered in system.' };
+    if (String(users[i].Email || '').toLowerCase().trim() === email || (existingMob && existingMob === mobile)) {
+      return { success: false, message: 'An account with the provided email address or mobile number already exists. Please sign in or use Forgot Password.' };
     }
   }
 
@@ -5873,8 +5884,8 @@ function handleSignup(payload) {
   var waWebhookEnabled = mandatoryMobileVer && isWhatsAppWebhookConfigured();
 
   // Stage the pending signup record in CacheService with salted password hash only (never plaintext) until OTP verification.
-  var signupOtpCode = String(Math.floor(100000 + Math.random() * 900000));
-  var signupWaOtpCode = waWebhookEnabled ? String(Math.floor(100000 + Math.random() * 900000)) : '';
+  var signupOtpCode = generateSecureSixDigitOtp_();
+  var signupWaOtpCode = waWebhookEnabled ? generateSecureSixDigitOtp_() : '';
   var pendingRecord = {
     userId: userId,
     name: name,
@@ -6051,25 +6062,27 @@ function handleLogin(payload, isInternalTrustedCall) {
   }
 
   var cache = DbConnectionManager.getCache();
-  var rateKey = 'LOGIN_RATE_' + identifier.replace(/[^a-z0-9]/g, '_');
+  var loginClientIp = String(payload._clientIp || payload.ipAddress || payload.IPAddress || 'unknown').replace(/[^a-z0-9_.:-]/gi, '_').slice(0, 48);
+  var rateKey = 'LOGIN_RATE_' + identifier.replace(/[^a-z0-9]/g, '_') + '_' + loginClientIp;
+  var ipRateKey = 'LOGIN_IP_RATE_' + loginClientIp;
 
   if (!isSilentVerify && !trustedInternal && cache) {
     var attemptsStr = cache.get(rateKey);
     var attempts = attemptsStr ? parseInt(attemptsStr, 10) : 0;
-    if (attempts >= 8) {
+    var ipAttempts = parseInt(cache.get(ipRateKey) || '0', 10) || 0;
+    if (attempts >= 8 || ipAttempts >= 25) {
       handleLogActivity({
         userId: 'RESTRICTED',
         userName: identifier,
         activityType: 'SECURITY_VIOLATION',
-        details: 'Login rate limit exceeded (max 8 attempts/min).'
+        details: 'Login failed-attempt rate limit exceeded (account=' + attempts + ', ip=' + ipAttempts + ').'
       });
       return {
         success: false,
         rateLimited: true,
-        message: 'Login restricted: Too many attempts per minute. Please wait 60 seconds before trying again.'
+        message: 'Login restricted: Too many failed attempts. Please wait 60 seconds before trying again.'
       };
     }
-    cache.put(rateKey, String(attempts + 1), 60);
   }
 
   preloadCachedSheetsBatch_(['USERS', 'SETTINGS', 'USER_PREFERENCES']);
@@ -6234,7 +6247,7 @@ function handleLogin(payload, isInternalTrustedCall) {
 
       if ((!isEmailVerified || !isMobileVerified) && !isSilentVerify && !payload.mfaVerified) {
         if (!isEmailVerified) {
-          var loginVerifyOtp = String(Math.floor(100000 + Math.random() * 900000));
+          var loginVerifyOtp = generateSecureSixDigitOtp_();
           if (loginCache) {
             loginCache.put('MFA_OTP_' + user.UserID, loginVerifyOtp, 600);
           }
@@ -6253,7 +6266,7 @@ function handleLogin(payload, isInternalTrustedCall) {
           );
         }
         if (!isMobileVerified && waWebhookEnabled && user.Mobile && String(user.Mobile).replace(/\D/g, '').length >= 10) {
-          var loginWaVerifyOtp = String(Math.floor(100000 + Math.random() * 900000));
+          var loginWaVerifyOtp = generateSecureSixDigitOtp_();
           if (loginCache) {
             loginCache.put('WA_OTP_' + user.UserID, loginWaVerifyOtp, 600);
           }
@@ -6426,6 +6439,16 @@ function handleLogin(payload, isInternalTrustedCall) {
       'Failed login attempt for identifier: ' + identifier + ' | Security Alert Email Sent: ' + (alertEmailSent ? 'YES' : 'NO'),
       String(payload._clientIp || payload.ipAddress || payload.IPAddress || '')
     );
+  }
+
+  // Record failed login attempts only (valid logins do not consume quota or lock out legitimate users)
+  if (!isSilentVerify && !trustedInternal && cache) {
+    try {
+      var failCount = (parseInt(cache.get(rateKey) || '0', 10) || 0) + 1;
+      var ipFailCount = (parseInt(cache.get(ipRateKey) || '0', 10) || 0) + 1;
+      cache.put(rateKey, String(failCount), 60);
+      cache.put(ipRateKey, String(ipFailCount), 60);
+    } catch (_rlErr) {}
   }
 
   // Always return a uniform message without disclosing whether an account exists or exposing private email addresses
@@ -6634,6 +6657,12 @@ function handleVerifySessionToken(payload) {
           }), 600);
         } catch (_reputSessErr) {}
       }
+      var isMemberActiveSess = isMemberAllAccessActive(verifiedUserRole, uPrefs, users[i]);
+      var memberIncBatchesSess = String(uPrefs.memberIncludedBatches || (users[i].MemberIncludedBatches && users[i].MemberIncludedBatches !== '-' ? users[i].MemberIncludedBatches : '') || '').trim();
+      var sessMonitoredBatches = [];
+      try {
+        sessMonitoredBatches = getMonitoredBatchesForUserId(userId) || [];
+      } catch (_smbErr) { sessMonitoredBatches = []; }
       return {
         success: true,
         valid: true,
@@ -6641,6 +6670,10 @@ function handleVerifySessionToken(payload) {
         userRole: verifiedUserRole,
         adminPermissions: rawAdmPermsSess,
         batch: finalBatchClean,
+        isMemberAllAccess: isMemberActiveSess,
+        memberIncludedBatches: memberIncBatchesSess,
+        isBatchMonitor: sessMonitoredBatches.length > 0 || verifiedUserRole === 'monitor' || verifiedUserRole === 'batch_monitor',
+        monitoredBatches: sessMonitoredBatches,
         enrollmentValidUntil: uPrefs.enrollmentValidUntil || '',
         autoSwitchedToFreeTier: Boolean(uPrefs.autoSwitchedToFreeTier),
         previousBatch: uPrefs.previousBatch || '',
@@ -6690,8 +6723,8 @@ function handleForgetPassword(payload) {
         if (cache && cache.get(forgetCooldownKey)) {
           return { success: false, rateLimited: true, message: 'Please wait 45 seconds before requesting another password reset OTP.' };
         }
-        var generatedOtp = String(Math.floor(100000 + Math.random() * 900000));
-        var generatedWaOtp = String(Math.floor(100000 + Math.random() * 900000));
+        var generatedOtp = generateSecureSixDigitOtp_();
+        var generatedWaOtp = generateSecureSixDigitOtp_();
         if (cache) {
           var forgetCacheBatch = {};
           forgetCacheBatch['FORGET_OTP_' + user.UserID] = generatedOtp;
@@ -6834,7 +6867,22 @@ function handleForgetPassword(payload) {
       };
     }
   }
-  return { success: false, message: 'Matching record not found for provided Email and 10-digit Mobile combination.' };
+  if (step === 'sendOtp' && !otpCodeInput) {
+    try {
+      var missCache = DbConnectionManager.getCache();
+      var missKey = 'OTP_COOLDOWN_FORGET_MISS_' + computeSha256Hex(email + '|' + normInputMobile).substring(0, 20);
+      if (missCache && !missCache.get(missKey)) {
+        missCache.put(missKey, '1', 45);
+      }
+    } catch (_missErr) {}
+    return {
+      success: true,
+      otpSent: true,
+      mfaRequired: true,
+      message: 'If an account matches that Email and 10-digit Mobile combination, a 6-digit Password Reset OTP has been dispatched.'
+    };
+  }
+  return { success: false, message: 'Invalid or expired 6-digit OTP or account details. Password was NOT updated.' };
 }
 
 function handleUpdateProfile(payload) {
@@ -6886,8 +6934,8 @@ function handleUpdateProfile(payload) {
         if (password !== undefined && String(password).trim() !== '' && !isValidPassword(String(password).trim())) {
           return { success: false, message: 'New password must be at least 8 characters long.' };
         }
-        var profileOtp = String(Math.floor(100000 + Math.random() * 900000));
-        var profileWaOtp = waProfWebhookEnabled ? String(Math.floor(100000 + Math.random() * 900000)) : '';
+        var profileOtp = generateSecureSixDigitOtp_();
+        var profileWaOtp = waProfWebhookEnabled ? generateSecureSixDigitOtp_() : '';
         if (cache) {
           cache.put(profCooldownKey, '1', 45);
           cache.put('PROFILE_OTP_' + userId, profileOtp, 600);
@@ -7504,11 +7552,23 @@ function handleGetDashboardData(payload) {
   }
 
   // Filter batchGroupMessages for non-staff callers so private monitor threads & other batches are never exposed
+  var callerBatchesForMonLower = [];
   if (!isStaffCaller) {
     var callerBatchesLower = String((currentUserBatchStatus && currentUserBatchStatus.batch) || 'RP-Trail')
       .split(',')
       .map(function(b) { return b.trim().toLowerCase(); })
       .filter(Boolean);
+    if (requestUserId) {
+      try {
+        var dashMatCtx = resolveCallerContextForMaterials_({ _verifiedUserId: requestUserId, _verifiedRole: callerRole });
+        if (dashMatCtx && Array.isArray(dashMatCtx.batchesLower)) {
+          for (var dmc = 0; dmc < dashMatCtx.batchesLower.length; dmc++) {
+            var dmb = String(dashMatCtx.batchesLower[dmc] || '').trim().toLowerCase();
+            if (dmb && callerBatchesLower.indexOf(dmb) === -1) callerBatchesLower.push(dmb);
+          }
+        }
+      } catch (_dmcErr) {}
+    }
     var callerMonitoredLower = [];
     if (requestUserId) {
       for (var bmKey in batchMonitors) {
@@ -7520,6 +7580,7 @@ function handleGetDashboardData(payload) {
         }
       }
     }
+    callerBatchesForMonLower = callerBatchesLower.slice();
     batchGroupMessages = batchGroupMessages.filter(function(m) {
       var msgBatch = String(m.batchName || m.batch || 'RP-Trail').trim().toLowerCase();
       if (msgBatch !== 'all_batches' && callerBatchesLower.indexOf(msgBatch) === -1) return false;
@@ -7568,6 +7629,8 @@ function handleGetDashboardData(payload) {
 
   var dashRespObj = {
     success: true,
+    isBatchMonitor: Boolean(isCallerMonitor || callerRole === 'monitor' || callerRole === 'batch_monitor'),
+    monitoredBatches: Object.keys(callerMonitorBatchesMap || {}),
     announcements: announcements.slice(0, 15),
     homework: homework.slice(0, 120),
     materials: materials,
@@ -7607,7 +7670,7 @@ function handleGetDashboardData(payload) {
     currentUserBatchStatus: currentUserBatchStatus,
     users: (isStaffCaller || isCallerMonitor) ? batchStudentRoster : [],
     adminContacts: adminContacts,
-    batchMonitors: batchMonitors,
+    batchMonitors: sanitizeBatchMonitorsForCaller_(batchMonitors, isStaffCaller, callerBatchesForMonLower, requestUserId, callerRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : null),
     batchGroupMessages: batchGroupMessages,
     scheduledLiveTests: stripSensitiveLiveTestOverrides_(scheduledLiveTests, isStaffCaller, false),
     dateSpecificBanners: dateSpecificBanners,
@@ -9022,6 +9085,10 @@ function handleSaveContentAutoDeletePolicy(payload) {
 
 function handlePurgeExpiredMaterials(payload) {
   payload = payload || {};
+  var purgeRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (purgeRole !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can purge expired materials across all batches.' };
+  }
   var nowMs = Date.now();
   var settings = getSheetData('SETTINGS');
   var policy = parseContentAutoDeletePolicy(settings);
@@ -10639,7 +10706,11 @@ function updateMaterialsSubtabName(oldType, oldSubtabName, newType, newSubtabNam
 }
 
 function handleManageSubtab(payload) {
-  var action = payload.subAction; 
+  var subRole = String((payload && payload._verifiedRole) || '').toLowerCase().trim();
+  if (subRole !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can modify global subtabs or exam categories.' };
+  }
+  var action = payload.subAction;
   var sheet = getOrCreateSheet('SUBTABS');
 
   if (action === 'add') {
@@ -11675,6 +11746,11 @@ function handleSendCommunityJoinInvites(payload) {
 }
 
 function handleSaveEvaluationRules(payload) {
+  var evalRole = String((payload && payload._verifiedRole) || '').toLowerCase().trim();
+  if (evalRole !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can create, modify, or delete global evaluation rules.' };
+  }
+  var verifiedActorId = String(payload._verifiedUserId || 'SUPERADMIN').trim();
   var ruleKey = String(payload.ruleKey || '').trim();
   var ruleJson = String(payload.ruleJson || '');
   if (!ruleKey) {
@@ -11692,8 +11768,8 @@ function handleSaveEvaluationRules(payload) {
         sheet.deleteRow(i + 1);
         invalidateSheetCache('EVALUATION_RULES');
         handleLogActivity({
-          userId: payload.actorId || 'ADMIN',
-          userName: payload.actorName || 'Admin/Superadmin',
+          userId: verifiedActorId,
+          userName: verifiedActorId,
           activityType: 'RULE_DELETED',
           details: 'Deleted evaluation rule [' + ruleKey + ']'
         });
@@ -11702,8 +11778,8 @@ function handleSaveEvaluationRules(payload) {
       sheet.getRange(i + 1, 1, 1, 2).setValues([[safeSheetCellValue(ruleKey, 500), safeSheetCellValue(ruleJson, 48500)]]);
       invalidateSheetCache('EVALUATION_RULES');
       handleLogActivity({
-        userId: payload.actorId || 'ADMIN',
-        userName: payload.actorName || 'Admin/Superadmin',
+        userId: verifiedActorId,
+        userName: verifiedActorId,
         activityType: 'RULE_UPDATE',
         details: 'Updated evaluation rule [' + ruleKey + ']'
       });
@@ -11716,8 +11792,8 @@ function handleSaveEvaluationRules(payload) {
   }
   invalidateSheetCache('EVALUATION_RULES');
   handleLogActivity({
-    userId: payload.actorId || 'ADMIN',
-    userName: payload.actorName || 'Admin/Superadmin',
+    userId: verifiedActorId,
+    userName: verifiedActorId,
     activityType: 'RULE_UPDATE',
     details: 'Created evaluation rule [' + ruleKey + ']'
   });
@@ -12002,9 +12078,25 @@ function handleSubmitOutlineRequest(payload) {
   var isStaff = (verifiedRole === 'admin' || verifiedRole === 'superadmin');
   var userId = isStaff
     ? String(payload.userId || payload._verifiedUserId || payload.authUserId || 'STUDENT').trim()
-    : String(payload._verifiedUserId || payload.userId || payload.authUserId || 'STUDENT').trim();
-  var userName = sanitizeInput(String(payload.userName || 'Batch Student').trim());
-  var userBatch = sanitizeInput(String(payload.batch || payload.userBatch || 'RP-Trail').trim());
+    : String(payload._verifiedUserId || 'STUDENT').trim();
+  var userName = '';
+  var userBatch = '';
+  try {
+    var reqUsers = getSheetData('USERS') || [];
+    for (var rui = 0; rui < reqUsers.length; rui++) {
+      if (String(reqUsers[rui].UserID || '').trim() === userId) {
+        userName = sanitizeInput(String(reqUsers[rui].Name || '').trim());
+        userBatch = sanitizeInput(String(reqUsers[rui].Batch || 'RP-Trail').trim());
+        break;
+      }
+    }
+  } catch (_ruErr) {}
+  if (!userName) {
+    userName = isStaff ? sanitizeInput(String(payload.userName || userId).trim()) : (userId || 'Batch Student');
+  }
+  if (!userBatch) {
+    userBatch = isStaff ? sanitizeInput(String(payload.batch || payload.userBatch || 'RP-Trail').trim()) : 'RP-Trail';
+  }
 
   try {
     var existingOutFb = getSheetData('FEEDBACK') || [];
@@ -13222,14 +13314,17 @@ function handleSendWhatsAppOtp(payload) {
         return { success: false, message: 'Please wait 45 seconds before requesting another WhatsApp OTP.' };
       }
       var verifiedWaSenderUid = String(payload._verifiedUserId || '').trim();
+      var isVerifiedOwnerWa = Boolean(verifiedWaSenderUid && verifiedWaSenderUid === String(u.UserID));
       var registeredMob = String(u.Mobile || '').replace(/\D/g, '').slice(-10);
-      var targetMob = (verifiedWaSenderUid && verifiedWaSenderUid === String(u.UserID) && mobileReq)
+      var targetMob = (isVerifiedOwnerWa && mobileReq)
         ? mobileReq
         : registeredMob;
       if (!targetMob || targetMob.length < 10) {
-        return { success: false, message: 'No registered mobile number found on this account.' };
+        return isVerifiedOwnerWa
+          ? { success: false, message: 'No registered mobile number found on this account.' }
+          : { success: true, freeOfCost: true, message: 'If an account matches those details, a 6-digit verification OTP has been dispatched.' };
       }
-      var waOtpCode = String(Math.floor(100000 + Math.random() * 900000));
+      var waOtpCode = generateSecureSixDigitOtp_();
       if (cache) {
         cache.put('WA_OTP_' + u.UserID, waOtpCode, 600);
         cache.put('MOB_OTP_' + u.UserID, waOtpCode, 600);
@@ -13247,6 +13342,13 @@ function handleSendWhatsAppOtp(payload) {
           'Hello ' + String(u.Name || 'Student') + ',\n\nYour 6-digit Mobile / WhatsApp Verification OTP for ' + maskMobileForDisplay_(targetMob) + ' is: ' + waOtpCode + '\n\n(Sent via registered email fallback because WhatsApp Gateway webhook is not configured or unreachable.)\n\nValid for 10 minutes.\nRP Skill | Ranjan Pathshala'
         );
       }
+      if (!isVerifiedOwnerWa) {
+        return {
+          success: true,
+          freeOfCost: true,
+          message: 'If an account matches those details, a 6-digit verification OTP has been dispatched.'
+        };
+      }
       var maskedMobDisplay = maskMobileForDisplay_(targetMob);
       var maskedEmailDisplay = maskEmailForDisplay_(u.Email);
       return {
@@ -13261,7 +13363,11 @@ function handleSendWhatsAppOtp(payload) {
       };
     }
   }
-  return { success: false, message: 'User account not found for WhatsApp OTP.' };
+  return {
+    success: true,
+    freeOfCost: true,
+    message: 'If an account matches those details, a 6-digit verification OTP has been dispatched.'
+  };
 }
 
 function handleVerifyWhatsAppOtp(payload) {
@@ -13326,8 +13432,8 @@ function handleSendMfaOtp(payload) {
         if (cache.get(pendCooldownKey)) {
           return { success: false, rateLimited: true, message: 'Please wait 45 seconds before requesting another verification OTP.' };
         }
-        var newOtp = String(Math.floor(100000 + Math.random() * 900000));
-        var newWaOtp = waWebhookEnabled ? String(Math.floor(100000 + Math.random() * 900000)) : '';
+        var newOtp = generateSecureSixDigitOtp_();
+        var newWaOtp = waWebhookEnabled ? generateSecureSixDigitOtp_() : '';
         pending.otpCode = newOtp;
         pending.waOtpCode = newWaOtp;
         var updatedJson = JSON.stringify(pending);
@@ -13373,8 +13479,8 @@ function handleSendMfaOtp(payload) {
       if (cache && cache.get(mfaCooldownKey)) {
         return { success: false, rateLimited: true, message: 'Please wait 45 seconds before requesting another verification OTP.' };
       }
-      var otpCode = String(Math.floor(100000 + Math.random() * 900000));
-      var waOtpCode = waWebhookEnabled ? String(Math.floor(100000 + Math.random() * 900000)) : '';
+      var otpCode = generateSecureSixDigitOtp_();
+      var waOtpCode = waWebhookEnabled ? generateSecureSixDigitOtp_() : '';
       if (cache) {
         var mfaBatch = {};
         mfaBatch['MFA_OTP_' + u.UserID] = otpCode;
@@ -13397,17 +13503,31 @@ function handleSendMfaOtp(payload) {
       if (waWebhookEnabled && waOtpCode) {
         sendFreeWhatsAppOtpMessage(u.Mobile, u.Name, waOtpCode, 'Account Mobile Verification');
       }
+      var isVerifiedMfaCaller = Boolean(payload && payload._verifiedUserId && String(payload._verifiedUserId) === String(u.UserID));
       return {
         success: true,
         emailSent: sent,
         whatsappOtpRequired: waWebhookEnabled,
-        message: waWebhookEnabled
-          ? ('6-digit Email OTP (' + maskEmailForDisplay_(u.Email) + ') & WhatsApp OTP (+91-' + maskMobileForDisplay_(u.Mobile) + ') dispatched!')
-          : ('6-digit verification OTP sent to ' + maskEmailForDisplay_(u.Email) + '. Please check your email inbox.')
+        message: isVerifiedMfaCaller
+          ? (waWebhookEnabled
+              ? ('6-digit Email OTP (' + maskEmailForDisplay_(u.Email) + ') & WhatsApp OTP (+91-' + maskMobileForDisplay_(u.Mobile) + ') dispatched!')
+              : ('6-digit verification OTP sent to ' + maskEmailForDisplay_(u.Email) + '. Please check your email inbox.'))
+          : 'If an account matches those details, a 6-digit verification OTP has been dispatched.'
       };
     }
   }
-  return { success: false, message: 'User account not found for MFA verification.' };
+  try {
+    if (cache) {
+      var mfaMissKey = 'OTP_COOLDOWN_MFA_MISS_' + computeSha256Hex(userId + '|' + email).substring(0, 20);
+      if (!cache.get(mfaMissKey)) cache.put(mfaMissKey, '1', 45);
+    }
+  } catch (_mmErr) {}
+  return {
+    success: true,
+    emailSent: false,
+    whatsappOtpRequired: waWebhookEnabled,
+    message: 'If an account matches those details, a 6-digit verification OTP has been dispatched.'
+  };
 }
 
 function handleVerifyMfaOtp(payload) {
@@ -13692,6 +13812,48 @@ function isUserInBatchMonitorsList(entryOrList, targetUserId) {
     }
   }
   return false;
+}
+
+function sanitizeBatchMonitorsForCaller_(monitorsMap, isStaffCaller, allowedBatchesLower, callerUid, restrictedAdminScope) {
+  if (!monitorsMap || typeof monitorsMap !== 'object') return {};
+  var allowedSet = {};
+  if (Array.isArray(allowedBatchesLower)) {
+    for (var ai = 0; ai < allowedBatchesLower.length; ai++) {
+      var ab = String(allowedBatchesLower[ai] || '').trim().toLowerCase();
+      if (ab) allowedSet[ab] = true;
+    }
+  }
+  var callerUidLow = String(callerUid || '').trim().toLowerCase();
+  var out = {};
+  var keys = Object.keys(monitorsMap);
+  for (var k = 0; k < keys.length; k++) {
+    var bKey = keys[k];
+    var bLow = String(bKey || '').trim().toLowerCase();
+    if (isStaffCaller && restrictedAdminScope && restrictedAdminScope.isRestricted) {
+      if (!isBatchAllowedForRestrictedAdminServer_(restrictedAdminScope, bKey)) continue;
+    }
+    var list = normalizeBatchMonitorsEntry(monitorsMap[bKey]);
+    if (isStaffCaller) {
+      out[bKey] = list;
+      continue;
+    }
+    var canSeeBatchContact = Boolean(allowedSet[bLow]);
+    out[bKey] = list.map(function(m) {
+      var isSelf = Boolean(callerUidLow && String(m.userId || '').trim().toLowerCase() === callerUidLow);
+      return {
+        userId: m.userId,
+        userName: m.userName,
+        email: (canSeeBatchContact || isSelf) ? m.email : '-',
+        mobile: (canSeeBatchContact || isSelf) ? m.mobile : '-',
+        role: m.role,
+        monitorType: m.monitorType,
+        designation: m.designation,
+        appointedAt: m.appointedAt,
+        appointedBy: m.appointedBy
+      };
+    });
+  }
+  return out;
 }
 
 function parseBatchMonitorsSettings(settings) {
@@ -14769,6 +14931,8 @@ function handleGetBatchGroupMessages(payload) {
       });
     }
   }
+  var msgCallerBatchesLower = [];
+  var msgRestrictedScope = verifiedRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : null;
   if (!isVerifiedStaff) {
     if (!reqUserId) {
       batchGroupMessages = [];
@@ -14788,10 +14952,14 @@ function handleGetBatchGroupMessages(payload) {
         var roleLower = String(reqUser.Role || 'user').toLowerCase().trim();
         var isStaff = (roleLower === 'admin' || roleLower === 'superadmin');
         if (!isStaff) {
-          var allowedBatchesLower = normalizeUserBatchesWithFreeTier(reqUser.Batch || 'RP-Trail')
-            .split(',')
-            .map(function(b) { return b.trim().toLowerCase(); })
-            .filter(Boolean);
+          var matCtxMsg = resolveCallerContextForMaterials_({ _verifiedUserId: reqUserId, _verifiedRole: verifiedRole });
+          var allowedBatchesLower = (matCtxMsg && Array.isArray(matCtxMsg.batchesLower) && matCtxMsg.batchesLower.length > 0)
+            ? matCtxMsg.batchesLower.slice()
+            : normalizeUserBatchesWithFreeTier(reqUser.Batch || 'RP-Trail')
+                .split(',')
+                .map(function(b) { return b.trim().toLowerCase(); })
+                .filter(Boolean);
+          if (allowedBatchesLower.indexOf('rp-trail') === -1) allowedBatchesLower.push('rp-trail');
           var monitoredBatchesLower = [];
           for (var bKey in batchMonitors) {
             if (!batchMonitors.hasOwnProperty(bKey)) continue;
@@ -14801,6 +14969,7 @@ function handleGetBatchGroupMessages(payload) {
               if (allowedBatchesLower.indexOf(lowB) === -1) allowedBatchesLower.push(lowB);
             }
           }
+          msgCallerBatchesLower = allowedBatchesLower.slice();
           batchGroupMessages = batchGroupMessages.filter(function(m) {
             var msgBatch = String(m.batchName || m.batch || 'RP-Trail').trim().toLowerCase();
             if (msgBatch !== 'all_batches' && allowedBatchesLower.indexOf(msgBatch) === -1) return false;
@@ -14815,11 +14984,12 @@ function handleGetBatchGroupMessages(payload) {
       }
     }
   }
+  var safeBatchMonitors = sanitizeBatchMonitorsForCaller_(batchMonitors, isVerifiedStaff, msgCallerBatchesLower, reqUserId, msgRestrictedScope);
   return {
     success: true,
     batchGroupMessages: batchGroupMessages,
-    batchMonitors: batchMonitors,
-    batchMonitorsMap: batchMonitors,
+    batchMonitors: safeBatchMonitors,
+    batchMonitorsMap: safeBatchMonitors,
     serverTimestamp: new Date().toISOString()
   };
 }
@@ -20562,7 +20732,7 @@ function handleSendMobileVerificationOtp(payload) {
     invalidateSheetCache('USERS');
   }
 
-  var otp = String(Math.floor(100000 + Math.random() * 900000));
+  var otp = generateSecureSixDigitOtp_();
   var cache = DbConnectionManager.getCache();
   if (cache) {
     cache.put('MOB_OTP_' + actorId, otp, 600);
@@ -26424,6 +26594,10 @@ function handleGetBookCoupons(payload) {
 
 function handleSaveBookCoupons(payload) {
   payload = payload || {};
+  var cpnRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (cpnRole !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can manage global book store coupons.' };
+  }
   var rawList = Array.isArray(payload.coupons) ? payload.coupons : [];
   var nowIso = new Date().toISOString();
   var existingList = getBookCouponsList_(true);
@@ -26878,6 +27052,25 @@ function handleSubmitBookOrder(payload) {
     }
   }
   var resolvedPayRef = sanitizeInput(String(payload.paymentRef || (netPrice === 0 ? (appliedCouponCode !== '-' ? ('COUPON:' + appliedCouponCode) : 'FREE_UNLOCK') : '')).trim());
+  if (netPrice > 0) {
+    var cleanPayRef = resolvedPayRef.replace(/\s+/g, '');
+    if (cleanPayRef.length < 6) {
+      return { success: false, message: 'A valid payment reference / UTR number (at least 6 characters) is required for paid book orders.' };
+    }
+    var refLow = cleanPayRef.toLowerCase();
+    var existingBookOrders = [];
+    try { existingBookOrders = getSheetData('BOOK_ORDERS') || []; } catch (_boErr) { existingBookOrders = []; }
+    for (var boi = 0; boi < existingBookOrders.length; boi++) {
+      var boRow = existingBookOrders[boi] || {};
+      var boStatus = String(boRow.Status || '').toUpperCase().trim();
+      if (boStatus === 'REJECTED' || boStatus === 'CANCELLED' || boStatus === 'REFUNDED') continue;
+      var boRef = String(boRow.PaymentRef || '').replace(/\s+/g, '').toLowerCase();
+      if (boRef && boRef === refLow) {
+        return { success: false, duplicateRef: true, message: 'This payment reference / UTR number has already been submitted for another order.' };
+      }
+    }
+    resolvedPayRef = cleanPayRef;
+  }
   var rowObj = {
     'OrderID': orderId,
     'UserID': uid,
@@ -27509,26 +27702,29 @@ function handleSaveBookReview(payload) {
   var comment = sanitizeInput(String(rawComment || '').trim()).slice(0, 600);
   if (!bid || !uid) return { success: false, message: 'Book ID and user session required.' };
 
-  // Verify buyer has a valid order for this book
+  // Verify buyer has an approved/fulfilled order for this book
   var orders = getSheetData('BOOK_ORDERS') || [];
   var isVerifiedBuyer = orders.some(function(o) {
-    var st = String(o.Status || '').toUpperCase();
-    return String(o.UserID || '').trim() === uid && String(o.BookID || '').trim() === bid && st !== 'REJECTED' && st !== 'CANCELLED' && st !== 'REFUNDED';
+    var st = String(o.Status || '').toUpperCase().trim();
+    return String(o.UserID || '').trim() === uid &&
+      String(o.BookID || '').trim() === bid &&
+      (st === 'APPROVED' || st === 'SHIPPED' || st === 'DELIVERED' || st === 'COMPLETED' || st === 'FULFILLED');
   });
   var roleLow = String(payload._verifiedRole || '').toLowerCase();
   if (!isVerifiedBuyer && roleLow !== 'admin' && roleLow !== 'superadmin') {
-    return { success: false, message: 'Only verified buyers of this book can submit a rating and review.' };
+    return { success: false, message: 'Only verified buyers with an approved order for this book can submit a rating and review.' };
   }
 
-  var reviewerName = String(payload.userName || '').trim();
-  if (!reviewerName) {
-    var users = getSheetData('USERS') || [];
-    for (var ui = 0; ui < users.length; ui++) {
-      if (String(users[ui].UserID || '').trim() === uid) {
-        reviewerName = String(users[ui].Name || '').trim();
-        break;
-      }
+  var reviewerName = '';
+  var users = getSheetData('USERS') || [];
+  for (var ui = 0; ui < users.length; ui++) {
+    if (String(users[ui].UserID || '').trim() === uid) {
+      reviewerName = String(users[ui].Name || '').trim();
+      break;
     }
+  }
+  if (!reviewerName && (roleLow === 'admin' || roleLow === 'superadmin')) {
+    reviewerName = String(payload.userName || '').trim();
   }
 
   var sheet = getOrCreateSheet('BOOK_REVIEWS', true);
@@ -27843,25 +28039,34 @@ function processAsyncNotificationQueue() {
 
 function handleTestAlertWebhook(payload) {
   payload = payload || {};
+  var whRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (whRole !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can send test webhook pings.' };
+  }
   var rawUrl = String(payload.webhookUrl || payload.url || '').trim();
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
     return { success: false, message: 'Webhook URL must start with https:// or http://' };
   }
   var hostMatch = rawUrl.match(/^https?:\/\/([^\/:?#]+)/i);
-  var host = hostMatch && hostMatch[1] ? String(hostMatch[1]).toLowerCase() : '';
+  var host = hostMatch && hostMatch[1] ? String(hostMatch[1]).toLowerCase().replace(/^\[|\]$/g, '') : '';
   if (!host) {
     return { success: false, message: 'Invalid webhook host.' };
   }
-  // Block loopback, link-local, and private network ranges
+  // Block loopback, link-local, IPv6 private/mapped, and private network ranges
   if (
     host === 'localhost' ||
     host === '::1' ||
+    host === '::' ||
     host === '0.0.0.0' ||
     /^127\./.test(host) ||
     /^10\./.test(host) ||
     /^169\.254\./.test(host) ||
     /^192\.168\./.test(host) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    /^f[cd][0-9a-f]{2}:/.test(host) ||
+    /^fe[89ab][0-9a-f]:/.test(host) ||
+    /^::ffff:(127\.|10\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ||
+    /\.local$|\.internal$/i.test(host)
   ) {
     return { success: false, message: 'Private or loopback webhook URLs are not permitted.' };
   }
@@ -28008,9 +28213,11 @@ function handleSaveAdminSuitePrefs(payload) {
     clean[k] = incoming[k];
     count++;
   }
+  var suiteUid = String(payload._verifiedUserId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  var suiteKey = suiteUid ? ('ADMIN_POWER_SUITE_STATE_V1_' + suiteUid) : 'ADMIN_POWER_SUITE_STATE_V1';
   var merged = {};
   try {
-    var existingRes = handleGetAdminSuitePrefs();
+    var existingRes = handleGetAdminSuitePrefs(payload);
     if (existingRes && existingRes.prefs && typeof existingRes.prefs === 'object') {
       for (var ek in existingRes.prefs) {
         if (Object.prototype.hasOwnProperty.call(existingRes.prefs, ek) && RP_ADMIN_SUITE_ALLOWED_KEYS_[ek]) {
@@ -28028,20 +28235,27 @@ function handleSaveAdminSuitePrefs(payload) {
   if (serialized.length > 46000) {
     return { success: false, message: 'Power Suite preferences exceed cloud cell limit (46 KB).' };
   }
-  upsertSettingsJsonKey('ADMIN_POWER_SUITE_STATE_V1', merged);
+  upsertSettingsJsonKey(suiteKey, merged);
   return { success: true, savedKeys: count, updatedAt: new Date().toISOString() };
 }
 
-function handleGetAdminSuitePrefs() {
+function handleGetAdminSuitePrefs(payload) {
   var rows = getSheetData('SETTINGS') || [];
+  var suiteUid = String((payload && payload._verifiedUserId) || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  var userKey = suiteUid ? ('ADMIN_POWER_SUITE_STATE_V1_' + suiteUid).toUpperCase() : '';
   var raw = '';
+  var fallbackRaw = '';
   for (var i = 0; i < rows.length; i++) {
     var k = String(rows[i].Key || rows[i].key || '').toUpperCase().trim();
-    if (k === 'ADMIN_POWER_SUITE_STATE_V1') {
+    if (userKey && k === userKey) {
       raw = String(rows[i].Value || rows[i].value || '').trim();
       break;
     }
+    if (k === 'ADMIN_POWER_SUITE_STATE_V1') {
+      fallbackRaw = String(rows[i].Value || rows[i].value || '').trim();
+    }
   }
+  if (!raw) raw = fallbackRaw;
   var parsed = null;
   if (raw && raw !== '-') {
     try { parsed = JSON.parse(raw); } catch (_asErr) { parsed = null; }
@@ -28051,6 +28265,10 @@ function handleGetAdminSuitePrefs() {
 
 function handleSaveBookBundleEmiConfig(payload) {
   payload = payload || {};
+  var emiRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (emiRole !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can modify global book bundle/EMI configurations.' };
+  }
   var raw = payload.config;
   if (!raw || typeof raw !== 'object') {
     return { success: false, message: 'Invalid bundle comparison configuration.' };

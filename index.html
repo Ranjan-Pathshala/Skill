@@ -41,38 +41,29 @@
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
       rel="stylesheet"
       media="print"
-      onload="this.media='all'"
+      data-rp-deferred-style="1"
     />
-    <noscript>
-      <link
-        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
-        rel="stylesheet"
-      />
-    </noscript>
+    <noscript><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet" /></noscript>
     <link
       href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
       media="print"
-      onload="this.media='all'"
+      data-rp-deferred-style="1"
     />
-    <noscript>
-      <link
-        href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-        rel="stylesheet"
-      />
-    </noscript>
-    <script>(function(){try{var isDark=localStorage.getItem('steno_theme')==='dark';if(isDark){document.documentElement.setAttribute('data-theme','dark');var m=document.getElementById('meta-theme-color');if(m)m.setAttribute('content','#0f172a');document.documentElement.style.background='#0f172a';document.documentElement.style.color='#f8fafc';}else{document.documentElement.style.background='#f8fafc';document.documentElement.style.color='#0f172a';}}catch(_e){}})();</script>
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" /></noscript>
+    <script src="./boot-theme.js"></script>
   </head>
   <body>
     <div id="app-root">
-      <div id="rp-boot-splash" role="status" aria-label="Loading RP Skill Portal" style="min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif;background:inherit;color:inherit;">
+      <div id="rp-boot-splash" role="status" aria-label="Loading RP Skill Portal" data-rp-recover-flag="rp_entry_recover_once" style="min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif;background:inherit;color:inherit;">
         <img src="./logo.png" alt="RP Skill Logo" width="72" height="72" decoding="async" fetchpriority="high" />
         <strong>RP Skill &amp; Ranjan Pathshala</strong>
         <span>Loading portal workspace…</span>
         <div class="rp-boot-bar" aria-hidden="true"><span></span></div>
+        <div id="rp-boot-recovery-box" style="display:none;margin-top:12px;max-width:340px;padding:12px 14px;border-radius:10px;border:1px solid #cbd5e1;background:rgba(255,255,255,0.94);color:#0f172a;font-size:12.5px;line-height:1.45;">Taking longer than usual to load. Check your internet connection or refresh the cache.<br /><button type="button" id="rp-boot-recover-btn" style="margin-top:9px;padding:7px 14px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;">Reload &amp; Clear Cache</button></div>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
-    <script>(function(){try{var clearAndReload=function(){var go=function(){window.location.reload();};try{if('caches' in window){caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).then(go,go);}else{go();}}catch(_e){go();}};var showRecovery=function(){var s=document.getElementById('rp-boot-splash');if(!s||s.style.display==='none')return;if(document.getElementById('rp-boot-recovery-box'))return;var b=document.createElement('div');b.id='rp-boot-recovery-box';b.style.cssText='margin-top:12px;max-width:340px;padding:12px 14px;border-radius:10px;border:1px solid #cbd5e1;background:rgba(255,255,255,0.94);color:#0f172a;font-size:12.5px;line-height:1.45;';b.innerHTML='Taking longer than usual to load. Check your internet connection or refresh the cache.<br><button type="button" id="rp-boot-recover-btn" style="margin-top:9px;padding:7px 14px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;">Reload &amp; Clear Cache</button>';s.appendChild(b);var btn=document.getElementById('rp-boot-recover-btn');if(btn)btn.onclick=clearAndReload;};window.addEventListener('error',function(ev){try{var t=ev&&ev.target;if(!t||(t.tagName!=='SCRIPT'&&t.tagName!=='LINK'))return;var u=String(t.src||t.href||'');if(!/(?:^|\/)assets\/.+\.(?:js|css)(?:\?|$)/i.test(u))return;if(!sessionStorage.getItem('rp_entry_recover_once')){sessionStorage.setItem('rp_entry_recover_once','1');clearAndReload();}else{showRecovery();}}catch(_e2){}},true);setTimeout(showRecovery,7000);}catch(_e){}})();</script>
+    <script src="./boot-recovery.js" defer></script>
   </body>
 </html>

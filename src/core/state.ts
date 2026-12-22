@@ -5,6 +5,7 @@
  * domain ES modules never suffer from isolated module-local `let` divergence
  * or ES-module `Assignment to constant variable` errors.
  */
+import { hydratePortalUserFromStorage } from './sessionStoragePolicy.ts';
 
 export interface PortalUser {
   userId?: string;
@@ -99,19 +100,8 @@ export interface PortalState {
 
 function loadInitialUser(): PortalUser | null {
   if (typeof window === 'undefined') return null;
-  try {
-    const saved = window.localStorage.getItem('steno_user');
-    if (saved && saved !== 'undefined') {
-      return JSON.parse(saved) as PortalUser;
-    }
-  } catch {
-    try {
-      window.localStorage.removeItem('steno_user');
-    } catch {
-      // Ignore
-    }
-  }
-  return null;
+  const hydrated = hydratePortalUserFromStorage();
+  return hydrated ? (hydrated as PortalUser) : null;
 }
 
 function loadInitialEvaluationRules(): Record<string, unknown> {

@@ -423,7 +423,31 @@ export function computeEffectiveTabsForUserFromFeeConfig(
         const matchedKey = Object.keys(feeCfg.batchPlans).find((k) => k.trim().toLowerCase() === targetLow);
         const plansArr = matchedKey ? feeCfg.batchPlans[matchedKey] : undefined;
         if (Array.isArray(plansArr) && plansArr.length > 0) {
-          collectMods(plansArr[0]?.allowedModules);
+          const userPlanNameLow = String(
+            (userObj as Record<string, unknown>).batchPlan ??
+              (userObj as Record<string, unknown>).BatchPlan ??
+              (userObj as Record<string, unknown>).selectedPlan ??
+              userObj.preferences?.batchPlan ??
+              '',
+          )
+            .trim()
+            .toLowerCase();
+          const matchedPlan = userPlanNameLow
+            ? plansArr.find((pl) => {
+                const nm = String((pl as Record<string, unknown>)?.name ?? '').trim().toLowerCase();
+                return nm && (nm === userPlanNameLow || userPlanNameLow.startsWith(nm));
+              })
+            : undefined;
+          if (matchedPlan) {
+            collectMods(matchedPlan.allowedModules);
+          } else if (plansArr.length === 1) {
+            collectMods(plansArr[0]?.allowedModules);
+          } else {
+            // Multiple plans exist with no explicit plan name on user: union safely instead of arbitrarily locking to plansArr[0]
+            for (const pl of plansArr) {
+              collectMods(pl?.allowedModules);
+            }
+          }
           matchedBatchPlan = true;
         }
       }
@@ -445,13 +469,17 @@ export function computeEffectiveTabsForUserFromFeeConfig(
     )
       .trim()
       .toLowerCase();
-    const matchedMem =
-      feeCfg.memberPlans.find((mp) => {
-        const nm = String(mp?.name ?? '').trim().toLowerCase();
-        return nm && (nm === userMemPlanLow || userMemPlanLow.startsWith(nm));
-      }) || feeCfg.memberPlans[0];
+    const matchedMem = userMemPlanLow
+      ? feeCfg.memberPlans.find((mp) => {
+          const nm = String(mp?.name ?? '').trim().toLowerCase();
+          return nm && (nm === userMemPlanLow || userMemPlanLow.startsWith(nm));
+        })
+      : feeCfg.memberPlans[0];
     if (matchedMem) {
       collectMods(matchedMem.allowedModules);
+    } else {
+      // Plan was renamed or removed: do not silently grant/deny a different plan's modules
+      hasConfiguredPlan = true;
     }
   }
 
@@ -570,9 +598,9 @@ export function shouldTriggerAntiScreenshotCurtain(ctx: ScreenshotShortcutContex
 
   if (isPrintScreen || isMacShot || isWinSnip) {
     return {
-      block: true,
-      triggerCurtain: isProtectedSurface || isPrintScreen || isMacShot,
-      reason: 'Screenshot shortcut blocked by DRM Shield',
+      block: isProtectedSurface,
+      triggerCurtain: isProtectedSurface,
+      reason: isProtectedSurface ? 'Screenshot shortcut blocked by DRM Shield' : '',
     };
   }
 
@@ -1266,7 +1294,7 @@ export function isMemberAllowedForMaterialBatch(
   if (scope === 'ALL_EXISTING_ONLY') {
     return targetBatches.some((tb) => {
       const cMs = lookupCreatedMs(tb);
-      if (Number.isNaN(cMs) || Number.isNaN(joinMs)) return true;
+      if (Number.isNaN(cMs) || Number.isNaN(joinMs)) return false;
       return cMs <= joinMs + 86400000;
     });
   }
@@ -1274,7 +1302,7 @@ export function isMemberAllowedForMaterialBatch(
   if (scope === 'CURRENT_AND_UPCOMING') {
     return targetBatches.some((tb) => {
       const cMs = lookupCreatedMs(tb);
-      if (Number.isNaN(cMs) || Number.isNaN(joinMs)) return true;
+      if (Number.isNaN(cMs) || Number.isNaN(joinMs)) return false;
       return cMs >= joinMs;
     });
   }

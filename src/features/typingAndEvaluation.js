@@ -4593,6 +4593,13 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         const isExternalWm = Boolean(externalWmBase);
         const wmEndpoint = `${externalWmBase}/api/watermark-pdf`;
         const wmCreds = isExternalWm ? 'omit' : 'same-origin';
+        const curUser = portalState?.currentUser || null;
+        const wmAuthHeaders = (!isExternalWm && curUser && (curUser.userId || curUser.UserID) && (curUser.sessionToken || curUser.token))
+          ? {
+              'x-rp-user-id': String(curUser.userId || curUser.UserID).trim(),
+              'x-rp-session-token': String(curUser.sessionToken || curUser.token).trim()
+            }
+          : {};
         if (!isExternalWm && window.__RP_MEDIA_PROXY_AVAILABLE__ === false) return { ok: false, reason: 'static-host' };
         const rawWmStr = String(getWatermarkText({ omitMobile: true }) || 'RP Skill Portal').trim() || 'RP Skill Portal';
         const asciiWmHeader = rawWmStr.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) || 'RP Skill Portal';
@@ -4674,7 +4681,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                 credentials: wmCreds,
                 headers: {
                   'X-RP-Watermark': asciiWmHeader,
-                  'X-RP-Filename': asciiNameHeader
+                  'X-RP-Filename': asciiNameHeader,
+                  ...wmAuthHeaders
                 },
                 signal: prepCtrl.signal
               });
@@ -4704,6 +4712,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                     const stResp = await fetch(`${wmEndpoint}?status=1&jobId=${encodeURIComponent(prepJson.jobId)}`, {
                       method: 'GET',
                       credentials: wmCreds,
+                      headers: { ...wmAuthHeaders },
                       cache: 'no-store',
                       signal: stCtrl.signal
                     });
@@ -4760,7 +4769,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                 method: 'GET',
                 headers: {
                   'X-RP-Watermark': asciiWmHeader,
-                  'X-RP-Filename': asciiNameHeader
+                  'X-RP-Filename': asciiNameHeader,
+                  ...wmAuthHeaders
                 }
               });
               lastStatus = getRes.status || lastStatus;
@@ -4797,7 +4807,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
               headers: {
                 'Content-Type': 'application/pdf',
                 'X-RP-Watermark': asciiWmHeader,
-                'X-RP-Filename': asciiNameHeader
+                'X-RP-Filename': asciiNameHeader,
+                ...wmAuthHeaders
               },
               body: new Blob([fallbackBytes], { type: 'application/pdf' })
             });
