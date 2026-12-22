@@ -1938,15 +1938,16 @@ export function renderUserDashboardLeaderboards() {
       ];
 
       const categoryTopperCardsHtml = allCatDefs.map(cd => {
-        const catPool = buildGlobalUniqueUserRankings(activeList.filter(h => classifyLeaderboardCategory(h) === cd.key));
+        const catAllAttempts = sortLeaderboardEntries(activeList.filter(h => classifyLeaderboardCategory(h) === cd.key));
+        const catPool = buildGlobalUniqueUserRankings(catAllAttempts);
         const topEntry = catPool[0];
         const myIdx = portalState.currentUser
-          ? catPool.findIndex(item =>
+          ? catAllAttempts.findIndex(item =>
               String(item.UserID || item.userId || '') === String(portalState.currentUser.userId || '') ||
               String(item.UserName || item.userName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase()
             )
           : -1;
-        const myRankBadge = myIdx !== -1 ? `Your Rank: #${myIdx + 1}/${catPool.length}` : `${catPool.length} Ranked`;
+        const myRankBadge = myIdx !== -1 ? `Best: #${myIdx + 1}/${catAllAttempts.length}` : `${catAllAttempts.length} Attempt${catAllAttempts.length === 1 ? '' : 's'}`;
 
         if (!topEntry) {
           const emptyClaimCta = /\b(test|exam)\s*$/i.test(cd.label)

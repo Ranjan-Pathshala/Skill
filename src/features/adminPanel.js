@@ -1685,7 +1685,7 @@ export function getFilteredAdminLeaderboardList() {
   const selectedDate = dateInput ? dateInput.value : '';
   const statusFilter = statusFilterSelect ? statusFilterSelect.value : 'ALL';
   const catFilter = catFilterSelect ? catFilterSelect.value : 'ALL';
-  const showAllAttempts = Boolean(allAttemptsChk && allAttemptsChk.checked);
+  const showAllAttempts = allAttemptsChk ? Boolean(allAttemptsChk.checked) : true;
 
   let filtered = [...allHistory];
   if (!search && selectedDate) {
@@ -1730,7 +1730,7 @@ export function getFilteredAdminLeaderboardList() {
     return (parseFloat(b.AccuracyPercentage ?? b.accuracyPercentage ?? 0) || 0) - (parseFloat(a.AccuracyPercentage ?? a.accuracyPercentage ?? 0) || 0);
   });
 
-  // Group by best attempt per candidate by default (Superadmin test attempts remain included)
+  // Show ALL attempts & reattempts by default (admin, superadmin, and batch monitor attempts are always included)
   if (!showAllAttempts) {
     const seenCandidates = new Set();
     const deduped = [];

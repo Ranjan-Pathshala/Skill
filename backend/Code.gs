@@ -9848,7 +9848,6 @@ function handleGetAdminData(payload) {
     allHistory = allHistory.filter(function(h) {
       var hUid = String(h.UserID || h.userId || '').trim().toLowerCase();
       var hName = String(h.UserName || h.userName || h.Name || '').trim().toLowerCase();
-      if (staffUidSet[hUid]) return false;
       var hBatch = String((h.Batch && h.Batch !== '-' ? h.Batch : '') || fbUserBatchByUid[hUid] || fbUserBatchByName[hName] || '').trim();
       return isBatchAllowedForRestrictedAdminServer_(callerAdminScope, hBatch || 'RP-Trail');
     });
@@ -19895,6 +19894,7 @@ function handleGetAdminLiveTestRanks(payload) {
       userNameMap[uEmailLow] = uNameStr;
     }
   }
+  var staffMonitorSet = _buildStaffAndMonitorUidSet_();
 
   var targetTitle = selectedTest ? String(selectedTest.title || '').toLowerCase().trim() : '';
   var targetMatTitle = selectedTest ? String(selectedTest.materialTitle || '').toLowerCase().trim() : '';
@@ -19953,10 +19953,12 @@ function handleGetAdminLiveTestRanks(payload) {
     var rowUidKey = rowUid.toLowerCase();
     var rowFallbackBatch = (row.Batch && String(row.Batch).trim() !== '-') ? String(row.Batch).trim() : '';
     var uBatch = userBatchMap[rowUidKey] || rowFallbackBatch || 'RP-Trail';
-    if (rankCallerScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(rankCallerScope, uBatch)) {
+    var rowEmailLow = String(row.Email || '').trim().toLowerCase();
+    var isStaffOrMonRow = Boolean(staffMonitorSet[rowUidKey] || (rowEmailLow && staffMonitorSet[rowEmailLow]));
+    if (rankCallerScope.isRestricted && !isStaffOrMonRow && !isBatchAllowedForRestrictedAdminServer_(rankCallerScope, uBatch)) {
       continue;
     }
-    if (batchFilter && batchFilter !== 'all') {
+    if (batchFilter && batchFilter !== 'all' && !isStaffOrMonRow) {
       if (uBatch.toLowerCase().indexOf(batchFilter) === -1) continue;
     }
 
@@ -19990,6 +19992,7 @@ function handleGetAdminLiveTestRanks(payload) {
       name: resolvedDisplayName,
       userName: resolvedDisplayName,
       batch: uBatch,
+      isStaffOrMonitor: isStaffOrMonRow,
       examName: String(row.ExamName || ''),
       testType: String(row.ExamCategory || row.TestType || ''),
       accuracy: acc,
@@ -23947,7 +23950,6 @@ function handleGetStreamRecord(payload) {
         allH = allH.filter(function(h) {
           var hUidLow = String(h.UserID || h.userId || '').trim().toLowerCase();
           var hNameLow = String(h.UserName || h.userName || h.Name || '').trim().toLowerCase();
-          if (streamStaffUidSet[hUidLow]) return false;
           var hBatch = String((h.Batch && h.Batch !== '-' ? h.Batch : '') || streamUserBatchByUid[hUidLow] || streamUserBatchByName[hNameLow] || '').trim();
           return isBatchAllowedForRestrictedAdminServer_(streamAdminScope, hBatch || 'RP-Trail');
         });

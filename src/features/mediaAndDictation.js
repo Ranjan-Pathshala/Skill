@@ -2483,7 +2483,7 @@ export function renderAdminLiveTestRanksTable() {
 
       let rows = Array.isArray(window._adminLiveTestRanksCache) ? window._adminLiveTestRanksCache.slice() : [];
       if (batchFilter !== 'ALL') {
-        rows = rows.filter(r => String(r.batch || '').toLowerCase() === batchFilter.toLowerCase());
+        rows = rows.filter(r => r.isStaffOrMonitor === true || String(r.batch || '').toLowerCase() === batchFilter.toLowerCase());
       }
       if (searchQ) {
         rows = rows.filter(r =>

@@ -2880,9 +2880,9 @@ async function startServer(): Promise<void> {
     const nowMs = Date.now();
     const byStudent = new Map<string, Map<string, { word: string; count: number; sources: Set<string>; within7: boolean; lastMs: number }>>();
     for (const [scopedKey, rec] of WEEKLY_ERROR_TREND_STORE.entries()) {
-      if (!rec || rec.isStaffOrMonitor) continue;
+      if (!rec) continue;
       const uidLow = String(rec.userId || scopedKey.split('::')[0] || '').toLowerCase().trim();
-      if (!uidLow || uidLow === 'guest' || uidLow === 'admin' || uidLow === 'superadmin') continue;
+      if (!uidLow || uidLow === 'guest' || uidLow === 'system' || uidLow === 'system_trigger') continue;
       let studentWords = byStudent.get(uidLow);
       if (!studentWords) {
         studentWords = new Map();
@@ -3428,9 +3428,10 @@ async function startServer(): Promise<void> {
       for (const existingKey of Array.from(WEEKLY_ERROR_TREND_STORE.keys())) {
         if (existingKey.startsWith(userPrefix) && existingKey !== scopedKey) {
           WEEKLY_ERROR_TREND_STORE.delete(existingKey);
-        } else if (!isStaffOrMonitor) {
+        } else {
           const otherRec = WEEKLY_ERROR_TREND_STORE.get(existingKey);
           if (otherRec && otherRec.isStaffOrMonitor) otherRec.overallTopWords = undefined;
+          if (otherRec && existingKey !== scopedKey) otherRec.overallTopWords = undefined;
         }
       }
       const prevCached = WEEKLY_ERROR_TREND_STORE.get(scopedKey);

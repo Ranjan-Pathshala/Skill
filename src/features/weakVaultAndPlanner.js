@@ -1410,7 +1410,7 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
         </div>
         ${myStats.pool.length > 0
             ? `<div class="rp-trend-words-list rp-trend-words-grid">${buildRowsHtml(myStats.pool, false)}</div>`
-            : `<div class="rp-trend-col-empty">${isStaffViewer ? 'Your personal staff/monitor account tests stay private here and are excluded from student rankings.' : 'No repeated mistakes logged for your account yet. Complete an Audio, Pitman, or Typing test to track automatically.'}</div>`
+            : `<div class="rp-trend-col-empty">${isStaffViewer ? 'No repeated mistakes logged for your account yet. Your Audio, Pitman, and Typing tests count in overall rankings automatically.' : 'No repeated mistakes logged for your account yet. Complete an Audio, Pitman, or Typing test to track automatically.'}</div>`
         }
       </div>
     `;
