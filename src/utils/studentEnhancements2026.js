@@ -514,10 +514,10 @@ window.openLiveTestDistributionModal = function (liveTestId) {
     }
   } else {
     const history = Array.isArray(window.portalState?.allTestHistoryList) ? window.portalState.allTestHistoryList : [];
+    const myUid = String(window.portalState?.currentUser?.userId || '').toLowerCase();
     rows = ltId
       ? history.filter((h) => String(h.liveTestId || h.LiveTestID || h.LiveTestId || '') === ltId)
-      : history;
-    const myUid = String(window.portalState?.currentUser?.userId || '').toLowerCase();
+      : (myUid ? history.filter((h) => String(h.userId || h.UserID || '').toLowerCase() === myUid) : []);
     const myRow = rows.find((r) => String(r.userId || r.UserID || '').toLowerCase() === myUid) || rows[0];
     if (myRow) {
       hasMyAttempt = true;
@@ -1112,7 +1112,14 @@ function mountLiveTestsCheckButton() {
   distBtn.className = 'btn btn-secondary btn-sm';
   distBtn.style.cssText = 'flex-shrink:0; white-space:nowrap; min-height:34px;';
   distBtn.innerHTML = '<i class="fa-solid fa-chart-simple"></i> Speed Graph';
-  distBtn.onclick = () => window.openLiveTestDistributionModal('');
+  distBtn.onclick = () => {
+    const list = typeof window.getScheduledLiveTestsList === 'function' ? window.getScheduledLiveTestsList() : [];
+    const nowMs = Date.now();
+    const activeOrLatest = list.find((lt) => lt && lt.startTime && lt.endTime && new Date(lt.startTime).getTime() <= nowMs && nowMs <= new Date(lt.endTime).getTime())
+      || list.find((lt) => lt && lt.id)
+      || null;
+    window.openLiveTestDistributionModal(activeOrLatest ? String(activeOrLatest.id || '') : '');
+  };
   actions.appendChild(distBtn);
 }
 

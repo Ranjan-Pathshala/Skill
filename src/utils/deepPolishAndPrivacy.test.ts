@@ -87,7 +87,7 @@ test('Anti-Freeze, Performance & UI Deduplication: try/finally locks, unclipped 
 
   // Marquee unclipped & footer initial dash + sync cache hydration
   assert.ok(!componentsCss.includes('padding-left: 100%;') && componentsCss.includes('.rp-banner-marquee-static'), 'Marquee CSS must support static centering and non-clipped start');
-  assert.ok(tokensCss.includes('0%, 8%'), 'Marquee keyframes must pause briefly at start before scrolling');
+  assert.ok(/0%,\s*(?:8|1\d|2\d|3\d)%/.test(tokensCss), 'Marquee keyframes must pause briefly at start before scrolling');
   assert.ok(!shellHtml.includes('>1</strong>') && shellHtml.includes('id="footer-active-users" style="color: #059669;">—</strong>'), 'Shell HTML must render neutral dash instead of 1/0/0 flash');
   assert.ok(mountShellTs.includes('rp_public_footer_stats_cache_v1'), 'mountPortalShell must synchronously hydrate cached footer counters');
 

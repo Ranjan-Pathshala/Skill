@@ -475,7 +475,7 @@ export function renderDashboardDailyGoalRing() {
  * #9 AUDIO DICTATION "BEST SCORE" CHIP IN PLAYER SETUP
  * ========================================================= */
 export function renderAudioBestScoreChipInPlayer(item) {
-  const modal = document.getElementById('audio-dictation-modal') || document.getElementById('active-dictation-bar') || document.getElementById('transcribe-rule-modal');
+  const modal = document.getElementById('audio-dictation-modal') || document.getElementById('active-dictation-bar') || document.getElementById('transcribe-rule-modal') || document.getElementById('active-test-modal');
   let chip = document.getElementById('rp-audio-best-score-chip');
   if (!item || typeof window.getAttemptSummaryForItem !== 'function') {
     if (chip) chip.remove();

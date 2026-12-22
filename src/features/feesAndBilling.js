@@ -8,7 +8,7 @@ import { portalState } from '../core/state.ts';
 import { onDomReady } from '../core/domReady.ts';
 import { escapeHtml, formatHumanReadableDate, formatLocalDate } from '../utils/formatting.ts';
 import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCouponTargetBatches, normalizePlanIncludedBooks } from '../utils/feeMath.ts';
-import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, resolvePlanAllowedModules } from '../utils/permissions.ts';
+import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchEnrollmentClosedFromMeta, resolvePlanAllowedModules } from '../utils/permissions.ts';
 import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, saveInstituteBatchesList, userHasBatchAssigned } from './adminPanel.js';
 import { applyStudentPortalTabPermissions, closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
 import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, rpWithActionLock, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
@@ -1036,7 +1036,7 @@ window.renderDashboardExpiryRenewalAlert = function () {
     const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const alerts = [];
 
-    const isMember = roleLow === 'member' || Boolean(cu.isMemberAllAccess) || Boolean(cu.membershipValidUntil);
+    const isMember = roleLow === 'member' || Boolean(cu.isMemberAllAccess);
     if (isMember && cu.membershipValidUntil) {
       const exp = parseLocalExpiryDate(cu.membershipValidUntil);
       if (exp) {
@@ -1876,7 +1876,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
           batchesText: batchInfo.displayText,
           coursesSummaryText: `${effMods.length} of ${SPECIAL_COURSE_MODULE_KEYS.length} Courses`,
           booksSummaryText: (mp.includedBooks && mp.includedBooks.length > 0)
-            ? mp.includedBooks.map((bk) => `${bk.title} (${bk.formatType === 'physical' ? 'Physical' : 'Virtual'})`).join(', ')
+            ? mp.includedBooks.map((bk) => `${bk.title} (${bk.formatType === 'physical' ? 'Physical' : (bk.formatType === 'both' ? 'Physical + Virtual' : 'Virtual')})`).join(', ')
             : 'None Included',
           reattemptHtml: formatPlanReattemptCompareHtml(effModsSet, 'Covered Batches'),
           modulesSet: effModsSet,
@@ -1941,7 +1941,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
           batchesText: `${bName} + RP-Trial (Free)`,
           coursesSummaryText: `${unionMods.length} of ${SPECIAL_COURSE_MODULE_KEYS.length} Courses`,
           booksSummaryText: unionBooks.length > 0
-            ? unionBooks.map((bk) => `${bk.title} (${bk.formatType === 'physical' ? 'Physical' : 'Virtual'})`).join(', ')
+            ? unionBooks.map((bk) => `${bk.title} (${bk.formatType === 'physical' ? 'Physical' : (bk.formatType === 'both' ? 'Physical + Virtual' : 'Virtual')})`).join(', ')
             : 'None Included',
           reattemptHtml: formatPlanReattemptCompareHtml(unionModsSet, bName),
           modulesSet: unionModsSet,
@@ -3499,26 +3499,6 @@ window.submitStudentFeeUtrPayment = async function () {
 
       let res = await apiCall('submitStudentFeePayment', basePayload);
 
-      // If remote Apps Script backend enforces amountPaid > 0, retry seamlessly with sentinel amount while tagged [₹0_FREE]
-      // so the real approval request is stored on the server and displayed as ₹0 across student/admin ledgers & receipts.
-      const isPositiveAmtErr = (r) => Boolean(
-        r && !r.success && /greater\s*than\s*0|amount.*>\s*0|amount.*positive|invalid.*amount/i.test(String(r.message || ''))
-      );
-      if (isZeroFeeRequest && isPositiveAmtErr(res)) {
-        res = await apiCall('submitStudentFeePayment', {
-          ...basePayload,
-          amountPaid: 0.01,
-          remainingBalance: 0
-        });
-        if (isPositiveAmtErr(res)) {
-          res = await apiCall('submitStudentFeePayment', {
-            ...basePayload,
-            amountPaid: 1,
-            remainingBalance: 0
-          });
-        }
-      }
-
       if (res && res.success) {
         if (_selectedStudentFeePlan.couponCode) {
           recordCouponRedemptionUsage(_selectedStudentFeePlan.couponCode);
@@ -4913,7 +4893,9 @@ window.streamAdminFeeLedgerOneByOne = async function () {
 
 function renderAdminUpiConfigInnerHtml(cfg) {
     const qrPreviewSrc = cfg.qrImageUrl || buildQrCodeImgSrc(cfg, buildUpiPaymentLink(cfg.upiId, cfg.payeeName, 0, 'RP Skill'));
-    if (_adminUpiConfigEditing || (!cfg.upiId && !cfg.qrImageUrl)) {
+    const viewerRole = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase();
+    const isSuperadminViewer = viewerRole === 'superadmin';
+    if (isSuperadminViewer && (_adminUpiConfigEditing || (!cfg.upiId && !cfg.qrImageUrl))) {
       return `
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
           <h4 style="margin:0; font-size:15px; color:var(--secondary);"><i class="fa-solid fa-qrcode"></i> UPI / QR Payment Configuration</h4>
@@ -4945,8 +4927,6 @@ function renderAdminUpiConfigInnerHtml(cfg) {
         </div>
       `;
     }
-    const viewerRole = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase();
-    const isSuperadminViewer = viewerRole === 'superadmin';
     const rawUpiDisplay = String(cfg.upiId || '').trim();
     const displayUpiId = rawUpiDisplay
       ? (isSuperadminViewer ? rawUpiDisplay : (rawUpiDisplay.includes('@') ? `${rawUpiDisplay.slice(0, 2)}***@${rawUpiDisplay.split('@')[1]}` : rawUpiDisplay))
@@ -4969,7 +4949,9 @@ function renderAdminUpiConfigInnerHtml(cfg) {
             </div>
           </div>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="window.toggleAdminUpiConfigEdit(true)"><i class="fa-solid fa-pen-to-square"></i> Edit UPI / QR</button>
+        ${isSuperadminViewer
+          ? `<button type="button" class="btn btn-secondary btn-sm" onclick="window.toggleAdminUpiConfigEdit(true)"><i class="fa-solid fa-pen-to-square"></i> Edit UPI / QR</button>`
+          : `<span style="font-size:11px; color:var(--text-muted); font-weight:700;"><i class="fa-solid fa-lock"></i> Superadmin-only edit</span>`}
       </div>
     `;
   }
@@ -5170,9 +5152,17 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
       }
     };
     const activeFeeTab = window._adminFeeActiveSubtab || 'approvals';
+    const feeViewerRole = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase();
+    const feeAdminScope = feeViewerRole === 'admin'
+      ? getRestrictedAdminBatchScope(String(portalState.currentUser?.adminPermissions || portalState.currentUser?.AdminPermissions || 'ALL'))
+      : { isRestricted: false, allowedBatches: [] };
+    const restrictedFeeNoticeHtml = feeAdminScope.isRestricted
+      ? `<div style="padding:10px 14px; border-radius:10px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.35); color:#b45309; font-size:12px; font-weight:700;"><i class="fa-solid fa-shield-halved"></i> Batch-Restricted Admin View: Showing payments for your assigned batch(es) only. Global UPI, Coupon, and Plan Builder edits require an Unrestricted Admin or Superadmin.</div>`
+      : '';
 
     mount.innerHTML = `
       <div id="admin-fee-management-card" style="display:flex; flex-direction:column; gap:16px;">
+        ${restrictedFeeNoticeHtml}
         <div class="card" style="margin:0; padding:16px 18px; border-top:3px solid var(--primary); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
           <div>
             <h3 style="margin:0; font-size:18px; font-weight:900; color:var(--secondary);"><i class="fa-solid fa-indian-rupee-sign" style="color:var(--primary);"></i> Batch &amp; Member Fee Management</h3>

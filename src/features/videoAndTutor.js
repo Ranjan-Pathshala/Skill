@@ -87,7 +87,8 @@ export function renderVideoCourseList(subtab = 'ALL') {
         })
       );
       if (subtab !== 'ALL' && !query) {
-        list = list.filter(m => String(m.Subtab ?? '').trim() === String(subtab).trim());
+        const normSub = String(subtab).trim().toLowerCase();
+        list = list.filter(m => String(m.Subtab ?? m.subtab ?? '').trim().toLowerCase() === normSub);
       }
       if (query) {
         list = list.filter(m =>
@@ -1502,8 +1503,7 @@ export function updateLearningDisplayAndKeyHighlight() {
               correctChars++;
               html += `<span style="color: var(--secondary);">${safeCh}</span>`;
             } else {
-              // Keep wrong characters unhighlighted during live typing
-              html += `<span style="color: var(--secondary);">${safeCh}</span>`;
+              html += `<span style="color: #e11d48; background: rgba(225, 29, 72, 0.14); text-decoration: underline; border-radius: 3px;">${safeCh}</span>`;
             }
           } else if (i === typed.length) {
             const curDisplay = ch === ' ' ? '&nbsp;' : safeCh;
@@ -2043,7 +2043,7 @@ export function toggleHindiKeymapOverlay(context = 'learning') {
 
 'use strict';
 
-window.__keystrokeLatencyStatsMap = {};
+window.__keystrokeLatencyStatsMap = window.keystrokeLatencyStatsMap || (window.keystrokeLatencyStatsMap = {});
 
 window.__lastLearningKeystrokeTs = 0;
 

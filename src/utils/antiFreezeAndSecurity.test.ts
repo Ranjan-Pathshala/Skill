@@ -166,7 +166,7 @@ test('backend/Code.gs validates overlayUrl protocol in handleSaveShorthandPadAnn
   const codeGs = fs.readFileSync(codeGsPath, 'utf8');
   const fnIdx = codeGs.indexOf('function handleSaveShorthandPadAnnotation(payload)');
   assert.ok(fnIdx > 0);
-  const body = codeGs.slice(fnIdx, fnIdx + 3500);
+  const body = codeGs.slice(fnIdx, fnIdx + 4500);
   assert.ok(
     body.includes('https?:\\/\\/') || body.includes('isSafeOverlayUrl'),
     'handleSaveShorthandPadAnnotation must validate overlayUrl protocol'

@@ -1445,14 +1445,26 @@ window.dispatchParentSummaryViaEmail = async function() {
         window.saveParentWeeklySummaryPreferences();
         const emailEl = document.getElementById('parent-summary-email-input') || document.getElementById('parent-guardian-email');
         const email = String(emailEl?.value || '').trim();
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            if (typeof showToast === 'function') showToast('Please enter a valid parent/guardian email address.', 'error');
+            return;
+        }
         const guardian = String(document.getElementById('parent-guardian-name')?.value || 'Parent/Guardian').trim();
         const snap = window.getStudentWeeklyProgressSnapshot();
         try {
-            if (typeof window.apiCall === 'function') {
-                await window.apiCall('sendBatchDigestEmail', { period: 'weekly', parentEmail: email, guardianName: guardian, summary: snap });
+            if (typeof window.apiCall !== 'function') {
+                if (typeof showToast === 'function') showToast('Email service is unavailable right now. Please try again.', 'error');
+                return;
             }
-        } catch (e) {}
-        if (typeof showToast === 'function') showToast(`Weekly Progress Summary dispatched to ${email || 'registered guardian email'}!`, 'success');
+            const res = await window.apiCall('sendBatchDigestEmail', { period: 'weekly', parentEmail: email, guardianName: guardian, summary: snap });
+            if (!res || res.success === false) {
+                if (typeof showToast === 'function') showToast((res && res.message) || 'Could not send weekly summary email. Please try again.', 'error');
+                return;
+            }
+            if (typeof showToast === 'function') showToast(`Weekly Progress Summary dispatched to ${email}!`, 'success');
+        } catch (e) {
+            if (typeof showToast === 'function') showToast('Could not send weekly summary email: ' + ((e && e.message) || 'Network error'), 'error');
+        }
         });
     };
 
@@ -1547,11 +1559,12 @@ window.checkAndRenderSubscriptionExpiryAutomation = function(overrideDaysRemaini
     };
 
 window.renewStudentBatchSubscriptionNow = function() {
-        try {
-            localStorage.setItem(SUBSCRIPTION_EXPIRY_KEY, JSON.stringify({ daysLeft: 30, renewedAt: Date.now() }));
-        } catch (e) {}
-        window.checkAndRenderSubscriptionExpiryAutomation(30);
-        if (typeof showToast === 'function') showToast('Batch Enrollment Validity extended by +30 Days! Full Pro Batch access active.', 'success');
+        if (typeof window.navigateTo === 'function') {
+            window.navigateTo('buy-plans');
+        } else if (typeof window.switchTab === 'function') {
+            window.switchTab('buy-plans');
+        }
+        if (typeof showToast === 'function') showToast('Select a plan in Buy Plans & Fees to renew your batch enrollment.', 'info');
     };
 
 window.renderScheduledLiveMockWindowBanner = function() {
@@ -1722,7 +1735,9 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
             : null;
 
         const __attRole = String((window.currentUser && (window.currentUser.role || window.currentUser.Role)) || '').toLowerCase().trim();
-        const __canLoadAdminMatrix = Boolean(window.currentUser && (__attRole === 'admin' || __attRole === 'superadmin'));
+        const __attUid = String((window.currentUser && (window.currentUser.userId || window.currentUser.UserID)) || '').trim();
+        const __attIsMonitor = Boolean(__attUid && typeof window.getUserMonitorBatchesList === 'function' && window.getUserMonitorBatchesList(__attUid).length > 0);
+        const __canLoadAdminMatrix = Boolean(window.currentUser && (__attRole === 'admin' || __attRole === 'superadmin' || __attIsMonitor));
         if (!__canLoadAdminMatrix) return;
 
         if (users.length === 0 && !window.__attMatrixAutoLoadAttempted && !window._rpAdminDataLoadedOnce && typeof window.loadAdminData === 'function') {
@@ -4527,12 +4542,15 @@ window.renderDashboardPinnedDirectivesOnly = function() {
 window.canCurrentUserCreateBatchPoll = function(batchName) {
     if (!portalState.currentUser) return false;
     const roleLower = String(portalState.currentUser.role || '').toLowerCase().trim();
-    if (roleLower === 'admin' || roleLower === 'superadmin' || roleLower === 'instructor' || roleLower === 'monitor') {
+    if (roleLower === 'admin' || roleLower === 'superadmin' || roleLower === 'instructor') {
       return true;
     }
     const uid = String(portalState.currentUser.userId || '').trim();
     if (!uid) return false;
-    if (batchName && typeof isUserMonitorForBatch === 'function' && isUserMonitorForBatch(uid, batchName)) {
+    if (batchName) {
+      return Boolean(typeof isUserMonitorForBatch === 'function' && isUserMonitorForBatch(uid, batchName));
+    }
+    if (roleLower === 'monitor') {
       return true;
     }
     if (typeof getUserMonitorBatchesList === 'function') {

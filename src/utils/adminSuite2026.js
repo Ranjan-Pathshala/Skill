@@ -81,7 +81,19 @@ function scheduleAdminSuiteCloudSync() {
   _suiteCloudSyncTimer = setTimeout(() => {
     try {
       const prefs = collectSuiteCloudSnapshot();
-      const serialized = JSON.stringify(prefs);
+      const pruneKeys = [KEYS.alertLogs, KEYS.auditDiffs, KEYS.csvImportLog].filter(Boolean);
+      let serialized = JSON.stringify(prefs);
+      for (const pk of pruneKeys) {
+        if (serialized.length <= 45000) break;
+        if (Array.isArray(prefs[pk]) && prefs[pk].length > 0) {
+          prefs[pk] = prefs[pk].slice(0, Math.min(prefs[pk].length, 25));
+          serialized = JSON.stringify(prefs);
+          while (serialized.length > 45000 && prefs[pk].length > 0) {
+            prefs[pk] = prefs[pk].slice(0, Math.floor(prefs[pk].length / 2));
+            serialized = JSON.stringify(prefs);
+          }
+        }
+      }
       if (serialized.length <= 45000) {
         window.apiCall('saveAdminSuitePrefs', { prefs }, true).catch(() => {});
       }
@@ -2607,6 +2619,7 @@ window.asToggleDemoSandbox = function () {
       users: Array.isArray(adm.users) ? adm.users : [],
       materials: Array.isArray(adm.materials) ? adm.materials : []
     };
+    try { sessionStorage.setItem('rp_admin_sandbox_backup_v1', JSON.stringify(lastSandboxBackup)); } catch (_sbErr) {}
     adm.users = [
       { UserID: 'DEMO-01', Name: 'Demo Student A', Email: 'demo.a@example.com', Batch: 'Demo-Batch', Role: 'user' },
       { UserID: 'DEMO-02', Name: 'Demo Student B', Email: 'demo.b@example.com', Batch: 'Demo-Batch', Role: 'user' }
@@ -2617,16 +2630,35 @@ window.asToggleDemoSandbox = function () {
     writeJson(KEYS.sandboxMode, true);
     toast('Demo Sandbox ENABLED — using isolated sample records.');
   } else {
+    if (!lastSandboxBackup) {
+      try {
+        const rawBk = sessionStorage.getItem('rp_admin_sandbox_backup_v1');
+        if (rawBk) lastSandboxBackup = JSON.parse(rawBk);
+      } catch (_sbParseErr) {}
+    }
     if (lastSandboxBackup) {
       adm.users = lastSandboxBackup.users;
       adm.materials = lastSandboxBackup.materials;
       lastSandboxBackup = null;
     }
+    try { sessionStorage.removeItem('rp_admin_sandbox_backup_v1'); } catch (_sbRmErr) {}
     writeJson(KEYS.sandboxMode, false);
     toast('Exited Demo Sandbox — restored live admin records.');
   }
   window.renderAdminPowerSuite('ops-v2');
 };
+if (typeof window !== 'undefined' && readJson(KEYS.sandboxMode, false) && !lastSandboxBackup) {
+  try {
+    const rawBk = sessionStorage.getItem('rp_admin_sandbox_backup_v1');
+    if (rawBk) {
+      lastSandboxBackup = JSON.parse(rawBk);
+    } else {
+      writeJson(KEYS.sandboxMode, false);
+    }
+  } catch (_sbBootErr) {
+    writeJson(KEYS.sandboxMode, false);
+  }
+}
 
 if (typeof window !== 'undefined' && !window.__rpAdminPaletteKeyBound) {
   window.__rpAdminPaletteKeyBound = true;

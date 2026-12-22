@@ -21,13 +21,15 @@ const IGNORED_WRAPPER_SELECTOR = [
   '#view-auth',
   '#active-test-modal',
   '#cbt-active-interface',
-  '#learningtyping-active-workspace',
-  '#typingtest-active-workspace',
+  '#learningtyping-workspace',
+  '#learning-section-workspace-card',
+  '#typingtest-workspace',
+  '#view-typingtest',
   '#reader-modal',
-  '#audio-player-modal',
+  '#audio-dictation-modal',
   '#reference-video-modal',
   '#embedded-image-modal',
-  '#transcribe-exam-selector-modal',
+  '#transcribe-exam-select-modal',
   '#learning-ephemeral-rule-modal',
   '#voice-readback-selfcheck-modal',
   '#weak-outlines-vault-modal',
@@ -174,7 +176,7 @@ function isEditableElement(target: EventTarget | null): target is HTMLElement {
 
 function shouldIgnoreDirtyTarget(el: HTMLElement): boolean {
   if (el.closest(IGNORED_WRAPPER_SELECTOR)) return true;
-  if (el.closest('#view-auth, #auth-screen, #login-form, #signup-form, #forget-password-form, #mfa-otp-modal, #auth-card')) return true;
+  if (el.closest('#view-auth, #form-login, #form-signup, #form-forget, #form-mfa-verify, #existing-user-verify-modal')) return true;
 
   const idStr = String(el.id || '');
   const nameStr = String((el as HTMLInputElement).name || '');
@@ -205,14 +207,14 @@ function shouldIgnoreDirtyTarget(el: HTMLElement): boolean {
   if (appView && STUDENT_NON_FORM_STUDY_VIEWS.has(appView.id)) {
     const isExplicitEditable =
       STUDENT_EDITABLE_ID_PREFIXES.some((p) => idStr.startsWith(p)) ||
-      Boolean(el.closest('#words-tab-outline-request-box, .rp-editable-form'));
+      Boolean(el.closest('#words-subpanel-replies, .rp-editable-form'));
     if (!isExplicitEditable) return true;
   }
 
   if (appView && appView.id === 'view-words') {
     const isOutlineReq =
       idStr.startsWith('words-tab-outline-request') ||
-      Boolean(el.closest('#words-tab-outline-request-box, .rp-editable-form'));
+      Boolean(el.closest('#words-subpanel-replies, .rp-editable-form'));
     if (!isOutlineReq) return true;
   }
 

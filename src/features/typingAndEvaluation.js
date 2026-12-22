@@ -1211,14 +1211,25 @@ export function isUserFreeTierOnly(userObj = null) {
   }
   const hasPaidBatch = activeBatches.some((b) => {
     const low = String(b || '').toLowerCase().trim();
-    return low && low !== '-' && low !== 'rp-trail' && low !== 'free tier' && low !== 'general batch';
+    return low && low !== '-' && low !== 'rp-trail' && low !== 'rp-trial' && low !== 'free tier' && low !== 'general batch';
   });
   if (hasPaidBatch) return false;
   if (roleLow === 'member') {
-    const validTillRaw = String(cu.validUntil || cu.ValidUntil || cu.BatchValidUntil || '').trim();
-    if (!validTillRaw || validTillRaw === '-') return false;
-    const validMs = new Date(validTillRaw).getTime();
-    if (!isNaN(validMs) && validMs >= Date.now()) return false;
+    const validTillRaw = String(
+      cu.membershipValidUntil ||
+      cu.MembershipValidUntil ||
+      (cu.preferences && cu.preferences.membershipValidUntil) ||
+      cu.validUntil ||
+      cu.ValidUntil ||
+      cu.BatchValidUntil ||
+      ''
+    ).trim();
+    if (!validTillRaw || validTillRaw === '-') return true;
+    const normIsoMatch = validTillRaw.match(/^(\d{4}-\d{2}-\d{2})/);
+    const validMs = normIsoMatch
+      ? new Date(`${normIsoMatch[1]}T23:59:59`).getTime()
+      : new Date(validTillRaw).getTime();
+    if (!Number.isNaN(validMs) && validMs >= Date.now()) return false;
   }
   return true;
 }
@@ -2658,13 +2669,20 @@ export function renderPitmanList(filterSubtab = 'ALL') {
       const searchQuery = searchInput ? searchInput.value.toLowerCase().trim() : '';
 
       if (filterSubtab !== 'ALL' && !searchQuery) {
-        items = items.filter(m => String(m.Subtab || '').trim() === String(filterSubtab).trim());
+        const normFilter = String(filterSubtab).trim().toLowerCase();
+        items = items.filter(m => {
+          const subRaw = String(m.Subtab || m.subtab || '').trim();
+          const catRaw = String(m.Category || m.category || '').trim();
+          const resolved = (subRaw && subRaw !== '-') ? subRaw : ((catRaw && catRaw !== '-') ? catRaw : 'General');
+          return resolved.toLowerCase() === normFilter;
+        });
       }
 
       if (searchQuery) {
         items = items.filter(m => 
           String(m.Title ?? '').toLowerCase().includes(searchQuery) ||
-          String(m.Subtab ?? '').toLowerCase().includes(searchQuery)
+          String(m.Subtab ?? '').toLowerCase().includes(searchQuery) ||
+          String(m.Category ?? '').toLowerCase().includes(searchQuery)
         );
       }
 
@@ -3268,7 +3286,10 @@ export function renderWords(debounced = false, preserveWindow = false) {
     const visibleEntries = startIndex > 0 ? orderedEntries.slice(startIndex) : orderedEntries;
     const highlightSerial = Number(window._rpWordsHighlightSerial || 0);
     if (visibleEntries.length === 0) {
-      const hasWordFilter = Boolean((document.getElementById('word-search')?.value || '').trim() || (document.getElementById('word-category-filter')?.value || 'ALL') !== 'ALL');
+      const hasWordFilter = Boolean(
+        (document.getElementById('words-search')?.value || document.getElementById('word-search')?.value || '').trim() ||
+        (document.getElementById('words-category-filter')?.value || document.getElementById('word-category-filter')?.value || 'ALL') !== 'ALL'
+      );
       const isWordsLoading = (typeof window.isMaterialTypeLoading === 'function')
         ? window.isMaterialTypeLoading('word', { itemCount: 0, hasActiveFilter: hasWordFilter })
         : Boolean(window.isPortalDataLoading);
@@ -3472,7 +3493,7 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
     let isInAllottedBatch = false;
     let isFreeTrailMat = false;
     if (isBatchRestricted && isLoggedIn) {
-      isFreeTrailMat = targetBatchesList.some(tb => ['rp-trail', 'free tier', 'free batch', 'free'].includes(tb.toLowerCase()));
+      isFreeTrailMat = targetBatchesList.some(tb => ['rp-trail', 'rp-trial', 'free tier', 'free batch', 'free'].includes(tb.toLowerCase()));
       const enrollExpired = isDateExpired(portalState.currentUser?.enrollmentValidUntil || portalState.currentUser?.EnrollmentValidUntil || portalState.currentUser?.BatchValidUntil);
       const directBatches = enrollExpired
         ? ['rp-trail']
@@ -3723,7 +3744,10 @@ export function renderMaterialsList(type, filterSubtab) {
 
     let items = (portalState.materialsData || []).filter(m => m && isMaterialPublishedAndVisible(m) && isMaterialTypeMatch(m.Type || m.type, normalizedTargetType));
 
-    const searchInput = document.getElementById(`${type}-search-input`);
+    const searchInput =
+      document.getElementById(`${type}-search-input`) ||
+      document.getElementById(`${normalizedTargetType}-search-input`) ||
+      document.getElementById(`${normalizedTargetType}-search`);
     const searchQuery = searchInput ? searchInput.value.toLowerCase().trim() : '';
 
     if (filterSubtab && filterSubtab !== 'ALL' && !searchQuery) {
@@ -3770,7 +3794,7 @@ export function renderMaterialsList(type, filterSubtab) {
     });
     if (items.length === 0) {
       const isMatLoading = (typeof window.isMaterialTypeLoading === 'function')
-        ? window.isMaterialTypeLoading(normalizedTargetType, { itemCount: 0, hasActiveFilter: Boolean((document.getElementById(`${normalizedTargetType}-search`)?.value || '').trim()) })
+        ? window.isMaterialTypeLoading(normalizedTargetType, { itemCount: 0, hasActiveFilter: Boolean(searchQuery) })
         : Boolean(window.isPortalDataLoading);
       if (isMatLoading) {
         const label = normalizedTargetType === 'audio' ? 'audio dictations' : 'PDFs';
@@ -10431,32 +10455,99 @@ export async function generateDetailedScorecardPdfBase64(d) {
     let y = pageHeight - 42;
 
     const cleanAscii = (s) => String(s || '').replace(/[^\x20-\x7E\n]/g, ' ').replace(/\s+/g, ' ').trim();
+    const normalizePdfLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     const ensureSpace = (needed = 24) => {
       if (y - needed < 42) {
         page = pdfDoc.addPage([pageWidth, pageHeight]);
         y = pageHeight - 44;
       }
     };
-    const drawWrapped = (text, size = 9.5, isBold = false, color = PDFLib.rgb(0.08, 0.11, 0.18), indent = 0) => {
+    const renderUnicodeLineOnPage = async (lineStr, size, isBold, color, indent) => {
+      try {
+        if (typeof document !== 'undefined') {
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            const scale = 2.5;
+            const availW = Math.max(80, maxW - indent);
+            const fontSpec = `${isBold ? '700' : '400'} ${Math.round(size * scale)}px "Noto Sans Devanagari", "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+            ctx.font = fontSpec;
+            const measured = Math.min(availW * scale, Math.max(20, Math.ceil(ctx.measureText(lineStr).width) + 8));
+            const lineH = Math.ceil((size + 5) * scale);
+            canvas.width = Math.max(16, Math.ceil(availW * scale));
+            canvas.height = Math.max(16, lineH);
+            ctx.font = fontSpec;
+            const r = Math.round(((color && color.red) || 0.08) * 255);
+            const g = Math.round(((color && color.green) || 0.11) * 255);
+            const b = Math.round(((color && color.blue) || 0.18) * 255);
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.textBaseline = 'top';
+            ctx.fillText(lineStr, 0, Math.round(scale * 1.5), canvas.width);
+            const dataUrl = canvas.toDataURL('image/png');
+            const b64 = dataUrl.split(',')[1] || '';
+            const bin = atob(b64);
+            const bytes = new Uint8Array(bin.length);
+            for (let bi = 0; bi < bin.length; bi++) bytes[bi] = bin.charCodeAt(bi);
+            const img = await pdfDoc.embedPng(bytes);
+            const drawH = size + 4.5;
+            const drawW = availW;
+            ensureSpace(drawH + 2);
+            page.drawImage(img, { x: margin + indent, y: y - drawH + size * 0.85, width: drawW, height: drawH });
+            y -= (size + 4.5);
+            return true;
+          }
+        }
+      } catch (_uErr) {}
+      return false;
+    };
+    const drawSingleLine = async (lineStr, size, isBold, color, indent) => {
+      if (!lineStr) return;
+      if (/[^\x20-\x7E]/.test(lineStr)) {
+        const rendered = await renderUnicodeLineOnPage(lineStr, size, isBold, color, indent);
+        if (rendered) return;
+      }
       const f = isBold ? fontBold : fontRegular;
-      const words = cleanAscii(text).split(' ');
+      const safeLine = cleanAscii(lineStr);
+      if (!safeLine) return;
+      ensureSpace(size + 5);
+      page.drawText(safeLine, { x: margin + indent, y, size, font: f, color });
+      y -= (size + 4.5);
+    };
+    const drawWrapped = async (text, size = 9.5, isBold = false, color = PDFLib.rgb(0.08, 0.11, 0.18), indent = 0) => {
+      const f = isBold ? fontBold : fontRegular;
+      const normalized = normalizePdfLine(text);
+      if (!normalized) return;
+      const words = normalized.split(' ');
       let line = '';
       const lineLimit = maxW - indent;
+      const measureLineWidth = (str) => {
+        if (/[^\x20-\x7E]/.test(str)) {
+          try {
+            if (typeof document !== 'undefined') {
+              const c = measureLineWidth._c || (measureLineWidth._c = document.createElement('canvas'));
+              const cx = c.getContext('2d');
+              if (cx) {
+                cx.font = `${isBold ? '700' : '400'} ${size}px "Noto Sans Devanagari", "Plus Jakarta Sans", system-ui, sans-serif`;
+                return cx.measureText(str).width;
+              }
+            }
+          } catch (_mErr) {}
+          return str.length * size * 0.58;
+        }
+        return f.widthOfTextAtSize(str, size);
+      };
       for (const w of words) {
         const test = line ? `${line} ${w}` : w;
-        if (f.widthOfTextAtSize(test, size) > lineLimit && line) {
-          ensureSpace(size + 5);
-          page.drawText(line, { x: margin + indent, y, size, font: f, color });
-          y -= (size + 4.5);
+        if (measureLineWidth(test) > lineLimit && line) {
+          await drawSingleLine(line, size, isBold, color, indent);
           line = w;
         } else {
           line = test;
         }
       }
       if (line) {
-        ensureSpace(size + 5);
-        page.drawText(line, { x: margin + indent, y, size, font: f, color });
-        y -= (size + 5);
+        await drawSingleLine(line, size, isBold, color, indent);
+        y -= 0.5;
       }
     };
 
@@ -10469,32 +10560,48 @@ export async function generateDetailedScorecardPdfBase64(d) {
     const pdfLibTopStats = computeTopMistakeAndAccuracySummary(d);
 
     page.drawRectangle({ x: margin, y: y - 54, width: maxW, height: 64, color: PDFLib.rgb(0.11, 0.19, 0.48) });
-    page.drawText('RP SKILL | RANJAN PATHSHALA — OFFICIAL SCORECARD', { x: margin + 14, y: y - 16, size: 13.5, font: fontBold, color: PDFLib.rgb(1, 1, 1) });
-    page.drawText(cleanAscii(`Candidate: ${candidateName} (${candidateId})  |  Batch: ${candidateBatch}`), { x: margin + 14, y: y - 32, size: 9.5, font: fontRegular, color: PDFLib.rgb(0.86, 0.92, 1) });
-    page.drawText(cleanAscii(`Exercise: ${d.passageTitle || d.examNameVal || '-'}  |  Rule: ${d.examNameVal || '-'}  |  Submitted: ${pdfLibSubmittedSingle}`), { x: margin + 14, y: y - 46, size: 8.8, font: fontRegular, color: PDFLib.rgb(0.82, 0.9, 1) });
+    page.drawText('RP SKILL | RANJAN PATHSHALA - OFFICIAL SCORECARD', { x: margin + 14, y: y - 16, size: 13.5, font: fontBold, color: PDFLib.rgb(1, 1, 1) });
+    const candHeaderLine = `Candidate: ${candidateName} (${candidateId})  |  Batch: ${candidateBatch}`;
+    if (/[^\x20-\x7E]/.test(candHeaderLine)) {
+      const savedY = y;
+      y = savedY - 24;
+      await renderUnicodeLineOnPage(candHeaderLine, 9.5, false, PDFLib.rgb(0.86, 0.92, 1), 14);
+      y = savedY;
+    } else {
+      page.drawText(cleanAscii(candHeaderLine), { x: margin + 14, y: y - 32, size: 9.5, font: fontRegular, color: PDFLib.rgb(0.86, 0.92, 1) });
+    }
+    const exHeaderLine = `Exercise: ${d.passageTitle || d.examNameVal || '-'}  |  Rule: ${d.examNameVal || '-'}  |  Submitted: ${pdfLibSubmittedSingle}`;
+    if (/[^\x20-\x7E]/.test(exHeaderLine)) {
+      const savedY = y;
+      y = savedY - 38;
+      await renderUnicodeLineOnPage(exHeaderLine, 8.8, false, PDFLib.rgb(0.82, 0.9, 1), 14);
+      y = savedY;
+    } else {
+      page.drawText(cleanAscii(exHeaderLine), { x: margin + 14, y: y - 46, size: 8.8, font: fontRegular, color: PDFLib.rgb(0.82, 0.9, 1) });
+    }
     y -= 74;
 
     if (d.isCbtExam || d.isCbt) {
       const cbtM = d.marksObtained ?? d.cbtCorrect ?? 0;
       const cbtTM = d.totalMarks ?? d.cbtTotalQ ?? 0;
-      drawWrapped(`STATUS: ${d.status || '-'}   |   MARKS: ${cbtM}/${cbtTM}   |   CORRECT: ${d.cbtCorrect || 0}/${d.cbtTotalQ || 0}   |   WRONG: ${d.cbtWrong || 0}   |   SKIPPED: ${d.cbtSkipped || 0}`, 10.5, true, PDFLib.rgb(0.05, 0.36, 0.25));
+      await drawWrapped(`STATUS: ${d.status || '-'}   |   MARKS: ${cbtM}/${cbtTM}   |   CORRECT: ${d.cbtCorrect || 0}/${d.cbtTotalQ || 0}   |   WRONG: ${d.cbtWrong || 0}   |   SKIPPED: ${d.cbtSkipped || 0}`, 10.5, true, PDFLib.rgb(0.05, 0.36, 0.25));
       y -= 8;
       const cbtItems = _normalizeCbtReviewRowsForPdf(d);
       if (cbtItems.length > 0) {
-        drawWrapped(`COMPLETE QUESTION-BY-QUESTION REVIEW (${cbtItems.length} QUESTIONS)`, 11, true, PDFLib.rgb(0.12, 0.25, 0.65));
-        cbtItems.forEach((qItem) => {
-          drawWrapped(`Q${qItem.qNo} [${qItem.status.toUpperCase()}]: ${qItem.qText}`, 9.2, true, PDFLib.rgb(0.08, 0.11, 0.18));
-          qItem.options.forEach((o) => {
+        await drawWrapped(`COMPLETE QUESTION-BY-QUESTION REVIEW (${cbtItems.length} QUESTIONS)`, 11, true, PDFLib.rgb(0.12, 0.25, 0.65));
+        for (const qItem of cbtItems) {
+          await drawWrapped(`Q${qItem.qNo} [${qItem.status.toUpperCase()}]: ${qItem.qText}`, 9.2, true, PDFLib.rgb(0.08, 0.11, 0.18));
+          for (const o of qItem.options) {
             const tag = o.isCorrect && o.isSelected ? ' [CORRECT & SELECTED]' : (o.isCorrect ? ' [CORRECT]' : (o.isSelected ? ' [YOUR CHOICE]' : ''));
             const col = o.isCorrect ? PDFLib.rgb(0.02, 0.48, 0.32) : (o.isSelected ? PDFLib.rgb(0.75, 0.12, 0.16) : PDFLib.rgb(0.22, 0.27, 0.35));
-            drawWrapped(`(${o.label}) ${o.text}${tag}`, 8.6, o.isCorrect || o.isSelected, col, 12);
-          });
-          drawWrapped(`Your Choice: ${qItem.userChoiceText}  |  Correct Answer: ${qItem.correctChoiceText}`, 8.5, true, qItem.isCorrect ? PDFLib.rgb(0.02, 0.48, 0.32) : PDFLib.rgb(0.75, 0.12, 0.16), 8);
+            await drawWrapped(`(${o.label}) ${o.text}${tag}`, 8.6, o.isCorrect || o.isSelected, col, 12);
+          }
+          await drawWrapped(`Your Choice: ${qItem.userChoiceText}  |  Correct Answer: ${qItem.correctChoiceText}`, 8.5, true, qItem.isCorrect ? PDFLib.rgb(0.02, 0.48, 0.32) : PDFLib.rgb(0.75, 0.12, 0.16), 8);
           if (qItem.explanation) {
-            drawWrapped(`Explanation: ${qItem.explanation}`, 8.5, false, PDFLib.rgb(0.12, 0.25, 0.58), 8);
+            await drawWrapped(`Explanation: ${qItem.explanation}`, 8.5, false, PDFLib.rgb(0.12, 0.25, 0.58), 8);
           }
           y -= 5;
-        });
+        }
       }
     } else {
       const pdfLibIsTrimmed = Boolean(d.isUpToLastReached && Number(d.unreachedWordsCount || 0) > 0);
@@ -10506,31 +10613,31 @@ export async function generateDetailedScorecardPdfBase64(d) {
       const pdfLibMarksObt = d.marksObtainedVal ?? '-';
       const pdfLibMarksTot = d.totalMarksVal ?? '-';
       const pdfLibCompletion = d.completionLabel || (Number(d.totalWordsMaterial) > 0 ? `${Math.min(100, Math.round((Number(d.totalWordsUser || 0) / Number(d.totalWordsMaterial)) * 100))}%` : '0%');
-      drawWrapped(`RESULT: ${d.status || '-'}   |   RULE ACCURACY: ${d.accuracy}% (Cutoff: ${d.passingCutoffPct || 95}%)   |   MARKS: ${pdfLibMarksObt} / ${pdfLibMarksTot}`, 10.2, true, d.status === 'PASSED' ? PDFLib.rgb(0.02, 0.48, 0.32) : PDFLib.rgb(0.75, 0.12, 0.16));
-      drawWrapped(`EXACT WORDS: ${pdfLibTopStats.accurateWordsCount} / ${pdfLibTopStats.totalMasterWords} (${pdfLibTopStats.accurateWordsPct})   |   COMPLETION: ${pdfLibCompletion}   |   BACKSPACES: ${d.totalBackspaces || 0} (${d.backspaceRuleLabel || 'Unlimited'})`, 9.2, true, PDFLib.rgb(0.08, 0.32, 0.55));
-      drawWrapped(`RULE TIME (${extractPureDurationLabel(d.timeDuration)}): Net ${d.netAdmin} WPM | Gross ${d.grossAdmin} WPM   ||   USER TIME (${pdfLibTimeTaken}): Net ${d.netUserTime} WPM | Gross ${d.grossUserTime} WPM`, 9.0, true);
+      await drawWrapped(`RESULT: ${d.status || '-'}   |   RULE ACCURACY: ${d.accuracy}% (Cutoff: ${d.passingCutoffPct || 95}%)   |   MARKS: ${pdfLibMarksObt} / ${pdfLibMarksTot}`, 10.2, true, d.status === 'PASSED' ? PDFLib.rgb(0.02, 0.48, 0.32) : PDFLib.rgb(0.75, 0.12, 0.16));
+      await drawWrapped(`EXACT WORDS: ${pdfLibTopStats.accurateWordsCount} / ${pdfLibTopStats.totalMasterWords} (${pdfLibTopStats.accurateWordsPct})   |   COMPLETION: ${pdfLibCompletion}   |   BACKSPACES: ${d.totalBackspaces || 0} (${d.backspaceRuleLabel || 'Unlimited'})`, 9.2, true, PDFLib.rgb(0.08, 0.32, 0.55));
+      await drawWrapped(`RULE TIME (${extractPureDurationLabel(d.timeDuration)}): Net ${d.netAdmin} WPM | Gross ${d.grossAdmin} WPM   ||   USER TIME (${pdfLibTimeTaken}): Net ${d.netUserTime} WPM | Gross ${d.grossUserTime} WPM`, 9.0, true);
       if (d.staminaSummary && Array.isArray(d.staminaSummary.samples) && d.staminaSummary.samples.length >= 2) {
         const st = d.staminaSummary;
         const dropText = Number(st.dropOff || 0) === 0 ? 'Steady Pace' : `-${st.dropOff} WPM drop`;
-        drawWrapped(`TYPING STAMINA (${st.minutesCount || st.samples.length} mins): Fastest Min ${st.fastestMin} (${st.fastestWpm} WPM) | Slowest Min ${st.slowestMin} (${st.slowestWpm} WPM) | ${dropText}`, 8.8, false, PDFLib.rgb(0.2, 0.25, 0.35));
+        await drawWrapped(`TYPING STAMINA (${st.minutesCount || st.samples.length} mins): Fastest Min ${st.fastestMin} (${st.fastestWpm} WPM) | Slowest Min ${st.slowestMin} (${st.slowestWpm} WPM) | ${dropText}`, 8.8, false, PDFLib.rgb(0.2, 0.25, 0.35));
       }
       y -= 5;
-      drawWrapped('VOLUME & RULE SPEC', 10.5, true, PDFLib.rgb(0.12, 0.25, 0.65));
-      drawWrapped(`Evaluated Master: ${d.totalWordsMaterial}w${pdfLibIsTrimmed ? `/${pdfLibFullWords}w` : ''} (${d.totalStrokesMaterial ?? 0} Chars) | Typed Volume: ${d.totalWordsUser}w (${pdfLibUserChars} Chars) | Accurate Chars (Strokes): ${pdfLibCorrectChars} / ${pdfLibUserChars}`, 8.8, false);
-      drawWrapped(`Evaluation Scope: ${d.evaluationScopeLabel || (pdfLibIsTrimmed ? 'Up to Last Reached' : 'Full Passage')} | Formula: ${d.wordCountFormula || '1 Space = 1 Word'} | Relaxed: ${d.errorRelaxed || '0%'} (x${d.penaltyWord || '1.0'}) | Punct Mode: ${d.punctModeLabel || 'All Punctuation'}`, 8.6, false);
+      await drawWrapped('VOLUME & RULE SPEC', 10.5, true, PDFLib.rgb(0.12, 0.25, 0.65));
+      await drawWrapped(`Evaluated Master: ${d.totalWordsMaterial}w${pdfLibIsTrimmed ? `/${pdfLibFullWords}w` : ''} (${d.totalStrokesMaterial ?? 0} Chars) | Typed Volume: ${d.totalWordsUser}w (${pdfLibUserChars} Chars) | Accurate Chars (Strokes): ${pdfLibCorrectChars} / ${pdfLibUserChars}`, 8.8, false);
+      await drawWrapped(`Evaluation Scope: ${d.evaluationScopeLabel || (pdfLibIsTrimmed ? 'Up to Last Reached' : 'Full Passage')} | Formula: ${d.wordCountFormula || '1 Space = 1 Word'} | Relaxed: ${d.errorRelaxed || '0%'} (x${d.penaltyWord || '1.0'}) | Punct Mode: ${d.punctModeLabel || 'All Punctuation'}`, 8.6, false);
       if (d.scoringFormulaNote) {
-        drawWrapped(`Scoring Formula: ${d.scoringFormulaNote}`, 8.4, false, PDFLib.rgb(0.12, 0.25, 0.58));
+        await drawWrapped(`Scoring Formula: ${d.scoringFormulaNote}`, 8.4, false, PDFLib.rgb(0.12, 0.25, 0.58));
       }
       y -= 5;
-      drawWrapped('CATEGORY-WISE MISTAKE BREAKDOWN', 10.5, true, PDFLib.rgb(0.12, 0.25, 0.65));
-      drawWrapped(`Spelling: ${d.spellingWordsCount ?? 0} (-${d.deductWrong ?? 0}/word, -${d.spellingDeduction ?? '0.00'}) | Extra / Wrong (Extra Rule): ${pdfLibExtraWrongCnt} (Extra ${d.extraWordsCount ?? 0}, Wrong ${d.wrongWordsCount ?? 0}, -${d.deductExtraWord ?? 0}/word, -${pdfLibExtraWrongDed})`, 8.8, false);
-      drawWrapped(`Words Left: ${d.wordsLeftCount ?? 0} (-${d.deductOmission ?? 0}/word, -${d.wordLeftDeduction ?? '0.00'}) | Verb Form: ${d.verbFormCount ?? 0} (-${d.deductVerbForm ?? 0}/word, -${d.verbFormDeduction ?? '0.00'})`, 8.8, false);
-      drawWrapped(`Singular / Plural: ${d.singularPluralCount ?? 0} (-${d.deductSingularPlural ?? 0}/word, -${d.singularPluralDeduction ?? '0.00'}) | Capitalization: ${d.capitalErrorCount ?? 0} (-${d.deductCapital ?? 0}/word, -${d.capitalDeduction ?? '0.00'})`, 8.8, false);
-      drawWrapped(`Paragraph: ${d.paraNotChangedCount ?? 0} (-${d.deductParaNotChanged ?? 0}/para, -${d.paraDeduction ?? '0.00'}) | Punctuation: ${d.totalPunctErrorCount ?? 0} (Ext ${d.punctExtra ?? 0}, Left ${d.punctLeft ?? 0}, Wr ${d.punctWrong ?? 0}, -${d.punctuationDeduction ?? '0.00'})`, 8.8, false);
+      await drawWrapped('CATEGORY-WISE MISTAKE BREAKDOWN', 10.5, true, PDFLib.rgb(0.12, 0.25, 0.65));
+      await drawWrapped(`Spelling: ${d.spellingWordsCount ?? 0} (-${d.deductWrong ?? 0}/word, -${d.spellingDeduction ?? '0.00'}) | Extra / Wrong (Extra Rule): ${pdfLibExtraWrongCnt} (Extra ${d.extraWordsCount ?? 0}, Wrong ${d.wrongWordsCount ?? 0}, -${d.deductExtraWord ?? 0}/word, -${pdfLibExtraWrongDed})`, 8.8, false);
+      await drawWrapped(`Words Left: ${d.wordsLeftCount ?? 0} (-${d.deductOmission ?? 0}/word, -${d.wordLeftDeduction ?? '0.00'}) | Verb Form: ${d.verbFormCount ?? 0} (-${d.deductVerbForm ?? 0}/word, -${d.verbFormDeduction ?? '0.00'})`, 8.8, false);
+      await drawWrapped(`Singular / Plural: ${d.singularPluralCount ?? 0} (-${d.deductSingularPlural ?? 0}/word, -${d.singularPluralDeduction ?? '0.00'}) | Capitalization: ${d.capitalErrorCount ?? 0} (-${d.deductCapital ?? 0}/word, -${d.capitalDeduction ?? '0.00'})`, 8.8, false);
+      await drawWrapped(`Paragraph: ${d.paraNotChangedCount ?? 0} (-${d.deductParaNotChanged ?? 0}/para, -${d.paraDeduction ?? '0.00'}) | Punctuation: ${d.totalPunctErrorCount ?? 0} (Ext ${d.punctExtra ?? 0}, Left ${d.punctLeft ?? 0}, Wr ${d.punctWrong ?? 0}, -${d.punctuationDeduction ?? '0.00'})`, 8.8, false);
       if (Number(pdfLibTopStats.highestMistakeWordsCount || 0) > 0) {
         y -= 4;
-        drawWrapped('HIGHEST MISTAKE WORDS (LOWER MISTAKE SKIPPED)', 10.2, true, PDFLib.rgb(0.7, 0.33, 0.04));
-        drawWrapped(`Count: ${pdfLibTopStats.highestMistakeWordsCount} (${pdfLibTopStats.topRepeatedMistakeWords})`, 8.8, true, PDFLib.rgb(0.47, 0.21, 0.06), 8);
+        await drawWrapped('HIGHEST MISTAKE WORDS (LOWER MISTAKE SKIPPED)', 10.2, true, PDFLib.rgb(0.7, 0.33, 0.04));
+        await drawWrapped(`Count: ${pdfLibTopStats.highestMistakeWordsCount} (${pdfLibTopStats.topRepeatedMistakeWords})`, 8.8, true, PDFLib.rgb(0.47, 0.21, 0.06), 8);
       }
       if (!d.isAudioExam && d.pitmanImageUrl) {
         try {
@@ -10540,13 +10647,14 @@ export async function generateDetailedScorecardPdfBase64(d) {
             const bin = atob(b64Part);
             const imgBytes = new Uint8Array(bin.length);
             for (let bi = 0; bi < bin.length; bi++) imgBytes[bi] = bin.charCodeAt(bi);
-            const embedded = await pdfDoc.embedJpg(imgBytes);
+            const isPngImg = (imgBytes[0] === 0x89 && imgBytes[1] === 0x50) || /^data:image\/png/i.test(pitImg.dataUrl);
+            const embedded = isPngImg ? await pdfDoc.embedPng(imgBytes) : await pdfDoc.embedJpg(imgBytes);
             const maxImgH = 220;
             const scale = Math.min(maxW / Math.max(1, pitImg.width), maxImgH / Math.max(1, pitImg.height));
             const drawW = Math.max(40, pitImg.width * scale);
             const drawH = Math.max(30, pitImg.height * scale);
             y -= 6;
-            drawWrapped('PITMAN SHORTHAND PLATE (EXAM IMAGE)', 10.5, true, PDFLib.rgb(0.12, 0.25, 0.65));
+            await drawWrapped('PITMAN SHORTHAND PLATE (EXAM IMAGE)', 10.5, true, PDFLib.rgb(0.12, 0.25, 0.65));
             ensureSpace(drawH + 14);
             page.drawImage(embedded, { x: margin + (maxW - drawW) / 2, y: y - drawH, width: drawW, height: drawH });
             y -= (drawH + 10);
@@ -10554,12 +10662,12 @@ export async function generateDetailedScorecardPdfBase64(d) {
         } catch (_pitEmbedErr) {}
       }
       y -= 8;
-      drawWrapped(`YOUR TRANSCRIPTION (ANNOTATED) - ${d.totalWordsUser ?? 0} WORDS - ${pdfLibUserChars} CHARS (STROKES)`, 10.5, true, PDFLib.rgb(0.11, 0.31, 0.85));
-      drawWrapped(String(d.userText || '(No text typed)').slice(0, 25000), 8.8, false, PDFLib.rgb(0.1, 0.14, 0.22));
+      await drawWrapped(`YOUR TRANSCRIPTION (ANNOTATED) - ${d.totalWordsUser ?? 0} WORDS - ${pdfLibUserChars} CHARS (STROKES)`, 10.5, true, PDFLib.rgb(0.11, 0.31, 0.85));
+      await drawWrapped(String(d.userText || '(No text typed)').slice(0, 25000), 8.8, false, PDFLib.rgb(0.1, 0.14, 0.22));
       y -= 8;
       const pdfLibMasterTxt = String((pdfLibIsTrimmed && d.reachedRefText) ? d.reachedRefText : (d.refText || '(No master passage)')).slice(0, 25000);
-      drawWrapped(pdfLibIsTrimmed ? `OFFICIAL MASTER PASSAGE (TILL LAST REACHED: ${d.totalWordsMaterial} OF ${pdfLibFullWords} WORDS - ${d.totalStrokesMaterial ?? 0} CHARS (STROKES))` : `OFFICIAL MASTER PASSAGE (${d.totalWordsMaterial || 0} WORDS - ${d.totalStrokesMaterial ?? 0} CHARS (STROKES))`, 10.5, true, PDFLib.rgb(0.02, 0.47, 0.34));
-      drawWrapped(pdfLibMasterTxt, 8.8, false, PDFLib.rgb(0.15, 0.2, 0.3));
+      await drawWrapped(pdfLibIsTrimmed ? `OFFICIAL MASTER PASSAGE (TILL LAST REACHED: ${d.totalWordsMaterial} OF ${pdfLibFullWords} WORDS - ${d.totalStrokesMaterial ?? 0} CHARS (STROKES))` : `OFFICIAL MASTER PASSAGE (${d.totalWordsMaterial || 0} WORDS - ${d.totalStrokesMaterial ?? 0} CHARS (STROKES))`, 10.5, true, PDFLib.rgb(0.02, 0.47, 0.34));
+      await drawWrapped(pdfLibMasterTxt, 8.8, false, PDFLib.rgb(0.15, 0.2, 0.3));
       if (d.isAudioExam) {
         const padSnap = d._padExportSnap;
         const padImg = (padSnap && padSnap.img && padSnap.img.dataUrl)

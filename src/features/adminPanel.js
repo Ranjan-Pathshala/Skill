@@ -12,7 +12,7 @@ import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermiss
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, openPdfModal, openReferenceVideoModal, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
-import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminUploadMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchAllowedForRestrictedAdmin, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag, parseMaterialDownloadRolesSpec } from '../utils/permissions.ts';
+import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminUploadMaterialScope, canAdminViewMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchAllowedForRestrictedAdmin, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag, parseMaterialDownloadRolesSpec } from '../utils/permissions.ts';
 import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
@@ -489,25 +489,12 @@ export function getEffectiveAdminRawPermissionsString(userObj = null) {
     });
   }
 
-  // Fallback to locally stored Superadmin granular upload scope for this userId
-  if (uid) {
+  // Fallback to locally stored Superadmin granular upload scope only when server permissions are absent
+  if (!baseRaw && uid) {
     const map = getSavedAdminUploadPermsMap();
     const saved = map[uid];
     if (saved && saved.encoded) {
-      const parsedBase = parseAdminPermissionConfig(baseRaw || saved.encoded);
-      const parsedSaved = parseAdminPermissionConfig(saved.encoded);
-      return encodeAdminPermissionConfig(
-        baseRaw ? parsedBase.subtabs : parsedSaved.subtabs,
-        parsedSaved.uploadTypes,
-        parsedSaved.uploadBatches,
-        {
-          matAllowFree: parsedSaved.matAllowFree,
-          matAllowMember: parsedSaved.matAllowMember,
-          matMemberSections: parsedSaved.matMemberSections,
-          matBatches: parsedSaved.matBatches,
-          matBlockedBatches: parsedSaved.matBlockedBatches
-        }
-      );
+      return saved.encoded;
     }
   }
   return baseRaw || 'ALL';
@@ -540,11 +527,7 @@ export function getAllowedAdminSubtabsForCurrentUser() {
 
   const parsedCfg = parseAdminPermissionConfig(getEffectiveAdminRawPermissionsString(portalState.currentUser));
   if (parsedCfg.subtabs === 'ALL') return allTabs;
-  const parsed = [...parsedCfg.subtabs];
-  if ((parsed.includes('users') || parsed.includes('content')) && !parsed.includes('fees')) {
-    parsed.push('fees');
-  }
-  return parsed;
+  return [...parsedCfg.subtabs];
 }
 
 export function applyAdminUploadScopeRestrictions() {
@@ -2873,9 +2856,11 @@ export async function autoAssignTopPerformerAsBatchMonitor() {
       const existingMonitorIds = new Set(existingMonitors.map(m => String(m.userId || '').trim().toLowerCase()));
 
       const users = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [];
-      const allHist = (portalState.adminData && Array.isArray(portalState.adminData.results))
-        ? portalState.adminData.results
-        : ((portalState.globalData && Array.isArray(portalState.globalData.history)) ? portalState.globalData.history : (portalState.allTestHistoryList || []));
+      const allHist = (portalState.adminData && Array.isArray(portalState.adminData.history))
+        ? portalState.adminData.history
+        : ((portalState.adminData && Array.isArray(portalState.adminData.results))
+          ? portalState.adminData.results
+          : ((portalState.globalData && Array.isArray(portalState.globalData.history)) ? portalState.globalData.history : (portalState.allTestHistoryList || [])));
 
       const batchStudents = users.filter(u => {
         const uid = String(u.UserID || u.userId || '').trim();
@@ -3278,8 +3263,13 @@ export function renderDashboardBatchMonitoringHub() {
       const userMemberBatches = getUserAssignedBatchesList(uid, portalState.currentUser.batch || '');
       const allInstituteBatches = getInstituteBatchesList();
 
+      const hubAdminScope = roleLower === 'admin'
+        ? getRestrictedAdminBatchScope(getEffectiveAdminRawPermissionsString(portalState.currentUser))
+        : { isRestricted: false, allowedBatches: [] };
       const accessibleBatches = isAdminUser
-        ? allInstituteBatches
+        ? (hubAdminScope.isRestricted
+            ? allInstituteBatches.filter(b => isBatchAllowedForRestrictedAdmin(hubAdminScope, b))
+            : allInstituteBatches)
         : Array.from(new Set([...monitorBatches, ...userMemberBatches])).filter(Boolean);
 
       if (accessibleBatches.length === 0) {
@@ -3328,7 +3318,7 @@ export function renderDashboardBatchMonitoringHub() {
         batchSel.innerHTML = accessibleBatches.map(b => {
           const mList = getBatchMonitorsList(b, monitorsMap);
           const mTag = mList.length > 0 ? ` (Monitor${mList.length > 1 ? 's' : ''}: ${mList.map(m => m.userName || m.userId).join(', ')})` : '';
-          return `<option value="${b.replace(/"/g, '&quot;')}" ${b === activeBatch ? 'selected' : ''}>${b}${mTag}</option>`;
+          return `<option value="${escapeHtml(b)}" ${b === activeBatch ? 'selected' : ''}>${escapeHtml(b)}${escapeHtml(mTag)}</option>`;
         }).join('');
       }
 
@@ -3337,6 +3327,8 @@ export function renderDashboardBatchMonitoringHub() {
       const monitorDisplayName = activeMonitorsList.length > 0
         ? activeMonitorsList.map(m => m.userName || m.userId).join(', ')
         : 'Appointed Batch Monitor';
+      const safeActiveBatchHtml = escapeHtml(activeBatch);
+      const safeMonitorDisplayHtml = escapeHtml(monitorDisplayName);
       const rolePill = document.getElementById('dashboard-batch-monitor-role-pill');
       const subText = document.getElementById('dashboard-batch-monitor-subtext');
       const topRoleEl = document.getElementById('batchhub-topbar-role-badge');
@@ -3353,8 +3345,8 @@ export function renderDashboardBatchMonitoringHub() {
       if (topRoleEl) topRoleEl.innerText = roleLabelText;
 
       const metaLineHtml = activeMonitorsList.length > 0
-        ? `<span>Active Batch: <strong>${escapeHtml(activeBatch)}</strong></span> · <span>Monitor${activeMonitorsList.length > 1 ? 's' : ''} (${activeMonitorsList.length}/${MAX_MONITORS_PER_BATCH}): ${activeMonitorsList.map(m => `<strong>${escapeHtml(m.userName || m.userId)}</strong>`).join(', ')}</span>`
-        : `<span>Active Batch: <strong>${escapeHtml(activeBatch)}</strong></span> · <span>No Batch Monitor appointed yet</span>`;
+        ? `<span>Active Batch: <strong>${safeActiveBatchHtml}</strong></span> · <span>Monitor${activeMonitorsList.length > 1 ? 's' : ''} (${activeMonitorsList.length}/${MAX_MONITORS_PER_BATCH}): ${activeMonitorsList.map(m => `<strong>${escapeHtml(m.userName || m.userId)}</strong>`).join(', ')}</span>`
+        : `<span>Active Batch: <strong>${safeActiveBatchHtml}</strong></span> · <span>No Batch Monitor appointed yet</span>`;
 
       if (subText) subText.innerHTML = metaLineHtml;
       if (topMetaEl) topMetaEl.innerHTML = metaLineHtml;
@@ -3382,9 +3374,9 @@ export function renderDashboardBatchMonitoringHub() {
           channelBanner.style.background = 'rgba(13,148,136,0.08)';
           channelBanner.style.borderColor = 'rgba(13,148,136,0.32)';
           channelBanner.innerHTML = isMonitorForActiveBatch
-            ? `<i class="fa-solid fa-bullhorn" style="color:#0d9488;"></i> <strong>Main Announcement Feed (Instructor Directives Only):</strong> Publish official directives, daily WPM/Accuracy targets, and homework for <strong>${activeBatch}</strong>.`
+            ? `<i class="fa-solid fa-bullhorn" style="color:#0d9488;"></i> <strong>Main Announcement Feed (Instructor Directives Only):</strong> Publish official directives, daily WPM/Accuracy targets, and homework for <strong>${safeActiveBatchHtml}</strong>.`
             : `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                <span><i class="fa-solid fa-bullhorn" style="color:#0d9488;"></i> <strong>Main Announcement Feed is strictly for Instructor Directives only.</strong> Have a question or doubt for your Batch Monitor (<strong>${monitorDisplayName}</strong>)?</span>
+                <span><i class="fa-solid fa-bullhorn" style="color:#0d9488;"></i> <strong>Main Announcement Feed is strictly for Instructor Directives only.</strong> Have a question or doubt for your Batch Monitor (<strong>${safeMonitorDisplayHtml}</strong>)?</span>
                 <button type="button" class="btn btn-sm" style="background:#7c3aed; color:#fff; font-size:11px; font-weight:800; padding:4px 10px; border:none; border-radius:7px;" onclick="switchBatchCommsChannel('private_queries')">
                   <i class="fa-solid fa-paper-plane"></i> Send Private Query to Batch Monitor
                 </button>
@@ -3413,8 +3405,8 @@ export function renderDashboardBatchMonitoringHub() {
           channelBanner.style.background = 'rgba(124,58,237,0.08)';
           channelBanner.style.borderColor = 'rgba(124,58,237,0.32)';
           channelBanner.innerHTML = isMonitorForActiveBatch
-            ? `<i class="fa-solid fa-user-shield" style="color:#7c3aed;"></i> <strong>Real-Time Student Private Queries Desk (${activeBatch}):</strong> View and reply directly to private queries sent by students in your batch. Only the student who sent the query and you (Monitor / Instructor) can view each thread.`
-            : `<i class="fa-solid fa-lock" style="color:#7c3aed;"></i> <strong>Private Query to Appointed Batch Monitor (${monitorDisplayName}):</strong> Your message is private between you and your Batch Monitor / Instructor and will not clutter the Main Announcement Feed.`;
+            ? `<i class="fa-solid fa-user-shield" style="color:#7c3aed;"></i> <strong>Real-Time Student Private Queries Desk (${safeActiveBatchHtml}):</strong> View and reply directly to private queries sent by students in your batch. Only the student who sent the query and you (Monitor / Instructor) can view each thread.`
+            : `<i class="fa-solid fa-lock" style="color:#7c3aed;"></i> <strong>Private Query to Appointed Batch Monitor (${safeMonitorDisplayHtml}):</strong> Your message is private between you and your Batch Monitor / Instructor and will not clutter the Main Announcement Feed.`;
         }
         if (composerBox) {
           composerBox.style.display = 'flex';
@@ -3424,8 +3416,8 @@ export function renderDashboardBatchMonitoringHub() {
         }
         if (composerTitle) {
           composerTitle.innerHTML = isMonitorForActiveBatch
-            ? `<i class="fa-solid fa-user-shield" style="color:#7c3aed;"></i> Start or Broadcast a Mentor Guidance Note in Private Query Desk (${activeBatch})`
-            : `<i class="fa-solid fa-paper-plane" style="color:#7c3aed;"></i> Send a Real-Time Private Query Directly to Batch Monitor (${monitorDisplayName})`;
+            ? `<i class="fa-solid fa-user-shield" style="color:#7c3aed;"></i> Start or Broadcast a Mentor Guidance Note in Private Query Desk (${safeActiveBatchHtml})`
+            : `<i class="fa-solid fa-paper-plane" style="color:#7c3aed;"></i> Send a Real-Time Private Query Directly to Batch Monitor (${safeMonitorDisplayHtml})`;
         }
         if (msgInputEl) {
           msgInputEl.disabled = false;
@@ -3443,9 +3435,11 @@ export function renderDashboardBatchMonitoringHub() {
         : ((portalState.globalData && Array.isArray(portalState.globalData.users) && portalState.globalData.users.length > 0)
           ? portalState.globalData.users
           : ((portalState.globalData && Array.isArray(portalState.globalData.batchStudentRoster) && portalState.globalData.batchStudentRoster.length > 0) ? portalState.globalData.batchStudentRoster : []));
-      const allHistoryPool = (portalState.adminData && Array.isArray(portalState.adminData.results) && portalState.adminData.results.length > 0)
-        ? portalState.adminData.results
-        : ((portalState.globalData && Array.isArray(portalState.globalData.history) && portalState.globalData.history.length > 0) ? portalState.globalData.history : (portalState.allTestHistoryList || []));
+      const allHistoryPool = (portalState.adminData && Array.isArray(portalState.adminData.history) && portalState.adminData.history.length > 0)
+        ? portalState.adminData.history
+        : ((portalState.adminData && Array.isArray(portalState.adminData.results) && portalState.adminData.results.length > 0)
+          ? portalState.adminData.results
+          : ((portalState.globalData && Array.isArray(portalState.globalData.history) && portalState.globalData.history.length > 0) ? portalState.globalData.history : (portalState.allTestHistoryList || [])));
 
       const rosterMap = new Map();
       allUsersPool.forEach(u => {
@@ -4268,9 +4262,11 @@ export function sendBulkAutoNudgeToAllPendingStudents() {
         const allUsersPool = (portalState.adminData && Array.isArray(portalState.adminData.users) && portalState.adminData.users.length > 0)
           ? portalState.adminData.users
           : ((portalState.globalData && Array.isArray(portalState.globalData.users) && portalState.globalData.users.length > 0) ? portalState.globalData.users : []);
-        const allHistoryPool = (portalState.adminData && Array.isArray(portalState.adminData.results) && portalState.adminData.results.length > 0)
-          ? portalState.adminData.results
-          : ((portalState.globalData && Array.isArray(portalState.globalData.history) && portalState.globalData.history.length > 0) ? portalState.globalData.history : (portalState.allTestHistoryList || []));
+        const allHistoryPool = (portalState.adminData && Array.isArray(portalState.adminData.history) && portalState.adminData.history.length > 0)
+          ? portalState.adminData.history
+          : ((portalState.adminData && Array.isArray(portalState.adminData.results) && portalState.adminData.results.length > 0)
+            ? portalState.adminData.results
+            : ((portalState.globalData && Array.isArray(portalState.globalData.history) && portalState.globalData.history.length > 0) ? portalState.globalData.history : (portalState.allTestHistoryList || [])));
         const todayIso = getLocalDateString();
 
         allUsersPool.forEach(u => {
@@ -4799,22 +4795,37 @@ export function populateAllBatchSelectDropdowns(force = false) {
           if ([...monitorBatchSel.options].some(o => o.value === prevB)) monitorBatchSel.value = prevB;
         }
 
-        // Populate Admin Real-Time Batch Discussion Dropdown (Requirement #14: Restrict Monitor to their monitored batch only)
+        // Populate Admin Real-Time Batch Discussion Dropdown (Restrict Monitor & Restricted Admin strictly to permitted batches)
         const adminDiscBatchSel = document.getElementById('admin-batch-discussion-batch-select');
+        const curUidForScope = portalState.currentUser ? String(portalState.currentUser.userId || '').trim() : '';
+        const curRoleForScope = portalState.currentUser ? String(portalState.currentUser.role || '').toLowerCase() : '';
+        const rawAdminPermsForScope = curRoleForScope === 'admin' ? getEffectiveAdminRawPermissionsString(portalState.currentUser) : 'ALL';
+        const adminBatchScope = curRoleForScope === 'admin' ? getRestrictedAdminBatchScope(rawAdminPermsForScope) : { isRestricted: false };
         if (adminDiscBatchSel) {
-          const curUid = portalState.currentUser ? String(portalState.currentUser.userId || '').trim() : '';
-          const curRole = portalState.currentUser ? String(portalState.currentUser.role || '').toLowerCase() : '';
-          const isFullAdminOrSuper = curRole === 'superadmin' || curRole === 'admin';
-          const userMonitoredBatches = getUserMonitorBatchesList(curUid);
-          const allowedDiscBatches = isFullAdminOrSuper ? batches : (userMonitoredBatches.length > 0 ? userMonitoredBatches : batches);
-          const prevD = adminDiscBatchSel.value || (allowedDiscBatches[0] || 'RP-Trail');
+          const isSuper = curRoleForScope === 'superadmin';
+          const isAdmin = curRoleForScope === 'admin';
+          const userMonitoredBatches = getUserMonitorBatchesList(curUidForScope);
+          let allowedDiscBatches = [];
+          if (isSuper) {
+            allowedDiscBatches = batches;
+          } else if (isAdmin) {
+            allowedDiscBatches = adminBatchScope.isRestricted
+              ? batches.filter(b => isBatchAllowedForRestrictedAdmin(adminBatchScope, b))
+              : batches;
+          } else {
+            allowedDiscBatches = userMonitoredBatches;
+          }
+          const allowBroadcastAll = isSuper || (isAdmin && !adminBatchScope.isRestricted);
+          const prevD = adminDiscBatchSel.value || (allowedDiscBatches[0] || '');
           adminDiscBatchSel.innerHTML =
-            allowedDiscBatches.map(b => {
-              const mList = getBatchMonitorsList(b, monitorsMap);
-              const mNames = mList.length > 0 ? ` (Monitor${mList.length > 1 ? 's' : ''}: ${mList.map(m => m.userName || m.userId).join(', ')})` : '';
-              return `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}${escapeHtml(mNames)}</option>`;
-            }).join('') +
-            (isFullAdminOrSuper ? `<option value="ALL_BATCHES">🌐 All Batches (Broadcast to Every Batch)</option>` : '');
+            (allowedDiscBatches.length > 0
+              ? allowedDiscBatches.map(b => {
+                  const mList = getBatchMonitorsList(b, monitorsMap);
+                  const mNames = mList.length > 0 ? ` (Monitor${mList.length > 1 ? 's' : ''}: ${mList.map(m => m.userName || m.userId).join(', ')})` : '';
+                  return `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}${escapeHtml(mNames)}</option>`;
+                }).join('')
+              : `<option value="" disabled selected>⚠️ No Monitored Batches</option>`) +
+            (allowBroadcastAll ? `<option value="ALL_BATCHES">🌐 All Batches (Broadcast to Every Batch)</option>` : '');
           if ([...adminDiscBatchSel.options].some(o => o.value === prevD)) {
             adminDiscBatchSel.value = prevD;
           }
@@ -4892,17 +4903,28 @@ export function populateAllBatchSelectDropdowns(force = false) {
 
         const liveBatchSel = document.getElementById('live-test-target-batch');
         if (liveBatchSel) {
-          const prevVal = liveBatchSel.value || 'ALL';
-          liveBatchSel.innerHTML = `<option value="ALL">🌐 All Batches (All-India Open Window)</option>` +
-            batches.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
+          const prevVal = liveBatchSel.value || '';
+          const allowGlobalLive = curRoleForScope === 'superadmin' || (!adminBatchScope.isRestricted && canUseAllBatches);
+          const permittedLiveBatches = curRoleForScope === 'admin' && (adminBatchScope.isRestricted || !canUseAllBatches)
+            ? batches.filter(b => canAdminViewMaterialScope(rawAdminPermsForScope, { role: 'admin', accessLevel: 'user', targetBatch: b }).allowed)
+            : batches;
+          liveBatchSel.innerHTML = (allowGlobalLive ? `<option value="ALL">🌐 All Batches (All-India Open Window)</option>` : '') +
+            (permittedLiveBatches.length > 0
+              ? permittedLiveBatches.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('')
+              : (!allowGlobalLive ? `<option value="" disabled selected>No Permitted Batches</option>` : ''));
           if ([...liveBatchSel.options].some(o => o.value === prevVal)) liveBatchSel.value = prevVal;
         }
 
         const matBatchFilterSel = document.getElementById('admin-filter-material-batch');
         if (matBatchFilterSel) {
           const prevMatB = matBatchFilterSel.value || 'ALL';
-          matBatchFilterSel.innerHTML = `<option value="ALL">All Batches</option><option value="GLOBAL_ALL">Global (All Batches)</option>` +
-            batches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+          const canViewGlobalMats = curRoleForScope === 'superadmin' || canAdminViewMaterialScope(rawAdminPermsForScope, { role: 'admin', accessLevel: 'user', targetBatch: 'ALL' }).allowed;
+          const permittedMatFilterBatches = curRoleForScope === 'admin'
+            ? batches.filter(b => canAdminViewMaterialScope(rawAdminPermsForScope, { role: 'admin', accessLevel: 'user', targetBatch: b }).allowed)
+            : batches;
+          matBatchFilterSel.innerHTML = `<option value="ALL">All Permitted Batches</option>` +
+            (canViewGlobalMats ? `<option value="GLOBAL_ALL">Global (All Batches)</option>` : '') +
+            permittedMatFilterBatches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
           if ([...matBatchFilterSel.options].some(o => o.value === prevMatB)) matBatchFilterSel.value = prevMatB;
         }
 
@@ -5835,7 +5857,7 @@ export function renderAdminUsers() {
               </div>
               <div style="font-size:10.5px; color:${isAutoFreeTier ? '#d97706' : '#059669'}; font-weight:700; margin-top:4px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <span><i class="fa-solid fa-calendar-check"></i> <strong id="user-validity-badge-${safeEscape(uId)}">${safeEscape(safeGetValidity(u))}</strong></span>
-                <button type="button" class="rp-inline-link-btn" onclick="promptAdminQuickExtendUserValidity('${safeUidAttr}', '${safeNameAttr}')">Edit Validity</button>
+                <button type="button" class="rp-inline-link-btn" ${canEditTarget ? `onclick="promptAdminQuickExtendUserValidity('${safeUidAttr}', '${safeNameAttr}')"` : 'disabled style="opacity:0.45; cursor:not-allowed;" title="Only Superadmin can modify Admin/Superadmin accounts"'}>Edit Validity</button>
               </div>
               ${(() => {
                 const pNameLow = parentPreviewName.toLowerCase();
@@ -5870,7 +5892,7 @@ export function renderAdminUsers() {
             <td style="min-width: 165px; vertical-align: top;">
               <div style="display:flex; flex-direction:column; gap:6px; align-items:flex-start;">
                 <div style="display:flex; flex-wrap:wrap; gap:4px;">${assignedBadgesHtml}</div>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; color:#4f46e5; border-color:rgba(79,70,229,0.35); white-space:nowrap;" onclick="openAdminUserBatchManagerModal('${safeUidAttr}')">
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; color:#4f46e5; border-color:rgba(79,70,229,0.35); white-space:nowrap;${canEditTarget ? '' : ' opacity:0.45; cursor:not-allowed;'}" ${canEditTarget ? `onclick="openAdminUserBatchManagerModal('${safeUidAttr}')"` : 'disabled title="Only Superadmin can modify Admin/Superadmin accounts"'}>
                   <i class="fa-solid fa-layer-group"></i> Manage Batches
                 </button>
               </div>
@@ -6441,7 +6463,9 @@ export async function saveAdminEditedUserDetails() {
             });
           };
           syncNameRows(portalState.adminData?.testHistory);
+          syncNameRows(portalState.adminData?.history);
           syncNameRows(portalState.globalData?.testHistory);
+          syncNameRows(portalState.globalData?.history);
           syncNameRows(portalState.testHistoryData);
           if (portalState.currentUser && String(portalState.currentUser.userId || '').trim().toLowerCase() === targetUidLower) {
             portalState.currentUser.name = name;
@@ -7009,7 +7033,7 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
       }
       if (modalSubtitleEl) {
         modalSubtitleEl.innerText = isAdminRole
-          ? 'Configure granular access across all 19 Portal Navigation Tabs, all 16 Admin Panel Subtabs, Upload Types, Upload Batches, and Material Viewing Scope.'
+          ? 'Configure granular access across all 19 Portal Navigation Tabs, all 17 Admin Panel Subtabs, Upload Types, Upload Batches, and Material Viewing Scope.'
           : 'Configure which of the 7 Core Special Courses and Companion Portal Tabs are unlocked for this student. (Mistake Bank, Typing for Beginners & Saved MCQs remain available across all batches including Free Batch.)';
       }
       const lockedBanner = document.getElementById('superadmin-perm-locked-banner');
@@ -7054,7 +7078,7 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
       const parsedPerms = parseAdminPermissionConfig(mergedRawPerms);
 
       // 2. Populate all Admin Panel Subtabs — completely hide Admin sections for non-admin (student/member) users
-      const allAdminTabs = ['batch-discussion', 'content', 'livetests', 'books', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'scheduled-alerts', 'enterprise-ops'];
+      const allAdminTabs = ['batch-discussion', 'content', 'livetests', 'books', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'scheduled-alerts', 'enterprise-ops', 'power-suite'];
       const adminList = parsedPerms.subtabs === 'ALL' ? allAdminTabs : parsedPerms.subtabs;
 
       ['superadmin-admin-subtabs-perm-box', 'superadmin-admin-upload-types-perm-box', 'superadmin-admin-upload-batches-perm-box', 'superadmin-admin-material-access-perm-box'].forEach(boxId => {
@@ -7856,9 +7880,20 @@ export function getFilteredAdminFeedbackList() {
   }
 
   if (catFilter !== 'ALL') {
-    feedbackList = feedbackList.filter(f =>
-      String(f.Category || f.category || '').toLowerCase().includes(catFilter.toLowerCase())
-    );
+    const FEEDBACK_CATEGORY_GROUPS = [
+      ['need help regarding site', 'bug', 'technical', 'ui', 'error', 'issue'],
+      ['general query', 'general', 'doubt', 'feedback', 'suggestion', 'other'],
+      ['course / dictation material request', 'content', 'material', 'course', 'dictation', 'audio', 'video', 'pdf'],
+      ['exam / evaluation rule query', 'exam', 'evaluation', 'rule', 'cbt', 'typing', 'live']
+    ];
+    const filterLow = catFilter.toLowerCase().trim();
+    const matchedGroup = FEEDBACK_CATEGORY_GROUPS.find(grp => grp.some(tok => filterLow === tok || filterLow.includes(tok)));
+    feedbackList = feedbackList.filter(f => {
+      const catLow = String(f.Category || f.category || '').toLowerCase().trim();
+      if (!catLow) return false;
+      if (catLow === filterLow || catLow.includes(filterLow) || filterLow.includes(catLow)) return true;
+      return Boolean(matchedGroup && matchedGroup.some(tok => catLow === tok || catLow.includes(tok)));
+    });
   }
 
   if (statusFilter === 'replied') {
@@ -7980,7 +8015,11 @@ export function renderAdminFeedback() {
       <td style="padding:10px;"><span class="subtab-badge">${escapeHtml(category)}</span></td>
       <td style="padding:10px; max-width:320px; line-height:1.45;">
         <div>${escapeHtml(message)}</div>
-        ${safeAttachUrl ? `<div style="margin-top:6px;"><a href="${escapeHtml(safeAttachUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; color:var(--primary); text-decoration:none;"><i class="fa-solid fa-paperclip"></i> ${escapeHtml(attachName !== '-' ? attachName : 'View Attachment')}</a></div>` : ''}
+        ${safeAttachUrl
+          ? (safeAttachUrl.startsWith('data:image/')
+              ? `<div style="margin-top:6px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;"><img src="${escapeHtml(safeAttachUrl)}" alt="${escapeHtml(attachName !== '-' ? attachName : 'Attachment')}" style="width:44px; height:44px; object-fit:cover; border-radius:6px; border:1px solid var(--border); cursor:pointer;" onclick="if(typeof window.openShorthandPadLightbox==='function') window.openShorthandPadLightbox(this.src, '${escapeHtml((attachName !== '-' ? attachName : 'Feedback Attachment').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}');"><button type="button" class="rp-inline-link-btn" style="font-size:11.5px; font-weight:700;" onclick="const img=this.previousElementSibling; if(img && typeof window.openShorthandPadLightbox==='function') window.openShorthandPadLightbox(img.src, '${escapeHtml((attachName !== '-' ? attachName : 'Feedback Attachment').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}');"><i class="fa-solid fa-image"></i> ${escapeHtml(attachName !== '-' ? attachName : 'Preview Image')}</button></div>`
+              : `<div style="margin-top:6px;"><a href="${escapeHtml(safeAttachUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; color:var(--primary); text-decoration:none;"><i class="fa-solid fa-paperclip"></i> ${escapeHtml(attachName !== '-' ? attachName : 'View Attachment')}</a></div>`)
+          : ''}
       </td>
       <td class="mono-num" style="padding:10px; font-size:11.5px; color:var(--text-muted);">${escapeHtml(formattedDate)}</td>
       <td style="padding:10px; max-width:260px;">
@@ -10258,10 +10297,10 @@ export async function mergeSelectedLocalAudioFiles() {
               <a href="${blobUrl}" download="merged-dictation-${Date.now()}.wav" class="btn btn-primary btn-sm" style="text-decoration:none;">
                 <i class="fa-solid fa-download"></i> Download Merged WAV (${sizeMb} MB)
               </a>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('adm-upload-url').value = window.__lastMergedAdminWavUrl || ''; showToast('Filled merged audio URL for current session! For permanent hosting, upload the downloaded WAV to cloud storage and paste its link.');">
-                <i class="fa-solid fa-link"></i> Use in Session URL Box
+              <button type="button" class="btn btn-secondary btn-sm" disabled title="Temporary browser blob URLs expire on refresh — download the WAV and upload to permanent cloud storage first">
+                <i class="fa-solid fa-cloud-arrow-up"></i> Download &amp; Upload for Permanent Link
               </button>
-              <span style="font-size:11px; color:var(--text-muted);">Tip: Upload the downloaded WAV to your cloud storage and paste the permanent link above.</span>
+              <span style="font-size:11px; color:#b45309; font-weight:600;">Note: Temporary browser audio links cannot be saved permanently. Download the WAV above, upload to cloud storage, and paste the permanent HTTPS link.</span>
             </div>
           `;
         }
@@ -10668,8 +10707,17 @@ export function getFilteredAdminMaterials() {
       const batchFilter = batchFilterSelect ? batchFilterSelect.value : 'ALL';
       const accessFilter = accessFilterSelect ? accessFilterSelect.value : 'ALL';
       const allMaterials = sortMaterialsLatestFirst(portalState.adminData?.materials || []);
+      const curRoleForMats = String(portalState.currentUser?.role || '').toLowerCase();
+      const rawPermsForMats = curRoleForMats === 'admin' ? getEffectiveAdminRawPermissionsString(portalState.currentUser) : 'ALL';
 
-      let filtered = [...allMaterials];
+      let filtered = curRoleForMats === 'admin'
+        ? allMaterials.filter(m => canAdminViewMaterialScope(rawPermsForMats, {
+            role: 'admin',
+            accessLevel: m.AccessLevel || 'user',
+            targetBatch: m.TargetBatch || m.Batch || 'ALL',
+            materialType: m.Type || m.materialType || ''
+          }).allowed)
+        : [...allMaterials];
       if (search) {
         filtered = filtered.filter(m => {
           const title = String(m.Title || '').toLowerCase();

@@ -87,7 +87,7 @@
     }
 
 @keyframes marqueeRightToLeft {
-      0%, 8% {
+      0%, 28% {
         transform: translateX(0);
       }
       100% {

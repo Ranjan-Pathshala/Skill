@@ -8,7 +8,7 @@ import { portalState } from '../core/state.ts';
 import { apiCall, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { configureActiveTestModalChrome } from './mediaAndDictation.js';
 import { startTestTimer, updateLiveTypingStatusBar } from './typingAndEvaluation.js';
-import { formatLocalDate } from '../utils/formatting.ts';
+import { escapeHtml, formatLocalDate } from '../utils/formatting.ts';
 import {
   classifyHistoryRecordStream,
   classifyWeakOutlineCanonicalSource,
@@ -339,16 +339,8 @@ window.getWeakOutlinesVault = function() {
             }
             const parsed = raw ? JSON.parse(raw) : [];
             if (Array.isArray(parsed)) {
-                const { cleaned, mutated } = _normalizeAndSplitWeakVaultEntries(parsed, uid);
-                let finalRaw = raw;
-                if (mutated) {
-                    try {
-                        finalRaw = JSON.stringify(cleaned);
-                        localStorage.setItem(scopedKey, finalRaw);
-                    } catch (e) {}
-                    if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
-                }
-                _weakVaultMemoCache.key = `${uid}|${matsLen}|${ownHistLen}|${finalRaw}`;
+                const { cleaned } = _normalizeAndSplitWeakVaultEntries(parsed, uid);
+                _weakVaultMemoCache.key = `${uid}|${matsLen}|${ownHistLen}|${raw}`;
                 _weakVaultMemoCache.data = cleaned;
                 return cleaned;
             }
@@ -3346,14 +3338,16 @@ window.evaluateVoiceReadbackAgainstMaster = function() {
         const mWords = master.split(/\s+/);
         const sWords = spoken.split(/\s+/);
         let matched = 0;
-        const sSet = new Set(sWords.map(w => w.toLowerCase().replace(/[^a-z0-9]/g, '')));
+        const normalizeVoiceWord = (w) => String(w || '').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, '');
+        const sSet = new Set(sWords.map(normalizeVoiceWord).filter(Boolean));
         const wordTokensHtml = mWords.map(w => {
-            const norm = w.toLowerCase().replace(/[^a-z0-9]/g, '');
+            const norm = normalizeVoiceWord(w);
+            const safeW = escapeHtml(w);
             if (norm && sSet.has(norm)) {
                 matched++;
-                return `<span style="color: #059669; font-weight: 700;">${w}</span>`;
+                return `<span style="color: #059669; font-weight: 700;">${safeW}</span>`;
             }
-            return `<span style="background: rgba(225,29,72,0.14); color: #e11d48; padding: 1px 5px; border-radius: 5px; font-weight: 800;" title="Missed or misread in spoken read-back">${w}</span>`;
+            return `<span style="background: rgba(225,29,72,0.14); color: #e11d48; padding: 1px 5px; border-radius: 5px; font-weight: 800;" title="Missed or misread in spoken read-back">${safeW}</span>`;
         }).join(' ');
         const accuracy = ((matched / Math.max(1, mWords.length)) * 100).toFixed(1);
         diffBox.innerHTML = `

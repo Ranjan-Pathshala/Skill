@@ -2387,7 +2387,10 @@ export function scanAndNotifyRecentUploads24h(dashRes) {
         .split(/[,;|]+/)
         .map(b => b.trim().toLowerCase())
         .filter(Boolean);
-      const myBatchSet = new Set(myBatchList);
+      const monBatches = (typeof window.getUserMonitorBatchesList === 'function' && cu.userId)
+        ? window.getUserMonitorBatchesList(cu.userId).map(b => String(b || '').trim().toLowerCase()).filter(Boolean)
+        : [];
+      const myBatchSet = new Set([...myBatchList, ...monBatches]);
       const rawLiveTests = Array.isArray(dashRes.scheduledLiveTests) && dashRes.scheduledLiveTests.length > 0
         ? dashRes.scheduledLiveTests
         : (typeof window.getScheduledLiveTestsList === 'function' ? window.getScheduledLiveTestsList() : []);
@@ -2585,8 +2588,8 @@ export function mergeMaterialsByType(type, incomingMaterials, incomingSubtabs, o
             if (!m) return false;
             const pid = String(m.ID || m.id || '').trim().toLowerCase();
             if (!isMaterialTypeMatch(m.Type || m.type, normType)) return true;
-            // Preserve live-test unredacted materials of the same type if excluded from redacted catalog response
-            return Boolean(pid && !incomingIds.has(pid) && m.Locked === false);
+            // Only preserve live-test-hydrated items of the same type if excluded from redacted catalog response
+            return Boolean(pid && !incomingIds.has(pid) && (m._isLiveTestHydrated || m.liveTestId));
           });
           portalState.materialsData = [...others, ...normalizedIncoming];
         }
@@ -3348,7 +3351,7 @@ export function warmGasProxyOnce() {
         .then(r => {
           if (warmTimer) clearTimeout(warmTimer);
           const ct = String(r.headers.get('content-type') || '').toLowerCase();
-          if (r.status === 404 || r.status === 405 || r.status === 401 || r.status === 403 || !ct.includes('application/json')) {
+          if (r.status === 404 || r.status === 405 || !ct.includes('application/json')) {
             window._rpGasProxyUnavailable = true;
             window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
             if (r.status === 404 || r.status === 405) {
@@ -4494,6 +4497,7 @@ export function enqueueFailedTestSubmission(payload) {
       if (!queue.some(item => item.fingerprint === fingerprint)) {
         queue.push({
           id: 'FTQ-' + Date.now() + '-' + Math.floor(Math.random() * 999),
+          action: 'saveTestHistory',
           fingerprint,
           queuedAt: new Date().toISOString(),
           payload: { ...payload }

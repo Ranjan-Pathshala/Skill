@@ -2497,10 +2497,12 @@ export async function submitCbtExam(forceAutoSubmit = false) {
         const confTag = cbtQuestionConfidenceMap[idx] || (userAns !== undefined ? 'sure' : 'none');
         const subTopicTag = typeof window.classifyCbtQuestionSubTopic === 'function' ? window.classifyCbtQuestionSubTopic(q) : (q.section || 'General');
 
-        // Question-Level Time vs. Batch Average & Topper #1 Comparison + "Time Trap" Detection
-        const batchAvgSec = q.batchAvgSec || (18 + ((idx * 5) % 14));
-        const topperSec = q.topperSec || Math.max(7, Math.round(batchAvgSec * 0.62));
-        const isTimeTrap = qTimeSec > Math.max(32, Math.round(batchAvgSec * 1.45)) || (qTimeSec >= 25 && userAns !== q.correctIndex);
+        // Use real peer benchmarks only when provided; never fabricate batchAvgSec / topperSec
+        const batchAvgSec = Number(q.batchAvgSec) > 0 ? Number(q.batchAvgSec) : null;
+        const topperSec = Number(q.topperSec) > 0 ? Number(q.topperSec) : null;
+        const isTimeTrap = batchAvgSec
+          ? (qTimeSec > Math.max(32, Math.round(batchAvgSec * 1.45)) || (qTimeSec >= 25 && userAns !== q.correctIndex))
+          : (qTimeSec >= 35 && userAns !== q.correctIndex);
         if (isTimeTrap) timeTrapCount++;
 
         cbtQuestionsReview.push({
@@ -2540,8 +2542,8 @@ export async function submitCbtExam(forceAutoSubmit = false) {
         }
 
         const timeTrapBadgeHtml = isTimeTrap
-          ? `<span style="background:rgba(225,29,72,0.12); color:#e11d48; border:1px solid rgba(225,29,72,0.35); padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:900;"><i class="fa-solid fa-triangle-exclamation"></i> TIME TRAP (${qTimeSec}s vs Topper ${topperSec}s)</span>`
-          : `<span style="background:rgba(16,185,129,0.12); color:#059669; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:800;">⚡ Optimal Pace (${qTimeSec}s vs Topper ${topperSec}s)</span>`;
+          ? `<span style="background:rgba(225,29,72,0.12); color:#e11d48; border:1px solid rgba(225,29,72,0.35); padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:900;"><i class="fa-solid fa-triangle-exclamation"></i> TIME TRAP (${topperSec ? `${qTimeSec}s vs Topper ${topperSec}s` : `${qTimeSec}s spent`})</span>`
+          : `<span style="background:rgba(16,185,129,0.12); color:#059669; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:800;">⚡ Optimal Pace (${topperSec ? `${qTimeSec}s vs Topper ${topperSec}s` : `${qTimeSec}s`})</span>`;
 
         const shortcutNote = q.shortcutTrick || q.explanation || 'Use option elimination and core concept verification for rapid 12-second solving.';
         const safeSection = escapeHtml(q.section || 'General');
@@ -2575,9 +2577,9 @@ export async function submitCbtExam(forceAutoSubmit = false) {
             <div style="font-size:12px; color:#16a34a; font-weight:700;">✔ Correct Option: (${String.fromCharCode(65 + q.correctIndex)}) ${safeCorrectOpt}</div>
             ${userAns !== undefined && userAns !== q.correctIndex ? `<div style="font-size:12px; color:#dc2626; font-weight:700;">✖ Your Answer: (${String.fromCharCode(65 + userAns)}) ${safeUserOpt}</div>` : ''}
             <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:11px; font-weight:700; color:var(--secondary); background:var(--surface); padding:6px 10px; border-radius:8px; border:1px solid var(--border); margin-top:8px;">
-              <span>⏱️ Your Time: <strong>${qTimeSec}s</strong></span>
-              <span>👥 Batch Avg: <strong>${batchAvgSec}s</strong></span>
-              <span style="color:#059669;">🏆 Topper #1 Time: <strong>${topperSec}s</strong></span>
+              <span>⏱️ Time Spent: <strong>${qTimeSec}s</strong></span>
+              ${batchAvgSec ? `<span>👥 Batch Avg: <strong>${batchAvgSec}s</strong></span>` : ''}
+              ${topperSec ? `<span style="color:#059669;">🏆 Topper #1 Time: <strong>${topperSec}s</strong></span>` : ''}
             </div>
             <div style="font-size:12px; color:var(--text-muted); margin-top:8px; padding:8px 10px; background:rgba(79,70,229,0.05); border-left:3px solid #4f46e5; border-radius:6px;">
               <strong>💡 Concept Solution &amp; Shortcut Trick:</strong> ${safeShortcutNote}
@@ -2783,20 +2785,32 @@ export async function submitCbtExam(forceAutoSubmit = false) {
           });
           const sectionBreakdown = computeCbtSectionTimeAnalytics(cbtQuestionsReview, cbtAnswerMap, cbtSectionSecondsMap);
           const allHistPool = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [];
+          const peerPool = Array.isArray(portalState.globalData?.history) && portalState.globalData.history.length > 0
+            ? portalState.globalData.history
+            : (Array.isArray(portalState.globalData?.cbtLeaderboard) ? portalState.globalData.cbtLeaderboard : []);
           const myBatchStr = portalState.currentUser?.batch || 'RP-Trail';
           const myUidStr = portalState.currentUser?.userId || 'GUEST';
-          const peerCbtRows = allHistPool
-            .filter((h) => String(h.TestType || h.testType || '').toLowerCase().includes('cbt'))
-            .map((h) => ({
-              userId: String(h.UserID || h.userId || ''),
+          const combinedHist = [...peerPool, ...allHistPool];
+          const seenHistSigs = new Set();
+          const peerCbtRows = [];
+          combinedHist.forEach((h) => {
+            if (!h || !String(h.TestType || h.testType || h.ExamName || h.examName || '').toLowerCase().includes('cbt')) return;
+            const rUid = String(h.UserID || h.userId || '').trim();
+            const rSig = String(h.HistoryID || h.historyId || `${rUid.toLowerCase()}|${h.Date || h.date || ''}|${h.MarksObtained ?? ''}`);
+            if (seenHistSigs.has(rSig)) return;
+            seenHistSigs.add(rSig);
+            peerCbtRows.push({
+              userId: rUid,
               batch: String(h.Batch || h.batch || 'RP-Trail'),
               score: Number(h.MarksObtained ?? h.marksObtained ?? h.AccuracyPercentage ?? 0)
-            }));
+            });
+          });
           peerCbtRows.push({
             userId: String(myUidStr),
             batch: String(myBatchStr),
             score: Number(netScore || 0)
           });
+          const distinctPeerCount = new Set(peerCbtRows.map(r => String(r.userId || '').toLowerCase()).filter(Boolean)).size;
           const percentileInfo = computeBatchAndAllIndiaPercentile(peerCbtRows, String(myUidStr), String(myBatchStr));
           const secTableHtml = sectionBreakdown.length > 0 ? `
             <div style="width:100%; max-width:680px; text-align:left; margin-top:6px; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--background);">
@@ -2810,7 +2824,8 @@ export async function submitCbtExam(forceAutoSubmit = false) {
                 </table>
               </div>
             </div>` : '';
-          const percentileHtml = `
+          const hasPeerBenchmarks = distinctPeerCount > 1;
+          const percentileHtml = hasPeerBenchmarks ? `
             <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center; width:100%; max-width:680px;">
               <div style="flex:1 1 200px; padding:8px 12px; border-radius:9px; background:rgba(37,99,235,0.08); border:1px solid rgba(37,99,235,0.25); font-size:12px;">
                 <div style="color:var(--text-muted); font-size:10.5px; font-weight:700;">BATCH RANK (${escapeHtml(myBatchStr)})</div>
@@ -2819,6 +2834,12 @@ export async function submitCbtExam(forceAutoSubmit = false) {
               <div style="flex:1 1 200px; padding:8px 12px; border-radius:9px; background:rgba(16,185,129,0.09); border:1px solid rgba(16,185,129,0.28); font-size:12px;">
                 <div style="color:var(--text-muted); font-size:10.5px; font-weight:700;">ALL-INDIA PORTAL PERCENTILE</div>
                 <strong style="color:#059669; font-size:14px;">#${percentileInfo.allIndiaRank} of ${percentileInfo.allIndiaTotal} · ${percentileInfo.allIndiaPercentile}%ile</strong>
+              </div>
+            </div>` : `
+            <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center; width:100%; max-width:680px;">
+              <div style="flex:1 1 260px; padding:8px 12px; border-radius:9px; background:rgba(37,99,235,0.08); border:1px solid rgba(37,99,235,0.25); font-size:12px;">
+                <div style="color:var(--text-muted); font-size:10.5px; font-weight:700;">PERSONAL ATTEMPT STANDING (${escapeHtml(myBatchStr)})</div>
+                <strong style="color:var(--primary); font-size:14px;">#${percentileInfo.allIndiaRank} across ${percentileInfo.allIndiaTotal} personal attempt(s)</strong>
               </div>
             </div>`;
           resSec.innerHTML = `
@@ -2880,14 +2901,14 @@ export async function submitCbtExam(forceAutoSubmit = false) {
         if (typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab();
       }
       const compactCbtReview = Array.isArray(cbtQuestionsReview)
-        ? cbtQuestionsReview.map((qr) => ({
-            qIndex: qr.qIndex,
-            id: qr.id,
+        ? cbtQuestionsReview.map((qr, idx) => ({
+            qIndex: qr.qIndex !== undefined ? qr.qIndex : idx,
+            id: qr.id || (`Q-${idx + 1}`),
             section: qr.section,
             subTopic: qr.subTopic,
-            qText: String(qr.qText || '').slice(0, 600),
+            qText: String(qr.qText || qr.q || qr.qEn || '').slice(0, 600),
             options: Array.isArray(qr.options) ? qr.options.map((o) => String(o || '').slice(0, 220)) : [],
-            correctIndex: qr.correctIndex,
+            correctIndex: qr.correctIndex !== undefined ? qr.correctIndex : qr.correctAnswer,
             userChoice: qr.userChoice,
             timeSpentSec: qr.timeSpentSec,
             confidenceTag: qr.confidenceTag,
@@ -3918,19 +3939,27 @@ window.switchCbtNotebookMode = function(mode) {
         window.renderCbtSavedMcqsNotebookList();
     };
 
-window.scheduleSpacedRepetitionMcq = function(sourceMode, idx, days) {
+window.scheduleSpacedRepetitionMcq = function(sourceMode, idxOrKey, days) {
         const d = Number(days) || 1;
         const list = sourceMode === 'flashcards' ? window.getCbtMistakeHistoryBank() : window.getCbtBookmarkedMcqs();
-        if (!list[idx]) return;
-        list[idx].srsIntervalDays = d;
-        list[idx].nextReviewTs = Date.now() + (d * 24 * 60 * 60 * 1000);
-        list[idx].lastReviewedAt = new Date().toLocaleDateString('en-IN');
+        let targetIdx = -1;
+        if (typeof idxOrKey === 'number' && Number.isInteger(idxOrKey) && list[idxOrKey]) {
+            targetIdx = idxOrKey;
+        } else {
+            const keyStr = String(idxOrKey || '').trim();
+            targetIdx = list.findIndex(item => String(item.q || item.qEn || '').trim() === keyStr);
+        }
+        if (targetIdx < 0 || !list[targetIdx]) return;
+        list[targetIdx].srsIntervalDays = d;
+        list[targetIdx].nextReviewTs = Date.now() + (d * 24 * 60 * 60 * 1000);
+        list[targetIdx].lastReviewedAt = new Date().toLocaleDateString('en-IN');
         if (sourceMode === 'flashcards') {
             window.saveCbtMistakeHistoryBank(list);
         } else {
             window.saveCbtBookmarkedMcqs(list);
         }
         window.renderCbtSavedMcqsNotebookList();
+        if (typeof window.renderDedicatedCbtRevisionTab === 'function') window.renderDedicatedCbtRevisionTab();
         if (typeof showToast === 'function') showToast(`Scheduled for Spaced-Repetition Review in +${d} day(s)!`, 'success');
     };
 
@@ -3945,9 +3974,11 @@ window.renderCbtSavedMcqsNotebookList = function() {
         if (modeSelect && modeSelect.value !== activeMode) {
             modeSelect.value = activeMode;
         }
+        const taggedBookmarks = window.getCbtBookmarkedMcqs().map(item => ({ ...item, _nbSource: 'bookmarks' }));
+        const taggedMistakes = window.getCbtMistakeHistoryBank().map(item => ({ ...item, _nbSource: 'flashcards' }));
         const rawList = activeMode === 'bookmarks'
-            ? window.getCbtBookmarkedMcqs()
-            : [...window.getCbtMistakeHistoryBank(), ...window.getCbtBookmarkedMcqs()];
+            ? taggedBookmarks
+            : [...taggedMistakes, ...taggedBookmarks];
 
         const list = [];
         const seen = new Set();
@@ -4012,7 +4043,9 @@ window.renderCbtSavedMcqsNotebookList = function() {
             const ansIdx = Number(item.answer ?? item.correctIndex ?? 0);
             const ansText = opts[ansIdx] !== undefined ? opts[ansIdx] : item.answer;
             const srsDays = Number(item.srsIntervalDays || 1);
-            const modeKey = isFlashcardMode ? 'flashcards' : 'bookmarks';
+            const modeKey = item._nbSource === 'flashcards' ? 'flashcards' : 'bookmarks';
+            const rawKey = String(item.q || item.qEn || '').trim();
+            const safeJsKey = JSON.stringify(rawKey).replace(/"/g, '&quot;');
 
             return `
                 <div class="srs-flashcard-item">
@@ -4024,11 +4057,11 @@ window.renderCbtSavedMcqsNotebookList = function() {
                         </div>
                         <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                             <span style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); margin-right: 2px;">Next Review:</span>
-                            <button type="button" onclick="scheduleSpacedRepetitionMcq('${modeKey}', ${idx}, 1)" style="padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 11px; font-weight: 800; cursor: pointer; background: ${srsDays===1?'#e11d48':'var(--background)'}; color: ${srsDays===1?'#fff':'var(--secondary)'};">1d</button>
-                            <button type="button" onclick="scheduleSpacedRepetitionMcq('${modeKey}', ${idx}, 3)" style="padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 11px; font-weight: 800; cursor: pointer; background: ${srsDays===3?'#d97706':'var(--background)'}; color: ${srsDays===3?'#fff':'var(--secondary)'};">3d</button>
-                            <button type="button" onclick="scheduleSpacedRepetitionMcq('${modeKey}', ${idx}, 7)" style="padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 11px; font-weight: 800; cursor: pointer; background: ${srsDays===7?'#059669':'var(--background)'}; color: ${srsDays===7?'#fff':'var(--secondary)'};">7d</button>
-                            <button type="button" onclick="scheduleSpacedRepetitionMcq('${modeKey}', ${idx}, 14)" style="padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 11px; font-weight: 800; cursor: pointer; background: ${srsDays===14?'#4f46e5':'var(--background)'}; color: ${srsDays===14?'#fff':'var(--secondary)'};">14d</button>
-                            ${!isFlashcardMode ? `<button type="button" onclick="removeBookmarkFromCbtNotebook(${idx})" style="padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(225,29,72,0.3); background: rgba(225,29,72,0.1); color: #e11d48; font-size: 11px; font-weight: 800; cursor: pointer; margin-left: 4px;"><i class="fa-solid fa-trash-can"></i></button>` : ''}
+                            <button type="button" onclick="scheduleSpacedRepetitionMcq('${modeKey}', ${safeJsKey}, 1)" style="padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 11px; font-weight: 800; cursor: pointer; background: ${srsDays===1?'#e11d48':'var(--background)'}; color: ${srsDays===1?'#fff':'var(--secondary)'};">1d</button>
+                            <button type="button" onclick="scheduleSpacedRepetitionMcq('${modeKey}', ${safeJsKey}, 3)" style="padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 11px; font-weight: 800; cursor: pointer; background: ${srsDays===3?'#d97706':'var(--background)'}; color: ${srsDays===3?'#fff':'var(--secondary)'};">3d</button>
+                            <button type="button" onclick="scheduleSpacedRepetitionMcq('${modeKey}', ${safeJsKey}, 7)" style="padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 11px; font-weight: 800; cursor: pointer; background: ${srsDays===7?'#059669':'var(--background)'}; color: ${srsDays===7?'#fff':'var(--secondary)'};">7d</button>
+                            <button type="button" onclick="scheduleSpacedRepetitionMcq('${modeKey}', ${safeJsKey}, 14)" style="padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 11px; font-weight: 800; cursor: pointer; background: ${srsDays===14?'#4f46e5':'var(--background)'}; color: ${srsDays===14?'#fff':'var(--secondary)'};">14d</button>
+                            ${!isFlashcardMode ? `<button type="button" onclick="removeBookmarkFromCbtNotebook({ source: '${modeKey}', key: ${safeJsKey} })" style="padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(225,29,72,0.3); background: rgba(225,29,72,0.1); color: #e11d48; font-size: 11px; font-weight: 800; cursor: pointer; margin-left: 4px;"><i class="fa-solid fa-trash-can"></i></button>` : ''}
                         </div>
                     </div>
                     <div style="font-size: 14px; font-weight: 800; color: var(--secondary); margin-bottom: 10px; line-height: 1.5;">Q${idx + 1}. ${escapeHtml(item.q || item.qEn || '')}</div>
@@ -4056,17 +4089,47 @@ window.renderCbtSavedMcqsNotebookList = function() {
         }).join('');
     };
 
-window.removeBookmarkFromCbtNotebook = function(idx, skipConfirm = false) {
+window.removeBookmarkFromCbtNotebook = function(idxOrTarget, skipConfirm = false) {
         const doRemove = () => {
-            const list = window.getCbtBookmarkedMcqs();
-            list.splice(idx, 1);
-            window.saveCbtBookmarkedMcqs(list);
+            if (idxOrTarget && typeof idxOrTarget === 'object') {
+                const src = idxOrTarget.source === 'flashcards' ? 'flashcards' : 'bookmarks';
+                const keyStr = String(idxOrTarget.key || '').trim();
+                const list = src === 'flashcards' ? window.getCbtMistakeHistoryBank() : window.getCbtBookmarkedMcqs();
+                const matchIdx = list.findIndex(item => String(item.q || item.qEn || '').trim() === keyStr);
+                if (matchIdx >= 0) {
+                    list.splice(matchIdx, 1);
+                    if (src === 'flashcards') window.saveCbtMistakeHistoryBank(list);
+                    else window.saveCbtBookmarkedMcqs(list);
+                }
+            } else if (typeof idxOrTarget === 'string') {
+                const keyStr = idxOrTarget.trim();
+                const bList = window.getCbtBookmarkedMcqs();
+                const bIdx = bList.findIndex(item => String(item.q || item.qEn || '').trim() === keyStr);
+                if (bIdx >= 0) {
+                    bList.splice(bIdx, 1);
+                    window.saveCbtBookmarkedMcqs(bList);
+                } else {
+                    const mList = window.getCbtMistakeHistoryBank();
+                    const mIdx = mList.findIndex(item => String(item.q || item.qEn || '').trim() === keyStr);
+                    if (mIdx >= 0) {
+                        mList.splice(mIdx, 1);
+                        window.saveCbtMistakeHistoryBank(mList);
+                    }
+                }
+            } else {
+                const idx = Number(idxOrTarget);
+                const list = window.getCbtBookmarkedMcqs();
+                if (Number.isInteger(idx) && idx >= 0 && idx < list.length) {
+                    list.splice(idx, 1);
+                    window.saveCbtBookmarkedMcqs(list);
+                }
+            }
             window.renderCbtSavedMcqsNotebookList();
             if (typeof window.renderDedicatedCbtRevisionTab === 'function') window.renderDedicatedCbtRevisionTab();
         };
         if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
             window.rpConfirmDelete(
-                'Delete Saved Bookmark?',
+                'Delete Saved MCQ?',
                 'Are you sure you want to remove this saved MCQ from your Revision Logbook?',
                 doRemove
             );

@@ -19,7 +19,7 @@ import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from
 import { buildDirectNativeDownloadUrl, buildProtectedMediaProxyUrl, buildStaticHostPdfEmbedCandidates, classifyUniversalResourceUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, sliceUnexpected200RangeResponse } from '../utils/mediaProxy.ts';
 import { getCachedMaterialBytes, putCachedMaterialBytes } from '../utils/materialCache.ts';
 import { computeNormalizedWordRangeTimeline, mapUnifiedOffsetToTrackTarget, normalizeTrackSegments } from '../utils/audioRangeTimeline.ts';
-import { canAdminViewMaterialScope, parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
+import { canAdminViewMaterialScope, isMemberAllowedForMaterialBatch, parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 import { ensurePdfJs, ensurePdfLib } from '../utils/lazyScripts.ts';
 import { normalizeUniversalSourceUrl } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
@@ -2275,7 +2275,16 @@ export function populateAdminLiveTestRankSelector() {
       const batchSel = document.getElementById('admin-livetest-rank-batch');
       if (!sel) return;
       const prev = sel.value;
-      const list = getScheduledLiveTestsList();
+      const roleLow = String(portalState.currentUser?.role || '').toLowerCase().trim();
+      const rawAdminPerms = roleLow === 'admin' ? getEffectiveAdminRawPermissionsString(portalState.currentUser) : 'ALL';
+      const rawList = getScheduledLiveTestsList();
+      const list = roleLow === 'admin'
+        ? rawList.filter((lt) => canAdminViewMaterialScope(rawAdminPerms, {
+            role: 'admin',
+            accessLevel: 'user',
+            targetBatch: lt?.targetBatch || 'ALL'
+          }).allowed)
+        : rawList;
       sel.innerHTML = `<option value="">-- Select a Live Test --</option>` +
         list.map(lt => `<option value="${escapeHtml(lt.id)}">[${escapeHtml((lt.category || 'test').toUpperCase())}] ${escapeHtml(lt.title)}</option>`).join('');
       if (prev && Array.from(sel.options).some(o => o.value === prev)) {
@@ -2285,10 +2294,22 @@ export function populateAdminLiveTestRankSelector() {
       }
       if (batchSel) {
         const prevB = batchSel.value || 'ALL';
-        const batches = ['RP-Trail', ...(typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [])];
-        batchSel.innerHTML = `<option value="ALL">All Batches</option>` +
-          batches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
-        if (Array.from(batchSel.options).some(o => o.value === prevB)) batchSel.value = prevB;
+        const allBatches = ['RP-Trail', ...(typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [])];
+        const visibleBatches = roleLow === 'admin'
+          ? allBatches.filter((b) => canAdminViewMaterialScope(rawAdminPerms, {
+              role: 'admin',
+              accessLevel: 'user',
+              targetBatch: b
+            }).allowed)
+          : allBatches;
+        const canShowAll = roleLow === 'superadmin' || visibleBatches.length === allBatches.length;
+        batchSel.innerHTML = (canShowAll ? `<option value="ALL">All Batches</option>` : '') +
+          visibleBatches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+        if (Array.from(batchSel.options).some(o => o.value === prevB)) {
+          batchSel.value = prevB;
+        } else if (visibleBatches.length > 0 && !canShowAll) {
+          batchSel.value = visibleBatches[0];
+        }
       }
     }
 
@@ -2324,7 +2345,7 @@ export async function loadAdminLiveTestRanks(forceServer = true) {
       const ltId = sel ? String(sel.value || '').trim() : '';
       if (!ltId) {
         window._adminLiveTestRanksCache = [];
-        if (tbody) tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:22px; color:var(--text-muted);">Select a Live Test above to view student rankings.</td></tr>`;
+        if (tbody) tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:22px; color:var(--text-muted);">Select a Live Test above to view student rankings.</td></tr>`;
         if (summaryEl) summaryEl.textContent = '';
         return;
       }
@@ -3327,9 +3348,16 @@ const _liveTestMaterialPrewarmFailed = new Set();
 function _prewarmUnhydratedLiveTestMaterials(items) {
       if (!Array.isArray(items) || items.length === 0) return;
       if (typeof resolveOrHydrateMaterialRecord !== 'function') return;
+      const callerRolePre = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+      const isStaffPre = callerRolePre === 'admin' || callerRolePre === 'superadmin';
+      const nowPreMs = Date.now();
       const toHydrate = [];
       items.forEach((lt) => {
         if (!lt) return;
+        if (!isStaffPre && lt.startTime) {
+          const sPreMs = new Date(lt.startTime).getTime();
+          if (!isNaN(sPreMs) && sPreMs > nowPreMs) return;
+        }
         const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type, lt);
         if (catLow === 'combined' && Array.isArray(lt.combinedParts)) {
           lt.combinedParts.forEach((part) => {
@@ -3446,7 +3474,10 @@ export function renderDedicatedLiveTestsTab() {
         ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
         : 'RP-Trail';
 
-      const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
+      const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => {
+        const low = b.trim().toLowerCase();
+        return low === 'rp-trial' ? 'rp-trail' : low;
+      }).filter(Boolean));
       const isBatchLockedForUser = (lt) => {
         const uRole = String(portalState.currentUser?.role || '').toLowerCase();
         if (uRole === 'superadmin') return false;
@@ -3461,8 +3492,17 @@ export function renderDedicatedLiveTestsTab() {
         const tb = String(lt.targetBatch || 'ALL').trim();
         const tbNorm = tb.toLowerCase().replace(/[\s-]+/g, '_');
         if (!tb || ['all', 'all_batches', 'all_india', 'everyone', 'open', 'public'].includes(tbNorm)) return false;
-        const targets = tb.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
-        return !targets.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public'].includes(t) || myBatchSet.has(t));
+        const targets = tb.split(/[,;|]/).map(b => {
+          const low = b.trim().toLowerCase();
+          return low === 'rp-trial' ? 'rp-trail' : low;
+        }).filter(Boolean);
+        if (targets.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public'].includes(t) || myBatchSet.has(t))) {
+          return false;
+        }
+        if (uRole === 'member' && isMemberAllowedForMaterialBatch(portalState.currentUser, targets, portalState.globalData?.batchCreatedAtMap || null)) {
+          return false;
+        }
+        return true;
       };
       const _parseLtMs = (val) => {
         const ms = new Date(val).getTime();
@@ -4115,7 +4155,13 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
   const myBatch = typeof getUserAssignedBatch === 'function'
     ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
     : 'RP-Trail';
-  const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
+  const monBatchesRem = (typeof window.getUserMonitorBatchesList === 'function' && portalState.currentUser.userId)
+    ? window.getUserMonitorBatchesList(portalState.currentUser.userId).map(b => String(b || '').trim().toLowerCase()).filter(Boolean)
+    : [];
+  const myBatchSet = new Set([
+    ...String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean),
+    ...monBatchesRem
+  ]);
   const eligible = sourcePool.filter(lt => {
     if (!lt || !lt.startTime || !lt.endTime) return false;
     const eMs = new Date(lt.endTime).getTime();
@@ -4490,15 +4536,24 @@ export async function launchScheduledLiveTest(liveTestId) {
           return;
         }
         const isLauncherAdmin = portalState.currentUser && ['admin', 'superadmin'].includes(String(portalState.currentUser.role || '').toLowerCase());
+        const launcherRoleLow = String(portalState.currentUser?.role || '').toLowerCase().trim();
         const tbLaunch = String(lt.targetBatch || 'ALL').trim();
         const tbLaunchNorm = tbLaunch.toLowerCase().replace(/[\s-]+/g, '_');
         if (!isLauncherAdmin && tbLaunch && !['all', 'all_batches', 'all_india', 'everyone', 'open', 'public'].includes(tbLaunchNorm)) {
           const myBatchLaunch = portalState.currentUser && typeof getUserAssignedBatch === 'function'
             ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
             : 'RP-Trail';
-          const mySetLaunch = new Set(String(myBatchLaunch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
-          const targetsLaunch = tbLaunch.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
-          if (!targetsLaunch.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public'].includes(t) || mySetLaunch.has(t))) {
+          const mySetLaunch = new Set(String(myBatchLaunch || 'RP-Trail').split(/[,;|]/).map(b => {
+            const low = b.trim().toLowerCase();
+            return low === 'rp-trial' ? 'rp-trail' : low;
+          }).filter(Boolean));
+          const targetsLaunch = tbLaunch.split(/[,;|]/).map(b => {
+            const low = b.trim().toLowerCase();
+            return low === 'rp-trial' ? 'rp-trail' : low;
+          }).filter(Boolean);
+          const hasDirectLaunchAccess = targetsLaunch.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public'].includes(t) || mySetLaunch.has(t));
+          const hasMemberLaunchAccess = launcherRoleLow === 'member' && isMemberAllowedForMaterialBatch(portalState.currentUser, targetsLaunch, portalState.globalData?.batchCreatedAtMap || null);
+          if (!hasDirectLaunchAccess && !hasMemberLaunchAccess) {
             showToast(`🔒 Locked: This Live Test is restricted to Batch: ${tbLaunch}.`);
             return;
           }
@@ -18098,6 +18153,17 @@ window.uploadShorthandPadToServer = async function() {
                     loadShorthandPadsFromServer('batchhub', false);
                     loadShorthandPadsFromServer('admin', false);
                 }
+                window.__uploadedShorthandPadDataUrl = '';
+                window.__uploadedShorthandPadPhotoDataUrl = '';
+                if (noteEl) noteEl.value = '';
+                if (diagEl) diagEl.selectedIndex = 0;
+                const padFileInp = document.getElementById('steno-pad-camera-input');
+                if (padFileInp) padFileInp.value = '';
+                const padPreview = document.getElementById('shorthand-pad-preview-img');
+                if (padPreview) {
+                    padPreview.src = '';
+                    padPreview.style.display = 'none';
+                }
             } else {
                 throw new Error((res && (res.message || res.error)) || 'Upload failed on server');
             }
@@ -18108,19 +18174,6 @@ window.uploadShorthandPadToServer = async function() {
             }
             if (typeof showToast === 'function') showToast('Could not upload shorthand pad: ' + (err.message || err), true);
         } finally {
-            window.__uploadedShorthandPadDataUrl = '';
-            window.__uploadedShorthandPadPhotoDataUrl = '';
-            if (noteEl) noteEl.value = '';
-            if (diagEl) diagEl.selectedIndex = 0;
-            const padFileInp = document.getElementById('shorthand-pad-file-input');
-            if (padFileInp) padFileInp.value = '';
-            const padCameraInp = document.getElementById('shorthand-pad-camera-input');
-            if (padCameraInp) padCameraInp.value = '';
-            const padPreview = document.getElementById('shorthand-pad-preview-img');
-            if (padPreview) {
-                padPreview.src = '';
-                padPreview.style.display = 'none';
-            }
             if (btn) {
                 btn.disabled = false;
                 btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> Upload to Monitor &amp; Admin';
@@ -19788,14 +19841,6 @@ export function findMatchingShorthandPadForHistoryItem(historyItem) {
         title: exact.PassageTitle || exact.Title || exact.MaterialTitle || 'Shorthand Pad'
       };
     }
-    const latestForUser = pools.find((p) => uid && String(p.UserID || p.userId || '').trim() === uid && getPadImg(p));
-    if (latestForUser) {
-      return {
-        id: latestForUser.ID || latestForUser.id || latestForUser.padId || ('PAD-' + Date.now()),
-        imageUrl: getPadImg(latestForUser),
-        title: latestForUser.PassageTitle || latestForUser.Title || latestForUser.MaterialTitle || 'Student Shorthand Pad'
-      };
-    }
     return null;
   }
 
@@ -20167,6 +20212,8 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
 
         if (statusEl) statusEl.textContent = 'Saving annotation...';
         if (typeof apiCall === 'function') {
+          const origSrc = String(imgEl?.dataset?.rpOrigSrc || '');
+          const shouldAttachOverlay = Boolean(origSrc.startsWith('data:image/') && !(pad && pad.imageUrl));
           await apiCall('saveShorthandPadAnnotation', {
             padId: payload.padId,
             testResultId: payload.testResultId,
@@ -20174,6 +20221,7 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
             feedbackNote: payload.feedbackNote,
             strokesCount: strokes.length,
             strokes: strokes.slice(0, 200),
+            ...(shouldAttachOverlay ? { overlayDataUrl: origSrc } : {}),
             annotationSummary: `${strokes.length} stroke(s) | ${payload.feedbackNote || 'Annotated'}`,
             annotatedBy: payload.annotatedBy
           }, true);

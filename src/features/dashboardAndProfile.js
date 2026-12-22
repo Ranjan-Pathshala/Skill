@@ -111,8 +111,6 @@ export function setupAuthenticatedUI() {
       if (profNameEl) profNameEl.value = portalState.currentUser.name || '';
       if (profEmailEl) profEmailEl.value = portalState.currentUser.email || '';
       if (profMobileEl) profMobileEl.value = portalState.currentUser.mobile || '';
-      const mfaPinIn = document.getElementById('prof-mfa-pin');
-      if (mfaPinIn) mfaPinIn.value = prefs.mfaPin || '';
       if (typeof syncProfileTabUI === 'function') {
         syncProfileTabUI();
       } else if (typeof syncProfileParentDetailsInputs === 'function') {
@@ -3183,7 +3181,7 @@ export function renderUserPerformanceChart() {
         : (portalState.allTestHistoryList && portalState.allTestHistoryList.length > 0 ? portalState.allTestHistoryList : (portalState.globalData.history || []));
 
       const userHistory = portalState.currentUser
-        ? rawHistory.filter(h => String(h.UserID || h.userId || '').trim() === String(portalState.currentUser.userId).trim())
+        ? rawHistory.filter(h => String(h.UserID || h.userId || '').trim().toLowerCase() === String(portalState.currentUser.userId || '').trim().toLowerCase())
         : rawHistory;
 
       const sortedHistory = [...userHistory].sort((a, b) => {
@@ -4742,7 +4740,10 @@ export function renderPitmanSubtabs() {
       );
       const countBySub = {};
       pitmanMats.forEach(m => {
-        const sKey = String(m.Subtab || m.subtab || '').trim().toLowerCase();
+        const subRaw = String(m.Subtab || m.subtab || '').trim();
+        const catRaw = String(m.Category || m.category || '').trim();
+        const resolved = (subRaw && subRaw !== '-') ? subRaw : ((catRaw && catRaw !== '-') ? catRaw : 'General');
+        const sKey = resolved.toLowerCase();
         if (sKey) countBySub[sKey] = (countBySub[sKey] || 0) + 1;
       });
 

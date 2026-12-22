@@ -718,7 +718,7 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
   const __navRoleGuardStr = String(portalState.currentUser.role || 'user').toLowerCase().trim();
   const __navIsAuthorizedAdmin = isAdminOrAboveUser(portalState.currentUser);
   const __routeGuard = canUserAccessRouteTab(portalState.currentUser, tabName === 'analytics' ? 'admin' : tabName);
-  if (((tabName === 'admin' || tabName === 'analytics') && !__navIsAuthorizedAdmin) || (!__routeGuard.allowed && tabName !== 'analytics' && tabName !== 'batchhub' && tabName !== 'weak-vault' && tabName !== 'cbt-revision')) {
+  if (((tabName === 'admin' || tabName === 'analytics') && !__navIsAuthorizedAdmin) || (!__routeGuard.allowed && tabName !== 'analytics' && tabName !== 'weak-vault' && tabName !== 'cbt-revision')) {
     showToast(`🔒 Access Denied: ${__routeGuard.reason || 'Admin Panel Is Restricted To Authorized Officials Only.'}`);
     if (typeof logPortalAction === 'function') {
       logPortalAction('ADMIN_ACCESS_BLOCKED', `Blocked unauthorized attempt by role "${__navRoleGuardStr}" to open ${tabName}`);
@@ -1194,6 +1194,13 @@ export function isUserEmailAlreadyVerified(userOrRes) {
       const roleVal = String(userOrRes.role || userOrRes.Role || (userOrRes.user && (userOrRes.user.role || userOrRes.user.Role)) || '').toLowerCase();
       if (roleVal === 'superadmin') return true;
       const prefs = userOrRes.preferences || (userOrRes.user && userOrRes.user.preferences) || {};
+      const explicitFalse = (
+        userOrRes.emailVerified === false ||
+        String(userOrRes.EmailVerified || '').toLowerCase().trim() === 'no' ||
+        prefs.emailVerified === false ||
+        (userOrRes.user && (userOrRes.user.emailVerified === false || String(userOrRes.user.EmailVerified || '').toLowerCase().trim() === 'no'))
+      );
+      if (explicitFalse) return false;
       if (
         parseBooleanFlag(prefs.emailVerified) ||
         parseBooleanFlag(userOrRes.emailVerified) ||
@@ -1202,11 +1209,6 @@ export function isUserEmailAlreadyVerified(userOrRes) {
       ) {
         return true;
       }
-      const map = getVerifiedEmailsMap();
-      const emailKey = String(userOrRes.email || userOrRes.Email || (userOrRes.user && (userOrRes.user.email || userOrRes.user.Email)) || '').toLowerCase().trim();
-      const uidKey = String(userOrRes.userId || userOrRes.UserID || (userOrRes.user && (userOrRes.user.userId || userOrRes.user.UserID)) || '').trim();
-      if (emailKey && map[emailKey] === true) return true;
-      if (uidKey && map[uidKey] === true) return true;
       return false;
     }
 
@@ -1222,6 +1224,13 @@ export function isUserMobileAlreadyVerified(userOrRes) {
       const roleVal = String(userOrRes.role || userOrRes.Role || (userOrRes.user && (userOrRes.user.role || userOrRes.user.Role)) || '').toLowerCase();
       if (roleVal === 'superadmin') return true;
       const prefs = userOrRes.preferences || userOrRes.userPreferences || (userOrRes.user && (userOrRes.user.preferences || userOrRes.user.userPreferences)) || {};
+      const explicitFalse = (
+        userOrRes.mobileVerified === false ||
+        String(userOrRes.MobileVerified || '').toLowerCase().trim() === 'no' ||
+        prefs.mobileVerified === false ||
+        (userOrRes.user && (userOrRes.user.mobileVerified === false || String(userOrRes.user.MobileVerified || '').toLowerCase().trim() === 'no'))
+      );
+      if (explicitFalse) return false;
       if (
         parseBooleanFlag(prefs.mobileVerified) ||
         parseBooleanFlag(userOrRes.mobileVerified) ||
@@ -1230,11 +1239,6 @@ export function isUserMobileAlreadyVerified(userOrRes) {
       ) {
         return true;
       }
-      const map = getVerifiedMobilesMap();
-      const mobKey = String(userOrRes.mobile || userOrRes.Mobile || (userOrRes.user && (userOrRes.user.mobile || userOrRes.user.Mobile)) || '').replace(/\D/g, '').slice(-10);
-      const uidKey = String(userOrRes.userId || userOrRes.UserID || (userOrRes.user && (userOrRes.user.userId || userOrRes.user.UserID)) || '').trim();
-      if (mobKey && map[mobKey] === true) return true;
-      if (uidKey && map['uid_' + uidKey] === true) return true;
       return false;
     }
 
@@ -2234,18 +2238,15 @@ export async function handleLoginSubmit() {
 
           const emailAlreadyVerified =
             roleLower === 'superadmin' ||
-            !serverExplicitlyRequiresMfa ||
-            isUserEmailAlreadyVerified(candidateUser) ||
             res.emailVerified === true ||
-            (res.user && res.user.emailVerified === true && !res.emailVerificationRequired);
+            (res.user && res.user.emailVerified === true && !res.emailVerificationRequired) ||
+            (res.emailVerified !== false && !res.emailVerificationRequired && isUserEmailAlreadyVerified(candidateUser));
 
           const mobileAlreadyVerified =
             roleLower === 'superadmin' ||
-            !waRequired ||
-            !serverExplicitlyRequiresMfa ||
-            isUserMobileAlreadyVerified(candidateUser) ||
             res.mobileVerified === true ||
-            (res.user && res.user.mobileVerified === true && !res.mobileVerificationRequired);
+            (res.user && res.user.mobileVerified === true && !res.mobileVerificationRequired) ||
+            (res.mobileVerified !== false && !waRequired && !res.mobileVerificationRequired && isUserMobileAlreadyVerified(candidateUser));
 
           if (emailAlreadyVerified) markUserEmailVerified(candidateUser.email, candidateUser.userId);
           if (mobileAlreadyVerified) markUserMobileVerified(candidateUser.mobile, candidateUser.userId);

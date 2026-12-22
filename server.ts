@@ -2905,11 +2905,11 @@ async function startServer(): Promise<void> {
       const t = s.trim();
       if (!t || t === '-') return '';
       const low = t.toLowerCase();
-      if (low === 'general batch' || low === 'free tier') return 'rp-trail';
+      if (low === 'general batch' || low === 'free tier' || low === 'rp-trial') return 'rp-trail';
       return low;
     }).filter(Boolean);
     if (!hasAllow) {
-      if (parts.length === 0) return true;
+      if (parts.length === 0) return blocked.length === 0;
       return parts.some((p) => !blocked.includes(p));
     }
     const allowList = (Array.isArray(matList) ? matList : (Array.isArray(upList) ? upList : [])).map((b) => b.toLowerCase());
@@ -3155,7 +3155,7 @@ async function startServer(): Promise<void> {
         let rawOverall = Array.isArray(gasRes.overallTopWords)
           ? gasRes.overallTopWords
           : (Array.isArray(trendObj.overallTopWords) ? trendObj.overallTopWords : []);
-        if (includeOverall && rawOverall.length === 0) {
+        if (includeOverall && Boolean(trendObj.isStaffOrMonitor) && rawOverall.length === 0) {
           rawOverall = aggregateServerOverallTopWords();
         }
         const snap = {
@@ -3183,7 +3183,7 @@ async function startServer(): Promise<void> {
         res.status(503).json({ success: false, message: 'Unable to fetch weekly error trend right now. Please retry.' });
         return;
       }
-      const fallbackOverall = includeOverall ? aggregateServerOverallTopWords() : [];
+      const fallbackOverall = (includeOverall && Boolean(cached.isStaffOrMonitor)) ? aggregateServerOverallTopWords() : [];
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         success: true,
