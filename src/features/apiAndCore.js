@@ -874,6 +874,10 @@ export function registerPwaServiceWorker() {
       let _lastSwUpdateCheckAt = Date.now();
       const triggerSafeUpdateReload = () => {
         if (_swReloading) return;
+        try {
+          const lastSwReloadAt = Number(sessionStorage.getItem('rp_sw_last_reload_at') || 0);
+          if (lastSwReloadAt > 0 && (Date.now() - lastSwReloadAt) < 15000) return;
+        } catch (_stErr) {}
         if (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning()) {
           window.__rpPendingSwUpdateReload = true;
           if (typeof showToast === 'function') {
@@ -882,6 +886,7 @@ export function registerPwaServiceWorker() {
           return;
         }
         _swReloading = true;
+        try { sessionStorage.setItem('rp_sw_last_reload_at', String(Date.now())); } catch (_stErr) {}
         if (typeof showToast === 'function') {
           showToast('🔄 RP Skill updated to the latest version — refreshing…');
         }
@@ -2631,6 +2636,23 @@ onDomReady(() => {
       safeBoot(() => registerPwaServiceWorker());
       safeBoot(() => hydrateFastPortalCache());
       safeBoot(() => initApp());
+      safeBoot(() => {
+        const hasVisibleView = Array.from(document.querySelectorAll('.app-view')).some((el) => {
+          const st = el.style?.display;
+          return el.classList.contains('active-view') || (st && st !== 'none');
+        });
+        if (!hasVisibleView) {
+          if (typeof renderAuthView === 'function') {
+            renderAuthView();
+          } else {
+            const authEl = document.getElementById('view-auth');
+            if (authEl) {
+              authEl.classList.add('active-view');
+              authEl.style.display = 'block';
+            }
+          }
+        }
+      });
       if (!hasActivePortalSession(portalState.currentUser)) {
         safeBoot(() => fetchPublicFooterStats());
       } else {
@@ -5431,7 +5453,8 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           if (err && err.name === 'AbortError' && !portalState.currentUser && action !== 'login' && action !== 'signup' && action !== 'verifyMfaOtp') {
             return { success: false, aborted: true, message: 'Request cancelled after session logout.' };
           }
-          const shouldRetry = shouldRetryFailedApiRequest({
+          const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          const shouldRetry = !isBrowserOffline && shouldRetryFailedApiRequest({
             retriesLeft: retries,
             isNonIdempotent: Boolean(NON_IDEMPOTENT_NO_RETRY_ACTIONS[action]),
             userCancelled: Boolean(controller._rpUserCancelled),

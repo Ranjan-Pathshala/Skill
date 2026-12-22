@@ -16,7 +16,7 @@ import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, ren
 import { countMasterPassageStrokes, countMasterPassageWords, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
 import { getActiveDictationAudioElement } from './weakVaultAndPlanner.js';
 import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from '../utils/pitman.ts';
-import { buildDirectNativeDownloadUrl, buildProtectedMediaProxyUrl, buildStaticHostPdfEmbedCandidates, classifyUniversalResourceUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, sliceUnexpected200RangeResponse } from '../utils/mediaProxy.ts';
+import { buildDirectNativeDownloadUrl, buildProtectedMediaProxyUrl, buildStaticHostPdfEmbedCandidates, classifyUniversalResourceUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, sliceUnexpected200RangeResponse, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
 import { getCachedMaterialBytes, putCachedMaterialBytes } from '../utils/materialCache.ts';
 import { computeNormalizedWordRangeTimeline, mapUnifiedOffsetToTrackTarget, normalizeTrackSegments } from '../utils/audioRangeTimeline.ts';
 import { canAdminViewMaterialScope, isMemberAllowedForMaterialBatch, parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
@@ -5557,22 +5557,27 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         mediaHtml = `
           <div style="position: relative; width: 100%; height: 100%; background: #000; display: flex; flex-direction: column; min-height: 0;" oncontextmenu="return false;">
             ${jumpBarHtml}
-            <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload" disablePictureInPicture oncontextmenu="return false;" referrerpolicy="no-referrer" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(effectiveVidSrc)}" onerror="document.getElementById('ref-protected-video-err') && (document.getElementById('ref-protected-video-err').style.display='flex');"></video>
+            <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload" disablePictureInPicture oncontextmenu="return false;" referrerpolicy="no-referrer" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(effectiveVidSrc)}"></video>
             <div id="ref-protected-video-err" style="display:none; position:absolute; inset:0; align-items:center; justify-content:center; padding:24px; text-align:center; color:#e2e8f0; background:rgba(15,23,42,0.92); font-size:13px; flex-direction:column; gap:10px;">
               <i class="fa-solid fa-shield-halved" style="font-size:28px; color:#38bdf8;"></i>
               <strong>Protected video stream unavailable</strong>
-              <span style="color:#94a3b8; max-width:380px;">Ensure this video is accessible as a direct stream (no Drive Preview frame is loaded so zero Drive "Shared" footprint is left).</span>
+              <span style="color:#94a3b8; max-width:380px;">Ensure this video is accessible for streaming, or check your network connection and reopen.</span>
             </div>
           </div>
         `;
       } else if (url.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || normalizedVidInfo.sourceType === 'github' || normalizedVidInfo.sourceType === 'govt' || /^https?:\/\//i.test(url)) {
         const proxiedDirect = buildProtectedMediaProxyUrl(url, 'video');
         mediaHtml = `
-          <div style="width:100%; height:100%; display:flex; flex-direction:column; background:#000; min-height: 0;" oncontextmenu="return false;">
+          <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#000; min-height: 0;" oncontextmenu="return false;">
             ${jumpBarHtml}
             <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(proxiedDirect)}">
               Your browser does not support video playback.
             </video>
+            <div id="ref-protected-video-err" style="display:none; position:absolute; inset:0; align-items:center; justify-content:center; padding:24px; text-align:center; color:#e2e8f0; background:rgba(15,23,42,0.92); font-size:13px; flex-direction:column; gap:10px;">
+              <i class="fa-solid fa-circle-exclamation" style="font-size:28px; color:#38bdf8;"></i>
+              <strong>Video failed to load</strong>
+              <span style="color:#94a3b8; max-width:380px;">Check your connection or verify the video link is reachable.</span>
+            </div>
           </div>
         `;
       } else {
@@ -5598,6 +5603,29 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
       // Automatically sync video duration from loaded video metadata & enforce Start/End clip bounds
       const html5Vid = document.getElementById('ref-html5-video-player');
       if (html5Vid) {
+        html5Vid.addEventListener('error', () => {
+          const curSrc = String(html5Vid.getAttribute('src') || '');
+          if (curSrc.startsWith('/api/media-proxy') && !html5Vid.dataset.rpStaticFallbackTried) {
+            html5Vid.dataset.rpStaticFallbackTried = '1';
+            window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+            const unwrappedDirect = buildDirectNativeDownloadUrl(url, 'video');
+            const fallbackDirectSrc = (unwrappedDirect && unwrappedDirect.url) || unwrapProxyAndNormalizeDownloadUrl(url);
+            if (fallbackDirectSrc && fallbackDirectSrc !== curSrc) {
+              html5Vid.setAttribute('src', fallbackDirectSrc);
+              try { html5Vid.load(); } catch (_ldErr) {}
+              return;
+            }
+          }
+          if (window.__RP_MEDIA_PROXY_AVAILABLE__ === false && isGoogleDriveOrDocsUrl(url)) {
+            const driveId = extractGoogleDriveFileId(url);
+            if (driveId && typeof window.fallbackRefDriveVideoToPreview === 'function') {
+              window.fallbackRefDriveVideoToPreview(`https://drive.google.com/file/d/${encodeURIComponent(driveId)}/preview`);
+              return;
+            }
+          }
+          const errEl = document.getElementById('ref-protected-video-err');
+          if (errEl) errEl.style.display = 'flex';
+        });
         mountHtml5VideoSkipControls(html5Vid);
         if (typeof window.attachVideoSpeedAndResume === 'function') {
           window.attachVideoSpeedAndResume(html5Vid, cleanMatId || cleanRawUrl);

@@ -109,4 +109,28 @@ describe('GitHub Pages hosting & anti-freeze hardening', () => {
     assert.doesNotMatch(cbtHtml, /id="cbt-ssc-header-avatar-img"[^>]*onerror=/);
     assert.doesNotMatch(cbtHtml, /id="cbt-candidate-avatar-img"[^>]*onerror=/);
   });
+
+  it('provides .nojekyll, admin mount retry fallback, shell-cache clearing reload, SW reload throttle, offline fast-fail, and static-host video fallback', () => {
+    assert.equal(fs.existsSync(path.resolve(ROOT, 'public/.nojekyll')), true, 'public/.nojekyll must exist for GitHub Pages asset serving');
+
+    const mountShell = read('src/templates/mountShell.ts');
+    assert.match(mountShell, /function renderAdminMountErrorFallback\(/);
+    assert.match(mountShell, /rp-retry-admin-mount-btn/);
+    assert.match(mountShell, /rp-admin-fallback-dash-btn/);
+    assert.doesNotMatch(mountShell, /rp-retry-admin-mount-btn[^>]*\bonclick=/i);
+
+    const mainTs = read('src/main.ts');
+    assert.match(mainTs, /const reloadClearingShellCacheOnce = \(\) =>/);
+    assert.match(mainTs, /k\.endsWith\('-shell'\)/);
+
+    const apiAndCore = read('src/features/apiAndCore.js');
+    assert.match(apiAndCore, /rp_sw_last_reload_at/);
+    assert.match(apiAndCore, /const isBrowserOffline = typeof navigator !== 'undefined' && navigator\.onLine === false;/);
+    assert.match(apiAndCore, /hasVisibleView/);
+
+    const media = read('src/features/mediaAndDictation.js');
+    assert.match(media, /unwrapProxyAndNormalizeDownloadUrl/);
+    assert.match(media, /rpStaticFallbackTried/);
+    assert.doesNotMatch(media, /id="ref-html5-video-player"[^>]*onerror=/i);
+  });
 });

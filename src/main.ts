@@ -348,6 +348,28 @@ function initGlobalCrashRecoveryBoundary(): void {
     recoverUiFromUnexpectedCrash(msg, name);
   });
 
+  const reloadClearingShellCacheOnce = () => {
+    try {
+      if (sessionStorage.getItem('rp_preload_reload_once')) return false;
+      sessionStorage.setItem('rp_preload_reload_once', '1');
+      if (typeof caches !== 'undefined') {
+        Promise.race([
+          caches.keys().then((ks) =>
+            Promise.all(ks.filter((k) => k.endsWith('-shell')).map((k) => caches.delete(k)))
+          ),
+          new Promise((resolve) => setTimeout(resolve, 350)),
+        ])
+          .catch(() => {})
+          .finally(() => window.location.reload());
+      } else {
+        window.location.reload();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
     const reason = event?.reason as { message?: unknown; name?: unknown } | string | undefined;
     const msg = typeof reason === 'string'
@@ -356,15 +378,7 @@ function initGlobalCrashRecoveryBoundary(): void {
     const name = typeof reason === 'object' && reason ? String(reason.name || '') : '';
     // Prevent stale dynamic-import chunk rejections on GitHub Pages from blanking the screen
     if (/dynamically imported module|failed to fetch dynamically imported|loading chunk|loading css chunk/i.test(msg)) {
-      try {
-        if (!sessionStorage.getItem('rp_preload_reload_once')) {
-          sessionStorage.setItem('rp_preload_reload_once', '1');
-          window.location.reload();
-          return;
-        }
-      } catch {
-        // ignore storage restrictions
-      }
+      if (reloadClearingShellCacheOnce()) return;
     }
     recoverUiFromUnexpectedCrash(msg, name);
   });
@@ -373,11 +387,7 @@ function initGlobalCrashRecoveryBoundary(): void {
   window.addEventListener('vite:preloadError', (event: Event) => {
     try {
       event.preventDefault();
-      if (!sessionStorage.getItem('rp_preload_reload_once')) {
-        sessionStorage.setItem('rp_preload_reload_once', '1');
-        window.location.reload();
-        return;
-      }
+      if (reloadClearingShellCacheOnce()) return;
     } catch {
       // fall through to safe recovery UI
     }

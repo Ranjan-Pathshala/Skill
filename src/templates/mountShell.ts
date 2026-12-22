@@ -69,6 +69,50 @@ export function isAdminViewMounted(): boolean {
   return Boolean(el && el.dataset.rpAdminMounted === '1');
 }
 
+function renderAdminMountPlaceholder(target: HTMLElement): void {
+  target.dataset.rpAdminMounted = '0';
+  target.innerHTML =
+    '<div style="padding: 40px 20px; text-align: center; color: var(--text-muted); font-size: 13px; font-weight: 600;">' +
+    '<i class="fa-solid fa-spinner fa-spin" style="margin-right: 8px; color: var(--primary);"></i>Preparing Admin Control Center…' +
+    '</div>';
+}
+
+function renderAdminMountErrorFallback(target: HTMLElement): void {
+  target.dataset.rpAdminMounted = '0';
+  target.innerHTML =
+    '<div style="max-width: 440px; margin: 48px auto; padding: 28px 22px; text-align: center; border-radius: 14px; border: 1px solid var(--border, #cbd5e1); background: var(--surface, #ffffff); color: var(--text, #0f172a); box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);">' +
+    '<div style="font-size: 28px; color: var(--danger, #dc2626); margin-bottom: 10px;"><i class="fa-solid fa-triangle-exclamation"></i></div>' +
+    '<h3 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 800;">Unable to load Admin Control Center</h3>' +
+    '<p style="margin: 0 0 16px 0; font-size: 13px; color: var(--text-muted, #475569); line-height: 1.5;">Check your internet connection or retry if a new update was just deployed.</p>' +
+    '<div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">' +
+    '<button type="button" id="rp-retry-admin-mount-btn" class="btn btn-primary btn-sm"><i class="fa-solid fa-rotate-right"></i> Retry Loading Admin</button>' +
+    '<button type="button" id="rp-admin-fallback-dash-btn" class="btn btn-secondary btn-sm"><i class="fa-solid fa-house"></i> Back to Dashboard</button>' +
+    '</div></div>';
+
+  const retryBtn = document.getElementById('rp-retry-admin-mount-btn');
+  if (retryBtn) {
+    retryBtn.addEventListener('click', () => {
+      ensureAdminViewMounted().then((ok) => {
+        if (ok) {
+          const w = window as unknown as Record<string, unknown>;
+          if (typeof w.navigateTo === 'function') {
+            (w.navigateTo as (tab: string, pushHistory?: boolean) => void)('admin', false);
+          }
+        }
+      });
+    });
+  }
+  const dashBtn = document.getElementById('rp-admin-fallback-dash-btn');
+  if (dashBtn) {
+    dashBtn.addEventListener('click', () => {
+      const w = window as unknown as Record<string, unknown>;
+      if (typeof w.navigateTo === 'function') {
+        (w.navigateTo as (tab: string, pushHistory?: boolean) => void)('dashboard', false);
+      }
+    });
+  }
+}
+
 /**
  * Dynamically imports and mounts views/admin.html into #view-admin exactly once.
  * Preserves the current visibility style of #view-admin if the user already clicked into Admin.
@@ -78,11 +122,20 @@ export async function ensureAdminViewMounted(): Promise<boolean> {
   if (isAdminViewMounted()) return true;
   if (_adminMountPromise) return _adminMountPromise;
 
+  const existingBeforeLoad = document.getElementById('view-admin');
+  if (existingBeforeLoad && existingBeforeLoad.dataset.rpAdminMounted !== '1') {
+    renderAdminMountPlaceholder(existingBeforeLoad);
+  }
+
   _adminMountPromise = (async () => {
     try {
       const mod = await import('./views/admin.html?raw');
       const html = typeof mod?.default === 'string' ? mod.default : '';
-      if (!html) return false;
+      if (!html) {
+        const cur = document.getElementById('view-admin');
+        if (cur) renderAdminMountErrorFallback(cur);
+        return false;
+      }
 
       const existing = document.getElementById('view-admin');
       const wasVisible = Boolean(existing && (existing.classList.contains('active-view') || (existing.style.display && existing.style.display !== 'none')));
@@ -90,7 +143,10 @@ export async function ensureAdminViewMounted(): Promise<boolean> {
       const tpl = document.createElement('template');
       tpl.innerHTML = html.trim();
       const freshAdminEl = tpl.content.firstElementChild as HTMLElement | null;
-      if (!freshAdminEl) return false;
+      if (!freshAdminEl) {
+        if (existing) renderAdminMountErrorFallback(existing);
+        return false;
+      }
 
       let mountedEl: HTMLElement | null = null;
       if (existing) {
@@ -121,6 +177,10 @@ export async function ensureAdminViewMounted(): Promise<boolean> {
       return true;
     } catch (err) {
       console.warn('[RP Skill] Lazy admin view mount failed:', err);
+      const cur = document.getElementById('view-admin');
+      if (cur && cur.dataset.rpAdminMounted !== '1') {
+        renderAdminMountErrorFallback(cur);
+      }
       return false;
     } finally {
       if (!isAdminViewMounted()) {
