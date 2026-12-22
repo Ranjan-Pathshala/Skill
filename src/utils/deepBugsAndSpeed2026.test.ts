@@ -122,3 +122,45 @@ test('round-2 deep bug fixes: DRM keydown fast-path, pre-submit Escape cleanup, 
   assert.doesNotThrow(() => new Function(codeGs), 'backend/Code.gs must parse cleanly');
 });
 
+test('GAS-only speed pass: 6h Evaluation Rules cache, separate unrestricted Admin snapshot cache, lazy Admin chunk prewarm & compressed PNG icons', () => {
+  const codeGs = readText('backend/Code.gs');
+  const evalStart = codeGs.indexOf('function handleGetEvaluationRules(payload)');
+  const evalBody = codeGs.slice(evalStart, evalStart + 1400);
+  assert.ok(
+    evalBody.includes('cachePutChunked(rulesCache, rulesCacheKey, JSON.stringify(rulesMap), 21600)'),
+    'handleGetEvaluationRules must cache rules for 6h (21600s) since saves invalidate cache immediately'
+  );
+
+  assert.ok(codeGs.includes('RP_ADMIN_DATA_SNAP_ADM_V3_'), 'unrestricted admin must have dedicated snapshot cache key');
+  const admStart = codeGs.indexOf('function handleGetAdminData(payload)');
+  const admHead = codeGs.slice(admStart, admStart + 2600);
+  assert.ok(
+    !admHead.includes("'DAILY_GOALS', 'EVALUATION_RULES', 'CBT_QUESTIONS', 'INSTITUTE_BATCHES'"),
+    'handleGetAdminData must not unconditionally preload CBT_QUESTIONS'
+  );
+  assert.ok(
+    admHead.includes("callerAdminRole === 'superadmin' ? 'RP_ADMIN_DATA_SNAP_V3_' : 'RP_ADMIN_DATA_SNAP_ADM_V3_'"),
+    'superadmin and unrestricted admin must never share the same cached snapshot key'
+  );
+
+  const mountShell = readText('src/templates/mountShell.ts');
+  assert.ok(mountShell.includes('export function prewarmAdminViewChunk()'), 'mountShell.ts must export prewarmAdminViewChunk');
+
+  const api = readText('src/features/apiAndCore.js');
+  assert.ok(api.includes('window.prewarmAdminViewChunk()'), 'apiAndCore.js must prewarm lazy admin chunk on idle');
+  assert.ok(api.includes("ensureEvaluationRulesHydrated('').catch(() => {})"), 'apiAndCore.js must idle-hydrate eval rules for logged-in users');
+
+  const auth = readText('src/features/authAndNavigation.js');
+  assert.ok(auth.includes('prewarmAdminViewChunk();'), 'authAndNavigation.js must prewarm lazy admin chunk after login');
+
+  const admin = readText('src/features/adminPanel.js');
+  assert.ok(admin.includes("localStorage.getItem('rp_eval_rules_cache_v1') !== serializedEvalRules"), 'loadAdminData must keep both eval-rule cache keys synced without redundant writes');
+  assert.ok(admin.includes("if (ruleKeysCount === 0 && typeof window.ensureEvaluationRulesHydrated === 'function')"), 'opening Evaluation Rules tab with empty state must hydrate rules automatically');
+
+  const logoSize = fs.statSync(path.resolve(process.cwd(), 'public/logo.png')).size;
+  const pwa512Size = fs.statSync(path.resolve(process.cwd(), 'public/pwa-512x512.png')).size;
+  assert.ok(logoSize < 45000, `public/logo.png should stay optimized (<45KB), got ${logoSize}`);
+  assert.ok(pwa512Size < 90000, `public/pwa-512x512.png should stay optimized (<90KB), got ${pwa512Size}`);
+});
+
+

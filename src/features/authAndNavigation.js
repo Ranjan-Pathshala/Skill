@@ -20,7 +20,7 @@ import { canUserAccessRouteTab, isAdminOrAboveUser } from '../utils/rbac.ts';
 import { ALL_STUDENT_PORTAL_TABS as CORE_STUDENT_PORTAL_TABS, isKnownStaticHost } from '../core/config.ts';
 import { computeTotalActiveStudySeconds } from '../utils/performanceHelpers.ts';
 import { prewarmPdfJs } from '../utils/lazyScripts.ts';
-import { ensureAdminViewMounted, isAdminViewMounted } from '../templates/mountShell.ts';
+import { ensureAdminViewMounted, isAdminViewMounted, prewarmAdminViewChunk } from '../templates/mountShell.ts';
 import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage } from '../utils/loadingStability.ts';
 
 const switchHelpTabSection = (...args) => (typeof window.switchHelpTabSection === 'function' ? window.switchHelpTabSection(...args) : undefined);
@@ -2106,20 +2106,26 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
           }
         } catch (_prefErr) {}
       }, 16);
-      // Pre-warm Admin data silently in idle time after Dashboard finishes initial paint (without mounting hidden DOM early)
+      // Pre-warm Evaluation Rules & Admin chunk/data silently in idle time after Dashboard finishes initial paint
       const loginRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
-      if (loginRoleLow === 'admin' || loginRoleLow === 'superadmin') {
-        setTimeout(() => {
-          const prewarm = () => {
+      setTimeout(() => {
+        const prewarm = () => {
+          try {
+            if (typeof window.ensureEvaluationRulesHydrated === 'function') {
+              window.ensureEvaluationRulesHydrated('').catch(() => {});
+            }
+          } catch (_evalErr) {}
+          if (loginRoleLow === 'admin' || loginRoleLow === 'superadmin') {
+            try { prewarmAdminViewChunk(); } catch (_chErr) {}
             try { loadAdminData(true); } catch (_adErr) {}
-          };
-          if (typeof window.requestIdleCallback === 'function') {
-            window.requestIdleCallback(prewarm, { timeout: 2500 });
-          } else {
-            prewarm();
           }
-        }, 1200);
-      }
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(prewarm, { timeout: 2500 });
+        } else {
+          prewarm();
+        }
+      }, 900);
       const mobileMandatory = Boolean(window._rpMandatoryMobileVerification || (portalState.globalData && portalState.globalData.mandatoryMobileVerification));
       const needsMobileBlock = mobileMandatory && !wasMobileVerified;
       // Defer non-critical demo seeding, audit & notification calls so Dashboard renders instantaneously (0ms wait)

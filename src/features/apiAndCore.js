@@ -3479,22 +3479,31 @@ export async function initApp() {
         if (initialRestoreTab === 'dashboard') {
           requestAnimationFrame(() => renderDashboardUI());
         }
-        if (isAdminRole && initialRestoreTab !== 'admin') {
-          // Defer silent admin data pre-warm until browser is idle — do not mount heavy hidden Admin DOM while on Dashboard
-          const _warmAdminDataIdle = () => {
+        if (initialRestoreTab !== 'admin') {
+          const _warmPortalResourcesIdle = () => {
             try {
-              if (portalState.currentUser && typeof window.loadAdminData === 'function') {
-                window.loadAdminData(true);
+              if (portalState.currentUser && typeof ensureEvaluationRulesHydrated === 'function') {
+                ensureEvaluationRulesHydrated('').catch(() => {});
               }
-            } catch (_admWarmErr) {}
+            } catch (_evalWarmErr) {}
+            if (isAdminRole) {
+              try {
+                if (typeof window.prewarmAdminViewChunk === 'function') {
+                  window.prewarmAdminViewChunk();
+                }
+                if (portalState.currentUser && typeof window.loadAdminData === 'function') {
+                  window.loadAdminData(true);
+                }
+              } catch (_admWarmErr) {}
+            }
           };
           setTimeout(() => {
             if (typeof window.requestIdleCallback === 'function') {
-              window.requestIdleCallback(_warmAdminDataIdle, { timeout: 2500 });
+              window.requestIdleCallback(_warmPortalResourcesIdle, { timeout: 2500 });
             } else {
-              _warmAdminDataIdle();
+              _warmPortalResourcesIdle();
             }
-          }, 1200);
+          }, 900);
         }
       } else {
         const notifBtn = document.getElementById('header-notification-bell-btn');

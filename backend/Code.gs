@@ -52,6 +52,7 @@ function setupAndRepairAllSheets() {
         var ssKey = DbConnectionManager.getSpreadsheetCacheTag();
         cache.put('RP_SHEETS_INIT_V46_' + ssKey, '1', 21600);
         cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V3_' + ssKey);
+        cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_ADM_V3_' + ssKey);
         cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V3_' + ssKey);
       }
     } catch (_cErr) {}
@@ -4838,6 +4839,7 @@ function invalidateSheetCache(sheetName, scopedUserId) {
       );
       if (!isUserPrivateSheet) {
         cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V3_' + ssTag);
+        cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_ADM_V3_' + ssTag);
       }
       if (sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE' || sheetName === 'TEST_HISTORY' || sheetName === 'DAILY_GOALS') {
         cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V3_' + ssTag);
@@ -9638,7 +9640,7 @@ function handleGetAdminData(payload) {
       }
     }
   }
-  var isDefaultAdminSnap = !callerAdminScope.isRestricted && callerAdminRole === 'superadmin' && !payload.forceFresh &&
+  var isDefaultAdminSnap = !callerAdminScope.isRestricted && (callerAdminRole === 'superadmin' || callerAdminRole === 'admin') && !payload.forceFresh &&
     !payload.startDate && !payload.endDate &&
     !(parseInt(payload.daysWindow || 0, 10) > 0) &&
     (payload.logsCursor === undefined || payload.logsCursor === null || payload.logsCursor === '') &&
@@ -9648,7 +9650,7 @@ function handleGetAdminData(payload) {
     !(parseInt(payload.usersLimit || 0, 10) > 0) &&
     !(parseInt(payload.materialsLimit || 0, 10) > 0);
   var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
-  var adminSnapKey = 'RP_ADMIN_DATA_SNAP_V3_' + ssTag;
+  var adminSnapKey = (callerAdminRole === 'superadmin' ? 'RP_ADMIN_DATA_SNAP_V3_' : 'RP_ADMIN_DATA_SNAP_ADM_V3_') + ssTag;
   var sweepLockKey = 'RP_BATCH_EXPIRY_SWEEP_V2_' + ssTag;
   var attMapKey = 'RP_ATTENDANCE_MAP_V3_' + ssTag;
   if (isDefaultAdminSnap) {
@@ -9662,10 +9664,11 @@ function handleGetAdminData(payload) {
     } catch (_snapReadErr) {}
   }
   // Preload all Admin Control Center sheets from CacheService in a single batch RPC on snapshot miss
+  // (CBT_QUESTIONS is loaded lazily only when missing counts are detected so Admin opens fast)
   preloadCachedSheetsBatch_([
     'USERS', 'ACTIVITY_LOGS', 'FEEDBACK', 'MATERIALS', 'TEST_HISTORY',
     'HOMEWORK', 'ANNOUNCEMENTS', 'SUBTABS', 'SETTINGS', 'FEE_LEDGER',
-    'DAILY_GOALS', 'EVALUATION_RULES', 'CBT_QUESTIONS', 'INSTITUTE_BATCHES',
+    'DAILY_GOALS', 'EVALUATION_RULES', 'INSTITUTE_BATCHES',
     'BATCH_MONITORS', 'BATCH_MESSAGES', 'BATCH_MESSAGE_REPLIES',
     'BATCH_POLL_OPTIONS', 'BATCH_POLL_VOTES', 'SCHEDULED_LIVE_TESTS',
     'DASHBOARD_BANNERS', 'DATE_BANNERS', 'FEE_PLANS', 'FEE_COUPONS',
@@ -10176,7 +10179,7 @@ function handleGetAdminData(payload) {
     try {
       var snapSaveCache = CacheService.getScriptCache();
       if (snapSaveCache) {
-        cachePutChunked(snapSaveCache, adminSnapKey, JSON.stringify(adminResultObj), 180);
+        cachePutChunked(snapSaveCache, adminSnapKey, JSON.stringify(adminResultObj), 300);
       }
     } catch (_snapSaveErr) {}
   }
@@ -11850,7 +11853,8 @@ function handleGetEvaluationRules(payload) {
   }
   if (rulesCache && rulesCacheKey) {
     try {
-      cachePutChunked(rulesCache, rulesCacheKey, JSON.stringify(rulesMap), 300);
+      // Rules change rarely and are invalidated immediately on save/delete, so keep cached 6h (max GAS TTL)
+      cachePutChunked(rulesCache, rulesCacheKey, JSON.stringify(rulesMap), 21600);
     } catch (_rcPutErr) {}
   }
   return { success: true, rulesMap: rulesMap };

@@ -62,6 +62,19 @@ export const PORTAL_VIEWS: ReadonlyArray<{ id: string; html: string }> = [
 ];
 
 let _adminMountPromise: Promise<boolean> | null = null;
+let _adminChunkPrewarmed = false;
+
+/**
+ * Silently pre-fetches the lazy views/admin.html chunk into the browser module cache
+ * without mounting hidden Admin DOM while the user is on the Dashboard.
+ */
+export function prewarmAdminViewChunk(): void {
+  if (_adminChunkPrewarmed || isAdminViewMounted()) return;
+  _adminChunkPrewarmed = true;
+  import('./views/admin.html?raw').catch(() => {
+    _adminChunkPrewarmed = false;
+  });
+}
 
 export function isAdminViewMounted(): boolean {
   if (typeof document === 'undefined') return false;
@@ -247,5 +260,6 @@ export function mountPortalShell(): void {
     const w = window as unknown as Record<string, unknown>;
     w.ensureAdminViewMounted = ensureAdminViewMounted;
     w.isAdminViewMounted = isAdminViewMounted;
+    w.prewarmAdminViewChunk = prewarmAdminViewChunk;
   }
 }

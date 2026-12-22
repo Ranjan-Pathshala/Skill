@@ -211,7 +211,15 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
     if (res.evaluationRulesMap && typeof res.evaluationRulesMap === 'object') {
       portalState.allEvaluationRules = { ...res.evaluationRulesMap };
       if (typeof window.purgeFakeInjectedRules === 'function') window.purgeFakeInjectedRules();
-      try { localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules)); } catch (_lsErr) {}
+      try {
+        const serializedEvalRules = JSON.stringify(portalState.allEvaluationRules);
+        if (localStorage.getItem('steno_all_eval_rules') !== serializedEvalRules) {
+          localStorage.setItem('steno_all_eval_rules', serializedEvalRules);
+        }
+        if (localStorage.getItem('rp_eval_rules_cache_v1') !== serializedEvalRules) {
+          localStorage.setItem('rp_eval_rules_cache_v1', serializedEvalRules);
+        }
+      } catch (_lsErr) {}
     }
 
     if (Array.isArray(res.materials)) {
@@ -930,6 +938,17 @@ export function triggerAdminRenderer(subTab) {
       loadSelectedEvaluationRulesIntoForm();
     }
     renderAdminEvaluationRulesTable();
+    const ruleKeysCount = portalState.allEvaluationRules ? Object.keys(portalState.allEvaluationRules).length : 0;
+    if (ruleKeysCount === 0 && typeof window.ensureEvaluationRulesHydrated === 'function') {
+      window.ensureEvaluationRulesHydrated('').then(() => {
+        if (portalState.activeTab === 'admin') {
+          try {
+            populateEvalCategoryDropdown();
+            renderAdminEvaluationRulesTable();
+          } catch (_reErr) {}
+        }
+      }).catch(() => {});
+    }
   }
   if (subTab === 'scheduled-alerts') {
     if (typeof window.populateTelegramBatchDropdowns === 'function') {
