@@ -694,7 +694,7 @@ test('Deep production hardening: strict postMessage origins, sanitized cover URL
 
   // 1. Server Brotli + trust proxy + clean /api/* 404 + sw.js no-store + no query session token
   assert.ok(serverTs.includes("app.set('trust proxy', 1)"), 'server.ts must enable trust proxy for reverse-proxy HTTPS/IP accuracy');
-  assert.ok(serverTs.includes('zlib.brotliCompress') && serverTs.includes('zlib.brotliCompressSync'), 'server.ts must serve Brotli compression for JSON and static assets');
+  assert.ok(serverTs.includes('zlib.brotliCompress') && serverTs.includes('compressBrotliAsync') && serverTs.includes('brInFlight'), 'server.ts must serve async Brotli compression with in-flight dedupe for JSON and static assets');
   assert.ok(serverTs.includes("app.all('/api/*'"), 'server.ts must return 404 JSON for unknown /api/* routes');
   assert.ok(!serverTs.includes('req.query?.authSessionToken'), 'server.ts must not accept session tokens in URL query parameters');
   assert.ok(serverTs.includes("const isSw = cleanPath === '/sw.js'"), 'server.ts compressed static handler must preserve no-store cache headers for sw.js');

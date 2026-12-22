@@ -1798,18 +1798,26 @@ function _buildFullCloudStatePayload(extraPartial = {}) {
       } catch (_e) {}
       try {
         const enh = {};
-        const ap = localStorage.getItem('rp_audio_prefs_v1');
-        if (ap) enh.audioPrefs = JSON.parse(ap);
+        const safeReadJsonPref = (key) => {
+          try {
+            const raw = localStorage.getItem(key);
+            return raw ? JSON.parse(raw) : null;
+          } catch (_jsonErr) {
+            return null;
+          }
+        };
+        const ap = safeReadJsonPref('rp_audio_prefs_v1');
+        if (ap !== null) enh.audioPrefs = ap;
         const c321 = localStorage.getItem('rp_dictation_321_cue_v1');
         if (c321 !== null) enh.cue321 = c321 === '1';
         const vs = localStorage.getItem('rp_video_speed_pref_v1');
         if (vs !== null && Number.isFinite(parseFloat(vs))) enh.videoSpeed = parseFloat(vs);
-        const rp = localStorage.getItem('rp_reading_preset_v1');
-        if (rp) enh.readingPreset = JSON.parse(rp);
+        const rp = safeReadJsonPref('rp_reading_preset_v1');
+        if (rp !== null) enh.readingPreset = rp;
         const aod = localStorage.getItem('rp_vc_audio_only_default_v1');
         if (aod !== null) enh.videoAudioOnlyDefault = aod === '1';
-        const cg = localStorage.getItem('rp_daily_goal_v1');
-        if (cg) enh.catalogDailyGoal = JSON.parse(cg);
+        const cg = safeReadJsonPref('rp_daily_goal_v1');
+        if (cg !== null) enh.catalogDailyGoal = cg;
         if (Object.keys(enh).length > 0) portalEnhancementPrefs = enh;
       } catch (_e) {}
 
@@ -2685,11 +2693,16 @@ onDomReady(() => {
       };
       document.addEventListener('fullscreenchange', syncFsStatusAndTaskbar);
       document.addEventListener('webkitfullscreenchange', syncFsStatusAndTaskbar);
+      let _rpTaskbarResizeRaf = 0;
       window.addEventListener('resize', () => {
-        if (typeof window.__syncRpTaskbarSafePadding === 'function') {
-          window.__syncRpTaskbarSafePadding();
-        }
-      });
+        if (_rpTaskbarResizeRaf) return;
+        _rpTaskbarResizeRaf = requestAnimationFrame(() => {
+          _rpTaskbarResizeRaf = 0;
+          if (typeof window.__syncRpTaskbarSafePadding === 'function') {
+            window.__syncRpTaskbarSafePadding();
+          }
+        });
+      }, { passive: true });
       safeBoot(() => window.__syncRpTaskbarSafePadding?.());
     });
 

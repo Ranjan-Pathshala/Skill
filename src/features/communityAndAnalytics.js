@@ -2881,24 +2881,29 @@ onDomReady(function() {
 
     if (typeof MutationObserver !== 'undefined' && document.body) {
       const appViewportEl = document.getElementById('app-viewport');
+      const LEAF_SKIP_TAGS = new Set(['SPAN', 'I', 'STRONG', 'B', 'EM', 'SMALL', 'SVG', 'PATH', 'TD', 'TH', 'TR', 'LI', 'OPTION', 'INPUT', 'TEXTAREA', 'IMG', 'BR', 'HR', 'LABEL', 'P', 'A']);
       new MutationObserver((mutations) => {
         for (let i = 0; i < mutations.length; i++) {
           const m = mutations[i];
+          const tgt = m.target;
           if (m.type === 'attributes') {
-            if (isOverlayRelevantNode(m.target)) {
+            if (tgt && tgt.nodeType === 1 && LEAF_SKIP_TAGS.has(tgt.tagName)) continue;
+            if (tgt && tgt.id && NON_MODAL_CHROME_IDS[tgt.id]) continue;
+            if (appViewportEl && appViewportEl.contains(tgt) && !isOverlayRelevantNode(tgt)) continue;
+            if (isOverlayRelevantNode(tgt)) {
               scheduleSync();
               return;
             }
           } else if (m.type === 'childList') {
-            if (m.target === document.body) {
+            if (tgt === document.body) {
               scheduleSync();
               return;
             }
             // Fast-path: bulk card/table/banner renders inside #app-viewport or non-modal chrome are never top-level modals
-            if (m.target && m.target.id && NON_MODAL_CHROME_IDS[m.target.id]) {
+            if (tgt && tgt.id && NON_MODAL_CHROME_IDS[tgt.id]) {
               continue;
             }
-            if (appViewportEl && appViewportEl.contains(m.target) && !isOverlayRelevantNode(m.target)) {
+            if (appViewportEl && appViewportEl.contains(tgt) && !isOverlayRelevantNode(tgt)) {
               continue;
             }
             for (let j = 0; j < m.addedNodes.length; j++) {
@@ -5984,10 +5989,22 @@ export function initExamCrashRecoveryHooks() {
           }
           let sawNode = false;
           for (const m of mutations) {
-            if (m.addedNodes && m.addedNodes.length > 0) {
-              sawNode = true;
-              break;
+            if (!m.addedNodes || m.addedNodes.length === 0) continue;
+            const tgt = m.target;
+            if (tgt && tgt.nodeType === 1) {
+              const hostView = tgt.closest ? tgt.closest('.app-view') : null;
+              if (hostView && !hostView.classList.contains('active') && !hostView.classList.contains('active-view')) continue;
             }
+            for (let j = 0; j < m.addedNodes.length; j++) {
+              const n = m.addedNodes[j];
+              if (n && n.nodeType === 1) {
+                const tag = n.tagName;
+                if (tag === 'SPAN' || tag === 'I' || tag === 'IMG' || tag === 'STRONG' || tag === 'OPTION' || tag === 'TD' || tag === 'TR' || tag === 'SVG' || tag === 'PATH') continue;
+                sawNode = true;
+                break;
+              }
+            }
+            if (sawNode) break;
           }
           if (!sawNode) return;
           if (window.__rpDomHardenTimer) clearTimeout(window.__rpDomHardenTimer);
@@ -5996,7 +6013,7 @@ export function initExamCrashRecoveryHooks() {
             if (hardenExamInputs()) {
               mo.disconnect();
             }
-          }, 220);
+          }, 400);
         });
         mo.observe(document.body, { childList: true, subtree: true });
       } catch (_e) {}
@@ -6031,7 +6048,7 @@ export function initAllPortalFixes() {
       ) {
         window.syncFooterActiveAndTotalUsers();
       }
-    }, 30000);
+    }, 60000);
   }
 
 if (document.readyState === 'loading') {

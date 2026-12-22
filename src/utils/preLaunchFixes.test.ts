@@ -379,9 +379,9 @@ test('Deep bug fixes & performance pass: safe Sheet string coercion, safe JSON.p
 
   const propStart = codeGs.indexOf('function propagateUserIdentityAcrossSheets_(');
   assert.ok(propStart > -1, 'propagateUserIdentityAcrossSheets_ must exist');
-  const propBody = codeGs.slice(propStart, propStart + 2600);
-  assert.ok(propBody.includes('sh.getRange(2, nameIdx + 1, nameColVals.length, 1).setValues(nameColVals)'), 'propagateUserIdentityAcrossSheets_ must batch column writes with setValues()');
-  assert.ok(propBody.includes('DbConnectionManager.markDirty(spec.sheetName)'), 'propagateUserIdentityAcrossSheets_ must call markDirty before invalidating cache');
+  const propBody = codeGs.slice(propStart, propStart + 3200);
+  assert.ok(propBody.includes('cached.sh.getRange(2, nameIdx + 1, nameColVals.length, 1).setValues(nameColVals)'), 'propagateUserIdentityAcrossSheets_ must batch column writes with setValues()');
+  assert.ok(propBody.includes('DbConnectionManager.markDirty(dName)'), 'propagateUserIdentityAcrossSheets_ must call markDirty before invalidating cache');
 
   // 5. All major read handlers batch-preload CacheService sheets
   assert.ok(codeGs.includes("'DASHBOARD_BANNERS', 'DATE_BANNERS', 'SCHEDULED_LIVE_TESTS'"), 'handleGetDashboardData must preload banner/live-test/batch/cloud-state sheets');

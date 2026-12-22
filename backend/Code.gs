@@ -7346,7 +7346,7 @@ function handleGetDashboardData(payload) {
   preloadCachedSheetsBatch_([
     'ANNOUNCEMENTS', 'HOMEWORK', 'MATERIALS', 'SUBTABS', 'SETTINGS',
     'TEST_HISTORY', 'USERS', 'FEE_LEDGER', 'EVALUATION_RULES',
-    'DAILY_GOALS', 'EXAM_DRAFTS', 'CBT_QUESTIONS', 'INSTITUTE_BATCHES',
+    'DAILY_GOALS', 'EXAM_DRAFTS', 'INSTITUTE_BATCHES',
     'DASHBOARD_BANNERS', 'DATE_BANNERS', 'SCHEDULED_LIVE_TESTS',
     'BATCH_MONITORS', 'BATCH_MESSAGES', 'BATCH_MESSAGE_REPLIES',
     'BATCH_POLL_OPTIONS', 'BATCH_POLL_VOTES', 'FEE_PLANS', 'FEE_COUPONS',
@@ -27477,47 +27477,61 @@ function propagateUserIdentityAcrossSheets_(userId, newName, newBatch) {
     { sheetName: 'BATCH_MESSAGES', idCol: 'StudentUserID', nameCol: 'StudentUserName', batchCol: '' },
     { sheetName: 'FEEDBACK', idCol: 'UserID', nameCol: 'UserName', batchCol: '' }
   ];
+  var sheetCacheByName = {};
+  var dirtySheetNames = {};
   for (var t = 0; t < targets.length; t++) {
     try {
       var spec = targets[t];
-      var sh = DbConnectionManager.getSheet(spec.sheetName);
-      if (!sh) continue;
-      var data = sh.getDataRange().getValues();
-      if (data.length < 2) continue;
-      var hdrs = data[0].map(function(h) { return String(h || '').trim(); });
-      var idIdx = hdrs.indexOf(spec.idCol);
-      var nameIdx = spec.nameCol ? hdrs.indexOf(spec.nameCol) : -1;
-      var batchIdx = spec.batchCol ? hdrs.indexOf(spec.batchCol) : -1;
+      var cached = sheetCacheByName[spec.sheetName];
+      if (!cached) {
+        var sh = DbConnectionManager.getSheet(spec.sheetName);
+        if (!sh) continue;
+        var data = sh.getDataRange().getValues();
+        if (data.length < 2) continue;
+        var hdrs = data[0].map(function(h) { return String(h || '').trim(); });
+        cached = { sh: sh, data: data, hdrs: hdrs };
+        sheetCacheByName[spec.sheetName] = cached;
+      }
+      var idIdx = cached.hdrs.indexOf(spec.idCol);
+      var nameIdx = spec.nameCol ? cached.hdrs.indexOf(spec.nameCol) : -1;
+      var batchIdx = spec.batchCol ? cached.hdrs.indexOf(spec.batchCol) : -1;
       if (idIdx === -1 || (nameIdx === -1 && batchIdx === -1)) continue;
       var nameChanged = false;
       var batchChanged = false;
-      var nameColVals = nameIdx !== -1 ? new Array(data.length - 1) : null;
-      var batchColVals = batchIdx !== -1 ? new Array(data.length - 1) : null;
-      for (var r = 1; r < data.length; r++) {
-        if (nameColVals) nameColVals[r - 1] = [data[r][nameIdx]];
-        if (batchColVals) batchColVals[r - 1] = [data[r][batchIdx]];
-        if (String(data[r][idIdx] || '').trim() === uid) {
-          if (newName && nameIdx !== -1 && String(data[r][nameIdx] || '') !== newName) {
+      var nameColVals = nameIdx !== -1 ? new Array(cached.data.length - 1) : null;
+      var batchColVals = batchIdx !== -1 ? new Array(cached.data.length - 1) : null;
+      for (var r = 1; r < cached.data.length; r++) {
+        if (nameColVals) nameColVals[r - 1] = [cached.data[r][nameIdx]];
+        if (batchColVals) batchColVals[r - 1] = [cached.data[r][batchIdx]];
+        if (String(cached.data[r][idIdx] || '').trim() === uid) {
+          if (newName && nameIdx !== -1 && String(cached.data[r][nameIdx] || '') !== newName) {
+            cached.data[r][nameIdx] = newName;
             nameColVals[r - 1] = [newName];
             nameChanged = true;
           }
-          if (newBatch && batchIdx !== -1 && String(data[r][batchIdx] || '') !== newBatch) {
+          if (newBatch && batchIdx !== -1 && String(cached.data[r][batchIdx] || '') !== newBatch) {
+            cached.data[r][batchIdx] = newBatch;
             batchColVals[r - 1] = [newBatch];
             batchChanged = true;
           }
         }
       }
       if (nameChanged && nameColVals) {
-        sh.getRange(2, nameIdx + 1, nameColVals.length, 1).setValues(nameColVals);
+        cached.sh.getRange(2, nameIdx + 1, nameColVals.length, 1).setValues(nameColVals);
       }
       if (batchChanged && batchColVals) {
-        sh.getRange(2, batchIdx + 1, batchColVals.length, 1).setValues(batchColVals);
+        cached.sh.getRange(2, batchIdx + 1, batchColVals.length, 1).setValues(batchColVals);
       }
       if (nameChanged || batchChanged) {
-        DbConnectionManager.markDirty(spec.sheetName);
-        invalidateSheetCache(spec.sheetName);
+        dirtySheetNames[spec.sheetName] = true;
       }
     } catch (_propSheetErr) {}
+  }
+  for (var dName in dirtySheetNames) {
+    if (dirtySheetNames.hasOwnProperty(dName)) {
+      DbConnectionManager.markDirty(dName);
+      invalidateSheetCache(dName);
+    }
   }
 }
 

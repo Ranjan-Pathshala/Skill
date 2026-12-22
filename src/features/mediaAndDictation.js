@@ -5298,7 +5298,10 @@ window._liveTestsRefreshIntervalId = setInterval(() => {
         return;
       }
       if (portalState.currentUser && !document.hidden && !window._rpLiveTestSecondTicker && ['dashboard', 'livetests', 'admin'].includes(portalState.activeTab)) {
-        renderLiveTestsEverywhere();
+        const list = typeof getScheduledLiveTestsList === 'function' ? getScheduledLiveTestsList() : [];
+        if (Array.isArray(list) && list.length > 0) {
+          renderLiveTestsEverywhere();
+        }
       }
     }, 5000);
 

@@ -1160,13 +1160,19 @@ export function initStudentEnhancements2026() {
       return;
     }
     let hasRelevantAddedEl = false;
+    const skipLeaf = { SPAN: 1, I: 1, IMG: 1, STRONG: 1, B: 1, EM: 1, SMALL: 1, OPTION: 1, TD: 1, TH: 1, TR: 1, SVG: 1, PATH: 1, BR: 1 };
     for (let i = 0; i < mutations.length; i++) {
       const m = mutations[i];
       if (!m.addedNodes || m.addedNodes.length === 0) continue;
       const tgt = m.target;
-      if (tgt && typeof tgt.closest === 'function' && tgt.closest('#test-user-input, tbody')) continue;
+      if (tgt && tgt.nodeType === 1 && typeof tgt.closest === 'function') {
+        const hostView = tgt.closest('.app-view');
+        if (hostView && !hostView.classList.contains('active') && !hostView.classList.contains('active-view')) continue;
+        if (tgt.closest('#test-user-input, tbody')) continue;
+      }
       for (let j = 0; j < m.addedNodes.length; j++) {
-        if (m.addedNodes[j] && m.addedNodes[j].nodeType === 1) {
+        const n = m.addedNodes[j];
+        if (n && n.nodeType === 1 && !skipLeaf[n.tagName]) {
           hasRelevantAddedEl = true;
           break;
         }
