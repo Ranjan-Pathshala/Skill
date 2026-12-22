@@ -210,11 +210,13 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => null);
 
+      let navTimeoutId = null;
       const timeoutPromise = new Promise((resolve) => {
-        setTimeout(() => resolve('TIMEOUT'), NAVIGATE_NETWORK_TIMEOUT_MS);
+        navTimeoutId = setTimeout(() => resolve('TIMEOUT'), NAVIGATE_NETWORK_TIMEOUT_MS);
       });
 
       const first = await Promise.race([networkPromise, timeoutPromise]);
+      if (navTimeoutId !== null) clearTimeout(navTimeoutId);
       if (first && first !== 'TIMEOUT') {
         return first;
       }
@@ -272,11 +274,9 @@ self.addEventListener('fetch', (event) => {
   if (isStaticAsset) {
     event.respondWith(
       caches.open(ASSET_CACHE).then(async (cache) => {
-        const cached =
-          (await cache.match(req)) ||
-          (await cache.match(req, { ignoreSearch: true })) ||
-          (await caches.match(req)) ||
-          (await caches.match(req, { ignoreSearch: true }));
+        const cached = isTrustedCdn
+          ? await cache.match(req)
+          : ((await cache.match(req)) || (await caches.match(req)));
         if (cached) return cached;
         try {
           const fresh = await fetchWithTimeout(req, undefined, FETCH_ASSET_TIMEOUT_MS);

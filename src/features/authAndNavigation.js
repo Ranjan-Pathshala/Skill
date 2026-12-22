@@ -3909,24 +3909,32 @@ function _ensureShowcaseAutoScrollLoop() {
         }
       }
     });
+    let _showcaseResizeRaf = 0;
     window.addEventListener('resize', () => {
-      const vp = document.getElementById('rp-showcase-marquee-viewport');
-      const mobileNow = _isShowcaseMobileSnapMode();
-      if (_showcaseLastMobileMode !== null && _showcaseLastMobileMode !== mobileNow) {
-        buildAuthShowcaseMarquee(_activeShowcaseTrackKey);
-        return;
-      }
-      _syncShowcaseCardMetrics(vp);
-      if (mobileNow) {
-        if (_showcaseRafId) {
-          window.cancelAnimationFrame(_showcaseRafId);
-          _showcaseRafId = 0;
+      if (_showcaseResizeRaf) return;
+      _showcaseResizeRaf = window.requestAnimationFrame(() => {
+        _showcaseResizeRaf = 0;
+        const authView = document.getElementById('view-auth');
+        if (!authView || authView.style.display === 'none') return;
+        const vp = document.getElementById('rp-showcase-marquee-viewport');
+        if (!vp) return;
+        const mobileNow = _isShowcaseMobileSnapMode();
+        if (_showcaseLastMobileMode !== null && _showcaseLastMobileMode !== mobileNow) {
+          buildAuthShowcaseMarquee(_activeShowcaseTrackKey);
+          return;
         }
-        if (!_showcaseAutoScrollPaused) _ensureShowcaseMobileAutoAdvance();
-      } else {
-        _stopShowcaseMobileAutoAdvance();
-        if (!_showcaseAutoScrollPaused) _ensureShowcaseAutoScrollLoop();
-      }
+        _syncShowcaseCardMetrics(vp);
+        if (mobileNow) {
+          if (_showcaseRafId) {
+            window.cancelAnimationFrame(_showcaseRafId);
+            _showcaseRafId = 0;
+          }
+          if (!_showcaseAutoScrollPaused) _ensureShowcaseMobileAutoAdvance();
+        } else {
+          _stopShowcaseMobileAutoAdvance();
+          if (!_showcaseAutoScrollPaused) _ensureShowcaseAutoScrollLoop();
+        }
+      });
     }, { passive: true });
   }
   const authViewCheck = document.getElementById('view-auth');

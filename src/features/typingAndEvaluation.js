@@ -5812,6 +5812,8 @@ function openPreSubmitSummaryModal({ words, chars, elapsedSec, backspaces, onCon
     if (ev.key === 'Escape') {
       ev.preventDefault();
       ev.stopPropagation();
+      document.removeEventListener('keydown', keyGuard, true);
+      if (window._rpPreSubmitKeyGuard === keyGuard) window._rpPreSubmitKeyGuard = null;
       closePreSubmitSummaryModal();
       const inputEl = document.getElementById('test-user-input');
       if (inputEl && !inputEl.disabled && !inputEl.readOnly) {

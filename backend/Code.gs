@@ -3101,12 +3101,16 @@ function removeSettingsKey(keyName) {
   if (!sheet) return;
   var upperKey = String(keyName || '').toUpperCase().trim();
   var data = sheet.getDataRange().getValues();
+  var removedAny = false;
   for (var i = data.length - 1; i >= 1; i--) {
     if (String(data[i][0] || '').toUpperCase().trim() === upperKey) {
       sheet.deleteRow(i + 1);
-      DbConnectionManager.markDirty('SETTINGS');
-      invalidateSheetCache('SETTINGS');
+      removedAny = true;
     }
+  }
+  if (removedAny) {
+    DbConnectionManager.markDirty('SETTINGS');
+    invalidateSheetCache('SETTINGS');
   }
 }
 

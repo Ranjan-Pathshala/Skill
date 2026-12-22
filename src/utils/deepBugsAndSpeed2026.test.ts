@@ -69,3 +69,56 @@ test('global MutationObservers and periodic timers skip unnecessary DOM work', (
     '5s live test interval should skip renderLiveTestsEverywhere when scheduled list is empty'
   );
 });
+
+test('round-2 deep bug fixes: DRM keydown fast-path, pre-submit Escape cleanup, showcase resize guard, SW CDN cache isolation, server.ts sync inFlight dedupe & GAS removeSettingsKey', () => {
+  const community = readText('src/features/communityAndAnalytics.js');
+  assert.ok(
+    community.includes('if (!mayBeBlockedShortcut) return;'),
+    'DRM keydown listener must return early before DOM/getComputedStyle calls on normal keystrokes'
+  );
+
+  const typing = readText('src/features/typingAndEvaluation.js');
+  const escIdx = typing.indexOf("if (ev.key === 'Escape')");
+  assert.ok(escIdx > -1, 'pre-submit modal Escape handler should exist');
+  const escBlock = typing.slice(escIdx, escIdx + 360);
+  assert.ok(
+    escBlock.includes("document.removeEventListener('keydown', keyGuard, true);"),
+    'pre-submit modal Escape handler must remove capture-phase keyGuard listener'
+  );
+
+  const auth = readText('src/features/authAndNavigation.js');
+  assert.ok(auth.includes('let _showcaseResizeRaf = 0;'), 'auth showcase resize listener should be RAF-throttled');
+  assert.ok(
+    auth.includes("if (!authView || authView.style.display === 'none') return;"),
+    'auth showcase resize listener should skip work when #view-auth is hidden'
+  );
+
+  const sw = readText('public/sw.js');
+  assert.ok(sw.includes('if (navTimeoutId !== null) clearTimeout(navTimeoutId);'), 'sw.js should clear navigation timeout after race resolves');
+  assert.ok(
+    sw.includes('isTrustedCdn\n          ? await cache.match(req)') || /isTrustedCdn\s*\?\s*await cache\.match\(req\)/.test(sw),
+    'sw.js must not use ignoreSearch: true for trusted CDN URLs (prevents Google Fonts CSS collision)'
+  );
+
+  const server = readText('server.ts');
+  assert.ok(
+    server.includes('targetEntry.brInFlight = (async () => {'),
+    'server.ts must assign brInFlight synchronously before awaiting disk read'
+  );
+  assert.ok(
+    server.includes('targetEntry.gzInFlight = (async () => {'),
+    'server.ts must assign gzInFlight synchronously before awaiting disk read'
+  );
+
+  const mainTs = readText('src/main.ts');
+  assert.ok(mainTs.includes('const SKIP_LEAF = new Set('), 'initScrollRevealAnimations should hoist SKIP_LEAF outside callback');
+  assert.ok(mainTs.includes('const SKIP_DATE_LEAF = new Set('), 'dateMo should hoist SKIP_DATE_LEAF outside callback');
+
+  const codeGs = readText('backend/Code.gs');
+  const remStart = codeGs.indexOf('function removeSettingsKey(keyName)');
+  const remBody = codeGs.slice(remStart, remStart + 650);
+  assert.ok(remBody.includes('var removedAny = false;'), 'removeSettingsKey should track deletion flag');
+  assert.ok(remBody.includes('if (removedAny) {'), 'removeSettingsKey should invalidate cache once after loop');
+  assert.doesNotThrow(() => new Function(codeGs), 'backend/Code.gs must parse cleanly');
+});
+

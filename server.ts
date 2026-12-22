@@ -4520,23 +4520,37 @@ async function startServer(): Promise<void> {
           }
           if (enc === 'br') {
             if (!entry.br && !entry.brInFlight) {
-              rawBuf = await fs.promises.readFile(resolved);
-              entry.brInFlight = compressBrotliAsync(rawBuf).then((buf) => {
-                if (buf && entry) entry.br = buf;
-                if (entry) entry.brInFlight = undefined;
-                return buf;
-              });
+              const targetEntry = entry;
+              targetEntry.brInFlight = (async () => {
+                try {
+                  if (!rawBuf) rawBuf = await fs.promises.readFile(resolved);
+                  const buf = await compressBrotliAsync(rawBuf);
+                  if (buf) targetEntry.br = buf;
+                  return buf;
+                } catch {
+                  return undefined;
+                } finally {
+                  targetEntry.brInFlight = undefined;
+                }
+              })();
             }
             const buf = entry.br || (entry.brInFlight ? await entry.brInFlight : undefined);
             if (buf) { sendCompressedBuf(req, res, entry, 'br', buf); return; }
           }
           if (!entry.gz && !entry.gzInFlight) {
-            if (!rawBuf) rawBuf = await fs.promises.readFile(resolved);
-            entry.gzInFlight = compressGzipAsync(rawBuf).then((buf) => {
-              if (buf && entry) entry.gz = buf;
-              if (entry) entry.gzInFlight = undefined;
-              return buf;
-            });
+            const targetEntry = entry;
+            targetEntry.gzInFlight = (async () => {
+              try {
+                if (!rawBuf) rawBuf = await fs.promises.readFile(resolved);
+                const buf = await compressGzipAsync(rawBuf);
+                if (buf) targetEntry.gz = buf;
+                return buf;
+              } catch {
+                return undefined;
+              } finally {
+                targetEntry.gzInFlight = undefined;
+              }
+            })();
           }
           const gzBuf = entry.gz || (entry.gzInFlight ? await entry.gzInFlight : undefined);
           if (gzBuf) { sendCompressedBuf(req, res, entry, 'gzip', gzBuf); return; }
@@ -4575,29 +4589,43 @@ async function startServer(): Promise<void> {
       }
       (async () => {
         try {
-          const raw = await fs.promises.readFile(indexPath);
           if (acceptEnc.includes('br')) {
             if (!indexEntry.brInFlight) {
-              indexEntry.brInFlight = compressBrotliAsync(raw).then((buf) => {
-                if (buf) indexEntry.br = buf;
-                indexEntry.brInFlight = undefined;
-                return buf;
-              });
+              indexEntry.brInFlight = (async () => {
+                try {
+                  const raw = await fs.promises.readFile(indexPath);
+                  const buf = await compressBrotliAsync(raw);
+                  if (buf) indexEntry.br = buf;
+                  return buf;
+                } catch {
+                  return undefined;
+                } finally {
+                  indexEntry.brInFlight = undefined;
+                }
+              })();
             }
             const buf = indexEntry.br || await indexEntry.brInFlight;
             if (buf) { sendCompressedBuf(req, res, indexEntry, 'br', buf); return; }
           }
           if (acceptEnc.includes('gzip')) {
             if (!indexEntry.gzInFlight) {
-              indexEntry.gzInFlight = compressGzipAsync(raw).then((buf) => {
-                if (buf) indexEntry.gz = buf;
-                indexEntry.gzInFlight = undefined;
-                return buf;
-              });
+              indexEntry.gzInFlight = (async () => {
+                try {
+                  const raw = await fs.promises.readFile(indexPath);
+                  const buf = await compressGzipAsync(raw);
+                  if (buf) indexEntry.gz = buf;
+                  return buf;
+                } catch {
+                  return undefined;
+                } finally {
+                  indexEntry.gzInFlight = undefined;
+                }
+              })();
             }
             const buf = indexEntry.gz || await indexEntry.gzInFlight;
             if (buf) { sendCompressedBuf(req, res, indexEntry, 'gzip', buf); return; }
           }
+          const raw = await fs.promises.readFile(indexPath);
           res.setHeader('Cache-Control', 'no-cache');
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
           res.status(200).end(req.method === 'HEAD' ? undefined : raw);

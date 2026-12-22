@@ -99,6 +99,7 @@ function initScrollRevealAnimations(): void {
   if (viewport && 'MutationObserver' in window) {
     let timer: number | undefined;
     const pendingRoots = new Set<Element>();
+    const SKIP_LEAF = new Set(['SPAN', 'I', 'IMG', 'STRONG', 'B', 'EM', 'SMALL', 'BUTTON', 'OPTION', 'TD', 'TH', 'TR', 'SVG', 'PATH', 'BR', 'HR', 'P', 'A']);
     const mo = new MutationObserver((mutations) => {
       if (
         document.body.classList.contains('immersive-fullscreen-lock') ||
@@ -109,17 +110,18 @@ function initScrollRevealAnimations(): void {
       }
       let hasElementAdds = false;
       for (let i = 0; i < mutations.length; i++) {
+        const added = mutations[i].addedNodes;
+        if (!added || added.length === 0) continue;
         const tgt = mutations[i].target as Element | null;
-        if (tgt && tgt.nodeType === 1) {
+        if (tgt && tgt.nodeType === 1 && !SKIP_LEAF.has(tgt.tagName)) {
           const hostView = tgt.closest ? tgt.closest('.app-view') : null;
           if (hostView && !hostView.classList.contains('active') && !hostView.classList.contains('active-view')) {
             continue;
           }
         }
-        const added = mutations[i].addedNodes;
         for (let j = 0; j < added.length; j++) {
           const node = added[j];
-          if (node && node.nodeType === 1) {
+          if (node && node.nodeType === 1 && !SKIP_LEAF.has((node as Element).tagName)) {
             pendingRoots.add(node as Element);
             hasElementAdds = true;
           }
@@ -526,6 +528,7 @@ function initPwaAndMobileDateEnhancers(): void {
       });
       pendingRoots.clear();
     };
+    const SKIP_DATE_LEAF = new Set(['SPAN', 'I', 'IMG', 'STRONG', 'B', 'EM', 'SMALL', 'BUTTON', 'OPTION', 'TD', 'TH', 'TR', 'SVG', 'PATH', 'BR', 'HR', 'P', 'A']);
     const dateMo = new MutationObserver((mutations) => {
       if (
         document.body.classList.contains('immersive-fullscreen-lock') ||
@@ -538,7 +541,7 @@ function initPwaAndMobileDateEnhancers(): void {
       for (const m of mutations) {
         if (!m.addedNodes || m.addedNodes.length === 0) continue;
         const tgt = m.target as Element | null;
-        if (tgt && tgt.nodeType === 1) {
+        if (tgt && tgt.nodeType === 1 && !SKIP_DATE_LEAF.has(tgt.tagName)) {
           const hostView = tgt.closest ? tgt.closest('.app-view') : null;
           if (hostView && !hostView.classList.contains('active') && !hostView.classList.contains('active-view')) {
             continue;
@@ -548,9 +551,7 @@ function initPwaAndMobileDateEnhancers(): void {
           const node = m.addedNodes[i];
           if (node.nodeType === 1) {
             const el = node as Element;
-            const tag = el.tagName;
-            // Skip plain text/badge/row elements that cannot contain date inputs unless they are containers/inputs
-            if (tag === 'SPAN' || tag === 'I' || tag === 'IMG' || tag === 'STRONG' || tag === 'BUTTON' || tag === 'OPTION') {
+            if (SKIP_DATE_LEAF.has(el.tagName)) {
               continue;
             }
             pendingRoots.add(el);

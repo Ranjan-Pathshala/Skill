@@ -4396,6 +4396,12 @@ onDomReady(function() {
 
     // 1. Block Desktop & Mobile Hardware Screenshot Keys (scoped so Admin / normal inputs aren't accidentally blurred on Ctrl+S)
     window.addEventListener('keydown', function(e) {
+      const lowKey = String(e.key || '').toLowerCase();
+      const mayBeBlockedShortcut =
+        lowKey === 'printscreen' ||
+        e.keyCode === 44 ||
+        ((e.ctrlKey || e.metaKey) && (lowKey === 'p' || lowKey === 's' || (e.shiftKey && (lowKey === '3' || lowKey === '4' || lowKey === '5'))));
+      if (!mayBeBlockedShortcut) return;
       const targetEl = e.target && e.target.nodeType === 1 ? e.target : null;
       const isEditableTarget = Boolean(targetEl && targetEl.closest('input, textarea, select, [contenteditable="true"]'));
       const activeModalIds = ['reader-modal', 'embedded-image-modal', 'reference-video-modal', 'universal-media-modal', 'active-test-modal', 'cbt-active-interface'];
