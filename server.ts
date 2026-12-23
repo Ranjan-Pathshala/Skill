@@ -4668,10 +4668,29 @@ async function startServer(): Promise<void> {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`RP Skill Portal server listening on http://0.0.0.0:${PORT}`);
-    // Pre-warm public stats cache once shortly after boot so the first visitor gets an instant cache hit
+    // Pre-warm public stats cache and compressed static bundles shortly after boot for instant first-visitor delivery
     const bootWarmTimer = setTimeout(() => {
       const gasUrl = resolveGasEndpoint();
       if (gasUrl) warmPublicStatsCache(gasUrl);
+      void (async () => {
+        try {
+          if (!IS_PROD) return;
+          const staticDistDir = path.resolve(__dirname, 'dist');
+          if (!fs.existsSync(staticDistDir)) return;
+          const assetsDir = path.join(staticDistDir, 'assets');
+          if (fs.existsSync(assetsDir)) {
+            const entries = await fs.promises.readdir(assetsDir);
+            for (const name of entries) {
+              if (!/\.(?:js|css)$/i.test(name)) continue;
+              const reqUrl = `http://127.0.0.1:${PORT}/assets/${encodeURIComponent(name)}`;
+              await fetch(reqUrl, { headers: { 'Accept-Encoding': 'br' } }).then((r) => r.arrayBuffer()).catch(() => undefined);
+            }
+          }
+          await fetch(`http://127.0.0.1:${PORT}/`, { headers: { 'Accept-Encoding': 'br' } }).then((r) => r.arrayBuffer()).catch(() => undefined);
+        } catch {
+          // ignore non-critical static warmup errors
+        }
+      })();
     }, 1500);
     if (typeof bootWarmTimer.unref === 'function') bootWarmTimer.unref();
   });

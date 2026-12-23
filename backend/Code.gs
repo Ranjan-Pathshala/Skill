@@ -9663,8 +9663,7 @@ function handleGetAdminData(payload) {
       }
     } catch (_snapReadErr) {}
   }
-  // Preload all Admin Control Center sheets from CacheService in a single batch RPC on snapshot miss
-  // (CBT_QUESTIONS is loaded lazily only when missing counts are detected so Admin opens fast)
+  // Preload only sheets actually read by handleGetAdminData (Books, Franchise, Shorthand Pads load lazily per subtab)
   preloadCachedSheetsBatch_([
     'USERS', 'ACTIVITY_LOGS', 'FEEDBACK', 'MATERIALS', 'TEST_HISTORY',
     'HOMEWORK', 'ANNOUNCEMENTS', 'SUBTABS', 'SETTINGS', 'FEE_LEDGER',
@@ -9672,8 +9671,7 @@ function handleGetAdminData(payload) {
     'BATCH_MONITORS', 'BATCH_MESSAGES', 'BATCH_MESSAGE_REPLIES',
     'BATCH_POLL_OPTIONS', 'BATCH_POLL_VOTES', 'SCHEDULED_LIVE_TESTS',
     'DASHBOARD_BANNERS', 'DATE_BANNERS', 'FEE_PLANS', 'FEE_COUPONS',
-    'FRANCHISE_BRANCHES', 'BOOKS', 'BOOK_ORDERS', 'BOOK_COUPONS',
-    'SHORTHAND_PADS', 'SHORTHAND_ANNOTATIONS', 'TELEGRAM_CHANNELS'
+    'TELEGRAM_CHANNELS'
   ]);
   // Automatically sweep expired batch enrollments into Free Tier at most once every 30 minutes (keeps Admin Panel load fast)
   try {
@@ -9683,7 +9681,8 @@ function handleGetAdminData(payload) {
       sweepExpiredBatchValiditiesToFreeTier();
     }
   } catch (sweepErr) {}
-  var users = getSheetData('USERS').map(function(u) {
+  var rawUsersRows = getSheetData('USERS') || [];
+  var users = rawUsersRows.map(function(u) {
     var safeUser = {};
     for (var k in u) {
       if (u.hasOwnProperty(k) && k !== 'Password' && k !== 'SessionToken' && k !== 'VisiblePassword') {
@@ -9707,7 +9706,11 @@ function handleGetAdminData(payload) {
     safeUser.Role = roleVal;
     safeUser.AdminPermissions = (safeUser.AdminPermissions && safeUser.AdminPermissions !== '-')
       ? String(safeUser.AdminPermissions)
-      : (roleVal === 'superadmin' ? 'ALL' : 'content,analytics,batch-discussion,livetests,users,attendance-matrix,outline-replies,logs,subtabs,evaluation,banner,leaderboard,feedback-admin,enterprise-ops');
+      : (roleVal === 'superadmin'
+          ? 'ALL'
+          : (roleVal === 'admin'
+              ? 'content,analytics,batch-discussion,livetests,users,attendance-matrix,outline-replies,logs,subtabs,evaluation,banner,leaderboard,feedback-admin,enterprise-ops'
+              : ''));
     var isVer = Boolean((prefs && prefs.emailVerified === true) || String(safeUser.EmailVerified || '').toLowerCase() === 'yes' || roleVal === 'superadmin');
     var isMobVer = Boolean(roleVal === 'superadmin' || (prefs && prefs.mobileVerified === true) || String(safeUser.MobileVerified || '').toLowerCase() === 'yes');
     safeUser.EmailVerified = isVer;
@@ -9780,7 +9783,7 @@ function handleGetAdminData(payload) {
   var staffUidSet = {};
   var allowedStudentUidSet = {};
   var allowedStudentNameSet = {};
-  var allUsersForFb = getSheetData('USERS') || [];
+  var allUsersForFb = rawUsersRows;
   for (var fu = 0; fu < allUsersForFb.length; fu++) {
     var fUsr = allUsersForFb[fu];
     var fUid = String(fUsr.UserID || '').trim().toLowerCase();

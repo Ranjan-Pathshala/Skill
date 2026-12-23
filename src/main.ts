@@ -38,7 +38,19 @@ initDelegatedEventBridge();
 installAntiNewTabMaterialGuards();
 initUniversalSearchableSelects();
 initGlobalUnsavedGuard();
-if (typeof (window as unknown as Record<string, unknown>).buildAuthShowcaseMarquee === 'function') {
+const _hasWarmAuthUser = (() => {
+  try {
+    const cu = (window as unknown as Record<string, unknown>).portalState as { currentUser?: { userId?: string; token?: string; role?: string } } | undefined;
+    const u = cu?.currentUser;
+    if (!u) return false;
+    const roleLow = String(u.role || '').toLowerCase().trim();
+    const uidUp = String(u.userId || '').toUpperCase().trim();
+    return roleLow !== 'guest' && uidUp !== 'GUEST' && Boolean(u.userId || u.token);
+  } catch {
+    return false;
+  }
+})();
+if (!_hasWarmAuthUser && typeof (window as unknown as Record<string, unknown>).buildAuthShowcaseMarquee === 'function') {
   ((window as unknown as Record<string, unknown>).buildAuthShowcaseMarquee as (k?: string) => void)('all');
 }
 
@@ -99,7 +111,7 @@ function initScrollRevealAnimations(): void {
   if (viewport && 'MutationObserver' in window) {
     let timer: number | undefined;
     const pendingRoots = new Set<Element>();
-    const SKIP_LEAF = new Set(['SPAN', 'I', 'IMG', 'STRONG', 'B', 'EM', 'SMALL', 'BUTTON', 'OPTION', 'TD', 'TH', 'TR', 'SVG', 'PATH', 'BR', 'HR', 'P', 'A']);
+    const SKIP_LEAF = new Set(['SPAN', 'I', 'IMG', 'STRONG', 'B', 'EM', 'SMALL', 'BUTTON', 'OPTION', 'TD', 'TH', 'TR', 'TBODY', 'THEAD', 'SVG', 'PATH', 'BR', 'HR', 'P', 'A']);
     const mo = new MutationObserver((mutations) => {
       if (
         document.body.classList.contains('immersive-fullscreen-lock') ||
@@ -449,7 +461,9 @@ function initPwaAndMobileDateEnhancers(): void {
     if (!inp.getAttribute('data-rp-date-ph')) {
       inp.setAttribute('data-rp-date-ph', resolveDatePlaceholder(inp));
     }
-    inp.classList.add('rp-date-input-visible');
+    if (!inp.classList.contains('rp-date-input-visible')) {
+      inp.classList.add('rp-date-input-visible');
+    }
     const hasVal = Boolean(inp.value && String(inp.value).trim());
     const nextState = hasVal ? '1' : '0';
     if (inp.getAttribute('data-has-value') !== nextState) {
@@ -528,7 +542,7 @@ function initPwaAndMobileDateEnhancers(): void {
       });
       pendingRoots.clear();
     };
-    const SKIP_DATE_LEAF = new Set(['SPAN', 'I', 'IMG', 'STRONG', 'B', 'EM', 'SMALL', 'BUTTON', 'OPTION', 'TD', 'TH', 'TR', 'SVG', 'PATH', 'BR', 'HR', 'P', 'A']);
+    const SKIP_DATE_LEAF = new Set(['SPAN', 'I', 'IMG', 'STRONG', 'B', 'EM', 'SMALL', 'BUTTON', 'OPTION', 'TD', 'TH', 'TR', 'TBODY', 'THEAD', 'SVG', 'PATH', 'BR', 'HR', 'P', 'A']);
     const dateMo = new MutationObserver((mutations) => {
       if (
         document.body.classList.contains('immersive-fullscreen-lock') ||

@@ -35,10 +35,10 @@ test('Server SWR cache TTLs, Admin Panel render guards, and CSS paint containmen
   const polishCss = readText('src/styles/theme-polish.css');
 
   // Tuned server SWR cache TTLs & static precompressed cache cap
-  assert.ok(serverTs.includes('getPublicStats: { ttlMs: 8000, swrMs: 15000 }'));
-  assert.ok(serverTs.includes('getDashboardData: { ttlMs: 60000, swrMs: 600000 }'));
-  assert.ok(serverTs.includes('getAdminData: { ttlMs: 90000, swrMs: 600000 }'));
-  assert.ok(serverTs.includes('getMaterials: { ttlMs: 90000, swrMs: 600000 }'));
+  assert.ok(serverTs.includes('getPublicStats: { ttlMs: 15000, swrMs: 60000 }'));
+  assert.ok(serverTs.includes('getDashboardData: { ttlMs: 60000, swrMs: 900000 }'));
+  assert.ok(serverTs.includes('getAdminData: { ttlMs: 90000, swrMs: 900000 }'));
+  assert.ok(serverTs.includes('getMaterials: { ttlMs: 120000, swrMs: 900000 }'));
   assert.ok(serverTs.includes('STATIC_COMPRESSED_CACHE.size < 240'));
 
   // Admin Panel skips redundant batch dropdown rebuilds, user re-normalization & policy hydration per keystroke

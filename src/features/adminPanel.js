@@ -35,7 +35,7 @@ let _inFlightAdminDataPromise = null;
 function setAdminLiveSyncIndicator(isSyncing, labelText = '') {
   try {
     const pill = document.getElementById('admin-live-sync-pill');
-    const txt = document.getElementById('admin-live-sync-text');
+    const txt = document.getElementById('admin-live-sync-pill-text') || document.getElementById('admin-live-sync-text');
     const btn = document.getElementById('admin-manual-refresh-btn');
     if (pill) {
       pill.style.display = isSyncing ? 'inline-flex' : 'none';
@@ -153,7 +153,7 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
   // Seed immediately from fast local cache and already-loaded globalData so Admin paints in 0ms
   const hydratedNow = hydrateAdminDataFromFastCache();
   seedAdminDataFromGlobalDataIfEmpty();
-  if (hydratedNow && !window._rpAdminFastPaintedOnce && portalState.activeTab === 'admin') {
+  if (hydratedNow && !window._rpAdminFastPaintedOnce && portalState.activeTab === 'admin' && document.getElementById('admin-main-subtab-bar')) {
     window._rpAdminFastPaintedOnce = true;
     const activeSubBtn0 = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
     const activeSubKey0 = activeSubBtn0?.getAttribute('data-admin-subtab') || 'content';
@@ -186,21 +186,44 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
         _lastAdminDataLoadedAt = Date.now();
         _hasLoadedAdminDataOnce = true;
         window._rpAdminDataLoadedOnce = true;
-        const existingLocalLogs = (portalState.adminData && Array.isArray(portalState.adminData.logs)) ? portalState.adminData.logs : [];
-        portalState.adminData = res;
+        const prevAdminData = (portalState.adminData && typeof portalState.adminData === 'object') ? portalState.adminData : {};
+        const existingLocalLogs = Array.isArray(prevAdminData.logs) ? prevAdminData.logs : [];
+        // Preserve already-hydrated lazy subtab slices (e.g., franchiseBranches, books, bookOrders) when refreshing core Admin data
+        portalState.adminData = {
+          ...res,
+          ...(Array.isArray(prevAdminData.franchiseBranches) && !Array.isArray(res.franchiseBranches) ? { franchiseBranches: prevAdminData.franchiseBranches } : {}),
+          ...(Array.isArray(prevAdminData.books) && !Array.isArray(res.books) ? { books: prevAdminData.books } : {}),
+          ...(Array.isArray(prevAdminData.bookOrders) && !Array.isArray(res.bookOrders) ? { bookOrders: prevAdminData.bookOrders } : {}),
+          ...(Array.isArray(prevAdminData.bookCoupons) && !Array.isArray(res.bookCoupons) ? { bookCoupons: prevAdminData.bookCoupons } : {})
+        };
     if (!Array.isArray(portalState.adminData.users)) portalState.adminData.users = [];
     portalState.adminData.users = portalState.adminData.users.map((u) => {
+      if (u && u._rpNorm === true) return u;
       const n = normalizeUserRecord(u);
       if (n && typeof n === 'object') n._rpNorm = true;
       return n;
     });
     window._rpLastAdminBatchSig = '';
     if (!Array.isArray(portalState.adminData.logs)) portalState.adminData.logs = [];
-    existingLocalLogs.forEach(ll => {
-      if (!portalState.adminData.logs.some(rl => rl.LogID === ll.LogID)) {
-        portalState.adminData.logs.unshift(ll);
+    // O(N+M) log merge using a Set of valid non-empty LogIDs (prevents undefined/stale duplicates)
+    if (existingLocalLogs.length > 0) {
+      const seenLogIds = new Set();
+      for (let li = 0; li < portalState.adminData.logs.length; li++) {
+        const rid = String(portalState.adminData.logs[li]?.LogID || '').trim();
+        if (rid) seenLogIds.add(rid);
       }
-    });
+      const extraLocalLogs = [];
+      for (let li = 0; li < existingLocalLogs.length && extraLocalLogs.length < 25; li++) {
+        const ll = existingLocalLogs[li];
+        const lid = String(ll?.LogID || '').trim();
+        if (!lid || seenLogIds.has(lid)) continue;
+        seenLogIds.add(lid);
+        extraLocalLogs.push(ll);
+      }
+      if (extraLocalLogs.length > 0) {
+        portalState.adminData.logs = [...extraLocalLogs, ...portalState.adminData.logs];
+      }
+    }
 
     if (typeof syncServerLogsToAdminNotifications === 'function') {
       syncServerLogsToAdminNotifications(portalState.adminData.logs);
@@ -271,7 +294,11 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
     }
     if (Array.isArray(res.users)) {
       try {
-        const freshBatchMap = {};
+        const isSuperAdminCaller = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() === 'superadmin';
+        // Preserve existing batch map entries for restricted Admins so scoped responses never wipe other batches
+        const freshBatchMap = (!isSuperAdminCaller && typeof getUserBatchAssignmentsMap === 'function')
+          ? { ...(getUserBatchAssignmentsMap() || {}) }
+          : {};
         res.users.forEach(u => {
           const uid = String((u && (u.UserID || u.userId)) || '').trim();
           const rawB = u && (u.Batch || u.batch);
@@ -350,14 +377,11 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
         setTimeout(_runHydrateOps, 1000);
       }
     }
-    saveFastPortalCache();
-    saveAdminDataToFastCache(portalState.adminData);
-
+    // Paint active Admin subtab FIRST so the user sees fresh data immediately without waiting on localStorage serialization
     if (portalState.activeTab === 'admin') {
       applyAdminTabPermissions();
       const activeSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
       const activeSubKey = activeSubBtn?.getAttribute('data-admin-subtab') || 'content';
-      // Render ONLY the currently active admin subtab while Admin view is actually open
       requestAnimationFrame(() => {
         if (portalState.activeTab !== 'admin') return;
         try {
@@ -370,6 +394,16 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
           }
         } catch (e) {}
       });
+    }
+
+    const _persistAdminCachesIdle = () => {
+      try { saveFastPortalCache(); } catch (_fcErr) {}
+      try { saveAdminDataToFastCache(portalState.adminData); } catch (_acErr) {}
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(_persistAdminCachesIdle, { timeout: 1500 });
+    } else {
+      setTimeout(_persistAdminCachesIdle, 120);
     }
     }
     return res;
@@ -11557,11 +11591,12 @@ export async function quickUpdateAdminMaterialDownloadPerm(id, newSpec) {
         }
         return found || null;
       };
-      const item = applyToList(portalState.adminData?.materials)
-        || applyToList(portalState.materialsData)
-        || applyToList(portalState.globalData?.materials);
-      applyToList(portalState.materialsData);
-      applyToList(portalState.globalData?.materials);
+      const distinctLists = new Set([portalState.adminData?.materials, portalState.materialsData, portalState.globalData?.materials].filter(Array.isArray));
+      let item = null;
+      distinctLists.forEach((arr) => {
+        const hit = applyToList(arr);
+        if (!item && hit) item = hit;
+      });
       saveFastPortalCache();
       renderAdminMaterialsTable();
 
