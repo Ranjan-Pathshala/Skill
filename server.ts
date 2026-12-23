@@ -3207,7 +3207,8 @@ async function startServer(): Promise<void> {
         targetParts.length === 0 ||
         targetParts.some((b) => b === 'all' || b === 'all_batches' || b === 'public' || b === '-');
       if (sessionCheck.role === 'admin') {
-        if (!isGlobalReminder && !isBatchAllowedByServerPerms(sessionCheck.adminPermissions, rec.targetBatch)) {
+        const matchesPersonalBatch = targetParts.some((b) => callerBatchesLow.includes(b === 'rp-trial' ? 'rp-trail' : b));
+        if (!isGlobalReminder && !matchesPersonalBatch && !isBatchAllowedByServerPerms(sessionCheck.adminPermissions, rec.targetBatch)) {
           continue;
         }
       } else if (sessionCheck.role !== 'superadmin' && !isAllAccessMember) {

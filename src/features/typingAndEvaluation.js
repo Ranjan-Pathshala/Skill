@@ -16,7 +16,7 @@ import { checkAndTriggerHighScoreNotification, getEffectiveAdminRawPermissionsSt
 import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralRuleModalDefaults } from './videoAndTutor.js';
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildDirectNativeDownloadUrl, buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
-import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList, resolveAttachedPdfDownloadPermission, resolveMaterialRoleDownloadPermission } from '../utils/permissions.ts';
+import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getRestrictedAdminBatchScope, getSpecialCourseLabel, isBatchAllowedForRestrictedAdmin, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList, resolveAttachedPdfDownloadPermission, resolveMaterialRoleDownloadPermission } from '../utils/permissions.ts';
 import { IRREGULAR_VERB_MAP, areHomophones, buildEvaluationTokens, computeStenoAlignmentDpAsync, computeStenoAlignmentDpFlat, computeTypingLookaheadBound, extractTokenPunctuation, findOptimalReachedRefCount, formatVerbFormsV1ToV5Label, getPunctRuleModeLabel, getVerbRoot, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isSingularPluralPairFast, isSpellingMistake, isStrictAudioDictationReport, isVerbFormPair, normalizePunctRuleMode, resolveMasterPassageEvaluationPolicy, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 import { cleanPdfAsciiText, computeTypingHighlightSegments, hasUnsupportedPdfScript, shouldFetchHistoryDetail, shouldRecordProctoringViolation, shouldTryDirectCorsBeforeGasRelay } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
@@ -3559,8 +3559,41 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
       return { canView: true, canDownload: true, requiredRoleLabel: 'Superadmin Access', targetBatch: batchTag };
     }
 
-    // 1A. ADMIN MATERIAL VIEWING SCOPE CHECK (Enforce Superadmin restrictions on Free, Member (including 7 sections), Allowed/Blocked Batches)
+    // 1A. ADMIN ACCESS SCOPE CHECK:
+    // Every promoted User -> Admin retains personal Free Batch (RP-Trail), open ALL, Touch-Typing Studio, and any personally bought active batches.
+    // Outside personal Free Batch / bought batches, enforce Superadmin MAT_* view scope AND restricted admin batch scope strictly.
     if (role === 'admin') {
+      if (access === 'superadmin' || access === 'superadmin_only') {
+        return {
+          canView: false,
+          canDownload: false,
+          requiredRoleLabel: 'Superadmin Only',
+          targetBatch: batchTag
+        };
+      }
+      const normAdminMatType = String(materialTypeRaw || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+      if (normAdminMatType === 'learningtyping' && !isServerRedactedLock && access !== 'admin' && access !== 'admin_only') {
+        return {
+          canView: true,
+          canDownload: evalCanDownload(true, false),
+          requiredRoleLabel: 'Touch-Typing Studio (All Batches)',
+          targetBatch: batchTag
+        };
+      }
+      const isFreeBatchOrOpenAllForAdmin =
+        (!isBatchRestricted || isFreeTrailMat) &&
+        (access === 'public' || access === 'user' || access === 'user_viewable' || access === '');
+      const isPersonallyBoughtActiveBatch =
+        isBatchRestricted && !isFreeTrailMat && isInAllottedBatch;
+      if (!isServerRedactedLock && (isFreeBatchOrOpenAllForAdmin || isPersonallyBoughtActiveBatch)) {
+        return {
+          canView: true,
+          canDownload: evalCanDownload(true, false),
+          requiredRoleLabel: isPersonallyBoughtActiveBatch ? `Batch: ${rawTargetBatch} (Enrolled)` : 'Free Tier (RP-Trial)',
+          targetBatch: batchTag
+        };
+      }
+
       const effAdminPerms = typeof getEffectiveAdminRawPermissionsString === 'function'
         ? getEffectiveAdminRawPermissionsString(portalState.currentUser)
         : (portalState.currentUser?.adminPermissions || portalState.currentUser?.AdminPermissions || 'ALL');
@@ -3578,6 +3611,17 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
           targetBatch: batchTag
         };
       }
+      if (isBatchRestricted && !isFreeTrailMat) {
+        const admBatchScope = getRestrictedAdminBatchScope(portalState.currentUser);
+        if (admBatchScope.isRestricted && !isBatchAllowedForRestrictedAdmin(admBatchScope, rawTargetBatch)) {
+          return {
+            canView: false,
+            canDownload: false,
+            requiredRoleLabel: `Restricted: Outside Entitled Batch (${rawTargetBatch})`,
+            targetBatch: batchTag
+          };
+        }
+      }
     }
 
     // 1A-2. TOUCH-TYPING STUDIO (learningtyping) OPEN ACCESS:
@@ -3585,7 +3629,6 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
     const normMatType = String(materialTypeRaw || '').toLowerCase().replace(/[-_\s]/g, '').trim();
     if (
       isLoggedIn &&
-      role !== 'admin' &&
       normMatType === 'learningtyping' &&
       !isServerRedactedLock &&
       access !== 'admin' &&

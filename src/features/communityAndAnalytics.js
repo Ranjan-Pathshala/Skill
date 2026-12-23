@@ -6398,36 +6398,12 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
     const cuRole = (typeof portalState.currentUser !== 'undefined' && portalState.currentUser) ? String(portalState.currentUser.role || '').toLowerCase() : 'user';
     const adminBatchScope = getRestrictedAdminBatchScope(portalState.currentUser);
     const isRestrictedAdmin = cuRole === 'admin' && adminBatchScope.isRestricted;
-    // Superadmin in student-facing Batch Leaderboard only accesses explicitly approved, non-expired batches (all-batch view stays inside Admin Panel)
     const isUnrestrictedAdmin = cuRole === 'admin' && !adminBatchScope.isRestricted;
     const validityStatus = getCurrentUserBatchValidityStatus(portalState.currentUser);
     const allAssignedIncludingExpired = getCurrentUserAssignedBatchesList(true);
     const hadPaidBatch = allAssignedIncludingExpired.some(b => b.toLowerCase() !== 'rp-trail');
 
-    // If user's, admin's, or superadmin's paid batch validity has ended, block expired paid batch leaderboard details immediately
-    if (validityStatus.expired && hadPaidBatch) {
-      if (batchSel) {
-        batchSel.innerHTML = '<option value="EXPIRED">Batch Validity Expired</option>';
-        batchSel.value = 'EXPIRED';
-      }
-      if (kpiStrip) kpiStrip.innerHTML = '';
-      if (headingEl) headingEl.textContent = 'Batch Leaderboard Locked (Validity Ended)';
-      if (metaEl) metaEl.textContent = validityStatus.validUntil ? `Expired on ${validityStatus.validUntil}` : 'Validity ended';
-      tableMount.innerHTML = `
-        <div style="padding: 28px 20px; text-align: center; border-radius: 12px; border: 1px dashed #f59e0b; background: rgba(245,158,11,0.08); display: flex; flex-direction: column; align-items: center; gap: 10px;">
-          <i class="fa-solid fa-lock" style="font-size: 26px; color: #d97706;"></i>
-          <div style="font-size: 15px; font-weight: 800; color: var(--secondary);">Your Batch Validity Has Ended${validityStatus.validUntil ? ` (${escapeHtml(validityStatus.validUntil)})` : ''}</div>
-          <p style="margin: 0; font-size: 12.5px; color: var(--text-muted); max-width: 460px; line-height: 1.5;">
-            Expired batch details and peer leaderboard standings are hidden once validity ends. Renew your batch pass to restore full access to your batch leaderboard.
-          </p>
-          <button type="button" class="btn btn-primary btn-sm" onclick="navigateTo('buy-plans')">
-            <i class="fa-solid fa-crown"></i> Renew Batch / View Plans
-          </button>
-        </div>
-      `;
-      return;
-    }
-
+    // Keep Free Batch (RP-Trail) + entitled Admin batches accessible even if a paid batch expired; only hide expired paid batches themselves
     const myBatches = getCurrentUserAssignedBatchesList(false);
     const myBatch = myBatches[0] || 'RP-Trail';
 
@@ -6435,12 +6411,20 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
     const restrictedAdminBatches = isRestrictedAdmin
       ? (() => {
           const blockedLow = new Set((adminBatchScope.blockedBatches || []).map((b) => b.toLowerCase()));
-          if (!adminBatchScope.isBlockedOnly) {
-            return adminBatchScope.allowedBatches.length > 0 ? adminBatchScope.allowedBatches : myBatches;
-          }
-          const filteredInst = Array.from(new Set(['RP-Trail', ...instituteBatchesRaw].filter(Boolean)))
-            .filter((b) => !blockedLow.has(b.toLowerCase()));
-          return filteredInst.length > 0 ? filteredInst : myBatches;
+          const adminScopeList = !adminBatchScope.isBlockedOnly
+            ? adminBatchScope.allowedBatches
+            : Array.from(new Set(['RP-Trail', ...instituteBatchesRaw].filter(Boolean)))
+                .filter((b) => !blockedLow.has(b.toLowerCase()));
+          const merged = [];
+          const seenCi = new Set();
+          [...myBatches, ...adminScopeList].forEach((b) => {
+            const clean = String(b || '').trim();
+            const low = clean.toLowerCase();
+            if (!clean || seenCi.has(low)) return;
+            seenCi.add(low);
+            merged.push(clean);
+          });
+          return merged.length > 0 ? merged : myBatches;
         })()
       : [];
 
@@ -6459,6 +6443,10 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
       if (!effectiveBatch || effectiveBatch === 'ALL' || !allowedLower.includes(effectiveBatch.toLowerCase())) {
         effectiveBatch = myBatch;
       }
+    }
+
+    if (validityStatus.expired && hadPaidBatch && metaEl && !isRestrictedAdmin && !isUnrestrictedAdmin) {
+      metaEl.textContent = `Paid batch expired (${validityStatus.validUntil || 'renew in Buy Plans'}) · Free Batch (RP-Trial) active`;
     }
 
     const fetchKey = `${effectiveBatch}|${daysWindow}|${isUnrestrictedAdmin ? 'adm_all' : (isRestrictedAdmin ? 'adm_scoped' : 'usr')}`;

@@ -19,7 +19,7 @@ import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from
 import { buildDirectNativeDownloadUrl, buildProtectedMediaProxyUrl, buildStaticHostPdfEmbedCandidates, classifyUniversalResourceUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, sliceUnexpected200RangeResponse, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
 import { getCachedMaterialBytes, putCachedMaterialBytes } from '../utils/materialCache.ts';
 import { computeNormalizedWordRangeTimeline, mapUnifiedOffsetToTrackTarget, normalizeTrackSegments } from '../utils/audioRangeTimeline.ts';
-import { canAdminViewMaterialScope, isMemberAllowedForMaterialBatch, parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
+import { canAdminViewMaterialScope, getRestrictedAdminBatchScope, isBatchAllowedForRestrictedAdmin, isMemberAllowedForMaterialBatch, parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 import { ensurePdfJs, ensurePdfLib } from '../utils/lazyScripts.ts';
 import { normalizeUniversalSourceUrl } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
@@ -2277,13 +2277,23 @@ export function populateAdminLiveTestRankSelector() {
       const prev = sel.value;
       const roleLow = String(portalState.currentUser?.role || '').toLowerCase().trim();
       const rawAdminPerms = roleLow === 'admin' ? getEffectiveAdminRawPermissionsString(portalState.currentUser) : 'ALL';
+      const admScopeLt = roleLow === 'admin' ? getRestrictedAdminBatchScope(portalState.currentUser) : { isRestricted: false };
       const rawList = getScheduledLiveTestsList();
       const list = roleLow === 'admin'
-        ? rawList.filter((lt) => canAdminViewMaterialScope(rawAdminPerms, {
-            role: 'admin',
-            accessLevel: 'user',
-            targetBatch: lt?.targetBatch || 'ALL'
-          }).allowed)
+        ? rawList.filter((lt) => {
+            const viewOk = canAdminViewMaterialScope(rawAdminPerms, {
+              role: 'admin',
+              accessLevel: 'user',
+              targetBatch: lt?.targetBatch || 'ALL'
+            }).allowed;
+            if (!viewOk) return false;
+            if (admScopeLt.isRestricted) {
+              const tbRaw = String(lt?.targetBatch || 'ALL').trim();
+              const isAllB = !tbRaw || ['all', 'all_batches', 'all_india', '-', 'none', 'public', 'everyone'].includes(tbRaw.toLowerCase());
+              if (!isAllB && !isBatchAllowedForRestrictedAdmin(admScopeLt, tbRaw)) return false;
+            }
+            return true;
+          })
         : rawList;
       sel.innerHTML = `<option value="">-- Select a Live Test --</option>` +
         list.map(lt => `<option value="${escapeHtml(lt.id)}">[${escapeHtml((lt.category || 'test').toUpperCase())}] ${escapeHtml(lt.title)}</option>`).join('');
@@ -2296,13 +2306,16 @@ export function populateAdminLiveTestRankSelector() {
         const prevB = batchSel.value || 'ALL';
         const allBatches = ['RP-Trail', ...(typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [])];
         const visibleBatches = roleLow === 'admin'
-          ? allBatches.filter((b) => canAdminViewMaterialScope(rawAdminPerms, {
-              role: 'admin',
-              accessLevel: 'user',
-              targetBatch: b
-            }).allowed)
+          ? allBatches.filter((b) =>
+              canAdminViewMaterialScope(rawAdminPerms, {
+                role: 'admin',
+                accessLevel: 'user',
+                targetBatch: b
+              }).allowed &&
+              (!admScopeLt.isRestricted || isBatchAllowedForRestrictedAdmin(admScopeLt, b))
+            )
           : allBatches;
-        const canShowAll = roleLow === 'superadmin' || visibleBatches.length === allBatches.length;
+        const canShowAll = roleLow === 'superadmin' || (visibleBatches.length === allBatches.length && !admScopeLt.isRestricted);
         batchSel.innerHTML = (canShowAll ? `<option value="ALL">All Batches</option>` : '') +
           visibleBatches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
         if (Array.from(batchSel.options).some(o => o.value === prevB)) {
@@ -3481,21 +3494,31 @@ export function renderDedicatedLiveTestsTab() {
       const isBatchLockedForUser = (lt) => {
         const uRole = String(portalState.currentUser?.role || '').toLowerCase();
         if (uRole === 'superadmin') return false;
+        const tb = String(lt.targetBatch || 'ALL').trim();
+        const tbNorm = tb.toLowerCase().replace(/[\s-]+/g, '_');
+        if (!tb || ['all', 'all_batches', 'all_india', 'everyone', 'open', 'public', 'rp_trail', 'rp_trial', 'free_tier', 'free_batch', 'free'].includes(tbNorm)) {
+          if (uRole === 'admin') return false;
+          if (!['rp_trail', 'rp_trial', 'free_tier', 'free_batch', 'free'].includes(tbNorm)) return false;
+        }
+        const targets = tb.split(/[,;|]/).map(b => {
+          const low = b.trim().toLowerCase();
+          return (low === 'rp-trial' || low === 'free tier' || low === 'free batch' || low === 'free') ? 'rp-trail' : low;
+        }).filter(Boolean);
         if (uRole === 'admin') {
+          if (targets.length === 0 || targets.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public', 'rp-trail'].includes(t) || myBatchSet.has(t))) {
+            return false;
+          }
           const rawAdminPerms = getEffectiveAdminRawPermissionsString(portalState.currentUser);
-          return !canAdminViewMaterialScope(rawAdminPerms, {
+          const admViewAllowed = canAdminViewMaterialScope(rawAdminPerms, {
             role: 'admin',
             accessLevel: 'user',
             targetBatch: lt.targetBatch || 'ALL'
           }).allowed;
+          if (!admViewAllowed) return true;
+          const admScope = getRestrictedAdminBatchScope(portalState.currentUser);
+          if (admScope.isRestricted && !isBatchAllowedForRestrictedAdmin(admScope, tb)) return true;
+          return false;
         }
-        const tb = String(lt.targetBatch || 'ALL').trim();
-        const tbNorm = tb.toLowerCase().replace(/[\s-]+/g, '_');
-        if (!tb || ['all', 'all_batches', 'all_india', 'everyone', 'open', 'public'].includes(tbNorm)) return false;
-        const targets = tb.split(/[,;|]/).map(b => {
-          const low = b.trim().toLowerCase();
-          return low === 'rp-trial' ? 'rp-trail' : low;
-        }).filter(Boolean);
         if (targets.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public'].includes(t) || myBatchSet.has(t))) {
           return false;
         }
@@ -3871,22 +3894,35 @@ export function renderLiveTestsEverywhere() {
         ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
         : 'RP-Trail';
 
-      const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
+      const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => {
+        const low = b.trim().toLowerCase();
+        return (low === 'rp-trial' || low === 'free tier' || low === 'free batch' || low === 'free') ? 'rp-trail' : low;
+      }).filter(Boolean));
       const isBatchLockedDash = (lt) => {
         const uRole = String(portalState.currentUser?.role || '').toLowerCase();
         if (uRole === 'superadmin') return false;
+        const tb = String(lt.targetBatch || 'ALL').trim();
+        const tbNorm = tb.toLowerCase().replace(/[\s-]+/g, '_');
+        if (!tb || ['all', 'all_batches', 'all_india', 'everyone', 'open', 'public'].includes(tbNorm)) return false;
+        const targets = tb.split(/[,;|]/).map(b => {
+          const low = b.trim().toLowerCase();
+          return (low === 'rp-trial' || low === 'free tier' || low === 'free batch' || low === 'free') ? 'rp-trail' : low;
+        }).filter(Boolean);
         if (uRole === 'admin') {
+          if (targets.length === 0 || targets.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public', 'rp-trail'].includes(t) || myBatchSet.has(t))) {
+            return false;
+          }
           const rawAdminPerms = getEffectiveAdminRawPermissionsString(portalState.currentUser);
-          return !canAdminViewMaterialScope(rawAdminPerms, {
+          const admViewAllowed = canAdminViewMaterialScope(rawAdminPerms, {
             role: 'admin',
             accessLevel: 'user',
             targetBatch: lt.targetBatch || 'ALL'
           }).allowed;
+          if (!admViewAllowed) return true;
+          const admScope = getRestrictedAdminBatchScope(portalState.currentUser);
+          if (admScope.isRestricted && !isBatchAllowedForRestrictedAdmin(admScope, tb)) return true;
+          return false;
         }
-        const tb = String(lt.targetBatch || 'ALL').trim();
-        const tbNorm = tb.toLowerCase().replace(/[\s-]+/g, '_');
-        if (!tb || ['all', 'all_batches', 'all_india', 'everyone', 'open', 'public'].includes(tbNorm)) return false;
-        const targets = tb.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
         return !targets.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public'].includes(t) || myBatchSet.has(t));
       };
       // Apply auto-hide strictly (supports 0 mins = immediate hide on end) & explicit hidden statuses for all roles

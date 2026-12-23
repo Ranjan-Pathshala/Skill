@@ -772,12 +772,13 @@ export interface RestrictedAdminBatchScope {
 }
 
 export function getRestrictedAdminBatchScope(user: unknown): RestrictedAdminBatchScope {
+  const isRawPermsString = typeof user === 'string';
   const u = (user && typeof user === 'object' ? user : {}) as Record<string, unknown>;
-  const roleLow = String(u.role ?? u.Role ?? '').toLowerCase().trim();
+  const roleLow = isRawPermsString ? 'admin' : String(u.role ?? u.Role ?? '').toLowerCase().trim();
   if (roleLow !== 'admin') {
     return { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
   }
-  const cfg = parseAdminPermissionConfig(u.adminPermissions ?? u.AdminPermissions ?? '');
+  const cfg = parseAdminPermissionConfig(isRawPermsString ? user : (u.adminPermissions ?? u.AdminPermissions ?? ''));
   const hasMatAllowList = Array.isArray(cfg.matBatches);
   const hasUploadAllowList = Array.isArray(cfg.uploadBatches);
   const blocked = Array.isArray(cfg.matBlockedBatches)
@@ -826,22 +827,22 @@ export function isBatchAllowedForRestrictedAdmin(
     : String(batchValue || '')
         .split(/[,;|]/)
         .map((s) => s.trim());
-  const normalized = rawList
-    .map((b) => {
-      if (!b || b === '-') return '';
-      const low = b.toLowerCase();
-      if (low === 'general batch' || low === 'free tier') return 'RP-Trail';
-      return b;
-    })
-    .filter(Boolean);
+  const normBatchToken = (b: string) => {
+    const c = String(b || '').trim();
+    if (!c || c === '-') return '';
+    const low = c.toLowerCase();
+    if (low === 'general batch' || low === 'free tier' || low === 'free batch' || low === 'rp-trial') return 'RP-Trail';
+    return c;
+  };
+  const normalized = rawList.map(normBatchToken).filter(Boolean);
 
-  const blockedSet = new Set((scope.blockedBatches || []).map((b) => b.toLowerCase()));
+  const blockedSet = new Set((scope.blockedBatches || []).map((b) => normBatchToken(b).toLowerCase()).filter(Boolean));
   if (scope.isBlockedOnly) {
     if (normalized.length === 0) return true;
     return normalized.some((b) => !blockedSet.has(b.toLowerCase()));
   }
 
-  const allowedSet = new Set((scope.allowedBatches || []).map((b) => b.toLowerCase()));
+  const allowedSet = new Set((scope.allowedBatches || []).map((b) => normBatchToken(b).toLowerCase()).filter(Boolean));
   if (allowedSet.size === 0 || normalized.length === 0) return false;
   return normalized.some((b) => allowedSet.has(b.toLowerCase()) && !blockedSet.has(b.toLowerCase()));
 }
@@ -1031,11 +1032,16 @@ export function canAdminUploadMaterialScope(
   }
 
   if (parsed.uploadBatches !== 'ALL') {
-    const allowedBatchSet = new Set(parsed.uploadBatches.map((b) => b.toLowerCase()));
+    const normScopeBatch = (b: unknown) => {
+      const low = String(b || '').trim().toLowerCase();
+      if (low === 'rp-trial' || low === 'free tier' || low === 'free batch' || low === 'general batch') return 'rp-trail';
+      return low;
+    };
+    const allowedBatchSet = new Set(parsed.uploadBatches.map(normScopeBatch).filter(Boolean));
     const requestedBatches = normalizeBatchList(targetBatches);
     const wantsAllBatches =
       requestedBatches.length === 0 ||
-      requestedBatches.some((b) => ['all', 'all_batches', 'everyone', 'public'].includes(b.toLowerCase()));
+      requestedBatches.some((b) => ['all', 'all_batches', 'everyone', 'public', 'global', 'none', '-'].includes(b.toLowerCase()));
 
     if (allowedBatchSet.size === 0) {
       return {
@@ -1049,7 +1055,7 @@ export function canAdminUploadMaterialScope(
         reason: `Superadmin restricted your uploads to specific batch(es): ${parsed.uploadBatches.join(', ')}. Please select only permitted batch(es).`,
       };
     }
-    const unauthorized = requestedBatches.filter((b) => !allowedBatchSet.has(b.toLowerCase()));
+    const unauthorized = requestedBatches.filter((b) => !allowedBatchSet.has(normScopeBatch(b)));
     if (unauthorized.length > 0) {
       return {
         allowed: false,
@@ -1058,6 +1064,48 @@ export function canAdminUploadMaterialScope(
     }
   }
 
+  return { allowed: true, reason: '' };
+}
+
+export function canAdminEditMaterialItem(
+  rawPermsStr: unknown,
+  materialItem: unknown,
+  role: unknown = 'admin',
+): { allowed: boolean; reason: string } {
+  const roleLower = String(role || '').toLowerCase().trim();
+  if (roleLower === 'superadmin') return { allowed: true, reason: '' };
+  if (roleLower !== 'admin') {
+    return { allowed: false, reason: 'Only Admin or Superadmin accounts can edit materials.' };
+  }
+  if (!materialItem || typeof materialItem !== 'object') {
+    return { allowed: false, reason: 'Material record not found.' };
+  }
+  const m = materialItem as Record<string, unknown>;
+  const access = String(m.AccessLevel ?? m.accessLevel ?? 'user').toLowerCase().trim();
+  if (access === 'superadmin' || access === 'superadmin_only') {
+    return { allowed: false, reason: 'Only Superadmin can edit Superadmin-only materials.' };
+  }
+  const matType = m.Type ?? m.type ?? m.materialType ?? 'pdf';
+  let targetBatch = m.TargetBatch ?? m.targetBatch ?? m.Batch ?? m.batch ?? '';
+  const targetStr = String(targetBatch ?? '').trim();
+  if ((!targetStr || targetStr === '-') && m.ExtraMetaJson && m.ExtraMetaJson !== '-') {
+    try {
+      const parsedMeta = typeof m.ExtraMetaJson === 'string'
+        ? JSON.parse(m.ExtraMetaJson)
+        : (m.ExtraMetaJson as Record<string, unknown>);
+      if (parsedMeta && parsedMeta.TargetBatch) targetBatch = parsedMeta.TargetBatch;
+    } catch (_e) {}
+  }
+  if (!String(targetBatch ?? '').trim() || String(targetBatch ?? '').trim() === '-') {
+    targetBatch = 'ALL';
+  }
+  const check = canAdminUploadMaterialScope(rawPermsStr, matType, targetBatch, roleLower);
+  if (!check.allowed) {
+    return {
+      allowed: false,
+      reason: check.reason.replace(/to upload/gi, 'to edit').replace(/your uploads/gi, 'your material edits'),
+    };
+  }
   return { allowed: true, reason: '' };
 }
 

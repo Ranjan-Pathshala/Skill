@@ -12,7 +12,7 @@ import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermiss
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, openPdfModal, openReferenceVideoModal, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
-import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminUploadMaterialScope, canAdminViewMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchAllowedForRestrictedAdmin, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag, parseMaterialDownloadRolesSpec } from '../utils/permissions.ts';
+import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminEditMaterialItem, canAdminUploadMaterialScope, canAdminViewMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchAllowedForRestrictedAdmin, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag, parseMaterialDownloadRolesSpec } from '../utils/permissions.ts';
 import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
@@ -5171,8 +5171,11 @@ export function populateAllBatchSelectDropdowns(force = false) {
         if (bulkAssignBatchSel) {
           const prevBa = bulkAssignBatchSel.value || '';
           const vMapBa = typeof window.getBatchValidityMap === 'function' ? window.getBatchValidityMap() : {};
+          const permittedBulkBatches = curRoleForScope === 'admin' && adminBatchScope.isRestricted
+            ? batches.filter(b => isBatchAllowedForRestrictedAdmin(adminBatchScope, b))
+            : batches;
           bulkAssignBatchSel.innerHTML = '<option value="">-- 1. Select Target Batch --</option>' +
-            batches.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}${vMapBa[b] ? ' (Valid: ' + escapeHtml(vMapBa[b]) + ')' : ''}</option>`).join('');
+            permittedBulkBatches.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}${vMapBa[b] ? ' (Valid: ' + escapeHtml(vMapBa[b]) + ')' : ''}</option>`).join('');
           if ([...bulkAssignBatchSel.options].some((o) => o.value === prevBa)) bulkAssignBatchSel.value = prevBa;
         }
         if (typeof window.populateAdminMaterialsBulkEditControls === 'function') {
@@ -9210,12 +9213,25 @@ export async function handleAdminMaterialUpload() {
       const nowIso = new Date().toISOString();
       const nowMs = Date.now();
 
+      const curEditIdPre = editingMaterialId ? String(editingMaterialId).trim() : '';
+      const origSnapPre = (curEditIdPre && window.__rpEditingOriginalMaterial && String(window.__rpEditingOriginalMaterial.ID || window.__rpEditingOriginalMaterial.id || '').trim() === curEditIdPre)
+        ? window.__rpEditingOriginalMaterial
+        : null;
+      const rawPermsCur = getEffectiveAdminRawPermissionsString(portalState.currentUser);
+      const roleCur = portalState.currentUser ? portalState.currentUser.role : '';
+      if (origSnapPre) {
+        const origEditCheck = canAdminEditMaterialItem(rawPermsCur, origSnapPre, roleCur);
+        if (!origEditCheck.allowed) {
+          showToast(`🚫 ${origEditCheck.reason}`);
+          return;
+        }
+      }
       const targetBatchVal = getAdminUploadSelectedBatchesValue() || 'ALL';
       const uploadScopeCheck = canAdminUploadMaterialScope(
-        getEffectiveAdminRawPermissionsString(portalState.currentUser),
+        rawPermsCur,
         type,
         targetBatchVal,
-        portalState.currentUser ? portalState.currentUser.role : ''
+        roleCur
       );
       if (!uploadScopeCheck.allowed) {
         showToast(`🚫 ${uploadScopeCheck.reason}`);
@@ -9687,6 +9703,18 @@ export function editMaterialItem(id) {
         }
         return merged;
       }, {});
+      const curEditRole = String(portalState.currentUser?.role || '').toLowerCase().trim();
+      if (curEditRole === 'admin') {
+        const rawEditPerms = getEffectiveAdminRawPermissionsString(portalState.currentUser);
+        const editCheck = canAdminEditMaterialItem(rawEditPerms, item, curEditRole);
+        if (!editCheck.allowed) {
+          showToast(`🔒 View-Only: ${editCheck.reason || 'You can only edit materials inside your entitled batch & upload type scope.'}`, true);
+          return;
+        }
+      } else if (curEditRole !== 'superadmin') {
+        showToast('Forbidden: Only Admin or Superadmin can edit materials.', true);
+        return;
+      }
       window.__rpEditingOriginalMaterial = { ...item };
 
       // Ensure the Upload / Edit Material Studio panel is visible when clicking Edit from Existing Materials Directory
@@ -10859,6 +10887,36 @@ export async function applyBulkUpdateSelectedMaterials() {
         showToast('Forbidden: Only Superadmin can assign Superadmin-only access level.', true);
         return;
       }
+      const bulkRole = String(portalState.currentUser?.role || '').toLowerCase().trim();
+      if (bulkRole === 'admin') {
+        const rawBulkPerms = getEffectiveAdminRawPermissionsString(portalState.currentUser);
+        const allMatPool = [
+          ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : []),
+          ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
+        ];
+        const byId = new Map();
+        allMatPool.forEach((m) => {
+          const mid = String(m?.ID || m?.id || '').trim();
+          if (mid && !byId.has(mid)) byId.set(mid, m);
+        });
+        for (const id of ids) {
+          const matRec = byId.get(String(id).trim());
+          if (matRec) {
+            const editCheck = canAdminEditMaterialItem(rawBulkPerms, matRec, bulkRole);
+            if (!editCheck.allowed) {
+              showToast(`🚫 Locked item (${matRec.Title || id}): ${editCheck.reason}`, true);
+              return;
+            }
+            if (targetBatch) {
+              const targetCheck = canAdminUploadMaterialScope(rawBulkPerms, matRec.Type || matRec.materialType || 'pdf', targetBatch, bulkRole);
+              if (!targetCheck.allowed) {
+                showToast(`🚫 Cannot move to target batch: ${targetCheck.reason}`, true);
+                return;
+              }
+            }
+          }
+        }
+      }
       const payload = { ids };
       if (accessLevel) payload.accessLevel = accessLevel;
       if (subtab) payload.subtab = subtab;
@@ -11259,14 +11317,24 @@ export function getFilteredAdminMaterials() {
       const allMaterials = sortMaterialsLatestFirst(portalState.adminData?.materials || []);
       const curRoleForMats = String(portalState.currentUser?.role || '').toLowerCase();
       const rawPermsForMats = curRoleForMats === 'admin' ? getEffectiveAdminRawPermissionsString(portalState.currentUser) : 'ALL';
+      const admMatBatchScope = curRoleForMats === 'admin' ? getRestrictedAdminBatchScope(portalState.currentUser) : { isRestricted: false };
 
       let filtered = curRoleForMats === 'admin'
-        ? allMaterials.filter(m => canAdminViewMaterialScope(rawPermsForMats, {
-            role: 'admin',
-            accessLevel: m.AccessLevel || 'user',
-            targetBatch: m.TargetBatch || m.Batch || 'ALL',
-            materialType: m.Type || m.materialType || ''
-          }).allowed)
+        ? allMaterials.filter(m => {
+            const viewAllowed = canAdminViewMaterialScope(rawPermsForMats, {
+              role: 'admin',
+              accessLevel: m.AccessLevel || 'user',
+              targetBatch: m.TargetBatch || m.Batch || 'ALL',
+              materialType: m.Type || m.materialType || ''
+            }).allowed;
+            if (!viewAllowed) return false;
+            if (admMatBatchScope.isRestricted) {
+              const tbRaw = String(m.TargetBatch || m.Batch || '').trim();
+              const isAllB = !tbRaw || ['all', 'all_batches', '-', 'none', 'public', 'everyone', 'global'].includes(tbRaw.toLowerCase());
+              if (!isAllB && !isBatchAllowedForRestrictedAdmin(admMatBatchScope, tbRaw)) return false;
+            }
+            return true;
+          })
         : [...allMaterials];
       if (search) {
         filtered = filtered.filter(m => {
@@ -11846,15 +11914,25 @@ window.previewAdminMaterialItem = async function (id) {
       dlBtn.onclick = () => {
         if (typeof window.downloadAdminMaterialItem === 'function') window.downloadAdminMaterialItem(targetId);
       };
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.className = 'btn btn-primary btn-sm';
-      editBtn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i> Edit Material';
-      editBtn.onclick = () => {
-        overlay.remove();
-        editMaterialItem(targetId);
-      };
-      ftr.append(dlBtn, editBtn);
+      const curPrevRole = String(portalState.currentUser?.role || '').toLowerCase().trim();
+      const curPrevPerms = curPrevRole === 'admin' ? getEffectiveAdminRawPermissionsString(portalState.currentUser) : 'ALL';
+      const canEditInPreview = curPrevRole === 'superadmin' || canAdminEditMaterialItem(curPrevPerms, item, curPrevRole).allowed;
+      if (canEditInPreview) {
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn btn-primary btn-sm';
+        editBtn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i> Edit Material';
+        editBtn.onclick = () => {
+          overlay.remove();
+          editMaterialItem(targetId);
+        };
+        ftr.append(dlBtn, editBtn);
+      } else {
+        const lockNote = document.createElement('span');
+        lockNote.style.cssText = 'font-size:11.5px; font-weight:700; color:#b45309; display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:8px; background:rgba(245,158,11,0.12);';
+        lockNote.innerHTML = '<i class="fa-solid fa-lock"></i> View-Only (Outside Your Edit Scope)';
+        ftr.append(dlBtn, lockNote);
+      }
 
       box.append(hdr, body, ftr);
       overlay.appendChild(box);
@@ -11873,8 +11951,12 @@ export function renderAdminMaterialsTable() {
         hydrateAdminAutoDeletePolicyUI();
       }
 
+      const curTableRole = String(portalState.currentUser?.role || '').toLowerCase().trim();
+      const rawTablePerms = curTableRole === 'admin' ? getEffectiveAdminRawPermissionsString(portalState.currentUser) : 'ALL';
+      const isMatEditableByMe = (mat) => curTableRole === 'superadmin' || canAdminEditMaterialItem(rawTablePerms, mat, curTableRole).allowed;
+
       const { filtered, search } = getFilteredAdminMaterials();
-      lastFilteredAdminMaterialIds = filtered.map(m => String(m.ID || '')).filter(Boolean);
+      lastFilteredAdminMaterialIds = filtered.filter(isMatEditableByMe).map(m => String(m.ID || '')).filter(Boolean);
 
       const totalPages = Math.ceil(filtered.length / ADMIN_MATERIALS_PER_PAGE) || 1;
       if (portalState.currentAdminMaterialPage > totalPages) portalState.currentAdminMaterialPage = totalPages;
@@ -11882,7 +11964,7 @@ export function renderAdminMaterialsTable() {
 
       const startIndex = (portalState.currentAdminMaterialPage - 1) * ADMIN_MATERIALS_PER_PAGE;
       const paginatedList = filtered.slice(startIndex, startIndex + ADMIN_MATERIALS_PER_PAGE);
-      lastPageAdminMaterialIds = paginatedList.map(m => String(m.ID || '')).filter(Boolean);
+      lastPageAdminMaterialIds = paginatedList.filter(isMatEditableByMe).map(m => String(m.ID || '')).filter(Boolean);
 
       if (pageIndicator) {
         pageIndicator.innerText = `Page ${portalState.currentAdminMaterialPage} of ${totalPages} (${filtered.length} total items)`;
@@ -11974,8 +12056,15 @@ export function renderAdminMaterialsTable() {
         const extraDlOptHtml = !knownDlOpts.includes(currentDlSelectVal)
           ? `<option value="${escapeHtml(currentDlSelectVal)}" selected>${escapeHtml(dlBadgeLabel)}</option>`
           : '';
+        const canEditRow = isMatEditableByMe(m);
+        if (!canEditRow && isChecked) {
+          selectedAdminMaterialIds.delete(mId);
+        }
+        const editBlockTitle = !canEditRow
+          ? escapeHtml(canAdminEditMaterialItem(rawTablePerms, m, curTableRole).reason || 'Outside your entitled batch/type scope')
+          : 'Edit material';
         html += `<tr>
-          <td style="text-align:center;"><input type="checkbox" class="admin-mat-row-chk" value="${escapeHtml(mId)}" ${isChecked ? 'checked' : ''} onchange="toggleAdminMaterialRowSelect('${safeMidAttr}', this.checked)" style="width:16px; height:16px; cursor:pointer;"></td>
+          <td style="text-align:center;">${canEditRow ? `<input type="checkbox" class="admin-mat-row-chk" value="${escapeHtml(mId)}" ${isChecked ? 'checked' : ''} onchange="toggleAdminMaterialRowSelect('${safeMidAttr}', this.checked)" style="width:16px; height:16px; cursor:pointer;">` : `<span title="${editBlockTitle}" style="color:var(--text-muted); opacity:0.65;"><i class="fa-solid fa-lock"></i></span>`}</td>
           <td style="white-space:nowrap;"><span class="rp-mat-type-badge">${escapeHtml(m.Type || '-')}</span></td>
           <td style="overflow-wrap:anywhere; word-break:break-word;">
             <div style="font-weight:700; color:var(--secondary); overflow-wrap:anywhere;">${escapeHtml(m.Title || '-')}</div>
@@ -11988,7 +12077,7 @@ export function renderAdminMaterialsTable() {
           <td class="mono-num" style="font-size:11px; white-space:nowrap;">${scheduleLabel}</td>
           <td style="min-width:0;">
             <span style="font-weight:700; font-size:10.5px; text-transform:uppercase;">${escapeHtml(m.AccessLevel || 'user')}</span>
-            ${showDlDropdown ? `<div style="margin-top:4px;">
+            ${showDlDropdown ? (canEditRow ? `<div style="margin-top:4px;">
               <select class="form-control" style="padding:3px 5px; font-size:10.5px; font-weight:700; height:auto; width:100%; max-width:100%; min-width:0; box-sizing:border-box; border-color:${isPdfDl ? 'rgba(5,150,105,0.45)' : 'var(--border)'}; color:${isPdfDl ? '#059669' : 'var(--text-muted)'};" onchange="window.quickUpdateAdminMaterialDownloadPerm('${safeMidAttr}', this.value)" title="1-Click Change Download Permission">
                 <option value="No" ${currentDlSelectVal === 'No' ? 'selected' : ''}>🔒 View-Only</option>
                 <option value="Yes" ${currentDlSelectVal === 'Yes' ? 'selected' : ''}>⬇️ All Roles</option>
@@ -11998,13 +12087,13 @@ export function renderAdminMaterialsTable() {
                 <option value="ROLES:user" ${currentDlSelectVal === 'ROLES:user' ? 'selected' : ''}>⬇️ User Only</option>
                 ${extraDlOptHtml}
               </select>
-            </div>` : ''}
+            </div>` : `<div style="margin-top:4px; font-size:10.5px; font-weight:700; color:var(--text-muted);">${escapeHtml(dlBadgeLabel)}</div>`) : ''}
           </td>
           <td style="vertical-align:middle; padding:6px;">
             <div class="rp-admin-content-actions">
               <button type="button" class="btn btn-secondary btn-sm" onclick="window.previewAdminMaterialItem('${safeMidAttr}')" title="Preview complete material"><i class="fa-solid fa-eye"></i> Preview</button>
               ${isDownloadableType ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:4px 8px; color:#059669; border-color:rgba(5,150,105,0.35);" onclick="window.downloadAdminMaterialItem('${safeMidAttr}')" title="Download file" aria-label="Download material"><i class="fa-solid fa-download"></i></button>` : ''}
-              <button type="button" class="btn btn-sm rp-outline-action-btn" onclick="editMaterialItem('${safeMidAttr}')" title="Edit material"><i class="fa-solid fa-pen"></i> Edit</button>
+              ${canEditRow ? `<button type="button" class="btn btn-sm rp-outline-action-btn" onclick="editMaterialItem('${safeMidAttr}')" title="Edit material"><i class="fa-solid fa-pen"></i> Edit</button>` : `<span title="${editBlockTitle}" style="display:inline-flex; align-items:center; gap:4px; padding:4px 8px; border-radius:7px; border:1px dashed var(--border); font-size:10.5px; font-weight:700; color:var(--text-muted);"><i class="fa-solid fa-lock"></i> View-Only</span>`}
               ${_isSuperAdminRoleNow() ? `<button type="button" class="btn btn-sm rp-soft-danger-btn" onclick="deleteMaterialItem('${safeMidAttr}')" title="Delete material (Superadmin only)" aria-label="Delete material"><i class="fa-solid fa-trash"></i></button>` : ''}
             </div>
           </td>
@@ -12020,61 +12109,102 @@ export async function quickUpdateAdminMaterialDownloadPerm(id, newSpec) {
       const targetId = String(id || '').trim();
       if (!targetId) return;
       const cleanSpec = String(newSpec || 'No').trim() || 'No';
-      const applyToList = (arr) => {
-        if (!Array.isArray(arr)) return null;
+      const distinctLists = new Set([portalState.adminData?.materials, portalState.materialsData, portalState.globalData?.materials].filter(Array.isArray));
+      let existingItem = null;
+      distinctLists.forEach((arr) => {
+        if (!existingItem) existingItem = arr.find(m => String(m.ID || m.id || '').trim() === targetId) || null;
+      });
+      if (!existingItem) return;
+
+      const curRoleQ = String(portalState.currentUser?.role || '').toLowerCase().trim();
+      if (curRoleQ === 'admin') {
+        const rawPermsQ = getEffectiveAdminRawPermissionsString(portalState.currentUser);
+        const editCheck = canAdminEditMaterialItem(rawPermsQ, existingItem, curRoleQ);
+        if (!editCheck.allowed) {
+          showToast(`🚫 ${editCheck.reason}`, true);
+          renderAdminMaterialsTable();
+          return;
+        }
+      } else if (curRoleQ !== 'superadmin') {
+        showToast('Forbidden: Only Admin or Superadmin can update material download permissions.', true);
+        renderAdminMaterialsTable();
+        return;
+      }
+
+      const prevPdfDownloadable = existingItem.PdfDownloadable;
+      const prevPdfDownloadableLow = existingItem.pdfDownloadable;
+      const prevExtraMetaJson = existingItem.ExtraMetaJson;
+      const applySpecToList = (arr, specVal, metaJsonOverride = undefined) => {
+        if (!Array.isArray(arr)) return;
         const found = arr.find(m => String(m.ID || m.id || '').trim() === targetId);
         if (found) {
-          found.PdfDownloadable = cleanSpec;
-          found.pdfDownloadable = cleanSpec;
-          try {
-            const meta = (found.ExtraMetaJson && found.ExtraMetaJson !== '-') ? JSON.parse(String(found.ExtraMetaJson)) : {};
-            meta.PdfDownloadable = cleanSpec;
-            found.ExtraMetaJson = JSON.stringify(meta);
-          } catch (_e) {}
+          found.PdfDownloadable = specVal;
+          found.pdfDownloadable = specVal;
+          if (metaJsonOverride !== undefined) {
+            found.ExtraMetaJson = metaJsonOverride;
+          } else {
+            try {
+              const metaObj = (found.ExtraMetaJson && found.ExtraMetaJson !== '-') ? JSON.parse(String(found.ExtraMetaJson)) : {};
+              metaObj.PdfDownloadable = specVal;
+              found.ExtraMetaJson = JSON.stringify(metaObj);
+            } catch (_e) {}
+          }
+          delete found._parsedExtraMeta;
+          delete found._parsedExtraMetaSrc;
         }
-        return found || null;
       };
-      const distinctLists = new Set([portalState.adminData?.materials, portalState.materialsData, portalState.globalData?.materials].filter(Array.isArray));
-      let item = null;
-      distinctLists.forEach((arr) => {
-        const hit = applyToList(arr);
-        if (!item && hit) item = hit;
-      });
+
+      distinctLists.forEach((arr) => applySpecToList(arr, cleanSpec));
       saveFastPortalCache();
       renderAdminMaterialsTable();
 
-      if (!item) return;
       let meta = {};
-      try { if (item.ExtraMetaJson && item.ExtraMetaJson !== '-') meta = JSON.parse(String(item.ExtraMetaJson)); } catch (_e) {}
+      try { if (existingItem.ExtraMetaJson && existingItem.ExtraMetaJson !== '-') meta = JSON.parse(String(existingItem.ExtraMetaJson)); } catch (_e) {}
       const payload = {
         id: targetId,
-        materialType: item.Type || 'pdf',
-        title: item.Title || '',
-        subtab: item.Subtab || '-',
-        category: item.Category || '-',
-        cbtEvalRuleKey: item.CbtEvalRuleKey || meta.CbtEvalRuleKey || undefined,
-        contentOrUrl: item.ContentOrUrl || '',
-        thumbnailUrl: item.ThumbnailUrl || '',
-        logoUrl: item.LogoUrl || '',
-        attachedPdfUrl: item.AttachedPdfUrl || meta.AttachedPdfUrl || '',
+        materialType: existingItem.Type || 'pdf',
+        title: existingItem.Title || '',
+        subtab: existingItem.Subtab || '-',
+        category: existingItem.Category || '-',
+        cbtEvalRuleKey: existingItem.CbtEvalRuleKey || meta.CbtEvalRuleKey || undefined,
+        contentOrUrl: existingItem.ContentOrUrl || '',
+        thumbnailUrl: existingItem.ThumbnailUrl || '',
+        logoUrl: existingItem.LogoUrl || '',
+        attachedPdfUrl: existingItem.AttachedPdfUrl || meta.AttachedPdfUrl || '',
         pdfDownloadable: cleanSpec,
-        accessLevel: item.AccessLevel || 'user',
-        targetBatch: item.TargetBatch || meta.TargetBatch || 'ALL',
-        timeLimit: item.TimeLimit || '-',
-        targetDate: item.TargetDate || '-',
-        medium: item.Medium || 'English',
-        difficulty: item.Difficulty || 'Medium',
-        examDate: item.ExamDate || getLocalDateString(),
-        publishAt: item.PublishAt || meta.PublishAt || '',
-        expireAt: item.ExpireAt || meta.ExpireAt || '',
-        autoDeleteDays: item.AutoDeleteDays || meta.AutoDeleteDays || '',
-        autoDeleteAt: item.AutoDeleteAt || meta.AutoDeleteAt || '',
-        mediaStartTime: item.MediaStartTime || meta.MediaStartTime || '',
-        mediaEndTime: item.MediaEndTime || meta.MediaEndTime || '',
-        mergedAudioTracks: item.MergedAudioTracks || meta.MergedAudioTracks || []
+        accessLevel: existingItem.AccessLevel || 'user',
+        targetBatch: existingItem.TargetBatch || meta.TargetBatch || 'ALL',
+        timeLimit: existingItem.TimeLimit || '-',
+        targetDate: existingItem.TargetDate || '-',
+        medium: existingItem.Medium || 'English',
+        difficulty: existingItem.Difficulty || 'Medium',
+        examDate: existingItem.ExamDate || getLocalDateString(),
+        publishAt: existingItem.PublishAt || meta.PublishAt || '',
+        expireAt: existingItem.ExpireAt || meta.ExpireAt || '',
+        autoDeleteDays: existingItem.AutoDeleteDays || meta.AutoDeleteDays || '',
+        autoDeleteAt: existingItem.AutoDeleteAt || meta.AutoDeleteAt || '',
+        mediaStartTime: existingItem.MediaStartTime || meta.MediaStartTime || '',
+        mediaEndTime: existingItem.MediaEndTime || meta.MediaEndTime || '',
+        mergedAudioTracks: existingItem.MergedAudioTracks || meta.MergedAudioTracks || []
       };
-      showToast(`Download permission updated to ${cleanSpec === 'No' ? 'View-Only (No Download)' : cleanSpec}!`);
-      apiCall('updateMaterial', payload, true).catch(() => {});
+      try {
+        const res = await apiCall('updateMaterial', payload, true);
+        if (res && !res.success) {
+          distinctLists.forEach((arr) => applySpecToList(arr, prevPdfDownloadable, prevExtraMetaJson));
+          existingItem.pdfDownloadable = prevPdfDownloadableLow;
+          saveFastPortalCache();
+          renderAdminMaterialsTable();
+          showToast(res.message || 'Forbidden: Could not update download permission.', true);
+          return;
+        }
+        showToast(`Download permission updated to ${cleanSpec === 'No' ? 'View-Only (No Download)' : cleanSpec}!`);
+      } catch (_err) {
+        distinctLists.forEach((arr) => applySpecToList(arr, prevPdfDownloadable, prevExtraMetaJson));
+        existingItem.pdfDownloadable = prevPdfDownloadableLow;
+        saveFastPortalCache();
+        renderAdminMaterialsTable();
+        showToast('Failed to update download permission.', true);
+      }
     }
 window.quickUpdateAdminMaterialDownloadPerm = quickUpdateAdminMaterialDownloadPerm;
 
@@ -14775,9 +14905,14 @@ window.renderBulkAssignMultiUserChecklist = function () {
     if (targetBatchSel && typeof getInstituteBatchesList === 'function') {
       const prev = targetBatchSel.value;
       const batches = getInstituteBatchesList() || [];
+      const curRoleBu = String(portalState.currentUser?.role || '').toLowerCase().trim();
+      const admScopeBu = curRoleBu === 'admin' ? getRestrictedAdminBatchScope(portalState.currentUser) : { isRestricted: false };
+      const permittedBatches = admScopeBu.isRestricted
+        ? batches.filter((b) => isBatchAllowedForRestrictedAdmin(admScopeBu, b))
+        : batches;
       const vMap = window.getBatchValidityMap();
       targetBatchSel.innerHTML = '<option value="">-- Select Target Batch --</option>' +
-        batches.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}${vMap[b] ? ' (Valid: ' + escapeHtml(vMap[b]) + ')' : ''}</option>`).join('');
+        permittedBatches.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}${vMap[b] ? ' (Valid: ' + escapeHtml(vMap[b]) + ')' : ''}</option>`).join('');
       if ([...targetBatchSel.options].some((o) => o.value === prev)) targetBatchSel.value = prev;
     }
 

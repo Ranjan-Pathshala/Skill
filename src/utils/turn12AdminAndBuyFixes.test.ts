@@ -49,7 +49,7 @@ test('Backend Code.gs: enforces superadmin-only delete, auto-delete strip, bulkU
   // handleUpdateMaterial prevents superadmin access escalation & strips auto-delete for non-superadmins
   const updIdx = code.indexOf('function handleUpdateMaterial(');
   assert.ok(updIdx > -1, 'handleUpdateMaterial must exist');
-  const updSnippet = code.slice(updIdx, updIdx + 2400);
+  const updSnippet = code.slice(updIdx, updIdx + 5000);
   assert.match(updSnippet, /autoDeleteDays/, 'handleUpdateMaterial must handle autoDeleteDays restriction');
   assert.match(updSnippet, /superadmin_only|superadmin/, 'handleUpdateMaterial must block superadmin access level escalation');
 
