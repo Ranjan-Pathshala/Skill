@@ -850,7 +850,7 @@
       <!-- Editable Contact Box for Bulk-Onboarded Students -->
       <div style="padding:10px 12px; border-radius:10px; background:var(--background); border:1px solid var(--border); margin-bottom:12px;">
         <div style="font-size:11.5px; font-weight:800; color:var(--secondary); margin-bottom:6px;">Confirm or Update Contact Details Before Verification</div>
-        <div style="display:grid; grid-template-columns: 1fr 1fr auto; gap:6px; align-items:center;">
+        <div class="rp-responsive-contact-row" style="display:grid; grid-template-columns: 1fr 1fr auto; gap:6px; align-items:center;">
           <input type="email" id="modal-edit-contact-email" class="form-control" placeholder="Email ID" style="font-size:12px; min-height:34px; padding:5px 8px;">
           <input type="text" id="modal-edit-contact-mobile" class="form-control" maxlength="10" inputmode="numeric" placeholder="10-digit Mobile No." oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,10)" style="font-size:12px; min-height:34px; padding:5px 8px;">
           <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; min-height:34px;" onclick="if(typeof saveOwnContactBeforeVerify==='function') saveOwnContactBeforeVerify()">Save</button>

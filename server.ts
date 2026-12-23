@@ -259,7 +259,19 @@ function syncPortalSessionCookieFromGas(req: Request, res: Response, rawBody: st
       ]);
       return;
     }
-    const isAuthAction = action === 'login' || action === 'verifySession' || action === 'verifySessionToken' || action === 'getDashboardData';
+    const isAuthAction =
+      action === 'login' ||
+      action === 'signup' ||
+      action === 'register' ||
+      action === 'verifyMfaOtp' ||
+      action === 'verifyEmailOtp' ||
+      action === 'verifyMobileOtp' ||
+      action === 'verifyWhatsAppOtp' ||
+      action === 'completePasswordReset' ||
+      action === 'verifySession' ||
+      action === 'verifySessionToken' ||
+      action === 'getDashboardData' ||
+      action === 'getAdminData';
     if (isAuthAction && (resObj?.success === true || resObj?.valid === true)) {
       const uid = String(
         resObj?.user?.userId ||
@@ -2074,7 +2086,7 @@ interface GasProxyCacheEntry {
 }
 
 const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
-  getPublicStats: { ttlMs: 8000, swrMs: 15000 },
+  getPublicStats: { ttlMs: 15000, swrMs: 60000 },
   getHelpContacts: { ttlMs: 60000, swrMs: 300000 },
   getEvaluationRules: { ttlMs: 60000, swrMs: 300000 },
   getFeeConfig: { ttlMs: 60000, swrMs: 300000 },
@@ -2087,9 +2099,9 @@ const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> 
 };
 
 const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
-  getDashboardData: { ttlMs: 60000, swrMs: 600000 },
-  getMaterials: { ttlMs: 90000, swrMs: 600000 },
-  getAdminData: { ttlMs: 90000, swrMs: 600000 },
+  getDashboardData: { ttlMs: 60000, swrMs: 900000 },
+  getMaterials: { ttlMs: 120000, swrMs: 900000 },
+  getAdminData: { ttlMs: 90000, swrMs: 900000 },
   getBatchLeaderboard: { ttlMs: 35000, swrMs: 300000 },
   getTestHistory: { ttlMs: 30000, swrMs: 240000 },
   getUserHistory: { ttlMs: 30000, swrMs: 240000 },
@@ -2364,7 +2376,6 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
   }
 
   const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
-  const cacheInfo = buildGasProxyCacheInfo(rawBody, gasUrl);
   const clientIp = getClientIp(req);
   let forwardedBody = rawBody;
   try {
@@ -2388,6 +2399,8 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
   } catch {
     forwardedBody = rawBody;
   }
+  // Build cache key & mutation invalidation hash AFTER injecting cookie token so cookie-auth users get proper cache scoping
+  const cacheInfo = buildGasProxyCacheInfo(forwardedBody, gasUrl);
 
   const fetchUpstream = async (): Promise<{ status: number; text: string; isJson: boolean }> => {
     const isHeavyOrWrite = cacheInfo.mutationScope !== 'none' || cacheInfo.action === 'getDashboardData' || cacheInfo.action === 'getMaterials' || cacheInfo.action === 'getDriveFileBase64' || cacheInfo.action === 'getAdminData' || cacheInfo.action === 'getAdminLiveTestRanks';
@@ -2461,7 +2474,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
     if (cached) {
       const age = Date.now() - cached.cachedAt;
       if (age < cached.ttlMs) {
-        if (!hasPortalSessionCookie(req)) {
+        if (!getPortalSessionTokenCookie(req).valid) {
           syncPortalSessionCookieFromGas(req, res, rawBody, cached.text);
         }
         sendJsonWithOptionalGzip(req, res, cached.status, cached.text);
@@ -2469,7 +2482,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
       }
       if (age < cached.swrMs) {
         // Instant SWR response (< 5ms) + refresh quietly in background
-        if (!hasPortalSessionCookie(req)) {
+        if (!getPortalSessionTokenCookie(req).valid) {
           syncPortalSessionCookieFromGas(req, res, rawBody, cached.text);
         }
         sendJsonWithOptionalGzip(req, res, cached.status, cached.text);
@@ -2506,7 +2519,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
         });
         return;
       }
-      if (!hasPortalSessionCookie(req)) {
+      if (!getPortalSessionTokenCookie(req).valid) {
         syncPortalSessionCookieFromGas(req, res, rawBody, shared.text);
       }
       sendJsonWithOptionalGzip(req, res, shared.status, shared.text);

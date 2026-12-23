@@ -61,7 +61,7 @@ describe('Deep Bug Fixes Regression Suite', () => {
     const srvSrc = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
     assert.ok(srvSrc.includes('waitingDiskDrain'), 'disk tee write must respect stream backpressure');
     assert.ok(srvSrc.includes('GAS_PROXY_INFLIGHT.get(cacheInfo.cacheKey) === upstreamPromise'), 'GAS_PROXY_INFLIGHT delete must verify promise ownership');
-    assert.ok(srvSrc.includes('if (!hasPortalSessionCookie(req))'), 'cached responses must re-sync missing session cookie');
+    assert.ok(srvSrc.includes('if (!getPortalSessionTokenCookie(req).valid)'), 'cached responses must re-sync missing session token cookie');
 
     const sharedMatch = srvSrc.match(/const GAS_USER_SHARED_MUTATIONS = new Set<string>\(\[([\s\S]*?)\]\);/);
     assert.ok(sharedMatch, 'GAS_USER_SHARED_MUTATIONS must exist');

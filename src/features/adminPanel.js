@@ -19,6 +19,7 @@ import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage, sanitizeFastCacheValue, sanitizeMaterialForStorage } from '../utils/loadingStability.ts';
 import { readFileAsDataUrlSafe, readFileAsTextSafe } from '../utils/fileReadHelpers.ts';
+import { resolveMonitoredBatchesForUser } from '../utils/batchMonitorRole.ts';
 
 const loadShorthandPadsFromServer = (...args) => (typeof window.loadShorthandPadsFromServer === 'function' ? window.loadShorthandPadsFromServer(...args) : undefined);
 
@@ -653,6 +654,15 @@ export function applyAdminTabPermissions() {
   const countBadge = document.getElementById('admin-main-subtab-count');
   if (countBadge) {
     countBadge.innerText = `${permittedCount} Module${permittedCount === 1 ? '' : 's'}`;
+  }
+  if (banner && role === 'admin' && permittedCount === 0) {
+    const summaryEl = document.getElementById('admin-permission-summary-text');
+    const emptyMsg = 'No Admin subtabs are assigned to your account yet. Please contact the Superadmin to grant module access.';
+    if (summaryEl) {
+      summaryEl.innerHTML = `<span style="color:#b45309; font-weight:700;">${escapeHtml(emptyMsg)}</span>`;
+    } else {
+      banner.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:#d97706;"></i> <strong>ADMIN ACCESS:</strong> ${escapeHtml(emptyMsg)}`;
+    }
   }
 
   const activeBtn = bar.querySelector('.subtab-btn.active');
@@ -2666,13 +2676,27 @@ export function getUserMonitorBatchesList(userId) {
       if (!userId) return [];
       const uidStr = String(userId).trim().toLowerCase();
       const map = getBatchMonitorsMap();
+      const seen = new Set();
       const batches = [];
+      const pushUnique = (name) => {
+        const clean = String(name || '').trim();
+        const key = clean.toLowerCase();
+        if (clean && !seen.has(key)) {
+          seen.add(key);
+          batches.push(clean);
+        }
+      };
       Object.keys(map).forEach(batchName => {
         const list = getBatchMonitorsList(batchName, map);
         if (list.some(entry => String(entry.userId || '').trim().toLowerCase() === uidStr)) {
-          batches.push(batchName);
+          pushUnique(batchName);
         }
       });
+      const cu = portalState.currentUser;
+      const cuUid = String(cu?.userId || cu?.UserID || '').trim().toLowerCase();
+      if (cu && cuUid && cuUid === uidStr) {
+        resolveMonitoredBatchesForUser(cu, map).forEach(pushUnique);
+      }
       return batches;
     }
 
@@ -9085,7 +9109,14 @@ export async function handleAdminMaterialUpload() {
         if (editIdSnapshot && res && !res.success && String(res.message || '').toLowerCase().includes('not found')) {
           res = await apiCall('uploadMaterial', payload);
         }
-        showToast((res && res.message) || (res && res.success ? (editIdSnapshot ? 'Material updated successfully!' : 'Material saved successfully!') : 'Could not save material. Please try again.'));
+        showToast((res && res.message) || (res && res.success ? (editIdSnapshot ? 'Material updated successfully!' : 'Material saved successfully!') : 'Could not save material. Your entered details have been kept so you can retry.'));
+
+        if (res && !res.success) {
+          if (res.sessionInvalid || /authentication\s*required|not\s*authori[sz]ed|session\s*expired/i.test(String(res.message || ''))) {
+            showToast('⚠️ Session check failed while saving. Your form inputs were NOT cleared — please sign in again or retry in a moment.');
+          }
+          return res;
+        }
 
         if (res && res.success) {
           const resolvedMatId = String(res.id || res.materialId || editIdSnapshot || ('MAT-' + nowMs)).trim();
@@ -9311,11 +9342,13 @@ export async function handleAdminMaterialUpload() {
               payload.targetBatch || ''
             );
           }
+          // Only clear form fields after a confirmed successful save so failed/busy uploads never wipe user input
+          cancelEditingMaterial(true, true);
           setTimeout(() => { try { loadAdminData(true); } catch (_adReloadErr) {} }, 1500);
         }
-      } finally {
-        // Requirement #1: Always clear ALL form fields & selections after posting/uploading (success OR failure)
-        cancelEditingMaterial(true);
+      } catch (uploadErr) {
+        console.error('Material upload error:', uploadErr);
+        showToast('⚠️ Upload failed due to a temporary error. Your entered details have been kept — please try again.');
       }
       });
     }

@@ -14555,3 +14555,119 @@ body.dark-mode #admin-live-tests-table-container .table-responsive > table thead
   contain-intrinsic-size: auto 56px;
 }
 
+/* ==========================================================================
+   MOBILE & TABLET VALUE-BOX SIZING & OVERFLOW SAFEGUARDS
+   Fixes tiny/oversized inline inputs, rigid 2-col grids, and toolbar clipping
+   ========================================================================== */
+@media (max-width: 640px) {
+  .rp-responsive-2col {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .rp-responsive-contact-row {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 8px !important;
+  }
+
+  /* Keep 7-day planner strip usable on narrow phones without crushing boxes to 40px */
+  #weekly-study-planner-days-bar.rp-planner-days-bar {
+    display: grid !important;
+    grid-template-columns: repeat(7, minmax(56px, 1fr)) !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+    max-width: 100%;
+  }
+
+  /* Prevent inline inputs/selects from overflowing narrow mobile containers without enlarging normal text sizes */
+  .app-view input.form-control:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
+  .app-view select.form-control,
+  .modal-content input.form-control:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
+  .modal-content select.form-control {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Override rigid inline min-width / fixed width on filter selects & search inputs */
+  .app-view [style*="min-width: 112px"],
+  .app-view [style*="min-width: 115px"],
+  .app-view [style*="min-width: 125px"],
+  .app-view [style*="min-width: 130px"],
+  .app-view [style*="min-width: 138px"],
+  .app-view [style*="min-width: 145px"],
+  .app-view [style*="min-width: 146px"],
+  .app-view [style*="min-width: 148px"],
+  .app-view [style*="min-width: 150px"],
+  .app-view [style*="min-width: 155px"],
+  .app-view [style*="min-width: 156px"],
+  .app-view [style*="min-width: 165px"],
+  .app-view [style*="min-width: 175px"] {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  /* Ensure fixed-width search/filter controls fit cleanly inside stacked mobile rows */
+  #admin-books-catalog-search,
+  #admin-book-orders-search,
+  #admin-books-catalog-format-filter,
+  #admin-book-orders-status-filter,
+  #admin-filter-log-role,
+  #admin-filter-log-type,
+  #admin-filter-user-batch,
+  #admin-filter-user-role,
+  #admin-filter-user-status,
+  #admin-users-page-size,
+  #admin-livetest-rank-channel-select,
+  #audio-sort-select,
+  #pdf-sort-select,
+  #pitman-sort-select,
+  #cbttest-sort-select,
+  #words-category-filter,
+  #words-sort-select,
+  #homework-date-picker-btn {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  /* Ensure genuinely tiny inline automation date/time inputs stay legible instead of squeezing to 92px/11px */
+  input[id^="auto-manual-date-"],
+  input[id^="auto-manual-time-"] {
+    flex: 1 1 124px !important;
+    min-width: 112px !important;
+    min-height: 32px;
+    font-size: 12px;
+    width: auto !important;
+  }
+
+  /* Ensure compact jump/goal value boxes don't shrink below legible width */
+  #words-jump-input {
+    width: 96px !important;
+    flex: 0 0 auto !important;
+  }
+
+  #daily-goal-custom-input {
+    min-width: 120px !important;
+    width: 100% !important;
+  }
+
+  /* Prevent fixed-width inline OTP inputs from overflowing narrow screens */
+  #modal-email-otp-input,
+  #modal-wa-otp-input,
+  #mfa-otp-input {
+    min-width: 0 !important;
+    width: 100% !important;
+    letter-spacing: 3px !important;
+  }
+}
+
+@media (max-width: 420px) {
+  #homework-date-control-wrap {
+    width: 100% !important;
+    align-items: stretch !important;
+  }
+  #homework-count-below-date {
+    justify-content: flex-start !important;
+  }
+}

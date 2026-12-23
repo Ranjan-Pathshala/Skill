@@ -10,13 +10,14 @@ import { onDomReady } from '../core/domReady.ts';
 import { adjustAdminUploadForm, applyAdminTabPermissions, loadAdminData, pushAdminRealtimeNotification, renderAdminMaterialsTable, renderAdminUsers, safeNotify, switchAdminTab } from './adminPanel.js';
 import { autoResetAdminFiltersOnSearch, loadMaterials, loadUserFeedback, renderDashboardUI, renderHelpAdminContacts, renderPitmanSubtabs, renderPromoBanner, renderSubtabs, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { escapeHtml, getLocalDateString } from '../utils/formatting.ts';
-import { CLIENT_DEVICE_ID, CLIENT_DEVICE_NAME, NOTIFICATION_TTL_24H_MS, apiCall, applyUserCloudStateFromBackend, cancelPendingTabOpenActions, ensureSessionVerifyLoopRunning, fetchPublicFooterStats, logPortalAction, registerSingleDeviceSession, renderUnsyncedTestRetryBanner, rpWithActionLock, showLoader, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend, warmGasProxyOnce } from './apiAndCore.js';
+import { CLIENT_DEVICE_ID, CLIENT_DEVICE_NAME, NOTIFICATION_TTL_24H_MS, _inFlightDashboardSyncPromise, apiCall, applyUserCloudStateFromBackend, cancelPendingTabOpenActions, ensureSessionVerifyLoopRunning, fetchPublicFooterStats, hydrateFastPortalCache, logPortalAction, registerSingleDeviceSession, renderUnsyncedTestRetryBanner, rpWithActionLock, showLoader, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend, warmGasProxyOnce } from './apiAndCore.js';
 import { renderDedicatedLiveTestsTab, renderLiveTestsEverywhere } from './mediaAndDictation.js';
 import { FAKE_INJECTED_RULE_KEYS, initLearningTypingTutor, purgeFakeInjectedRules, renderVideoCourseView, seedRichDemoDataIfNeeded, switchLearningTypingSection } from './videoAndTutor.js';
 import { buildAlphabetBar, initTypingTestWizard, loadTestHistory, populateWordsCategoryDropdown, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
 import { renderCbtTestCatalog } from './cbtArena.js';
 import { parseBooleanFlag, resolveAllowedStudentPortalTabs } from '../utils/permissions.ts';
 import { canUserAccessRouteTab, isAdminOrAboveUser } from '../utils/rbac.ts';
+import { isUserBatchMonitor } from '../utils/batchMonitorRole.ts';
 import { ALL_STUDENT_PORTAL_TABS as CORE_STUDENT_PORTAL_TABS, isKnownStaticHost } from '../core/config.ts';
 import { computeTotalActiveStudySeconds } from '../utils/performanceHelpers.ts';
 import { prewarmPdfJs } from '../utils/lazyScripts.ts';
@@ -157,13 +158,18 @@ export function isImmersiveNavLocked() {
 }
 
 export function openAllDeviceNavMenu() {
-  if (!portalState.currentUser) return;
+  if (!isUserAuthenticated()) return;
   if (isImmersiveNavLocked()) return;
   const navTabs = document.getElementById('main-nav-tabs');
   const authTabsList = document.getElementById('menu-authenticated-tabs-list');
   const backdrop = document.getElementById('nav-menu-backdrop');
   if (!navTabs) return;
   const isDesktop = window.innerWidth >= 1024;
+  // Always ensure the authenticated tab list itself is visible even if .menu-open was set externally
+  if (authTabsList) authTabsList.style.setProperty('display', 'flex', 'important');
+  navTabs.style.setProperty('display', 'flex', 'important');
+  navTabs.style.setProperty('visibility', 'visible', 'important');
+  navTabs.style.setProperty('pointer-events', 'auto', 'important');
   const alreadyOpen = navTabs.classList.contains('menu-open')
     && (!isDesktop || document.body.classList.contains('laptop-menu-docked'));
   if (!alreadyOpen) {
@@ -173,10 +179,6 @@ export function openAllDeviceNavMenu() {
     navTabs.style.removeProperty('top');
     navTabs.style.removeProperty('max-height');
     navTabs.style.removeProperty('bottom');
-    if (authTabsList) authTabsList.style.setProperty('display', 'flex', 'important');
-    navTabs.style.setProperty('display', 'flex', 'important');
-    navTabs.style.setProperty('visibility', 'visible', 'important');
-    navTabs.style.setProperty('pointer-events', 'auto', 'important');
     navTabs.classList.add('menu-open');
     if (typeof window.__syncRpHeaderBottom === 'function') {
       requestAnimationFrame(() => window.__syncRpHeaderBottom());
@@ -231,25 +233,7 @@ export function closeAllDeviceNavMenu(forceHide = false, byUser = false) {
   updateMenuTriggerButtonState(false);
 }
 
-let _rpMenuResizeRafId = 0;
-window.addEventListener('resize', () => {
-  if (_rpMenuResizeRafId) return;
-  _rpMenuResizeRafId = requestAnimationFrame(() => {
-    _rpMenuResizeRafId = 0;
-    const navTabs = document.getElementById('main-nav-tabs');
-    if (!navTabs) return;
-    if (isImmersiveNavLocked()) {
-      closeAllDeviceNavMenu(true);
-      return;
-    }
-    const isOpen = navTabs.classList.contains('menu-open');
-    if (window.innerWidth >= 1024 && portalState.currentUser && !portalState.isLaptopMenuUserHidden) {
-      openAllDeviceNavMenu();
-    } else {
-      updateMenuTriggerButtonState(isOpen);
-    }
-  });
-}, { passive: true });
+// Menu viewport resize sync is consolidated into the single handler near syncAuthHeaderAndMenuVisibility()
 
 export const carouselAutoTimers = {};
 
@@ -315,7 +299,7 @@ export function getAllowedStudentPortalTabsForUser(userObj) {
   if (!userObj) return ALL_STUDENT_PORTAL_TABS.slice();
   const roleStr = String(userObj.role || userObj.Role || 'user').toLowerCase().trim();
   if (roleStr === 'superadmin' || roleStr === 'admin') return ALL_STUDENT_PORTAL_TABS.slice();
-  // Check if Superadmin explicitly set a custom per-user tab restriction (not ALL / empty).
+  // Check if Superadmin explicitly set a custom per-user tab restriction (not ALL / empty / placeholder).
   // Partial paid-batch users (e.g., CBT-only) WITHOUT an explicit admin tab restriction keep tabs navigable
   // so they can access Free / RP-Trail materials in other tabs for 1 attempt (reattempts & paid content remain locked).
   const explicitRaw =
@@ -325,14 +309,17 @@ export function getAllowedStudentPortalTabsForUser(userObj) {
     userObj.preferences?.studentTabPermissions ??
     userObj.preferences?.tabPermissions ??
     '';
-  const explicitList = Array.isArray(explicitRaw)
-    ? explicitRaw.map(s => String(s || '').trim().toLowerCase()).filter(Boolean)
-    : String(explicitRaw || '').split(/[,;|]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+  const junkTokens = new Set(['', '-', 'null', 'undefined', 'none', '[]', '{}', 'n/a']);
+  const explicitList = (Array.isArray(explicitRaw)
+    ? explicitRaw.map(s => String(s || '').trim().toLowerCase())
+    : String(explicitRaw || '').split(/[,;|]+/).map(s => s.trim().toLowerCase())
+  ).filter(s => !junkTokens.has(s));
   const hasExplicitTabLock = explicitList.length > 0 && !explicitList.includes('all') && !explicitList.includes('*') && !explicitList.includes('all_tabs');
   if (!hasExplicitTabLock) {
     return ALL_STUDENT_PORTAL_TABS.slice();
   }
-  return resolveAllowedStudentPortalTabs(userObj, ALL_STUDENT_PORTAL_TABS);
+  const resolved = resolveAllowedStudentPortalTabs(userObj, ALL_STUDENT_PORTAL_TABS);
+  return Array.isArray(resolved) && resolved.length > 0 ? resolved : ALL_STUDENT_PORTAL_TABS.slice();
 }
 
 export function isStudentPortalTabAllowedForCurrentUser(tabName) {
@@ -350,21 +337,88 @@ export function isStudentPortalTabAllowedForCurrentUser(tabName) {
     norm === 'analytics'
   ) return true;
   if (!portalState.currentUser) return true;
+  const monitorsMap = portalState.globalData?.batchMonitors || portalState.adminData?.batchMonitors || null;
+  if ((norm === 'batchhub' || norm === 'attendance-matrix' || norm === 'batch-leaderboard') && isUserBatchMonitor(portalState.currentUser, monitorsMap)) {
+    return true;
+  }
   const allowed = getAllowedStudentPortalTabsForUser(portalState.currentUser);
   return allowed.includes(norm);
 }
 
 export function applyStudentPortalTabPermissions() {
   if (!portalState.currentUser) return;
-  const allowed = getAllowedStudentPortalTabsForUser(portalState.currentUser);
-  document.querySelectorAll('#menu-authenticated-tabs-list .nav-tab-btn').forEach(btn => {
-    const t = String(btn.getAttribute('data-tab') || '').toLowerCase().trim();
-    if (!t || t === 'admin' || t === 'analytics') return;
-    const isAllowed = allowed.includes(t);
-    btn.style.display = isAllowed ? 'flex' : 'none';
-    const parentLi = btn.closest('li');
-    if (parentLi) parentLi.style.display = isAllowed ? '' : 'none';
-  });
+  try {
+    const authTabsList = document.getElementById('menu-authenticated-tabs-list');
+    if (authTabsList) authTabsList.style.setProperty('display', 'flex', 'important');
+    const roleStr = String(portalState.currentUser.role || portalState.currentUser.Role || 'user').toLowerCase().trim();
+    const isAdminOrSuper = roleStr === 'admin' || roleStr === 'superadmin';
+    const monitorsMap = portalState.globalData?.batchMonitors || portalState.adminData?.batchMonitors || null;
+    const isMonitor = isUserBatchMonitor(portalState.currentUser, monitorsMap);
+    const allowed = new Set(getAllowedStudentPortalTabsForUser(portalState.currentUser));
+    // Core navigation tabs must never disappear from the menu
+    ['dashboard', 'profile', 'buy-plans'].forEach(t => allowed.add(t));
+    if (isMonitor) {
+      ['batchhub', 'attendance-matrix', 'batch-leaderboard'].forEach(t => allowed.add(t));
+    }
+
+    const navBtns = Array.from(document.querySelectorAll('#menu-authenticated-tabs-list .nav-tab-btn'));
+    let visibleCount = 0;
+    navBtns.forEach(btn => {
+      const t = String(btn.getAttribute('data-tab') || '').toLowerCase().trim();
+      if (!t || t === 'admin' || t === 'analytics') {
+        if (t === 'admin' && isAdminOrSuper) visibleCount++;
+        return;
+      }
+      const isAllowed = allowed.has(t);
+      btn.style.display = isAllowed ? 'flex' : 'none';
+      const parentLi = btn.closest('li');
+      if (parentLi) parentLi.style.display = isAllowed ? '' : 'none';
+      if (isAllowed) visibleCount++;
+    });
+
+    // Fail-open safety: never leave the user with an empty menu
+    if (visibleCount < 1 && navBtns.length > 0) {
+      navBtns.forEach(btn => {
+        const t = String(btn.getAttribute('data-tab') || '').toLowerCase().trim();
+        if (t === 'admin' || t === 'analytics') return;
+        btn.style.display = 'flex';
+        const parentLi = btn.closest('li');
+        if (parentLi) parentLi.style.display = '';
+      });
+    }
+
+    // Hide empty category dividers whose section has zero visible tab buttons
+    if (authTabsList) {
+      const children = Array.from(authTabsList.children);
+      for (let i = 0; i < children.length; i++) {
+        const el = children[i];
+        if (!el.classList || !el.classList.contains('nav-category-divider')) continue;
+        if (el.id === 'admin-nav-category-divider') {
+          el.style.display = isAdminOrSuper ? 'flex' : 'none';
+          continue;
+        }
+        let hasVisibleInSection = false;
+        for (let j = i + 1; j < children.length; j++) {
+          const next = children[j];
+          if (next.classList && next.classList.contains('nav-category-divider')) break;
+          if (next.style.display !== 'none' && next.querySelector('.nav-tab-btn')) {
+            hasVisibleInSection = true;
+            break;
+          }
+        }
+        el.style.display = hasVisibleInSection ? 'flex' : 'none';
+      }
+    }
+  } catch (permErr) {
+    console.warn('[RP Skill] applyStudentPortalTabPermissions fail-safe:', permErr);
+    document.querySelectorAll('#menu-authenticated-tabs-list .nav-tab-btn').forEach(btn => {
+      const t = String(btn.getAttribute('data-tab') || '').toLowerCase().trim();
+      if (t === 'admin' || t === 'analytics') return;
+      btn.style.display = 'flex';
+      const parentLi = btn.closest('li');
+      if (parentLi) parentLi.style.display = '';
+    });
+  }
 }
 
 export function evaluateMaintenanceWindowClient(cfg, nowMs = Date.now()) {
@@ -682,6 +736,12 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
     }
   }
 
+  if (!isUserAuthenticated()) {
+    renderAuthView();
+    switchAuthTab('login');
+    return;
+  }
+
   if (tabName === 'fee-payment-history') {
     navigateTo('profile', pushHistory, fromMenu, true);
     if (typeof window.switchProfileSubtab === 'function') window.switchProfileSubtab('history');
@@ -703,10 +763,6 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
       if (typeof window.renderStudentAttendanceMatrixView === 'function') window.renderStudentAttendanceMatrixView();
     }, 30);
   }
-  if (!portalState.currentUser) {
-    switchAuthTab('login');
-    return;
-  }
 
   if (tabName === 'history') tabName = 'test';
   else if (tabName === 'docs') tabName = 'dashboard';
@@ -715,7 +771,7 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
   else if (tabName === 'help') tabName = 'feedback';
 
   // Centralized RBAC Route Guard (single source of truth across superadmin, admin, member, user)
-  const __navRoleGuardStr = String(portalState.currentUser.role || 'user').toLowerCase().trim();
+  const __navRoleGuardStr = String(portalState.currentUser.role || portalState.currentUser.Role || 'user').toLowerCase().trim();
   const __navIsAuthorizedAdmin = isAdminOrAboveUser(portalState.currentUser);
   const __routeGuard = canUserAccessRouteTab(portalState.currentUser, tabName === 'analytics' ? 'admin' : tabName);
   if (((tabName === 'admin' || tabName === 'analytics') && !__navIsAuthorizedAdmin) || (!__routeGuard.allowed && tabName !== 'analytics' && tabName !== 'weak-vault' && tabName !== 'cbt-revision')) {
@@ -775,7 +831,7 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
 
   updateNavTabsMaintenanceBadges();
 
-  const roleStr = String(portalState.currentUser.role || 'user').toLowerCase();
+  const roleStr = String(portalState.currentUser.role || portalState.currentUser.Role || 'user').toLowerCase().trim();
   const isAdminOrSuper = (roleStr === 'admin' || roleStr === 'superadmin');
   const isBlockedForStudent = isTabUnderMaintenance(tabName);
 
@@ -841,6 +897,13 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
       adminMaintNotice.innerHTML = `<span><i class="fa-solid fa-screwdriver-wrench"></i> <strong>Admin Preview Mode:</strong> This tab is currently <strong>Under Maintenance</strong> for regular users. Custom Message: <em>"${safeMaintMsg}"</em></span> <button type="button" class="btn btn-sm btn-secondary" onclick="navigateTo('admin'); switchAdminTab('banner', null);">Manage Maintenance</button>`;
     } else if (adminMaintNotice) {
       adminMaintNotice.remove();
+    }
+  } else {
+    // Anti-white/black-screen fallback: if a requested view container is missing, fall back safely
+    const fallbackEl = document.getElementById(isUserAuthenticated() ? 'view-dashboard' : 'view-auth');
+    if (fallbackEl) {
+      fallbackEl.style.display = isUserAuthenticated() ? 'block' : 'flex';
+      fallbackEl.classList.add('active-view');
     }
   }
 
@@ -1106,6 +1169,8 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
 
 export function renderAuthView() {
   warmGasProxyOnce();
+  document.body.classList.remove('rp-authenticated');
+  document.body.classList.add('rp-unauthenticated');
   const navTabs = document.getElementById('main-nav-tabs');
   const authTabsList = document.getElementById('menu-authenticated-tabs-list');
   const headerControls = document.getElementById('header-user-controls');
@@ -2091,6 +2156,7 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
           window.resetMaterialSessionLocksAndSyncState();
         }
       } catch (_modalResetErr) {}
+      try { if (typeof hydrateFastPortalCache === 'function') hydrateFastPortalCache(); } catch (_hcErr) {}
       try { setupAuthenticatedUI(); } catch (e) { console.warn('[RP Skill auth] setupAuthenticatedUI warning:', e); }
       try { navigateTo('dashboard'); } catch (e) { console.warn('[RP Skill auth] navigateTo dashboard warning:', e); }
       // Launch background dashboard fetch via microtask while deferring heavy cloud preference/vault merge past initial paint
@@ -2106,12 +2172,13 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
           }
         } catch (_prefErr) {}
       }, 16);
-      // Pre-warm Evaluation Rules & Admin chunk/data silently in idle time after Dashboard finishes initial paint
+      // Pre-warm Evaluation Rules & Admin chunk/data silently in idle time after Dashboard finishes initial paint (avoiding GAS lock contention)
       const loginRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
       setTimeout(() => {
         const prewarm = () => {
           try {
-            if (typeof window.ensureEvaluationRulesHydrated === 'function') {
+            const hasRulesAlready = Boolean(portalState.allEvaluationRules && Object.keys(portalState.allEvaluationRules).length > 0);
+            if (!hasRulesAlready && !_inFlightDashboardSyncPromise && typeof window.ensureEvaluationRulesHydrated === 'function') {
               window.ensureEvaluationRulesHydrated('').catch(() => {});
             }
           } catch (_evalErr) {}
@@ -2125,7 +2192,7 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
         } else {
           prewarm();
         }
-      }, 900);
+      }, 1800);
       const mobileMandatory = Boolean(window._rpMandatoryMobileVerification || (portalState.globalData && portalState.globalData.mandatoryMobileVerification));
       const needsMobileBlock = mobileMandatory && !wasMobileVerified;
       // Defer non-critical demo seeding, audit & notification calls so Dashboard renders instantaneously (0ms wait)
@@ -3321,11 +3388,12 @@ try {
   }
 
 export function isUserAuthenticated() {
-    return Boolean(
-      typeof portalState.currentUser !== 'undefined' &&
-      portalState.currentUser &&
-      (portalState.currentUser.userId || portalState.currentUser.token || portalState.currentUser.email || portalState.currentUser.mobile)
-    );
+    const u = typeof portalState.currentUser !== 'undefined' ? portalState.currentUser : null;
+    if (!u || typeof u !== 'object') return false;
+    const roleLow = String(u.role || u.Role || '').trim().toLowerCase();
+    const uidUp = String(u.userId || u.UserID || '').trim().toUpperCase();
+    if (roleLow === 'guest' || uidUp === 'GUEST') return false;
+    return Boolean(u.userId || u.token || u.email || u.mobile);
   }
 
 export function syncAuthHeaderAndMenuVisibility() {
@@ -3336,6 +3404,7 @@ export function syncAuthHeaderAndMenuVisibility() {
     const menuBtn = document.getElementById('all-device-menu-btn');
     const activeBadge = document.getElementById('active-tab-header-badge');
     const navTabs = document.getElementById('main-nav-tabs');
+    const authTabsList = document.getElementById('menu-authenticated-tabs-list');
     const headerControls = document.getElementById('header-user-controls');
     const bellBtn = document.getElementById('header-notification-bell-btn');
     const dmBtn = document.getElementById('header-dark-mode-toggle-btn');
@@ -3348,6 +3417,7 @@ export function syncAuthHeaderAndMenuVisibility() {
       if (bellBtn) bellBtn.style.setProperty('display', 'none', 'important');
       if (dmBtn) dmBtn.style.setProperty('display', 'none', 'important');
       if (quickBar) quickBar.style.setProperty('display', 'none', 'important');
+      if (authTabsList) authTabsList.style.setProperty('display', 'none', 'important');
       if (navTabs) {
         navTabs.classList.remove('menu-open');
         navTabs.style.setProperty('display', 'none', 'important');
@@ -3367,10 +3437,19 @@ export function syncAuthHeaderAndMenuVisibility() {
       if (headerControls) headerControls.style.removeProperty('display');
       if (bellBtn) bellBtn.style.removeProperty('display');
       if (dmBtn) dmBtn.style.removeProperty('display');
+      if (authTabsList) authTabsList.style.setProperty('display', 'flex', 'important');
+      const roleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || 'user').toLowerCase().trim();
+      const isAdminOrSuper = roleLow === 'admin' || roleLow === 'superadmin';
+      const adminDivider = document.getElementById('admin-nav-category-divider');
+      const adminNavItem = document.getElementById('admin-nav-item');
+      if (adminDivider) adminDivider.style.display = isAdminOrSuper ? 'flex' : 'none';
+      if (adminNavItem) adminNavItem.style.display = isAdminOrSuper ? 'flex' : 'none';
       if (navTabs) {
         const shouldDockLaptop = window.innerWidth >= 1024 && !portalState.isLaptopMenuUserHidden && !isImmersiveNavLocked();
         if (shouldDockLaptop) {
-          navTabs.style.removeProperty('display');
+          navTabs.style.setProperty('display', 'flex', 'important');
+          navTabs.style.setProperty('visibility', 'visible', 'important');
+          navTabs.style.setProperty('pointer-events', 'auto', 'important');
           if (!navTabs.classList.contains('menu-open')) {
             navTabs.classList.add('menu-open');
           }
@@ -3392,16 +3471,27 @@ export function syncAuthHeaderAndMenuVisibility() {
     }
   }
 
+// Single unified viewport resize handler (ignores vertical-only mobile keyboard resizes)
 if (typeof window !== 'undefined' && !window.__rpSidebarResizeSyncBound) {
   window.__rpSidebarResizeSyncBound = true;
   let _rpSidebarResizeRaf = 0;
   let _rpLastWasDesktopWidth = window.innerWidth >= 1024;
+  let _rpLastViewportWidth = window.innerWidth;
   const _syncSidebarOnViewportChange = () => {
     _rpSidebarResizeRaf = 0;
-    const isDesktopNow = window.innerWidth >= 1024;
+    const widthNow = window.innerWidth;
+    const isDesktopNow = widthNow >= 1024;
+    if (widthNow === _rpLastViewportWidth && isDesktopNow === _rpLastWasDesktopWidth) return;
+    _rpLastViewportWidth = widthNow;
     const navTabs = document.getElementById('main-nav-tabs');
-    if (navTabs && !isDesktopNow && (_rpLastWasDesktopWidth || document.body.classList.contains('laptop-menu-docked'))) {
-      closeAllDeviceNavMenu(true, false);
+    if (navTabs) {
+      if (isImmersiveNavLocked()) {
+        closeAllDeviceNavMenu(true, false);
+      } else if (isDesktopNow && !_rpLastWasDesktopWidth && isUserAuthenticated() && !portalState.isLaptopMenuUserHidden) {
+        openAllDeviceNavMenu();
+      } else if (!isDesktopNow && (_rpLastWasDesktopWidth || document.body.classList.contains('laptop-menu-docked'))) {
+        closeAllDeviceNavMenu(true, false);
+      }
     }
     _rpLastWasDesktopWidth = isDesktopNow;
   };
@@ -3411,6 +3501,18 @@ if (typeof window !== 'undefined' && !window.__rpSidebarResizeSyncBound) {
   window.addEventListener('resize', _scheduleSidebarSync, { passive: true });
   window.addEventListener('orientationchange', _scheduleSidebarSync, { passive: true });
 }
+
+onDomReady(() => {
+  ['login-identifier', 'login-password'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !el.dataset.rpWarmBound) {
+      el.dataset.rpWarmBound = '1';
+      el.addEventListener('focus', () => {
+        try { warmGasProxyOnce(); } catch (_wErr) {}
+      }, { passive: true, once: true });
+    }
+  });
+});
 
 document.addEventListener('click', function(e) {
     const brandEl = e.target && e.target.closest ? e.target.closest('.brand') : null;

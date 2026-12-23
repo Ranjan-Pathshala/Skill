@@ -75,8 +75,8 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       flex-wrap: nowrap;
       align-items: center;
       white-space: nowrap;
-      padding-left: 16px;
-      animation: marqueeRightToLeft 24s linear 2s infinite;
+      padding-left: 0;
+      animation: marqueeRightToLeft 22s linear 0s infinite;
       will-change: transform;
     }
 
@@ -96,6 +96,14 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       line-height: 1.35;
     }
 
+.rp-banner-marquee-group {
+      display: inline-flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
 .rp-banner-marquee-item {
       display: inline-block;
       white-space: nowrap;
@@ -106,8 +114,8 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 0 56px;
-      opacity: 0.65;
+      padding: 0 40px;
+      opacity: 0.72;
       font-size: 10px;
       user-select: none;
       flex-shrink: 0;
@@ -115,34 +123,41 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
 
 @media (max-width: 640px) {
       #announcement-banner {
-        padding: 9px 12px;
+        padding: 8px 10px;
         font-size: 12px;
         align-items: center;
       }
       .banner-marquee-container {
-        animation: none !important;
         padding-left: 0;
+        white-space: nowrap;
+        flex-wrap: nowrap;
+      }
+      .rp-banner-marquee-sep {
+        padding: 0 24px;
+      }
+    }
+
+@media (prefers-reduced-motion: reduce) {
+      .banner-marquee-container {
+        animation: none !important;
         white-space: normal;
         width: 100%;
+        justify-content: center;
       }
       #banner-text-content {
         display: block;
         white-space: normal;
-        line-height: 1.38;
-        word-break: break-word;
+        text-align: center;
+      }
+      .rp-banner-marquee-group[aria-hidden="true"] {
+        display: none;
       }
       .rp-banner-marquee-item {
         display: inline;
         white-space: normal;
       }
       .rp-banner-marquee-sep {
-        display: inline-block;
         padding: 0 8px;
-      }
-      /* Hide duplicated seamless-scroll copy after the separator on mobile so text is never repeated */
-      #banner-text-content .rp-banner-marquee-item ~ .rp-banner-marquee-sep,
-      #banner-text-content .rp-banner-marquee-item ~ .rp-banner-marquee-sep ~ * {
-        display: none;
       }
     }
 

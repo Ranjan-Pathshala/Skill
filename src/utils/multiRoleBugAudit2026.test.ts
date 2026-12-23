@@ -116,5 +116,5 @@ test('Frontend fixes for CBT review, sendBeacon queue, monitors, pad retry, and 
   assert.ok(enh.includes('activeOrLatest ? String(activeOrLatest.id'), 'Speed Graph button must pass active or latest live test ID');
 
   const tokens = readText('src/styles/tokens.css');
-  assert.ok(tokens.includes('0%, 28% {'), 'marquee should hold readable initial frame');
+  assert.ok(tokens.includes('0%, 8% {') && tokens.includes('transform: translateX(-50%)'), 'marquee should hold briefly then loop seamlessly');
 });

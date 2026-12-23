@@ -2885,7 +2885,7 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
           if (activeBgSyncCount > 0) {
             setBackgroundSyncIndicator(false, '', true);
           }
-        }, 5000);
+        }, 18000);
       } else {
         activeBgSyncCount = forceReset ? 0 : Math.max(0, activeBgSyncCount - 1);
         if (activeBgSyncCount === 0) {
@@ -3002,12 +3002,15 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
       const prevGlobalHistSig = buildQuickListSig(portalState.globalData?.leaderboardHistory || portalState.globalData?.history, h => `${h.TestID || h.testId || ''}:${h.UserID || h.userId || ''}:${h.Accuracy || h.accuracy || ''}`);
       const prevLiveSig = JSON.stringify((portalState.globalData?.scheduledLiveTests || []).map(t => `${t.id || t.ID || ''}:${t.category || t.type || ''}:${t.title || ''}:${t.materialId || ''}:${t.evalRuleKey || ''}:${t.targetBatch || ''}:${t.startTime || ''}:${t.endTime || ''}:${t.resultAnnounced ? 1 : 0}:${t.customOverrides ? JSON.stringify(t.customOverrides) : ''}`));
       const prevAnnSig = buildQuickListSig(portalState.globalData?.announcements, a => `${a.ID || a.id || ''}:${a.Title || a.title || ''}:${a.Message || a.message || ''}`);
+      const prevHwSig = buildQuickListSig(portalState.globalData?.homework, h => `${h.ID || h.id || ''}:${h.Title || h.title || ''}:${h.TargetDate || h.date || ''}:${h.Details || h.details || ''}`);
       const prevReceiptsSig = buildQuickListSig(portalState.globalData?.userFeeReceipts, r => `${r.ReceiptID || r.receiptId || ''}:${r.Amount || r.amount || ''}:${r.Status || r.status || ''}`);
       const prevBatchStr = String(portalState.currentUser?.batch || '') + '|' + String(portalState.currentUser?.membershipPlan || '') + '|' + String(portalState.currentUser?.feeStatus || '');
 
       _inFlightDashboardSyncPromise = (async () => {
+        const hasLoadedHomeworkOnce = Array.isArray(portalState.globalData?.homework) && Boolean(portalState.globalData?._dashboardDataLoadedAtMs);
         const alreadyHasCachedData = Boolean(
           portalState.globalData &&
+          hasLoadedHomeworkOnce &&
           ((Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0) ||
            (Array.isArray(portalState.allTestHistoryList) && portalState.allTestHistoryList.length > 0))
         );
@@ -3280,6 +3283,7 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
             const nextGlobalHistSig = buildQuickListSig(portalState.globalData?.leaderboardHistory || portalState.globalData?.history, h => `${h.TestID || h.testId || ''}:${h.UserID || h.userId || ''}:${h.Accuracy || h.accuracy || ''}`);
             const nextLiveSig = JSON.stringify((portalState.globalData?.scheduledLiveTests || []).map(t => `${t.id || t.ID || ''}:${t.category || t.type || ''}:${t.title || ''}:${t.materialId || ''}:${t.evalRuleKey || ''}:${t.targetBatch || ''}:${t.startTime || ''}:${t.endTime || ''}:${t.resultAnnounced ? 1 : 0}:${t.customOverrides ? JSON.stringify(t.customOverrides) : ''}`));
             const nextAnnSig = buildQuickListSig(portalState.globalData?.announcements, a => `${a.ID || a.id || ''}:${a.Title || a.title || ''}:${a.Message || a.message || ''}`);
+            const nextHwSig = buildQuickListSig(portalState.globalData?.homework, h => `${h.ID || h.id || ''}:${h.Title || h.title || ''}:${h.TargetDate || h.date || ''}:${h.Details || h.details || ''}`);
             const nextReceiptsSig = buildQuickListSig(portalState.globalData?.userFeeReceipts, r => `${r.ReceiptID || r.receiptId || ''}:${r.Amount || r.amount || ''}:${r.Status || r.status || ''}`);
             const nextBatchStr = String(portalState.currentUser?.batch || '') + '|' + String(portalState.currentUser?.membershipPlan || '') + '|' + String(portalState.currentUser?.feeStatus || '');
 
@@ -3291,7 +3295,7 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
             const userHistoryChanged = force || nextUserHistSig !== prevUserHistSig;
             const globalHistoryChanged = force || nextGlobalHistSig !== prevGlobalHistSig;
             const liveChanged = force || nextLiveSig !== prevLiveSig;
-            const dashChanged = force || materialsChanged || liveChanged || userHistoryChanged || nextAnnSig !== prevAnnSig || nextBatchStr !== prevBatchStr;
+            const dashChanged = force || materialsChanged || liveChanged || userHistoryChanged || nextAnnSig !== prevAnnSig || nextHwSig !== prevHwSig || nextBatchStr !== prevBatchStr;
             const profileChanged = force || nextBatchStr !== prevBatchStr || nextReceiptsSig !== prevReceiptsSig;
 
             // Yield a frame before re-rendering the active view so taps, scrolling, and menu clicks never stall when cloud data arrives
@@ -3501,7 +3505,8 @@ export async function initApp() {
         if (initialRestoreTab !== 'admin') {
           const _warmPortalResourcesIdle = () => {
             try {
-              if (portalState.currentUser && typeof ensureEvaluationRulesHydrated === 'function') {
+              const hasRulesAlready = Boolean(portalState.allEvaluationRules && Object.keys(portalState.allEvaluationRules).length > 0);
+              if (portalState.currentUser && !hasRulesAlready && !_inFlightDashboardSyncPromise && typeof ensureEvaluationRulesHydrated === 'function') {
                 ensureEvaluationRulesHydrated('').catch(() => {});
               }
             } catch (_evalWarmErr) {}
@@ -3522,7 +3527,7 @@ export async function initApp() {
             } else {
               _warmPortalResourcesIdle();
             }
-          }, 900);
+          }, 1800);
         }
       } else {
         const notifBtn = document.getElementById('header-notification-bell-btn');
@@ -5296,20 +5301,16 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                 parsedJson &&
                 parsedJson.networkError === true
               );
+              const isCookieSessionWithoutClientToken = Boolean(!requestSessionToken && portalState.currentUser && portalState.currentUser._cookieSession);
               if ((!parsedJson || isProxyHttpNetworkFailure) && primaryEndpoint === '/api/gas-proxy' && (standaloneUrl || defaultGasUrl)) {
                 const proxyReply = replyObj;
-                if (
-                  proxyReply && (
-                    proxyReply.status === 404 ||
-                    proxyReply.status === 405 ||
-                    proxyReply.status === 401 ||
-                    proxyReply.status === 403 ||
-                    String(proxyReply.contentType || '').toLowerCase().includes('text/html')
-                  )
-                ) {
+                const isMissingProxyRoute = Boolean(proxyReply && (proxyReply.status === 404 || proxyReply.status === 405));
+                const isHtmlProxyReply = Boolean(proxyReply && String(proxyReply.contentType || '').toLowerCase().includes('text/html') && !isCookieSessionWithoutClientToken);
+                // Only disable /api/gas-proxy on missing routes (404/405) or static-host HTML responses — NEVER on 401/403 auth/rate-limit replies!
+                if (isMissingProxyRoute || isHtmlProxyReply) {
                   window._rpGasProxyUnavailable = true;
                   window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-                  if (proxyReply.status === 404 || proxyReply.status === 405) {
+                  if (isMissingProxyRoute) {
                     try {
                       const origin = String(window.location?.origin || '').trim();
                       if (origin) {
@@ -5319,20 +5320,24 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                     } catch (_sErr) {}
                   }
                 }
-                const proxyTimedOut = Boolean(proxyReply && (proxyReply.status === 502 || proxyReply.status === 504));
-                try {
-                  const standaloneReply = await runStandaloneGasFallback(standaloneUrl || defaultGasUrl, proxyTimedOut ? 10000 : 0);
-                  const standaloneParsed = standaloneReply ? parseJsonSafe(standaloneReply.rawText) : null;
-                  if (standaloneParsed) {
-                    replyObj = standaloneReply;
-                    parsedJson = standaloneParsed;
-                  } else if (proxyReply && (proxyReply.status === 404 || proxyReply.status === 405 || proxyReply.status === 401 || proxyReply.status === 403)) {
-                    replyObj = standaloneReply;
-                  }
-                } catch (standaloneErr) {
-                  if (proxyReply && (proxyReply.status === 404 || proxyReply.status === 405 || proxyReply.status === 401 || proxyReply.status === 403)) {
-                    directErr = standaloneErr;
-                    replyObj = null;
+                // Never downgrade an authenticated HttpOnly cookie-session call to direct cookie-free GAS (which drops auth and returns "Authentication Required")
+                const canFallbackToDirectGas = Boolean(!isCookieSessionWithoutClientToken || isMissingProxyRoute);
+                if (canFallbackToDirectGas) {
+                  const proxyTimedOut = Boolean(proxyReply && (proxyReply.status === 502 || proxyReply.status === 504));
+                  try {
+                    const standaloneReply = await runStandaloneGasFallback(standaloneUrl || defaultGasUrl, proxyTimedOut ? 10000 : 0);
+                    const standaloneParsed = standaloneReply ? parseJsonSafe(standaloneReply.rawText) : null;
+                    if (standaloneParsed) {
+                      replyObj = standaloneReply;
+                      parsedJson = standaloneParsed;
+                    } else if (isMissingProxyRoute) {
+                      replyObj = standaloneReply;
+                    }
+                  } catch (standaloneErr) {
+                    if (isMissingProxyRoute) {
+                      directErr = standaloneErr;
+                      replyObj = null;
+                    }
                   }
                 }
               }
@@ -5454,15 +5459,18 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
             result.message &&
             /server\s*busy|busy\s*now|try\s*again\s*shortly/i.test(String(result.message))
           );
-          if (isServerBusyReply && retries > 0) {
+          const isSafeBusyRetryAction = action === 'uploadMaterial' || action === 'updateMaterial';
+          const canRetryBusy = retries > 0 || (isSafeBusyRetryAction && !(payload && payload._busyRetried));
+          if (isServerBusyReply && canRetryBusy) {
             willRetry = true;
             if (!useSilent) showLoader(false);
             else if (bgSyncIncremented) {
               setBackgroundSyncIndicator(false);
               bgSyncIncremented = false;
             }
-            await new Promise(resolve => setTimeout(resolve, delay));
-            return _coreApiCall(action, payload, useSilent, retries - 1, Math.round(delay * 1.4), skipQueue);
+            const nextPayload = isSafeBusyRetryAction ? { ...(payload || {}), _busyRetried: true } : payload;
+            await new Promise(resolve => setTimeout(resolve, Math.max(900, delay)));
+            return _coreApiCall(action, nextPayload, useSilent, Math.max(0, retries - 1), Math.round(delay * 1.4), skipQueue);
           }
 
           if (canShortCache && result && result.success) {
