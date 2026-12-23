@@ -55,11 +55,26 @@ function getRequestHost(req: Request): string {
   return host.toLowerCase();
 }
 
-const SESSION_COOKIE_SECRET =
-  process.env.SESSION_COOKIE_SECRET ||
-  crypto.randomBytes(32).toString('hex');
+function resolvePersistentSessionSecret(): string {
+  const envSecret = String(process.env.SESSION_COOKIE_SECRET || '').trim();
+  if (envSecret) return envSecret;
+  const secretFilePath = path.join(__dirname, '.rp-session-secret');
+  try {
+    if (fs.existsSync(secretFilePath)) {
+      const existing = fs.readFileSync(secretFilePath, 'utf8').trim();
+      if (/^[a-f0-9]{64}$/i.test(existing)) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFilePath, generated, { mode: 0o600, encoding: 'utf8' });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const SESSION_COOKIE_SECRET = resolvePersistentSessionSecret();
 if (IS_PROD && !process.env.SESSION_COOKIE_SECRET) {
-  console.warn('[Startup Warning] SESSION_COOKIE_SECRET is unset; sessions will reset on restart or across instances.');
+  console.warn('[Startup Warning] SESSION_COOKIE_SECRET is unset; using local persisted secret file (set env var for multi-instance deployments).');
 }
 
 function getClientIp(req: Request): string {
@@ -253,7 +268,11 @@ function syncPortalSessionCookieFromGas(req: Request, res: Response, rawBody: st
       ? 'Path=/; HttpOnly; Secure; SameSite=None; Partitioned'
       : 'Path=/; HttpOnly; SameSite=Lax';
 
-    if (action === 'logout' || resObj?.sessionInvalid === true) {
+    const reasonStr = String((resObj as { reason?: string })?.reason || '').toUpperCase().trim();
+    const isGenuineSessionInvalid =
+      resObj?.sessionInvalid === true &&
+      reasonStr !== 'MISSING_SESSION';
+    if (action === 'logout' || isGenuineSessionInvalid) {
       res.setHeader('Set-Cookie', [
         `rp_portal_sid=; ${cookieFlags}; Max-Age=0`,
         `rp_portal_tok=; ${cookieFlags}; Max-Age=0`,

@@ -417,17 +417,35 @@ export function normalizeIncludedBatchesArray(raw) {
     return Array.from(new Set(String(raw || '').split(',').map((x) => x.trim()).filter(Boolean)));
   }
 
+function _isCurrentCallerRestrictedAdmin() {
+    const cu = portalState.currentUser;
+    if (!cu || String(cu.role || cu.Role || '').toLowerCase().trim() !== 'admin') return false;
+    const raw = String(cu.adminPermissions || cu.AdminPermissions || '').trim();
+    if (!raw || raw.toUpperCase() === 'ALL' || raw === '*' || raw === '-') return false;
+    return /;(BATCHES|MAT_BATCHES|MAT_BLOCKED)=/i.test(raw);
+  }
+
 export function getAllAvailableFeeBatches(extraBatchPlansObj) {
-    const fromInst = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [];
-    const fromAdmin = (portalState.adminData && Array.isArray(portalState.adminData.instituteBatches)) ? portalState.adminData.instituteBatches : [];
+    const isRestrictedAdm = _isCurrentCallerRestrictedAdmin();
+    const fromCatalog = [
+      ...((portalState.globalData && Array.isArray(portalState.globalData.catalogBatches)) ? portalState.globalData.catalogBatches : []),
+      ...((portalState.adminData && Array.isArray(portalState.adminData.catalogBatches)) ? portalState.adminData.catalogBatches : [])
+    ];
     const fromGlobal = (portalState.globalData && Array.isArray(portalState.globalData.instituteBatches)) ? portalState.globalData.instituteBatches : [];
-    const hasServerBatches = Array.isArray(portalState.adminData?.instituteBatches) || Array.isArray(portalState.globalData?.instituteBatches);
-    const fromCfg = (!hasServerBatches && extraBatchPlansObj && typeof extraBatchPlansObj === 'object') ? Object.keys(extraBatchPlansObj) : [];
-    const combined = [...fromInst, ...fromAdmin, ...fromGlobal, ...fromCfg];
-    return Array.from(new Set(combined.map((b) => String(b || '').trim()).filter((b) => {
-      const low = b.toLowerCase();
-      return b && low !== 'rp-trail' && low !== 'general batch' && low !== 'free tier';
-    })));
+    const fromAdmin = (!isRestrictedAdm && portalState.adminData && Array.isArray(portalState.adminData.instituteBatches)) ? portalState.adminData.instituteBatches : [];
+    const fromInst = (!isRestrictedAdm && typeof getInstituteBatchesList === 'function') ? getInstituteBatchesList() : [];
+    const fromCfg = (extraBatchPlansObj && typeof extraBatchPlansObj === 'object') ? Object.keys(extraBatchPlansObj) : [];
+    const combined = [...fromCatalog, ...fromGlobal, ...fromAdmin, ...fromInst, ...fromCfg];
+    const seenLow = new Set();
+    const out = [];
+    combined.forEach((raw) => {
+      const clean = String(raw || '').trim();
+      const low = clean.toLowerCase();
+      if (!clean || low === 'rp-trail' || low === 'rp-trial' || low === 'general batch' || low === 'free tier' || low === 'all' || low === 'all_batches' || seenLow.has(low)) return;
+      seenLow.add(low);
+      out.push(clean);
+    });
+    return out;
   }
 
 export function resolvePlanIncludedBatches(plan, availableBatches) {
@@ -1256,8 +1274,14 @@ window.refreshBuyPlansView = async function (forceFetch = false) {
         portalState.globalData = portalState.globalData || {};
         if (cfgRes.feeConfig) portalState.globalData.feeConfig = cfgRes.feeConfig;
         if (Array.isArray(cfgRes.instituteBatches)) {
+          portalState.globalData.catalogBatches = cfgRes.instituteBatches;
           portalState.globalData.instituteBatches = cfgRes.instituteBatches;
-          if (portalState.adminData) portalState.adminData.instituteBatches = cfgRes.instituteBatches;
+          if (portalState.adminData && !_isCurrentCallerRestrictedAdmin()) {
+            portalState.adminData.instituteBatches = cfgRes.instituteBatches;
+          }
+          if (portalState.adminData) {
+            portalState.adminData.catalogBatches = cfgRes.instituteBatches;
+          }
         }
       }
     }
@@ -1480,12 +1504,17 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       return;
     }
 
-    if ((forceFetch || !Array.isArray(portalState.booksCatalog) || portalState.booksCatalog.length === 0) && typeof apiCall === 'function') {
+    const needsCatalogFetch = Boolean(
+      forceFetch
+      || (_isCurrentCallerRestrictedAdmin() && !Array.isArray(portalState.globalData?.catalogBatches))
+      || !portalState.globalData?.feeConfig
+    );
+    if ((needsCatalogFetch || !Array.isArray(portalState.booksCatalog) || portalState.booksCatalog.length === 0) && typeof apiCall === 'function') {
       if (forceFetch) {
         mount.innerHTML = '<div class="card" style="text-align:center; padding:26px;"><span class="mini-spin"></span> <span style="font-size:13px; font-weight:700; color:var(--primary); margin-left:6px;">Loading latest Batch &amp; Member Plans...</span></div>';
       }
       const [cfgRes, ledRes, booksRes] = await Promise.all([
-        forceFetch ? apiCall('getFeeConfig', {}, true) : Promise.resolve(null),
+        needsCatalogFetch ? apiCall('getFeeConfig', {}, true) : Promise.resolve(null),
         forceFetch ? apiCall('getFeeLedger', { userId: cu.userId }, true) : Promise.resolve(null),
         (!Array.isArray(portalState.booksCatalog) || portalState.booksCatalog.length === 0)
           ? apiCall('getBooks', { includeInactive: false }, true).catch(() => null)
@@ -1495,8 +1524,14 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       if (cfgRes && cfgRes.success) {
         if (cfgRes.feeConfig) portalState.globalData.feeConfig = cfgRes.feeConfig;
         if (Array.isArray(cfgRes.instituteBatches)) {
+          portalState.globalData.catalogBatches = cfgRes.instituteBatches;
           portalState.globalData.instituteBatches = cfgRes.instituteBatches;
-          if (portalState.adminData) portalState.adminData.instituteBatches = cfgRes.instituteBatches;
+          if (portalState.adminData) {
+            portalState.adminData.catalogBatches = cfgRes.instituteBatches;
+            if (!_isCurrentCallerRestrictedAdmin()) {
+              portalState.adminData.instituteBatches = cfgRes.instituteBatches;
+            }
+          }
         }
       }
       if (ledRes && ledRes.success && Array.isArray(ledRes.ledger || ledRes.rows)) {
@@ -1550,7 +1585,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
                   ? `<div style="font-size:13.5px; font-weight:800; color:#dc2626;"><i class="fa-solid fa-triangle-exclamation"></i> Member Plan Expired (${escapeHtml(cu.membershipPlan || 'Member Pass')} · ended ${escapeHtml(formattedMemExpired || memValidIsoBanner)})</div>
                      <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Renew below to restore Member access. Permanent Free Batch <strong>RP-Trial (₹0)</strong> remains active.${formattedEnrollValid && formattedEnrollValid !== '-' ? ` Active Batch Valid till ${escapeHtml(formattedEnrollValid)}.` : ''}${activeCouponsCount > 0 ? ` · <button type="button" class="rp-promo-count-badge" onclick="window.toggleBuyPlansPromoDrawer()"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</button>` : ''}</div>`
                   : `<div style="font-size:13.5px; font-weight:800; color:var(--secondary);">Your Current Batches: <span style="color:var(--primary);">${escapeHtml(userBatches.join(', '))}</span>${formattedEnrollValid && formattedEnrollValid !== '-' ? ` · Valid till ${escapeHtml(formattedEnrollValid)}` : ''}</div>
-                     <div style="font-size:12px; color:var(--text-muted); margin-top:3px; display:flex; align-items:center; flex-wrap:wrap; gap:6px;"><span>Permanent Free Tier <strong>RP-Trial (₹0)</strong> always stays active alongside any paid batch or membership.</span>${activeCouponsCount > 0 ? `<button type="button" class="rp-promo-count-badge" onclick="window.toggleBuyPlansPromoDrawer()"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</button>` : ''}</div>`)}
+                     <div style="font-size:12px; color:var(--text-muted); margin-top:3px; display:flex; align-items:center; flex-wrap:wrap; gap:6px;"><span>Permanent Free Tier <strong>RP-Trial (₹0)</strong> always stays active alongside any paid batch or membership.${_isCurrentCallerRestrictedAdmin() ? ' You can buy any other batch below for personal learning — purchasing a batch does not grant admin upload permission in that batch.' : ''}</span>${activeCouponsCount > 0 ? `<button type="button" class="rp-promo-count-badge" onclick="window.toggleBuyPlansPromoDrawer()"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</button>` : ''}</div>`)}
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             ${pendingRequestsCount > 0 ? `
@@ -5293,8 +5328,12 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
             portalState.globalData.feeConfig = cfgRes.feeConfig;
           }
           if (Array.isArray(cfgRes.instituteBatches)) {
-            portalState.adminData.instituteBatches = cfgRes.instituteBatches;
+            portalState.adminData.catalogBatches = cfgRes.instituteBatches;
+            portalState.globalData.catalogBatches = cfgRes.instituteBatches;
             portalState.globalData.instituteBatches = cfgRes.instituteBatches;
+            if (!_isCurrentCallerRestrictedAdmin()) {
+              portalState.adminData.instituteBatches = cfgRes.instituteBatches;
+            }
           }
           if (cfgRes.batchMetaMap && typeof cfgRes.batchMetaMap === 'object') {
             portalState.adminData.batchMetaMap = cfgRes.batchMetaMap;

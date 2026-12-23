@@ -373,6 +373,7 @@ var WRITE_ACTIONS = {
   'verifyFeePayment': true,
   'updateMemberAccessScope': true,
   'adminUpdateUserDetails': true,
+  'bulkUpdateMaterials': true,
   'bulkDeleteMaterials': true,
   'purgeExpiredMaterials': true,
   'saveContentAutoDeletePolicy': true,
@@ -568,8 +569,8 @@ function dispatchPortalAction(action, payload) {
     var ADMIN_ONLY_ACTIONS = {
       'getAdminData': true,
       'uploadMaterial': true,
-      'deleteMaterial': true,
       'updateMaterial': true,
+      'bulkUpdateMaterials': true,
       'adminReplyFeedback': true,
       'updateUserRoleStatus': true,
       'updateMemberAccessScope': true,
@@ -602,7 +603,6 @@ function dispatchPortalAction(action, payload) {
       'saveTelegramWebhookConfig': true,
       'saveSettings': true,
       'lockUserDevices': true,
-      'bulkDeleteMaterials': true,
       'purgeExpiredMaterials': true,
       'saveContentAutoDeletePolicy': true,
       'setupAutoDeleteMaterialsTrigger': true,
@@ -634,7 +634,6 @@ function dispatchPortalAction(action, payload) {
       'sendCommunityJoinInvites': true,
       'saveBook': true,
       'saveBookCoupons': true,
-      'deleteBook': true,
       'updateBookOrderStatus': true,
       'bulkPromoteBatchUsers': true,
       'saveBookOrderTracking': true,
@@ -664,6 +663,9 @@ function dispatchPortalAction(action, payload) {
       'setupMonthlyActivityArchivalTrigger': true,
       'updateStudentTabPermissions': true,
       'updateUserRoleStatus': true,
+      'deleteMaterial': true,
+      'bulkDeleteMaterials': true,
+      'deleteBook': true,
       'purgeExpiredMaterials': true,
       'saveEvaluationRules': true,
       'saveBookCoupons': true,
@@ -849,6 +851,9 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'deleteMaterial':
         response = handleDeleteMaterial(payload);
+        break;
+      case 'bulkUpdateMaterials':
+        response = handleBulkUpdateMaterials(payload);
         break;
       case 'bulkDeleteMaterials':
         response = handleBulkDeleteMaterials(payload);
@@ -8295,8 +8300,13 @@ function checkServerAdminUploadScope(payload, materialType, targetBatchRaw) {
     if (batchesSeg.toUpperCase() === 'NONE') {
       return { allowed: false, reason: 'Superadmin has not granted you permission to upload into any batch.' };
     }
+    var normBatchAliasLow_ = function(bName) {
+      var low = String(bName || '').trim().toLowerCase();
+      if (low === 'rp-trial' || low === 'free tier' || low === 'general batch') return 'rp-trail';
+      return low;
+    };
     var allowedBatches = batchesSeg.split(',').map(function(b) { return b.trim(); }).filter(Boolean);
-    var allowedBatchesLower = allowedBatches.map(function(b) { return b.toLowerCase(); });
+    var allowedBatchesLower = allowedBatches.map(normBatchAliasLow_);
     var reqBatches = String(targetBatchRaw || '').split(/[,;|]+/).map(function(b) { return b.trim(); }).filter(Boolean);
     var wantsAll = reqBatches.length === 0 || reqBatches.some(function(b) {
       var low = b.toLowerCase();
@@ -8305,7 +8315,7 @@ function checkServerAdminUploadScope(payload, materialType, targetBatchRaw) {
     if (wantsAll) {
       return { allowed: false, reason: 'Superadmin restricted your uploads to specific batch(es): ' + allowedBatches.join(', ') + '.' };
     }
-    var unauthorized = reqBatches.filter(function(b) { return allowedBatchesLower.indexOf(b.toLowerCase()) === -1; });
+    var unauthorized = reqBatches.filter(function(b) { return allowedBatchesLower.indexOf(normBatchAliasLow_(b)) === -1; });
     if (unauthorized.length > 0) {
       return { allowed: false, reason: 'You are not permitted to upload into batch(es): ' + unauthorized.join(', ') + '.' };
     }
@@ -8600,6 +8610,17 @@ function handleUpdateMaterial(payload) {
         if ((existingAccess === 'superadmin' || existingAccess === 'superadmin_only') && updCallerRole !== 'superadmin') {
           return { success: false, unauthorized: true, message: 'Forbidden: Superadmin-only materials cannot be edited by Admin.' };
         }
+        if (updCallerRole !== 'superadmin') {
+          var reqNewAccess = String(payload.accessLevel || '').toLowerCase().trim();
+          if (reqNewAccess === 'superadmin' || reqNewAccess === 'superadmin_only') {
+            return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can assign Superadmin-only access level.' };
+          }
+          // Non-superadmin admins cannot add, alter, or bypass auto-delete rules to remove materials
+          delete payload.autoDeleteDays;
+          delete payload.AutoDeleteDays;
+          delete payload.autoDeleteAt;
+          delete payload.AutoDeleteAt;
+        }
         if (updCallerRole === 'admin') {
           var existingType = sheetNames[s] === 'HOMEWORK' ? 'homework' : (sheetNames[s] === 'ANNOUNCEMENTS' ? 'announcement' : String(updTypeIdx >= 0 ? data[i][updTypeIdx] : ''));
           var existingBatch = String(updBatchIdx >= 0 ? data[i][updBatchIdx] : 'ALL_BATCHES');
@@ -8868,6 +8889,9 @@ function cleanupMaterialChildRows_(idSet) {
 function handleDeleteMaterial(payload) {
   var id = payload.id;
   var callerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (callerRole !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can delete uploaded materials.' };
+  }
   var sheetNames = ['MATERIALS', 'HOMEWORK', 'ANNOUNCEMENTS'];
 
   for (var s = 0; s < sheetNames.length; s++) {
@@ -8932,6 +8956,9 @@ function handleBulkDeleteMaterials(payload) {
     return { success: false, message: 'No material IDs provided for bulk deletion.' };
   }
   var callerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (callerRole !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can delete uploaded materials.' };
+  }
   var idSet = {};
   for (var idx = 0; idx < ids.length; idx++) {
     var cleanId = String(ids[idx] || '').trim();
@@ -9007,6 +9034,185 @@ function handleBulkDeleteMaterials(payload) {
     message: deletedCount > 0
       ? ('Successfully deleted ' + deletedCount + ' selected content item(s).' + (skippedRestricted > 0 ? (' (' + skippedRestricted + ' restricted item(s) skipped)') : ''))
       : (skippedRestricted > 0 ? 'Restricted: Selected content items are outside your Admin batch or category scope.' : 'None of the selected items were found.')
+  };
+}
+
+function handleBulkUpdateMaterials(payload) {
+  payload = payload || {};
+  var ids = Array.isArray(payload.ids) ? payload.ids : [];
+  if (!ids.length) {
+    return { success: false, message: 'No material IDs provided for bulk update.' };
+  }
+  var callerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (callerRole !== 'superadmin' && callerRole !== 'admin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Admin or Superadmin authorization is required.' };
+  }
+  var hasAccess = payload.accessLevel !== undefined && String(payload.accessLevel || '').trim() !== '';
+  var hasSubtab = payload.subtab !== undefined && String(payload.subtab || '').trim() !== '';
+  var hasDownload = payload.pdfDownloadable !== undefined && String(payload.pdfDownloadable || '').trim() !== '';
+  var hasBatch = payload.targetBatch !== undefined && String(payload.targetBatch || '').trim() !== '';
+  if (!hasAccess && !hasSubtab && !hasDownload && !hasBatch) {
+    return { success: false, message: 'Choose at least one field (Access Level, Subtab, Download Permission, or Batch) to update.' };
+  }
+  var newAccessRaw = hasAccess ? String(payload.accessLevel || '').toLowerCase().trim() : '';
+  var allowedAccessValues = { 'public': true, 'user': true, 'member': true, 'admin': true, 'superadmin': true };
+  if (hasAccess && !allowedAccessValues[newAccessRaw]) {
+    return { success: false, message: 'Invalid access level "' + newAccessRaw + '".' };
+  }
+  if (hasAccess && newAccessRaw === 'superadmin' && callerRole !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can assign Superadmin-only access level.' };
+  }
+  var newSubtabClean = hasSubtab ? sanitizeInput(String(payload.subtab || '').trim()) : '';
+  var newDlSpecClean = hasDownload ? sanitizeInput(String(payload.pdfDownloadable || 'No').trim()) : '';
+  var newBatchRaw = hasBatch ? sanitizeInput(String(payload.targetBatch || '').trim()) : '';
+  var batchMode = String(payload.batchMode || 'replace').toLowerCase().trim() === 'add' ? 'add' : 'replace';
+
+  var idSet = {};
+  for (var idx = 0; idx < ids.length; idx++) {
+    var cleanId = String(ids[idx] || '').trim();
+    if (cleanId) idSet[cleanId] = true;
+  }
+
+  var mergeBatchesList_ = function(existingVal, addVal) {
+    var parse = function(v) {
+      return String(v || '').split(/[,;|]+/).map(function(b) { return b.trim(); }).filter(function(b) {
+        var l = b.toLowerCase();
+        return b && l !== '-' && l !== 'all' && l !== 'all_batches';
+      });
+    };
+    var addList = String(addVal || '').split(/[,;|]+/).map(function(b) { return b.trim(); }).filter(Boolean);
+    if (addList.some(function(b) { var l = b.toLowerCase(); return l === 'all' || l === 'all_batches'; })) {
+      return 'ALL_BATCHES';
+    }
+    var seen = {};
+    var out = [];
+    var combined = parse(existingVal).concat(parse(addVal));
+    for (var k = 0; k < combined.length; k++) {
+      var low = combined[k].toLowerCase();
+      var normKey = (low === 'rp-trial' || low === 'free tier' || low === 'general batch') ? 'rp-trail' : low;
+      if (!seen[normKey]) {
+        seen[normKey] = true;
+        out.push(normKey === 'rp-trail' ? 'RP-Trail' : combined[k]);
+      }
+    }
+    return out.length > 0 ? out.join(', ') : 'ALL_BATCHES';
+  };
+
+  var sheetNames = ['MATERIALS', 'HOMEWORK', 'ANNOUNCEMENTS'];
+  var updatedCount = 0;
+  var skippedRestricted = 0;
+  var updatedIds = [];
+  var updatedPatches = {};
+
+  for (var s = 0; s < sheetNames.length; s++) {
+    var sName = sheetNames[s];
+    var sheet = DbConnectionManager.getSheet(sName);
+    if (!sheet) continue;
+    var hdrs = ensureSheetHeadersCached(sheet, sName);
+    var hdrsLow = hdrs.map(function(h) { return String(h || '').trim().toLowerCase(); });
+    var data = sheet.getDataRange().getValues();
+    var typeCol = hdrsLow.indexOf('type');
+    var batchCol = hdrsLow.indexOf('targetbatch') !== -1 ? hdrsLow.indexOf('targetbatch') : hdrsLow.indexOf('batch');
+    var accessCol = hdrsLow.indexOf('accesslevel');
+    var metaCol = hdrsLow.indexOf('extrametajson');
+    var sheetChanged = false;
+
+    for (var i = 1; i < data.length; i++) {
+      var rowId = String(data[i][0] || '').trim();
+      if (!idSet[rowId]) continue;
+      var existingAccess = String(accessCol >= 0 ? data[i][accessCol] : '').toLowerCase().trim();
+      if ((existingAccess === 'superadmin' || existingAccess === 'superadmin_only') && callerRole !== 'superadmin') {
+        skippedRestricted++;
+        continue;
+      }
+      var rowType = sName === 'HOMEWORK' ? 'homework' : (sName === 'ANNOUNCEMENTS' ? 'announcement' : String(typeCol >= 0 ? data[i][typeCol] : ''));
+      var existingBatch = String(batchCol >= 0 ? data[i][batchCol] : 'ALL_BATCHES');
+      if (callerRole === 'admin') {
+        var existingScope = checkServerAdminUploadScope(payload, rowType, existingBatch);
+        if (!existingScope.allowed) {
+          skippedRestricted++;
+          continue;
+        }
+      }
+      var computedBatch = hasBatch
+        ? (batchMode === 'add' ? mergeBatchesList_(existingBatch, newBatchRaw) : newBatchRaw)
+        : '';
+      if (hasBatch && callerRole === 'admin') {
+        var newBatchScope = checkServerAdminUploadScope(payload, rowType, computedBatch);
+        if (!newBatchScope.allowed) {
+          skippedRestricted++;
+          continue;
+        }
+      }
+
+      var rowUpdates = {};
+      var patchObj = {};
+      if (hasBatch) {
+        rowUpdates['TargetBatch'] = defaultDash(computedBatch);
+        patchObj.TargetBatch = computedBatch;
+      }
+      if (sName === 'MATERIALS') {
+        if (hasAccess) {
+          rowUpdates['AccessLevel'] = defaultDash(newAccessRaw);
+          patchObj.AccessLevel = newAccessRaw;
+        }
+        if (hasSubtab) {
+          rowUpdates['Subtab'] = defaultDash(newSubtabClean);
+          patchObj.Subtab = newSubtabClean;
+        }
+        var rowMeta = (metaCol >= 0 && metaCol < data[i].length)
+          ? parseReadableSheetData(data[i][metaCol], {})
+          : {};
+        var metaChanged = false;
+        if (hasBatch) {
+          rowMeta.TargetBatch = computedBatch;
+          metaChanged = true;
+        }
+        if (hasDownload) {
+          rowMeta.PdfDownloadable = newDlSpecClean;
+          rowUpdates['PdfDownloadable'] = defaultDash(newDlSpecClean);
+          patchObj.PdfDownloadable = newDlSpecClean;
+          metaChanged = true;
+        }
+        if (metaChanged) {
+          var metaStr = JSON.stringify(rowMeta);
+          rowUpdates['ExtraMetaJson'] = metaStr;
+          patchObj.ExtraMetaJson = metaStr;
+        }
+      }
+      if (Object.keys(rowUpdates).length > 0) {
+        setRowNamedColumns(sheet, sName, i + 1, rowUpdates);
+        sheetChanged = true;
+        updatedCount++;
+        updatedIds.push(rowId);
+        updatedPatches[rowId] = patchObj;
+      }
+    }
+    if (sheetChanged) invalidateSheetCache(sName);
+  }
+
+  if (updatedCount > 0) {
+    handleLogActivity({
+      userId: payload._verifiedUserId || payload.actorId || 'ADMIN',
+      userName: payload.actorName || 'Admin/Superadmin',
+      activityType: 'MATERIAL_BULK_UPDATE',
+      details: 'Bulk updated ' + updatedCount + ' item(s)'
+        + (hasAccess ? (', access=' + newAccessRaw) : '')
+        + (hasSubtab ? (', subtab=' + newSubtabClean) : '')
+        + (hasDownload ? (', download=' + newDlSpecClean) : '')
+        + (hasBatch ? (', batch(' + batchMode + ')=' + newBatchRaw) : '')
+    });
+  }
+
+  return {
+    success: updatedCount > 0,
+    updatedCount: updatedCount,
+    skippedRestricted: skippedRestricted,
+    updatedIds: updatedIds,
+    updatedPatches: updatedPatches,
+    message: updatedCount > 0
+      ? ('Updated ' + updatedCount + ' selected item(s).' + (skippedRestricted > 0 ? (' (' + skippedRestricted + ' restricted item(s) skipped)') : ''))
+      : (skippedRestricted > 0 ? 'Restricted: Selected items or target batch are outside your Admin scope.' : 'No matching items were updated.')
   };
 }
 
@@ -10287,6 +10493,7 @@ function handleGetAdminData(payload) {
   var dateSpecificBanners = parseDateSpecificBannersSettings(settings);
   var scheduledLiveTests = parseScheduledLiveTestsSettings(settings);
   var instituteBatches = parseInstituteBatchesSettings(settings);
+  var catalogBatches = instituteBatches.slice();
   var batchValidityMap = parseBatchValidityMapSettings(settings);
   var batchMetaMap = parseInstituteBatchesMetaSettings(settings);
   var maintenance = parseMaintenanceSettings(settings);
@@ -10353,10 +10560,46 @@ function handleGetAdminData(payload) {
       });
     }
     if (Array.isArray(instituteBatches)) {
+      var uploadAllowLowSet = {};
+      var uploadAllowDisplay = [];
+      if (callerAdminRole === 'admin' && callerRawAdminPerms && callerRawAdminPerms.toUpperCase() !== 'ALL') {
+        var permSegsIb = callerRawAdminPerms.split(';');
+        for (var psi = 0; psi < permSegsIb.length; psi++) {
+          var pSegIb = permSegsIb[psi].trim();
+          if (pSegIb.toUpperCase().indexOf('BATCHES=') === 0) {
+            var upValIb = pSegIb.slice(8).trim();
+            if (upValIb && upValIb.toUpperCase() !== 'ALL' && upValIb.toUpperCase() !== 'NONE') {
+              var upPartsIb = upValIb.split(',');
+              for (var upi = 0; upi < upPartsIb.length; upi++) {
+                var cleanUpIb = upPartsIb[upi].trim();
+                var lowUpIb = cleanUpIb.toLowerCase();
+                if (lowUpIb === 'rp-trial' || lowUpIb === 'free tier' || lowUpIb === 'general batch') lowUpIb = 'rp-trail';
+                if (cleanUpIb && !uploadAllowLowSet[lowUpIb]) {
+                  uploadAllowLowSet[lowUpIb] = true;
+                  uploadAllowDisplay.push(lowUpIb === 'rp-trail' ? 'RP-Trail' : cleanUpIb);
+                }
+              }
+            }
+          }
+        }
+      }
+      var seenIbLow = {};
       instituteBatches = instituteBatches.filter(function(ib) {
         var ibStr = String(ib || '').trim();
-        return ibStr.toLowerCase() === 'rp-trail' || isBatchAllowedForRestrictedAdminServer_(callerAdminScope, ibStr);
+        var ibLow = ibStr.toLowerCase();
+        if (ibLow === 'rp-trial' || ibLow === 'free tier' || ibLow === 'general batch') ibLow = 'rp-trail';
+        var keep = ibLow === 'rp-trail' || Boolean(uploadAllowLowSet[ibLow]) || isBatchAllowedForRestrictedAdminServer_(callerAdminScope, ibStr);
+        if (keep) seenIbLow[ibLow] = true;
+        return keep;
       });
+      for (var uad = 0; uad < uploadAllowDisplay.length; uad++) {
+        var uadStr = uploadAllowDisplay[uad];
+        var uadLow = uadStr.toLowerCase();
+        if (!seenIbLow[uadLow]) {
+          seenIbLow[uadLow] = true;
+          instituteBatches.push(uadStr);
+        }
+      }
     }
   }
   var contentAutoDeletePolicy = parseContentAutoDeletePolicy(settings);
@@ -10469,6 +10712,7 @@ function handleGetAdminData(payload) {
 
   var adminResultObj = {
     success: true,
+    callerAdminPermissions: callerRawAdminPerms,
     users: pagedUsers,
     totalUsersCount: totalUsersCount,
     usersHasMore: usersHasMore,
@@ -10489,6 +10733,7 @@ function handleGetAdminData(payload) {
     dateSpecificBanners: dateSpecificBanners,
     scheduledLiveTests: scheduledLiveTests,
     instituteBatches: instituteBatches,
+    catalogBatches: catalogBatches,
     batchValidityMap: batchValidityMap,
     batchMetaMap: batchMetaMap,
     maintenance: maintenance,
@@ -10758,7 +11003,13 @@ function handleUpdateUserRoleStatus(payload) {
       }
       var roleCache = DbConnectionManager.getCache();
       if (roleCache) {
-        try { roleCache.remove('SESS_META_' + targetUserId); } catch (_rcmErr) {}
+        try {
+          roleCache.remove('SESS_META_' + targetUserId);
+          if (adminPermissions !== undefined || newRole) {
+            var permSsTag = DbConnectionManager.getSpreadsheetCacheTag();
+            roleCache.remove('RP_ADMIN_DATA_SNAP_ADM_V3_' + permSsTag);
+          }
+        } catch (_rcmErr) {}
       }
       var roleExtraCols = {};
       if (newRole) roleExtraCols['Role'] = newRole;
@@ -27360,8 +27611,8 @@ function handleSaveBook(payload) {
 
 function handleDeleteBook(payload) {
   payload = payload || {};
-  if (String(payload._verifiedRole || '').toLowerCase().trim() === 'admin' && resolveCallerAdminScopeFromPayload_(payload).isRestricted) {
-    return { success: false, unauthorized: true, message: 'Forbidden: Only an Unrestricted Admin or Superadmin can delete Book Store items.' };
+  if (String(payload._verifiedRole || '').toLowerCase().trim() !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can delete Book Store items.' };
   }
   var bid = String((payload && (payload.bookId || payload.id)) || '').trim();
   if (!bid) return { success: false, message: 'Book ID is required.' };

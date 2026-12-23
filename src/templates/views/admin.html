@@ -1308,9 +1308,9 @@
         </div>
       </div>
 
-      <div id="admin-delete-materials-tools-drawer" style="display: none; margin-bottom: 14px;">
-        <!-- Bulk Select & Multi-Delete Action Toolbar -->
-        <div id="admin-materials-bulk-bar" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);">
+      <!-- Bulk Select & Multi-Edit / Superadmin Delete Action Toolbar -->
+      <div id="admin-materials-bulk-bar" style="display: flex; flex-direction: column; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; font-weight: 700; color: var(--secondary);">
             <i class="fa-solid fa-list-check" style="color: var(--primary);"></i>
             <span>Selected: <strong id="admin-mat-selected-count" class="tabular-nums" style="color: var(--primary);">0</strong></span>
@@ -1319,18 +1319,70 @@
             <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 30px;" onclick="clearAdminMaterialSelection()">Clear Selection</button>
           </div>
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <button type="button" id="admin-mat-bulk-delete-btn" class="btn btn-danger btn-sm" style="min-height: 32px; font-weight: 700;" onclick="promptBulkDeleteSelectedMaterials()" disabled>
+            <button type="button" id="admin-mat-bulk-delete-btn" class="btn btn-danger btn-sm" style="display: none; min-height: 32px; font-weight: 700;" onclick="promptBulkDeleteSelectedMaterials()" disabled>
               <i class="fa-solid fa-trash-can"></i> Delete Selected (<span id="admin-mat-bulk-delete-count">0</span>)
             </button>
           </div>
         </div>
-        <div id="admin-materials-bulk-confirm" style="display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 10px; background: rgba(220,38,38,0.08); border: 1px solid rgba(220,38,38,0.35);">
-          <span id="admin-materials-bulk-confirm-text" style="font-size: 12.5px; font-weight: 700; color: #b91c1c;"></span>
-          <div style="display: flex; gap: 8px;">
-            <button type="button" class="btn btn-danger btn-sm" onclick="confirmBulkDeleteSelectedMaterials()"><i class="fa-solid fa-check"></i> Confirm Permanent Delete</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('admin-materials-bulk-confirm').style.display='none'">Cancel</button>
+        <div id="admin-materials-bulk-edit-row" style="display: none; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 8px; align-items: end; padding-top: 10px; border-top: 1px dashed var(--border);">
+          <div>
+            <label for="admin-mat-bulk-access" style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 3px; color: var(--secondary);">Access Level</label>
+            <select id="admin-mat-bulk-access" class="form-control" style="min-height: 34px; padding: 4px 8px; font-size: 12px; margin: 0;">
+              <option value="">-- Keep Unchanged --</option>
+              <option value="public">Public</option>
+              <option value="user">User Viewable</option>
+              <option value="member">Member Only</option>
+              <option value="admin">Admin Only</option>
+              <option value="superadmin" data-superadmin-only="1">Superadmin Only</option>
+            </select>
+          </div>
+          <div>
+            <label for="admin-mat-bulk-subtab" style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 3px; color: var(--secondary);">Subtab / Section</label>
+            <select id="admin-mat-bulk-subtab" class="form-control" style="min-height: 34px; padding: 4px 8px; font-size: 12px; margin: 0;">
+              <option value="">-- Keep Unchanged --</option>
+            </select>
+          </div>
+          <div>
+            <label for="admin-mat-bulk-download" style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 3px; color: var(--secondary);">Download Permission</label>
+            <select id="admin-mat-bulk-download" class="form-control" style="min-height: 34px; padding: 4px 8px; font-size: 12px; margin: 0;">
+              <option value="">-- Keep Unchanged --</option>
+              <option value="No">🔒 View-Only (No Download)</option>
+              <option value="Yes">⬇️ Allow All Roles</option>
+              <option value="ROLES:member,admin">⬇️ Member &amp; Admin Only</option>
+              <option value="ROLES:admin">⬇️ Admin Only</option>
+              <option value="ROLES:member">⬇️ Member Only</option>
+              <option value="ROLES:user">⬇️ User Only</option>
+            </select>
+          </div>
+          <div>
+            <label for="admin-mat-bulk-batch" style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 3px; color: var(--secondary);">Target Batch</label>
+            <select id="admin-mat-bulk-batch" class="form-control" style="min-height: 34px; padding: 4px 8px; font-size: 12px; margin: 0;">
+              <option value="">-- Keep Unchanged --</option>
+            </select>
+          </div>
+          <div>
+            <label for="admin-mat-bulk-batch-mode" style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 3px; color: var(--secondary);">Batch Update Mode</label>
+            <select id="admin-mat-bulk-batch-mode" class="form-control" style="min-height: 34px; padding: 4px 8px; font-size: 12px; margin: 0;">
+              <option value="replace">Replace Batch</option>
+              <option value="add">Add to Existing Batch</option>
+            </select>
+          </div>
+          <div style="display: flex; align-items: end;">
+            <button type="button" id="admin-mat-bulk-apply-btn" class="btn btn-primary btn-sm" style="width: 100%; min-height: 34px; font-weight: 700; white-space: nowrap; gap: 5px; justify-content: center;" onclick="applyBulkUpdateSelectedMaterials()" disabled>
+              <i class="fa-solid fa-wand-magic-sparkles"></i> <span>Apply (<span id="admin-mat-bulk-apply-count">0</span>)</span>
+            </button>
           </div>
         </div>
+      </div>
+      <div id="admin-materials-bulk-confirm" style="display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 10px; background: rgba(220,38,38,0.08); border: 1px solid rgba(220,38,38,0.35);">
+        <span id="admin-materials-bulk-confirm-text" style="font-size: 12.5px; font-weight: 700; color: #b91c1c;"></span>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" class="btn btn-danger btn-sm" onclick="confirmBulkDeleteSelectedMaterials()"><i class="fa-solid fa-check"></i> Confirm Permanent Delete</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('admin-materials-bulk-confirm').style.display='none'">Cancel</button>
+        </div>
+      </div>
+
+      <div id="admin-delete-materials-tools-drawer" style="display: none; margin-bottom: 14px;">
 
         <!-- Global Content Auto-Delete Policy & Instant Purge Controls -->
         <div id="admin-materials-autodelete-panel" style="padding: 12px 14px; border-radius: 10px; background: rgba(245,158,11,0.06); border: 1px solid rgba(245,158,11,0.3);">

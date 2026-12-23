@@ -52,6 +52,10 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'setupAutoDeleteMaterialsTrigger',
   'setupMonthlyActivityArchivalTrigger',
   'updateStudentTabPermissions',
+  'deleteMaterial',
+  'bulkDeleteMaterials',
+  'deleteBook',
+  'purgeExpiredMaterials',
 ]);
 
 /**
@@ -60,9 +64,7 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
 export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'getAdminData',
   'uploadMaterial',
-  'deleteMaterial',
-  'bulkDeleteMaterials',
-  'purgeExpiredMaterials',
+  'bulkUpdateMaterials',
   'updateMaterial',
   'adminReplyFeedback',
   'updateMemberAccessScope',
@@ -107,7 +109,6 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'resolveOutlineRequest',
   'replyWordOutlineRequest',
   'saveBook',
-  'deleteBook',
   'getBookOrders',
   'updateBookOrderStatus',
   'saveBookCoupons',

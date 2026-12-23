@@ -249,6 +249,7 @@ export const SHORT_READ_CACHE_TTL_MS = 60000;
 export const QUEUEABLE_WRITE_ACTIONS = {
   'uploadMaterial': true,
   'updateMaterial': true,
+  'bulkUpdateMaterials': true,
   'deleteMaterial': true,
   'bulkDeleteMaterials': true,
   'purgeExpiredMaterials': true,
@@ -4782,6 +4783,7 @@ const NON_IDEMPOTENT_NO_RETRY_ACTIONS = {
   sendLiveTestReminder: true,
   broadcastNotification: true,
   uploadMaterial: true,
+  bulkUpdateMaterials: true,
   deleteMaterial: true,
   bulkDeleteMaterials: true,
   purgeExpiredMaterials: true,
@@ -4929,6 +4931,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           saveEvaluationRules: 'Saving evaluation rule…',
           uploadMaterial: 'Uploading study material…',
           updateMaterial: 'Updating study material…',
+          bulkUpdateMaterials: 'Updating selected materials…',
           deleteMaterial: 'Removing study material…',
           bulkDeleteMaterials: 'Removing selected materials…',
           manageSubtab: 'Updating subtab directory…',
@@ -8172,7 +8175,7 @@ window.streamCollectionOneByOne = async function (opts) {
 if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPortalSyncHookWired) {
   window._rpCrossPortalSyncHookWired = true;
   const CROSS_PORTAL_MUTATION_ACTIONS = new Set([
-    'uploadMaterial', 'updateMaterial', 'deleteMaterial', 'bulkDeleteMaterials', 'purgeExpiredMaterials',
+    'uploadMaterial', 'updateMaterial', 'bulkUpdateMaterials', 'deleteMaterial', 'bulkDeleteMaterials', 'purgeExpiredMaterials',
     'createSubtab', 'deleteSubtab', 'renameSubtab', 'manageSubtab',
     'saveEvaluationRules', 'deleteEvaluationRule',
     'saveScheduledLiveTests', 'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'deleteInstituteBatch',

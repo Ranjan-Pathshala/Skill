@@ -1869,7 +1869,7 @@ export function filterAdminBooksCatalog() {
       <td>${statusBadge}</td>
       <td style="white-space: nowrap;">
         <button type="button" class="btn btn-outline btn-sm rp-outline-action-btn" onclick="editAdminBook('${escapeHtml(String(b.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')"><i class="fa-solid fa-pen"></i> Edit</button>
-        <button type="button" class="btn btn-sm rp-soft-danger-btn" onclick="deleteAdminBook('${escapeHtml(String(b.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')" title="Delete book"><i class="fa-solid fa-trash"></i></button>
+        ${String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() === 'superadmin' ? `<button type="button" class="btn btn-sm rp-soft-danger-btn" onclick="deleteAdminBook('${escapeHtml(String(b.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')" title="Delete book (Superadmin only)"><i class="fa-solid fa-trash"></i></button>` : ''}
       </td>
     </tr>`;
   }).join('');
@@ -2532,6 +2532,10 @@ export async function handleSaveAdminBook() {
 
 export async function deleteAdminBook(bookId) {
   if (!bookId) return;
+  if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
+    showToast('Forbidden: Only Superadmin can delete books.', 'error');
+    return;
+  }
   return rpWithActionLock(`admin_book_del_${bookId}`, null, async () => {
   const res = await apiCall('deleteBook', { bookId, id: bookId });
   if (res && res.success) {
