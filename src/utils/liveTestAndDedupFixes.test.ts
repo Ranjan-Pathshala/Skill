@@ -132,7 +132,7 @@ test('Turn 3 Deep Audit: student & staff Live Test fixes across backend, CBT, Ty
   // 2. Apps Script CacheService keys bumped to flush stale snapshots upon redeployment
   assert.ok(codeGs.includes('RP_ADMIN_DATA_SNAP_V3_'), 'admin snapshot cache key must be bumped to V3');
   assert.ok(!codeGs.includes('RP_ADMIN_DATA_SNAP_V2_'), 'stale RP_ADMIN_DATA_SNAP_V2_ key references must be removed');
-  assert.ok(codeGs.includes("'_lt2'"), 'dashboard cache key must include _lt2 suffix while keeping RP_DASH_RESP_V1_ prefix');
+  assert.ok(codeGs.includes("'_lt2'") || codeGs.includes("'_lt3'"), 'dashboard cache key must include bumped _lt2/_lt3 suffix while keeping RP_DASH_RESP_V1_ prefix');
 
   // 3. CBT lookup includes adminData.materials & unpublished items when requested
   assert.ok(cbtJs.includes('includeAdminPool') && cbtJs.includes('includeUnpublished') && cbtJs.includes('allowMaterialId'), 'getAllAvailableCbtTests must support includeAdminPool/includeUnpublished/allowMaterialId');

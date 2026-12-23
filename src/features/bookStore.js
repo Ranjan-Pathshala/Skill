@@ -372,7 +372,18 @@ export async function loadAndRenderBookStore(silentBackground = false) {
   }
 
   const nowMs = Date.now();
-  if (!silentBackground && !isInitialLoad && _lastBookStoreFetchedAt > 0 && (nowMs - _lastBookStoreFetchedAt) < 60000) {
+  const _isLowDataBooks = (() => {
+    try {
+      const conn = navigator && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+      if (!conn) return false;
+      const eff = String(conn.effectiveType || '').toLowerCase();
+      return Boolean(conn.saveData || eff === 'slow-2g' || eff === '2g' || eff === '3g');
+    } catch (_cErr) {
+      return false;
+    }
+  })();
+  const booksCooldownMs = _isLowDataBooks ? 360000 : 180000;
+  if (!silentBackground && !isInitialLoad && _lastBookStoreFetchedAt > 0 && (nowMs - _lastBookStoreFetchedAt) < booksCooldownMs) {
     const countBadge = document.getElementById('books-my-orders-count');
     if (countBadge) countBadge.textContent = String(_bookOrdersCache.length);
     const wishBadge = document.getElementById('books-wishlist-count');
@@ -385,10 +396,11 @@ export async function loadAndRenderBookStore(silentBackground = false) {
 
   _inFlightBookStoreFetch = (async () => {
   try {
+    const hasFeeCfgAlready = Boolean(portalState.globalData && portalState.globalData.feeConfig && Object.keys(portalState.globalData.feeConfig).length > 0);
     const [booksRes, ordersRes] = await Promise.all([
       apiCall('getBooks', { includeInactive: false, ...(silentBackground ? { forceFresh: true } : {}) }, true),
       portalState.currentUser?.email ? apiCall('getBookOrders', { scope: 'mine' }, true) : Promise.resolve({ success: true, orders: [] }),
-      ensureBookStoreUpiFeeConfigLoaded()
+      hasFeeCfgAlready ? Promise.resolve() : ensureBookStoreUpiFeeConfigLoaded()
     ]);
 
     if (booksRes && booksRes.success && Array.isArray(booksRes.books)) {

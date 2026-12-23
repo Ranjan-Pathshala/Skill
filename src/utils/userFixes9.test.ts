@@ -119,7 +119,7 @@ test('UserFix 6: Tab loading performance fixes avoid redundant sync & unhydrated
   assert.ok(!dashJs.includes('if (!forceRefresh && !hasUnhydratedItems'), 'loadMaterials must not disable cooldown simply because deferred metadata items have empty passages');
   assert.ok(dashJs.includes('120000'), 'loadMaterials cooldown must reduce redundant background re-fetches');
   assert.ok(apiJs.includes('90000'), 'syncPortalDataInBackground non-forced cooldown must throttle rapid tab switches');
-  assert.ok(adminJs.includes('90000'), 'loadAdminData silent cooldown must avoid redundant admin table rebuilds');
+  assert.ok(adminJs.includes('90000') || (adminJs.includes('adminCooldownMs') && adminJs.includes('180000')), 'loadAdminData silent cooldown must avoid redundant admin table rebuilds');
   assert.ok(bookJs.includes('_inFlightBookStoreFetch') && bookJs.includes('_lastBookStoreFetchedAt'), 'BookStore load must coalesce in-flight requests and respect cache cooldown');
   assert.ok(authJs.includes('renderMountedAdminNow(true)'), 'Admin route mount must pass skipLoad=true when post-mount hook already triggered loadAdminData');
 });

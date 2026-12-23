@@ -4533,9 +4533,42 @@ export function isMaterialTypeLoading(type, opts = {}) {
   });
 }
 
+const ALL_CORE_MATERIAL_TYPES = ['audio', 'pitman', 'typingtest', 'cbttest', 'word', 'pdf', 'videocourse', 'learningtyping'];
+
+function _isLowDataMatConnection() {
+  try {
+    const conn = navigator && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+    if (!conn) return false;
+    const eff = String(conn.effectiveType || '').toLowerCase();
+    return Boolean(conn.saveData || eff === 'slow-2g' || eff === '2g' || eff === '3g');
+  } catch (_cErr) {
+    return false;
+  }
+}
+
+/**
+ * Because all study materials live inside ONE `MATERIALS` sheet, once getDashboardData
+ * or getAdminData delivers the full snapshot, mark ALL 8 material tab types as loaded
+ * (including types with 0 items) so switching between tabs never triggers redundant fetches.
+ */
+export function markAllMaterialTabsLoadedFromSnapshot(materialsArr, subtabsArr, timestampMs = Date.now()) {
+  const ts = Number(timestampMs) || Date.now();
+  const mats = Array.isArray(materialsArr) ? materialsArr : (Array.isArray(portalState.materialsData) ? portalState.materialsData : []);
+  const subs = Array.isArray(subtabsArr) ? subtabsArr : (Array.isArray(portalState.subtabsData) ? portalState.subtabsData : []);
+  ALL_CORE_MATERIAL_TYPES.forEach((t) => {
+    delete _failedMaterialTabsState[t];
+    _loadedMaterialTabsState[t] = {
+      checkedAt: ts,
+      fromUnifiedSnapshot: true,
+      sig: buildMaterialsTypeSignature(t, mats, subs)
+    };
+  });
+}
+
 if (typeof window !== 'undefined') {
   window.isMaterialTypeLoaded = isMaterialTypeLoaded;
   window.isMaterialTypeLoading = isMaterialTypeLoading;
+  window.markAllMaterialTabsLoadedFromSnapshot = markAllMaterialTabsLoadedFromSnapshot;
 }
 
 export function prefetchCoreMaterialTabsIdle() {
@@ -4546,8 +4579,27 @@ export function prefetchCoreMaterialTabsIdle() {
         const eff = String(conn?.effectiveType || '').toLowerCase();
         if (conn?.saveData || eff === 'slow-2g' || eff === '2g') return;
       } catch (_cErr) {}
+      // If unified getDashboardData already delivered the entire MATERIALS sheet (or is in flight), never fire 8 separate getMaterials requests!
+      if (_inFlightDashboardSyncPromise) {
+        _idleMaterialPrefetchStartedForSig = scopeSig;
+        Promise.resolve(_inFlightDashboardSyncPromise)
+          .catch(() => {})
+          .finally(() => {
+            if (portalState.globalData?._dashboardDataLoadedAtMs > 0) {
+              markAllMaterialTabsLoadedFromSnapshot(portalState.materialsData, portalState.subtabsData, portalState.globalData._dashboardDataLoadedAtMs);
+            } else {
+              _idleMaterialPrefetchStartedForSig = '';
+            }
+          });
+        return;
+      }
+      if (Number(portalState.globalData?._dashboardDataLoadedAtMs || 0) > 0) {
+        _idleMaterialPrefetchStartedForSig = scopeSig;
+        markAllMaterialTabsLoadedFromSnapshot(portalState.materialsData, portalState.subtabsData, portalState.globalData._dashboardDataLoadedAtMs);
+        return;
+      }
       _idleMaterialPrefetchStartedForSig = scopeSig;
-      const coreTypes = ['audio', 'pitman', 'typingtest', 'cbttest', 'word', 'pdf', 'videocourse', 'learningtyping'];
+      const coreTypes = ALL_CORE_MATERIAL_TYPES;
       let cursor = 0;
       let activeWorkers = 0;
       const MAX_CONCURRENCY = 2;
@@ -4689,10 +4741,17 @@ export async function loadMaterials(type, silent = true) {
         }
       }
 
-      // If this tab's data is already loaded (or hydrated from SWR), keep it instant and silently refresh only after cooldown
+      // If this tab's data is already loaded (or hydrated from the unified MATERIALS snapshot / SWR), keep it instant with zero refetch
       if (alreadyHasLoadedData) {
         const now = Date.now();
-        if (silent && !hydratedFromSwr && tabState && (now - tabState.checkedAt) < 120000) {
+        const unifiedDashAt = Number(portalState.globalData?._dashboardDataLoadedAtMs || 0);
+        const matCooldownMs = _isLowDataMatConnection() ? 600000 : (unifiedDashAt > 0 ? 300000 : 120000);
+        const freshestCheckAt = Math.max(Number(tabState?.checkedAt || 0), unifiedDashAt);
+        if (silent && !hydratedFromSwr && (tabState || unifiedDashAt > 0) && (now - freshestCheckAt) < matCooldownMs) {
+          return;
+        }
+        // When a unified dashboard sync is already downloading all MATERIALS, don't compete with it using a duplicate getMaterials request
+        if (silent && _inFlightDashboardSyncPromise) {
           return;
         }
         if (_inFlightMaterialChecks[normType] && _inFlightMaterialChecks[normType]._rpEpoch === (window._rpTabActionEpoch || 0)) {
@@ -5414,7 +5473,18 @@ export async function loadUserFeedback(forceRefresh = false) {
       const hasCachedForUser = _cachedUserFeedbackUid === curUid && Array.isArray(_cachedUserFeedbackList);
       if (hasCachedForUser) {
         renderFeedbackList(_cachedUserFeedbackList);
-        if (!forceRefresh && (Date.now() - _lastUserFeedbackCheckedAt) < 45000) {
+        const _isLowDataFb = (() => {
+          try {
+            const conn = navigator && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+            if (!conn) return false;
+            const eff = String(conn.effectiveType || '').toLowerCase();
+            return Boolean(conn.saveData || eff === 'slow-2g' || eff === '2g' || eff === '3g');
+          } catch (_cErr) {
+            return false;
+          }
+        })();
+        const fbCooldownMs = _isLowDataFb ? 300000 : 120000;
+        if (!forceRefresh && (Date.now() - _lastUserFeedbackCheckedAt) < fbCooldownMs) {
           return;
         }
       } else {

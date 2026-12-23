@@ -2979,7 +2979,18 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
       if (_inFlightDashboardSyncPromise) {
         return _inFlightDashboardSyncPromise;
       }
-      if (!force && _lastDashboardSyncOkTs > 0 && (Date.now() - _lastDashboardSyncOkTs) < 90000) {
+      const _isLowDataSync = (() => {
+        try {
+          const conn = navigator && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+          if (!conn) return false;
+          const eff = String(conn.effectiveType || '').toLowerCase();
+          return Boolean(conn.saveData || eff === 'slow-2g' || eff === '2g' || eff === '3g');
+        } catch (_cErr) {
+          return false;
+        }
+      })();
+      const syncCooldownMs = _isLowDataSync ? 240000 : 90000;
+      if (!force && _lastDashboardSyncOkTs > 0 && (Date.now() - _lastDashboardSyncOkTs) < syncCooldownMs) {
         return null;
       }
 
@@ -3129,6 +3140,9 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
             if (Array.isArray(dashRes.subtabs)) {
               portalState.subtabsData = dashRes.subtabs.map(normalizeSubtabRecord);
               portalState.globalData.subtabs = portalState.subtabsData;
+            }
+            if (Array.isArray(dashRes.materials) && typeof window.markAllMaterialTabsLoadedFromSnapshot === 'function') {
+              try { window.markAllMaterialTabsLoadedFromSnapshot(portalState.materialsData, portalState.subtabsData); } catch (_mkErr) {}
             }
             if (dashRes.evaluationRulesMap && typeof dashRes.evaluationRulesMap === 'object') {
               _syncEvalRulesCaches({ ...dashRes.evaluationRulesMap });
@@ -4399,6 +4413,8 @@ window.addEventListener('storage', (ev) => {
 
 const LOCAL_ONLY_NOISY_ACTIVITY_TYPES = {
       TAB_SWITCH: true,
+      SUBTAB_SWITCH: true,
+      ADMIN_SUBTAB_SWITCH: true,
       VIEW_TAB: true,
       NAVIGATE: true,
       SEARCH_FILTER: true

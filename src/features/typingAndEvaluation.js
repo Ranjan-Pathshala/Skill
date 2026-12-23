@@ -7004,7 +7004,18 @@ export function loadTestHistory(silent = true) {
 
   // Once loaded, keep history rendered and silently check for newly added/updated records
   if (alreadyLoaded) {
-    if (silent && _loadedHistoryUid === curUid && (Date.now() - _lastHistoryCheckedAt) < 45000) {
+    const _isLowDataHist = (() => {
+      try {
+        const conn = navigator && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+        if (!conn) return false;
+        const eff = String(conn.effectiveType || '').toLowerCase();
+        return Boolean(conn.saveData || eff === 'slow-2g' || eff === '2g' || eff === '3g');
+      } catch (_cErr) {
+        return false;
+      }
+    })();
+    const historyCooldownMs = _isLowDataHist ? 300000 : 120000;
+    if (silent && _loadedHistoryUid === curUid && (Date.now() - _lastHistoryCheckedAt) < historyCooldownMs) {
       return;
     }
     if (_inFlightHistoryCheck) return _inFlightHistoryCheck;

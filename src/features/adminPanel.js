@@ -120,6 +120,11 @@ function hydrateAdminDataFromFastCache() {
     const uid = String(portalState.currentUser?.userId || portalState.currentUser?.UserID || '').trim().toLowerCase();
     if (parsed.ownerId && uid && parsed.ownerId !== uid) return false;
     portalState.adminData = parsed.data;
+    const savedAtMs = Number(parsed.savedAt || 0);
+    if (savedAtMs > 0 && Array.isArray(parsed.data.users)) {
+      _lastAdminDataLoadedAt = Math.max(_lastAdminDataLoadedAt, savedAtMs);
+      _hasLoadedAdminDataOnce = true;
+    }
     if (Array.isArray(parsed.data.materials) && parsed.data.materials.length > 0 && (!Array.isArray(portalState.materialsData) || portalState.materialsData.length === 0)) {
       portalState.materialsData = parsed.data.materials;
     }
@@ -197,8 +202,19 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
     });
   }
   if (_inFlightAdminDataPromise && !forceFresh) return _inFlightAdminDataPromise;
-  // Once loaded (even if the portal has 0 materials/users), keep data across rapid tab switches during 90s cooldown
-  if (isSilentCheck && _hasLoadedAdminDataOnce && _lastAdminDataLoadedAt > 0 && (Date.now() - _lastAdminDataLoadedAt) < 90000) {
+  // Once loaded (or hydrated from recent fast cache), keep Admin data across tab switches & reloads (3 min normal / 5 min low-data)
+  const _isLowDataAdm = (() => {
+    try {
+      const conn = navigator && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+      if (!conn) return false;
+      const eff = String(conn.effectiveType || '').toLowerCase();
+      return Boolean(conn.saveData || eff === 'slow-2g' || eff === '2g' || eff === '3g');
+    } catch (_cErr) {
+      return false;
+    }
+  })();
+  const adminCooldownMs = _isLowDataAdm ? 300000 : 180000;
+  if (isSilentCheck && _hasLoadedAdminDataOnce && _lastAdminDataLoadedAt > 0 && (Date.now() - _lastAdminDataLoadedAt) < adminCooldownMs) {
     return { success: true, cached: true };
   }
   // Never block the entire screen with a fullscreen loader for Admin reads — use the sleek inline sync pill instead
@@ -294,6 +310,11 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
       res.subtabs = res.subtabs.map(normalizeSubtabRecord);
       portalState.subtabsData = res.subtabs;
       if (portalState.globalData) portalState.globalData.subtabs = res.subtabs;
+    }
+    if (Array.isArray(res.materials) && typeof window.markAllMaterialTabsLoadedFromSnapshot === 'function') {
+      try {
+        window.markAllMaterialTabsLoadedFromSnapshot(portalState.materialsData, portalState.subtabsData);
+      } catch (_mkAdmErr) {}
     }
     if (res.maintenance && typeof res.maintenance === 'object') {
       saveMaintenanceConfigToStorage(res.maintenance, false);
@@ -951,15 +972,20 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
     }, 220);
   }
 
-  // Zero-delay instant admin subtab switch (avoid duplicate async render when loadAdminData schedules its own frame render)
-  triggerAdminRenderer(normalizedSub);
-  if (!_hasLoadedAdminDataOnce && !window._isLoadingAdminData) {
-    loadAdminData(true).then((r) => {
-      if (r && r.cached && portalState.activeTab === 'admin') {
-        triggerAdminRenderer(normalizedSub);
-      }
-    });
-  }
+  // Paint the target Admin subtab immediately (1 frame) and defer heavy renderer work with rapid-switch cancellation
+  const adminSubtabToken = (window._activeAdminSubtabToken = (window._activeAdminSubtabToken || 0) + 1);
+  requestAnimationFrame(() => {
+    if (window._activeAdminSubtabToken !== adminSubtabToken) return;
+    triggerAdminRenderer(normalizedSub);
+    if (!_hasLoadedAdminDataOnce && !window._isLoadingAdminData) {
+      loadAdminData(true).then((r) => {
+        if (window._activeAdminSubtabToken !== adminSubtabToken) return;
+        if (r && r.cached && portalState.activeTab === 'admin') {
+          triggerAdminRenderer(normalizedSub);
+        }
+      });
+    }
+  });
 
   try { portalHooks.emit('afterAdminTabSwitch', subTab, btn); } catch (_hk) {}
 }

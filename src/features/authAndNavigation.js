@@ -552,9 +552,17 @@ export function getWorkingTabsUnderMaintenance() {
   return ALL_STUDENT_PORTAL_TABS.filter(t => !isTabUnderMaintenance(t));
 }
 
+let _lastMaintNavBadgesSig = '';
 export function updateNavTabsMaintenanceBadges() {
   const cfg = getMaintenanceConfig();
-  document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+  const sig = `${cfg.enabled ? 1 : 0}|${Array.isArray(cfg.disabledTabs) ? cfg.disabledTabs.join(',') : ''}|${Object.keys(cfg.tabMessages || {}).join(',')}`;
+  if (sig === _lastMaintNavBadgesSig && document.querySelectorAll('.nav-tab-btn').length === Number(window._lastMaintNavBtnCount || -1)) {
+    return;
+  }
+  const btns = document.querySelectorAll('.nav-tab-btn');
+  _lastMaintNavBadgesSig = sig;
+  window._lastMaintNavBtnCount = btns.length;
+  btns.forEach(btn => {
     const tab = btn.getAttribute('data-tab');
     if (!tab || tab === 'admin' || tab === 'analytics') return;
     let badge = btn.querySelector('.maint-nav-pill');
@@ -908,8 +916,18 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
   try { window.scrollTo({ top: 0, behavior: 'auto' }); } catch (e) {}
 
   // Zero-delay non-blocking tab switch — paint switched view immediately with no artificial loader overlay
-  if (tabName === 'pdf' || tabName === 'books' || tabName === 'pitman' || tabName === 'audio') {
-    prewarmPdfJs();
+  if (tabName === 'pdf' || tabName === 'books' || tabName === 'pitman') {
+    const _isLowDataNav = (() => {
+      try {
+        const conn = navigator && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+        if (!conn) return false;
+        const eff = String(conn.effectiveType || '').toLowerCase();
+        return Boolean(conn.saveData || eff === 'slow-2g' || eff === '2g' || eff === '3g');
+      } catch (_cErr) {
+        return false;
+      }
+    })();
+    if (!_isLowDataNav) prewarmPdfJs();
   }
   const navSwitchToken = (window._activeNavSwitchToken = (window._activeNavSwitchToken || 0) + 1);
   requestAnimationFrame(() => {
