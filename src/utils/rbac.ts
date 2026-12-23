@@ -153,7 +153,7 @@ export function normalizePortalRole(rawRole: unknown): PortalRole {
   if (r === 'superadmin') return 'superadmin';
   if (r === 'admin') return 'admin';
   if (r === 'member') return 'member';
-  if (r === 'user' || r === 'student') return 'user';
+  if (r === 'user' || r === 'student' || r === 'monitor' || r === 'batch_monitor') return 'user';
   return 'guest';
 }
 

@@ -752,17 +752,6 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
     if (typeof window.switchProfileSubtab === 'function') window.switchProfileSubtab('buy-plans');
     return;
   }
-  if (tabName === 'planner-goals') {
-    setTimeout(() => {
-      if (typeof window.refreshPlannerAndGoalsTab === 'function') window.refreshPlannerAndGoalsTab();
-    }, 30);
-  }
-  if (tabName === 'attendance-matrix') {
-    setTimeout(() => {
-      if (typeof window.switchAttendanceHeatmapMode === 'function') window.switchAttendanceHeatmapMode('all');
-      if (typeof window.renderStudentAttendanceMatrixView === 'function') window.renderStudentAttendanceMatrixView();
-    }, 30);
-  }
 
   if (tabName === 'history') tabName = 'test';
   else if (tabName === 'docs') tabName = 'dashboard';
@@ -821,10 +810,19 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
 
   if (tabName === 'analytics') {
     navigateTo('admin', pushHistory, fromMenu, true);
-    const analyticsSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn[data-admin-subtab="analytics"]');
-    const fallbackSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn[data-admin-subtab="leaderboard"]');
-    if (typeof switchAdminTab === 'function') {
-      switchAdminTab(analyticsSubBtn ? 'analytics' : 'leaderboard', analyticsSubBtn || fallbackSubBtn || null, true);
+    const openAnalyticsSubtab = () => {
+      const analyticsSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn[data-admin-subtab="analytics"]');
+      const fallbackSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn[data-admin-subtab="leaderboard"]');
+      if (typeof switchAdminTab === 'function') {
+        switchAdminTab(analyticsSubBtn ? 'analytics' : 'leaderboard', analyticsSubBtn || fallbackSubBtn || null, true);
+      }
+    };
+    if (isAdminViewMounted()) {
+      openAnalyticsSubtab();
+    } else if (typeof ensureAdminViewMounted === 'function') {
+      ensureAdminViewMounted().then((mounted) => {
+        if (mounted && portalState.activeTab === 'admin') openAnalyticsSubtab();
+      });
     }
     return;
   }
@@ -2172,8 +2170,18 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
           }
         } catch (_prefErr) {}
       }, 16);
-      // Pre-warm Evaluation Rules & Admin chunk/data silently in idle time after Dashboard finishes initial paint (avoiding GAS lock contention)
+      // Pre-warm static Admin chunk immediately after dashboard paint (zero GAS load) & defer API calls to avoid lock contention
       const loginRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+      if (loginRoleLow === 'admin' || loginRoleLow === 'superadmin') {
+        const prewarmStaticChunk = () => {
+          try { prewarmAdminViewChunk(); } catch (_chErr) {}
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(prewarmStaticChunk, { timeout: 600 });
+        } else {
+          setTimeout(prewarmStaticChunk, 120);
+        }
+      }
       setTimeout(() => {
         const prewarm = () => {
           try {
@@ -2183,7 +2191,6 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
             }
           } catch (_evalErr) {}
           if (loginRoleLow === 'admin' || loginRoleLow === 'superadmin') {
-            try { prewarmAdminViewChunk(); } catch (_chErr) {}
             try { loadAdminData(true); } catch (_adErr) {}
           }
         };

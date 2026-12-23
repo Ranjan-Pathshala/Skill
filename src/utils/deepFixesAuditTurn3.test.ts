@@ -80,7 +80,8 @@ test('Login & initial data loading avoid GAS lock contention and hydrate warm ca
   const serverTs = read('server.ts');
 
   const loginOkIdx = navJs.indexOf('export function completePortalLoginSuccess(');
-  const loginOkSlice = navJs.slice(loginOkIdx, loginOkIdx + 6500);
+  const loginOkEnd = navJs.indexOf('export function normalizeClientLoginIdentifier', loginOkIdx);
+  const loginOkSlice = navJs.slice(loginOkIdx, loginOkEnd > loginOkIdx ? loginOkEnd : loginOkIdx + 8000);
   assert.ok(loginOkSlice.includes('hydrateFastPortalCache()'), 'completePortalLoginSuccess must hydrate matching-owner fast cache immediately');
   assert.ok(loginOkSlice.includes('!_inFlightDashboardSyncPromise && typeof window.ensureEvaluationRulesHydrated'), 'completePortalLoginSuccess must skip redundant rules fetch while dashboard sync is in flight');
   assert.ok(loginOkSlice.includes('}, 1800);'), 'completePortalLoginSuccess must defer admin prewarm past getDashboardData');

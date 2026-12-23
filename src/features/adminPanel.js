@@ -838,10 +838,13 @@ export function openAdminBatchDiscussionBoard(btn) {
 }
 
 export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
+  const roleStr = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
   const allowed = getAllowedAdminSubtabsForCurrentUser();
   const normalizedSub = (subTab === 'feedback') ? 'feedback-admin' : subTab;
-  if (allowed.length > 0 && !allowed.includes(normalizedSub) && !allowed.includes(subTab)) {
-    showToast('🚫 Access Denied: Superadmin has not granted permission for this Admin subtab.');
+  if (roleStr !== 'superadmin' && !allowed.includes(normalizedSub) && !allowed.includes(subTab)) {
+    showToast(allowed.length === 0
+      ? '🚫 Access Denied: No Admin subtabs are assigned to your account yet.'
+      : '🚫 Access Denied: Superadmin has not granted permission for this Admin subtab.');
     return;
   }
 

@@ -6167,7 +6167,11 @@ function handleLogin(payload, isInternalTrustedCall) {
       }
       var adminPerms = (user.AdminPermissions && user.AdminPermissions !== '-')
         ? String(user.AdminPermissions)
-        : (roleVal === 'superadmin' ? 'ALL' : 'content,batch-discussion,livetests,users,fees,attendance-matrix,outline-replies,logs,subtabs,evaluation,banner,leaderboard,feedback-admin,enterprise-ops');
+        : (roleVal === 'superadmin'
+            ? 'ALL'
+            : (roleVal === 'admin'
+                ? 'content,batch-discussion,livetests,users,fees,attendance-matrix,outline-replies,logs,subtabs,evaluation,banner,leaderboard,feedback-admin,enterprise-ops'
+                : ''));
 
       userPrefs.activeDeviceId = incomingDeviceId || userPrefs.activeDeviceId || 'WEB-PRIMARY';
       userPrefs.activeSessionToken = sessionToken;
@@ -6645,7 +6649,13 @@ function handleVerifySessionToken(payload) {
         sessBatchResolved = sessValidityRes.batch || users[i].Batch;
       }
       var finalBatchClean = normalizeUserBatchesWithFreeTier(sessBatchResolved || 'RP-Trail');
-      var rawAdmPermsSess = String(users[i].AdminPermissions || 'ALL').trim() || 'ALL';
+      var rawAdmPermsSess = (users[i].AdminPermissions && users[i].AdminPermissions !== '-')
+        ? String(users[i].AdminPermissions).trim()
+        : (verifiedUserRole === 'superadmin'
+            ? 'ALL'
+            : (verifiedUserRole === 'admin'
+                ? 'content,batch-discussion,livetests,users,fees,attendance-matrix,outline-replies,logs,subtabs,evaluation,banner,leaderboard,feedback-admin,enterprise-ops'
+                : ''));
       if (cache && authoritativeToken) {
         try {
           cache.put('SESS_META_' + userId, JSON.stringify({
@@ -7119,7 +7129,13 @@ function handleUpdateProfile(payload) {
             token: rotatedSessionToken,
             deviceId: String(existingPrefs.activeDeviceId || payload.deviceId || 'WEB-PRIMARY'),
             role: roleForSessMeta,
-            adminPermissions: String(users[i].AdminPermissions || 'ALL'),
+            adminPermissions: (users[i].AdminPermissions && users[i].AdminPermissions !== '-')
+              ? String(users[i].AdminPermissions).trim()
+              : (roleForSessMeta === 'superadmin'
+                  ? 'ALL'
+                  : (roleForSessMeta === 'admin'
+                      ? 'content,batch-discussion,livetests,users,fees,attendance-matrix,outline-replies,logs,subtabs,evaluation,banner,leaderboard,feedback-admin,enterprise-ops'
+                      : '')),
             status: String(users[i].Status || 'active').toLowerCase().trim(),
             batch: String(users[i].Batch || 'RP-Trail'),
             validUntil: String(existingPrefs.enrollmentValidUntil || ''),

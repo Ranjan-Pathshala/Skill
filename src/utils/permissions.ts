@@ -500,7 +500,7 @@ export function resolveAllowedStudentPortalTabs(
   if (!userObj) return allList;
 
   const roleStr = String(userObj.role ?? userObj.Role ?? 'user').toLowerCase().trim();
-  if (roleStr === 'superadmin') return allList;
+  if (roleStr === 'superadmin' || roleStr === 'admin') return allList;
 
   const rawPerms = computeEffectiveTabsForUserFromFeeConfig(userObj);
 

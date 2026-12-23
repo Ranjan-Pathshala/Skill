@@ -124,6 +124,7 @@ export function registerPortalHooks() {
       } else if (tabName === 'batch-leaderboard') {
         if (typeof window.renderBatchLeaderboardTab === 'function') window.renderBatchLeaderboardTab(false);
       } else if (tabName === 'attendance-matrix') {
+        if (typeof window.switchAttendanceHeatmapMode === 'function') window.switchAttendanceHeatmapMode('all');
         if (typeof window.renderStudentAttendanceMatrixView === 'function') window.renderStudentAttendanceMatrixView();
       }
 
@@ -146,17 +147,12 @@ export function registerPortalHooks() {
     }
     if (subTab === 'banner' && typeof window.resetBannerPromoCardSelection === 'function') {
       window.resetBannerPromoCardSelection();
-    } else if (subTab === 'attendance-matrix' && typeof window.renderAdminMonthlyAttendanceMatrix === 'function') {
-      setTimeout(() => window.renderAdminMonthlyAttendanceMatrix(), 30);
     } else if (subTab === 'outline-replies' && typeof window.renderAdminOutlineRepliesDesk === 'function') {
       setTimeout(() => window.renderAdminOutlineRepliesDesk(true), 30);
     } else if (subTab === 'users') {
       setTimeout(() => {
         if (typeof window.populateMonitorCandidatesForSelectedBatch === 'function') {
           window.populateMonitorCandidatesForSelectedBatch();
-        }
-        if (typeof window.renderBulkAssignMultiUserChecklist === 'function') {
-          window.renderBulkAssignMultiUserChecklist();
         }
         if (typeof window.enhanceAdminUsersTableWithDeviceLocks === 'function') {
           window.enhanceAdminUsersTableWithDeviceLocks();
@@ -166,9 +162,9 @@ export function registerPortalHooks() {
       setTimeout(() => {
         if (typeof mountServerPaginationToolbar === 'function') mountServerPaginationToolbar();
       }, 40);
-    } else if ((subTab === 'enterprise-ops' || subTab === 'enterprise') && typeof window.renderAdminEnterpriseOpsSubtab === 'function') {
+    } else if ((subTab === 'enterprise') && typeof window.renderAdminEnterpriseOpsSubtab === 'function') {
       setTimeout(() => window.renderAdminEnterpriseOpsSubtab(), 30);
-    } else if ((subTab === 'banner' || subTab === 'maintenance' || subTab === 'scheduled-alerts') && typeof window.loadAdminSystemAutomationStatus === 'function') {
+    } else if ((subTab === 'banner' || subTab === 'maintenance') && typeof window.loadAdminSystemAutomationStatus === 'function') {
       setTimeout(() => window.loadAdminSystemAutomationStatus(true), 40);
     }
 
