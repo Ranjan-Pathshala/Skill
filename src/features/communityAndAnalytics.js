@@ -2236,8 +2236,7 @@ window.__enterpriseSuiteState = {
     webcamStream: null,
     webcamSnapshots: [],
     feeLedgerItems: [],
-    auditDiffLogs: [],
-    franchiseBranches: []
+    auditDiffLogs: []
   };
 
 let _rpWordLookupSig = '';
@@ -4970,45 +4969,52 @@ function readGlobalDeviceLocksSafe() {
 window.lockUserAcrossAllDevices = async function(targetUserId, lockMode = 'LOCK_ALL') {
     const uid = String(targetUserId || '').trim();
     if (!uid) return;
-    const isUnlock = String(lockMode || '').toUpperCase() === 'UNLOCK';
+    const modeUpper = String(lockMode || 'LOCK_ALL').toUpperCase().trim();
+    const isUnlock = modeUpper === 'UNLOCK';
+    const isForceLogoutOnly = modeUpper === 'FORCE_LOGOUT';
     const res = await apiCall('lockUserDevices', {
       targetUserId: uid,
-      lockMode: isUnlock ? 'UNLOCK' : 'LOCK_ALL',
-      lockAllDevices: !isUnlock,
+      lockMode: isUnlock ? 'UNLOCK' : (isForceLogoutOnly ? 'FORCE_LOGOUT' : 'LOCK_ALL'),
+      lockAllDevices: !isUnlock && !isForceLogoutOnly,
       forceLogoutAllDevices: !isUnlock
     }, true);
     if (!res || !res.success) {
-      showToast(res?.message || 'Unable to update device lock state.');
+      showToast(res?.message || 'Unable to update session lock state.');
       return;
     }
-    const locks = readGlobalDeviceLocksSafe();
-    if (isUnlock) {
-      delete locks[uid];
-    } else {
-      locks[uid] = {
-        locked: true,
-        mode: 'ALL_DEVICES',
-        lockedAt: new Date().toISOString(),
-        reason: '🔒 Security Lock: Your account has been locked across all devices by the Administrator.'
-      };
-    }
-    try { localStorage.setItem('rp_global_device_locks_v1', JSON.stringify(locks)); } catch (_e) {}
-    if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
-      const target = portalState.adminData.users.find(u => String(u.UserID || u.userId || '') === uid);
-      if (target) {
-        target.AllDevicesLocked = !isUnlock;
-        target.allDevicesLocked = !isUnlock;
-        if (!isUnlock) {
-          target.Status = 'locked';
-        } else if (String(target.Status || '').toLowerCase() === 'locked') {
-          target.Status = 'active';
+    if (!isForceLogoutOnly) {
+      const locks = readGlobalDeviceLocksSafe();
+      if (isUnlock) {
+        delete locks[uid];
+      } else {
+        locks[uid] = {
+          locked: true,
+          mode: 'ALL_DEVICES',
+          lockedAt: new Date().toISOString(),
+          reason: '🔒 Security Lock: Your account has been locked across all devices by the Administrator.'
+        };
+      }
+      try { localStorage.setItem('rp_global_device_locks_v1', JSON.stringify(locks)); } catch (_e) {}
+      if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
+        const target = portalState.adminData.users.find(u => String(u.UserID || u.userId || '') === uid);
+        if (target) {
+          target.AllDevicesLocked = !isUnlock;
+          target.allDevicesLocked = !isUnlock;
+          if (!isUnlock) {
+            target.Status = 'locked';
+          } else if (String(target.Status || '').toLowerCase() === 'locked') {
+            target.Status = 'active';
+          }
         }
       }
     }
     showToast(res.message || (isUnlock
-      ? `🔓 Unlocked cross-device access for User ID: ${uid}`
-      : `🔒 User ${uid} is now locked across ALL devices and active sessions terminated!`));
+      ? `🔓 Unlocked account access for User ID: ${uid}`
+      : (isForceLogoutOnly
+        ? `⚡ Terminated active session for User ID: ${uid} immediately!`
+        : `🔒 User ${uid} is now locked across ALL sessions and logged out immediately!`)));
     if (typeof renderAdminUsers === 'function') renderAdminUsers();
+    if (typeof window.renderAdminSharingAlertsPanel === 'function') window.renderAdminSharingAlertsPanel();
   };
 
 window.enhanceAdminUsersTableWithDeviceLocks = function() {
@@ -6868,9 +6874,9 @@ window.renderStudentAttendanceMatrixView = function () {
           : `${activeDays}/${daysInMonth} <span style="font-size: 12.5px; opacity: 0.85;">(${coveragePct}% of full month)</span>`);
 
     const titleEl = card ? card.querySelector('h3') : null;
-    if (titleEl) titleEl.textContent = 'Attendance, Streak & Consistency Calendar';
+    if (titleEl) titleEl.textContent = 'Daily Online Practice & Streak Calendar';
     const descEl = card ? card.querySelector('p') : null;
-    if (descEl) descEl.textContent = 'Monthly attendance tracker, active streak counter, and daily practice heatmap.';
+    if (descEl) descEl.textContent = 'Monthly online practice tracker, active streak counter, and daily study heatmap.';
 
     if (kpiEl) {
       kpiEl.innerHTML = `
@@ -6883,7 +6889,7 @@ window.renderStudentAttendanceMatrixView = function () {
           <div style="font-size: 22px; font-weight: 800; color: #059669; font-variant-numeric: tabular-nums; margin-top: 3px;">${longestStreak} day${longestStreak === 1 ? '' : 's'}</div>
         </div>
         <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;">
-          <div style="font-size: 11px; color: var(--text-muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;">Monthly Attendance</div>
+          <div style="font-size: 11px; color: var(--text-muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;">Monthly Online Practice Days</div>
           <div style="font-size: 22px; font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums; margin-top: 3px;">${coverageDisplay}</div>
         </div>
         <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;">

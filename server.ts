@@ -245,6 +245,7 @@ function syncPortalSessionCookieFromGas(req: Request, res: Response, rawBody: st
       userRole?: string;
       sessionToken?: string;
       token?: string;
+      staff2faRequired?: boolean;
       user?: { userId?: string; UserID?: string; role?: string; Role?: string; sessionToken?: string; token?: string };
     };
     const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').toLowerCase().includes('https');
@@ -257,6 +258,9 @@ function syncPortalSessionCookieFromGas(req: Request, res: Response, rawBody: st
         `rp_portal_sid=; ${cookieFlags}; Max-Age=0`,
         `rp_portal_tok=; ${cookieFlags}; Max-Age=0`,
       ]);
+      return;
+    }
+    if (resObj?.staff2faRequired === true) {
       return;
     }
     const isAuthAction =
@@ -2090,7 +2094,6 @@ const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> 
   getHelpContacts: { ttlMs: 60000, swrMs: 300000 },
   getEvaluationRules: { ttlMs: 60000, swrMs: 300000 },
   getFeeConfig: { ttlMs: 60000, swrMs: 300000 },
-  getFranchiseBranches: { ttlMs: 60000, swrMs: 300000 },
   getMandatoryMobileVerificationSetting: { ttlMs: 60000, swrMs: 300000 },
   getBooks: { ttlMs: 45000, swrMs: 300000 },
   getBookReviews: { ttlMs: 45000, swrMs: 300000 },
@@ -2119,6 +2122,7 @@ const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = 
   getAdminLiveTestRanks: { ttlMs: 20000, swrMs: 120000 },
   getAdminAuditLogs: { ttlMs: 30000, swrMs: 180000 },
   getStudentWishlist: { ttlMs: 30000, swrMs: 240000 },
+  getLiveClasses: { ttlMs: 30000, swrMs: 180000 },
 };
 
 // User-private writes only invalidate that caller's scoped cache (never stalling other active students)
@@ -2140,6 +2144,7 @@ const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
   'toggleStudentWishlist',
   'sendScorecardPdf',
   'sendCommunityJoinInvites',
+  'recordLiveClassJoin',
 ]);
 
 // Student actions that affect leaderboard/admin views but not static public rules/materials
@@ -4440,6 +4445,227 @@ async function startServer(): Promise<void> {
     } finally {
       activeGsJobs = Math.max(0, activeGsJobs - 1);
     }
+  });
+
+  const RAZORPAY_KEY_ID = String(process.env.RAZORPAY_KEY_ID || '').trim();
+  const RAZORPAY_KEY_SECRET = String(process.env.RAZORPAY_KEY_SECRET || '').trim();
+  const RAZORPAY_WEBHOOK_SECRET = String(process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+  const RAZORPAY_INTERNAL_APPROVAL_SECRET = String(process.env.RAZORPAY_INTERNAL_APPROVAL_SECRET || '').trim();
+  const PROCESSED_WEBHOOK_EVENTS = new Map<string, number>();
+
+  const verifyHmacSha256TimingSafe = (rawPayload: string | Buffer, secret: string, expectedHex: string): boolean => {
+    const cleanExpected = String(expectedHex || '').trim().toLowerCase();
+    if (!secret || !/^[a-f0-9]{64}$/.test(cleanExpected)) return false;
+    try {
+      const actualHex = crypto.createHmac('sha256', secret).update(rawPayload).digest('hex');
+      const a = Buffer.from(actualHex, 'hex');
+      const b = Buffer.from(cleanExpected, 'hex');
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    } catch {
+      return false;
+    }
+  };
+
+  app.get('/api/payment-gateway/config', apiAuxLimiter, (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const enabled = Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET);
+    res.json({
+      success: true,
+      enabled,
+      provider: 'razorpay',
+      keyId: enabled ? RAZORPAY_KEY_ID : '',
+      webhookConfigured: Boolean(RAZORPAY_WEBHOOK_SECRET),
+      autoActivationEnabled: Boolean(enabled && RAZORPAY_INTERNAL_APPROVAL_SECRET),
+    });
+  });
+
+  app.post('/api/payment-gateway/create-order', apiAuxLimiter, express.json({ limit: '16kb' }), async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body && typeof req.body === 'object') ? (req.body as Record<string, unknown>) : {};
+    const cookieTok = getPortalSessionTokenCookie(req);
+    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || body.authUserId || body.userId || (cookieTok.valid ? cookieTok.userId : ''), 80);
+    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || body.authSessionToken || (cookieTok.valid ? cookieTok.sessionToken : ''), 180);
+    if (!authUserId || !authSessionToken || authUserId.toUpperCase() === 'GUEST') {
+      res.status(401).json({ success: false, message: 'Authentication required.' });
+      return;
+    }
+    const sessionCheck = await verifySessionWithGas(authUserId, authSessionToken);
+    if (!sessionCheck.valid) {
+      res.status(401).json({ success: false, message: 'Invalid or expired session.' });
+      return;
+    }
+    if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
+      res.status(503).json({
+        success: false,
+        enabled: false,
+        message: 'Instant payment gateway is not configured on this server. Please use Manual UPI QR + UTR checking.',
+      });
+      return;
+    }
+    const amountInr = Number(body.amountInr ?? body.amount ?? 0);
+    if (!Number.isFinite(amountInr) || amountInr < 1 || amountInr > 500000) {
+      res.status(400).json({ success: false, message: 'Invalid payment amount.' });
+      return;
+    }
+    const amountPaise = Math.round(amountInr * 100);
+    const receiptRef = sanitizeShortText(String(body.receipt || `RP_${authUserId}_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, ''), 40) || `RP_${Date.now()}`;
+    const planLabel = sanitizeShortText(body.planName || body.batchName || 'Online Batch Fee', 100);
+    const feeType = sanitizeShortText(body.feeType || 'batch', 32);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      const authHeader = 'Basic ' + Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+      const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: amountPaise,
+          currency: 'INR',
+          receipt: receiptRef,
+          notes: {
+            userId: authUserId,
+            feeType,
+            planName: planLabel,
+          },
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      const orderJson = (await rzpRes.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!rzpRes.ok || !orderJson || !orderJson.id) {
+        res.status(502).json({
+          success: false,
+          message: 'Payment gateway could not create order right now. Please try Manual UPI QR + UTR instead.',
+        });
+        return;
+      }
+      res.json({
+        success: true,
+        keyId: RAZORPAY_KEY_ID,
+        order: {
+          id: orderJson.id,
+          amount: orderJson.amount,
+          currency: orderJson.currency || 'INR',
+          receipt: orderJson.receipt || receiptRef,
+        },
+      });
+    } catch {
+      clearTimeout(timer);
+      res.status(502).json({
+        success: false,
+        message: 'Network timeout while connecting to payment gateway. Please use Manual UPI QR + UTR instead.',
+      });
+    }
+  });
+
+  app.post('/api/payment-gateway/verify', apiAuxLimiter, express.json({ limit: '32kb' }), async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body && typeof req.body === 'object') ? (req.body as Record<string, unknown>) : {};
+    const cookieTok = getPortalSessionTokenCookie(req);
+    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || body.authUserId || body.userId || (cookieTok.valid ? cookieTok.userId : ''), 80);
+    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || body.authSessionToken || (cookieTok.valid ? cookieTok.sessionToken : ''), 180);
+    if (!authUserId || !authSessionToken || authUserId.toUpperCase() === 'GUEST') {
+      res.status(401).json({ success: false, message: 'Authentication required.' });
+      return;
+    }
+    const sessionCheck = await verifySessionWithGas(authUserId, authSessionToken);
+    if (!sessionCheck.valid) {
+      res.status(401).json({ success: false, message: 'Invalid or expired session.' });
+      return;
+    }
+    if (!RAZORPAY_KEY_SECRET) {
+      res.status(503).json({ success: false, message: 'Payment gateway secret is not configured on this server.' });
+      return;
+    }
+    const orderId = sanitizeShortText(body.razorpay_order_id || '', 80);
+    const paymentId = sanitizeShortText(body.razorpay_payment_id || '', 80);
+    const signature = String(body.razorpay_signature || '').trim();
+    if (!orderId || !paymentId || !signature) {
+      res.status(400).json({ success: false, message: 'Missing Razorpay payment verification fields.' });
+      return;
+    }
+    if (!verifyHmacSha256TimingSafe(`${orderId}|${paymentId}`, RAZORPAY_KEY_SECRET, signature)) {
+      res.status(400).json({ success: false, message: 'Payment signature verification failed.' });
+      return;
+    }
+    const feePayload = (body.feePayload && typeof body.feePayload === 'object' && !Array.isArray(body.feePayload))
+      ? { ...(body.feePayload as Record<string, unknown>) }
+      : {};
+    const userRemark = sanitizeShortText(feePayload.remarks || '', 120);
+    // Strip any client-supplied internal approval fields so only this HMAC-verified server path can authorize auto-activation
+    delete feePayload.internalApprovalToken;
+    delete feePayload.gatewayAutoApprove;
+    const canAutoActivate = Boolean(RAZORPAY_INTERNAL_APPROVAL_SECRET);
+    const gasRes = await forwardGasActionSafe('submitStudentFeePayment', {
+      ...feePayload,
+      userId: authUserId,
+      authUserId,
+      authSessionToken,
+      sessionToken: authSessionToken,
+      utr: paymentId,
+      paymentMode: 'Razorpay Instant Gateway',
+      remarks: `Gateway Verified Order ${orderId} · Payment ${paymentId}${userRemark ? ` | ${userRemark}` : ''}`,
+      termsAccepted: true,
+      isSelfEnrollmentRequest: true,
+      autoApprove: false,
+      ...(canAutoActivate ? { internalApprovalToken: RAZORPAY_INTERNAL_APPROVAL_SECRET, gatewayAutoApprove: true } : {}),
+    });
+    if (!gasRes || gasRes.success !== true) {
+      res.status(502).json({
+        success: false,
+        verifiedPaymentId: paymentId,
+        message: (gasRes && typeof gasRes.message === 'string') ? gasRes.message : 'Payment verified, but saving receipt to ledger failed. Please contact support with your Payment ID.',
+      });
+      return;
+    }
+    res.json({
+      ...gasRes,
+      gatewayVerified: true,
+      razorpayOrderId: orderId,
+      razorpayPaymentId: paymentId,
+    });
+  });
+
+  app.post('/api/payment-webhook', express.raw({ type: 'application/json', limit: '256kb' }), (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!RAZORPAY_WEBHOOK_SECRET) {
+      res.status(503).json({ success: false, message: 'Payment webhook secret not configured.' });
+      return;
+    }
+    const signature = String(req.header('x-razorpay-signature') || '').trim();
+    const rawBuf = Buffer.isBuffer(req.body) ? req.body : Buffer.from(typeof req.body === 'string' ? req.body : '');
+    if (!signature || rawBuf.length === 0 || !verifyHmacSha256TimingSafe(rawBuf, RAZORPAY_WEBHOOK_SECRET, signature)) {
+      res.status(401).json({ success: false, message: 'Invalid webhook signature.' });
+      return;
+    }
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(rawBuf.toString('utf8')) as Record<string, unknown>;
+    } catch {
+      res.status(400).json({ success: false, message: 'Invalid JSON payload.' });
+      return;
+    }
+    const evtName = sanitizeShortText(parsed.event || 'unknown', 64);
+    const headerEvtId = sanitizeShortText(req.header('x-razorpay-event-id') || '', 120);
+    const payloadObj = (parsed.payload && typeof parsed.payload === 'object') ? (parsed.payload as Record<string, unknown>) : {};
+    const paymentObj = (payloadObj.payment && typeof payloadObj.payment === 'object') ? (payloadObj.payment as Record<string, unknown>) : {};
+    const entityObj = (paymentObj.entity && typeof paymentObj.entity === 'object') ? (paymentObj.entity as Record<string, unknown>) : {};
+    const paymentId = sanitizeShortText(entityObj.id || '', 80);
+    const dedupKey = headerEvtId || (paymentId ? `${evtName}:${paymentId}` : crypto.createHash('sha256').update(rawBuf).digest('hex').slice(0, 32));
+    if (PROCESSED_WEBHOOK_EVENTS.has(dedupKey)) {
+      res.json({ received: true, duplicate: true, event: evtName });
+      return;
+    }
+    if (PROCESSED_WEBHOOK_EVENTS.size >= 1000) {
+      const oldestKey = PROCESSED_WEBHOOK_EVENTS.keys().next().value;
+      if (oldestKey) PROCESSED_WEBHOOK_EVENTS.delete(oldestKey);
+    }
+    PROCESSED_WEBHOOK_EVENTS.set(dedupKey, Date.now());
+    res.json({ received: true, duplicate: false, event: evtName, paymentId: paymentId || undefined });
   });
 
   app.all('/api/*', (_req: Request, res: Response) => {

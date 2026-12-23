@@ -3375,16 +3375,25 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
             _consecutiveDashSyncFailures += 1;
             const hasCachedContent = Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0;
             const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-            if (!_isQuietRecoveryPass && !isOffline) {
+            const isLowData = typeof isLowDataConnection === 'function' && isLowDataConnection();
+            const isTimedOut = Boolean(dashRes && dashRes.timedOut);
+            if (!_isQuietRecoveryPass && !isOffline && !(isTimedOut && isLowData)) {
               if (_dashQuietRecoveryTimer) clearTimeout(_dashQuietRecoveryTimer);
               _dashQuietRecoveryTimer = setTimeout(() => {
                 _dashQuietRecoveryTimer = null;
                 if (portalState.currentUser && portalState.currentUser.userId) {
                   syncPortalDataInBackground(true, true);
                 }
-              }, 2400);
-            } else if (isOffline || (!hasCachedContent && _consecutiveDashSyncFailures >= 2)) {
-              showPortalLoadRetryBanner(true, isOffline ? 'You appear offline. Cached data remains available.' : 'Server waking up. Tap Retry to refresh.');
+              }, isLowData ? 6000 : 2400);
+            } else if (isOffline || (isTimedOut && isLowData) || (!hasCachedContent && _consecutiveDashSyncFailures >= 2)) {
+              showPortalLoadRetryBanner(
+                true,
+                isOffline
+                  ? 'You appear offline. Cached data remains available.'
+                  : (isTimedOut && isLowData
+                      ? 'Slow connection detected. Showing cached data — tap Retry to refresh.'
+                      : 'Server waking up. Tap Retry to refresh.')
+              );
             }
           }
           return dashRes;
@@ -4779,7 +4788,6 @@ const NON_IDEMPOTENT_NO_RETRY_ACTIONS = {
   saveBookCoupons: true,
   saveShorthandPad: true,
   uploadShorthandPad: true,
-  saveFranchiseBranches: true,
   saveSettings: true,
   applyEnrollmentValidity: true,
   bulkOnboardStudentsCsv: true,

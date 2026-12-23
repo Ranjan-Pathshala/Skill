@@ -15,6 +15,7 @@ const CDN_SCRIPTS = {
   d3Mirror: 'https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js',
   chartJs: 'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
   chartJsMirror: 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js',
+  razorpay: 'https://checkout.razorpay.com/v1/checkout.js',
 } as const;
 
 const inFlightLoads = new Map<string, Promise<boolean>>();
@@ -187,5 +188,13 @@ export async function ensureChartJs(): Promise<boolean> {
     CDN_SCRIPTS.chartJs,
     () => typeof window !== 'undefined' && Boolean((window as unknown as Record<string, unknown>).Chart),
     CDN_SCRIPTS.chartJsMirror,
+  );
+}
+
+export async function ensureRazorpay(): Promise<boolean> {
+  return loadExternalScriptOnce(
+    'razorpay',
+    CDN_SCRIPTS.razorpay,
+    () => typeof window !== 'undefined' && typeof (window as unknown as Record<string, unknown>).Razorpay === 'function',
   );
 }

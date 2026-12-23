@@ -351,7 +351,6 @@ var WRITE_ACTIONS = {
   'saveFeeInstallmentRecord': true,
   'bulkOnboardStudentsCsv': true,
   'saveTelegramWebhookConfig': true,
-  'saveFranchiseBranches': true,
   'saveSettings': true,
   'voteBatchPoll': true,
   'lockUserDevices': true,
@@ -398,7 +397,11 @@ var WRITE_ACTIONS = {
   'saveBookOrderTracking': true,
   'requestBookRefund': true,
   'reviewBookRefund': true,
-  'saveBookReview': true
+  'saveBookReview': true,
+  'saveLiveClasses': true,
+  'recordLiveClassJoin': true,
+  'saveStaffSecuritySettings': true,
+  'sendPlanExpiryRemindersNow': true
 };
 
 var _rpPostLockTasks = [];
@@ -551,7 +554,6 @@ function dispatchPortalAction(action, payload) {
       'getPublicStats': true,
       'getHelpContacts': true,
       'getEvaluationRules': true,
-      'getFranchiseBranches': true,
       'getFeeConfig': true,
       'getMaterials': true,
       'verifySession': true,
@@ -560,7 +562,8 @@ function dispatchPortalAction(action, payload) {
       'getBooks': true,
       'getBookCoupons': true,
       'validateBookCoupon': true,
-      'getBookBundleEmiConfig': true
+      'getBookBundleEmiConfig': true,
+      'getLiveClasses': true
     };
     var ADMIN_ONLY_ACTIONS = {
       'getAdminData': true,
@@ -597,7 +600,6 @@ function dispatchPortalAction(action, payload) {
       'sendTelegramAlert': true,
       'testAlertWebhook': true,
       'saveTelegramWebhookConfig': true,
-      'saveFranchiseBranches': true,
       'saveSettings': true,
       'lockUserDevices': true,
       'bulkDeleteMaterials': true,
@@ -639,7 +641,10 @@ function dispatchPortalAction(action, payload) {
       'reviewBookRefund': true,
       'saveAdminSuitePrefs': true,
       'getAdminSuitePrefs': true,
-      'saveBookBundleEmiConfig': true
+      'saveBookBundleEmiConfig': true,
+      'saveLiveClasses': true,
+      'getStaffSecuritySettings': true,
+      'sendPlanExpiryRemindersNow': true
     };
     var SUPERADMIN_ONLY_ACTIONS = {
       'createSpreadsheetBackup': true,
@@ -647,10 +652,10 @@ function dispatchPortalAction(action, payload) {
       'updateMaintenanceSettings': true,
       'saveTelegramWebhookConfig': true,
       'saveWhatsAppGatewayConfig': true,
-      'saveFranchiseBranches': true,
       'configureSystemAutomationTriggers': true,
       'saveContentAutoDeletePolicy': true,
       'saveMandatoryMobileVerificationSetting': true,
+      'saveStaffSecuritySettings': true,
       'archiveOldTestHistoryRows': true,
       'archiveOldActivityLogs': true,
       'setupDailyDigestTrigger': true,
@@ -703,7 +708,8 @@ function dispatchPortalAction(action, payload) {
       'getBookOrders': true,
       'validateBookCoupon': true,
       'saveStudentFxPrefs': true,
-      'getStudentFxPrefs': true
+      'getStudentFxPrefs': true,
+      'recordLiveClassJoin': true
     };
 
     var isGuestSafeStream = (action === 'getStreamRecord' && String((payload && payload.collection) || '').toLowerCase().trim() === 'materials');
@@ -1065,12 +1071,6 @@ function dispatchPortalAction(action, payload) {
       case 'saveLiveRankAutoConfig':
         response = handleSaveLiveRankAutoConfig(payload);
         break;
-      case 'saveFranchiseBranches':
-        response = handleSaveFranchiseBranches(payload);
-        break;
-      case 'getFranchiseBranches':
-        response = handleGetFranchiseBranches();
-        break;
       case 'saveSettings':
         response = handleSaveSettings(payload);
         break;
@@ -1157,6 +1157,24 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'updateMemberAccessScope':
         response = handleUpdateMemberAccessScope(payload);
+        break;
+      case 'getLiveClasses':
+        response = handleGetLiveClasses(payload);
+        break;
+      case 'saveLiveClasses':
+        response = handleSaveLiveClasses(payload);
+        break;
+      case 'recordLiveClassJoin':
+        response = handleRecordLiveClassJoin(payload);
+        break;
+      case 'getStaffSecuritySettings':
+        response = handleGetStaffSecuritySettings(payload);
+        break;
+      case 'saveStaffSecuritySettings':
+        response = handleSaveStaffSecuritySettings(payload);
+        break;
+      case 'sendPlanExpiryRemindersNow':
+        response = handleSendPlanExpiryRemindersNow(payload);
         break;
       case 'getUserHistory':
         response = handleGetTestHistory(payload);
@@ -2603,7 +2621,7 @@ var SHEET_SCHEMAS = {
     'ParentEmail', 'BatchValidUntil', 'MembershipPlan', 'MembershipValidUntil',
     'MemberAccessScope', 'MemberIncludedBatches', 'MemberIncludeUpcoming', 'MemberJoinDate',
     'FeeStatus', 'StudentTabPermissions', 'Theme', 'HeatmapEnabled', 'MfaPin',
-    'AllDevicesLocked', 'DeviceBindingStrict', 'BoundDeviceId', 'ActiveDeviceId',
+    'AllDevicesLocked', 'ActiveDeviceId',
     'PreviousBatch', 'AutoSwitchedToFreeTier', 'LastLoginAt', 'OtherNotes',
     'DailyGoalTarget', 'BestStreak'
   ],
@@ -2682,9 +2700,6 @@ var SHEET_SCHEMAS = {
     'Code', 'DiscountType', 'Value', 'AppliesTo', 'ApplicableBatches',
     'MinAmount', 'MaxUses', 'UsedCount', 'ValidUntil', 'Active', 'Note', 'UpdatedAt'
   ],
-  'FRANCHISE_BRANCHES': [
-    'BranchCode', 'BranchName', 'City', 'ManagerName', 'Contact', 'ActiveStudents', 'AssignedBatches', 'Address', 'Status', 'CreatedAt'
-  ],
   'BATCH_MESSAGE_REPLIES': [
     'ReplyID', 'MessageID', 'BatchName', 'AuthorID', 'AuthorName', 'AuthorRole', 'Text', 'Timestamp'
   ],
@@ -2711,7 +2726,8 @@ var SHEET_SCHEMAS = {
   'SUBTABS': ['ID', 'Type', 'SubtabName'],
   'HOMEWORK': ['ID', 'TargetDate', 'Title', 'Details', 'CreatedDate', 'TargetBatch', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AutoDeleteAt'],
   'ANNOUNCEMENTS': ['ID', 'Title', 'Content', 'PostedDate', 'TargetBatch', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AutoDeleteAt'],
-  'FEEDBACK': ['ID', 'UserID', 'UserName', 'Category', 'Message', 'SubmittedDate', 'AdminResponse', 'AttachmentUrl', 'AttachmentName'],
+  'FEEDBACK': ['ID', 'UserID', 'UserName', 'Category', 'Message', 'SubmittedDate', 'AdminResponse', 'AttachmentUrl', 'AttachmentName', 'TicketStatus', 'UpdatedAt'],
+  'LIVE_CLASSES': ['ClassID', 'Title', 'BatchName', 'InstructorName', 'Platform', 'MeetingUrl', 'RecordingUrl', 'RecordingNotes', 'ScheduledDate', 'StartTime', 'DurationMins', 'Status', 'UpdatedAt'],
   'ACTIVITY_LOGS': ['LogID', 'UserID', 'UserName', 'ActivityType', 'Details', 'Timestamp', 'UserRole', 'IPAddress'],
   'ACTIVITY_LOGS_ARCHIVE': ['LogID', 'UserID', 'UserName', 'ActivityType', 'Details', 'Timestamp', 'UserRole', 'IPAddress', 'ArchivedAt'],
   'TEST_HISTORY': [
@@ -4170,7 +4186,7 @@ function writeUserCloudStateRow(userId, cloudObj) {
       membershipValidUntil: true, memberAccessScope: true, memberIncludedBatches: true,
       memberIncludeUpcoming: true, memberJoinDate: true, feeStatus: true, allowedPortalTabs: true,
       theme: true, heatmapEnabled: true, heatmapOn: true, mfaPin: true, allDevicesLocked: true,
-      deviceBindingStrict: true, boundDeviceId: true, activeDeviceId: true, activeSessionToken: true,
+      activeDeviceId: true, activeSessionToken: true,
       previousBatch: true, autoSwitchedToFreeTier: true, lastLoginAt: true,
       weakOutlinesVault: true, cbtBookmarkedMcqs: true, cbtMistakeBank: true,
       weeklyStudyPlanner: true, customPrefs: true, pinnedRules: true, ownerUserId: true,
@@ -4314,8 +4330,6 @@ function readUserSettingsFromRow(userObj, includeCloudState) {
   if (u.HeatmapEnabled !== undefined && u.HeatmapEnabled !== '' && u.HeatmapEnabled !== '-') prefs.heatmapEnabled = isYesVal(u.HeatmapEnabled);
   if (cleanStr(u.MfaPin)) prefs.mfaPin = cleanStr(u.MfaPin);
   if (u.AllDevicesLocked !== undefined && u.AllDevicesLocked !== '' && u.AllDevicesLocked !== '-') prefs.allDevicesLocked = isYesVal(u.AllDevicesLocked);
-  if (u.DeviceBindingStrict !== undefined && u.DeviceBindingStrict !== '' && u.DeviceBindingStrict !== '-') prefs.deviceBindingStrict = isYesVal(u.DeviceBindingStrict);
-  if (cleanStr(u.BoundDeviceId)) prefs.boundDeviceId = cleanStr(u.BoundDeviceId);
   if (cleanStr(u.ActiveDeviceId)) prefs.activeDeviceId = cleanStr(u.ActiveDeviceId);
   if (cleanStr(u.PreviousBatch)) prefs.previousBatch = cleanStr(u.PreviousBatch);
   if (u.AutoSwitchedToFreeTier !== undefined && u.AutoSwitchedToFreeTier !== '' && u.AutoSwitchedToFreeTier !== '-') prefs.autoSwitchedToFreeTier = isYesVal(u.AutoSwitchedToFreeTier);
@@ -4369,8 +4383,6 @@ function syncUserReadableColumns(sheet, rowIndex, userObj, prefs, skipCloudState
     var heatVal = (p.heatmapEnabled === false || String(u.HeatmapEnabled || '').toLowerCase() === 'no') ? 'No' : 'Yes';
     var mfaPinVal = String(p.mfaPin || (u.MfaPin && u.MfaPin !== '-' ? u.MfaPin : '') || '-').trim() || '-';
     var devLockAll = Boolean(p.allDevicesLocked === true || String(u.AllDevicesLocked || '').toLowerCase() === 'yes');
-    var devStrict = Boolean(p.deviceBindingStrict === true || String(u.DeviceBindingStrict || '').toLowerCase() === 'yes');
-    var boundDev = String(p.boundDeviceId !== undefined ? p.boundDeviceId : (u.BoundDeviceId || '')).trim() || '-';
     var actDev = String(p.activeDeviceId !== undefined ? p.activeDeviceId : (u.ActiveDeviceId || '')).trim() || '-';
     var prevBatch = String(p.previousBatch || (u.PreviousBatch && u.PreviousBatch !== '-' ? u.PreviousBatch : '') || '-').trim() || '-';
     var autoSw = Boolean(p.autoSwitchedToFreeTier === true || String(u.AutoSwitchedToFreeTier || '').toLowerCase() === 'yes');
@@ -4379,7 +4391,6 @@ function syncUserReadableColumns(sheet, rowIndex, userObj, prefs, skipCloudState
     var noteParts = [];
     if (p.onboardedViaCsv) noteParts.push('CSV Onboarded: Yes');
     if (p.requiresContactVerification) noteParts.push('Contact Verification Pending');
-    if (p.branch) noteParts.push('Branch: ' + p.branch);
     var notesStr = noteParts.length ? noteParts.join(' | ') : '-';
 
     var colPayload = {
@@ -4401,8 +4412,6 @@ function syncUserReadableColumns(sheet, rowIndex, userObj, prefs, skipCloudState
       'HeatmapEnabled': heatVal,
       'MfaPin': mfaPinVal,
       'AllDevicesLocked': devLockAll ? 'Yes' : 'No',
-      'DeviceBindingStrict': devStrict ? 'Yes' : 'No',
-      'BoundDeviceId': boundDev,
       'ActiveDeviceId': actDev,
       'PreviousBatch': prevBatch,
       'AutoSwitchedToFreeTier': autoSw ? 'Yes' : 'No',
@@ -4607,7 +4616,6 @@ var CACHEABLE_SHEETS = {
   'SCHEDULED_LIVE_TESTS': true,
   'FEE_PLANS': true,
   'FEE_COUPONS': true,
-  'FRANCHISE_BRANCHES': true,
   'BATCH_MESSAGES': true,
   'BATCH_MESSAGE_REPLIES': true,
   'BATCH_POLL_OPTIONS': true,
@@ -4636,7 +4644,8 @@ var CACHEABLE_SHEETS = {
   'BOOKS': true,
   'BOOK_ORDERS': true,
   'BOOK_REVIEWS': true,
-  'BOOK_COUPONS': true
+  'BOOK_COUPONS': true,
+  'LIVE_CLASSES': true
 };
 
 // Fast non-cryptographic checksum to detect torn multi-chunk CacheService reads
@@ -5892,6 +5901,7 @@ function handleSignup(payload) {
   // Stage the pending signup record in CacheService with salted password hash only (never plaintext) until OTP verification.
   var signupOtpCode = generateSecureSixDigitOtp_();
   var signupWaOtpCode = waWebhookEnabled ? generateSecureSixDigitOtp_() : '';
+  var policyAcceptedAt = payload.policyAcceptedAt ? String(payload.policyAcceptedAt).trim() : (payload.termsAccepted ? createdDate : '');
   var pendingRecord = {
     userId: userId,
     name: name,
@@ -5904,7 +5914,9 @@ function handleSignup(payload) {
     defaultPerms: defaultPerms,
     batch: 'RP-Trail',
     otpCode: signupOtpCode,
-    waOtpCode: signupWaOtpCode
+    waOtpCode: signupWaOtpCode,
+    termsAcceptedAt: policyAcceptedAt,
+    refundPolicyAcceptedAt: policyAcceptedAt
   };
 
   var cache = DbConnectionManager.getCache();
@@ -6129,14 +6141,6 @@ function handleLogin(payload, isInternalTrustedCall) {
       }
 
       var incomingDeviceId = String(payload.deviceId || '').trim();
-      if (userPrefs && userPrefs.deviceBindingStrict === true && userPrefs.boundDeviceId && incomingDeviceId && String(userPrefs.boundDeviceId) !== incomingDeviceId) {
-        return {
-          success: false,
-          deviceLocked: true,
-          sessionInvalid: true,
-          message: '🔒 Cross-Device Hardware Lock Active: This account is locked to registered device [' + userPrefs.boundDeviceId + ']. Login on another device is restricted.'
-        };
-      }
 
       if (cache && !isSilentVerify) {
         cache.remove(rateKey);
@@ -6181,10 +6185,6 @@ function handleLogin(payload, isInternalTrustedCall) {
         delete userPrefs.adminVisiblePassword;
         needsFullRowSync = true;
       }
-      if (!userPrefs.boundDeviceId && incomingDeviceId) {
-        userPrefs.boundDeviceId = incomingDeviceId;
-        needsFullRowSync = true;
-      }
 
       // Enforce automatic switch to RP-Trail (Free Batch) if batch enrollment validity has expired
       var validityCheck = enforceBatchValidityAutoFreeTierForRow(user, rowIndex, userSheet, userPrefs);
@@ -6215,8 +6215,7 @@ function handleLogin(payload, isInternalTrustedCall) {
             validUntil: String(userPrefs.enrollmentValidUntil || (user.BatchValidUntil && user.BatchValidUntil !== '-' ? user.BatchValidUntil : '') || '').trim(),
             autoSwitchedToFreeTier: Boolean(userPrefs.autoSwitchedToFreeTier),
             previousBatch: userPrefs.previousBatch || '',
-            allDevicesLocked: false,
-            deviceBindingStrict: Boolean(userPrefs.deviceBindingStrict)
+            allDevicesLocked: false
           });
           loginCache.putAll(sessPutBatch, 1800);
           var longSessBatch = {};
@@ -6255,15 +6254,29 @@ function handleLogin(payload, isInternalTrustedCall) {
         } catch (_sfErr) {}
       }
 
-      if ((!isEmailVerified || !isMobileVerified) && !isSilentVerify && !payload.mfaVerified) {
-        if (!isEmailVerified) {
+      var requireStaff2faSetting = false;
+      if (roleVal === 'admin' || roleVal === 'superadmin') {
+        try {
+          var s2faRows = getSheetData('SETTINGS') || [];
+          for (var s2i = 0; s2i < s2faRows.length; s2i++) {
+            if (String(s2faRows[s2i].Key || '').toUpperCase().trim() === 'REQUIRE_STAFF_2FA') {
+              requireStaff2faSetting = /^(true|1|yes|on)$/i.test(String(s2faRows[s2i].Value || '').trim());
+              break;
+            }
+          }
+        } catch (_s2Err) {}
+      }
+      var staffNeeds2faNow = Boolean(requireStaff2faSetting && (roleVal === 'admin' || roleVal === 'superadmin') && !isSilentVerify && !trustedInternal && !payload.mfaVerified);
+
+      if (((!isEmailVerified || !isMobileVerified) || staffNeeds2faNow) && !isSilentVerify && !payload.mfaVerified) {
+        if (!isEmailVerified || staffNeeds2faNow) {
           var loginVerifyOtp = generateSecureSixDigitOtp_();
           if (loginCache) {
             loginCache.put('MFA_OTP_' + user.UserID, loginVerifyOtp, 600);
           }
           otpMailSent = sendPortalEmailNotification(
             user.Email,
-            'Verify Your Email ID (Login OTP) - RP Skill | Ranjan Pathshala',
+            (staffNeeds2faNow ? 'Staff 2FA Security Code' : 'Verify Your Email ID (Login OTP)') + ' - RP Skill | Ranjan Pathshala',
             'Hello ' + user.Name + ',\n\nYour email ID (' + user.Email + ') is not yet verified on RP Skill | Ranjan Pathshala.\n\nUse this 6-digit verification OTP to verify your Email ID during Login:\n\nOTP: ' + loginVerifyOtp + '\n\nValid for 10 minutes.\n\nRP Skill Security Cell',
             '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-top:4px solid #f59e0b;border-radius:12px;background:#ffffff;color:#0f172a;">' +
               '<h2 style="margin:0 0 10px 0;color:#d97706;font-size:18px;">Verify Your Email ID — Login Verification Code</h2>' +
@@ -6338,12 +6351,13 @@ function handleLogin(payload, isInternalTrustedCall) {
           for (var pk in p) { if (p.hasOwnProperty(pk) && pk !== 'adminVisiblePassword') cp[pk] = p[pk]; }
           return cp;
         })(userPrefs),
-        sessionToken: sessionToken,
+        sessionToken: staffNeeds2faNow ? '' : sessionToken,
         emailVerified: isEmailVerified,
         mobileVerified: isMobileVerified,
         whatsappOtpRequired: (waWebhookEnabled || requiresBulkMobileVer) && !isMobileVerified,
-        verificationRequired: (!isEmailVerified || !isMobileVerified),
-        emailVerificationRequired: !isEmailVerified,
+        verificationRequired: (!isEmailVerified || !isMobileVerified || staffNeeds2faNow),
+        staff2faRequired: staffNeeds2faNow,
+        emailVerificationRequired: (!isEmailVerified || staffNeeds2faNow),
         mobileVerificationRequired: !isMobileVerified,
         otpSent: otpMailSent,
         message: validityCheck.switched
@@ -6550,8 +6564,7 @@ function handleVerifySessionToken(payload) {
               autoSwitchedToFreeTier: Boolean(meta.autoSwitchedToFreeTier),
               previousBatch: String(meta.previousBatch || ''),
               activeDeviceId: expectedDev || deviceId || 'WEB',
-              allDevicesLocked: false,
-              deviceBindingStrict: Boolean(meta.deviceBindingStrict)
+              allDevicesLocked: false
             };
           }
         }
@@ -6668,8 +6681,7 @@ function handleVerifySessionToken(payload) {
             validUntil: rawValUntilSess,
             autoSwitchedToFreeTier: Boolean(uPrefs.autoSwitchedToFreeTier),
             previousBatch: uPrefs.previousBatch || '',
-            allDevicesLocked: Boolean(uPrefs && uPrefs.allDevicesLocked),
-            deviceBindingStrict: Boolean(uPrefs && uPrefs.deviceBindingStrict)
+            allDevicesLocked: Boolean(uPrefs && uPrefs.allDevicesLocked)
           }), 600);
         } catch (_reputSessErr) {}
       }
@@ -6694,8 +6706,7 @@ function handleVerifySessionToken(payload) {
         autoSwitchedToFreeTier: Boolean(uPrefs.autoSwitchedToFreeTier),
         previousBatch: uPrefs.previousBatch || '',
         activeDeviceId: cachedDev || deviceId || 'WEB',
-        allDevicesLocked: Boolean(uPrefs && uPrefs.allDevicesLocked),
-        deviceBindingStrict: Boolean(uPrefs && uPrefs.deviceBindingStrict)
+        allDevicesLocked: Boolean(uPrefs && uPrefs.allDevicesLocked)
       };
     }
   }
@@ -7088,8 +7099,6 @@ function handleUpdateProfile(payload) {
         'memberIncludeUpcoming': true,
         'feeStatus': true,
         'allDevicesLocked': true,
-        'deviceBindingStrict': true,
-        'boundDeviceId': true,
         'activeDeviceId': true,
         'mustChangePassword': true,
         'manuallyExpiredByAdmin': true,
@@ -7141,8 +7150,7 @@ function handleUpdateProfile(payload) {
             validUntil: String(existingPrefs.enrollmentValidUntil || ''),
             autoSwitchedToFreeTier: Boolean(existingPrefs.autoSwitchedToFreeTier),
             previousBatch: existingPrefs.previousBatch || '',
-            allDevicesLocked: Boolean(existingPrefs.allDevicesLocked),
-            deviceBindingStrict: Boolean(existingPrefs.deviceBindingStrict)
+            allDevicesLocked: Boolean(existingPrefs.allDevicesLocked)
           }), 1800);
         } catch (_rotSessErr) {}
       }
@@ -7373,7 +7381,7 @@ function handleGetDashboardData(payload) {
     'BATCH_MONITORS', 'BATCH_MESSAGES', 'BATCH_MESSAGE_REPLIES',
     'BATCH_POLL_OPTIONS', 'BATCH_POLL_VOTES', 'FEE_PLANS', 'FEE_COUPONS',
     'TELEGRAM_CHANNELS', 'USER_CLOUD_STATE', 'USER_WEAK_VAULT',
-    'USER_CBT_SAVED_MCQS', 'USER_CBT_MISTAKES', 'USER_PREFERENCES'
+    'USER_CBT_SAVED_MCQS', 'USER_CBT_MISTAKES', 'USER_PREFERENCES', 'LIVE_CLASSES'
   ]);
   var announcements = getSheetData('ANNOUNCEMENTS').slice().reverse();
   var homework = getSheetData('HOMEWORK').slice().reverse();
@@ -7701,6 +7709,11 @@ function handleGetDashboardData(payload) {
     batchMetaMap: batchMetaMap,
     feeConfig: feeConfig,
     userFeeReceipts: userFeeReceipts,
+    liveClasses: (function() {
+      try {
+        return filterLiveClassesForCallerServer_(readLiveClassesServer_(), callerRole, callerBatchesForMonLower);
+      } catch (_lcErr) { return []; }
+    })(),
     stats: (function() {
       var dashUsersSummary = computePortalActiveAndTotalUsersSummary_(usersList);
       return {
@@ -9420,23 +9433,28 @@ function handleSubmitFeedback(payload) {
       } catch (_pdfAttErr) {}
     }
   }
+  var ticketNowIso = new Date().toISOString();
   appendMappedSheetRow(sheet, 'FEEDBACK', {
     'ID': id,
     'UserID': defaultDash(effectiveUserId),
     'UserName': sanitizeInput(payload.userName),
     'Category': sanitizeInput(payload.category),
     'Message': sanitizeInput(payload.message),
-    'SubmittedDate': new Date().toISOString(),
+    'SubmittedDate': ticketNowIso,
     'AdminResponse': '-',
     'AttachmentUrl': attachmentUrl,
-    'AttachmentName': attachmentName
+    'AttachmentName': attachmentName,
+    'TicketStatus': 'Open',
+    'UpdatedAt': ticketNowIso
   });
   invalidateSheetCache('FEEDBACK');
   return {
     success: true,
     feedbackId: id,
+    ticketId: id.replace(/^FBD-/, 'RP-TKT-'),
+    ticketStatus: 'Open',
     attachmentUrl: attachmentUrl !== '-' ? attachmentUrl : '',
-    message: 'Your support ticket has been submitted successfully.'
+    message: 'Your support ticket (' + id.replace(/^FBD-/, 'RP-TKT-') + ') has been submitted successfully.'
   };
 }
 
@@ -9630,12 +9648,288 @@ function handleAdminReplyFeedback(payload) {
           return { success: false, message: 'Restricted: You can only reply to Help Desk tickets from your allowed batch(es).' };
         }
       }
-      setRowNamedColumns(sheet, 'FEEDBACK', i + 1, { 'AdminResponse': adminResponse });
+      var rawTicketStatus = String(payload.ticketStatus || 'Resolved').trim().toLowerCase();
+      var nextTicketStatus = rawTicketStatus === 'open'
+        ? 'Open'
+        : (rawTicketStatus === 'in progress' || rawTicketStatus === 'in_progress' ? 'In Progress' : 'Resolved');
+      var replyNowIso = new Date().toISOString();
+      setRowNamedColumns(sheet, 'FEEDBACK', i + 1, {
+        'AdminResponse': adminResponse,
+        'TicketStatus': nextTicketStatus,
+        'UpdatedAt': replyNowIso
+      });
       invalidateSheetCache('FEEDBACK');
-      return { success: true, message: 'Admin response saved successfully.' };
+      handleLogActivity({
+        userId: callerId || 'ADMIN',
+        userName: (callerRec && callerRec.Name) ? callerRec.Name : (payload.actorName || 'Admin'),
+        userRole: callerRole || 'admin',
+        activityType: 'FEEDBACK_REPLY',
+        details: 'Replied to ticket ' + String(feedbackId).replace(/^FBD-/, 'RP-TKT-') + ' (' + nextTicketStatus + ')'
+      });
+      return { success: true, ticketStatus: nextTicketStatus, updatedAt: replyNowIso, message: 'Admin response saved (' + nextTicketStatus + ').' };
     }
   }
   return { success: false, message: 'Feedback item not found.' };
+}
+
+function readLiveClassesServer_() {
+  var rows = [];
+  try { rows = getSheetData('LIVE_CLASSES') || []; } catch (_e) { rows = []; }
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (!r) continue;
+    var title = sanitizeInput(String(r.Title || r.title || '').trim());
+    var rawUrl = String(r.MeetingUrl || r.meetingUrl || '').trim();
+    var rawRecUrl = String(r.RecordingUrl || r.recordingUrl || '').trim();
+    var hasMeeting = /^https?:\/\//i.test(rawUrl);
+    var hasRecording = /^https?:\/\//i.test(rawRecUrl);
+    if (!title || (!hasMeeting && !hasRecording)) continue;
+    var stRaw = String(r.Status || 'Scheduled').trim();
+    var stClean = /live/i.test(stRaw) ? 'Live Now' : (/comp/i.test(stRaw) ? 'Completed' : 'Scheduled');
+    out.push({
+      classId: String(r.ClassID || r.classId || ('LC-' + i)).trim(),
+      title: title,
+      batchName: sanitizeInput(String(r.BatchName || r.batchName || 'ALL').trim()) || 'ALL',
+      instructorName: sanitizeInput(String(r.InstructorName || r.instructorName || 'RP Faculty').trim()) || 'RP Faculty',
+      platform: sanitizeInput(String(r.Platform || r.platform || 'Zoom').trim()) || 'Zoom',
+      meetingUrl: hasMeeting ? rawUrl : rawRecUrl,
+      recordingUrl: hasRecording ? rawRecUrl : '',
+      recordingNotes: sanitizeInput(String(r.RecordingNotes || r.recordingNotes || '').trim()).slice(0, 240),
+      scheduledDate: sanitizeInput(String(r.ScheduledDate || r.scheduledDate || '').trim()),
+      startTime: extractHhMmFromSheetValue_(r.StartTime || r.startTime || '') || sanitizeInput(String(r.StartTime || r.startTime || '').trim()),
+      durationMins: Math.max(10, Math.min(360, parseInt(r.DurationMins || 60, 10) || 60)),
+      status: stClean,
+      updatedAt: String(r.UpdatedAt || '')
+    });
+  }
+  return out;
+}
+
+function filterLiveClassesForCallerServer_(classesList, roleStr, batchesLower) {
+  var roleLow = String(roleStr || 'user').toLowerCase().trim();
+  if (roleLow === 'admin' || roleLow === 'superadmin' || roleLow === 'member') {
+    return classesList;
+  }
+  var bArr = Array.isArray(batchesLower) ? batchesLower : [];
+  return (Array.isArray(classesList) ? classesList : []).filter(function(cls) {
+    if (!cls || !cls.meetingUrl) return false;
+    var bStr = String(cls.batchName || 'ALL').trim().toUpperCase();
+    if (!bStr || bStr === 'ALL' || bStr === 'ALL_BATCHES') return true;
+    var parts = String(cls.batchName || '').split(',').map(function(x) { return x.trim().toLowerCase(); }).filter(Boolean);
+    for (var pi = 0; pi < parts.length; pi++) {
+      if (bArr.indexOf(parts[pi]) !== -1) return true;
+    }
+    return false;
+  });
+}
+
+function handleGetLiveClasses(payload) {
+  payload = payload || {};
+  var roleLow = String(payload._verifiedRole || 'guest').toLowerCase().trim();
+  var uid = String(payload._verifiedUserId || '').trim();
+  var classes = readLiveClassesServer_();
+  if (roleLow === 'admin' || roleLow === 'superadmin' || roleLow === 'member') {
+    return { success: true, liveClasses: classes };
+  }
+  var batchesLower = [];
+  if (uid) {
+    try {
+      var ctx = resolveCallerContextForMaterials_({ _verifiedUserId: uid, _verifiedRole: roleLow });
+      if (ctx && Array.isArray(ctx.batchesLower)) batchesLower = ctx.batchesLower;
+    } catch (_e) {}
+  }
+  return { success: true, liveClasses: filterLiveClassesForCallerServer_(classes, roleLow, batchesLower) };
+}
+
+function handleSaveLiveClasses(payload) {
+  payload = payload || {};
+  var incoming = Array.isArray(payload.liveClasses) ? payload.liveClasses : [];
+  var nowIso = new Date().toISOString();
+  var cleaned = [];
+  for (var i = 0; i < incoming.length && cleaned.length < 100; i++) {
+    var item = incoming[i];
+    if (!item || typeof item !== 'object') continue;
+    var title = sanitizeInput(String(item.title || item.Title || '').trim()).slice(0, 140);
+    var url = String(item.meetingUrl || item.MeetingUrl || item.url || '').trim();
+    var recUrl = String(item.recordingUrl || item.RecordingUrl || item.replayUrl || '').trim();
+    var hasValidUrl = /^https?:\/\/[^\s"'<>]+$/i.test(url);
+    var hasValidRec = /^https?:\/\/[^\s"'<>]+$/i.test(recUrl);
+    if (!title || (!hasValidUrl && !hasValidRec)) continue;
+    var stRaw = String(item.status || item.Status || 'Scheduled').trim();
+    var stClean = /live/i.test(stRaw) ? 'Live Now' : (/comp/i.test(stRaw) ? 'Completed' : 'Scheduled');
+    cleaned.push({
+      ClassID: sanitizeInput(String(item.classId || item.ClassID || ('LC-' + Date.now() + '-' + i)).trim()),
+      Title: title,
+      BatchName: sanitizeInput(String(item.batchName || item.BatchName || 'ALL').trim()) || 'ALL',
+      InstructorName: sanitizeInput(String(item.instructorName || item.InstructorName || 'RP Faculty').trim()) || 'RP Faculty',
+      Platform: sanitizeInput(String(item.platform || item.Platform || 'Zoom').trim()) || 'Zoom',
+      MeetingUrl: hasValidUrl ? url : recUrl,
+      RecordingUrl: hasValidRec ? recUrl : '',
+      RecordingNotes: sanitizeInput(String(item.recordingNotes || item.RecordingNotes || '').trim()).slice(0, 240),
+      ScheduledDate: sanitizeInput(String(item.scheduledDate || item.ScheduledDate || '').trim()),
+      StartTime: sanitizeInput(String(item.startTime || item.StartTime || '').trim()),
+      DurationMins: Math.max(10, Math.min(360, parseInt(item.durationMins || item.DurationMins || 60, 10) || 60)),
+      Status: stClean,
+      UpdatedAt: nowIso
+    });
+  }
+  replaceSheetTabularRows('LIVE_CLASSES', cleaned);
+  invalidateSheetCache('LIVE_CLASSES');
+  handleLogActivity({
+    userId: payload._verifiedUserId || 'ADMIN',
+    userName: payload.actorName || payload.requesterName || 'Admin',
+    userRole: payload._verifiedRole || 'admin',
+    activityType: 'LIVE_CLASS_UPDATED',
+    details: 'Updated Live Online Classes schedule (' + cleaned.length + ' active link(s))'
+  });
+  return { success: true, liveClasses: readLiveClassesServer_(), message: 'Live Online Class links saved.' };
+}
+
+function handleRecordLiveClassJoin(payload) {
+  payload = payload || {};
+  var uid = String(payload._verifiedUserId || payload.userId || '').trim();
+  if (!uid) return { success: false, message: 'User authentication required.' };
+  var title = sanitizeInput(String(payload.title || 'Live Session').trim()).slice(0, 120);
+  var batch = sanitizeInput(String(payload.batchName || 'ALL').trim()).slice(0, 60);
+  var classId = sanitizeInput(String(payload.classId || '').trim()).slice(0, 60);
+  handleLogActivity({
+    userId: uid,
+    userName: sanitizeInput(String(payload.userName || uid).trim()),
+    userRole: String(payload._verifiedRole || 'user'),
+    activityType: 'LIVE_CLASS_JOINED',
+    details: 'Joined Online Live Class: ' + title + ' (Batch: ' + batch + (classId ? ' · ID: ' + classId : '') + ')'
+  });
+  return { success: true, message: 'Live class attendance recorded.' };
+}
+
+function timingSafeEqualStr_(a, b) {
+  var sa = String(a || '');
+  var sb = String(b || '');
+  if (!sa || !sb || sa.length !== sb.length) return false;
+  var diff = 0;
+  for (var i = 0; i < sa.length; i++) {
+    diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function handleGetStaffSecuritySettings(payload) {
+  var settings = getSheetData('SETTINGS') || [];
+  var requireStaff2fa = false;
+  for (var i = 0; i < settings.length; i++) {
+    if (String(settings[i].Key || '').toUpperCase().trim() === 'REQUIRE_STAFF_2FA') {
+      requireStaff2fa = /^(true|1|yes|on)$/i.test(String(settings[i].Value || '').trim());
+      break;
+    }
+  }
+  var autoStat = { enabled: false, frequency: 'off', lastRunAt: '' };
+  try {
+    var stRes = handleGetSystemAutomationStatus({});
+    if (stRes && stRes.automations && stRes.automations.cloudBackup) {
+      autoStat = stRes.automations.cloudBackup;
+    }
+  } catch (_e) {}
+  return {
+    success: true,
+    requireStaff2fa: requireStaff2fa,
+    backupStatus: autoStat
+  };
+}
+
+function handleSaveStaffSecuritySettings(payload) {
+  payload = payload || {};
+  var enabled = Boolean(payload.requireStaff2fa === true);
+  upsertSettingsScalarMap({ 'REQUIRE_STAFF_2FA': enabled ? 'true' : 'false' });
+  handleLogActivity({
+    userId: payload._verifiedUserId || 'SUPERADMIN',
+    userName: payload.actorName || payload.requesterName || 'Superadmin',
+    userRole: payload._verifiedRole || 'superadmin',
+    activityType: 'SECURITY_POLICY_UPDATED',
+    details: 'Updated Staff 2FA Enforcement policy: ' + (enabled ? 'ENFORCED' : 'OPTIONAL')
+  });
+  return {
+    success: true,
+    requireStaff2fa: enabled,
+    message: enabled ? 'Staff 2FA enforcement enabled.' : 'Staff 2FA set to optional.'
+  };
+}
+
+function runScheduledPlanExpiryRemindersTrigger() {
+  try {
+    return handleSendPlanExpiryRemindersNow({ _internalTrigger: true });
+  } catch (err) {
+    Logger.log('runScheduledPlanExpiryRemindersTrigger error: ' + err.toString());
+    return { success: false, message: err.toString() };
+  }
+}
+
+function handleSendPlanExpiryRemindersNow(payload) {
+  payload = payload || {};
+  var users = getSheetData('USERS') || [];
+  var cache = DbConnectionManager.getCache();
+  var tz = DbConnectionManager.getTimeZone();
+  var todayYmd = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var nowParts = todayYmd.split('-');
+  var todayMid = new Date(parseInt(nowParts[0], 10), parseInt(nowParts[1], 10) - 1, parseInt(nowParts[2], 10)).getTime();
+  var sentCount = 0;
+  var skippedCount = 0;
+  var dueList = [];
+
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i];
+    if (!u) continue;
+    var roleLow = String(u.Role || 'user').toLowerCase().trim();
+    if (roleLow === 'admin' || roleLow === 'superadmin') continue;
+    var email = String(u.Email || '').trim();
+    if (!email || email.indexOf('@') === -1) continue;
+    var uid = String(u.UserID || '').trim();
+    var prefs = readUserSettingsFromRow(u, false) || {};
+    var validCand = String(prefs.membershipValidUntil || prefs.enrollmentValidUntil || (u.BatchValidUntil && u.BatchValidUntil !== '-' ? u.BatchValidUntil : '') || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(validCand)) continue;
+    var vp = validCand.split('-');
+    var expMid = new Date(parseInt(vp[0], 10), parseInt(vp[1], 10) - 1, parseInt(vp[2], 10)).getTime();
+    var daysLeft = Math.round((expMid - todayMid) / 86400000);
+    if (daysLeft !== 7 && daysLeft !== 3 && daysLeft !== 1 && daysLeft !== 0) continue;
+
+    var dedupKey = 'EXP_REM_' + todayYmd + '_' + uid + '_' + daysLeft;
+    if (cache && cache.get(dedupKey)) {
+      skippedCount++;
+      continue;
+    }
+    var planLabel = String(prefs.membershipPlan || u.Batch || 'Assigned Plan').trim();
+    var whenText = daysLeft === 0 ? 'today' : ('in ' + daysLeft + ' day' + (daysLeft === 1 ? '' : 's'));
+    dueList.push({ uid: uid, email: email, name: u.Name || uid, planLabel: planLabel, validCand: validCand, daysLeft: daysLeft, whenText: whenText, dedupKey: dedupKey });
+  }
+
+  for (var d = 0; d < dueList.length && d < 120; d++) {
+    var item = dueList[d];
+    try {
+      var ok = sendPortalEmailNotification(
+        item.email,
+        'Plan Expiry Reminder (' + item.whenText + ') — RP Skill | Ranjan Pathshala',
+        'Hello ' + item.name + ',\n\nYour RP Skill access (' + item.planLabel + ') expires ' + item.whenText + ' on ' + item.validCand + '.\n\nRenew online inside Profile → Buy Batches & Plans to continue uninterrupted dictations, typing tests, and live doubt sessions.\n\nRP Skill Team',
+        '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-top:4px solid #d97706;border-radius:12px;">' +
+          '<h3 style="margin:0 0 8px 0;color:#b45309;">Plan Expiry Reminder</h3>' +
+          '<p style="font-size:14px;color:#334155;line-height:1.5;">Hello <strong>' + escapeTelegramHtml(item.name) + '</strong>, your access for <strong>' + escapeTelegramHtml(item.planLabel) + '</strong> expires <strong>' + escapeTelegramHtml(item.whenText) + '</strong> (' + escapeTelegramHtml(item.validCand) + ').</p>' +
+          '<p style="font-size:13px;color:#475569;">Visit <strong>Profile → Buy Batches &amp; Plans</strong> to renew online without interrupting your practice streak.</p>' +
+        '</div>'
+      );
+      if (ok) {
+        sentCount++;
+        if (cache) cache.put(item.dedupKey, '1', 86400);
+      }
+    } catch (_mailErr) {}
+  }
+
+  upsertSettingsScalarMap({ 'EXPIRY_REMINDER_LAST_RUN': new Date().toISOString() });
+  return {
+    success: true,
+    eligibleCount: dueList.length,
+    sentCount: sentCount,
+    skippedCount: skippedCount,
+    message: 'Processed ' + dueList.length + ' expiring plan(s) (7/3/1/0-day windows): ' + sentCount + ' sent, ' + skippedCount + ' already reminded today.'
+  };
 }
 
 function handleGetAdminData(payload) {
@@ -9679,16 +9973,46 @@ function handleGetAdminData(payload) {
       }
     } catch (_snapReadErr) {}
   }
-  // Preload only sheets actually read by handleGetAdminData (Books, Franchise, Shorthand Pads load lazily per subtab)
-  preloadCachedSheetsBatch_([
-    'USERS', 'ACTIVITY_LOGS', 'FEEDBACK', 'MATERIALS', 'TEST_HISTORY',
+  // Compute date/pagination flags BEFORE preloading so fast-tail reads for ACTIVITY_LOGS/TEST_HISTORY are never defeated by full-sheet preloads
+  var earlyDaysWindow = Math.max(0, parseInt(payload.daysWindow || 0, 10) || 0);
+  var earlyStartDateStr = String(payload.startDate || '').trim();
+  var earlyEndDateStr = String(payload.endDate || '').trim();
+  var earlyHasDateBounds = Boolean(earlyStartDateStr || earlyEndDateStr || earlyDaysWindow > 0);
+  var earlyHasLogsCursor = payload.logsCursor !== undefined && payload.logsCursor !== null && payload.logsCursor !== '';
+  var earlyLogsPage = Math.max(1, parseInt(payload.logsPage || 1, 10) || 1);
+  var earlyLogsLimit = Math.min(500, Math.max(25, parseInt(payload.logsLimit || 150, 10) || 150));
+  var earlyLogsStart = earlyHasLogsCursor ? Math.max(0, parseInt(payload.logsCursor, 10) || 0) : ((earlyLogsPage - 1) * earlyLogsLimit);
+  var earlyUseFastLogsTail = !earlyHasDateBounds && earlyLogsStart === 0;
+  var earlyHasHistoryCursor = payload.historyCursor !== undefined && payload.historyCursor !== null && payload.historyCursor !== '';
+  var earlyHistoryPage = Math.max(1, parseInt(payload.historyPage || 1, 10) || 1);
+  var earlyHistoryLimit = Math.min(500, Math.max(25, parseInt(payload.historyLimit || 150, 10) || 150));
+  var earlyHistoryStart = earlyHasHistoryCursor ? Math.max(0, parseInt(payload.historyCursor, 10) || 0) : ((earlyHistoryPage - 1) * earlyHistoryLimit);
+  var earlyUseFastHistoryTail = !earlyHasDateBounds && earlyHistoryStart === 0;
+  var earlyCachedAttMap = null;
+  if (!earlyHasDateBounds) {
+    try {
+      var earlyAttCache = CacheService.getScriptCache();
+      var earlyCachedAttRaw = earlyAttCache ? cacheGetChunked(earlyAttCache, attMapKey) : null;
+      if (earlyCachedAttRaw) earlyCachedAttMap = JSON.parse(earlyCachedAttRaw);
+    } catch (_earlyAttErr) {
+      earlyCachedAttMap = null;
+    }
+  }
+  // Preload only sheets actually read on this path (excludes unused batch-chat sheets & skips full ACTIVITY_LOGS/TEST_HISTORY when fast-tail applies)
+  var adminPreloadSheets = [
+    'USERS', 'FEEDBACK', 'MATERIALS',
     'HOMEWORK', 'ANNOUNCEMENTS', 'SUBTABS', 'SETTINGS', 'FEE_LEDGER',
-    'DAILY_GOALS', 'EVALUATION_RULES', 'INSTITUTE_BATCHES',
-    'BATCH_MONITORS', 'BATCH_MESSAGES', 'BATCH_MESSAGE_REPLIES',
-    'BATCH_POLL_OPTIONS', 'BATCH_POLL_VOTES', 'SCHEDULED_LIVE_TESTS',
+    'EVALUATION_RULES', 'INSTITUTE_BATCHES',
+    'BATCH_MONITORS', 'SCHEDULED_LIVE_TESTS',
     'DASHBOARD_BANNERS', 'DATE_BANNERS', 'FEE_PLANS', 'FEE_COUPONS',
     'TELEGRAM_CHANNELS'
-  ]);
+  ];
+  if (!earlyUseFastLogsTail) adminPreloadSheets.push('ACTIVITY_LOGS');
+  if (!earlyUseFastHistoryTail) adminPreloadSheets.push('TEST_HISTORY');
+  if (earlyHasDateBounds || !earlyCachedAttMap || typeof earlyCachedAttMap !== 'object') {
+    adminPreloadSheets.push('DAILY_GOALS');
+  }
+  preloadCachedSheetsBatch_(adminPreloadSheets);
   // Automatically sweep expired batch enrollments into Free Tier at most once every 30 minutes (keeps Admin Panel load fast)
   try {
     var sweepCache = CacheService.getScriptCache();
@@ -9754,8 +10078,6 @@ function handleGetAdminData(payload) {
     safeUser.PreviousBatch = (prefs && prefs.previousBatch) ? String(prefs.previousBatch) : '';
     safeUser.OnboardedViaCsv = Boolean(prefs && prefs.onboardedViaCsv === true);
     safeUser.AllDevicesLocked = Boolean((prefs && prefs.allDevicesLocked === true) || String(safeUser.Status || '').toLowerCase() === 'locked');
-    safeUser.DeviceBindingStrict = Boolean(prefs && prefs.deviceBindingStrict === true);
-    safeUser.BoundDeviceId = (prefs && prefs.boundDeviceId) ? String(prefs.boundDeviceId) : '';
     safeUser.ActiveDeviceId = (prefs && prefs.activeDeviceId) ? String(prefs.activeDeviceId) : '';
     return safeUser;
   });
@@ -9844,6 +10166,10 @@ function handleGetAdminData(payload) {
       resolvedB = fbUserBatchByUid[String(copy.UserID || '').trim().toLowerCase()] || fbUserBatchByName[String(copy.UserName || '').trim().toLowerCase()] || 'RP-Trail';
     }
     copy.Batch = resolvedB;
+    var hasFbRep = Boolean(copy.AdminResponse && String(copy.AdminResponse).trim() !== '' && String(copy.AdminResponse).trim() !== '-');
+    if (!copy.TicketStatus || copy.TicketStatus === '-') {
+      copy.TicketStatus = hasFbRep ? 'Resolved' : 'Open';
+    }
     return copy;
   });
   if (callerAdminScope.isRestricted) {
@@ -10030,18 +10356,11 @@ function handleGetAdminData(payload) {
   var contentAutoDeletePolicy = parseContentAutoDeletePolicy(settings);
   var adminAutoSched = parseAutoSendScheduleSettings_(settings);
 
-  // Build uncapped per-user daily attendance map (5-min ScriptCache for fast Admin Panel loads)
+  // Build uncapped per-user daily attendance map (5-min ScriptCache for fast Admin Panel loads; reuse earlyCachedAttMap)
   var hasDateBounds = (startBoundMs > 0 || endBoundMs > 0);
-  var attendanceActivityMap = null;
-  if (!hasDateBounds) {
-    try {
-      var attCache = CacheService.getScriptCache();
-      var cachedAtt = attCache ? cacheGetChunked(attCache, attMapKey) : null;
-      if (cachedAtt) attendanceActivityMap = JSON.parse(cachedAtt);
-    } catch (_attCacheErr) {
-      attendanceActivityMap = null;
-    }
-  }
+  var attendanceActivityMap = (!hasDateBounds && earlyCachedAttMap && typeof earlyCachedAttMap === 'object')
+    ? earlyCachedAttMap
+    : null;
   if (!attendanceActivityMap || typeof attendanceActivityMap !== 'object') {
     if (!hasDateBounds && users.length === 0 && allHistory.length === 0 && allLogs.length === 0) {
       attendanceActivityMap = {};
@@ -10192,7 +10511,8 @@ function handleGetAdminData(payload) {
     weeklyAutoConfig: adminAutoSched.weeklyAutoConfig,
     dailyAutoConfig: adminAutoSched.dailyAutoConfig,
     liveRankAutoConfig: adminAutoSched.liveRankAutoConfig,
-    roleAlertConfig: adminAutoSched.roleAlertConfig
+    roleAlertConfig: adminAutoSched.roleAlertConfig,
+    liveClasses: readLiveClassesServer_()
   };
   if (isDefaultAdminSnap) {
     try {
@@ -10461,7 +10781,7 @@ function handleUpdateUserRoleStatus(payload) {
         roleExtraCols['Batch'] = normalizedNewBatchesStr;
         users[i].Batch = normalizedNewBatchesStr;
       }
-      if (userBatch !== undefined || studentTabPermissions !== undefined || payload.allDevicesLocked !== undefined || payload.deviceBindingStrict !== undefined || payload.resetDeviceLock === true || newRole === 'member' || payload.memberAccessScope !== undefined) {
+      if (userBatch !== undefined || studentTabPermissions !== undefined || payload.allDevicesLocked !== undefined || payload.resetDeviceLock === true || newRole === 'member' || payload.memberAccessScope !== undefined) {
         var existingPrefs = readUserSettingsFromRow(users[i], false);
         if (studentTabPermissions !== undefined) {
           existingPrefs.allowedPortalTabs = studentTabPermissions;
@@ -10511,11 +10831,7 @@ function handleUpdateUserRoleStatus(payload) {
             lockCache.remove('LOCKED_USER_' + targetUserId);
           }
         }
-        if (payload.deviceBindingStrict !== undefined) {
-          existingPrefs.deviceBindingStrict = Boolean(payload.deviceBindingStrict);
-        }
         if (payload.resetDeviceLock === true) {
-          existingPrefs.boundDeviceId = '';
           existingPrefs.activeDeviceId = '';
         }
         if (newRole) users[i].Role = newRole;
@@ -10615,7 +10931,6 @@ function handleLockUserDevices(payload) {
   var lockAll = payload.lockAllDevices !== undefined
     ? Boolean(payload.lockAllDevices)
     : (lockModeUpper === 'LOCK_ALL');
-  var strictBind = payload.deviceBindingStrict !== undefined ? Boolean(payload.deviceBindingStrict) : undefined;
   var resetDevice = Boolean(payload.resetDeviceLock);
   var forceLogoutAll = Boolean(payload.forceLogoutAllDevices);
 
@@ -10653,11 +10968,7 @@ function handleLockUserDevices(payload) {
       if (hasExplicitLockAll) {
         prefs.allDevicesLocked = lockAll;
       }
-      if (strictBind !== undefined) {
-        prefs.deviceBindingStrict = strictBind;
-      }
       if (resetDevice) {
-        prefs.boundDeviceId = '';
         prefs.activeDeviceId = '';
       }
       var lockExtraCols = {};
@@ -10688,18 +10999,16 @@ function handleLockUserDevices(payload) {
         userId: payload.actorId || 'ADMIN',
         userName: payload.actorName || 'Admin/Superadmin',
         activityType: 'CROSS_DEVICE_USER_LOCK',
-        details: 'Device lock updated for ' + (users[i].Name || targetUserId) + ': LockAllDevices=' + Boolean(prefs.allDevicesLocked) + ', StrictSingleDeviceBind=' + Boolean(prefs.deviceBindingStrict)
+        details: 'Session lock updated for ' + (users[i].Name || targetUserId) + ': LockAllDevices=' + Boolean(prefs.allDevicesLocked) + (forceLogoutAll ? ', ForceLogoutAll=true' : '')
       });
 
       return {
         success: true,
         targetUserId: targetUserId,
         allDevicesLocked: Boolean(prefs.allDevicesLocked),
-        deviceBindingStrict: Boolean(prefs.deviceBindingStrict),
-        boundDeviceId: prefs.boundDeviceId || '',
         message: lockAll
-          ? ('🔒 Locked ' + (users[i].Name || targetUserId) + ' across ALL devices immediately.')
-          : (forceLogoutAll ? '⚡ Terminated active sessions across all devices.' : '🔓 Device lock settings updated successfully.')
+          ? ('🔒 Locked ' + (users[i].Name || targetUserId) + ' across ALL sessions immediately.')
+          : (forceLogoutAll ? '⚡ Terminated active sessions across all browsers/devices.' : '🔓 Session lock settings updated successfully.')
       };
     }
   }
@@ -13637,6 +13946,10 @@ function handleVerifyMfaOtp(payload) {
             mfaEnabled: false,
             verifiedAt: new Date().toISOString()
           };
+          if (pending.termsAcceptedAt) {
+            verifiedPrefsObj.termsAcceptedAt = String(pending.termsAcceptedAt);
+            verifiedPrefsObj.refundPolicyAcceptedAt = String(pending.refundPolicyAcceptedAt || pending.termsAcceptedAt);
+          }
           appendUserRowClean(sheet, {
             UserID: pending.userId,
             Name: pending.name,
@@ -13741,8 +14054,8 @@ function handleVerifyMfaOtp(payload) {
         return { success: false, verified: false, message: 'Please enter the 6-digit WhatsApp Mobile OTP sent to your registered mobile number.' };
       }
 
-      var emailMatched = Boolean(code && cachedOtp && String(cachedOtp).trim() === code);
-      var mobileMatched = Boolean(mobileOtpCode && cachedWaOtp && String(cachedWaOtp).trim() === mobileOtpCode);
+      var emailMatched = Boolean(code && cachedOtp && timingSafeEqualStr_(String(cachedOtp).trim(), code));
+      var mobileMatched = Boolean(mobileOtpCode && cachedWaOtp && timingSafeEqualStr_(String(cachedWaOtp).trim(), mobileOtpCode));
       var emailOk = emailAlreadyVerified ? (!code || emailMatched) : emailMatched;
       var mobileOk = (mandatoryMobileVer && waWebhookEnabled && !(prefs && prefs.mobileVerified === true))
         ? mobileMatched
@@ -16221,8 +16534,6 @@ function handleSyncUserCloudState(payload) {
     'memberIncludeUpcoming': true,
     'feeStatus': true,
     'allDevicesLocked': true,
-    'deviceBindingStrict': true,
-    'boundDeviceId': true,
     'activeDeviceId': true,
     'mustChangePassword': true,
     'manuallyExpiredByAdmin': true,
@@ -18161,7 +18472,8 @@ function handleGetSystemAutomationStatus(payload) {
     cloudBackup: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '', savedInSheets: false, triggerActive: false },
     testHistoryArchival: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '', savedInSheets: false, triggerActive: false },
     activityLogArchival: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '', savedInSheets: false, triggerActive: false },
-    liveTestReminders: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '', savedInSheets: false, triggerActive: false }
+    liveTestReminders: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '', savedInSheets: false, triggerActive: false },
+    planExpiryReminders: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '', savedInSheets: false, triggerActive: false }
   };
 
   var settings = getSheetData('SETTINGS') || [];
@@ -18191,6 +18503,7 @@ function handleGetSystemAutomationStatus(payload) {
   hydrateTaskFromSheets(status.testHistoryArchival, 'HISTORY_ARCHIVAL_FREQ', 'HISTORY_ARCHIVAL_LAST_RUN', 'HISTORY_ARCHIVAL_MANUAL_DT');
   hydrateTaskFromSheets(status.activityLogArchival, 'ACTIVITY_ARCHIVAL_FREQ', 'ACTIVITY_ARCHIVAL_LAST_RUN', 'ACTIVITY_ARCHIVAL_MANUAL_DT');
   hydrateTaskFromSheets(status.liveTestReminders, 'LIVE_REMINDER_FREQ', 'LIVE_REMINDER_TRIGGER_LAST_RUN', 'LIVE_REMINDER_MANUAL_DT');
+  hydrateTaskFromSheets(status.planExpiryReminders, 'EXPIRY_REMINDER_FREQ', 'EXPIRY_REMINDER_LAST_RUN', 'EXPIRY_REMINDER_MANUAL_DT');
 
   var triggerWarning = '';
   try {
@@ -18221,6 +18534,12 @@ function handleGetSystemAutomationStatus(payload) {
         if (!status.liveTestReminders.frequency || status.liveTestReminders.frequency === 'off') {
           status.liveTestReminders.frequency = 'every_15m';
         }
+      } else if (fn === 'runScheduledPlanExpiryRemindersTrigger') {
+        status.planExpiryReminders.enabled = true;
+        status.planExpiryReminders.triggerActive = true;
+        if (!status.planExpiryReminders.frequency || status.planExpiryReminders.frequency === 'off') {
+          status.planExpiryReminders.frequency = 'daily';
+        }
       }
     }
   } catch (err) {
@@ -18246,19 +18565,22 @@ function handleConfigureSystemAutomationTriggers(payload) {
     cloudBackup: 'runScheduledCloudSpreadsheetBackupTrigger',
     testHistoryArchival: 'runScheduledTestHistoryArchivalTrigger',
     activityLogArchival: 'runMonthlyActivityLogsArchivalTrigger',
-    liveTestReminders: 'runScheduledLiveTestAutoReminderTrigger'
+    liveTestReminders: 'runScheduledLiveTestAutoReminderTrigger',
+    planExpiryReminders: 'runScheduledPlanExpiryRemindersTrigger'
   };
   var freqKeyMap = {
     cloudBackup: 'AUTO_BACKUP_FREQ',
     testHistoryArchival: 'HISTORY_ARCHIVAL_FREQ',
     activityLogArchival: 'ACTIVITY_ARCHIVAL_FREQ',
-    liveTestReminders: 'LIVE_REMINDER_FREQ'
+    liveTestReminders: 'LIVE_REMINDER_FREQ',
+    planExpiryReminders: 'EXPIRY_REMINDER_FREQ'
   };
   var manualKeyMap = {
     cloudBackup: 'AUTO_BACKUP_MANUAL_DT',
     testHistoryArchival: 'HISTORY_ARCHIVAL_MANUAL_DT',
     activityLogArchival: 'ACTIVITY_ARCHIVAL_MANUAL_DT',
-    liveTestReminders: 'LIVE_REMINDER_MANUAL_DT'
+    liveTestReminders: 'LIVE_REMINDER_MANUAL_DT',
+    planExpiryReminders: 'EXPIRY_REMINDER_MANUAL_DT'
   };
   var handlerFn = handlerMap[task];
   if (!handlerFn) {
@@ -18303,6 +18625,11 @@ function handleConfigureSystemAutomationTriggers(payload) {
       settingsUpdate['LIVE_REMINDER_FREQ'] = normalizedFreq;
       settingsUpdate['LIVE_REMINDER_MANUAL_DT'] = '';
       label = 'Auto Live Test Reminder & Result Publisher enabled (Checks every ' + minsStep + ' minutes).';
+    } else if (task === 'planExpiryReminders') {
+      normalizedFreq = 'daily';
+      settingsUpdate['EXPIRY_REMINDER_FREQ'] = 'daily';
+      settingsUpdate['EXPIRY_REMINDER_MANUAL_DT'] = '';
+      label = 'Daily Plan Expiry Reminders (7/3/1-day & expiry day) enabled at 9:00 AM.';
     }
   } else {
     normalizedFreq = 'off';
@@ -18338,6 +18665,8 @@ function handleConfigureSystemAutomationTriggers(payload) {
       } else if (task === 'liveTestReminders') {
         var stepMins = (normalizedFreq === 'every_30m') ? 30 : 15;
         ScriptApp.newTrigger(handlerFn).timeBased().everyMinutes(stepMins).create();
+      } else if (task === 'planExpiryReminders') {
+        ScriptApp.newTrigger(handlerFn).timeBased().everyDays(1).atHour(9).create();
       }
     }
   } catch (err) {
@@ -18396,7 +18725,7 @@ function handleSaveFeeInstallmentRecord(payload) {
   var userId = sanitizeInput(payload.userId || payload.studentId || '-');
   var studentName = sanitizeInput(payload.studentName || 'Student');
   var batch = sanitizeInput(payload.batch || payload.batchName || 'RP-Trail');
-  var branch = sanitizeInput(payload.branch || 'Main Headquarter Branch');
+  var branch = sanitizeInput(payload.branch || 'Online Portal');
   var installmentNo = sanitizeInput(String(payload.installmentNo || '1st Installment'));
   var amountPaid = Number(payload.amountPaid || 0) || 0;
   var dueAmount = Number(payload.dueAmount !== undefined ? payload.dueAmount : (payload.balanceDue || 0)) || 0;
@@ -18562,7 +18891,6 @@ function handleBulkOnboardStudentsCsv(payload) {
       skippedCount++;
       continue;
     }
-    var branch = String(item.branch || item.Branch || 'Main Branch').trim();
     var validUntil = normalizeSheetDateYmd_(item.enrollmentValidUntil || item.validUntil || '');
     if (validUntil === '-') validUntil = '';
     var randomCsvPass = 'RP@' + Utilities.getUuid().replace(/[^a-zA-Z0-9]/g, '').slice(0, 8);
@@ -18585,7 +18913,6 @@ function handleBulkOnboardStudentsCsv(payload) {
       mobileVerified: !requireVerification,
       requiresContactVerification: requireVerification,
       mfaEnabled: false,
-      branch: branch,
       onboardedViaCsv: true,
       mustChangePassword: true
     };
@@ -18605,7 +18932,7 @@ function handleBulkOnboardStudentsCsv(payload) {
     }, prefsObj);
     existingEmails[email] = true;
     createdCount++;
-    createdList.push({ userId: userId, name: name, email: email, mobile: mobile, batch: batch, branch: branch, requireVerification: requireVerification });
+    createdList.push({ userId: userId, name: name, email: email, mobile: mobile, batch: batch, requireVerification: requireVerification });
     if (payload.skipAutoZeroInvoice !== true) {
       var csvBatches = normalizeUserBatchesWithFreeTier(batch).split(',').map(function(b) { return b.trim(); }).filter(Boolean);
       for (var cb = 0; cb < csvBatches.length; cb++) {
@@ -18631,7 +18958,7 @@ function handleBulkOnboardStudentsCsv(payload) {
       var sent = sendPortalEmailNotification(
         email,
         'Welcome to RP Skill | Ranjan Pathshala — Account Created & Verification Steps',
-        'Hello ' + name + ',\n\nYour student account has been created for Batch: ' + batch + ' (' + branch + ').\n\nLogin ID: ' + email + '\nTemporary Password: ' + password + '\nRegistered Mobile: ' + (mobile || 'To be added & verified on first login') + '\nUser ID: ' + userId + verifyNote + '\n\nSecurity Notice: Please change this temporary password after your first login.\n\nBest Regards,\nRP Skill | Ranjan Pathshala'
+        'Hello ' + name + ',\n\nYour student account has been created for Batch: ' + batch + ' (Online Portal).\n\nLogin ID: ' + email + '\nTemporary Password: ' + password + '\nRegistered Mobile: ' + (mobile || 'To be added & verified on first login') + '\nUser ID: ' + userId + verifyNote + '\n\nSecurity Notice: Please change this temporary password after your first login.\n\nBest Regards,\nRP Skill | Ranjan Pathshala'
       );
       if (sent) emailedCount++;
     }
@@ -19042,91 +19369,6 @@ function handleSendTelegramBatchWebhookAlert(payload) {
     messageId: lastMsgId,
     message: msgParts.join(' • ')
   };
-}
-
-// 6. Multi-Branch / Franchise Center Sub-Tenant Support
-function handleSaveFranchiseBranches(payload) {
-  var branches = Array.isArray(payload.branches) ? payload.branches : [];
-  var nowIso = new Date().toISOString();
-  var rows = [];
-  var cleanOut = [];
-  for (var i = 0; i < branches.length; i++) {
-    var b = branches[i] || {};
-    var bCode = sanitizeInput(String(b.code || b.branchCode || ('BR-' + (i + 1))).trim());
-    var bName = sanitizeInput(String(b.name || b.branchName || '').trim());
-    if (!bName && !bCode) continue;
-    var assignedBatchesArr = Array.isArray(b.assignedBatches)
-      ? b.assignedBatches.map(function(x) { return sanitizeInput(String(x || '').trim()); }).filter(Boolean)
-      : String(b.assignedBatches || '').split(/[,;|]+/).map(function(x) { return sanitizeInput(x.trim()); }).filter(Boolean);
-    var statusStr = sanitizeInput(String(b.status || 'Active').trim()) || 'Active';
-    var addrStr = sanitizeInput(String(b.address || '').trim());
-    var cityStr = sanitizeInput(String(b.city || b.location || '').trim());
-    var mgrStr = sanitizeInput(String(b.manager || b.managerName || '').trim());
-    var contactStr = sanitizeInput(String(b.contact || b.mobile || '').trim());
-    var activeCount = parseInt(b.activeStudents || 0, 10) || 0;
-    var createdAtStr = String(b.createdAt || nowIso);
-    rows.push({
-      'BranchCode': bCode,
-      'BranchName': bName || bCode,
-      'City': cityStr || '-',
-      'ManagerName': mgrStr || '-',
-      'Contact': contactStr || '-',
-      'ActiveStudents': activeCount,
-      'AssignedBatches': assignedBatchesArr.length ? assignedBatchesArr.join(', ') : '-',
-      'Address': addrStr || '-',
-      'Status': statusStr,
-      'CreatedAt': createdAtStr
-    });
-    cleanOut.push({
-      code: bCode,
-      name: bName || bCode,
-      city: cityStr,
-      manager: mgrStr,
-      contact: contactStr,
-      activeStudents: activeCount,
-      assignedBatches: assignedBatchesArr,
-      address: addrStr,
-      status: statusStr,
-      createdAt: createdAtStr
-    });
-  }
-  replaceSheetTabularRows('FRANCHISE_BRANCHES', rows);
-  removeSettingsKey('FRANCHISE_BRANCHES_JSON');
-  return { success: true, branches: cleanOut, message: 'Franchise Center Sub-Tenant branches saved.' };
-}
-
-function handleGetFranchiseBranches() {
-  try {
-    var rows = getSheetData('FRANCHISE_BRANCHES');
-    if (rows && rows.length > 0) {
-      var list = [];
-      for (var r = 0; r < rows.length; r++) {
-        var row = rows[r];
-        if ((!row.BranchCode || row.BranchCode === '-') && (!row.BranchName || row.BranchName === '-')) continue;
-        var rawAssigned = String(row.AssignedBatches && row.AssignedBatches !== '-' ? row.AssignedBatches : '').trim();
-        list.push({
-          code: String(row.BranchCode && row.BranchCode !== '-' ? row.BranchCode : ('BR-' + (r + 1))),
-          name: String(row.BranchName && row.BranchName !== '-' ? row.BranchName : ''),
-          city: String(row.City && row.City !== '-' ? row.City : ''),
-          manager: String(row.ManagerName && row.ManagerName !== '-' ? row.ManagerName : ''),
-          contact: String(row.Contact && row.Contact !== '-' ? row.Contact : ''),
-          activeStudents: parseInt(row.ActiveStudents || 0, 10) || 0,
-          assignedBatches: rawAssigned ? rawAssigned.split(/[,;|]+/).map(function(x) { return x.trim(); }).filter(Boolean) : [],
-          address: String(row.Address && row.Address !== '-' ? row.Address : ''),
-          status: String(row.Status && row.Status !== '-' ? row.Status : 'Active'),
-          createdAt: String(row.CreatedAt && row.CreatedAt !== '-' ? row.CreatedAt : '')
-        });
-      }
-      return { success: true, branches: list };
-    }
-  } catch (fbErr) {}
-  var settings = getSheetData('SETTINGS');
-  for (var i = 0; i < settings.length; i++) {
-    if (String(settings[i].Key || '').toUpperCase().trim() === 'FRANCHISE_BRANCHES_JSON' && settings[i].Value && settings[i].Value !== '-') {
-      return { success: true, branches: parseReadableSheetData(settings[i].Value, []) };
-    }
-  }
-  return { success: true, branches: [] };
 }
 
 // =========================================================================
@@ -23027,11 +23269,32 @@ function handleSubmitStudentFeePayment(payload) {
     }
     if (autoCpUpdated) writeFeeConfigTabular_(feeCfg);
   }
+  var gatewayAutoActivated = false;
+  var verifiedGatewayRes = null;
+  if (!staffAutoApprove && paymentMode === 'Razorpay Instant Gateway' && payload.gatewayAutoApprove === true && payload.internalApprovalToken) {
+    try {
+      var expectedInternalSecret = String(PropertiesService.getScriptProperties().getProperty('RAZORPAY_INTERNAL_APPROVAL_SECRET') || '').trim();
+      if (expectedInternalSecret && timingSafeEqualStr_(String(payload.internalApprovalToken).trim(), expectedInternalSecret)) {
+        verifiedGatewayRes = handleVerifyFeePayment({
+          receiptNo: receiptNo,
+          decision: 'approve',
+          actorName: 'Razorpay Verified Gateway',
+          remarks: 'Auto-activated after cryptographic payment signature verification',
+          _verifiedRole: 'superadmin'
+        });
+        if (verifiedGatewayRes && verifiedGatewayRes.success === true) {
+          gatewayAutoActivated = true;
+          invoiceStatus = 'Approved';
+        }
+      }
+    } catch (_gwAutoErr) {}
+  }
+
   handleLogActivity({
     userId: userId,
     userName: studentName,
-    activityType: staffAutoApprove ? 'FEE_PAYMENT_VERIFIED' : 'FEE_PAYMENT_SUBMITTED',
-    details: (staffAutoApprove ? 'Issued Approved ₹0 ' : 'Submitted ') + feeType + ' Fee (' + planName + ' · ' + installmentLabel + ' | Rs.' + amountPaid + (remainingBalance > 0 ? ' | Bal Rs.' + remainingBalance : '') + (couponCode ? ' | Coupon ' + couponCode : '') + ') for ' + targetBatch + ' | Ref: ' + utr + ' | Receipt: ' + receiptNo
+    activityType: (staffAutoApprove || gatewayAutoActivated) ? 'FEE_PAYMENT_VERIFIED' : 'FEE_PAYMENT_SUBMITTED',
+    details: ((staffAutoApprove || gatewayAutoActivated) ? 'Approved ' : 'Submitted ') + feeType + ' Fee (' + planName + ' · ' + installmentLabel + ' | Rs.' + amountPaid + (remainingBalance > 0 ? ' | Bal Rs.' + remainingBalance : '') + (couponCode ? ' | Coupon ' + couponCode : '') + ') for ' + targetBatch + ' | Ref: ' + utr + ' | Receipt: ' + receiptNo
   });
   return {
     success: true,
@@ -23039,13 +23302,16 @@ function handleSubmitStudentFeePayment(payload) {
     amountPaid: amountPaid,
     isZeroFee: isZeroFeeApprovedFlow,
     status: invoiceStatus,
+    autoActivated: gatewayAutoActivated,
     remainingBalance: remainingBalance,
     discountAmount: discountAmount,
-    message: staffAutoApprove
-      ? ('Approved ₹0 Official Invoice generated (Receipt ' + receiptNo + ').')
-      : (isZeroFeeApprovedFlow
-          ? ('₹0 Enrollment Request submitted (Receipt ' + receiptNo + '). Admin will review and approve access shortly!')
-          : ('Payment submitted (Receipt ' + receiptNo + '). Admin will review your UTR and approve access shortly!'))
+    message: gatewayAutoActivated
+      ? ('Payment verified & access activated immediately (Receipt ' + receiptNo + ').')
+      : (staffAutoApprove
+          ? ('Approved ₹0 Official Invoice generated (Receipt ' + receiptNo + ').')
+          : (isZeroFeeApprovedFlow
+              ? ('₹0 Enrollment Request submitted (Receipt ' + receiptNo + '). Admin will review and approve access shortly!')
+              : ('Payment submitted (Receipt ' + receiptNo + '). Admin will review your UTR and approve access shortly!')))
   };
 }
 
@@ -24513,20 +24779,9 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
     } catch (e9) {}
   }
 
-  // 10. Franchise Branches -> FRANCHISE_BRANCHES sheet
+  // 10. Legacy Franchise Branches setting cleanup
   if (settingsLookup['FRANCHISE_BRANCHES_JSON']) {
-    try {
-      var fbExisting = getSheetData('FRANCHISE_BRANCHES') || [];
-      if (fbExisting.length === 0) {
-        var rawFb = parseReadableSheetData(settingsLookup['FRANCHISE_BRANCHES_JSON'], []);
-        if (Array.isArray(rawFb) && rawFb.length > 0) {
-          handleSaveFranchiseBranches({ branches: rawFb });
-        }
-      } else {
-        removeSettingsKey('FRANCHISE_BRANCHES_JSON');
-      }
-      migrated.push('FRANCHISE_BRANCHES');
-    } catch (e10) {}
+    try { removeSettingsKey('FRANCHISE_BRANCHES_JSON'); } catch (e10) {}
   }
 
   // 11. Shorthand Pad Annotations -> SHORTHAND_ANNOTATIONS sheet

@@ -95,11 +95,14 @@
                   <button type="button" class="btn btn-sm btn-primary" data-fb-filter="ALL" onclick="filterUserFeedbackStatus('ALL', this)" style="font-size: 11px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 5px;">
                     <i class="fa-solid fa-list"></i> All
                   </button>
-                  <button type="button" class="btn btn-sm btn-secondary" data-fb-filter="REPLIED" onclick="filterUserFeedbackStatus('REPLIED', this)" style="font-size: 11px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 5px;">
-                    <i class="fa-solid fa-circle-check" style="color: #059669;"></i> Replied
-                  </button>
                   <button type="button" class="btn btn-sm btn-secondary" data-fb-filter="PENDING" onclick="filterUserFeedbackStatus('PENDING', this)" style="font-size: 11px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 5px;">
-                    <i class="fa-solid fa-clock" style="color: #d97706;"></i> Pending
+                    <i class="fa-solid fa-clock" style="color: #d97706;"></i> Open / Pending
+                  </button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-fb-filter="IN_PROGRESS" onclick="filterUserFeedbackStatus('IN_PROGRESS', this)" style="font-size: 11px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 5px;">
+                    <i class="fa-solid fa-spinner" style="color: #2563eb;"></i> In Progress
+                  </button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-fb-filter="REPLIED" onclick="filterUserFeedbackStatus('REPLIED', this)" style="font-size: 11px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 5px;">
+                    <i class="fa-solid fa-circle-check" style="color: #059669;"></i> Resolved
                   </button>
                 </div>
               </div>
@@ -144,6 +147,20 @@
             <div id="help-admin-contacts-list" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); gap: 12px;">
               <!-- Populated dynamically by renderHelpAdminContacts() -->
             </div>
+          </div>
+
+          <!-- SECTION 3: SEARCHABLE ONLINE HELP FAQ -->
+          <div id="help-online-faq-card" class="card" style="border: 1px solid var(--border);">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
+              <div>
+                <span style="font-size: 11px; font-weight: 700; color: var(--primary);">Quick answers</span>
+                <h4 style="margin: 2px 0 0 0; font-size: 16px; font-weight: 800; color: var(--secondary);">
+                  <i class="fa-solid fa-circle-question" style="color: var(--primary);"></i> Frequently Asked Questions (Online Portal)
+                </h4>
+              </div>
+              <input type="search" id="help-online-faq-search" class="form-control" style="max-width: 280px; min-width: 190px; font-size: 12.5px; margin: 0;" placeholder="Search Hindi fonts, UTR, courier, audio..." oninput="if(typeof window.renderHelpOnlineFaqs==='function') window.renderHelpOnlineFaqs(this.value);">
+            </div>
+            <div id="help-online-faq-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
           </div>
         </div>
       </div>

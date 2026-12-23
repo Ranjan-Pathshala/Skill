@@ -14,6 +14,51 @@ import { applyStudentPortalTabPermissions, closeAllDeviceNavMenu, navigateTo } f
 import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, rpWithActionLock, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
 import { computeGstInvoiceBreakdown } from '../utils/enterpriseHelpers.ts';
 import { formatInr, sanitizePdfText } from '../utils/portalStats.ts';
+import { ensureRazorpay } from '../utils/lazyScripts.ts';
+
+let _rpGatewayConfigCache = null;
+let _rpGatewayConfigPromise = null;
+
+async function fetchPaymentGatewayConfig(forceRefresh = false) {
+  if (typeof window === 'undefined' || !window.location || window.location.protocol === 'file:') {
+    return { enabled: false, provider: 'razorpay', keyId: '', webhookConfigured: false };
+  }
+  const now = Date.now();
+  if (!forceRefresh && _rpGatewayConfigCache && (now - _rpGatewayConfigCache.fetchedAt) < 60000) {
+    return _rpGatewayConfigCache.data;
+  }
+  if (_rpGatewayConfigPromise && !forceRefresh) return _rpGatewayConfigPromise;
+  _rpGatewayConfigPromise = (async () => {
+    try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;
+      const resp = await fetch('/api/payment-gateway/config', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      });
+      if (timer) clearTimeout(timer);
+      if (!resp.ok) throw new Error('Gateway config unavailable');
+      const json = await resp.json();
+      const data = {
+        enabled: Boolean(json && json.enabled && json.keyId),
+        provider: String((json && json.provider) || 'razorpay'),
+        keyId: String((json && json.keyId) || ''),
+        webhookConfigured: Boolean(json && json.webhookConfigured),
+      };
+      _rpGatewayConfigCache = { fetchedAt: Date.now(), data };
+      return data;
+    } catch {
+      const fallback = { enabled: false, provider: 'razorpay', keyId: '', webhookConfigured: false };
+      _rpGatewayConfigCache = { fetchedAt: Date.now(), data: fallback };
+      return fallback;
+    } finally {
+      _rpGatewayConfigPromise = null;
+    }
+  })();
+  return _rpGatewayConfigPromise;
+}
 
 function getBatchAdmissionStateClient(batchName) {
   const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
@@ -1313,7 +1358,7 @@ window.selectBatchPlanChip = function (batchIdx, planIdx) {
     if (daysEl) daysEl.textContent = prettyValidDate && prettyValidDate !== '-'
       ? `${formatCleanPlanCopy(planName)} · Valid till ${prettyValidDate} (${days}d)`
       : `${formatCleanPlanCopy(planName)} · ${days} days validity`;
-    if (noteEl && note && !isClosedCard && !/^only\s+offline\s+class$/i.test(note.trim())) {
+    if (noteEl && note && !isClosedCard) {
       noteEl.textContent = formatCleanPlanCopy(note);
     }
     if (instBadgeEl) {
@@ -1684,8 +1729,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       const safeBalPlan = escapeHtml(String((balInfo && balInfo.planName) || firstPlan.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
       const theme = batchColorThemes[bIdx % batchColorThemes.length];
       const rawNote = String(firstPlan.note || '').trim();
-      const isVagueOfflineNote = /^only\s+offline\s+class$/i.test(rawNote);
-      const cleanedNote = isEnrollmentClosed || isVagueOfflineNote
+      const cleanedNote = isEnrollmentClosed
         ? ''
         : formatCleanPlanCopy(rawNote || 'Dedicated batch study material, dictations & tests + permanent RP-Trial free access.');
 
@@ -2349,14 +2393,49 @@ export function renderStudentFeeHistoryRowsOnly() {
             ${remarks ? `<div style="font-size:11px; color:var(--text-muted); white-space:normal;">${escapeHtml(remarks)}</div>` : ''}
           </td>
           <td>
-            ${normSt === 'Approved'
-              ? `<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; font-size:11.5px;" onclick="window.openPrintableFeeReceipt('${safeRid}')"><i class="fa-solid fa-receipt"></i> Receipt</button>`
-              : `<span style="font-size:11px; color:var(--text-muted); white-space:nowrap;">${normSt === 'Pending' ? 'Awaiting Approval' : '—'}</span>`}
+            <div style="display:flex; flex-direction:column; gap:5px; align-items:flex-start;">
+              ${normSt === 'Approved'
+                ? `<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; font-size:11.5px;" onclick="window.openPrintableFeeReceipt('${safeRid}')"><i class="fa-solid fa-receipt"></i> Receipt</button>`
+                : `<span style="font-size:11px; color:var(--text-muted); white-space:nowrap;">${normSt === 'Pending' ? 'Awaiting Approval' : '—'}</span>`}
+              <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; font-size:10.5px; padding:2px 8px; min-height:24px;" onclick="if(typeof window.openFeeDisputeTicket==='function') window.openFeeDisputeTicket('${safeRid}', '${escapeHtml(String(utr || '').replace(/'/g, "\\'"))}', ${Number(amt) || 0})"><i class="fa-solid fa-flag"></i> Report Issue</button>
+            </div>
           </td>
         </tr>
       `;
     }).join('');
   }
+
+window.openFeeDisputeTicket = function (receiptNo, utr, amountPaid) {
+  const safeRcpt = String(receiptNo || '').trim();
+  const safeUtr = String(utr || '').trim();
+  const amtNum = Number(amountPaid || 0) || 0;
+  const prefill = `Fee / Duplicate Payment Claim\nReceipt #: ${safeRcpt || '-'}\nUTR / Payment ID: ${safeUtr || '-'}\nAmount: ₹${amtNum.toLocaleString('en-IN')}\nIssue Description: `;
+  if (typeof window.prefillHelpFeedbackTemplate === 'function') {
+    window.prefillHelpFeedbackTemplate('General Query', prefill);
+  } else if (typeof window.navigateTo === 'function') {
+    window.navigateTo('feedback', true, true);
+  }
+  setTimeout(() => {
+    const prioEl = document.getElementById('fb-priority');
+    if (prioEl) prioEl.value = 'Urgent';
+    const msgEl = document.getElementById('fb-message');
+    if (msgEl && !msgEl.value.includes(safeRcpt)) {
+      msgEl.value = prefill;
+      msgEl.focus();
+    }
+    const catEl = document.getElementById('fb-category');
+    if (catEl) {
+      let opt = Array.from(catEl.options).find(o => /payment|duplicate|fee/i.test(o.value));
+      if (!opt) {
+        opt = document.createElement('option');
+        opt.value = 'Payment / Duplicate Deduction Claim';
+        opt.textContent = 'Payment / Duplicate Deduction Claim';
+        catEl.appendChild(opt);
+      }
+      catEl.value = opt.value;
+    }
+  }, 160);
+};
 
 export async function downloadFeeReceiptGstInvoicePdf(receiptNo) {
   const rec = findFeeReceiptRecordById(receiptNo);
@@ -2500,8 +2579,8 @@ export async function downloadFeeReceiptGstInvoicePdf(receiptNo) {
     safePdfText(
       pdf,
       isGstRegistered
-        ? 'Educational Training Services (SAC 999293). Computer-generated official GST invoice.'
-        : 'Computer-generated official fee payment receipt issued by RP Skill | Ranjan Pathshala.',
+        ? 'Educational Training Services (SAC 999293). Computer-generated verified digital GST invoice (Online Portal).'
+        : 'Computer-generated verified digital fee receipt issued by RP Skill | Ranjan Pathshala (Online Portal).',
       14,
       y
     );
@@ -2741,9 +2820,9 @@ export function buildPrintableFeeReceiptMarkup(rec) {
 
         <div class="rp-receipt-footer">
           <div>
-            This is a computer-generated official fee receipt issued by <strong>RP Skill | Ranjan Pathshala</strong>. No physical signature is required.
+            This is a computer-generated digital fee receipt issued by <strong>RP Skill | Ranjan Pathshala</strong> (100% Online Portal). No physical signature required.
           </div>
-          <div style="font-weight:800; color:#047857; white-space:nowrap;">VERIFIED DIGITAL RECEIPT</div>
+          <div style="font-weight:800; color:#047857; white-space:nowrap;">VERIFIED DIGITAL RECEIPT · ONLINE</div>
         </div>
       </div>
     `;
@@ -3041,6 +3120,33 @@ export function recomputeCheckoutPayableAndQr() {
       footerHint.textContent = isZeroFeeNow
         ? 'No UPI payment or UTR is needed because the total payable fee is ₹0. Once Admin approves your request, your access will activate and a ₹0 Official Fee Receipt will unlock in Fee Payment History.'
         : 'Duplicate UTRs are automatically blocked. After Admin approves your UTR, your access will activate automatically and a printable PDF receipt will unlock in Fee Payment History.';
+    }
+    const gwWrap = document.getElementById('student-fee-gateway-actions-wrap');
+    if (gwWrap) {
+      const existingGwBtn = document.getElementById('student-fee-razorpay-btn');
+      if (isZeroFeeNow) {
+        if (existingGwBtn) existingGwBtn.remove();
+      } else {
+        fetchPaymentGatewayConfig().then((gwCfg) => {
+          const wrapNow = document.getElementById('student-fee-gateway-actions-wrap');
+          if (!wrapNow || !_selectedStudentFeePlan || Number(_selectedStudentFeePlan.amount || 0) <= 0) return;
+          const curBtn = document.getElementById('student-fee-razorpay-btn');
+          if (gwCfg && gwCfg.enabled) {
+            if (!curBtn) {
+              const gwBtn = document.createElement('button');
+              gwBtn.type = 'button';
+              gwBtn.id = 'student-fee-razorpay-btn';
+              gwBtn.className = 'btn btn-primary';
+              gwBtn.style.cssText = 'background:linear-gradient(135deg,#0284c7,#2563eb); border:none;';
+              gwBtn.innerHTML = `<i class="fa-solid fa-bolt"></i> Pay Online Instantly (Card / UPI / NetBanking)`;
+              gwBtn.onclick = () => { window.payStudentFeeViaRazorpay(); };
+              wrapNow.insertBefore(gwBtn, wrapNow.firstChild);
+            }
+          } else if (curBtn) {
+            curBtn.remove();
+          }
+        }).catch(() => {});
+      }
     }
 
     if (summaryEl) {
@@ -3359,11 +3465,21 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
             <label style="font-size:12px; font-weight:700;">Remarks (Optional)</label>
             <input type="text" id="student-fee-remarks-input" class="form-control" placeholder="${isInitiallyZero ? 'e.g. Requesting free enrollment approval' : 'e.g. Paid via PhonePe'}">
           </div>
-          <button type="button" id="student-fee-submit-btn" class="btn btn-success" onclick="window.submitStudentFeeUtrPayment()">
-            <i class="fa-solid fa-paper-plane"></i> ${isInitiallyZero ? 'Send ₹0 Free Enrollment Request for Approval' : 'Submit UTR for Admin Approval'}
-          </button>
+          <label style="display:flex; align-items:flex-start; gap:8px; font-size:11.5px; line-height:1.45; color:var(--secondary); padding:8px 10px; border-radius:9px; background:var(--background); border:1px solid var(--border); cursor:pointer; margin:0;">
+            <input type="checkbox" id="student-fee-policy-consent-chk" style="width:15px; height:15px; margin-top:2px; flex-shrink:0; accent-color:var(--primary);">
+            <span>
+              I accept the
+              <button type="button" onclick="if(typeof window.openOnlinePolicyModal==='function') window.openOnlinePolicyModal('refund')" style="background:none; border:none; padding:0; color:var(--primary); font-weight:800; text-decoration:underline; cursor:pointer; font-size:inherit;">Digital Batch &amp; Cancellation / Refund Policy</button>
+              and Online Terms of Service.
+            </span>
+          </label>
+          <div id="student-fee-gateway-actions-wrap" style="display:flex; flex-direction:column; gap:8px;">
+            <button type="button" id="student-fee-submit-btn" class="btn btn-success" onclick="window.submitStudentFeeUtrPayment()">
+              <i class="fa-solid fa-paper-plane"></i> ${isInitiallyZero ? 'Send ₹0 Free Enrollment Request for Approval' : 'Submit UTR for Admin Approval'}
+            </button>
+          </div>
           <div id="checkout-footer-hint" style="font-size:11px; color:var(--text-muted); line-height:1.45;">
-            Duplicate UTRs are automatically blocked. After Admin approves your request, your ${normFeeType === 'member' ? 'Member Plan & batch access' : `enrollment in "${escapeHtml(batchName)}"`} will activate automatically and a printable PDF receipt will unlock in Fee Payment History.
+            Duplicate UTRs are automatically blocked. After Admin approves your request, your ${normFeeType === 'member' ? 'Member Plan & batch access' : `enrollment in "${escapeHtml(batchName)}"`} will activate automatically and a verified digital PDF receipt will unlock in Fee Payment History.
           </div>
         </div>
       </div>
@@ -3446,6 +3562,14 @@ window.submitStudentFeeUtrPayment = async function () {
       }
     }
 
+    const feePolicyChk = document.getElementById('student-fee-policy-consent-chk');
+    if (feePolicyChk && !feePolicyChk.checked) {
+      showCheckoutErr('Please accept the Digital Batch & Cancellation / Refund Policy before submitting.');
+      feePolicyChk.focus();
+      return;
+    }
+    const policyAcceptedAt = new Date().toISOString();
+
     const btn = document.getElementById('student-fee-submit-btn');
     _submittingStudentFeeUtr = true;
     if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mini-spin"></span> Submitting...'; }
@@ -3475,6 +3599,8 @@ window.submitStudentFeeUtrPayment = async function () {
         isZeroFeeRequest: isZeroFeeRequest,
         autoApprove: false,
         isSelfEnrollmentRequest: true,
+        termsAccepted: true,
+        policyAcceptedAt: policyAcceptedAt,
         includedBooks: _selectedStudentFeePlan.includedBooks || [],
         shippingName: shipName,
         shippingPhone: shipPhone,
@@ -3536,6 +3662,188 @@ window.submitStudentFeeUtrPayment = async function () {
           : '<i class="fa-solid fa-paper-plane"></i> Submit UTR for Admin Approval';
       }
     }
+    });
+  };
+
+window.payStudentFeeViaRazorpay = async function () {
+    return rpWithActionLock('student_fee_razorpay', 'student-fee-razorpay-btn', async () => {
+      if (!_selectedStudentFeePlan || !portalState.currentUser) return;
+      const errBox = document.getElementById('student-fee-checkout-error');
+      const showCheckoutErr = (msg) => {
+        if (errBox) {
+          errBox.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i> ${escapeHtml(msg)}`;
+          errBox.style.display = 'block';
+        }
+        safeNotify(msg);
+      };
+      if (errBox) errBox.style.display = 'none';
+
+      const existingPendingSubmit = typeof window.getPendingFeeRequestForTarget === 'function'
+        ? window.getPendingFeeRequestForTarget(_selectedStudentFeePlan.feeType, _selectedStudentFeePlan.batchName, _selectedStudentFeePlan.mainPlanName || _selectedStudentFeePlan.planName)
+        : null;
+      if (existingPendingSubmit) {
+        showCheckoutErr(`A Pending Request Already Exists For "${_selectedStudentFeePlan.planName || _selectedStudentFeePlan.batchName}". You Cannot Apply Again Until Admin Reviews It.`);
+        return;
+      }
+
+      const amountInr = Number(_selectedStudentFeePlan.amount || 0);
+      if (amountInr <= 0) {
+        showCheckoutErr('Use the ₹0 Free Enrollment button for ₹0 plans.');
+        return;
+      }
+
+      let shipName = '';
+      let shipPhone = '';
+      let shipAddress = '';
+      let shipCity = '';
+      let shipPincode = '';
+      if (_selectedStudentFeePlan.hasPhysicalBundledBook) {
+        shipName = String(document.getElementById('student-fee-ship-name')?.value || '').trim();
+        shipPhone = String(document.getElementById('student-fee-ship-phone')?.value || '').trim();
+        shipAddress = String(document.getElementById('student-fee-ship-address')?.value || '').trim();
+        shipCity = String(document.getElementById('student-fee-ship-city')?.value || '').trim();
+        shipPincode = String(document.getElementById('student-fee-ship-pincode')?.value || '').replace(/\D/g, '').slice(0, 10);
+        if (!shipName || !shipAddress || !shipCity || shipPincode.length < 5) {
+          showCheckoutErr('Please enter your complete delivery Name, Address, City, and Pincode for the included Physical Book.');
+          return;
+        }
+      }
+
+      const feePolicyChk = document.getElementById('student-fee-policy-consent-chk');
+      if (feePolicyChk && !feePolicyChk.checked) {
+        showCheckoutErr('Please accept the Digital Batch & Cancellation / Refund Policy before paying.');
+        feePolicyChk.focus();
+        return;
+      }
+      const policyAcceptedAt = new Date().toISOString();
+      const remarks = String(document.getElementById('student-fee-remarks-input')?.value || '').trim();
+
+      const gwBtn = document.getElementById('student-fee-razorpay-btn');
+      if (gwBtn) { gwBtn.disabled = true; gwBtn.innerHTML = '<span class="mini-spin"></span> Opening Checkout...'; }
+      try {
+        const sdkLoaded = await ensureRazorpay();
+        if (!sdkLoaded || typeof window.Razorpay !== 'function') {
+          showCheckoutErr('Could not load online payment checkout. Please use Manual UPI QR + UTR checking below.');
+          return;
+        }
+        const tok = String(portalState.currentUser.sessionToken || portalState.currentUser.token || '');
+        const orderRes = await fetch('/api/payment-gateway/create-order', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-rp-user-id': String(portalState.currentUser.userId || ''),
+            'x-rp-session-token': tok,
+          },
+          body: JSON.stringify({
+            amountInr,
+            feeType: _selectedStudentFeePlan.feeType,
+            planName: _selectedStudentFeePlan.planName,
+            batchName: _selectedStudentFeePlan.batchName,
+          }),
+        });
+        const orderJson = await orderRes.json().catch(() => ({}));
+        if (!orderRes.ok || !orderJson.success || !orderJson.order) {
+          showCheckoutErr((orderJson && orderJson.message) || 'Could not initialize payment order. Use Manual UPI QR + UTR below.');
+          return;
+        }
+
+        const baseFeePayload = {
+          userId: portalState.currentUser.userId,
+          feeType: _selectedStudentFeePlan.feeType,
+          batchName: _selectedStudentFeePlan.batchName,
+          mainPlanName: _selectedStudentFeePlan.mainPlanName || _selectedStudentFeePlan.planName,
+          billingCycle: _selectedStudentFeePlan.billingCycle || '',
+          planName: _selectedStudentFeePlan.planName,
+          validityDays: _selectedStudentFeePlan.validityDays,
+          amountPaid: amountInr,
+          totalPlanFee: _selectedStudentFeePlan.originalAmount,
+          couponCode: _selectedStudentFeePlan.couponCode || '',
+          discountAmount: _selectedStudentFeePlan.discountAmount || 0,
+          installmentLabel: _selectedStudentFeePlan.installmentLabel || 'Full Payment',
+          remarks,
+          isZeroFeeRequest: false,
+          autoApprove: false,
+          isSelfEnrollmentRequest: true,
+          termsAccepted: true,
+          policyAcceptedAt,
+          includedBooks: _selectedStudentFeePlan.includedBooks || [],
+          shippingName: shipName,
+          shippingPhone: shipPhone,
+          shippingAddress: shipAddress,
+          city: shipCity,
+          pincode: shipPincode,
+        };
+
+        const rzp = new window.Razorpay({
+          key: orderJson.keyId,
+          amount: orderJson.order.amount,
+          currency: orderJson.order.currency || 'INR',
+          name: 'RP Skill & Ranjan Pathshala',
+          description: String(_selectedStudentFeePlan.planName || _selectedStudentFeePlan.batchName || 'Online Batch Fee').slice(0, 120),
+          order_id: orderJson.order.id,
+          prefill: {
+            name: String(portalState.currentUser.name || ''),
+            email: String(portalState.currentUser.email || ''),
+            contact: String(portalState.currentUser.mobile || ''),
+          },
+          theme: { color: '#2563eb' },
+          handler: async (rzpResp) => {
+            try {
+              const verifyRes = await fetch('/api/payment-gateway/verify', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-rp-user-id': String(portalState.currentUser.userId || ''),
+                  'x-rp-session-token': tok,
+                },
+                body: JSON.stringify({
+                  razorpay_order_id: rzpResp.razorpay_order_id,
+                  razorpay_payment_id: rzpResp.razorpay_payment_id,
+                  razorpay_signature: rzpResp.razorpay_signature,
+                  feePayload: baseFeePayload,
+                }),
+              });
+              const vJson = await verifyRes.json().catch(() => ({}));
+              if (verifyRes.ok && vJson.success) {
+                if (_selectedStudentFeePlan.couponCode) {
+                  recordCouponRedemptionUsage(_selectedStudentFeePlan.couponCode);
+                }
+                _recordLocalPendingFeeRequest(portalState.currentUser.userId, {
+                  ReceiptNo: vJson.receiptNo || ('REQ-' + Date.now().toString().slice(-5)),
+                  UserID: portalState.currentUser.userId,
+                  FeeType: _selectedStudentFeePlan.feeType === 'member' ? 'Member Fee' : 'Batch Fee',
+                  Batch: _selectedStudentFeePlan.batchName,
+                  PlanName: _selectedStudentFeePlan.planName,
+                  AmountPaid: amountInr,
+                  UTR: rzpResp.razorpay_payment_id,
+                });
+                safeNotify(vJson.message || '✅ Payment Verified! Receipt recorded in Fee Payment History.');
+                const panel = document.getElementById(_selectedStudentFeePlan.panelId || 'buy-plans-upi-checkout-panel');
+                if (panel) panel.style.display = 'none';
+                if (typeof window.switchBuyPlansSubtab === 'function' && document.getElementById('buy-plans-history-mount')) {
+                  window.switchBuyPlansSubtab('history');
+                } else {
+                  await window.renderProfileFeesSection(true);
+                }
+              } else {
+                showCheckoutErr((vJson && vJson.message) || 'Could not record verified payment. Contact support with Payment ID: ' + (rzpResp.razorpay_payment_id || ''));
+              }
+            } catch {
+              showCheckoutErr('Network error while confirming payment. Keep your Payment ID: ' + (rzpResp.razorpay_payment_id || ''));
+            }
+          },
+        });
+        rzp.open();
+      } catch {
+        showCheckoutErr('Payment gateway could not open right now. Please use Manual UPI QR + UTR checking below.');
+      } finally {
+        if (gwBtn) {
+          gwBtn.disabled = false;
+          gwBtn.innerHTML = '<i class="fa-solid fa-bolt"></i> Pay Online Instantly (Card / UPI / NetBanking)';
+        }
+      }
     });
   };
 
@@ -5168,7 +5476,8 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
             <h3 style="margin:0; font-size:18px; font-weight:900; color:var(--secondary);"><i class="fa-solid fa-indian-rupee-sign" style="color:var(--primary);"></i> Batch &amp; Member Fee Management</h3>
             <p style="margin:3px 0 0 0; font-size:12.5px; color:var(--text-muted);">Manage published Member &amp; Batch fee plans, billing cycles, UPI/QR settings, promo coupons, and student payment approvals.</p>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <span id="adm-payment-gateway-status-badge" style="font-size:11px; font-weight:800; padding:4px 9px; border-radius:8px; background:var(--background); border:1px solid var(--border); color:var(--text-muted); white-space:nowrap;">Checking gateway...</span>
             <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap;" onclick="window.renderAdminFeesManager(true)"><i class="fa-solid fa-arrows-rotate"></i> Refresh Fee Data</button>
           </div>
         </div>
@@ -5316,6 +5625,21 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
     renderAdminLedgerRowsOnly();
     window.renderStaticStreamDoneFooter('admin-fee-ledger-tbody', ledger.length, 'fee record', window.streamAdminFeeLedgerOneByOne);
     window.switchAdminFeeSectionTab(activeFeeTab);
+    fetchPaymentGatewayConfig().then((gwCfg) => {
+      const badge = document.getElementById('adm-payment-gateway-status-badge');
+      if (!badge) return;
+      if (gwCfg && gwCfg.enabled) {
+        badge.textContent = gwCfg.webhookConfigured
+          ? '⚡ Razorpay Gateway & Webhook Active'
+          : '⚡ Razorpay Gateway Active (Manual UPI Also On)';
+        badge.style.color = '#047857';
+        badge.style.borderColor = 'rgba(16,185,129,0.4)';
+        badge.style.background = 'rgba(16,185,129,0.1)';
+      } else {
+        badge.textContent = '📲 Manual UPI Checking Active (Gateway Optional)';
+        badge.style.color = 'var(--text-muted)';
+      }
+    }).catch(() => {});
   };
 
 window.saveAdminFeeConfiguration = async function () {

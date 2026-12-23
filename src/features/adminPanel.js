@@ -20,6 +20,16 @@ import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage, sanitizeFastCacheValue, sanitizeMaterialForStorage } from '../utils/loadingStability.ts';
 import { readFileAsDataUrlSafe, readFileAsTextSafe } from '../utils/fileReadHelpers.ts';
 import { resolveMonitoredBatchesForUser } from '../utils/batchMonitorRole.ts';
+import {
+  CANNED_SUPPORT_REPLIES,
+  computeSupportTicketSla,
+  detectSuspiciousAccountSharing,
+  formatSupportTicketId,
+  normalizeLiveClassEntry,
+  normalizeTicketStatus,
+  sanitizeLiveClassUrl,
+  summarizeStaffAccountability
+} from '../utils/onlineOpsHelpers.ts';
 
 const loadShorthandPadsFromServer = (...args) => (typeof window.loadShorthandPadsFromServer === 'function' ? window.loadShorthandPadsFromServer(...args) : undefined);
 
@@ -48,6 +58,23 @@ function setAdminLiveSyncIndicator(isSyncing, labelText = '') {
       const icon = btn.querySelector('i');
       if (icon) icon.classList.toggle('fa-spin', Boolean(isSyncing));
     }
+  } catch (_e) {}
+}
+
+function setAdminDataErrorBanner(show, message = '') {
+  try {
+    const banner = document.getElementById('admin-data-error-banner');
+    const txt = document.getElementById('admin-data-error-banner-text');
+    if (!banner) return;
+    if (!show) {
+      banner.style.display = 'none';
+      return;
+    }
+    if (txt) {
+      const safeMsg = String(message || 'Unable to sync latest Admin data. Check your internet connection and retry.');
+      txt.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color: #dc2626; margin-right: 6px;"></i>${escapeHtml(safeMsg)}`;
+    }
+    banner.style.display = 'flex';
   } catch (_e) {}
 }
 
@@ -176,22 +203,25 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
   }
   // Never block the entire screen with a fullscreen loader for Admin reads — use the sleek inline sync pill instead
   window._isLoadingAdminData = true;
+  if (forceFresh) setAdminDataErrorBanner(false);
   setAdminLiveSyncIndicator(true, forceFresh ? 'Refreshing latest data…' : 'Syncing live data…');
-  _inFlightAdminDataPromise = (async () => {
+  const thisPromise = (async () => {
     try {
       const reqPayload = forceFresh ? { forceFresh: true } : {};
       const res = await apiCall('getAdminData', reqPayload, true);
-      window._isLoadingAdminData = false;
+      if (_inFlightAdminDataPromise === thisPromise) {
+        window._isLoadingAdminData = false;
+      }
       if (res && res.success) {
+        setAdminDataErrorBanner(false);
         _lastAdminDataLoadedAt = Date.now();
         _hasLoadedAdminDataOnce = true;
         window._rpAdminDataLoadedOnce = true;
         const prevAdminData = (portalState.adminData && typeof portalState.adminData === 'object') ? portalState.adminData : {};
         const existingLocalLogs = Array.isArray(prevAdminData.logs) ? prevAdminData.logs : [];
-        // Preserve already-hydrated lazy subtab slices (e.g., franchiseBranches, books, bookOrders) when refreshing core Admin data
+        // Preserve already-hydrated lazy subtab slices (e.g., books, bookOrders) when refreshing core Admin data
         portalState.adminData = {
           ...res,
-          ...(Array.isArray(prevAdminData.franchiseBranches) && !Array.isArray(res.franchiseBranches) ? { franchiseBranches: prevAdminData.franchiseBranches } : {}),
           ...(Array.isArray(prevAdminData.books) && !Array.isArray(res.books) ? { books: prevAdminData.books } : {}),
           ...(Array.isArray(prevAdminData.bookOrders) && !Array.isArray(res.bookOrders) ? { bookOrders: prevAdminData.bookOrders } : {}),
           ...(Array.isArray(prevAdminData.bookCoupons) && !Array.isArray(res.bookCoupons) ? { bookCoupons: prevAdminData.bookCoupons } : {})
@@ -352,21 +382,6 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
     } else if (typeof window.renderSavedTelegramConfigSummary === 'function') {
       try { window.renderSavedTelegramConfigSummary(); } catch (e) {}
     }
-    const _activeSubKeyForDefer = document.querySelector('#admin-main-subtab-bar .subtab-btn.active')?.getAttribute('data-admin-subtab') || 'content';
-    if (typeof window.loadAdminFranchiseBranches === 'function') {
-      if (_activeSubKeyForDefer === 'enterprise-ops') {
-        try { window.loadAdminFranchiseBranches(false); } catch (e) {}
-      } else {
-        const _runDeferBranches = () => {
-          try { if (portalState.activeTab === 'admin') window.loadAdminFranchiseBranches(false); } catch (e) {}
-        };
-        if (typeof window.requestIdleCallback === 'function') {
-          window.requestIdleCallback(_runDeferBranches, { timeout: 1500 });
-        } else {
-          setTimeout(_runDeferBranches, 900);
-        }
-      }
-    }
     if (typeof hydrateAdminOpsPrefsFromCloud === 'function') {
       const _runHydrateOps = () => {
         try { hydrateAdminOpsPrefsFromCloud(); } catch (_hErr) {}
@@ -405,15 +420,31 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
     } else {
       setTimeout(_persistAdminCachesIdle, 120);
     }
+    } else if (!res || !res.aborted) {
+      const errMsg = (res && res.timedOut)
+        ? 'Connection is slow right now — Admin sync timed out. Tap Retry Sync to try again.'
+        : ((res && res.message) ? String(res.message) : 'Unable to sync latest Admin data. Check your internet connection and tap Retry Sync.');
+      if (!isSilentCheck || !_hasLoadedAdminDataOnce || portalState.activeTab === 'admin') {
+        setAdminDataErrorBanner(true, errMsg);
+      }
     }
     return res;
+  } catch (err) {
+    const errMsg = (err && err.message) ? `Unable to sync Admin data: ${err.message}` : 'Unable to sync latest Admin data. Check your internet connection and tap Retry Sync.';
+    if (!isSilentCheck || !_hasLoadedAdminDataOnce || portalState.activeTab === 'admin') {
+      setAdminDataErrorBanner(true, errMsg);
+    }
+    return { success: false, message: errMsg };
   } finally {
-    window._isLoadingAdminData = false;
-    _inFlightAdminDataPromise = null;
-    setAdminLiveSyncIndicator(false);
+    if (_inFlightAdminDataPromise === thisPromise) {
+      window._isLoadingAdminData = false;
+      _inFlightAdminDataPromise = null;
+      setAdminLiveSyncIndicator(false);
+    }
   }
   })();
-  return _inFlightAdminDataPromise;
+  _inFlightAdminDataPromise = thisPromise;
+  return thisPromise;
 }
 
 const ADMIN_UPLOAD_PERMS_MAP_KEY = 'rp_admin_upload_perms_map_v1';
@@ -7591,6 +7622,43 @@ export function getFilteredAdminLogs() {
       });
     }
 
+export function renderAdminStaffAccountabilitySummary() {
+      const box = document.getElementById('admin-staff-accountability-summary');
+      if (!box) return;
+      const allLogs = (portalState.adminData && Array.isArray(portalState.adminData.logs)) ? portalState.adminData.logs : [];
+      const summary = summarizeStaffAccountability(allLogs);
+      if (!summary || summary.actors.length === 0) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+        return;
+      }
+      box.style.display = 'block';
+      box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <div>
+            <strong style="font-size:13px; color:var(--secondary);"><i class="fa-solid fa-user-check" style="color:#2563eb;"></i> Daily Online Staff Accountability Report</strong>
+            <span style="font-size:11px; color:var(--text-muted); margin-left:6px;">Today: <strong class="mono-num" style="color:var(--secondary);">${summary.todayTotal}</strong> actions · Last 7d: <strong class="mono-num" style="color:var(--secondary);">${summary.weekTotal}</strong></span>
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap:8px;">
+          ${summary.actors.slice(0, 6).map((act) => `
+            <div style="background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:11.5px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+                <strong style="color:var(--secondary);">${escapeHtml(act.actorName)}</strong>
+                <span class="subtab-badge" style="font-size:9.5px;">${escapeHtml(act.role)}</span>
+              </div>
+              <div class="mono-num" style="font-size:11px; font-weight:700; color:var(--primary); margin-bottom:3px;">
+                Today: ${act.todayCount} · 7d Total: ${act.weekCount}
+              </div>
+              <div style="font-size:10.5px; color:var(--text-muted);">
+                Fees/Books: ${act.categories.feesAndOrders} · Content/Live: ${act.categories.materialsAndTests} · Users/Sec: ${act.categories.usersAndSecurity} · Support: ${act.categories.supportAndFeedback}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
 export function renderAdminLogs() {
       const tbody = document.getElementById('admin-logs-tbody');
       const pageIndicator = document.getElementById('logs-page-indicator');
@@ -7599,6 +7667,7 @@ export function renderAdminLogs() {
         const vCount = portalState.adminData.logs.filter(l => String(l.ActivityType || '').toUpperCase().includes('VIOLATION') || String(l.ActivityType || '').toUpperCase().includes('SESSION_CONFLICT')).length;
         violationEl.innerText = String(vCount);
       }
+      renderAdminStaffAccountabilitySummary();
       if (!tbody) return;
       tbody.innerHTML = '';
       
@@ -7979,7 +8048,8 @@ export function getFilteredAdminFeedbackList() {
       const msg = String(f.Message || f.message || '').toLowerCase();
       const cat = String(f.Category || f.category || '').toLowerCase();
       const id = String(f.ID || f.id || '').toLowerCase();
-      return user.includes(search) || msg.includes(search) || cat.includes(search) || id.includes(search);
+      const dispId = formatSupportTicketId(f.ID || f.id, f.SubmittedDate || f.submittedDate).toLowerCase();
+      return user.includes(search) || msg.includes(search) || cat.includes(search) || id.includes(search) || dispId.includes(search);
     });
   }
 
@@ -8002,13 +8072,18 @@ export function getFilteredAdminFeedbackList() {
 
   if (statusFilter === 'replied') {
     feedbackList = feedbackList.filter(f => {
-      const resp = f.AdminResponse || f.adminResponse || f.response;
-      return resp && String(resp).trim() !== '' && String(resp).trim() !== '-';
+      const st = normalizeTicketStatus(f.TicketStatus || f.ticketStatus, Boolean(f.AdminResponse && String(f.AdminResponse).trim() !== '' && String(f.AdminResponse).trim() !== '-'));
+      return st === 'Resolved';
+    });
+  } else if (statusFilter === 'in_progress') {
+    feedbackList = feedbackList.filter(f => {
+      const st = normalizeTicketStatus(f.TicketStatus || f.ticketStatus, Boolean(f.AdminResponse && String(f.AdminResponse).trim() !== '' && String(f.AdminResponse).trim() !== '-'));
+      return st === 'In Progress';
     });
   } else if (statusFilter === 'pending') {
     feedbackList = feedbackList.filter(f => {
-      const resp = f.AdminResponse || f.adminResponse || f.response;
-      return !resp || String(resp).trim() === '' || String(resp).trim() === '-';
+      const st = normalizeTicketStatus(f.TicketStatus || f.ticketStatus, Boolean(f.AdminResponse && String(f.AdminResponse).trim() !== '' && String(f.AdminResponse).trim() !== '-'));
+      return st === 'Open';
     });
   }
 
@@ -8027,7 +8102,8 @@ export function renderAdminFeedback() {
   const repliedAll = Array.isArray(rawFeedback)
     ? rawFeedback.filter(f => {
         const r = f.AdminResponse || f.adminResponse || f.response;
-        return r && String(r).trim() !== '' && String(r).trim() !== '-';
+        const hasR = Boolean(r && String(r).trim() !== '' && String(r).trim() !== '-');
+        return normalizeTicketStatus(f.TicketStatus || f.ticketStatus, hasR) === 'Resolved';
       }).length
     : 0;
   const pendingAll = Math.max(0, totalAll - repliedAll);
@@ -8078,12 +8154,12 @@ export function renderAdminFeedback() {
   const paginatedFeedback = feedbackList.slice(startIndex, startIndex + ADMIN_FEEDBACK_PER_PAGE);
 
   if (pageIndicator) {
-    pageIndicator.innerText = `Page ${portalState.currentAdminFeedbackPage} of ${totalPages} (${feedbackList.length} matching feedbacks)`;
+    pageIndicator.innerText = `Page ${portalState.currentAdminFeedbackPage} of ${totalPages} (${feedbackList.length} matching tickets)`;
   }
   syncFbPagerDisabled(portalState.currentAdminFeedbackPage, totalPages, feedbackList.length);
 
   if (paginatedFeedback.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: var(--text-muted);">No feedback records match your active filters.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: var(--text-muted);">No support tickets match your active filters.</td></tr>`;
     return;
   }
 
@@ -8106,6 +8182,13 @@ export function renderAdminFeedback() {
 
     const rawResp = f.AdminResponse || f.adminResponse || f.response || '';
     const adminResponse = (String(rawResp).trim() !== '-' && String(rawResp).trim() !== '') ? String(rawResp).trim() : '';
+    const sla = computeSupportTicketSla({
+      id: feedbackId,
+      submittedDate: rawDate,
+      status: f.TicketStatus || f.ticketStatus,
+      adminResponse,
+      priority: category
+    });
     const rawAttachUrl = String(f.AttachmentUrl || f.attachmentUrl || '').trim();
     const safeAttachUrl = (rawAttachUrl && rawAttachUrl !== '-' && typeof rpSanitizeUrl === 'function') ? rpSanitizeUrl(rawAttachUrl, { allowDataImage: true }) : ((rawAttachUrl && rawAttachUrl !== '-' && /^(https?:\/\/|data:image\/)/i.test(rawAttachUrl)) ? rawAttachUrl : '');
     const attachName = String(f.AttachmentName || f.attachmentName || 'Attachment').trim();
@@ -8114,7 +8197,10 @@ export function renderAdminFeedback() {
     const tr = document.createElement('tr');
     tr.style.borderBottom = '1px solid var(--border)';
     tr.innerHTML = `
-      <td class="mono-num" style="padding:10px; font-weight:700; color:var(--secondary);"><code>${escapeHtml(feedbackId)}</code></td>
+      <td class="mono-num" style="padding:10px; font-weight:700; color:var(--secondary);">
+        <code>${escapeHtml(sla.ticketId)}</code>
+        <div style="margin-top:4px; font-size:10px; font-weight:800; color:${sla.slaColor};">${escapeHtml(sla.slaLabel)}</div>
+      </td>
       <td style="padding:10px; font-weight:700; color:var(--secondary);">${escapeHtml(userName)}</td>
       <td style="padding:10px;"><span class="subtab-badge">${escapeHtml(category)}</span></td>
       <td style="padding:10px; max-width:320px; line-height:1.45;">
@@ -8127,9 +8213,12 @@ export function renderAdminFeedback() {
       </td>
       <td class="mono-num" style="padding:10px; font-size:11.5px; color:var(--text-muted);">${escapeHtml(formattedDate)}</td>
       <td style="padding:10px; max-width:260px;">
+        <div style="margin-bottom:4px; font-size:10.5px; font-weight:800; color:${sla.status === 'Resolved' ? '#059669' : (sla.status === 'In Progress' ? '#2563eb' : '#d97706')};">
+          ● ${escapeHtml(sla.status)}
+        </div>
         ${adminResponse
           ? `<div style="background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); color:#059669; padding:6px 10px; border-radius:8px; font-size:11.5px; font-weight:700;"><i class="fa-solid fa-circle-check"></i> ${escapeHtml(adminResponse)}</div>`
-          : `<span style="display:inline-flex; align-items:center; gap:5px; color:#d97706; font-size:11.5px; font-weight:700;"><i class="fa-solid fa-clock"></i> Pending Reply</span>`
+          : `<span style="display:inline-flex; align-items:center; gap:5px; color:#d97706; font-size:11.5px; font-weight:700;"><i class="fa-solid fa-clock"></i> Open / Pending Reply</span>`
         }
       </td>
       <td style="padding:10px;">
@@ -8158,6 +8247,21 @@ export function paginateAdminFeedback(direction) {
       renderAdminFeedback();
     }
 
+export function applyAdminFeedbackCannedReply(presetId) {
+      const found = CANNED_SUPPORT_REPLIES.find(c => c.id === presetId);
+      if (!found) return;
+      const inputEl = document.getElementById('adm-fb-reply-textarea') || document.getElementById('admin-feedback-reply-input');
+      const statusEl = document.getElementById('adm-fb-reply-status');
+      if (inputEl) {
+        inputEl.value = found.text;
+        inputEl.focus();
+      }
+      if (statusEl && found.recommendedStatus) {
+        statusEl.value = found.recommendedStatus;
+      }
+    }
+if (typeof window !== 'undefined') window.applyAdminFeedbackCannedReply = applyAdminFeedbackCannedReply;
+
 export function promptAdminReply(feedbackId) {
       const rawFeedback = portalState.adminData ? (portalState.adminData.feedback || portalState.adminData.feedbackList || []) : [];
       const scopedFeedback = getBatchScopedAdminFeedbackList(rawFeedback);
@@ -8172,12 +8276,23 @@ export function promptAdminReply(feedbackId) {
       const badgeEl = document.getElementById('adm-fb-reply-target-badge');
       const metaEl = document.getElementById('adm-fb-reply-student-msg') || document.getElementById('admin-feedback-reply-meta');
       const inputEl = document.getElementById('adm-fb-reply-textarea') || document.getElementById('admin-feedback-reply-input');
+      const statusEl = document.getElementById('adm-fb-reply-status');
+      const cannedBar = document.getElementById('adm-fb-canned-replies-bar');
 
       if (!drawer || !targetIdEl || !inputEl) return;
       targetIdEl.value = feedbackId;
-      if (badgeEl) badgeEl.innerText = `(#${feedbackId})`;
+      const dispTicketId = formatSupportTicketId(feedbackId, item ? (item.SubmittedDate || item.submittedDate) : '');
+      if (badgeEl) badgeEl.innerText = `(${dispTicketId})`;
       const existingResp = item ? String(item.AdminResponse || item.adminResponse || item.response || '') : '';
       inputEl.value = (existingResp && existingResp !== '-') ? existingResp : '';
+      if (statusEl) {
+        const curStatus = normalizeTicketStatus(item ? (item.TicketStatus || item.ticketStatus) : '', Boolean(existingResp && existingResp !== '-'));
+        statusEl.value = curStatus === 'In Progress' ? 'In Progress' : (curStatus === 'Open' ? 'Resolved' : 'Resolved');
+      }
+      if (cannedBar) {
+        cannedBar.innerHTML = `<span style="font-size:11px; font-weight:800; color:var(--text-muted);"><i class="fa-solid fa-bolt" style="color:#0d9488;"></i> Quick Replies:</span>` +
+          CANNED_SUPPORT_REPLIES.map((preset) => `<button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px;" onclick="if(typeof window.applyAdminFeedbackCannedReply==='function') window.applyAdminFeedbackCannedReply('${escapeHtml(preset.id)}')">${escapeHtml(preset.label)}</button>`).join('');
+      }
       if (metaEl) {
         if (item) {
           const rawAttach = String(item.AttachmentUrl || item.attachmentUrl || '').trim();
@@ -8188,7 +8303,7 @@ export function promptAdminReply(feedbackId) {
             ? `<div>${escapeHtml(summaryTxt)}</div><div style="margin-top:6px;"><a href="${escapeHtml(safeAttach)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:5px; font-weight:700; color:var(--primary); text-decoration:none;"><i class="fa-solid fa-paperclip"></i> ${escapeHtml(attachName !== '-' ? attachName : 'View attachment')}</a></div>`
             : escapeHtml(summaryTxt);
         } else {
-          metaEl.textContent = `Ticket #${feedbackId}`;
+          metaEl.textContent = `Ticket ${dispTicketId}`;
         }
       }
       drawer.style.display = 'block';
@@ -8200,9 +8315,11 @@ export async function submitAdminFeedbackInlineReply() {
       return rpWithActionLock('admin_feedback_reply', null, async () => {
       const targetIdEl = document.getElementById('adm-fb-reply-id-input') || document.getElementById('admin-feedback-reply-target-id');
       const inputEl = document.getElementById('adm-fb-reply-textarea') || document.getElementById('admin-feedback-reply-input');
+      const statusEl = document.getElementById('adm-fb-reply-status');
       const drawer = document.getElementById('admin-feedback-reply-drawer');
       const feedbackId = targetIdEl ? targetIdEl.value.trim() : '';
       const replyText = inputEl ? inputEl.value.trim() : '';
+      const ticketStatus = statusEl ? statusEl.value : 'Resolved';
 
       if (!feedbackId || !replyText) {
         showToast('⚠️ Please enter an official response before sending.');
@@ -8222,12 +8339,16 @@ export async function submitAdminFeedbackInlineReply() {
       try {
         const res = await apiCall('adminReplyFeedback', {
           feedbackId: feedbackId,
-          adminResponse: replyText
+          adminResponse: replyText,
+          ticketStatus: ticketStatus
         });
 
         if (portalState.adminData && Array.isArray(portalState.adminData.feedback)) {
           const found = portalState.adminData.feedback.find(f => String(f.ID || f.id) === String(feedbackId));
-          if (found) found.AdminResponse = replyText;
+          if (found) {
+            found.AdminResponse = replyText;
+            found.TicketStatus = (res && res.ticketStatus) ? res.ticketStatus : ticketStatus;
+          }
         }
         if (drawer) drawer.style.display = 'none';
         renderAdminFeedback();
@@ -13187,7 +13308,6 @@ window.dispatchTelegramBatchAlert = async function() {
 
 function _parseAndValidateBulkCsvRows(rawCsvText) {
     const defaultBatch = (document.getElementById('suite-csv-default-batch')?.value || 'RP-Trail').trim() || 'RP-Trail';
-    const defaultBranch = (document.getElementById('suite-csv-default-branch')?.value || '').trim();
     const existingUsers = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [];
     const existingEmails = new Set(existingUsers.map(u => String(u.Email || u.email || '').trim().toLowerCase()).filter(Boolean));
     const existingMobiles = new Set(existingUsers.map(u => String(u.Mobile || u.mobile || '').replace(/\D/g, '').slice(-10)).filter(m => m.length === 10));
@@ -13208,7 +13328,6 @@ function _parseAndValidateBulkCsvRows(rawCsvText) {
           email: p[2],
           mobile: p[4] ? p[4].replace(/\D/g, '').slice(-10) : '',
           batch: p[3] || defaultBatch,
-          branch: defaultBranch,
           password: p[5] || ''
         };
       } else {
@@ -13218,8 +13337,7 @@ function _parseAndValidateBulkCsvRows(rawCsvText) {
           email: p[1] || '',
           mobile: (p[2] || '').replace(/\D/g, '').slice(-10),
           batch: p[3] || defaultBatch,
-          branch: p[4] || defaultBranch,
-          password: p[5] || ''
+          password: p[4] || p[5] || ''
         };
       }
       const emailLow = row.email.toLowerCase();
@@ -13245,7 +13363,7 @@ function _parseAndValidateBulkCsvRows(rawCsvText) {
   }
 
 window.downloadBulkStudentSampleCsv = function() {
-    const sample = 'Full Name,Email,Mobile,BatchName,Branch,Password\n';
+    const sample = 'Full Name,Email,Mobile,BatchName,Password\n';
     const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -13293,7 +13411,7 @@ window.previewBulkCsvStudents = function() {
       const color = r.status === 'valid' ? '#059669' : (r.status === 'duplicate' ? '#d97706' : '#dc2626');
       const badge = r.status === 'valid' ? 'READY' : (r.status === 'duplicate' ? 'DUPLICATE' : r.issues.join(', '));
       return `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; padding:3px 0; border-top:1px dashed var(--border);">
-        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><strong>${window.escapeHtml(r.name || '(No Name)')}</strong> · ${window.escapeHtml(r.email || '-')} · ${window.escapeHtml(r.batch)}${r.branch ? ' (' + window.escapeHtml(r.branch) + ')' : ''}</span>
+        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><strong>${window.escapeHtml(r.name || '(No Name)')}</strong> · ${window.escapeHtml(r.email || '-')} · ${window.escapeHtml(r.batch)}</span>
         <span style="color:${color}; font-weight:800; font-size:10px; white-space:nowrap;">${window.escapeHtml(badge)}</span>
       </div>`;
     }).join('');
@@ -13339,7 +13457,6 @@ window.runBulkCsvStudentOnboarding = async function() {
         email: r.email,
         mobile: r.mobile,
         batch: r.batch,
-        branch: r.branch,
         password: r.password
       }));
 
@@ -13408,251 +13525,18 @@ window.switchCbtWorkspaceSubView = function(mode) {
     if (catalogBtn) catalogBtn.className = 'btn btn-primary btn-sm';
   };
 
-const FRANCHISE_BRANCHES_STORAGE_KEY = 'rp_enterprise_franchise_branches_v1';
-
-function normalizeFranchiseBranchRecord(raw, fallbackIdx = 0) {
-  if (!raw || typeof raw !== 'object') return null;
-  const name = String(raw.branchName || raw.name || '').trim();
-  if (!name) return null;
-  const code = String(raw.branchId || raw.code || raw.branchCode || ('BR-' + (fallbackIdx + 1))).trim();
-  const city = String(raw.city || 'Main City').trim() || 'Main City';
-  const manager = String(raw.centerHead || raw.manager || raw.managerName || 'Admin').trim() || 'Admin';
-  return {
-    branchId: code,
-    code: code,
-    branchName: name,
-    name: name,
-    city: city,
-    centerHead: manager,
-    manager: manager,
-    contact: String(raw.contact || '').trim(),
-    address: String(raw.address || '').trim(),
-    assignedBatches: String(raw.assignedBatches || '').trim(),
-    status: String(raw.status || 'Active').trim() || 'Active',
-    activeStudents: Number(raw.activeStudents || 0) || 0,
-    topWpm: Number(raw.topWpm || 0) || 0,
-    createdAt: raw.createdAt || new Date().toISOString()
-  };
-}
-
-function hydrateFranchiseBranchesFromLocalCache() {
-  if (!window.__enterpriseSuiteState) window.__enterpriseSuiteState = {};
-  if (Array.isArray(window.__enterpriseSuiteState.franchiseBranches) && window.__enterpriseSuiteState.franchiseBranches.length > 0) {
-    window.__enterpriseSuiteState.franchiseBranches = window.__enterpriseSuiteState.franchiseBranches
-      .map((b, i) => normalizeFranchiseBranchRecord(b, i))
-      .filter(Boolean);
-    return window.__enterpriseSuiteState.franchiseBranches;
-  }
-  try {
-    const cached = JSON.parse(localStorage.getItem(FRANCHISE_BRANCHES_STORAGE_KEY) || '[]');
-    if (Array.isArray(cached) && cached.length > 0) {
-      window.__enterpriseSuiteState.franchiseBranches = cached
-        .map((b, i) => normalizeFranchiseBranchRecord(b, i))
-        .filter(Boolean);
-      return window.__enterpriseSuiteState.franchiseBranches;
-    }
-  } catch (_e) {}
-  window.__enterpriseSuiteState.franchiseBranches = [];
-  return [];
-}
-
-function persistFranchiseBranchesToLocalCache(branches) {
-  try {
-    localStorage.setItem(FRANCHISE_BRANCHES_STORAGE_KEY, JSON.stringify(Array.isArray(branches) ? branches : []));
-  } catch (_e) {}
-}
-
-let _franchiseBranchesFetchInFlight = false;
-let _franchiseBranchesLastFetchedAt = 0;
-
-function _computeBranchLiveStudentCount(branchObj) {
-  const allUsers = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [];
-  if (allUsers.length === 0) return Number(branchObj.activeStudents || 0) || 0;
-  const bNameLow = String(branchObj.branchName || '').toLowerCase();
-  const bBatches = String(branchObj.assignedBatches || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-  const matched = allUsers.filter(u => {
-    const uBranch = String(u.Branch || u.branch || '').trim().toLowerCase();
-    const uBatch = String(u.Batch || u.batch || '').trim().toLowerCase();
-    if (uBranch && bNameLow && uBranch === bNameLow) return true;
-    if (bBatches.length > 0 && uBatch && bBatches.some(bb => uBatch.includes(bb))) return true;
-    return false;
-  }).length;
-  return Math.max(matched, Number(branchObj.activeStudents || 0) || 0);
-}
-
-function renderFranchiseBranchesListOnly() {
-  const branchListEl = document.getElementById('admin-enterprise-branches-list');
-  const kpiPill = document.getElementById('admin-branch-kpi-pill');
-  const csvBranchSel = document.getElementById('suite-csv-default-branch');
-  const searchQuery = String(document.getElementById('admin-branch-search-input')?.value || '').trim().toLowerCase();
-  const branches = hydrateFranchiseBranchesFromLocalCache();
-
-  // Keep CSV default branch dropdown synced with configured branches
-  if (csvBranchSel) {
-    const prevSel = csvBranchSel.value;
-    csvBranchSel.innerHTML = `<option value="">Main Campus (Default)</option>` + branches.map(b =>
-      `<option value="${window.escapeHtml(b.branchName)}">${window.escapeHtml(b.branchName)} (${window.escapeHtml(b.city)})</option>`
-    ).join('');
-    if (prevSel && Array.from(csvBranchSel.options).some(o => o.value === prevSel)) {
-      csvBranchSel.value = prevSel;
-    }
-  }
-
-  let totalStudentsAcrossBranches = 0;
-  let activeBranchCount = 0;
-  const enriched = branches.map((b, idx) => {
-    const stuCount = _computeBranchLiveStudentCount(b);
-    totalStudentsAcrossBranches += stuCount;
-    if (String(b.status || 'Active').toLowerCase() !== 'inactive') activeBranchCount++;
-    return { ...b, _idx: idx, _liveStudents: stuCount };
-  });
-
-  if (kpiPill) {
-    kpiPill.textContent = `${activeBranchCount}/${branches.length} Active Centers · ${totalStudentsAcrossBranches} Students`;
-  }
-
-  if (!branchListEl) return;
-  if (branches.length === 0) {
-    branchListEl.innerHTML = window.buildRpEmptyStateHtml(
-      'No multi-branch centers configured yet',
-      'Use the form above to add a branch name, city, center head, and assigned batches.'
-    );
-    return;
-  }
-
-  const visible = searchQuery
-    ? enriched.filter(b => `${b.branchName} ${b.city} ${b.centerHead} ${b.contact} ${b.assignedBatches} ${b.branchId}`.toLowerCase().includes(searchQuery))
-    : enriched;
-
-  if (visible.length === 0) {
-    branchListEl.innerHTML = `<div style="font-size:11.5px; color:var(--text-muted); padding:10px; text-align:center;">No branches match "${window.escapeHtml(searchQuery)}".</div>`;
-    return;
-  }
-
-  branchListEl.innerHTML = visible.map((b) => {
-    const isInactive = String(b.status || 'Active').toLowerCase() === 'inactive';
-    const statusColor = isInactive ? '#dc2626' : '#059669';
-    return `
-      <div style="font-size:11.5px; background:var(--surface); border:1px solid var(--border); border-left:3px solid ${isInactive ? '#dc2626' : '#7c3aed'}; border-radius:8px; padding:8px 10px; display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
-        <div style="min-width:0; flex:1;">
-          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            <strong style="color:var(--secondary); font-size:12.5px;">${window.escapeHtml(b.branchName)}</strong>
-            <span style="color:var(--text-muted); font-weight:600;">(${window.escapeHtml(b.city)})</span>
-            <span style="font-size:10px; font-weight:800; color:${statusColor}; background:${isInactive ? 'rgba(220,38,38,0.1)' : 'rgba(5,150,105,0.1)'}; padding:1px 6px; border-radius:999px;">${window.escapeHtml(b.status || 'Active')}</span>
-            <span style="font-size:10px; color:var(--text-muted);">Code: ${window.escapeHtml(b.branchId)}</span>
-          </div>
-          <div style="font-size:10.5px; color:var(--text-muted); margin-top:3px; display:flex; flex-wrap:wrap; gap:8px;">
-            <span><i class="fa-solid fa-user-tie"></i> ${window.escapeHtml(b.centerHead || 'Admin')}</span>
-            ${b.contact ? `<span><i class="fa-solid fa-phone"></i> ${window.escapeHtml(b.contact)}</span>` : ''}
-            ${b.assignedBatches ? `<span><i class="fa-solid fa-layer-group"></i> ${window.escapeHtml(b.assignedBatches)}</span>` : ''}
-          </div>
-          ${b.address ? `<div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;"><i class="fa-solid fa-location-dot"></i> ${window.escapeHtml(b.address)}</div>` : ''}
-        </div>
-        <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-          <span style="color:#0d9488; font-weight:800; font-variant-numeric: tabular-nums; font-size:11px;">${b._liveStudents} Students</span>
-          <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; font-size:10.5px; min-height:24px;" title="Edit Branch" onclick="editAdminFranchiseBranch(${b._idx})"><i class="fa-solid fa-pen"></i></button>
-          <button type="button" class="btn btn-danger btn-sm" style="padding:2px 7px; font-size:10.5px; min-height:24px;" title="Remove Branch" onclick="deleteAdminFranchiseBranch(${b._idx})"><i class="fa-solid fa-trash-can"></i></button>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-window.filterAdminFranchiseBranches = function() {
-  renderFranchiseBranchesListOnly();
-};
-
-window.editAdminFranchiseBranch = function(idx) {
-  if (typeof window.switchAdminInnerSubtab === 'function') {
-    window.switchAdminInnerSubtab('enterprise', 'branches');
-  }
-  const branches = hydrateFranchiseBranchesFromLocalCache();
-  const b = branches[idx];
-  if (!b) return;
-  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
-  setV('admin-branch-edit-idx', String(idx));
-  setV('admin-branch-name-input', b.branchName);
-  setV('admin-branch-city-input', b.city);
-  setV('admin-branch-head-input', b.centerHead);
-  setV('admin-branch-contact-input', b.contact);
-  setV('admin-branch-batches-input', b.assignedBatches);
-  setV('admin-branch-address-input', b.address);
-  setV('admin-branch-status-select', b.status || 'Active');
-  const saveBtn = document.getElementById('admin-branch-save-btn');
-  const cancelBtn = document.getElementById('admin-branch-cancel-edit-btn');
-  if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Update Branch';
-  if (cancelBtn) cancelBtn.style.display = 'inline-flex';
-  const nameIn = document.getElementById('admin-branch-name-input');
-  if (nameIn) {
-    nameIn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    nameIn.focus();
-  }
-};
-
-window.cancelEditAdminFranchiseBranch = function() {
-  ['admin-branch-edit-idx', 'admin-branch-name-input', 'admin-branch-city-input', 'admin-branch-head-input', 'admin-branch-contact-input', 'admin-branch-batches-input', 'admin-branch-address-input'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.value = '';
-  });
-  const stSel = document.getElementById('admin-branch-status-select');
-  if (stSel) stSel.value = 'Active';
-  const saveBtn = document.getElementById('admin-branch-save-btn');
-  const cancelBtn = document.getElementById('admin-branch-cancel-edit-btn');
-  if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Add Branch';
-  if (cancelBtn) cancelBtn.style.display = 'none';
-};
-
-window.loadAdminFranchiseBranches = async function(forceRefresh = false) {
-  hydrateFranchiseBranchesFromLocalCache();
-  renderFranchiseBranchesListOnly();
-  if (!forceRefresh && (!portalState.currentUser || !portalState.currentUser.userId)) return;
-  if (_franchiseBranchesFetchInFlight) return;
-  if (!forceRefresh && _franchiseBranchesLastFetchedAt > 0 && (Date.now() - _franchiseBranchesLastFetchedAt) < 15000) return;
-  if (typeof apiCall !== 'function') return;
-  _franchiseBranchesFetchInFlight = true;
-  try {
-    const res = await apiCall('getFranchiseBranches', {}, true);
-    if (res && res.success && Array.isArray(res.branches)) {
-      _franchiseBranchesLastFetchedAt = Date.now();
-      const normalized = res.branches.map((b, i) => normalizeFranchiseBranchRecord(b, i)).filter(Boolean);
-      window.__enterpriseSuiteState.franchiseBranches = normalized;
-      persistFranchiseBranchesToLocalCache(normalized);
-      renderFranchiseBranchesListOnly();
-    }
-  } catch (_e) {
-  } finally {
-    _franchiseBranchesFetchInFlight = false;
-  }
-};
-
-window.deleteAdminFranchiseBranch = async function(idx) {
-  const branches = hydrateFranchiseBranchesFromLocalCache();
-  if (idx < 0 || idx >= branches.length) return;
-  const removed = branches[idx];
-  const doRemove = async () => {
-    branches.splice(idx, 1);
-    window.__enterpriseSuiteState.franchiseBranches = branches;
-    persistFranchiseBranchesToLocalCache(branches);
-    renderFranchiseBranchesListOnly();
-    if (typeof apiCall === 'function') {
-      await apiCall('saveFranchiseBranches', { branches }, true);
-    }
-    if (typeof showToast === 'function') showToast(`🏢 Removed branch "${removed.branchName}".`);
-  };
-  if (typeof window.rpConfirmDelete === 'function') {
-    window.rpConfirmDelete('Delete Franchise Branch?', `Remove branch "${removed.branchName} (${removed.city})"?`, doRemove);
-  } else {
-    doRemove();
-  }
-};
-
 window.renderAdminEnterpriseOpsSubtab = function() {
-    renderFranchiseBranchesListOnly();
     const roleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
     const isAdminSession = Boolean(portalState.currentUser && portalState.currentUser.userId && (roleLow === 'admin' || roleLow === 'superadmin'));
     if (!isAdminSession) return;
-    if (typeof window.loadAdminFranchiseBranches === 'function') {
-      window.loadAdminFranchiseBranches(false);
+    if (typeof window.renderAdminSharingAlertsPanel === 'function') {
+      window.renderAdminSharingAlertsPanel();
+    }
+    if (typeof window.loadAdminStaffSecurityStatus === 'function') {
+      window.loadAdminStaffSecurityStatus();
+    }
+    if (typeof window.loadAdminLiveClasses === 'function') {
+      window.loadAdminLiveClasses(false);
     }
     if (typeof window.loadAdminWhatsAppGatewayConfig === 'function') {
       window.loadAdminWhatsAppGatewayConfig();
@@ -13662,6 +13546,273 @@ window.renderAdminEnterpriseOpsSubtab = function() {
     } else if (typeof window.renderSavedTelegramConfigSummary === 'function') {
       window.renderSavedTelegramConfigSummary();
     }
+  };
+
+window.renderAdminSharingAlertsPanel = function() {
+    const listEl = document.getElementById('admin-sharing-alerts-list');
+    if (!listEl) return;
+    const logs = (portalState.adminData && Array.isArray(portalState.adminData.logs)) ? portalState.adminData.logs : [];
+    const users = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [];
+    const alerts = detectSuspiciousAccountSharing(logs, users, 24);
+    if (!alerts || alerts.length === 0) {
+      listEl.innerHTML = `<div style="padding:12px; border-radius:8px; background:var(--surface); border:1px dashed var(--border); color:#059669; font-size:12px; font-weight:700; text-align:center;"><i class="fa-solid fa-shield-check"></i> No suspicious multi-IP or session displacement alerts in the last 24h.</div>`;
+      return;
+    }
+    listEl.innerHTML = alerts.map((al) => {
+      const uidJs = escapeHtml(String(al.userId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+      const isHigh = al.riskLevel === 'High';
+      const isLocked = String(al.status || '').toLowerCase() === 'locked';
+      return `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:10px 12px; border-radius:10px; background:var(--surface); border:1px solid var(--border); border-left:4px solid ${isHigh ? '#dc2626' : '#d97706'};">
+          <div style="min-width:210px; flex:1;">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:3px;">
+              <strong style="font-size:13px; color:var(--secondary);">${escapeHtml(al.userName)}</strong>
+              <code class="mono-num" style="font-size:11px; color:var(--text-muted);">${escapeHtml(al.userId)}</code>
+              <span style="font-size:10px; font-weight:800; padding:2px 7px; border-radius:999px; background:${isHigh ? 'rgba(220,38,38,0.12)' : 'rgba(217,119,6,0.12)'}; color:${isHigh ? '#dc2626' : '#d97706'};">${escapeHtml(al.riskLevel)} Risk</span>
+              ${isLocked ? `<span style="font-size:10px; font-weight:800; color:#dc2626;">🔒 Locked</span>` : ''}
+            </div>
+            <div style="font-size:11.5px; color:var(--text-muted);">
+              ${escapeHtml(al.reasons.join(' · '))}${al.batch ? ` · Batch: ${escapeHtml(al.batch)}` : ''}
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="if(typeof window.lockUserAcrossAllDevices==='function') window.lockUserAcrossAllDevices('${uidJs}', 'FORCE_LOGOUT')">⚡ Force Logout</button>
+            ${isLocked
+              ? `<button type="button" class="btn btn-sm btn-success" onclick="if(typeof window.lockUserAcrossAllDevices==='function') window.lockUserAcrossAllDevices('${uidJs}', 'UNLOCK')">🔓 Unlock</button>`
+              : `<button type="button" class="btn btn-sm btn-danger" onclick="if(typeof window.lockUserAcrossAllDevices==='function') window.lockUserAcrossAllDevices('${uidJs}', 'LOCK_ALL')">🔒 Suspend</button>`}
+          </div>
+        </div>
+      `;
+    }).join('');
+  };
+
+let _adminLiveClassesCache = null;
+
+window.renderAdminLiveClassesList = function(listInput) {
+    const listEl = document.getElementById('admin-live-classes-list');
+    const pillEl = document.getElementById('admin-live-class-count-pill');
+    const raw = Array.isArray(listInput)
+      ? listInput
+      : (Array.isArray(portalState.adminData?.liveClasses) ? portalState.adminData.liveClasses : (Array.isArray(_adminLiveClassesCache) ? _adminLiveClassesCache : []));
+    const items = raw.map(c => normalizeLiveClassEntry(c)).filter(Boolean);
+    _adminLiveClassesCache = items;
+    if (portalState.adminData) portalState.adminData.liveClasses = items;
+    if (pillEl) pillEl.textContent = `${items.length} Class${items.length === 1 ? '' : 'es'}`;
+    if (!listEl) return;
+    if (items.length === 0) {
+      listEl.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:10px; text-align:center;">No live online classes scheduled yet.</div>`;
+      return;
+    }
+    listEl.innerHTML = items.map((cls) => {
+      const cidJs = escapeHtml(String(cls.classId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+      const stColor = cls.status === 'Live Now' ? '#dc2626' : (cls.status === 'Completed' ? '#64748b' : '#2563eb');
+      const recUrl = sanitizeLiveClassUrl(cls.recordingUrl || '');
+      return `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:10px 12px; border-radius:10px; background:var(--surface); border:1px solid var(--border);">
+          <div style="min-width:210px; flex:1;">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:2px;">
+              <strong style="font-size:12.5px; color:var(--secondary);">${escapeHtml(cls.title)}</strong>
+              <span style="font-size:10px; font-weight:800; color:${stColor}; background:var(--background); border:1px solid var(--border); padding:1px 7px; border-radius:999px;">${escapeHtml(cls.status)}</span>
+              <span class="subtab-badge" style="font-size:10px;">${escapeHtml(cls.platform)} · ${escapeHtml(cls.batchName)}</span>
+              ${recUrl ? `<span style="font-size:10px; font-weight:800; color:#059669; background:rgba(16,185,129,0.12); padding:1px 6px; border-radius:999px;">Replay Ready</span>` : ''}
+            </div>
+            <div style="font-size:11px; color:var(--text-muted);">
+              ${escapeHtml(cls.instructorName)}${cls.scheduledDate || cls.startTime ? ` · <span class="mono-num">${escapeHtml([cls.scheduledDate, cls.startTime].filter(Boolean).join(' '))}</span>` : ''} · ${cls.durationMins}m
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${recUrl ? `<a href="${escapeHtml(recUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" style="text-decoration:none;"><i class="fa-solid fa-play"></i> Recording</a>` : ''}
+            <a href="${escapeHtml(cls.meetingUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="text-decoration:none;"><i class="fa-solid fa-up-right-from-square"></i> Test Link</a>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="if(typeof window.editAdminLiveClassEntry==='function') window.editAdminLiveClassEntry('${cidJs}')"><i class="fa-solid fa-pen"></i> Edit</button>
+            <button type="button" class="btn btn-sm btn-danger" onclick="if(typeof window.deleteAdminLiveClassEntry==='function') window.deleteAdminLiveClassEntry('${cidJs}')"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  };
+
+window.loadAdminLiveClasses = async function(forceFresh = false) {
+    if (!forceFresh && Array.isArray(portalState.adminData?.liveClasses)) {
+      window.renderAdminLiveClassesList(portalState.adminData.liveClasses);
+    }
+    try {
+      const res = await apiCall('getLiveClasses', { forceFresh: Boolean(forceFresh) }, !forceFresh);
+      if (res && res.success && Array.isArray(res.liveClasses)) {
+        window.renderAdminLiveClassesList(res.liveClasses);
+      }
+    } catch (_e) {}
+  };
+
+window.cancelEditAdminLiveClass = function() {
+    const ids = ['adm-liveclass-edit-id', 'adm-liveclass-title', 'adm-liveclass-batch', 'adm-liveclass-instructor', 'adm-liveclass-date', 'adm-liveclass-time', 'adm-liveclass-url', 'adm-liveclass-recording-url'];
+    ids.forEach((id) => { const el = document.getElementById(id); if (el) el.value = ''; });
+    const durEl = document.getElementById('adm-liveclass-duration'); if (durEl) durEl.value = '60';
+    const platEl = document.getElementById('adm-liveclass-platform'); if (platEl) platEl.value = 'Zoom';
+    const stEl = document.getElementById('adm-liveclass-status'); if (stEl) stEl.value = 'Scheduled';
+    const btn = document.getElementById('adm-liveclass-save-btn'); if (btn) btn.innerHTML = '<i class="fa-solid fa-plus"></i> Publish Class';
+    const cBtn = document.getElementById('adm-liveclass-cancel-btn'); if (cBtn) cBtn.style.display = 'none';
+  };
+
+window.editAdminLiveClassEntry = function(classId) {
+    const items = Array.isArray(_adminLiveClassesCache) ? _adminLiveClassesCache : [];
+    const found = items.find(c => String(c.classId) === String(classId));
+    if (!found) return;
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
+    setVal('adm-liveclass-edit-id', found.classId);
+    setVal('adm-liveclass-title', found.title);
+    setVal('adm-liveclass-batch', found.batchName);
+    setVal('adm-liveclass-instructor', found.instructorName);
+    setVal('adm-liveclass-platform', found.platform);
+    setVal('adm-liveclass-date', found.scheduledDate);
+    setVal('adm-liveclass-time', found.startTime);
+    setVal('adm-liveclass-duration', String(found.durationMins || 60));
+    setVal('adm-liveclass-status', found.status);
+    setVal('adm-liveclass-url', found.meetingUrl);
+    setVal('adm-liveclass-recording-url', found.recordingUrl || '');
+    const btn = document.getElementById('adm-liveclass-save-btn'); if (btn) btn.innerHTML = '<i class="fa-solid fa-save"></i> Update Class';
+    const cBtn = document.getElementById('adm-liveclass-cancel-btn'); if (cBtn) cBtn.style.display = 'inline-flex';
+  };
+
+window.saveAdminLiveClassEntry = async function() {
+    return rpWithActionLock('save_live_class', 'adm-liveclass-save-btn', async () => {
+      const editId = String(document.getElementById('adm-liveclass-edit-id')?.value || '').trim();
+      const title = String(document.getElementById('adm-liveclass-title')?.value || '').trim();
+      const batchName = String(document.getElementById('adm-liveclass-batch')?.value || '').trim() || 'ALL';
+      const instructorName = String(document.getElementById('adm-liveclass-instructor')?.value || '').trim() || (portalState.currentUser?.name || 'RP Faculty');
+      const platform = String(document.getElementById('adm-liveclass-platform')?.value || 'Zoom').trim();
+      const scheduledDate = String(document.getElementById('adm-liveclass-date')?.value || '').trim();
+      const startTime = String(document.getElementById('adm-liveclass-time')?.value || '').trim();
+      const durationMins = Math.max(10, Math.min(360, Number(document.getElementById('adm-liveclass-duration')?.value || 60) || 60));
+      const status = String(document.getElementById('adm-liveclass-status')?.value || 'Scheduled').trim();
+      const rawUrl = String(document.getElementById('adm-liveclass-url')?.value || '').trim();
+      const meetingUrl = sanitizeLiveClassUrl(rawUrl);
+      const rawRecUrl = String(document.getElementById('adm-liveclass-recording-url')?.value || '').trim();
+      const recordingUrl = rawRecUrl ? sanitizeLiveClassUrl(rawRecUrl) : '';
+
+      if (!title) {
+        showToast('⚠️ Please enter a Live Class / Doubt Session title.');
+        return;
+      }
+      if (!meetingUrl && !recordingUrl) {
+        showToast('⚠️ Please enter a valid https:// meeting or recording URL (Zoom, Google Meet, or YouTube).');
+        return;
+      }
+      if (rawRecUrl && !recordingUrl) {
+        showToast('⚠️ Recording URL must start with https:// or http://.');
+        return;
+      }
+
+      const current = Array.isArray(_adminLiveClassesCache) ? [..._adminLiveClassesCache] : [];
+      const entry = {
+        classId: editId || `LC-${Date.now()}`,
+        title,
+        batchName,
+        instructorName,
+        platform,
+        meetingUrl: meetingUrl || recordingUrl,
+        recordingUrl,
+        scheduledDate,
+        startTime,
+        durationMins,
+        status,
+        updatedAt: new Date().toISOString()
+      };
+      const idx = current.findIndex(c => String(c.classId) === String(entry.classId));
+      if (idx >= 0) current[idx] = entry;
+      else current.unshift(entry);
+
+      const res = await apiCall('saveLiveClasses', { liveClasses: current });
+      if (res && res.success) {
+        window.renderAdminLiveClassesList(res.liveClasses || current);
+        if (portalState.globalData) portalState.globalData.liveClasses = res.liveClasses || current;
+        window.cancelEditAdminLiveClass();
+        showToast(res.message || '✅ Live Online Class saved and published!');
+      } else {
+        showToast((res && res.message) || '⚠️ Could not save Live Online Class.');
+      }
+    });
+  };
+
+window.loadAdminStaffSecurityStatus = async function() {
+    try {
+      const res = await apiCall('getStaffSecuritySettings', {}, false);
+      if (res && res.success) {
+        const chk = document.getElementById('admin-require-staff-2fa-chk');
+        const badge = document.getElementById('admin-require-staff-2fa-badge');
+        const isOn = Boolean(res.requireStaff2fa);
+        if (chk) chk.checked = isOn;
+        if (badge) {
+          badge.textContent = isOn ? 'ENFORCED' : 'OPTIONAL';
+          badge.style.color = isOn ? '#059669' : '#d97706';
+          badge.style.background = isOn ? 'rgba(16,185,129,0.14)' : 'rgba(245,158,11,0.14)';
+        }
+        const bkEl = document.getElementById('admin-backup-readiness-label');
+        if (bkEl) {
+          const bk = res.backupStatus || {};
+          bkEl.textContent = bk.enabled
+            ? `Auto Backup: ${String(bk.frequency || 'weekly').toUpperCase()}${bk.lastRunAt ? ` · Last: ${String(bk.lastRunAt).slice(0, 10)}` : ''}`
+            : 'Auto Backup: Off — enable in System Automation';
+        }
+      }
+    } catch (_e) {}
+  };
+
+window.toggleAdminRequireStaff2fa = async function(enabled) {
+    try {
+      const res = await apiCall('saveStaffSecuritySettings', { requireStaff2fa: Boolean(enabled) });
+      if (res && res.success) {
+        showToast(enabled ? '🛡️ Staff 2FA enforcement enabled for Admin/Superadmin logins.' : 'ℹ️ Staff 2FA requirement set to optional.');
+        window.loadAdminStaffSecurityStatus();
+      } else {
+        showToast((res && res.message) || '⚠️ Could not update Staff 2FA setting.');
+      }
+    } catch (_e) {
+      showToast('⚠️ Failed to save Staff 2FA preference.');
+    }
+  };
+
+window.sendPlanExpiryRemindersNow = async function() {
+    return rpWithActionLock('send_expiry_reminders', 'admin-send-expiry-reminders-btn', async () => {
+      const res = await apiCall('sendPlanExpiryRemindersNow', {});
+      const statusEl = document.getElementById('admin-plan-expiry-reminders-status');
+      if (res && res.success) {
+        const msg = res.message || `Sent ${res.sentCount || 0} plan expiry reminder email(s).`;
+        if (statusEl) statusEl.textContent = msg;
+        showToast('✅ ' + msg);
+      } else {
+        showToast((res && res.message) || '⚠️ Could not dispatch plan expiry reminders.');
+      }
+    });
+  };
+
+window.configureSystemAutomation = async function(task, frequency = 'daily') {
+    try {
+      const res = await apiCall('configureSystemAutomationTriggers', { task, enabled: frequency !== 'off', frequency }, false);
+      const statusEl = task === 'planExpiryReminders' ? document.getElementById('admin-plan-expiry-reminders-status') : null;
+      if (res && res.success) {
+        const msg = res.message || `Scheduled ${task} (${frequency}).`;
+        if (statusEl) statusEl.textContent = msg;
+        showToast('✅ ' + msg);
+      } else {
+        showToast((res && res.message) || '⚠️ Could not update schedule.');
+      }
+    } catch (_e) {
+      showToast('⚠️ Failed to update automation schedule.');
+    }
+  };
+
+window.deleteAdminLiveClassEntry = async function(classId) {
+    return rpWithActionLock(`del_live_class_${classId}`, null, async () => {
+      const next = (Array.isArray(_adminLiveClassesCache) ? _adminLiveClassesCache : []).filter(c => String(c.classId) !== String(classId));
+      const res = await apiCall('saveLiveClasses', { liveClasses: next });
+      if (res && res.success) {
+        window.renderAdminLiveClassesList(res.liveClasses || next);
+        if (portalState.globalData) portalState.globalData.liveClasses = res.liveClasses || next;
+        showToast('🗑️ Live Online Class link removed.');
+      } else {
+        showToast((res && res.message) || '⚠️ Could not remove class link.');
+      }
+    });
   };
 
 window.syncMandatoryMobileVerificationUI = function(enabled) {
@@ -13749,79 +13900,6 @@ window.saveAdminWhatsAppGatewayConfig = async function() {
     }
   };
 
-window.addAdminFranchiseBranch = async function() {
-    const editIdxStr = String(document.getElementById('admin-branch-edit-idx')?.value || '').trim();
-    const isEditing = editIdxStr !== '' && !Number.isNaN(Number(editIdxStr));
-    const branchName = String(document.getElementById('admin-branch-name-input')?.value || '').trim();
-    const city = String(document.getElementById('admin-branch-city-input')?.value || '').trim() || 'Main City';
-    const centerHead = String(document.getElementById('admin-branch-head-input')?.value || '').trim()
-      || (portalState.currentUser && portalState.currentUser.name)
-      || (window.currentUser && window.currentUser.name)
-      || 'Admin';
-    const contact = String(document.getElementById('admin-branch-contact-input')?.value || '').trim();
-    const assignedBatches = String(document.getElementById('admin-branch-batches-input')?.value || '').trim();
-    const address = String(document.getElementById('admin-branch-address-input')?.value || '').trim();
-    const status = String(document.getElementById('admin-branch-status-select')?.value || 'Active').trim();
-
-    if (!branchName) {
-      if (typeof showToast === 'function') showToast('⚠️ Enter a Branch Name first.');
-      return;
-    }
-    const branches = hydrateFranchiseBranchesFromLocalCache();
-    if (isEditing) {
-      const idx = Number(editIdxStr);
-      if (branches[idx]) {
-        branches[idx] = normalizeFranchiseBranchRecord({
-          ...branches[idx],
-          branchName,
-          name: branchName,
-          city,
-          centerHead,
-          manager: centerHead,
-          contact,
-          assignedBatches,
-          address,
-          status
-        }, idx);
-      }
-    } else {
-      const code = 'BR-' + String(Date.now()).slice(-6);
-      const newBranch = normalizeFranchiseBranchRecord({
-        branchId: code,
-        code: code,
-        branchName,
-        name: branchName,
-        city,
-        centerHead,
-        manager: centerHead,
-        contact,
-        assignedBatches,
-        address,
-        status,
-        activeStudents: 0,
-        topWpm: 0
-      }, branches.length);
-      branches.push(newBranch);
-    }
-
-    window.__enterpriseSuiteState.franchiseBranches = branches;
-    persistFranchiseBranchesToLocalCache(branches);
-    window.cancelEditAdminFranchiseBranch();
-    renderFranchiseBranchesListOnly();
-
-    const actionWord = isEditing ? 'updated' : 'added';
-    if (typeof apiCall === 'function') {
-      const saveRes = await apiCall('saveFranchiseBranches', { branches }, true);
-      if (saveRes && saveRes.success) {
-        _franchiseBranchesLastFetchedAt = Date.now();
-        if (typeof showToast === 'function') showToast(`🏢 Branch "${branchName}" ${actionWord} and synced!`);
-      } else {
-        if (typeof showToast === 'function') showToast(`🏢 Branch "${branchName}" ${actionWord} locally (will sync when server responds).`);
-      }
-    } else if (typeof showToast === 'function') {
-      showToast(`🏢 Branch "${branchName}" ${actionWord}!`);
-    }
-  };
 
 'use strict';
 

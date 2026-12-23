@@ -52,6 +52,8 @@
 
       <div id="dashboard-live-test-reminder-banner" style="display: none; margin-bottom: 14px;" role="alert" aria-live="polite"></div>
 
+      <div id="dash-onboarding-checklist-card" class="card" style="display: none; margin: 0 0 14px 0; padding: 13px 15px; border-left: 4px solid #059669;"></div>
+
       <div id="dashboard-live-tests-strip" style="display: none;" aria-hidden="true"></div>
 
       <div class="dashboard-welcome rp-saas-dash-hero">
@@ -227,6 +229,29 @@
         <button type="button" class="btn btn-primary btn-sm" style="padding: 4px 10px; font-size: 11px; min-height: 26px; font-weight: 700;" onclick="navigateTo('livetests', true, true)">
           <i class="fa-solid fa-arrow-right"></i> View All
         </button>
+      </div>
+
+      <!-- UPCOMING LIVE ONLINE DOUBT & CLASS SESSIONS -->
+      <div class="card" id="dash-live-classes-card" style="display: none; margin: 0 0 14px 0; padding: 12px 14px; border-top: 3px solid #2563eb;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="width: 30px; height: 30px; border-radius: 8px; background: rgba(37,99,235,0.12); color: #2563eb; display: inline-flex; align-items: center; justify-content: center; font-size: 14px;">
+              <i class="fa-solid fa-video"></i>
+            </span>
+            <div>
+              <h4 style="margin: 0; font-size: 14px; font-weight: 800; color: var(--secondary);">Live Online Doubt &amp; Class Sessions</h4>
+              <p style="margin: 1px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Join active Zoom, Google Meet, or YouTube Live classes scheduled for your batch.</p>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <button type="button" id="dash-lc-tab-upcoming" class="btn btn-primary btn-sm" style="padding: 4px 10px; font-size: 11px; min-height: 28px;" onclick="if(typeof window.setDashLiveClassMode==='function') window.setDashLiveClassMode('upcoming')">Upcoming</button>
+            <button type="button" id="dash-lc-tab-replays" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px; min-height: 28px;" onclick="if(typeof window.setDashLiveClassMode==='function') window.setDashLiveClassMode('replays')">Past Recordings</button>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px; min-height: 28px;" onclick="if(typeof window.renderDashboardLiveClassesCard==='function') window.renderDashboardLiveClassesCard(true)">
+              <i class="fa-solid fa-rotate"></i> Sync Classes
+            </button>
+          </div>
+        </div>
+        <div id="dash-live-classes-list" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px;"></div>
       </div>
 
       <!-- SECTION 03: COMPACT TOP REPEATED MISTAKES (MY MISTAKES + OVERALL USERS) -->

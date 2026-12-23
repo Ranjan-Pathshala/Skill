@@ -43,7 +43,6 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'updateMaintenanceSettings',
   'saveTelegramWebhookConfig',
   'saveWhatsAppGatewayConfig',
-  'saveFranchiseBranches',
   'configureSystemAutomationTriggers',
   'saveContentAutoDeletePolicy',
   'saveMandatoryMobileVerificationSetting',
@@ -112,6 +111,7 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'getBookOrders',
   'updateBookOrderStatus',
   'saveBookCoupons',
+  'saveLiveClasses',
 ]);
 
 export const ALL_PORTAL_ROUTE_TABS: ReadonlySet<string> = new Set([

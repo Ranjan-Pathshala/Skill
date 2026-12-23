@@ -399,7 +399,7 @@ const SUITE_SECTIONS_META = [
 
 const SUITE_EXISTING_TAB_JUMPS = [
   { label: 'Maintenance', tab: 'banner', icon: 'fa-screwdriver-wrench', title: 'Open Banner & Maintenance Studio' },
-  { label: 'CSV Import', tab: 'enterprise-ops', icon: 'fa-file-import', title: 'Open Branch Ops → Bulk CSV Onboarding' },
+  { label: 'CSV Import', tab: 'enterprise-ops', icon: 'fa-file-import', title: 'Open Online Ops → Bulk CSV Onboarding' },
   { label: 'Coupons & Orders', tab: 'books', icon: 'fa-ticket', title: 'Open Book Store (Coupons & Orders)' },
   { label: 'Live Proctoring', tab: 'livetests', icon: 'fa-radar', title: 'Open Live Scheduled Tests & Proctoring Monitor' },
   { label: 'Alerts & Backups', tab: 'scheduled-alerts', icon: 'fa-bell', title: 'Open Scheduled Alerts & Auto-Reports' },
@@ -434,7 +434,7 @@ const SUITE_TOOL_INDEX = [
   { section: 'helpdesk-safety', mode: 'local', title: 'Message Preview & Device Info', desc: 'Preview alert text safely and view your current browser info.' },
   // Redirects for tools that already live in dedicated Admin tabs
   { externalTab: 'banner', externalLabel: 'Banner & Maintenance Studio', title: 'Maintenance Mode & Schedules', desc: 'Turn on full-site or per-tab maintenance and schedule start/end times.' },
-  { externalTab: 'enterprise-ops', externalLabel: 'Branch Ops', title: 'Bulk CSV Student Import', desc: 'Import students in bulk from CSV in Branch Ops → Bulk CSV Onboarding.' },
+  { externalTab: 'enterprise-ops', externalLabel: 'Online Ops', title: 'Bulk CSV Student Import', desc: 'Import students in bulk from CSV in Online Ops → Bulk CSV Onboarding.' },
   { externalTab: 'books', externalLabel: 'Book Store', title: 'Coupon Codes & Courier Orders', desc: 'Create book coupons and manage shipping/tracking in RP Book Store.' },
   { externalTab: 'livetests', externalLabel: 'Live Scheduled Tests', title: 'Live Exam Proctoring Monitor', desc: 'Monitor live test participants and exam integrity in real time.' },
   { externalTab: 'scheduled-alerts', externalLabel: 'Scheduled Alerts', title: 'Test Reminders, Daily Reports & Backups', desc: 'Send real email/Telegram reminders, reports, and cloud backups.' },
@@ -1913,7 +1913,7 @@ const PALETTE_COMMANDS = [
   { label: 'Admin: Attendance & Streak', action: () => window.switchAdminTab?.('attendance-matrix') },
   { label: 'Admin: Scheduled Alerts, Email & Telegram', action: () => window.switchAdminTab?.('scheduled-alerts') },
   { label: 'Admin: Banner & Maintenance Studio', action: () => window.switchAdminTab?.('banner') },
-  { label: 'Admin: Branch Ops & Bulk CSV Import', action: () => window.switchAdminTab?.('enterprise-ops') },
+  { label: 'Admin: Online Ops & Bulk CSV Import', action: () => window.switchAdminTab?.('enterprise-ops') },
   { label: 'Admin: Security & Logs', action: () => window.switchAdminTab?.('logs') },
   { label: 'Action: Open Student 360° Drawer', action: () => window.openStudent360Drawer('') },
   { label: 'Action: Check Broken Media Links', action: () => { window.switchAdminTab?.('power-suite'); window.asJumpToSuiteTool('content-money', 'Broken Media Link Checker'); window.asRunMediaLinkScan?.(true); } },

@@ -22,6 +22,7 @@ import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryNode } from '../utils/cardErrorBoundary.ts';
 import { buildCompactSwrMaterialsPayload, buildCompactTypeMaterialsSignature, shouldShowCatalogLoadingState } from '../utils/loadingStability.ts';
 import { readFileAsDataUrlSafe } from '../utils/fileReadHelpers.ts';
+import { DEFAULT_ONLINE_FAQS, computeStudentOnboardingChecklist, computeSupportTicketSla, filterLiveClassesForUser, filterOnlineFaqs, formatSupportTicketId, normalizeLiveClassEntry, sanitizeLiveClassUrl } from '../utils/onlineOpsHelpers.ts';
 
 const populateAdminValidityTargetDropdown = (...args) => (typeof window.populateAdminValidityTargetDropdown === 'function' ? window.populateAdminValidityTargetDropdown(...args) : undefined);
 const switchDashboardFocusTab = (...args) => (typeof window.switchDashboardFocusTab === 'function' ? window.switchDashboardFocusTab(...args) : undefined);
@@ -1190,6 +1191,7 @@ export function renderDashboardUI() {
 
       // Heavy below-the-fold widgets render across animation frames to keep scrolling responsive
       scheduleFrameTasks('dashboard-render', [
+        () => { if (typeof window.renderDashboardLiveClassesCard === 'function') window.renderDashboardLiveClassesCard(false); },
         () => { if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') window.renderDashboardWeeklyErrorTrendSummary(); },
         () => { if (portalState.activeTab === 'batchhub' && typeof renderDashboardBatchMonitoringHub === 'function') renderDashboardBatchMonitoringHub(); },
         () => renderAnnouncements(),
@@ -1199,8 +1201,214 @@ export function renderDashboardUI() {
       ], 10);
     }
 
+let _cachedDashLiveClasses = null;
+let _lastDashLiveClassesSyncMs = 0;
+let _dashLiveClassMode = 'upcoming';
+
+export function setDashLiveClassMode(mode) {
+      _dashLiveClassMode = mode === 'replays' ? 'replays' : 'upcoming';
+      const upBtn = document.getElementById('dash-lc-tab-upcoming');
+      const rpBtn = document.getElementById('dash-lc-tab-replays');
+      if (upBtn) upBtn.className = _dashLiveClassMode === 'upcoming' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+      if (rpBtn) rpBtn.className = _dashLiveClassMode === 'replays' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+      renderDashboardLiveClassesCard(false);
+    }
+
+export async function renderDashboardLiveClassesCard(forceRefresh = false) {
+      const card = document.getElementById('dash-live-classes-card');
+      const listEl = document.getElementById('dash-live-classes-list');
+      if (!card || !listEl || !portalState.currentUser) return;
+
+      let rawClasses = (portalState.globalData && Array.isArray(portalState.globalData.liveClasses))
+        ? portalState.globalData.liveClasses
+        : (Array.isArray(_cachedDashLiveClasses) ? _cachedDashLiveClasses : null);
+
+      if (forceRefresh || !Array.isArray(rawClasses) || (Date.now() - _lastDashLiveClassesSyncMs) > 60000) {
+        try {
+          const res = await apiCall('getLiveClasses', { forceFresh: Boolean(forceRefresh) }, !forceRefresh);
+          if (res && res.success && Array.isArray(res.liveClasses)) {
+            rawClasses = res.liveClasses;
+            _cachedDashLiveClasses = rawClasses;
+            _lastDashLiveClassesSyncMs = Date.now();
+            if (portalState.globalData) portalState.globalData.liveClasses = rawClasses;
+          }
+        } catch (_lcErr) {}
+      }
+
+      const normalized = (Array.isArray(rawClasses) ? rawClasses : [])
+        .map(c => normalizeLiveClassEntry(c))
+        .filter(Boolean);
+      const userRole = String(portalState.currentUser?.role || portalState.currentUser?.Role || 'user');
+      const userBatches = typeof getUserAssignedBatchesList === 'function'
+        ? getUserAssignedBatchesList(portalState.currentUser)
+        : [String(portalState.currentUser?.batch || portalState.currentUser?.Batch || 'RP-Trail')];
+      const scopedAll = filterLiveClassesForUser(normalized, userRole, userBatches);
+      const upcomingList = scopedAll.filter(c => c.status !== 'Completed');
+      const replayList = scopedAll.filter(c => Boolean(sanitizeLiveClassUrl(c.recordingUrl || '')));
+
+      if (upcomingList.length === 0 && replayList.length === 0) {
+        card.style.display = 'none';
+        listEl.innerHTML = '';
+        return;
+      }
+
+      const activeList = _dashLiveClassMode === 'replays' ? replayList : upcomingList;
+      card.style.display = 'block';
+      const upBtn = document.getElementById('dash-lc-tab-upcoming');
+      const rpBtn = document.getElementById('dash-lc-tab-replays');
+      if (upBtn) upBtn.textContent = `Upcoming (${upcomingList.length})`;
+      if (rpBtn) rpBtn.textContent = `Past Recordings (${replayList.length})`;
+
+      if (activeList.length === 0) {
+        listEl.innerHTML = `<div style="grid-column: 1 / -1; font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center; background: var(--background); border-radius: 10px; border: 1px dashed var(--border);">${_dashLiveClassMode === 'replays' ? 'No recorded class replays published for your batch yet.' : 'No upcoming live sessions scheduled right now. Check Past Recordings for replays.'}</div>`;
+        return;
+      }
+
+      listEl.innerHTML = activeList.slice(0, 8).map((cls) => {
+        const isReplayMode = _dashLiveClassMode === 'replays';
+        const targetUrl = sanitizeLiveClassUrl(isReplayMode ? (cls.recordingUrl || cls.meetingUrl) : cls.meetingUrl);
+        if (!targetUrl) return '';
+        const isLiveNow = !isReplayMode && cls.status === 'Live Now';
+        const statusColor = isReplayMode ? '#059669' : (isLiveNow ? '#dc2626' : '#2563eb');
+        const safeCidJs = escapeHtml(String(cls.classId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const safeTitleJs = escapeHtml(String(cls.title || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const safeBatchJs = escapeHtml(String(cls.batchName || 'ALL').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        return `
+          <div style="background: var(--background); border: 1px solid var(--border); border-left: 3.5px solid ${statusColor}; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px;">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; flex-wrap: wrap;">
+                <span style="font-size: 10.5px; font-weight: 800; color: ${statusColor}; background: ${isReplayMode ? 'rgba(16,185,129,0.12)' : (isLiveNow ? 'rgba(220,38,38,0.1)' : 'rgba(37,99,235,0.1)')}; padding: 2px 8px; border-radius: 999px;">
+                  ${isReplayMode ? '▶ RECORDING' : (isLiveNow ? '🔴 LIVE NOW' : '📅 SCHEDULED')} · ${escapeHtml(cls.platform)}
+                </span>
+                <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted);">${escapeHtml(cls.batchName === 'ALL' ? 'All Batches' : cls.batchName)}</span>
+              </div>
+              <div style="font-size: 13px; font-weight: 800; color: var(--secondary); line-height: 1.35;">${escapeHtml(cls.title)}</div>
+              <div style="font-size: 11px; color: var(--text-muted); margin-top: 3px;">
+                <i class="fa-solid fa-chalkboard-user"></i> ${escapeHtml(cls.instructorName)}
+                ${cls.scheduledDate || cls.startTime ? ` · <span class="mono-num">${escapeHtml([cls.scheduledDate, cls.startTime].filter(Boolean).join(' '))}</span>` : ''}
+                · ${cls.durationMins}m
+              </div>
+            </div>
+            <a href="${escapeHtml(targetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm ${isReplayMode ? 'btn-success' : (isLiveNow ? 'btn-danger' : 'btn-primary')}" style="text-decoration: none; text-align: center; justify-content: center; font-weight: 800;" onclick="if(typeof window.trackLiveClassJoin==='function') window.trackLiveClassJoin('${safeCidJs}', '${safeTitleJs}', '${safeBatchJs}')">
+              <i class="fa-solid ${isReplayMode ? 'fa-play' : 'fa-up-right-from-square'}"></i> ${isReplayMode ? 'Watch Recording' : 'Join Online Session'}
+            </a>
+          </div>
+        `;
+      }).join('');
+    }
+
+export function trackLiveClassJoin(classId, title, batchName) {
+      if (!portalState.currentUser || !portalState.currentUser.userId) return;
+      apiCall('recordLiveClassJoin', {
+        classId,
+        title,
+        batchName,
+        userName: portalState.currentUser.name || portalState.currentUser.userId
+      }, true).catch(() => {});
+    }
+
+export function dismissDashboardOnboardingChecklist() {
+      const uid = String(portalState.currentUser?.userId || 'anon').trim();
+      try { localStorage.setItem(`rp_onboarding_dismissed_${uid}`, '1'); } catch (_e) {}
+      const card = document.getElementById('dash-onboarding-checklist-card');
+      if (card) card.style.display = 'none';
+    }
+
+export function renderDashboardOnboardingChecklist() {
+      const card = document.getElementById('dash-onboarding-checklist-card');
+      if (!card || !portalState.currentUser) return;
+      const roleLow = String(portalState.currentUser.role || portalState.currentUser.Role || 'user').toLowerCase().trim();
+      if (roleLow === 'admin' || roleLow === 'superadmin') {
+        card.style.display = 'none';
+        return;
+      }
+      const uid = String(portalState.currentUser.userId || 'anon').trim();
+      try {
+        if (localStorage.getItem(`rp_onboarding_dismissed_${uid}`) === '1') {
+          card.style.display = 'none';
+          return;
+        }
+      } catch (_e) {}
+
+      const rawHistArr = (portalState.globalData && Array.isArray(portalState.globalData.userHistory) && portalState.globalData.userHistory.length > 0)
+        ? portalState.globalData.userHistory
+        : (Array.isArray(portalState.allTestHistoryList) && portalState.allTestHistoryList.length > 0
+            ? portalState.allTestHistoryList
+            : ((portalState.globalData && Array.isArray(portalState.globalData.history)) ? portalState.globalData.history : []));
+      const curUidLow = String(portalState.currentUser.userId || portalState.currentUser.UserID || '').trim().toLowerCase();
+      const curNameLow = String(portalState.currentUser.name || portalState.currentUser.Name || '').trim().toLowerCase();
+      const historyArr = rawHistArr.filter((h) => {
+        if (!h || typeof h !== 'object') return false;
+        const hUid = String(h.UserID || h.userId || '').trim().toLowerCase();
+        const hName = String(h.UserName || h.userName || h.Name || '').trim().toLowerCase();
+        if (curUidLow && hUid && hUid === curUidLow) return true;
+        if (!hUid && curNameLow && hName && hName === curNameLow) return true;
+        return false;
+      });
+      const checklist = computeStudentOnboardingChecklist(portalState.currentUser, historyArr.length);
+      if (checklist.allDone) {
+        card.style.display = 'none';
+        return;
+      }
+
+      card.style.display = 'block';
+      card.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <div>
+            <div style="font-size:13px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-list-check" style="color:#059669;"></i> Quick Start Checklist (${checklist.completedCount}/${checklist.totalCount} Done)</div>
+            <div style="font-size:11.5px; color:var(--text-muted);">Complete these 3 quick steps to get set up for online classes &amp; tests.</div>
+          </div>
+          <button type="button" class="btn btn-sm btn-secondary" style="font-size:11px; padding:3px 9px; min-height:26px;" onclick="if(typeof window.dismissDashboardOnboardingChecklist==='function') window.dismissDashboardOnboardingChecklist()">Dismiss</button>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap:8px;">
+          ${checklist.steps.map((st, idx) => `
+            <div style="padding:9px 11px; border-radius:10px; border:1px solid ${st.done ? 'rgba(16,185,129,0.35)' : 'var(--border)'}; background:${st.done ? 'rgba(16,185,129,0.06)' : 'var(--background)'}; display:flex; flex-direction:column; justify-content:space-between; gap:6px;">
+              <div>
+                <div style="font-size:12px; font-weight:800; color:${st.done ? '#059669' : 'var(--secondary)'};">
+                  ${st.done ? '✓' : `${idx + 1}.`} ${escapeHtml(st.title)}
+                </div>
+                <div style="font-size:11px; color:var(--text-muted); margin-top:2px; line-height:1.4;">${escapeHtml(st.description)}</div>
+              </div>
+              ${st.done ? '' : `<button type="button" class="btn btn-sm btn-primary" style="align-self:flex-start; font-size:11px; padding:3px 10px; min-height:26px;" onclick="navigateTo('${escapeHtml(st.actionTarget)}', true, true)">${escapeHtml(st.actionLabel)}</button>`}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+export function renderHelpOnlineFaqs(query = '') {
+      const listEl = document.getElementById('help-online-faq-list');
+      if (!listEl) return;
+      const items = filterOnlineFaqs(DEFAULT_ONLINE_FAQS, query);
+      if (items.length === 0) {
+        listEl.innerHTML = `<div style="font-size:12.5px; color:var(--text-muted); padding:12px; text-align:center;">No matching FAQ found. Submit an In-App Ticket above and our team will assist you.</div>`;
+        return;
+      }
+      listEl.innerHTML = items.map((faq, idx) => `
+        <details ${idx === 0 && !query ? 'open' : ''} style="border:1px solid var(--border); border-radius:10px; background:var(--background); padding:10px 12px;">
+          <summary style="cursor:pointer; font-size:13px; font-weight:800; color:var(--secondary); list-style:none; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span><span style="font-size:10px; font-weight:800; color:var(--primary); background:rgba(37,99,235,0.1); padding:2px 7px; border-radius:999px; margin-right:6px;">${escapeHtml(faq.category)}</span>${escapeHtml(faq.question)}</span>
+            <i class="fa-solid fa-chevron-down" style="font-size:11px; color:var(--text-muted); flex-shrink:0;"></i>
+          </summary>
+          <div style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border); font-size:12.5px; color:var(--text-muted); line-height:1.55;">
+            ${escapeHtml(faq.answer)}
+          </div>
+        </details>
+      `).join('');
+    }
+
+if (typeof window !== 'undefined') {
+      window.renderDashboardLiveClassesCard = renderDashboardLiveClassesCard;
+      window.setDashLiveClassMode = setDashLiveClassMode;
+      window.trackLiveClassJoin = trackLiveClassJoin;
+      window.renderDashboardOnboardingChecklist = renderDashboardOnboardingChecklist;
+      window.dismissDashboardOnboardingChecklist = dismissDashboardOnboardingChecklist;
+      window.renderHelpOnlineFaqs = renderHelpOnlineFaqs;
+    }
+
 export function renderDashboardFreeTierNotice() {
       if (typeof window.renderDashboardExpiryRenewalAlert === 'function') window.renderDashboardExpiryRenewalAlert();
+      renderDashboardOnboardingChecklist();
       const el = document.getElementById('dashboard-free-tier-notice');
       if (!el || !portalState.currentUser) return;
       const authExpiryBanner = document.getElementById('dashboard-plan-expiry-alert-banner');
@@ -2631,6 +2839,10 @@ export function toggleHelpContactReveal(btn) {
     }
 
 export async function renderHelpAdminContacts(forceServerFetch = false) {
+      try {
+        const faqSearchEl = document.getElementById('help-online-faq-search');
+        renderHelpOnlineFaqs(faqSearchEl ? faqSearchEl.value : '');
+      } catch (_faqErr) {}
       const container = document.getElementById('help-admin-contacts-list');
       if (!container) return;
 
@@ -2922,7 +3134,10 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
         const rawMob = escJsArg(c.mobile || '');
         const rawName = escJsArg(c.name || '');
         const cleanDigits = String(c.mobile || '').replace(/[^0-9]/g, '');
-        const hasRevealableContact = c.email !== '-' || c.mobile !== '-';
+        const viewerRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || 'user').toLowerCase().trim();
+        const isStaffViewer = viewerRoleLow === 'admin' || viewerRoleLow === 'superadmin';
+        const showDirectPhone = isStaffViewer && c.mobile !== '-';
+        const hasRevealableContact = c.email !== '-' || showDirectPhone;
 
         const card = document.createElement('div');
         card.dataset.rpContactCard = 'true';
@@ -2948,13 +3163,18 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
                 </span>
                 ${c.email !== '-' ? `<button type="button" class="btn btn-sm btn-secondary rp-contact-copy-btn" style="display: none; padding: 2px 7px; font-size: 10.5px; min-height: 24px; align-items: center; gap: 4px;" onclick="copyOfficialContactValue('${rawEmail}', 'Email ID')"><i class="fa-regular fa-copy"></i> Copy</button>` : ''}
               </div>
+              ${showDirectPhone ? `
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 9px; background: var(--surface); border-radius: 8px; border: 1px solid var(--border);">
                 <span class="mono-num" style="display: inline-flex; align-items: center; gap: 6px;">
                   <i class="fa-solid fa-phone" style="color: #059669; width: 14px; text-align: center;"></i>
                   <span data-contact-masked="${maskedMob}" data-contact-full="${dispMob}">${maskedMob}</span>
                 </span>
-                ${c.mobile !== '-' ? `<button type="button" class="btn btn-sm btn-secondary rp-contact-copy-btn" style="display: none; padding: 2px 7px; font-size: 10.5px; min-height: 24px; align-items: center; gap: 4px;" onclick="copyOfficialContactValue('${rawMob}', 'Mobile Number')"><i class="fa-regular fa-copy"></i> Copy</button>` : ''}
-              </div>
+                <button type="button" class="btn btn-sm btn-secondary rp-contact-copy-btn" style="display: none; padding: 2px 7px; font-size: 10.5px; min-height: 24px; align-items: center; gap: 4px;" onclick="copyOfficialContactValue('${rawMob}', 'Mobile Number')"><i class="fa-regular fa-copy"></i> Copy</button>
+              </div>` : `
+              <div style="display: flex; align-items: center; gap: 6px; padding: 6px 9px; background: var(--surface); border-radius: 8px; border: 1px solid var(--border); color: var(--text-muted); font-size: 11px;">
+                <i class="fa-regular fa-clock" style="color: #059669; width: 14px; text-align: center;"></i>
+                <span>Online Desk: Mon–Sat, 9 AM – 7 PM IST (Use In-App Ticket for fastest reply)</span>
+              </div>`}
               ${hasRevealableContact ? `
                 <div style="display: flex; justify-content: flex-end;">
                   <button type="button" class="btn btn-sm btn-secondary" style="font-size: 11px; padding: 3px 9px; min-height: 26px; display: inline-flex; align-items: center; gap: 5px;" onclick="toggleHelpContactReveal(this)">
@@ -2965,10 +3185,10 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
             </div>
           </div>
           <div class="rp-contact-actions-row">
+            <button type="button" class="btn btn-sm btn-primary rp-contact-action-btn" onclick="window.prefillHelpFeedbackTemplate('General Query', 'Dear ${rawName}, I need assistance regarding: ');"><i class="fa-solid fa-pen-to-square"></i> In-App Ticket</button>
             ${c.email !== '-' ? `<a href="mailto:${dispEmail}" class="btn btn-sm rp-contact-action-btn" style="text-decoration: none;"><i class="fa-solid fa-envelope"></i> Email</a>` : ''}
-            ${cleanDigits.length >= 10 ? `<a href="tel:${cleanDigits.slice(-10)}" class="btn btn-sm rp-contact-action-btn" style="text-decoration: none;"><i class="fa-solid fa-phone"></i> Call</a>` : ''}
-            ${cleanDigits.length >= 10 ? `<a href="https://wa.me/91${cleanDigits.slice(-10)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm rp-contact-action-btn rp-contact-action-btn--whatsapp" style="text-decoration: none;"><i class="fa-brands fa-whatsapp"></i> WhatsApp</a>` : ''}
-            <button type="button" class="btn btn-sm rp-contact-action-btn" onclick="window.prefillHelpFeedbackTemplate('General Query', 'Dear ${rawName}, I need assistance regarding: ');"><i class="fa-solid fa-pen-to-square"></i> In-App Ticket</button>
+            ${showDirectPhone && cleanDigits.length >= 10 ? `<a href="tel:${cleanDigits.slice(-10)}" class="btn btn-sm rp-contact-action-btn" style="text-decoration: none;"><i class="fa-solid fa-phone"></i> Call</a>` : ''}
+            ${showDirectPhone && cleanDigits.length >= 10 ? `<a href="https://wa.me/91${cleanDigits.slice(-10)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm rp-contact-action-btn rp-contact-action-btn--whatsapp" style="text-decoration: none;"><i class="fa-brands fa-whatsapp"></i> WhatsApp</a>` : ''}
           </div>
         `;
         return card;
@@ -5080,17 +5300,43 @@ export async function loadUserFeedback(forceRefresh = false) {
         if (totalBadge) totalBadge.innerText = `${sortedList.length} Ticket${sortedList.length === 1 ? '' : 's'}`;
 
         if (_activeUserFeedbackStatusFilter === 'REPLIED') {
-          sortedList = sortedList.filter(item => item.AdminResponse && String(item.AdminResponse).trim() !== '' && String(item.AdminResponse).trim() !== '-');
+          sortedList = sortedList.filter(item => {
+            const sla = computeSupportTicketSla({
+              id: item.ID || item.id,
+              submittedDate: item.SubmittedDate || item.submittedDate,
+              status: item.TicketStatus || item.ticketStatus,
+              adminResponse: item.AdminResponse
+            });
+            return sla.status === 'Resolved';
+          });
+        } else if (_activeUserFeedbackStatusFilter === 'IN_PROGRESS') {
+          sortedList = sortedList.filter(item => {
+            const sla = computeSupportTicketSla({
+              id: item.ID || item.id,
+              submittedDate: item.SubmittedDate || item.submittedDate,
+              status: item.TicketStatus || item.ticketStatus,
+              adminResponse: item.AdminResponse
+            });
+            return sla.status === 'In Progress';
+          });
         } else if (_activeUserFeedbackStatusFilter === 'PENDING') {
-          sortedList = sortedList.filter(item => !item.AdminResponse || String(item.AdminResponse).trim() === '' || String(item.AdminResponse).trim() === '-');
+          sortedList = sortedList.filter(item => {
+            const sla = computeSupportTicketSla({
+              id: item.ID || item.id,
+              submittedDate: item.SubmittedDate || item.submittedDate,
+              status: item.TicketStatus || item.ticketStatus,
+              adminResponse: item.AdminResponse
+            });
+            return sla.status === 'Open';
+          });
         }
 
         if (sortedList.length === 0) {
           const emptyMsg = _activeUserFeedbackStatusFilter === 'ALL'
             ? 'No support tickets yet. Submit a query above to get started.'
             : (_activeUserFeedbackStatusFilter === 'REPLIED'
-                ? 'No replied tickets yet.'
-                : 'No pending tickets right now.');
+                ? 'No resolved tickets yet.'
+                : (_activeUserFeedbackStatusFilter === 'IN_PROGRESS' ? 'No tickets currently in progress.' : 'No open tickets right now.'));
           container.innerHTML = `
             <div style="padding: 22px 16px; border-radius: 10px; background: var(--background); border: 1px dashed var(--border); color: var(--text-muted); text-align: center; font-size: 13px; display: flex; flex-direction: column; align-items: center; gap: 6px;">
               <i class="fa-regular fa-comments" style="font-size: 20px; color: var(--primary); opacity: 0.75;"></i>
@@ -5109,16 +5355,31 @@ export async function loadUserFeedback(forceRefresh = false) {
         let htmlContent = paginatedList.map(item => {
           const hasReply = item.AdminResponse && String(item.AdminResponse).trim() !== '' && String(item.AdminResponse).trim() !== '-';
           const isUrgent = String(item.Category || '').toLowerCase().includes('urgent') || String(item.Category || '').toLowerCase().includes('high');
+          const sla = computeSupportTicketSla({
+            id: item.ID || item.id,
+            submittedDate: item.SubmittedDate || item.submittedDate,
+            status: item.TicketStatus || item.ticketStatus,
+            adminResponse: item.AdminResponse,
+            priority: item.Category
+          });
+          const statusIcon = sla.status === 'Resolved' ? 'fa-circle-check' : (sla.status === 'In Progress' ? 'fa-spinner' : 'fa-clock');
+          const statusColor = sla.status === 'Resolved' ? '#059669' : (sla.status === 'In Progress' ? '#2563eb' : '#d97706');
           const rawAttach = String(item.AttachmentUrl || item.attachmentUrl || '').trim();
           const safeAttach = rawAttach && rawAttach !== '-' ? rpSanitizeUrl(rawAttach, { allowDataImage: true }) : '';
           const attachName = String(item.AttachmentName || item.attachmentName || 'View attachment').trim();
           return `
           <div class="feedback-card" style="background: var(--background); border: 1px solid var(--border); padding: 14px; margin-bottom: 12px; border-radius: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap;">
-              <span style="font-size: 11.5px; font-weight: 700; color: ${isUrgent ? '#dc2626' : 'var(--primary)'};">${escapeHtml(item.Category || 'Query')}</span>
-              <span style="font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; color: ${hasReply ? '#059669' : '#d97706'};">
-                <i class="fa-solid ${hasReply ? 'fa-circle-check' : 'fa-clock'}"></i> ${hasReply ? 'Replied by Admin' : 'Pending Review'}
-              </span>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <code class="mono-num" style="font-size: 11px; font-weight: 800; color: var(--secondary); background: var(--surface); border: 1px solid var(--border); padding: 2px 7px; border-radius: 6px;">${escapeHtml(sla.ticketId)}</code>
+                <span style="font-size: 11.5px; font-weight: 700; color: ${isUrgent ? '#dc2626' : 'var(--primary)'};">${escapeHtml(item.Category || 'Query')}</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <span style="font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: ${sla.slaColor};">${escapeHtml(sla.slaLabel)}</span>
+                <span style="font-size: 11.5px; font-weight: 800; display: inline-flex; align-items: center; gap: 5px; color: ${statusColor};">
+                  <i class="fa-solid ${statusIcon}"></i> ${escapeHtml(sla.status)}
+                </span>
+              </div>
             </div>
             <p style="margin: 0 0 6px 0; font-size: 13.5px; color: var(--secondary); font-weight: 600; line-height: 1.45;">${escapeHtml(item.Message || '-')}</p>
             ${safeAttach ? `
@@ -5130,8 +5391,8 @@ export async function loadUserFeedback(forceRefresh = false) {
             ` : ''}
             <p style="margin: 0 0 10px 0;"><small class="mono-num" style="color: var(--text-muted); font-size: 11px;">Submitted: ${escapeHtml(new Date(item.SubmittedDate || item.submittedDate || Date.now()).toLocaleString())}</small></p>
             <div class="admin-response" style="background: var(--surface); padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); font-size: 12.5px;">
-              <strong style="color: var(--secondary);"><i class="fa-solid fa-reply" style="color: var(--primary); margin-right: 4px;"></i>Admin Response:</strong>
-              <span style="margin-left: 4px;">${hasReply ? escapeHtml(item.AdminResponse) : '<em style="color: var(--text-muted);">Waiting for official response...</em>'}</span>
+              <strong style="color: var(--secondary);"><i class="fa-solid fa-reply" style="color: var(--primary); margin-right: 4px;"></i>Support Team Response:</strong>
+              <span style="margin-left: 4px;">${hasReply ? escapeHtml(item.AdminResponse) : '<em style="color: var(--text-muted);">Assigned to online support queue — our team responds within SLA.</em>'}</span>
             </div>
           </div>
         `;
@@ -5409,8 +5670,8 @@ export function switchAdminInnerSubtab(sectionKey, subKey, _bypassUnsavedGuard =
             { id: 'admin-banner-automation-card', keepWhen: ['automation'] }
           ],
           enterprise: [
-            { id: 'admin-enterprise-branches-panel', keepWhen: ['branches'] },
-            { id: 'admin-enterprise-onboarding-panel', keepWhen: ['onboarding'] }
+            { id: 'admin-enterprise-onboarding-panel', keepWhen: ['onboarding'] },
+            { id: 'admin-live-classes-panel', keepWhen: ['live-classes'] }
           ]
         };
         const toCheck = (panelChecks[sectionKey] || []).find((entry) => {
@@ -5494,11 +5755,14 @@ export function switchAdminInnerSubtab(sectionKey, subKey, _bypassUnsavedGuard =
           window.switchAdminTab('scheduled-alerts');
           return;
         }
+        const effectiveMode = mode;
         const pOnboard = document.getElementById('admin-enterprise-onboarding-panel');
-        const pBranches = document.getElementById('admin-enterprise-branches-panel');
-        const isAll = mode === 'all';
-        if (pBranches) pBranches.style.display = (isAll || mode === 'branches') ? '' : 'none';
-        if (pOnboard) pOnboard.style.display = (isAll || mode === 'onboarding') ? '' : 'none';
+        const pSecurity = document.getElementById('admin-online-security-panel');
+        const pLiveClasses = document.getElementById('admin-live-classes-panel');
+        const isAll = effectiveMode === 'all';
+        if (pOnboard) pOnboard.style.display = (isAll || effectiveMode === 'onboarding') ? '' : 'none';
+        if (pSecurity) pSecurity.style.display = (isAll || effectiveMode === 'security') ? '' : 'none';
+        if (pLiveClasses) pLiveClasses.style.display = (isAll || effectiveMode === 'live-classes') ? '' : 'none';
         if (typeof window.renderAdminEnterpriseOpsSubtab === 'function' && portalState.currentUser && portalState.activeTab === 'admin') {
           try { window.renderAdminEnterpriseOpsSubtab(); } catch (_e) {}
         }
@@ -5514,7 +5778,7 @@ onDomReady(() => {
         if (typeof window.resetBannerPromoCardSelection === 'function') {
           window.resetBannerPromoCardSelection();
         }
-        switchAdminInnerSubtab('enterprise', 'branches');
+        switchAdminInnerSubtab('enterprise', 'onboarding');
         switchAdminBatchDiscussionSection('board', null);
       } catch (e) {}
     });

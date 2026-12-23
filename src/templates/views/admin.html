@@ -18,6 +18,16 @@
     </div>
   </div>
 
+  <div id="admin-data-error-banner" role="alert" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.35); border-left: 4px solid #dc2626; padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 12.5px; color: var(--secondary);">
+    <span id="admin-data-error-banner-text" style="font-weight: 700;"><i class="fa-solid fa-triangle-exclamation" style="color: #dc2626; margin-right: 6px;"></i>Unable to sync latest Admin data. Check your internet connection and retry.</span>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <button type="button" class="btn btn-sm btn-danger" style="min-height: 28px; padding: 4px 12px; font-size: 11.5px; font-weight: 800;" onclick="loadAdminData(true, { forceFresh: true })">
+        <i class="fa-solid fa-rotate-right"></i> Retry Sync
+      </button>
+      <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 9px; font-size: 11.5px;" onclick="const b=document.getElementById('admin-data-error-banner');if(b)b.style.display='none';" aria-label="Dismiss alert">&times;</button>
+    </div>
+  </div>
+
   <div class="subtab-bar" id="admin-main-subtab-bar">
     <div class="rp-admin-bar-head">
       <div class="rp-admin-bar-title-group">
@@ -92,8 +102,8 @@
           <span class="rp-atab-label">Security &amp; Logs</span>
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="enterprise-ops" onclick="switchAdminTab('enterprise-ops', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-building-columns"></i></span>
-          <span class="rp-atab-label">Branch Ops</span>
+          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-globe"></i></span>
+          <span class="rp-atab-label">Online Ops</span>
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="power-suite" onclick="switchAdminTab('power-suite', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-toolbox"></i></span>
@@ -409,6 +419,28 @@
               <i class="fa-solid fa-paper-plane"></i> Send Verification Reminders Now
             </button>
           </div>
+        </div>
+
+        <!-- 6A. Automated Plan Expiry Reminders (7/3/1-Day Windows) -->
+        <div id="admin-alerts-plan-expiry-card" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #d97706; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
+          <div>
+            <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #b45309;">6A. Plan Renewal Automation</div>
+            <h5 style="margin: 2px 0 4px 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
+              <i class="fa-solid fa-hourglass-half" style="color: #d97706;"></i> Plan Expiry Reminders (7 / 3 / 1-Day)
+            </h5>
+            <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); line-height: 1.5;">
+              Sends deduplicated email renewal alerts to students expiring in 7, 3, 1, or 0 days (paired with the Dashboard renewal warning banner).
+            </p>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <button type="button" id="admin-send-expiry-reminders-btn" class="btn btn-primary btn-sm" style="background: #d97706; border-color: #d97706; font-weight: 800;" onclick="if(typeof window.sendPlanExpiryRemindersNow==='function') window.sendPlanExpiryRemindersNow()">
+              <i class="fa-solid fa-envelope-open-text"></i> Send Expiry Reminders Now
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.configureSystemAutomation==='function') window.configureSystemAutomation('planExpiryReminders', 'daily')">
+              <i class="fa-solid fa-clock"></i> Schedule Daily (9 AM)
+            </button>
+          </div>
+          <div id="admin-plan-expiry-reminders-status" style="font-size: 11px; color: var(--text-muted); font-weight: 600;"></div>
         </div>
 
         <!-- 6B. Role-Based Alert Routing Controls (Superadmin / Admin / Monitor / User) -->
@@ -1789,8 +1821,8 @@
     <div class="card" id="admin-users-attendance-section" style="margin-bottom: 16px; padding: 16px 18px; border-top: 3px solid #059669;">
       <div class="rp-att-toolbar-single" style="margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
         <div style="min-width: 220px;">
-          <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-table-cells" style="color: #059669;"></i> Student Monthly Attendance &amp; Streak Matrix</h4>
-          <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Daily practice grid, streaks, and monthly attendance across batches.</p>
+          <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-table-cells" style="color: #059669;"></i> Student Online Practice Attendance &amp; Streak Matrix</h4>
+          <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Daily online practice grid, streaks, and monthly consistency across batches.</p>
         </div>
         <div class="rp-att-toolbar-controls">
           <input type="text" id="admin-attendance-search-input" class="form-control rp-att-search-input" placeholder="Search student / ID..." style="min-height: 34px; padding: 4px 10px; font-size: 12px; margin: 0;" oninput="debounceAdminAction('attendanceSearch', () => renderAdminMonthlyAttendanceMatrix(), 150)">
@@ -1854,6 +1886,8 @@
           </button>
         </div>
       </div>
+
+      <div id="admin-staff-accountability-summary" style="display: none; margin-bottom: 12px; padding: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); border-left: 4px solid #2563eb;"></div>
 
       <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
         <input type="text" id="admin-search-logs" class="form-control rp-toolbar-search" placeholder="🔍 Search logs by User, Role, Action, or Details..." onclick="autoResetAdminFiltersOnSearch('admin-search-logs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-logs')" oninput="autoResetAdminFiltersOnSearch('admin-search-logs'); debounceAdminAction('logsSearch', () => { logsPage = 1; renderAdminLogs(); }, 140);" style="flex: 1 1 200px; min-width: min(100%, 200px);">
@@ -3450,8 +3484,9 @@
           <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">📌 Reply Status</label>
           <select id="admin-filter-feedback-status" class="form-control" onchange="currentAdminFeedbackPage = 1; renderAdminFeedback()">
             <option value="ALL">All Statuses</option>
-            <option value="pending">⏳ Pending Reply</option>
-            <option value="replied">✅ Replied &amp; Resolved</option>
+            <option value="pending">⏳ Open / Pending Reply</option>
+            <option value="in_progress">🔄 In Progress</option>
+            <option value="replied">✅ Resolved &amp; Replied</option>
           </select>
         </div>
       </div>
@@ -3463,12 +3498,20 @@
           <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px;" onclick="document.getElementById('admin-feedback-reply-drawer').style.display='none'">Cancel</button>
         </div>
         <div id="adm-fb-reply-student-msg" style="font-size: 12px; color: var(--text-muted); background: var(--surface); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); margin-bottom: 8px;"></div>
+        <div id="adm-fb-canned-replies-bar" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px;"></div>
         <input type="hidden" id="adm-fb-reply-id-input" value="">
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end;">
           <textarea id="adm-fb-reply-textarea" class="form-control" rows="2" placeholder="Write your official admin/instructor response for the student..." style="flex: 1; min-width: min(100%, 220px);"></textarea>
-          <button type="button" class="btn btn-primary" style="background: #0d9488; border-color: #0d9488;" onclick="submitAdminFeedbackInlineReply()">
-            <i class="fa-solid fa-paper-plane"></i> Send Official Reply
-          </button>
+          <div style="display: flex; flex-direction: column; gap: 6px; min-width: 170px;">
+            <select id="adm-fb-reply-status" class="form-control" style="font-size: 12px; min-height: 34px; margin: 0;">
+              <option value="Resolved">✅ Mark Resolved</option>
+              <option value="In Progress">🔄 Mark In Progress</option>
+              <option value="Open">⏳ Keep Open</option>
+            </select>
+            <button type="button" class="btn btn-primary" style="background: #0d9488; border-color: #0d9488;" onclick="submitAdminFeedbackInlineReply()">
+              <i class="fa-solid fa-paper-plane"></i> Send Official Reply
+            </button>
+          </div>
         </div>
       </div>
 
@@ -3490,63 +3533,33 @@
     </div>
   </div>
 
-      <!-- ADMIN SUBTAB 12: ENTERPRISE, MULTI-BRANCH, BULK ONBOARDING & COMMUNITY OPS -->
+      <!-- ADMIN SUBTAB 12: ONLINE OPERATIONS, BULK ONBOARDING, SHARING ALERTS & LIVE CLASSES -->
       <div id="admin-sub-enterprise-ops" class="admin-tab-body" style="display: none;">
         <div class="section-subtab-bar" id="admin-enterprise-subtab-bar">
-          <span class="subtab-title-label">🏢 Enterprise &amp; Branch Ops:</span>
-          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn active" data-sub="branches" onclick="switchAdminInnerSubtab('enterprise', 'branches')">🏛️ 1. Multi-Branch Centers</button>
-          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="onboarding" onclick="switchAdminInnerSubtab('enterprise', 'onboarding')">🎓 2. Bulk CSV Onboarding</button>
-          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="all" onclick="switchAdminInnerSubtab('enterprise', 'all')">🌐 Show Both</button>
+          <span class="subtab-title-label">🌐 Online Ops Center:</span>
+          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn active" data-sub="onboarding" onclick="switchAdminInnerSubtab('enterprise', 'onboarding')">🎓 1. Bulk CSV Onboarding</button>
+          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="security" onclick="switchAdminInnerSubtab('enterprise', 'security')">🛡️ 2. Sharing Alerts &amp; Sessions</button>
+          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="live-classes" onclick="switchAdminInnerSubtab('enterprise', 'live-classes')">🎥 3. Live Class Hub</button>
+          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="all" onclick="switchAdminInnerSubtab('enterprise', 'all')">🌐 Show All</button>
         </div>
         <div class="card" style="border-top: 4px solid #0d9488; padding: 18px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
             <div>
               <h4 style="margin: 0; color: var(--secondary); font-size: 17px; font-weight: 900; display: flex; align-items: center; gap: 8px;">
-                <i class="fa-solid fa-building-shield" style="color: #0d9488;"></i> Enterprise Operations &amp; Multi-Branch Command Center
+                <i class="fa-solid fa-globe" style="color: #0d9488;"></i> Online Operations &amp; Security Command Center
               </h4>
               <p style="margin: 4px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
-                Set up regional franchise centers, assign batches and center heads, and onboard students in bulk using CSV files with automatic duplicate checks.
+                Onboard Google Form / offer students via CSV, detect &amp; resolve suspicious account-sharing sessions, and publish batch-scoped Live Online Doubt &amp; Class links.
               </p>
             </div>
           </div>
 
           <div id="admin-enterprise-ops-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start;">
-            <!-- 1. Multi-Branch Franchise Center Hub (Matches subtab #1) -->
-            <div id="admin-enterprise-branches-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-                <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
-                  <i class="fa-solid fa-sitemap" style="color: #7c3aed;"></i> 1. Multi-Branch Franchise Center Hub
-                </div>
-                <span id="admin-branch-kpi-pill" style="font-size: 10.5px; font-weight: 800; color: #7c3aed; background: rgba(124,58,237,0.1); border: 1px solid rgba(124,58,237,0.28); border-radius: 999px; padding: 2px 9px;">0 Branches · 0 Students</span>
-              </div>
-              <input type="hidden" id="admin-branch-edit-idx" value="">
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 8px; margin-bottom: 8px;">
-                <input type="text" id="admin-branch-name-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Branch Name *">
-                <input type="text" id="admin-branch-city-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="City / Location *">
-                <input type="text" id="admin-branch-head-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Center Head / Manager">
-                <input type="text" id="admin-branch-contact-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Contact Phone / Email">
-                <input type="text" id="admin-branch-batches-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Assigned Batches">
-                <select id="admin-branch-status-select" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;">
-                  <option value="Active">Active Center</option>
-                  <option value="Inactive">Inactive / Paused</option>
-                </select>
-              </div>
-              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px;">
-                <input type="text" id="admin-branch-address-input" class="form-control" style="flex: 1; min-width: min(100%, 170px); font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Full Center Address (Optional)">
-                <button type="button" id="admin-branch-save-btn" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed;" onclick="addAdminFranchiseBranch()"><i class="fa-solid fa-plus"></i> Add Branch</button>
-                <button type="button" id="admin-branch-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none;" onclick="cancelEditAdminFranchiseBranch()">Cancel</button>
-              </div>
-              <input type="text" id="admin-branch-search-input" class="form-control" style="font-size: 11.5px; padding: 4px 9px; min-height: 30px; margin-bottom: 8px;" placeholder="Filter branches by name, city, head or batch..." oninput="debounceAdminAction('branchSearch', () => { if(typeof window.filterAdminFranchiseBranches==='function') window.filterAdminFranchiseBranches(); }, 140)">
-              <div id="admin-enterprise-branches-list" style="display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto;">
-                <div style="font-size: 11.5px; color: var(--text-muted); padding: 6px; text-align: center;">No franchise branches configured yet.</div>
-              </div>
-            </div>
-
-            <!-- 2. Bulk Student CSV Onboarding (Matches subtab #2) -->
+            <!-- 1. Bulk Student CSV Onboarding -->
             <div id="admin-enterprise-onboarding-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
                 <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
-                  <i class="fa-solid fa-users-gear" style="color: #059669;"></i> 2. Bulk CSV Student Onboarding
+                  <i class="fa-solid fa-users-gear" style="color: #059669;"></i> 1. Bulk CSV Student Onboarding (Google Form / Offer Leads)
                 </div>
                 <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11.5px; padding: 4px 10px;" onclick="if(typeof window.downloadBulkStudentSampleCsv==='function') window.downloadBulkStudentSampleCsv()">
                   <i class="fa-solid fa-download"></i> Sample CSV
@@ -3555,25 +3568,17 @@
               <label class="rp-csv-dropzone" ondragover="event.preventDefault(); this.classList.add('is-dragover');" ondragleave="this.classList.remove('is-dragover');" ondrop="event.preventDefault(); this.classList.remove('is-dragover'); const fi=document.getElementById('suite-csv-file-input'); if(fi && event.dataTransfer.files.length){ fi.files=event.dataTransfer.files; if(typeof window.handleBulkCsvFileUpload==='function') window.handleBulkCsvFileUpload(fi); }">
                 <i class="fa-solid fa-cloud-arrow-up" style="font-size: 20px; color: #059669;"></i>
                 <span style="font-size: 12.5px; font-weight: 700; color: var(--secondary);">Drag &amp; drop a .CSV file here, or click to upload</span>
-                <span style="font-size: 11px; color: var(--text-muted);">Columns: Full Name, Email, Mobile (10-digit), BatchName, Branch, Password</span>
+                <span style="font-size: 11px; color: var(--text-muted);">Columns: Full Name, Email, Mobile (10-digit), BatchName, Password</span>
                 <span class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; margin-top: 4px;"><i class="fa-solid fa-file-csv"></i> Upload .CSV File</span>
                 <input type="file" id="suite-csv-file-input" accept=".csv,.txt" style="display: none;" onchange="if(typeof window.handleBulkCsvFileUpload==='function') window.handleBulkCsvFileUpload(this)">
               </label>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; margin: 10px 0 8px 0;">
-                <div>
-                  <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 2px;">Default Batch (If Blank)</label>
-                  <select id="suite-csv-default-batch" class="form-control" style="font-size: 11.5px; padding: 4px 8px; min-height: 30px; margin: 0;" onchange="if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents()">
-                    <option value="RP-Trail" selected>RP-Trial (Free Tier)</option>
-                  </select>
-                </div>
-                <div>
-                  <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 2px;">Default Branch (Optional)</label>
-                  <select id="suite-csv-default-branch" class="form-control" style="font-size: 11.5px; padding: 4px 8px; min-height: 30px; margin: 0;" onchange="if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents()">
-                    <option value="">Main Campus (Default)</option>
-                  </select>
-                </div>
+              <div style="margin: 10px 0 8px 0;">
+                <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 2px;">Default Batch (If Blank)</label>
+                <select id="suite-csv-default-batch" class="form-control" style="font-size: 11.5px; padding: 4px 8px; min-height: 30px; margin: 0;" onchange="if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents()">
+                  <option value="RP-Trail" selected>RP-Trial (Free Tier)</option>
+                </select>
               </div>
-              <textarea id="suite-csv-onboard-input" class="form-control" rows="4" style="font-size: 11.5px; margin-bottom: 8px; font-family: monospace;" placeholder="Full Name, Email, 98XXXXXXXX, BatchName, Branch" oninput="if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents()"></textarea>
+              <textarea id="suite-csv-onboard-input" class="form-control" rows="4" style="font-size: 11.5px; margin-bottom: 8px; font-family: monospace;" placeholder="Full Name, Email, 98XXXXXXXX, BatchName, OptionalPassword" oninput="if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents()"></textarea>
               <div id="suite-csv-preview-box" style="display: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 11px;"></div>
               <div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px;">
                 <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer;">
@@ -3599,6 +3604,86 @@
                   </button>
                 </div>
                 <span id="suite-csv-onboard-status" style="font-size: 11px; color: #059669; font-weight: 700;"></span>
+              </div>
+            </div>
+
+            <!-- 2. Suspicious Session-Sharing Alerts & 1-Session Controls -->
+            <div id="admin-online-security-panel" style="display: none; background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+                <div>
+                  <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
+                    <i class="fa-solid fa-shield-halved" style="color: #dc2626;"></i> 2. Suspicious Session-Sharing Alerts
+                  </div>
+                  <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">
+                    1 Active Session Rule stays enforced automatically. Flags multiple IPs or rapid session displacements in the last 24h for quick staff action.
+                  </div>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.renderAdminSharingAlertsPanel==='function') window.renderAdminSharingAlertsPanel();">
+                  <i class="fa-solid fa-rotate"></i> Scan Logs
+                </button>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border);">
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                  <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
+                    <input type="checkbox" class="rp-toggle-input" id="admin-require-staff-2fa-chk" onchange="if(typeof window.toggleAdminRequireStaff2fa==='function') window.toggleAdminRequireStaff2fa(this.checked)">
+                    <span>Require Email 2FA OTP for Staff Logins (Admin &amp; Superadmin)</span>
+                  </label>
+                  <span id="admin-require-staff-2fa-badge" style="font-size: 10px; font-weight: 800; color: #d97706; background: rgba(245,158,11,0.14); padding: 2px 8px; border-radius: 6px;">OPTIONAL</span>
+                </div>
+                <div id="admin-backup-readiness-label" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">
+                  <i class="fa-solid fa-cloud-arrow-up" style="color: #0284c7;"></i> Auto Backup: Checking...
+                </div>
+              </div>
+              <div id="admin-sharing-alerts-list" style="display: flex; flex-direction: column; gap: 8px;">
+                <div style="font-size: 12px; color: var(--text-muted); padding: 10px; text-align: center;">Click "Scan Logs" or open this tab after Admin data loads.</div>
+              </div>
+            </div>
+
+            <!-- 3. Live Doubt & Class Schedule Link Hub -->
+            <div id="admin-live-classes-panel" style="display: none; background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+                <div>
+                  <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
+                    <i class="fa-solid fa-video" style="color: #2563eb;"></i> 3. Live Online Doubt &amp; Class Link Hub
+                  </div>
+                  <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">
+                    Publish scheduled Zoom, Google Meet, or YouTube Live sessions directly to students' Dashboard by batch.
+                  </div>
+                </div>
+                <span id="admin-live-class-count-pill" style="font-size: 10.5px; font-weight: 800; color: #2563eb; background: rgba(37,99,235,0.1); border: 1px solid rgba(37,99,235,0.25); border-radius: 999px; padding: 2px 9px;">0 Classes</span>
+              </div>
+              <input type="hidden" id="adm-liveclass-edit-id" value="">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px; margin-bottom: 8px;">
+                <input type="text" id="adm-liveclass-title" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Class / Doubt Topic Title *">
+                <input type="text" id="adm-liveclass-batch" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Batch (or ALL for everyone)">
+                <input type="text" id="adm-liveclass-instructor" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Instructor / Staff Name">
+                <select id="adm-liveclass-platform" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;">
+                  <option value="Zoom">Zoom Live</option>
+                  <option value="Google Meet">Google Meet</option>
+                  <option value="YouTube Live">YouTube Live</option>
+                  <option value="Official Stream">Official Online Room</option>
+                </select>
+                <input type="date" id="adm-liveclass-date" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;">
+                <input type="time" id="adm-liveclass-time" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;">
+                <input type="number" id="adm-liveclass-duration" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Duration (mins)" value="60" min="10" max="360">
+                <select id="adm-liveclass-status" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;">
+                  <option value="Scheduled">Scheduled</option>
+                  <option value="Live Now">Live Now</option>
+                  <option value="Completed">Completed</option>
+                </select>
+              </div>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px;">
+                <input type="url" id="adm-liveclass-url" class="form-control" style="flex: 1; min-width: min(100%, 220px); font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Live Meeting URL (https://zoom.us/j/... or https://meet.google.com/...)">
+                <input type="url" id="adm-liveclass-recording-url" class="form-control" style="flex: 1; min-width: min(100%, 220px); font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Optional Recording / Replay URL (YouTube / Drive https://...)">
+              </div>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;">
+                <button type="button" id="adm-liveclass-save-btn" class="btn btn-primary btn-sm" onclick="if(typeof window.saveAdminLiveClassEntry==='function') window.saveAdminLiveClassEntry();">
+                  <i class="fa-solid fa-plus"></i> Publish Class
+                </button>
+                <button type="button" id="adm-liveclass-cancel-btn" class="btn btn-secondary btn-sm" style="display: none;" onclick="if(typeof window.cancelEditAdminLiveClass==='function') window.cancelEditAdminLiveClass();">Cancel</button>
+              </div>
+              <div id="admin-live-classes-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto;">
+                <div style="font-size: 12px; color: var(--text-muted); padding: 10px; text-align: center;">No live classes scheduled yet.</div>
               </div>
             </div>
           </div>

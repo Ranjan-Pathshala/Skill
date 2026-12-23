@@ -1356,6 +1356,7 @@ export function setBadgeVerifiedState(el, isVerified, labelPrefix) {
 export function openMfaVerificationScreen(stateObj) {
       _pendingMfaLoginState = stateObj;
       const isSignup = stateObj.verificationReason === 'SIGNUP_COMPULSORY_2FA';
+      const isStaff2fa = stateObj.verificationReason === 'STAFF_2FA';
       const titleEl = document.getElementById('mfa-header-title');
       const reasonPill = document.getElementById('mfa-reason-pill');
       const msgEl = document.getElementById('mfa-prompt-msg') || document.getElementById('mfa-prompt-desc');
@@ -1377,12 +1378,16 @@ export function openMfaVerificationScreen(stateObj) {
       const waRequired = Boolean(stateObj.whatsappOtpRequired);
 
       if (titleEl) {
-        titleEl.innerText = isSignup
-          ? (waRequired ? 'Sign-Up Dual 2FA: Email & WhatsApp OTP Verification' : 'Sign-Up Verification: 6-Digit Email OTP')
-          : (waRequired ? 'Account Security Check: Verify Email & WhatsApp OTP' : 'Account Verification: 6-Digit Email OTP');
+        titleEl.innerText = isStaff2fa
+          ? 'Staff 2FA Security Check: 6-Digit Email OTP'
+          : (isSignup
+              ? (waRequired ? 'Sign-Up Dual 2FA: Email & WhatsApp OTP Verification' : 'Sign-Up Verification: 6-Digit Email OTP')
+              : (waRequired ? 'Account Security Check: Verify Email & WhatsApp OTP' : 'Account Verification: 6-Digit Email OTP'));
       }
       if (reasonPill) {
-        reasonPill.innerText = isSignup ? 'COMPULSORY SIGN-UP VERIFICATION' : 'ACCOUNT VERIFICATION';
+        reasonPill.innerText = isStaff2fa
+          ? 'STAFF 2FA SECURITY CHECK'
+          : (isSignup ? 'COMPULSORY SIGN-UP VERIFICATION' : 'ACCOUNT VERIFICATION');
       }
       if (msgEl) {
         msgEl.innerText = stateObj.promptMessage || (waRequired
@@ -1390,14 +1395,16 @@ export function openMfaVerificationScreen(stateObj) {
           : `Enter the 6-digit Email OTP sent to ${stateObj.email || stateObj.identifier} to activate your account.`);
       }
       if (submitBtn) {
-        submitBtn.innerHTML = isSignup
-          ? (waRequired
-              ? '<i class="fa-solid fa-check-double"></i> Verify Email + WhatsApp OTP &amp; Complete Sign Up'
-              : '<i class="fa-solid fa-check-double"></i> Verify Email OTP &amp; Complete Sign Up')
-          : '<i class="fa-solid fa-shield-halved"></i> Verify OTP &amp; Log In';
+        submitBtn.innerHTML = isStaff2fa
+          ? '<i class="fa-solid fa-shield-halved"></i> Verify Staff 2FA Code &amp; Log In'
+          : (isSignup
+              ? (waRequired
+                  ? '<i class="fa-solid fa-check-double"></i> Verify Email + WhatsApp OTP &amp; Complete Sign Up'
+                  : '<i class="fa-solid fa-check-double"></i> Verify Email OTP &amp; Complete Sign Up')
+              : '<i class="fa-solid fa-shield-halved"></i> Verify OTP &amp; Log In');
       }
       if (skipBtn) {
-        skipBtn.style.display = (!isSignup && stateObj.pendingUser) ? 'block' : 'none';
+        skipBtn.style.display = (!isSignup && !isStaff2fa && stateObj.pendingUser) ? 'block' : 'none';
       }
 
       if (otpIn) {
@@ -1741,6 +1748,12 @@ export async function handleSignupSubmit() {
         showSignupErr('Password Must Contain At Least 8 Characters.', 'signup-password');
         return;
       }
+      const consentChk = document.getElementById('signup-policy-consent-chk');
+      if (consentChk && !consentChk.checked) {
+        showSignupErr('Please agree to the Terms of Service, Privacy Policy, and Digital Refund Policy to create your online account.', 'signup-policy-consent-chk');
+        return;
+      }
+      const policyAcceptedAt = new Date().toISOString();
 
       portalState._signupInProgress = true;
       if (submitBtn) {
@@ -1749,7 +1762,7 @@ export async function handleSignupSubmit() {
       }
       let signupSucceeded = false;
       try {
-        const res = await apiCall('signup', { name, email, mobile, password }, false, 0);
+        const res = await apiCall('signup', { name, email, mobile, password, termsAccepted: true, policyAcceptedAt }, false, 0);
         if (res && res.success) {
           signupSucceeded = true;
           if (typeof fetchPublicFooterStats === 'function') {
@@ -1829,6 +1842,62 @@ export async function handleSignupSubmit() {
         showLoader(false);
       }
     }
+
+const RP_ONLINE_POLICIES_COPY = {
+  terms: {
+    title: 'Terms of Online Service — RP Skill | Ranjan Pathshala',
+    html: `
+      <p><strong>1. Online Account &amp; Single Active Session:</strong> Enrollment is personal and non-transferable. Only <strong>1 active login session</strong> is allowed per candidate at any moment; signing in on a new browser automatically signs out any older session. Sharing login credentials or commercial redistribution of audio dictations, PDFs, or CBT questions is strictly prohibited and may result in permanent suspension.</p>
+      <p><strong>2. Online Learning Conduct:</strong> Live Doubt &amp; Class sessions, Batch Discussions, Shorthand Pad mentorship uploads, and Leaderboards are conducted online. Staff reserve the right to moderate abusive or spam posts.</p>
+      <p><strong>3. Service Availability:</strong> Scheduled maintenance or server upgrades are announced via portal banners. Stable internet access and an updated modern browser are the candidate's responsibility.</p>
+    `
+  },
+  privacy: {
+    title: 'Privacy Policy — RP Skill | Ranjan Pathshala',
+    html: `
+      <p><strong>1. Data Collected:</strong> We collect your Name, Email ID, 10-digit Mobile Number, Parent/Guardian Contact Details (for weekly progress alerts), Test History, Typing Metrics, Shorthand Pad photo uploads, and Book Shipping Addresses solely to operate online coaching and ship ordered physical books.</p>
+      <p><strong>2. Security &amp; Access:</strong> Passwords are stored using salted cryptographic hashes and never sent in plain text. Personal data is never sold to third parties. Session IP &amp; browser metadata are logged solely to enforce single-session account security and detect unauthorized account sharing.</p>
+      <p><strong>3. Contact &amp; Corrections:</strong> You can update your profile or request assistance anytime through the in-app Student Help Desk.</p>
+    `
+  },
+  refund: {
+    title: 'Digital Access & Physical Book Refund Policy',
+    html: `
+      <p><strong>1. Online Batches, Memberships &amp; Virtual eBooks:</strong> Digital courses, practice passages, audio dictations, live tests, and Virtual eBooks grant immediate portal access upon payment verification and are <strong>non-refundable</strong> once activated, except in confirmed cases of duplicate payment deductions.</p>
+      <p><strong>2. Manual UPI &amp; Payment Verification:</strong> Keep your 12-digit UTR / transaction reference accurate. Duplicate or unverified UTRs are rejected during manual verification. Instant online gateway orders (when enabled) are verified via cryptographic webhook confirmation.</p>
+      <p><strong>3. Physical Book Orders &amp; Shipping:</strong> Physical books are shipped to your submitted postal address with courier tracking in <strong>My Orders</strong>. Damaged or wrong physical copies may be flagged for replacement/refund within 7 days of delivery from My Orders.</p>
+    `
+  }
+};
+
+export function openOnlinePolicyModal(tabKey = 'terms') {
+  const modal = document.getElementById('rp-online-policy-modal');
+  const titleEl = document.getElementById('rp-online-policy-title');
+  const bodyEl = document.getElementById('rp-online-policy-body');
+  if (!modal || !bodyEl) return;
+  const key = RP_ONLINE_POLICIES_COPY[tabKey] ? tabKey : 'terms';
+  const entry = RP_ONLINE_POLICIES_COPY[key];
+  if (titleEl) {
+    titleEl.innerHTML = `<i class="fa-solid fa-scale-balanced" style="color: var(--primary);"></i> ${entry.title}`;
+  }
+  bodyEl.innerHTML = entry.html;
+  modal.querySelectorAll('.rp-policy-tab-btn').forEach((btn) => {
+    const active = btn.getAttribute('data-policy-tab') === key;
+    btn.classList.toggle('btn-primary', active);
+    btn.classList.toggle('btn-secondary', !active);
+  });
+  modal.style.display = 'flex';
+}
+
+export function closeOnlinePolicyModal() {
+  const modal = document.getElementById('rp-online-policy-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+if (typeof window !== 'undefined') {
+  window.openOnlinePolicyModal = openOnlinePolicyModal;
+  window.closeOnlinePolicyModal = closeOnlinePolicyModal;
+}
 
 export function checkClientLoginRateLimit() {
       const now = Date.now();
@@ -2182,14 +2251,36 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
           setTimeout(prewarmStaticChunk, 120);
         }
       }
+      const _isSlowLoginConn = (() => {
+        try {
+          const conn = navigator && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+          if (!conn) return false;
+          const eff = String(conn.effectiveType || '').toLowerCase();
+          return Boolean(conn.saveData || eff === 'slow-2g' || eff === '2g' || eff === '3g');
+        } catch (_cErr) {
+          return false;
+        }
+      })();
       setTimeout(() => {
         const prewarm = () => {
+          // On slow/low-data connections or while the primary dashboard fetch is still in flight, avoid stacking concurrent heavy requests
           try {
             const hasRulesAlready = Boolean(portalState.allEvaluationRules && Object.keys(portalState.allEvaluationRules).length > 0);
-            if (!hasRulesAlready && !_inFlightDashboardSyncPromise && typeof window.ensureEvaluationRulesHydrated === 'function') {
+            if (!hasRulesAlready && !_inFlightDashboardSyncPromise && typeof window.ensureEvaluationRulesHydrated === 'function' && !_isSlowLoginConn) {
               window.ensureEvaluationRulesHydrated('').catch(() => {});
             }
           } catch (_evalErr) {}
+          if (_isSlowLoginConn) return;
+          if (_inFlightDashboardSyncPromise) {
+            Promise.resolve(_inFlightDashboardSyncPromise)
+              .catch(() => {})
+              .finally(() => {
+                if ((loginRoleLow === 'admin' || loginRoleLow === 'superadmin') && portalState.activeTab !== 'admin') {
+                  try { loadAdminData(true); } catch (_adErr) {}
+                }
+              });
+            return;
+          }
           if (loginRoleLow === 'admin' || loginRoleLow === 'superadmin') {
             try { loadAdminData(true); } catch (_adErr) {}
           }
@@ -2307,35 +2398,41 @@ export async function handleLoginSubmit() {
 
           const roleLower = String(candidateUser.role || 'user').toLowerCase();
           const waRequired = Boolean(res.whatsappOtpRequired);
+          const staff2faRequired = Boolean(res.staff2faRequired === true);
           const serverExplicitlyRequiresMfa = Boolean(
-            roleLower !== 'superadmin' && (
-              res.mfaRequired === true ||
-              res.verificationRequired === true ||
-              res.emailVerificationRequired === true ||
-              (waRequired && res.mobileVerificationRequired === true)
+            staff2faRequired || (
+              roleLower !== 'superadmin' && (
+                res.mfaRequired === true ||
+                res.verificationRequired === true ||
+                res.emailVerificationRequired === true ||
+                (waRequired && res.mobileVerificationRequired === true)
+              )
             )
           );
 
           const emailAlreadyVerified =
-            roleLower === 'superadmin' ||
-            res.emailVerified === true ||
-            (res.user && res.user.emailVerified === true && !res.emailVerificationRequired) ||
-            (res.emailVerified !== false && !res.emailVerificationRequired && isUserEmailAlreadyVerified(candidateUser));
+            !staff2faRequired && (
+              roleLower === 'superadmin' ||
+              res.emailVerified === true ||
+              (res.user && res.user.emailVerified === true && !res.emailVerificationRequired) ||
+              (res.emailVerified !== false && !res.emailVerificationRequired && isUserEmailAlreadyVerified(candidateUser))
+            );
 
           const mobileAlreadyVerified =
+            staff2faRequired ||
             roleLower === 'superadmin' ||
             res.mobileVerified === true ||
             (res.user && res.user.mobileVerified === true && !res.mobileVerificationRequired) ||
             (res.mobileVerified !== false && !waRequired && !res.mobileVerificationRequired && isUserMobileAlreadyVerified(candidateUser));
 
-          if (emailAlreadyVerified) markUserEmailVerified(candidateUser.email, candidateUser.userId);
-          if (mobileAlreadyVerified) markUserMobileVerified(candidateUser.mobile, candidateUser.userId);
+          if (!staff2faRequired && emailAlreadyVerified) markUserEmailVerified(candidateUser.email, candidateUser.userId);
+          if (!staff2faRequired && mobileAlreadyVerified) markUserMobileVerified(candidateUser.mobile, candidateUser.userId);
 
-          if (serverExplicitlyRequiresMfa && (!emailAlreadyVerified || !mobileAlreadyVerified)) {
+          if (staff2faRequired || (serverExplicitlyRequiresMfa && (!emailAlreadyVerified || !mobileAlreadyVerified))) {
             const userEmail = candidateUser.email || identifier;
             const userMobile = candidateUser.mobile || '';
             openMfaVerificationScreen({
-              verificationReason: 'LOGIN_DUAL_VERIFY',
+              verificationReason: staff2faRequired ? 'STAFF_2FA' : 'LOGIN_DUAL_VERIFY',
               userId: candidateUser.userId || '',
               name: candidateUser.name || 'Candidate',
               email: userEmail,
@@ -2343,15 +2440,19 @@ export async function handleLoginSubmit() {
               maskedEmail: userEmail,
               identifier: userEmail,
               password: '',
-              emailVerified: emailAlreadyVerified,
-              mobileVerified: mobileAlreadyVerified,
-              whatsappOtpRequired: waRequired,
+              emailVerified: staff2faRequired ? false : emailAlreadyVerified,
+              mobileVerified: staff2faRequired ? true : mobileAlreadyVerified,
+              whatsappOtpRequired: staff2faRequired ? false : waRequired,
               pendingUser: candidateUser,
-              promptMessage: (!emailAlreadyVerified && !mobileAlreadyVerified && waRequired)
-                ? `Account Verification: Enter the 6-digit Email OTP sent to ${userEmail} and WhatsApp OTP sent to +91-${userMobile}.`
-                : `Your Email ID (${userEmail}) is not verified yet! Please check your inbox and enter the 6-digit Email OTP below.`
+              promptMessage: staff2faRequired
+                ? `Staff 2FA is enabled. Enter the 6-digit security OTP sent to ${userEmail} to complete your ${roleLower.toUpperCase()} login.`
+                : ((!emailAlreadyVerified && !mobileAlreadyVerified && waRequired)
+                    ? `Account Verification: Enter the 6-digit Email OTP sent to ${userEmail} and WhatsApp OTP sent to +91-${userMobile}.`
+                    : `Your Email ID (${userEmail}) is not verified yet! Please check your inbox and enter the 6-digit Email OTP below.`)
             });
-            showToast('🔐 A 6-Digit Verification OTP Has Been emailed To Your Registered Address.');
+            showToast(staff2faRequired
+              ? '🔐 Staff 2FA Required: Check your registered email for the 6-digit security code.'
+              : '🔐 A 6-Digit Verification OTP Has Been emailed To Your Registered Address.');
             return;
           }
 
@@ -2366,9 +2467,11 @@ export async function handleLoginSubmit() {
         if (!isNetErr) {
           recordClientLoginAttempt();
         }
-        const failMsg = isNetErr
-          ? (res.message || 'Unable To Reach Server. Please Try Again.')
-          : ((res && res.message) || 'Invalid Email / Mobile / Password. Please Check Your Credentials And Try Again.');
+        const failMsg = (isNetErr && res.timedOut)
+          ? 'Slow connection detected — login request timed out. Please retry in a few seconds.'
+          : (isNetErr
+              ? (res.message || 'Unable To Reach Server. Please Try Again.')
+              : ((res && res.message) || 'Invalid Email / Mobile / Password. Please Check Your Credentials And Try Again.'));
         if (msgBox) {
           msgBox.innerText = `⚠️ ${failMsg}`;
           msgBox.style.display = 'block';

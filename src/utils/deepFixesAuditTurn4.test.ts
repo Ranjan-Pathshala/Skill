@@ -26,7 +26,7 @@ describe('Turn 4 deep bug fixes & website/admin speed optimizations', () => {
       '_rpAdminFastPaintedOnce must only latch after #admin-main-subtab-bar exists in DOM'
     );
 
-    for (const slice of ['franchiseBranches', 'books', 'bookOrders', 'bookCoupons']) {
+    for (const slice of ['books', 'bookOrders', 'bookCoupons']) {
       assert.ok(
         adminJs.includes(`prevAdminData.${slice}`) && adminJs.includes(`!Array.isArray(res.${slice})`),
         `loadAdminData must preserve lazy-loaded ${slice} slice during core refresh`
@@ -77,7 +77,6 @@ describe('Turn 4 deep bug fixes & website/admin speed optimizations', () => {
     const preloadBlock = fnBody.slice(preloadStart, preloadEnd);
 
     for (const unused of [
-      'FRANCHISE_BRANCHES',
       'BOOKS',
       'BOOK_ORDERS',
       'BOOK_COUPONS',

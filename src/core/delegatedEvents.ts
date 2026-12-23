@@ -116,6 +116,13 @@ export function registerDefaultShellAndAuthActions(): void {
       if (!targetId) return;
       document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     },
+    'open-online-policy': (_el, _ev, section) => {
+      callWinFn('openOnlinePolicyModal', section || 'terms');
+    },
+    'close-online-policy': (_el, ev, mode) => {
+      if (mode === 'backdrop' && ev && ev.target !== _el) return;
+      callWinFn('closeOnlinePolicyModal');
+    },
 
     // Safe declarative input sanitizers (zero eval)
     'input-lowercase': (el, _ev, hideBoxId) => {

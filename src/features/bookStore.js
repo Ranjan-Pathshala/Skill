@@ -1548,6 +1548,8 @@ export function openBookCheckoutModal(bookId, preferredFormat = '') {
   if (phoneEl && !phoneEl.value) phoneEl.value = portalState.currentUser?.mobile || portalState.currentUser?.phone || '';
   const utrEl = document.getElementById('book-checkout-utr');
   if (utrEl) utrEl.value = '';
+  const policyChk = document.getElementById('book-checkout-policy-consent-chk');
+  if (policyChk) policyChk.checked = false;
 
   onBookCheckoutFormatChange(_selectedCheckoutFormat, book.bookId);
   const modal = document.getElementById('book-checkout-modal');
@@ -1658,6 +1660,13 @@ export async function submitBookStoreOrder() {
     shippingAddress = `${addr}, ${shippingCity}, ${shippingState}`;
   }
 
+  const bookPolicyChk = document.getElementById('book-checkout-policy-consent-chk');
+  if (bookPolicyChk && !bookPolicyChk.checked) {
+    bookPolicyChk.focus();
+    return showToast('Please accept the Cancellation, Refund & Online Service Policy before placing your order.', 'error');
+  }
+  const policyAcceptedAt = new Date().toISOString();
+
   const btn = document.getElementById('book-checkout-submit-btn');
   _submittingBookOrder = true;
   if (btn) btn.disabled = true;
@@ -1669,6 +1678,8 @@ export async function submitBookStoreOrder() {
       formatChosen: formatType,
       couponCode: appliedCouponCode,
       paymentRef,
+      termsAccepted: true,
+      policyAcceptedAt,
       shippingName,
       shippingPhone,
       shippingAddress,

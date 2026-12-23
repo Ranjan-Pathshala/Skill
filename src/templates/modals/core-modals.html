@@ -34,6 +34,7 @@
       <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeEmbeddedImageModal()" title="Close"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body" id="embedded-image-scroll-stage" style="flex: 1; min-height: 0; display: block; text-align: left; background: var(--background); position: relative; overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; overscroll-behavior: contain; padding: 16px; cursor: grab; box-sizing: border-box;">
+      <div id="embedded-image-global-watermark" class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.04; z-index: 20; pointer-events: none; color: #0f172a;"></div>
       <div id="zoomable-image-wrapper" style="display: block; width: max-content; min-width: 100%; position: relative; z-index: 5; text-align: center; padding: 12px; box-sizing: border-box;">
         <span id="embedded-image-frame" style="position: relative; display: block; margin: 0 auto; max-width: none; overflow: visible; border-radius: 4px; box-sizing: border-box;">
           <img id="embedded-modal-img" alt="Embedded study material preview" loading="lazy" decoding="async" draggable="false" referrerPolicy="no-referrer" oncontextmenu="return false;" style="width: auto; max-width: 100%; max-height: calc(100vh - 88px); object-fit: contain; display: block; margin: 0 auto; box-shadow: 0 4px 18px rgba(0,0,0,0.18); background: #fff; border-radius: 4px;">
@@ -80,6 +81,7 @@
         <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" style="flex-shrink: 0;" onclick="closeReferenceVideoModal()" title="Close Video" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body" id="ref-video-modal-viewport" style="flex: 1; min-height: 0; display: flex; align-items: stretch; justify-content: center; background: #000; position: relative; padding: 0; overflow: hidden;">
+        <div id="ref-video-global-watermark" class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.08; z-index: 30; pointer-events: none; color: #f8fafc;"></div>
         <div id="ref-video-player-host" style="position: relative; width: 100%; height: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column;"></div>
       </div>
     </div>
@@ -92,7 +94,9 @@
         <span id="universal-modal-title" style="font-weight: 700; font-size: 15px; color: var(--secondary);">Media Player</span>
         <i class="fa-solid fa-xmark" style="cursor: pointer; font-size: 18px;" onclick="closeUniversalMediaModal()"></i>
       </div>
-      <div class="modal-body" id="universal-modal-viewport" style="flex: 1; display: flex; align-items: center; justify-content: center; background: #000; position: relative; padding: 0;"></div>
+      <div class="modal-body" id="universal-modal-viewport" style="flex: 1; display: flex; align-items: center; justify-content: center; background: #000; position: relative; padding: 0;">
+        <div id="universal-media-global-watermark" class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.08; z-index: 30; pointer-events: none; color: #f8fafc;"></div>
+      </div>
     </div>
   </div>
 
@@ -514,7 +518,7 @@
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="leaderboard" checked> Leaderboard</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="feedback-admin" checked> Feedbacks</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="scheduled-alerts" checked> Alerts, Email &amp; Telegram</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="enterprise-ops" checked> Enterprise &amp; Branch Ops</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="enterprise-ops" checked> Online Ops &amp; Live Classes</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="power-suite" checked> Power Suite</label>
         </div>
         </div>
