@@ -989,7 +989,8 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
           } else if (activeSubKey === 'users') {
             renderAdminUsers();
           } else if (activeSubKey === 'fees' && typeof window.renderAdminFeesManager === 'function') {
-            window.renderAdminFeesManager(true);
+            const needsFeesFetch = !portalState.adminData?.feeConfig || !Array.isArray(portalState.adminData?.feeLedger);
+            window.renderAdminFeesManager(needsFeesFetch);
           }
         } catch (e) {}
         if (!skipLoad) loadAdminData(true);

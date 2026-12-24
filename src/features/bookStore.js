@@ -397,9 +397,11 @@ export async function loadAndRenderBookStore(silentBackground = false) {
   _inFlightBookStoreFetch = (async () => {
   try {
     const hasFeeCfgAlready = Boolean(portalState.globalData && portalState.globalData.feeConfig && Object.keys(portalState.globalData.feeConfig).length > 0);
-    const [booksRes, ordersRes] = await Promise.all([
+    const shouldFetchCouponsParallel = _bookCouponsCache.length === 0;
+    const [booksRes, ordersRes, couponsRes] = await Promise.all([
       apiCall('getBooks', { includeInactive: false, ...(silentBackground ? { forceFresh: true } : {}) }, true),
       portalState.currentUser?.email ? apiCall('getBookOrders', { scope: 'mine' }, true) : Promise.resolve({ success: true, orders: [] }),
+      shouldFetchCouponsParallel ? apiCall('getBookCoupons', { includeInactive: false }, true).catch(() => null) : Promise.resolve(null),
       hasFeeCfgAlready ? Promise.resolve() : ensureBookStoreUpiFeeConfigLoaded()
     ]);
 
@@ -411,14 +413,9 @@ export async function loadAndRenderBookStore(silentBackground = false) {
     if (booksRes && Array.isArray(booksRes.bookCoupons)) {
       _bookCouponsCache = booksRes.bookCoupons.map(normalizeBookCouponRecord).filter((c) => c.code);
       portalState.bookCoupons = _bookCouponsCache;
-    } else {
-      try {
-        const cRes = await apiCall('getBookCoupons', { includeInactive: false }, true);
-        if (cRes && Array.isArray(cRes.coupons)) {
-          _bookCouponsCache = cRes.coupons.map(normalizeBookCouponRecord).filter((c) => c.code);
-          portalState.bookCoupons = _bookCouponsCache;
-        }
-      } catch (_cErr) {}
+    } else if (couponsRes && Array.isArray(couponsRes.coupons)) {
+      _bookCouponsCache = couponsRes.coupons.map(normalizeBookCouponRecord).filter((c) => c.code);
+      portalState.bookCoupons = _bookCouponsCache;
     }
     try {
       localStorage.setItem(BOOK_STORE_FAST_CACHE_KEY, JSON.stringify({
@@ -2290,12 +2287,13 @@ export async function renderAdminBooksManager(silentBackground = false) {
             apiCall('getBookOrders', { scope: 'all' }, true),
             apiCall('getBookCoupons', { includeInactive: true }, true)
           ]);
-          if (bRes && bRes.success && Array.isArray(bRes.books)) {
+          const booksOk = Boolean(bRes && bRes.success && Array.isArray(bRes.books));
+          const ordersOk = Boolean(oRes && oRes.success && Array.isArray(oRes.orders));
+          if (booksOk) {
             _adminBooksList = bRes.books.map(normalizeBookRecord);
             portalState.booksCatalog = _adminBooksList;
-            _adminBooksLastFetchedAt = Date.now();
           }
-          if (oRes && oRes.success && Array.isArray(oRes.orders)) {
+          if (ordersOk) {
             _adminBookOrdersList = oRes.orders;
           }
           const rawCoupons = (cRes && cRes.success && Array.isArray(cRes.coupons))
@@ -2305,6 +2303,9 @@ export async function renderAdminBooksManager(silentBackground = false) {
             _adminBookCouponsList = rawCoupons.map(normalizeBookCouponRecord).filter((c) => c.code);
             _bookCouponsCache = _adminBookCouponsList;
             portalState.bookCoupons = _adminBookCouponsList;
+          }
+          if (booksOk && ordersOk && Array.isArray(rawCoupons)) {
+            _adminBooksLastFetchedAt = Date.now();
           }
         } catch (e) {
           console.warn('Admin books manager load failed:', e);

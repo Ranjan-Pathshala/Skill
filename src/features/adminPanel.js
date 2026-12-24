@@ -14051,18 +14051,22 @@ window.renderAdminEnterpriseOpsSubtab = function() {
       window.renderAdminSharingAlertsPanel();
     }
     if (typeof window.loadAdminStaffSecurityStatus === 'function') {
-      window.loadAdminStaffSecurityStatus();
+      window.loadAdminStaffSecurityStatus(false);
     }
     if (typeof window.loadAdminLiveClasses === 'function') {
       window.loadAdminLiveClasses(false);
     }
-    if (typeof window.loadAdminWhatsAppGatewayConfig === 'function') {
-      window.loadAdminWhatsAppGatewayConfig();
+    if (document.getElementById('admin-whatsapp-webhook-url') || document.getElementById('admin-whatsapp-gateway-status')) {
+      if (typeof window.loadAdminWhatsAppGatewayConfig === 'function') {
+        window.loadAdminWhatsAppGatewayConfig();
+      }
     }
-    if (typeof window.loadAdminTelegramChannelConfig === 'function') {
-      window.loadAdminTelegramChannelConfig();
-    } else if (typeof window.renderSavedTelegramConfigSummary === 'function') {
-      window.renderSavedTelegramConfigSummary();
+    if (document.getElementById('admin-telegram-bot-token') || document.getElementById('admin-telegram-config-summary')) {
+      if (typeof window.loadAdminTelegramChannelConfig === 'function') {
+        window.loadAdminTelegramChannelConfig();
+      } else if (typeof window.renderSavedTelegramConfigSummary === 'function') {
+        window.renderSavedTelegramConfigSummary();
+      }
     }
   };
 
@@ -14149,13 +14153,19 @@ window.renderAdminLiveClassesList = function(listInput) {
     }).join('');
   };
 
+let _lastAdminLiveClassesFetchAtMs = 0;
+
 window.loadAdminLiveClasses = async function(forceFresh = false) {
     if (!forceFresh && Array.isArray(portalState.adminData?.liveClasses)) {
       window.renderAdminLiveClassesList(portalState.adminData.liveClasses);
     }
+    if (!forceFresh && _lastAdminLiveClassesFetchAtMs > 0 && (Date.now() - _lastAdminLiveClassesFetchAtMs) < 45000) {
+      return;
+    }
     try {
       const res = await apiCall('getLiveClasses', { forceFresh: Boolean(forceFresh) }, !forceFresh);
       if (res && res.success && Array.isArray(res.liveClasses)) {
+        _lastAdminLiveClassesFetchAtMs = Date.now();
         window.renderAdminLiveClassesList(res.liveClasses);
       }
     } catch (_e) {}
@@ -14251,10 +14261,16 @@ window.saveAdminLiveClassEntry = async function() {
     });
   };
 
-window.loadAdminStaffSecurityStatus = async function() {
+let _lastStaffSecurityFetchedAtMs = 0;
+
+window.loadAdminStaffSecurityStatus = async function(forceFresh = false) {
+    if (!forceFresh && _lastStaffSecurityFetchedAtMs > 0 && (Date.now() - _lastStaffSecurityFetchedAtMs) < 60000) {
+      return;
+    }
     try {
-      const res = await apiCall('getStaffSecuritySettings', {}, false);
+      const res = await apiCall('getStaffSecuritySettings', {}, true);
       if (res && res.success) {
+        _lastStaffSecurityFetchedAtMs = Date.now();
         const chk = document.getElementById('admin-require-staff-2fa-chk');
         const badge = document.getElementById('admin-require-staff-2fa-badge');
         const isOn = Boolean(res.requireStaff2fa);
@@ -14276,15 +14292,24 @@ window.loadAdminStaffSecurityStatus = async function() {
   };
 
 window.toggleAdminRequireStaff2fa = async function(enabled) {
+    if (!_requireSuperadminAction('change Staff 2FA enforcement')) {
+      const chk = document.getElementById('admin-require-staff-2fa-chk');
+      if (chk) chk.checked = !Boolean(enabled);
+      return;
+    }
     try {
       const res = await apiCall('saveStaffSecuritySettings', { requireStaff2fa: Boolean(enabled) });
       if (res && res.success) {
         showToast(enabled ? '🛡️ Staff 2FA enforcement enabled for Admin/Superadmin logins.' : 'ℹ️ Staff 2FA requirement set to optional.');
-        window.loadAdminStaffSecurityStatus();
+        window.loadAdminStaffSecurityStatus(true);
       } else {
+        const chk = document.getElementById('admin-require-staff-2fa-chk');
+        if (chk) chk.checked = !Boolean(enabled);
         showToast((res && res.message) || '⚠️ Could not update Staff 2FA setting.');
       }
     } catch (_e) {
+      const chk = document.getElementById('admin-require-staff-2fa-chk');
+      if (chk) chk.checked = !Boolean(enabled);
       showToast('⚠️ Failed to save Staff 2FA preference.');
     }
   };
@@ -14367,24 +14392,37 @@ window.toggleMandatoryMobileVerificationSetting = async function(enabled) {
     }
   };
 
-window.loadAdminWhatsAppGatewayConfig = async function() {
+let _lastWaGatewayFetchedAtMs = 0;
+
+window.loadAdminWhatsAppGatewayConfig = async function(forceFresh = false) {
     const roleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
     if (!portalState.currentUser || !portalState.currentUser.userId || (roleLow !== 'admin' && roleLow !== 'superadmin')) {
       return;
     }
     const urlEl = document.getElementById('admin-whatsapp-webhook-url');
     const stEl = document.getElementById('admin-whatsapp-gateway-status');
-    try {
-      const mRes = await apiCall('getMandatoryMobileVerificationSetting', {}, true);
-      if (mRes && mRes.success) {
-        window.syncMandatoryMobileVerificationUI(Boolean(mRes.enabled));
-      } else if (portalState.globalData && portalState.globalData.mandatoryMobileVerification !== undefined) {
-        window.syncMandatoryMobileVerificationUI(Boolean(portalState.globalData.mandatoryMobileVerification));
+    const hasUiTarget = Boolean(urlEl || stEl);
+    if (!hasUiTarget && !forceFresh) return;
+    if (!forceFresh && _lastWaGatewayFetchedAtMs > 0 && (Date.now() - _lastWaGatewayFetchedAtMs) < 45000) {
+      return;
+    }
+    const [mRes, res] = await Promise.all([
+      apiCall('getMandatoryMobileVerificationSetting', {}, true).catch(() => null),
+      hasUiTarget ? apiCall('getWhatsAppGatewayConfig', {}, true).catch(() => null) : Promise.resolve(null)
+    ]);
+    if (mRes && mRes.success) {
+      window.syncMandatoryMobileVerificationUI(Boolean(mRes.enabled));
+    } else if (portalState.globalData && portalState.globalData.mandatoryMobileVerification !== undefined) {
+      window.syncMandatoryMobileVerificationUI(Boolean(portalState.globalData.mandatoryMobileVerification));
+    }
+    if (!hasUiTarget) return;
+    if (!res || !res.success) {
+      if (stEl) {
+        stEl.innerHTML = `<span style="color:#d97706; font-weight:700;">Status unavailable:</span> Could not load WhatsApp gateway configuration right now.`;
       }
-    } catch (_e) {}
-    if (!urlEl && !stEl) return;
-    const res = await apiCall('getWhatsAppGatewayConfig', {}, true);
-    if (!res || !res.success) return;
+      return;
+    }
+    _lastWaGatewayFetchedAtMs = Date.now();
     const resolvedWebhook = res.webhookUrl || res.webhookUrlMasked || '';
     if (urlEl && resolvedWebhook) urlEl.value = resolvedWebhook;
     const isStrict = Boolean(res.requireWhatsAppOnSignup || res.requireOnSignup || res.mandatoryMobileVerification);
@@ -14646,7 +14684,11 @@ function scheduleAdminSubtabsBackgroundPreload() {
       }
     }).catch(() => {});
   }, 1600);
+  runIdle(() => { if (typeof window.loadAdminLiveClasses === 'function') window.loadAdminLiveClasses(false); }, 2050);
+  runIdle(() => { if (typeof window.loadAdminStaffSecurityStatus === 'function') window.loadAdminStaffSecurityStatus(false); }, 2450);
 }
+
+let _inFlightAdminOutlineFetch = null;
 
 window.renderAdminOutlineRepliesDesk = async function (fetchServer = false) {
     const listEl = document.getElementById('admin-outline-replies-list');
@@ -14655,15 +14697,25 @@ window.renderAdminOutlineRepliesDesk = async function (fetchServer = false) {
 
     const isFresh = _adminOutlineRequestsLastFetchedAt > 0 && (Date.now() - _adminOutlineRequestsLastFetchedAt) < 60000;
     if (fetchServer || (!isFresh && cachedAdminOutlineRequests.length === 0)) {
-      listEl.innerHTML = `<div style="display:flex; flex-direction:column; gap:8px; padding:12px;"><div class="rp-skel rp-skel-box" style="height:54px;"></div><div class="rp-skel rp-skel-box" style="height:54px;"></div></div>`;
+      if (cachedAdminOutlineRequests.length === 0) {
+        listEl.innerHTML = `<div style="display:flex; flex-direction:column; gap:8px; padding:12px;"><div class="rp-skel rp-skel-box" style="height:54px;"></div><div class="rp-skel rp-skel-box" style="height:54px;"></div></div>`;
+      }
       if (typeof apiCall === 'function') {
-        try {
-          const res = await apiCall('getWordOutlineRequests', {}, true);
-          if (res && res.success && Array.isArray(res.requests)) {
-            cachedAdminOutlineRequests = res.requests;
-            _adminOutlineRequestsLastFetchedAt = Date.now();
-          }
-        } catch (e) {}
+        if (!_inFlightAdminOutlineFetch || fetchServer) {
+          const reqPromise = apiCall('getWordOutlineRequests', {}, true)
+            .then((res) => {
+              if (res && res.success && Array.isArray(res.requests)) {
+                cachedAdminOutlineRequests = res.requests;
+                _adminOutlineRequestsLastFetchedAt = Date.now();
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              if (_inFlightAdminOutlineFetch === reqPromise) _inFlightAdminOutlineFetch = null;
+            });
+          _inFlightAdminOutlineFetch = reqPromise;
+        }
+        await _inFlightAdminOutlineFetch;
       }
       if (cachedAdminOutlineRequests.length === 0 && typeof window.getLocalOutlineRequests === 'function') {
         cachedAdminOutlineRequests = window.getLocalOutlineRequests() || [];
@@ -14814,7 +14866,7 @@ window.submitAdminOutlineReplyToSheet = async function (reqId, wordText) {
         safeNotify(`Reply posted for "${wordText}" & saved.`);
         await window.renderAdminOutlineRepliesDesk(true);
         if (typeof window.loadAndRenderOutlineRequestsTracker === 'function') {
-          window.loadAndRenderOutlineRequestsTracker(true);
+          window.loadAndRenderOutlineRequestsTracker(false, true);
         }
         return;
       }
@@ -15073,9 +15125,18 @@ window.renderBulkAssignMultiUserChecklist = function () {
       }
     }
     const sourceUsers = hasLoadedAdminUsers ? portalState.adminData.users : (previewGlobalUsers || []);
+    const bulkRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+    const bulkAdminScope = bulkRoleLow === 'admin' ? getRestrictedAdminBatchScope(portalState.currentUser) : { isRestricted: false };
     const users = sourceUsers
       .map((u) => (typeof normalizeUserRecord === 'function' ? normalizeUserRecord(u) : u))
-      .filter((u) => String(u.Role || u.role || '').toLowerCase() !== 'superadmin');
+      .filter((u) => {
+        if (String(u.Role || u.role || '').toLowerCase() === 'superadmin') return false;
+        if (bulkAdminScope.isRestricted) {
+          const bList = parseBatchListValue(u.Batch || u.batch || '');
+          return bList.some((b) => isBatchAllowedForRestrictedAdmin(bulkAdminScope, b));
+        }
+        return true;
+      });
 
     const visible = users.filter((u) => {
       if (!q) return true;

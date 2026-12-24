@@ -2386,6 +2386,11 @@ window.checkAndSubmitWordOutlineRequest = async function(optionalWord, sourceCon
     });
   };
 
+let _cachedOutlineRequestsItems = null;
+let _cachedOutlineRequestsCanAnswer = false;
+let _lastOutlineRequestsFetchedAtMs = 0;
+let _inFlightOutlineRequestsTracker = null;
+
 window.loadAndRenderOutlineRequestsTracker = async function(toggleVisibility = false, forceOpen = false) {
     const box = document.getElementById('words-outline-requests-tracker-box');
     const listEl = document.getElementById('words-outline-requests-list');
@@ -2398,18 +2403,41 @@ window.loadAndRenderOutlineRequestsTracker = async function(toggleVisibility = f
         if (box.style.display === 'none') return;
       }
     }
-    if (listEl && (!box || box.style.display !== 'none')) {
-      listEl.innerHTML = `<div style="padding:14px; font-size:12px; color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading word outline requests &amp; faculty replies...</div>`;
-    }
+    const isTrackerFresh = !forceOpen && Array.isArray(_cachedOutlineRequestsItems) && _lastOutlineRequestsFetchedAtMs > 0 && (Date.now() - _lastOutlineRequestsFetchedAtMs) < 60000;
+    let items = Array.isArray(_cachedOutlineRequestsItems) ? _cachedOutlineRequestsItems : [];
+    let canAnswer = _cachedOutlineRequestsCanAnswer || (typeof window.canCurrentUserCreateBatchPoll === 'function' && window.canCurrentUserCreateBatchPoll());
+    let fetchFailed = false;
 
-    const res = await apiCall('getOutlineRequests', {}, true);
-    const items = (res && res.success && Array.isArray(res.requests)) ? res.requests : [];
-    const canAnswer = Boolean(res && res.canAnswer) || (typeof window.canCurrentUserCreateBatchPoll === 'function' && window.canCurrentUserCreateBatchPoll());
+    if (!isTrackerFresh) {
+      if (listEl && !Array.isArray(_cachedOutlineRequestsItems) && (!box || box.style.display !== 'none')) {
+        listEl.innerHTML = `<div style="padding:14px; font-size:12px; color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading word outline requests &amp; faculty replies...</div>`;
+      }
+      if (!_inFlightOutlineRequestsTracker || forceOpen) {
+        const reqPromise = apiCall('getOutlineRequests', {}, true)
+          .catch(() => null)
+          .finally(() => {
+            if (_inFlightOutlineRequestsTracker === reqPromise) _inFlightOutlineRequestsTracker = null;
+          });
+        _inFlightOutlineRequestsTracker = reqPromise;
+      }
+      const res = await _inFlightOutlineRequestsTracker;
+      if (res && res.success && Array.isArray(res.requests)) {
+        items = res.requests;
+        canAnswer = Boolean(res.canAnswer) || (typeof window.canCurrentUserCreateBatchPoll === 'function' && window.canCurrentUserCreateBatchPoll());
+        _cachedOutlineRequestsItems = items;
+        _cachedOutlineRequestsCanAnswer = canAnswer;
+        _lastOutlineRequestsFetchedAtMs = Date.now();
+      } else if (!Array.isArray(_cachedOutlineRequestsItems)) {
+        fetchFailed = true;
+      }
+    }
     if (countBadge) countBadge.textContent = `(${items.length})`;
 
     if (!listEl) return;
     if (items.length === 0) {
-      listEl.innerHTML = `<div style="padding:16px; text-align:center; font-size:12px; color:var(--text-muted); border:1px dashed var(--border); border-radius:10px;">No word outline requests yet. Type a missing word above to send it directly to Admin &amp; your Batch Monitor.</div>`;
+      listEl.innerHTML = fetchFailed
+        ? `<div style="padding:16px; text-align:center; font-size:12px; color:#d97706; border:1px dashed var(--border); border-radius:10px;">Could not load word outline requests right now. Please try again.</div>`
+        : `<div style="padding:16px; text-align:center; font-size:12px; color:var(--text-muted); border:1px dashed var(--border); border-radius:10px;">No word outline requests yet. Type a missing word above to send it directly to Admin &amp; your Batch Monitor.</div>`;
       return;
     }
 
@@ -6525,7 +6553,8 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
       };
     };
 
-    const shouldFetch = forceServerFetch || lastLeaderboardFetchKey !== fetchKey || !Array.isArray(cachedLeaderboardRows) || cachedLeaderboardRows.length === 0;
+    const isEmptyLbCooldown = lastLeaderboardFetchKey === fetchKey && (Date.now() - Number(window._lastLeaderboardFetchAtMs || 0)) < 45000;
+    const shouldFetch = forceServerFetch || lastLeaderboardFetchKey !== fetchKey || (!isEmptyLbCooldown && (!Array.isArray(cachedLeaderboardRows) || cachedLeaderboardRows.length === 0));
     if (shouldFetch) {
       tableMount.innerHTML = `<div style="padding: 28px; text-align: center; color: var(--text-muted); font-size: 13px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading ${daysWindow}-day batch leaderboard...</div>`;
       let fetchedRows = [];
@@ -6593,7 +6622,8 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
 
       cachedLeaderboardRows = finalRows;
       cachedLeaderboardBatches = Array.from(new Set([...fetchedBatches, ...local.batches]));
-      lastLeaderboardFetchKey = cachedLeaderboardRows.length > 0 ? fetchKey : '';
+      lastLeaderboardFetchKey = fetchKey;
+      window._lastLeaderboardFetchAtMs = Date.now();
     }
 
     if (batchSel) {

@@ -2146,6 +2146,10 @@ const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = 
   getAdminAuditLogs: { ttlMs: 30000, swrMs: 180000 },
   getStudentWishlist: { ttlMs: 30000, swrMs: 240000 },
   getLiveClasses: { ttlMs: 30000, swrMs: 180000 },
+  getWhatsAppGatewayConfig: { ttlMs: 45000, swrMs: 240000 },
+  getFeeInstallmentLedger: { ttlMs: 30000, swrMs: 180000 },
+  getGranularAuditDiffs: { ttlMs: 30000, swrMs: 180000 },
+  getActivityArchivalStatus: { ttlMs: 45000, swrMs: 240000 },
 };
 
 // User-private writes only invalidate that caller's scoped cache (never stalling other active students)
@@ -2285,12 +2289,8 @@ function buildGasProxyCacheInfo(rawBody: string, gasUrl: string): {
       action === 'validateFeeCoupon' ||
       action === 'getDriveFileBase64' ||
       action === 'getExamDraft' ||
-      action === 'getWhatsAppGatewayConfig' ||
       action === 'getLiveTestReminders' ||
       action === 'getWeeklyErrorTrend' ||
-      action === 'getFeeInstallmentLedger' ||
-      action === 'getGranularAuditDiffs' ||
-      action === 'getActivityArchivalStatus' ||
       action === 'logActivity' ||
       action === 'uploadAudioToDrive' ||
       action === 'uploadImageToDrive' ||
@@ -2367,6 +2367,7 @@ function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_share
         key.includes('::getOutlineRequests::') ||
         key.includes('::getWordOutlineRequests::') ||
         key.includes('::getFeeLedger::') ||
+        key.includes('::getFeeInstallmentLedger::') ||
         key.includes('::getFeedbackHistory::') ||
         key.includes('::getBookOrders::') ||
         key.includes('::getBookReviews::')

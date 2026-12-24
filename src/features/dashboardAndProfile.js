@@ -458,7 +458,11 @@ window.switchProfileSubtab = function(tabKey, btnEl, _bypassUnsavedGuard = false
       } else if (target === 'buy-plans' && typeof window.renderBuyPlansCatalog === 'function') {
         window.renderBuyPlansCatalog('buy-plans-catalog-mount', false);
       } else if (target === 'history' && typeof window.renderFeePaymentHistorySubtab === 'function') {
-        window.renderFeePaymentHistorySubtab('buy-plans-history-mount', true);
+        const hasCachedReceipts = Array.isArray(portalState.globalData?.userFeeReceipts);
+        const lastFetchedAt = Number(window._rpFeeHistoryLastFetchedAtMs || 0);
+        const needsHistoryFetch = !hasCachedReceipts || (Date.now() - lastFetchedAt) > 60000;
+        if (needsHistoryFetch) window._rpFeeHistoryLastFetchedAtMs = Date.now();
+        window.renderFeePaymentHistorySubtab('buy-plans-history-mount', needsHistoryFetch);
       }
     };
 
