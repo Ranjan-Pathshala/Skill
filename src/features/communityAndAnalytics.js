@@ -3173,6 +3173,10 @@ window.testAdminTelegramBotConnection = async function() {
   };
 
 window.testAdminWebhookConnection = async function() {
+    if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
+      if (typeof showToast === 'function') showToast('Only Superadmin can test alert webhooks.', true);
+      return;
+    }
     const urlEl = document.getElementById('suite-whatsapp-webhook-url') || document.getElementById('suite-whatsapp-common-link');
     const stEl = document.getElementById('suite-whatsapp-group-status');
     const urlVal = (urlEl?.value || '').trim();
@@ -3248,6 +3252,10 @@ window.cancelEditAdminTelegramChannelConfig = function() {
   };
 
 window.clearAdminTelegramChannelConfig = function(skipConfirm = false) {
+    if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
+      if (typeof showToast === 'function') showToast('Only Superadmin can remove the common Telegram channel.', true);
+      return;
+    }
     if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
       window.rpConfirmDelete('Delete Common Telegram Channel?', 'Remove the saved Common Telegram Channel Link and Chat ID? (Batch channels remain preserved unless deleted separately.)', () => window.clearAdminTelegramChannelConfig(true));
       return;
@@ -3302,6 +3310,10 @@ window.checkAdminBatchTelegramDupWarning = function(_el) {
 };
 
 window.saveAdminBatchTelegramChannel = async function() {
+    if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
+      if (typeof showToast === 'function') showToast('Only Superadmin can update batch Telegram channels.', true);
+      return;
+    }
     return rpWithActionLock('adm_save_batch_tg', null, async () => {
     const editIdEl = document.getElementById('suite-telegram-batch-edit-id');
     const batchSel = document.getElementById('suite-telegram-batch-select');
@@ -3421,6 +3433,10 @@ window.cancelEditAdminBatchTelegramChannel = function() {
   };
 
 window.deleteAdminBatchTelegramChannel = async function(channelId, skipConfirm = false) {
+    if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
+      if (typeof showToast === 'function') showToast('Only Superadmin can delete batch Telegram channels.', true);
+      return;
+    }
     if (!channelId) return;
     if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
       window.rpConfirmDelete('Delete Batch Telegram Channel?', 'Remove this batch Telegram channel mapping?', () => window.deleteAdminBatchTelegramChannel(channelId, true));
@@ -3515,6 +3531,10 @@ window.hydrateTelegramConfigFromServer = function(serverCfg) {
   };
 
 window.toggleSuiteChannelAutoSend = async function(channel, forceVal) {
+    if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
+      if (typeof showToast === 'function') showToast('Only Superadmin can change auto-alert schedules.', true);
+      return;
+    }
     const isTg = channel === 'telegram';
     const chk = document.getElementById(isTg ? 'suite-telegram-auto-send-toggle' : 'suite-email-auto-send-toggle');
     const nextVal = typeof forceVal === 'boolean' ? forceVal : !(chk ? chk.checked : true);
@@ -3526,6 +3546,10 @@ window.toggleSuiteChannelAutoSend = async function(channel, forceVal) {
   };
 
 window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
+    if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
+      if (!silentToggle && typeof showToast === 'function') showToast('Only Superadmin can save Telegram channel settings.', true);
+      return;
+    }
     return rpWithActionLock('adm_save_common_tg', null, async () => {
     const linkEl = document.getElementById('suite-telegram-channel-link');
     const chatEl = document.getElementById('suite-telegram-chat-id');
@@ -3732,6 +3756,11 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
   };
 
   function _persistWhatsAppGroupConfig(nextCfg, syncServer = true) {
+    const isSuper = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() === 'superadmin';
+    if (syncServer && !isSuper) {
+      if (typeof showToast === 'function') showToast('Only Superadmin can update WhatsApp community group settings.', true);
+      return;
+    }
     window._rpWhatsAppGroupConfig = nextCfg;
     try { localStorage.setItem(WA_GROUP_CONFIG_KEY, JSON.stringify(nextCfg)); } catch (_e) {}
     if (portalState.adminData) portalState.adminData.whatsappGroupConfig = { ...nextCfg };

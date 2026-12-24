@@ -186,7 +186,7 @@ test('pre-launch deep bug pass: dual eval-rule cache sync prevents deleted-rule 
 
   const media = readText('src/features/mediaAndDictation.js');
   const delStart = media.indexOf('export async function deleteEvaluationRuleByKey(');
-  const delBody = media.slice(delStart, delStart + 900);
+  const delBody = media.slice(delStart, delStart + 1200);
   assert.ok(
     delBody.includes("localStorage.setItem('steno_all_eval_rules', serialized);") &&
       delBody.includes("localStorage.setItem('rp_eval_rules_cache_v1', serialized);"),

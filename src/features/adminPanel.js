@@ -1292,17 +1292,39 @@ export function renderAdminPerformanceDashboard() {
   const batchesSummaryEl = document.getElementById('an-kpi-batches-summary');
   const comparisonTbody = document.getElementById('admin-batch-comparison-tbody');
 
-  const rawHist = (portalState.adminData && Array.isArray(portalState.adminData.history) && portalState.adminData.history.length > 0)
+  const rawHistAll = (portalState.adminData && Array.isArray(portalState.adminData.history) && portalState.adminData.history.length > 0)
     ? portalState.adminData.history
     : ((portalState.globalData && Array.isArray(portalState.globalData.history)) ? portalState.globalData.history : portalState.allTestHistoryList);
-  const rawLogs = (portalState.adminData && Array.isArray(portalState.adminData.logs)) ? portalState.adminData.logs : [];
-  const allUsers = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(normalizeUserRecord) : [];
+  const rawLogsAll = (portalState.adminData && Array.isArray(portalState.adminData.logs)) ? portalState.adminData.logs : [];
+  const allUsersRaw = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(normalizeUserRecord) : [];
+  const perfRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+  const perfAdminScope = perfRoleLow === 'admin' ? getRestrictedAdminBatchScope(portalState.currentUser) : { isRestricted: false };
+  const allUsers = perfAdminScope.isRestricted
+    ? allUsersRaw.filter(u => {
+        const uid = String(u.UserID || u.userId || '').trim();
+        const bList = typeof getUserAssignedBatchesList === 'function'
+          ? getUserAssignedBatchesList(uid, u.Batch || u.batch)
+          : [String(u.Batch || u.batch || 'RP-Trail')];
+        return bList.some(b => isBatchAllowedForRestrictedAdmin(perfAdminScope, b));
+      })
+    : allUsersRaw;
+  const scopedAllowedUserIds = new Set(allUsers.map(u => String(u.UserID || u.userId || '').trim()).filter(Boolean));
+  const rawHist = perfAdminScope.isRestricted
+    ? rawHistAll.filter(h => scopedAllowedUserIds.has(String(h?.UserID || h?.userId || '').trim()))
+    : rawHistAll;
+  const rawLogs = perfAdminScope.isRestricted
+    ? rawLogsAll.filter(l => scopedAllowedUserIds.has(String(l?.UserID || l?.userId || '').trim()))
+    : rawLogsAll;
 
   // Map userId -> batch list
   const userBatchLookup = {};
-  const batchNamesSet = new Set(['RP-Trail']);
+  const batchNamesSet = new Set(perfAdminScope.isRestricted ? [] : ['RP-Trail']);
   if (typeof getInstituteBatchesList === 'function') {
-    getInstituteBatchesList().forEach(b => { if (b) batchNamesSet.add(b); });
+    getInstituteBatchesList().forEach(b => {
+      if (b && (!perfAdminScope.isRestricted || isBatchAllowedForRestrictedAdmin(perfAdminScope, b))) {
+        batchNamesSet.add(b);
+      }
+    });
   }
   allUsers.forEach(u => {
     const uid = String(u.UserID || u.userId || '').trim();
@@ -1310,6 +1332,9 @@ export function renderAdminPerformanceDashboard() {
       ? getUserAssignedBatchesList(uid, u.Batch || u.batch)
       : [String(u.Batch || u.batch || 'RP-Trail')];
     userBatchLookup[uid] = bList;
+    if (perfAdminScope.isRestricted) {
+      bList.forEach(b => { if (b && isBatchAllowedForRestrictedAdmin(perfAdminScope, b)) batchNamesSet.add(b); });
+    }
   });
 
   // Populate Batch Filter Dropdown preserving selection (skip DOM rebuild when batch list unchanged)
@@ -1840,9 +1865,20 @@ export function getFilteredAdminLeaderboardList() {
   const catFilterSelect = document.getElementById('admin-filter-leaderboard-category');
   const allAttemptsChk = document.getElementById('admin-lb-all-attempts-toggle');
 
-  const allHistory = (portalState.adminData && Array.isArray(portalState.adminData.history) && portalState.adminData.history.length > 0)
+  const allHistoryRaw = (portalState.adminData && Array.isArray(portalState.adminData.history) && portalState.adminData.history.length > 0)
     ? portalState.adminData.history
     : ((portalState.globalData && Array.isArray(portalState.globalData.history)) ? portalState.globalData.history : (portalState.allTestHistoryList || []));
+  const lbRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+  const lbAdminScope = lbRoleLow === 'admin' ? getRestrictedAdminBatchScope(portalState.currentUser) : { isRestricted: false };
+  const allHistory = lbAdminScope.isRestricted
+    ? allHistoryRaw.filter(h => {
+        const uid = String(h?.UserID || h?.userId || '').trim();
+        const bList = (typeof getUserAssignedBatchesList === 'function' && uid)
+          ? getUserAssignedBatchesList(uid, h?.Batch || h?.batch)
+          : [String(h?.Batch || h?.batch || 'RP-Trail')];
+        return bList.some(b => isBatchAllowedForRestrictedAdmin(lbAdminScope, b));
+      })
+    : allHistoryRaw;
 
   // On initial load, auto-select the most recent date that actually has submissions (never an empty today screen)
   const search = searchInput ? searchInput.value.toLowerCase().trim() : '';
@@ -4717,13 +4753,16 @@ export function renderAdminBatchDiscussionBoard(showSyncToast = false) {
       const query = searchIn ? searchIn.value.toLowerCase().trim() : '';
 
       const allMsgsMap = getBatchGroupMessagesMap();
+      const discRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+      const discAdminScope = discRoleLow === 'admin' ? getRestrictedAdminBatchScope(portalState.currentUser) : { isRestricted: false };
       let combinedPosts = [];
       if (selectedBatch === 'ALL_BATCHES') {
         Object.keys(allMsgsMap).forEach(bName => {
+          if (discAdminScope.isRestricted && !isBatchAllowedForRestrictedAdmin(discAdminScope, bName)) return;
           const arr = Array.isArray(allMsgsMap[bName]) ? allMsgsMap[bName] : [];
           arr.forEach(m => combinedPosts.push({ ...m, batchName: m.batchName || bName }));
         });
-      } else {
+      } else if (!discAdminScope.isRestricted || isBatchAllowedForRestrictedAdmin(discAdminScope, selectedBatch)) {
         const arr = Array.isArray(allMsgsMap[selectedBatch]) ? allMsgsMap[selectedBatch] : [];
         combinedPosts = arr.map(m => ({ ...m, batchName: m.batchName || selectedBatch }));
       }
@@ -6449,12 +6488,23 @@ export async function saveAdminUserBatchManagerModal() {
         }
       });
 
+      const ubmRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+      const ubmAdminScope = ubmRoleLow === 'admin' ? getRestrictedAdminBatchScope(portalState.currentUser) : { isRestricted: false };
+      const unauthorizedBatch = ubmAdminScope.isRestricted
+        ? selectedBatches.find(b => !isBatchAllowedForRestrictedAdmin(ubmAdminScope, b))
+        : null;
+      if (unauthorizedBatch) {
+        showToast(`Restricted Admin cannot assign batch "${unauthorizedBatch}".`, true);
+        return;
+      }
+
       await saveUserMultipleBatches(uid, selectedBatches, uName);
 
-      // Sync monitor appointments cleanly across all institute batches
+      // Sync monitor appointments cleanly across permitted institute batches
       const allBatches = getInstituteBatchesList();
       const monitorsMap = getBatchMonitorsMap();
       allBatches.forEach(b => {
+        if (ubmAdminScope.isRestricted && !isBatchAllowedForRestrictedAdmin(ubmAdminScope, b)) return;
         const curList = getBatchMonitorsList(b, monitorsMap);
         const wasMon = curList.some(m => String(m.userId || '').trim().toLowerCase() === uid.toLowerCase());
         const wantsMon = selectedMonitorBatches.has(b);
@@ -11157,7 +11207,17 @@ function _countCurrentlyDueAutoDeleteMaterials() {
       return dueCount;
     }
 
+function _requireSuperadminAction(label = 'perform this action') {
+      const r = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+      if (r !== 'superadmin') {
+        showToast(`Only Superadmin can ${label}.`, true);
+        return false;
+      }
+      return true;
+    }
+
 export async function saveAdminContentAutoDeletePolicy(skipToast = false) {
+      if (!_requireSuperadminAction('update auto-delete policy')) return null;
       const enabled = Boolean(document.getElementById('admin-autodelete-enable-chk')?.checked);
       const defaultDays = Math.max(0, parseInt(document.getElementById('admin-autodelete-days-input')?.value || '0', 10) || 0);
       const targetType = document.getElementById('admin-autodelete-type-select')?.value || 'all';
@@ -11188,6 +11248,7 @@ export async function saveAdminContentAutoDeletePolicy(skipToast = false) {
     }
 
 export async function runAutoDeleteExpiredMaterialsNow(skipConfirm = false) {
+      if (!_requireSuperadminAction('purge expired materials')) return;
       if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
         const dueCount = _countCurrentlyDueAutoDeleteMaterials();
         const confirmMsg = dueCount > 0
@@ -12288,6 +12349,7 @@ export async function deleteMaterialItem(id, skipConfirm = false) {
     }
 
 export async function handleAddSubtab() {
+      if (!_requireSuperadminAction('manage subtab categories')) return;
       return rpWithActionLock('admin_add_subtab', null, async () => {
       const type = document.getElementById('new-subtab-type')?.value || '';
       const name = document.getElementById('new-subtab-name')?.value || '';
@@ -12547,6 +12609,7 @@ export function cancelInlineEditSubtab() {
 window.cancelInlineEditSubtab = cancelInlineEditSubtab;
 
 export async function confirmInlineEditSubtab(oldTypeArg, oldSubtabNameArg) {
+      if (!_requireSuperadminAction('rename subtab categories')) return;
       const target = window._editingSubtabTarget || {};
       const oldType = (oldTypeArg !== undefined && oldTypeArg !== null) ? String(oldTypeArg) : String(target.oldType || '');
       const oldSubtabName = (oldSubtabNameArg !== undefined && oldSubtabNameArg !== null) ? String(oldSubtabNameArg) : String(target.oldSubtabName || '');
@@ -12587,6 +12650,7 @@ export async function confirmInlineEditSubtab(oldTypeArg, oldSubtabNameArg) {
     }
 
 export async function deleteSubtabItem(type, subtabName, skipConfirm = false) {
+      if (!_requireSuperadminAction('delete subtab categories')) return;
       const allMats = [
         ...((portalState.adminData && Array.isArray(portalState.adminData.materials)) ? portalState.adminData.materials : []),
         ...((!portalState.adminData?.materials && Array.isArray(portalState.materialsData)) ? portalState.materialsData : [])
@@ -13584,6 +13648,7 @@ export function loadMaintenanceSettingsIntoAdminForm() {
     }
 
 export async function handleSaveMaintenanceSettings() {
+      if (!_requireSuperadminAction('change maintenance mode settings')) return;
       return rpWithActionLock('admin_save_maintenance', null, async () => {
       const enableChk = document.getElementById('maint-enable-chk');
       const modeSel = document.getElementById('maint-mode-select');
@@ -13638,6 +13703,7 @@ export async function handleSaveMaintenanceSettings() {
     }
 
 export async function resetMaintenanceSettings() {
+      if (!_requireSuperadminAction('reset maintenance mode settings')) return;
       const cfg = {
         enabled: false,
         manualEnabled: false,
@@ -14238,6 +14304,7 @@ window.sendPlanExpiryRemindersNow = async function() {
   };
 
 window.configureSystemAutomation = async function(task, frequency = 'daily') {
+    if (!_requireSuperadminAction('configure system automation triggers')) return;
     try {
       const res = await apiCall('configureSystemAutomationTriggers', { task, enabled: frequency !== 'off', frequency }, false);
       const statusEl = task === 'planExpiryReminders' ? document.getElementById('admin-plan-expiry-reminders-status') : null;
@@ -14281,6 +14348,10 @@ window.syncMandatoryMobileVerificationUI = function(enabled) {
   };
 
 window.toggleMandatoryMobileVerificationSetting = async function(enabled) {
+    if (!_requireSuperadminAction('change mandatory mobile verification settings')) {
+      window.syncMandatoryMobileVerificationUI(!Boolean(enabled));
+      return;
+    }
     const targetVal = Boolean(enabled);
     window.syncMandatoryMobileVerificationUI(targetVal);
     const res = await apiCall('saveMandatoryMobileVerificationSetting', { enabled: targetVal }, true);
@@ -14328,6 +14399,7 @@ window.loadAdminWhatsAppGatewayConfig = async function() {
   };
 
 window.saveAdminWhatsAppGatewayConfig = async function() {
+    if (!_requireSuperadminAction('update WhatsApp OTP gateway settings')) return;
     const urlEl = document.getElementById('admin-whatsapp-webhook-url');
     const mandatoryChk = document.getElementById('admin-mandatory-mobile-verify-chk');
     const stEl = document.getElementById('admin-whatsapp-gateway-status');
@@ -15164,6 +15236,7 @@ function setAdminSystemHealthStatus(htmlMessage, tone = 'info') {
 }
 
 export async function runAdminCloudSpreadsheetBackup() {
+  if (!_requireSuperadminAction('run cloud database backups')) return null;
   if (typeof window.showInstantPortalActionLoader === 'function') {
     window.showInstantPortalActionLoader('Creating Cloud Backup…', 'Copying master portal database safely to secure cloud storage');
   }
@@ -15194,6 +15267,7 @@ export async function runAdminCloudSpreadsheetBackup() {
 }
 
 export async function runAdminTestHistoryArchival() {
+  if (!_requireSuperadminAction('archive old test history rows')) return null;
   if (typeof window.showInstantPortalActionLoader === 'function') {
     window.showInstantPortalActionLoader('Archiving Old Test History…', 'Moving test attempts older than 90 days to archive sheet');
   }
@@ -15219,6 +15293,7 @@ export async function runAdminTestHistoryArchival() {
 }
 
 export async function runAdminActivityLogArchival() {
+  if (!_requireSuperadminAction('archive old activity logs')) return null;
   if (typeof window.showInstantPortalActionLoader === 'function') {
     window.showInstantPortalActionLoader('Archiving Activity Logs…', 'Compacting old portal activity logs into monthly archive');
   }
@@ -15382,6 +15457,7 @@ export async function loadAdminSystemAutomationStatus(silent = false) {
 }
 
 export async function saveAdminSystemAutomationSelect(task) {
+  if (!_requireSuperadminAction('update auto-schedule triggers')) return null;
   return rpWithActionLock(`adm_sys_auto_${task}`, null, async () => {
   const sel = document.getElementById(`auto-freq-${task}`);
   const frequency = sel ? String(sel.value || 'off') : 'off';

@@ -56,6 +56,12 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'bulkDeleteMaterials',
   'deleteBook',
   'purgeExpiredMaterials',
+  'manageSubtab',
+  'saveBookBundleEmiConfig',
+  'saveBookCoupons',
+  'saveEvaluationRules',
+  'saveStaffSecuritySettings',
+  'testAlertWebhook',
 ]);
 
 /**
@@ -71,7 +77,6 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'updateUserBatch',
   'bulkUpdateUserBatches',
   'appointBatchMonitor',
-  'manageSubtab',
   'updateBannerSettings',
   'updateDashboardCustomBanner',
   'updateDateSpecificBanners',
@@ -79,7 +84,6 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'saveInstituteBatches',
   'renameInstituteBatch',
   'toggleBatchEnrollment',
-  'saveEvaluationRules',
   'sendDailyCategoryTestReport',
   'sendWeeklyReportToAll',
   'saveFeeInstallmentRecord',
@@ -89,6 +93,7 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'getGranularAuditDiffs',
   'bulkOnboardStudentsCsv',
   'sendTelegramBatchWebhookAlert',
+  'sendTelegramAlert',
   'lockUserDevices',
   'adminUpdateUserDetails',
   'applyEnrollmentValidity',
@@ -109,10 +114,17 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'resolveOutlineRequest',
   'replyWordOutlineRequest',
   'saveBook',
-  'getBookOrders',
   'updateBookOrderStatus',
-  'saveBookCoupons',
+  'saveBookOrderTracking',
+  'reviewBookRefund',
   'saveLiveClasses',
+  'bulkPromoteBatchUsers',
+  'getAdminSuitePrefs',
+  'saveAdminSuitePrefs',
+  'getLiveTestReminders',
+  'getStaffSecuritySettings',
+  'sendCommunityJoinInvites',
+  'sendPlanExpiryRemindersNow',
 ]);
 
 export const ALL_PORTAL_ROUTE_TABS: ReadonlySet<string> = new Set([

@@ -2182,6 +2182,10 @@ export function editAdminBookCoupon(code) {
 }
 
 export async function handleSaveAdminBookCoupon() {
+  if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
+    showToast('Only Superadmin can create or edit book coupons.', 'error');
+    return;
+  }
   return rpWithActionLock('admin_book_coupon_save', 'admin-book-coupon-save-btn', async () => {
   const editCode = String(document.getElementById('admin-book-coupon-edit-code')?.value || '').trim().toUpperCase();
   const code = (editCode || String(document.getElementById('admin-book-coupon-code')?.value || '').trim().toUpperCase()).replace(/[^A-Z0-9_-]/g, '');
@@ -2232,6 +2236,10 @@ export async function handleSaveAdminBookCoupon() {
 }
 
 export async function deleteAdminBookCoupon(code) {
+  if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
+    showToast('Only Superadmin can delete book coupons.', 'error');
+    return;
+  }
   const cleanCode = String(code || '').trim().toUpperCase();
   if (!cleanCode) return;
   return rpWithActionLock(`admin_book_coupon_del_${cleanCode}`, null, async () => {
@@ -2443,6 +2451,10 @@ export function removeAdminBundleEmiRow(btnEl) {
 window.removeAdminBundleEmiRow = removeAdminBundleEmiRow;
 
 export async function saveAdminBookBundleEmiSettings() {
+  if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
+    showToast('Only Superadmin can update Bundle Comparison & EMI settings.', 'error');
+    return;
+  }
   const rawParts = String(document.getElementById('admin-emi-installment-options')?.value || '2, 3, 4, 6')
     .split(',')
     .map((s) => Math.max(1, Math.min(24, Math.round(Number(s.trim())))))
@@ -2490,6 +2502,10 @@ export async function saveAdminBookBundleEmiSettings() {
 window.saveAdminBookBundleEmiSettings = saveAdminBookBundleEmiSettings;
 
 export async function resetAdminBookBundleEmiSettings() {
+  if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
+    showToast('Only Superadmin can reset Bundle Comparison & EMI settings.', 'error');
+    return;
+  }
   const defaults = getDefaultBookBundleEmiConfigLocal();
   try {
     localStorage.removeItem(BOOK_BUNDLE_EMI_STORAGE_KEY);

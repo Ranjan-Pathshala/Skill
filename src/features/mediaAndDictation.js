@@ -10520,6 +10520,10 @@ export function paginateEvalRules(direction) {
     }
 
 export async function deleteEvaluationRuleByKey(key, skipConfirm = false) {
+      if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
+        showToast('Only Superadmin can delete evaluation rules.', true);
+        return;
+      }
       if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
         window.rpConfirmDelete('Delete Evaluation Rule?', `Permanently delete evaluation rule "${key}" from the portal?`, () => deleteEvaluationRuleByKey(key, true));
         return;

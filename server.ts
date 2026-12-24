@@ -3272,7 +3272,7 @@ async function startServer(): Promise<void> {
           continue;
         }
       } else if (sessionCheck.role !== 'superadmin' && !isAllAccessMember) {
-        const matchesUserBatch = isGlobalReminder || targetParts.some((b) => callerBatchesLow.includes(b));
+        const matchesUserBatch = isGlobalReminder || targetParts.some((b) => callerBatchesLow.includes(b === 'rp-trial' ? 'rp-trail' : b));
         if (!matchesUserBatch) continue;
       }
       active.push(rec);
