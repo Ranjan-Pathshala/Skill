@@ -148,14 +148,11 @@ export function registerPortalHooks() {
     if (subTab === 'banner' && typeof window.resetBannerPromoCardSelection === 'function') {
       window.resetBannerPromoCardSelection();
     } else if (subTab === 'outline-replies' && typeof window.renderAdminOutlineRepliesDesk === 'function') {
-      setTimeout(() => window.renderAdminOutlineRepliesDesk(true), 30);
+      setTimeout(() => window.renderAdminOutlineRepliesDesk(false), 30);
     } else if (subTab === 'users') {
       setTimeout(() => {
         if (typeof window.populateMonitorCandidatesForSelectedBatch === 'function') {
           window.populateMonitorCandidatesForSelectedBatch();
-        }
-        if (typeof window.enhanceAdminUsersTableWithDeviceLocks === 'function') {
-          window.enhanceAdminUsersTableWithDeviceLocks();
         }
       }, 40);
     } else if (subTab === 'logs') {

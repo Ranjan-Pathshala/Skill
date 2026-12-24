@@ -111,8 +111,8 @@ test('round-2 deep bug fixes: DRM keydown fast-path, pre-submit Escape cleanup, 
   );
 
   const mainTs = readText('src/main.ts');
-  assert.ok(mainTs.includes('const SKIP_LEAF = new Set('), 'initScrollRevealAnimations should hoist SKIP_LEAF outside callback');
-  assert.ok(mainTs.includes('const SKIP_DATE_LEAF = new Set('), 'dateMo should hoist SKIP_DATE_LEAF outside callback');
+  assert.ok(mainTs.includes('const SKIP_LEAF = new Set('), 'unified observer should hoist SKIP_LEAF outside callback');
+  assert.ok(mainTs.includes('const unifiedMo = new MutationObserver('), 'scroll reveal and date/autofill observers should be consolidated into unifiedMo');
 
   const codeGs = readText('backend/Code.gs');
   const remStart = codeGs.indexOf('function removeSettingsKey(keyName)');

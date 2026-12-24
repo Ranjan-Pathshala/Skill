@@ -22,7 +22,7 @@
           <div class="rp-catalog-search-row" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <div class="rp-search-wrap" style="flex: 1 1 220px; min-width: min(100%, 200px);">
               <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
-              <input type="text" id="videocourse-search-input" class="form-control rp-search-input" placeholder="Search video courses, chapters, or topics..." oninput="activateAllSubtabs('videocourse'); syncCatalogSearchClearBtn(this);" style="margin: 0;">
+              <input type="text" id="videocourse-search-input" class="form-control rp-search-input" placeholder="Search video courses, chapters, or topics..." oninput="activateAllSubtabs('videocourse'); syncCatalogSearchClearBtn(this);" style="margin: 0;" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_videocourse_search_input">
               <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
               <button type="button" class="rp-search-clear-btn" aria-label="Clear search" onclick="clearCatalogSearch('videocourse-search-input', 'videocourse')" hidden>&times;</button>
             </div>

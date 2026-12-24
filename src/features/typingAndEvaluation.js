@@ -429,7 +429,23 @@ export function onTypingMediumSelected() {
       const mergedExamNames = Array.from(uniqueNamesSet);
       if (examSelect) {
         if (mergedExamNames.length === 0) {
-          examSelect.innerHTML = '<option value="" disabled selected>No evaluation rules available</option>';
+          const canHydrate = typeof window.ensureEvaluationRulesHydrated === 'function' && !window._rpTypingRulesHydratedOnce;
+          if (canHydrate) {
+            window._rpTypingRulesHydratedOnce = true;
+            examSelect.innerHTML = '<option value="" disabled selected>Loading evaluation rules...</option>';
+            window.ensureEvaluationRulesHydrated('').then(() => {
+              if (portalState.selectedTypingMedium && !portalState.selectedTypingExam) {
+                onTypingMediumSelected();
+              }
+            }).catch(() => {
+              const selNow = document.getElementById('typing-select-exam');
+              if (selNow && selNow.options.length <= 1) {
+                selNow.innerHTML = '<option value="" disabled selected>No evaluation rules available</option>';
+              }
+            });
+          } else {
+            examSelect.innerHTML = '<option value="" disabled selected>No evaluation rules available</option>';
+          }
         } else {
           examSelect.innerHTML = '<option value="" disabled selected>-- Select Exam Rule --</option>';
           mergedExamNames.forEach(name => {
@@ -12666,7 +12682,7 @@ export function renderTypingStep2RuleCards() {
       mount.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
           <span style="font-size:12px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-file-signature" style="color:var(--primary); margin-right:5px;"></i>Select Evaluation Rule</span>
-          ${typingRuleEntries.length > 1 ? `<input type="text" id="typing-rule-search-input" class="form-control" value="${escapeHtml(typingRuleSearchQuery)}" placeholder="Search rule..." style="width: 190px; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">` : ''}
+          ${typingRuleEntries.length > 1 ? `<input type="text" id="typing-rule-search-input" name="rp_q_typing_rule_search" class="form-control" value="${escapeHtml(typingRuleSearchQuery)}" placeholder="Search rule..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" style="width: 190px; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">` : ''}
         </div>
         <div class="eval-rule-cards-grid" style="max-height: 340px; overflow-y: auto; padding: 2px;">
           ${typingRuleEntries.length === 0 ? `

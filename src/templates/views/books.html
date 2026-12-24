@@ -33,7 +33,7 @@
       <div class="rp-books-filter-controls">
         <div class="rp-books-search-wrap" role="search">
           <span class="rp-books-search-ico" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
-          <input type="search" id="books-search-input" class="rp-books-search-input" placeholder="Search by book title, author, or exam..." oninput="renderBookStoreGrid()" aria-label="Search books">
+          <input type="search" id="books-search-input" class="rp-books-search-input" placeholder="Search by book title, author, or exam..." oninput="renderBookStoreGrid()" aria-label="Search books" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_books_search_input">
           <button type="button" id="books-search-clear-btn" class="rp-books-search-clear" style="display: none;" aria-label="Clear book search" onclick="const inp=document.getElementById('books-search-input'); if(inp){inp.value=''; inp.focus(); renderBookStoreGrid();}">
             <i class="fa-solid fa-xmark"></i>
           </button>

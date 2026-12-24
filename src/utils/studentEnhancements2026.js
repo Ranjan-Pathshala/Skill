@@ -1143,7 +1143,12 @@ export function initStudentEnhancements2026() {
   // Lightweight throttled hook for dynamically rendered modals (audio player, CBT results, leaderboard)
   let tickTimer = null;
   const runScheduledChecks = () => {
-    if (document.body.classList.contains('cbt-exam-fullscreen-lock') || document.body.classList.contains('rp-learning-practice-active')) {
+    if (
+      document.hidden ||
+      document.body.classList.contains('immersive-fullscreen-lock') ||
+      document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+      document.body.classList.contains('rp-learning-practice-active')
+    ) {
       return;
     }
     injectAudioFxBarsIfNeeded();
@@ -1156,7 +1161,12 @@ export function initStudentEnhancements2026() {
   };
   const mo = new MutationObserver((mutations) => {
     if (tickTimer) return;
-    if (document.body.classList.contains('cbt-exam-fullscreen-lock') || document.body.classList.contains('rp-learning-practice-active')) {
+    if (
+      document.hidden ||
+      document.body.classList.contains('immersive-fullscreen-lock') ||
+      document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+      document.body.classList.contains('rp-learning-practice-active')
+    ) {
       return;
     }
     let hasRelevantAddedEl = false;

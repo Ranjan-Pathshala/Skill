@@ -311,7 +311,7 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
       portalState.subtabsData = res.subtabs;
       if (portalState.globalData) portalState.globalData.subtabs = res.subtabs;
     }
-    if (Array.isArray(res.materials) && typeof window.markAllMaterialTabsLoadedFromSnapshot === 'function') {
+    if (Array.isArray(res.materials) && res.materials.length > 0 && typeof window.markAllMaterialTabsLoadedFromSnapshot === 'function') {
       try {
         window.markAllMaterialTabsLoadedFromSnapshot(portalState.materialsData, portalState.subtabsData);
       } catch (_mkAdmErr) {}
@@ -473,6 +473,7 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
     const _persistAdminCachesIdle = () => {
       try { saveFastPortalCache(); } catch (_fcErr) {}
       try { saveAdminDataToFastCache(portalState.adminData); } catch (_acErr) {}
+      try { scheduleAdminSubtabsBackgroundPreload(); } catch (_apErr) {}
     };
     if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
       window.requestIdleCallback(_persistAdminCachesIdle, { timeout: 1500 });
@@ -935,19 +936,6 @@ if (document.readyState === 'loading') {
   window.initAdminSubtabsHorizontalScroll();
 }
 
-export function openAdminBatchDiscussionBoard(btn) {
-  const bdiscBtn = btn || document.querySelector('#admin-main-subtab-bar .subtab-btn[data-admin-subtab="batch-discussion"]');
-  switchAdminTab('batch-discussion', bdiscBtn);
-  setTimeout(() => {
-    const card = document.getElementById('admin-realtime-batch-discussion-card');
-    if (card) {
-      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      const inp = document.getElementById('admin-batch-discussion-input');
-      if (inp) inp.focus();
-    }
-  }, 60);
-}
-
 export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
   const roleStr = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
   const allowed = getAllowedAdminSubtabsForCurrentUser();
@@ -1161,6 +1149,9 @@ export function triggerAdminRenderer(subTab) {
     populateAdminSubtabsDropdown();
     hydrateAdminAutoDeletePolicyUI();
     renderAdminMaterialsTable();
+  }
+  if (subTab === 'outline-replies' && typeof window.renderAdminOutlineRepliesDesk === 'function') {
+    window.renderAdminOutlineRepliesDesk(false);
   }
 }
 
@@ -2298,7 +2289,7 @@ export function openAdminLeaderboardCompleteSheet() {
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <input type="text" class="form-control" placeholder="Search candidate, ID, batch, exercise…" oninput="filterAdminCompleteSheetRows(this.value)" style="width:230px; min-height:32px; padding:4px 10px; font-size:12px;">
+          <input type="text" name="rp_q_complete_sheet_search" class="form-control" placeholder="Search candidate, ID, batch, exercise…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" oninput="filterAdminCompleteSheetRows(this.value)" style="width:230px; min-height:32px; padding:4px 10px; font-size:12px;">
           <span id="admin-complete-sheet-visible-count" style="font-size:11.5px; font-weight:800; color:var(--text-muted);">${filtered.length} / ${filtered.length} shown</span>
           <button type="button" class="btn btn-sm btn-primary" onclick="printAdminCompleteResultSheet()" style="min-height:32px; font-weight:800;"><i class="fa-solid fa-print"></i> Print / Save PDF</button>
           <button type="button" class="btn btn-sm btn-secondary" onclick="exportAdminLeaderboardCSV()" style="min-height:32px; font-weight:800; color:#059669; border-color:rgba(16,185,129,0.4);"><i class="fa-solid fa-file-csv"></i> Export CSV</button>
@@ -8064,17 +8055,16 @@ export async function refreshAdminLiveProctoringMonitor() {
           return;
         }
         const u = portalState.currentUser;
-        if (!u || !u.userId || !u.sessionToken) return;
+        if (!u || !u.userId || (!u.sessionToken && !u._cookieSession)) return;
         const hbCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const hbTimer = hbCtrl ? setTimeout(() => { try { hbCtrl.abort(); } catch (_e) {} }, 8000) : null;
+        const hbHeaders = { 'x-rp-user-id': String(u.userId) };
+        if (u.sessionToken) hbHeaders['x-rp-session-token'] = String(u.sessionToken);
         let resp;
         try {
           resp = await fetch('/api/proctoring-heartbeat', {
             credentials: 'same-origin',
-            headers: {
-              'x-rp-user-id': String(u.userId),
-              'x-rp-session-token': String(u.sessionToken)
-            },
+            headers: hbHeaders,
             ...(hbCtrl ? { signal: hbCtrl.signal } : {})
           });
         } finally {
@@ -8096,6 +8086,11 @@ export async function refreshAdminLiveProctoringMonitor() {
             badge.style.background = 'rgba(100,116,139,0.12)';
             badge.style.color = '#64748b';
             details.innerHTML = `<span style="color:var(--text-muted);">Live proctoring telemetry is unavailable in standard cloud mode.</span>`;
+            return;
+          }
+          if (resp && resp.status === 403) {
+            stopAdminProctoringAutoPoll();
+            badge.textContent = 'Admin Only';
             return;
           }
           badge.textContent = 'Auth Required';
@@ -12357,7 +12352,11 @@ export function renderAdminSubtabsTable() {
       }
 
       const typeFilter = typeFilterSelect ? typeFilterSelect.value : 'ALL';
-      const allSubtabs = portalState.adminData.subtabs || [];
+      const adminSubtabs = Array.isArray(portalState.adminData?.subtabs) ? portalState.adminData.subtabs : [];
+      const fallbackSubtabs = Array.isArray(portalState.subtabsData) && portalState.subtabsData.length > 0
+        ? portalState.subtabsData
+        : (Array.isArray(portalState.globalData?.subtabs) ? portalState.globalData.subtabs : []);
+      const allSubtabs = adminSubtabs.length > 0 ? adminSubtabs : fallbackSubtabs;
       
       let filtered = [];
       if (search) {
@@ -14527,19 +14526,70 @@ window.renderOutlineRepliesFiltered = function () {
   };
 
 export let cachedAdminOutlineRequests = [];
+let _adminOutlineRequestsLastFetchedAt = 0;
+
+function scheduleAdminSubtabsBackgroundPreload() {
+  if (!portalState.currentUser || !portalState.currentUser.userId) return;
+  const role = String(portalState.currentUser.role || portalState.currentUser.Role || '').toLowerCase().trim();
+  if (role !== 'admin' && role !== 'superadmin') return;
+  if (typeof document !== 'undefined' && document.hidden) return;
+  if (window.isCbtExamActive || (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning())) return;
+  try {
+    const conn = navigator && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+    const eff = String(conn?.effectiveType || '').toLowerCase();
+    if (conn?.saveData || eff === 'slow-2g' || eff === '2g') return;
+  } catch (_cErr) {}
+  const scopeKey = `${String(portalState.currentUser.userId).trim()}::${role}`;
+  const now = Date.now();
+  if (window._rpAdminSubtabsPreloadedKey === scopeKey && window._rpAdminSubtabsPreloadedAt && (now - window._rpAdminSubtabsPreloadedAt) < 180000) {
+    return;
+  }
+  window._rpAdminSubtabsPreloadedKey = scopeKey;
+  window._rpAdminSubtabsPreloadedAt = now;
+  const canPreloadRun = () => Boolean(
+    portalState.currentUser &&
+    !document.hidden &&
+    !window.isCbtExamActive &&
+    !(typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning())
+  );
+  const runIdle = (fn, delay) => {
+    setTimeout(() => {
+      if (!canPreloadRun()) return;
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(() => { if (canPreloadRun()) { try { fn(); } catch (_e) {} } }, { timeout: 2500 });
+      } else {
+        try { fn(); } catch (_e) {}
+      }
+    }, delay);
+  };
+  runIdle(() => { if (typeof window.preloadAdminBooksDataIdle === 'function') window.preloadAdminBooksDataIdle(); }, 250);
+  runIdle(() => { if (typeof loadShorthandPadsFromServer === 'function') loadShorthandPadsFromServer('admin', false); }, 700);
+  runIdle(() => { if (typeof loadAdminSystemAutomationStatus === 'function') loadAdminSystemAutomationStatus(true); }, 1150);
+  runIdle(() => {
+    if (_adminOutlineRequestsLastFetchedAt > 0 && (Date.now() - _adminOutlineRequestsLastFetchedAt) < 120000) return;
+    apiCall('getWordOutlineRequests', {}, true).then((res) => {
+      if (res && res.success && Array.isArray(res.requests)) {
+        cachedAdminOutlineRequests = res.requests;
+        _adminOutlineRequestsLastFetchedAt = Date.now();
+      }
+    }).catch(() => {});
+  }, 1600);
+}
 
 window.renderAdminOutlineRepliesDesk = async function (fetchServer = false) {
     const listEl = document.getElementById('admin-outline-replies-list');
     const kpiEl = document.getElementById('admin-outline-replies-kpi-strip');
     if (!listEl) return;
 
-    if (fetchServer || cachedAdminOutlineRequests.length === 0) {
+    const isFresh = _adminOutlineRequestsLastFetchedAt > 0 && (Date.now() - _adminOutlineRequestsLastFetchedAt) < 60000;
+    if (fetchServer || (!isFresh && cachedAdminOutlineRequests.length === 0)) {
       listEl.innerHTML = `<div style="display:flex; flex-direction:column; gap:8px; padding:12px;"><div class="rp-skel rp-skel-box" style="height:54px;"></div><div class="rp-skel rp-skel-box" style="height:54px;"></div></div>`;
       if (typeof apiCall === 'function') {
         try {
           const res = await apiCall('getWordOutlineRequests', {}, true);
           if (res && res.success && Array.isArray(res.requests)) {
             cachedAdminOutlineRequests = res.requests;
+            _adminOutlineRequestsLastFetchedAt = Date.now();
           }
         } catch (e) {}
       }
@@ -15295,13 +15345,24 @@ function renderAdminAutomationBadges(automations) {
   });
 }
 
+let _lastAutomationStatusFetchAtMs = 0;
+let _cachedSystemAutomationMap = null;
+
 export async function loadAdminSystemAutomationStatus(silent = false) {
+  if (silent && _lastAutomationStatusFetchAtMs > 0 && (Date.now() - _lastAutomationStatusFetchAtMs) < 60000) {
+    if (_cachedSystemAutomationMap) {
+      renderAdminAutomationBadges(_cachedSystemAutomationMap);
+    }
+    return null;
+  }
   if (!silent && typeof window.showInstantPortalActionLoader === 'function') {
     window.showInstantPortalActionLoader('Checking Auto-Schedule Status…', 'Reading active automated schedules');
   }
   try {
     const res = await apiCall('getSystemAutomationStatus', {}, Boolean(silent));
     if (res && res.automations) {
+      _lastAutomationStatusFetchAtMs = Date.now();
+      _cachedSystemAutomationMap = res.automations;
       renderAdminAutomationBadges(res.automations);
       if (res.triggerWarning) {
         setAdminSystemHealthStatus(`ℹ️ Schedules loaded from cloud. ${escapeHtml(res.triggerWarning)}`, 'info');

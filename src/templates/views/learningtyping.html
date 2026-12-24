@@ -361,7 +361,7 @@
           <div class="rp-learning-passages-toolbar rp-catalog-search-row" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
             <div class="rp-search-wrap" style="flex: 1 1 220px; min-width: min(100%, 160px);">
               <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
-              <input type="text" id="learning-passages-search-input" class="form-control rp-search-input" placeholder="Search passages..." oninput="renderLearningUploadedExercisesGrid(); syncCatalogSearchClearBtn(this);" style="min-height: 36px; font-size: 12px; margin: 0;">
+              <input type="text" id="learning-passages-search-input" class="form-control rp-search-input" placeholder="Search passages..." oninput="renderLearningUploadedExercisesGrid(); syncCatalogSearchClearBtn(this);" style="min-height: 36px; font-size: 12px; margin: 0;" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_learning_passages_search_input">
               <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
               <button type="button" class="rp-search-clear-btn" aria-label="Clear search" onclick="clearCatalogSearch('learning-passages-search-input', 'learningtyping')" hidden>&times;</button>
             </div>

@@ -2116,6 +2116,7 @@ const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> 
   getMandatoryMobileVerificationSetting: { ttlMs: 60000, swrMs: 300000 },
   getBooks: { ttlMs: 45000, swrMs: 300000 },
   getBookReviews: { ttlMs: 45000, swrMs: 300000 },
+  getBookBundleEmiConfig: { ttlMs: 60000, swrMs: 300000 },
   getVideoCourses: { ttlMs: 45000, swrMs: 300000 },
   getLiveTests: { ttlMs: 30000, swrMs: 180000 },
 };
@@ -2124,6 +2125,9 @@ const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = 
   getDashboardData: { ttlMs: 60000, swrMs: 900000 },
   getMaterials: { ttlMs: 120000, swrMs: 900000 },
   getAdminData: { ttlMs: 90000, swrMs: 900000 },
+  getAdminSuitePrefs: { ttlMs: 45000, swrMs: 240000 },
+  getStaffSecuritySettings: { ttlMs: 45000, swrMs: 240000 },
+  getStudentFxPrefs: { ttlMs: 60000, swrMs: 300000 },
   getBatchLeaderboard: { ttlMs: 35000, swrMs: 300000 },
   getTestHistory: { ttlMs: 30000, swrMs: 240000 },
   getUserHistory: { ttlMs: 30000, swrMs: 240000 },
@@ -2153,6 +2157,8 @@ const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
   'saveDailyGoalProgress',
   'saveWeeklyStudyPlanner',
   'saveWeeklyErrorTrend',
+  'saveAdminSuitePrefs',
+  'saveStudentFxPrefs',
   'syncUserCloudState',
   'sendMfaOtp',
   'sendMobileVerificationOtp',
@@ -2166,7 +2172,7 @@ const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
   'recordLiveClassJoin',
 ]);
 
-// Student actions that affect leaderboard/admin views but not static public rules/materials
+// Student/admin actions that affect shared admin/leaderboard/order/pad views without wiping public stats, sessions, or material catalogs
 const GAS_USER_SHARED_MUTATIONS = new Set<string>([
   'verifyMfaOtp',
   'updateProfile',
@@ -2175,17 +2181,36 @@ const GAS_USER_SHARED_MUTATIONS = new Set<string>([
   'verifyMobileOtp',
   'saveTestHistory',
   'submitFeedback',
+  'adminReplyFeedback',
   'uploadShorthandPad',
   'saveShorthandPadAnnotation',
+  'reviewShorthandPad',
+  'deleteShorthandPad',
   'submitOutlineRequest',
+  'resolveOutlineRequest',
+  'replyWordOutlineRequest',
   'voteBatchPoll',
   'saveBatchGroupMessage',
   'replyBatchGroupMessage',
   'deleteBatchGroupMessage',
   'submitStudentFeePayment',
+  'verifyFeePayment',
   'submitBookOrder',
+  'updateBookOrderStatus',
+  'saveBookOrderTracking',
   'requestBookRefund',
+  'reviewBookRefund',
   'saveBookReview',
+  'dispatchLiveTestAutoReminder',
+]);
+
+const GAS_SESSION_INVALIDATING_MUTATIONS = new Set<string>([
+  'blockUser',
+  'lockUserDevices',
+  'deleteUser',
+  'updateUser',
+  'updateUserRoleStatus',
+  'updateMemberAccessScope',
 ]);
 
 const GAS_PROXY_READ_CACHE = new Map<string, GasProxyCacheEntry>();
@@ -2269,7 +2294,15 @@ function buildGasProxyCacheInfo(rawBody: string, gasUrl: string): {
       action === 'logActivity' ||
       action === 'uploadAudioToDrive' ||
       action === 'uploadImageToDrive' ||
-      action === 'uploadFileToDrive';
+      action === 'uploadFileToDrive' ||
+      action === 'sendBatchDigestEmail' ||
+      action === 'sendBulkVerificationReminders' ||
+      action === 'sendDailyCategoryTestReport' ||
+      action === 'sendPlanExpiryRemindersNow' ||
+      action === 'sendTelegramAlert' ||
+      action === 'sendTelegramBatchWebhookAlert' ||
+      action === 'sendWeeklyReportToAll' ||
+      action === 'testAlertWebhook';
 
     if (isReadOnlyNonCached) {
       return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'none' };
@@ -2288,18 +2321,24 @@ function buildGasProxyCacheInfo(rawBody: string, gasUrl: string): {
 
 const SESSION_VERIFY_CACHE = new Map<string, { valid: boolean; role: string; adminPermissions: string; batch: string; isMemberAllAccess?: boolean; memberIncludedBatches?: string; expiresAt: number }>();
 
-function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_shared' | 'global', tokHash: string, action?: string): void {
-  if (action === 'logout' || action === 'login' || action === 'verifyMfaOtp' || action === 'signup' || action === 'blockUser' || action === 'lockUserDevices' || action === 'deleteUser' || action === 'updateUser' || scope === 'global') {
+function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_shared' | 'global', tokHash: string, action?: string, userIdHint?: string): void {
+  if (action && GAS_SESSION_INVALIDATING_MUTATIONS.has(action)) {
     SESSION_VERIFY_CACHE.clear();
+  } else if (action === 'logout' || action === 'login' || action === 'verifyMfaOtp') {
+    const cleanUid = String(userIdHint || '').toLowerCase().trim();
+    if (cleanUid) {
+      const uidPrefix = `${cleanUid}::`;
+      for (const sKey of Array.from(SESSION_VERIFY_CACHE.keys())) {
+        if (sKey.startsWith(uidPrefix)) {
+          SESSION_VERIFY_CACHE.delete(sKey);
+        }
+      }
+    }
   }
   if (
     action === 'signup' ||
-    action === 'login' ||
-    action === 'logout' ||
     action === 'blockUser' ||
-    action === 'lockUserDevices' ||
-    action === 'deleteUser' ||
-    action === 'updateUser'
+    action === 'deleteUser'
   ) {
     for (const key of Array.from(GAS_PROXY_READ_CACHE.keys())) {
       if (key.includes('::pub::getPublicStats::')) {
@@ -2581,7 +2620,28 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
     }
 
     if (cacheInfo.mutationScope !== 'none' || cacheInfo.action === 'logActivity') {
-      invalidateGasCacheForScope(cacheInfo.mutationScope, cacheInfo.tokHash, cacheInfo.action);
+      let mutationSucceeded = true;
+      let userIdHint = '';
+      try {
+        const parsedReply = JSON.parse(result.text) as { success?: boolean; user?: { userId?: string; UserID?: string }; userId?: string };
+        if (parsedReply && parsedReply.success === false && cacheInfo.action !== 'logout') {
+          mutationSucceeded = false;
+        }
+        userIdHint = String(parsedReply?.user?.userId || parsedReply?.user?.UserID || parsedReply?.userId || '');
+      } catch {
+        // Keep default true if JSON lacks success field
+      }
+      if (!userIdHint) {
+        try {
+          const reqParsed = JSON.parse(forwardedBody) as { payload?: { authUserId?: string; userId?: string; requesterId?: string } };
+          userIdHint = String(reqParsed?.payload?.authUserId || reqParsed?.payload?.userId || reqParsed?.payload?.requesterId || '');
+        } catch {
+          // Ignore malformed request hint
+        }
+      }
+      if (mutationSucceeded) {
+        invalidateGasCacheForScope(cacheInfo.mutationScope, cacheInfo.tokHash, cacheInfo.action, userIdHint);
+      }
     } else if (cacheInfo.cacheKey) {
       storeCacheResult(cacheInfo.cacheKey, cacheInfo.ttlMs, cacheInfo.swrMs, result);
     }
@@ -3155,7 +3215,7 @@ async function startServer(): Promise<void> {
         const oldest = SESSION_VERIFY_CACHE.keys().next().value;
         if (oldest) SESSION_VERIFY_CACHE.delete(oldest);
       }
-      SESSION_VERIFY_CACHE.set(verifyKey, { ...verified, expiresAt: Date.now() + 15000 });
+      SESSION_VERIFY_CACHE.set(verifyKey, { ...verified, expiresAt: Date.now() + 45000 });
       return verified;
     }
     SESSION_VERIFY_CACHE.delete(verifyKey);
@@ -4937,7 +4997,7 @@ async function startServer(): Promise<void> {
           // ignore non-critical static warmup errors
         }
       })();
-    }, 1500);
+    }, 150);
     if (typeof bootWarmTimer.unref === 'function') bootWarmTimer.unref();
   });
 }

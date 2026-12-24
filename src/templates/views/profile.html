@@ -83,7 +83,7 @@
           <div class="form-group" style="margin: 0;">
             <label>New Password (leave blank to keep current)</label>
             <div style="position: relative; width: 100%;">
-              <input type="password" id="prof-password" class="form-control" minlength="8" placeholder="Enter new password (min 8 chars)" style="width: 100%; padding-right: 40px;" oninput="if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
+              <input type="password" id="prof-password" name="rp_prof_new_pass" class="form-control" minlength="8" placeholder="Enter new password (min 8 chars)" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" style="width: 100%; padding-right: 40px;" oninput="if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
               <span onclick="togglePasswordVisibility('prof-password', document.getElementById('toggle-password-icon'))" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--text-muted); z-index: 5;">
                 <i class="fa-solid fa-eye" id="toggle-password-icon"></i>
               </span>
@@ -93,7 +93,7 @@
           <div class="form-group" style="margin: 0;">
             <label>Confirm New Password</label>
             <div style="position: relative; width: 100%;">
-              <input type="password" id="prof-password-confirm" class="form-control" minlength="8" placeholder="Re-enter new password" style="width: 100%; padding-right: 40px;" oninput="if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
+              <input type="password" id="prof-password-confirm" name="rp_prof_confirm_pass" class="form-control" minlength="8" placeholder="Re-enter new password" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" style="width: 100%; padding-right: 40px;" oninput="if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
               <span onclick="togglePasswordVisibility('prof-password-confirm', document.getElementById('toggle-password-confirm-icon'))" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--text-muted); z-index: 5;">
                 <i class="fa-solid fa-eye" id="toggle-password-confirm-icon"></i>
               </span>

@@ -164,7 +164,7 @@ export function updateLiveConnectivityBanner(state = null) {
 export function startSlowBackendGuard(kind, opts = {}) {
   const key = String(kind || 'generic');
   clearSlowBackendGuard(key);
-  const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 12000;
+  const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : (key === 'login' ? 20000 : 12000);
   const timerId = setTimeout(() => {
     _runtime.slowTimers.delete(key);
     let banner = document.getElementById(`rp-slow-guard-${key}`);
@@ -177,7 +177,7 @@ export function startSlowBackendGuard(kind, opts = {}) {
     }
     if (!banner) return;
     const msg = key === 'login'
-      ? 'Server is waking up — still signing you in. You can keep waiting or retry.'
+      ? 'Still connecting to sign you in — you can keep waiting or retry.'
       : 'Server is taking longer than usual. Your typed text and result are safely queued locally.';
     banner.innerHTML = `<span class="rp-slow-guard-text"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> ${escapeHtml(msg)}</span>
       <span class="rp-slow-guard-actions">
@@ -972,7 +972,12 @@ function _bootEnhancements() {
   if (typeof MutationObserver !== 'undefined' && document.body) {
     const mo = new MutationObserver((mutations) => {
       if (moTimer) return;
-      if (document.body.classList.contains('cbt-exam-fullscreen-lock') || document.body.classList.contains('rp-learning-practice-active')) {
+      if (
+        document.hidden ||
+        document.body.classList.contains('immersive-fullscreen-lock') ||
+        document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+        document.body.classList.contains('rp-learning-practice-active')
+      ) {
         return;
       }
       let hasRelevantAddedEl = false;
@@ -998,18 +1003,33 @@ function _bootEnhancements() {
       if (!hasRelevantAddedEl) return;
       moTimer = setTimeout(() => {
         moTimer = null;
-        if (document.getElementById('rp-dictation-speed-voice-controls') && !document.getElementById('rp-dict-321-cue-label')) {
-          injectDictation321CueControl();
+        const runChecks = () => {
+          if (
+            document.hidden ||
+            document.body.classList.contains('immersive-fullscreen-lock') ||
+            document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+            document.body.classList.contains('rp-learning-practice-active')
+          ) {
+            return;
+          }
+          if (document.getElementById('rp-dictation-speed-voice-controls') && !document.getElementById('rp-dict-321-cue-label')) {
+            injectDictation321CueControl();
+          }
+          const da = document.getElementById('stenoshala-dictation-audio');
+          if (da && !da._rpPrefsBound) bindAudioPrefsToElement(da);
+          const ua = document.getElementById('universal-audio-player');
+          if (ua && !ua._rpPrefsBound) bindAudioPrefsToElement(ua);
+          if (document.getElementById('comparison-error-legend-bar') && !document.getElementById('rp-sc-mistake-filter-bar')) {
+            injectScorecardMistakeFilterBar();
+            injectReadingPresetControls();
+          }
+        };
+        if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(runChecks, { timeout: 800 });
+        } else {
+          runChecks();
         }
-        const da = document.getElementById('stenoshala-dictation-audio');
-        if (da && !da._rpPrefsBound) bindAudioPrefsToElement(da);
-        const ua = document.getElementById('universal-audio-player');
-        if (ua && !ua._rpPrefsBound) bindAudioPrefsToElement(ua);
-        if (document.getElementById('comparison-error-legend-bar') && !document.getElementById('rp-sc-mistake-filter-bar')) {
-          injectScorecardMistakeFilterBar();
-          injectReadingPresetControls();
-        }
-      }, 380);
+      }, 420);
     });
     mo.observe(document.body, { childList: true, subtree: true });
   }

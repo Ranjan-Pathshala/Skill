@@ -2154,7 +2154,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             <div class="rp-merged-plans-controls">
               <div class="rp-buy-plans-search-wrap">
                 <i class="fa-solid fa-magnifying-glass"></i>
-                <input type="search" id="rp-buy-plans-search" class="form-control" placeholder="Search batches, member passes, included books or courses..." oninput="window.filterMergedBuyPlansGrid()" />
+                <input type="search" id="rp-buy-plans-search" name="rp_q_buy_plans_search" class="form-control" placeholder="Search batches, member passes, included books or courses..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" oninput="window.filterMergedBuyPlansGrid()" />
               </div>
               <div class="rp-buy-plans-controls-right">
                 <select id="rp-buy-plans-sort" class="form-control rp-buy-plans-sort" onchange="window.filterMergedBuyPlansGrid()">
@@ -2644,7 +2644,7 @@ window.renderFeePaymentHistorySubtab = async function (mountId = 'buy-plans-hist
         <div class="rp-fee-toolbar">
           <div class="rp-fee-search-wrap">
             <i class="fa-solid fa-magnifying-glass"></i>
-            <input type="search" id="student-fee-history-search" class="form-control" value="${escapeHtml(_studentHistorySearch)}" placeholder="Search receipt no, UTR, plan or batch..." oninput="window.setStudentFeeHistorySearch(this.value)" />
+            <input type="search" id="student-fee-history-search" name="rp_q_student_fee_history_search" class="form-control" value="${escapeHtml(_studentHistorySearch)}" placeholder="Search receipt no, UTR, plan or batch..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" oninput="window.setStudentFeeHistorySearch(this.value)" />
           </div>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <select class="form-control" style="width:auto; min-height:36px; font-size:12.5px; margin:0;" onchange="window.setStudentFeeHistoryFilter(this.value)">

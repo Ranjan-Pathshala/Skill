@@ -17,7 +17,7 @@
           <div class="rp-catalog-search-row" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <div class="rp-search-wrap" style="flex: 1 1 220px; min-width: min(100%, 200px);">
               <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
-              <input type="text" id="pdf-search-input" class="form-control rp-search-input" placeholder="Search PDFs..." oninput="activateAllSubtabs('pdf'); syncCatalogSearchClearBtn(this);" style="margin: 0;">
+              <input type="text" id="pdf-search-input" class="form-control rp-search-input" placeholder="Search PDFs..." oninput="activateAllSubtabs('pdf'); syncCatalogSearchClearBtn(this);" style="margin: 0;" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_pdf_search_input">
               <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
               <button type="button" class="rp-search-clear-btn" aria-label="Clear search" onclick="clearCatalogSearch('pdf-search-input', 'pdf')" hidden>&times;</button>
             </div>

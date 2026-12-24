@@ -5017,11 +5017,6 @@ window.lockUserAcrossAllDevices = async function(targetUserId, lockMode = 'LOCK_
     if (typeof window.renderAdminSharingAlertsPanel === 'function') window.renderAdminSharingAlertsPanel();
   };
 
-window.enhanceAdminUsersTableWithDeviceLocks = function() {
-    // Device lock controls are now rendered directly inside renderAdminUsers() with authoritative server state & RBAC guards
-    return;
-  };
-
 window.syncFooterActiveAndTotalUsers = function() {
     const activeEl = document.getElementById('footer-active-users');
     const totalEl = document.getElementById('footer-total-users');
@@ -5055,25 +5050,25 @@ window.syncFooterActiveAndTotalUsers = function() {
       } catch (e) { cachedStats = {}; }
     }
 
-    const eligibleUsersList = allUsers.filter((u) => {
-      if (!u || typeof u !== 'object') return false;
-      const st = String(u.Status || u.status || '').toLowerCase().trim();
-      if (st === 'blocked' || st === 'disabled' || st === 'deleted') return false;
-      if (u.Blocked === true || String(u.Blocked || u.blocked || '').toLowerCase().trim() === 'true') return false;
-      const uidLow = String(u.UserID || u.userId || '').toLowerCase().trim();
-      if (uidLow === 'guest' || uidLow === 'system' || uidLow === 'system_trigger') return false;
-      return true;
-    });
-
+    let eligibleUsersCount = 0;
+    let recentlyActiveFromList = 0;
     const recentCutoffMs = Date.now() - (30 * 60 * 1000);
-    const recentlyActiveFromList = eligibleUsersList.filter((u) => {
+    for (let i = 0; i < allUsers.length; i++) {
+      const u = allUsers[i];
+      if (!u || typeof u !== 'object') continue;
+      const st = String(u.Status || u.status || '').toLowerCase().trim();
+      if (st === 'blocked' || st === 'disabled' || st === 'deleted') continue;
+      if (u.Blocked === true || String(u.Blocked || u.blocked || '').toLowerCase().trim() === 'true') continue;
+      const uidLow = String(u.UserID || u.userId || '').toLowerCase().trim();
+      if (uidLow === 'guest' || uidLow === 'system' || uidLow === 'system_trigger') continue;
+      eligibleUsersCount++;
       const sessTok = String(u.SessionToken || u.sessionToken || '').trim();
-      if (sessTok === '-') return false;
+      if (sessTok === '-') continue;
       const lastRaw = u.LastActiveAt || u.lastActiveAt || u.LastSeenAt || u.lastSeenAt || u.LastLoginAt || u.lastLoginAt || '';
-      if (!lastRaw) return false;
+      if (!lastRaw) continue;
       const ms = new Date(lastRaw).getTime();
-      return !isNaN(ms) && ms >= recentCutoffMs;
-    }).length;
+      if (!isNaN(ms) && ms >= recentCutoffMs) recentlyActiveFromList++;
+    }
 
     const hasCachedStats = Boolean(
       cachedStats && typeof cachedStats === 'object' && (
@@ -5089,7 +5084,7 @@ window.syncFooterActiveAndTotalUsers = function() {
         (statsObj && (statsObj.totalUsers !== undefined || statsObj.totalVisits !== undefined))
       )
     );
-    if (!hasAuthoritative && !hasCachedStats && !hasTopLevelStats && eligibleUsersList.length === 0) {
+    if (!hasAuthoritative && !hasCachedStats && !hasTopLevelStats && eligibleUsersCount === 0) {
       return;
     }
 
@@ -5097,7 +5092,7 @@ window.syncFooterActiveAndTotalUsers = function() {
       serverStats: statsObj,
       topLevelState: portalState.globalData,
       cachedStats,
-      loadedUsersCount: eligibleUsersList.length,
+      loadedUsersCount: eligibleUsersCount,
       recentlyActiveFromList,
       hasAuthoritativeServerStats: hasAuthoritative
     });
@@ -5993,6 +5988,7 @@ export function initExamCrashRecoveryHooks() {
       try {
         const mo = new MutationObserver((mutations) => {
           if (
+            document.hidden ||
             document.body.classList.contains('immersive-fullscreen-lock') ||
             document.body.classList.contains('cbt-exam-fullscreen-lock') ||
             document.body.classList.contains('rp-learning-practice-active')
@@ -6054,6 +6050,8 @@ export function initAllPortalFixes() {
     window._rpFooterSyncIntervalId = setInterval(() => {
       if (
         !document.hidden &&
+        !document.body.classList.contains('cbt-exam-fullscreen-lock') &&
+        !document.body.classList.contains('immersive-fullscreen-lock') &&
         portalState.activeTab !== 'auth' &&
         document.getElementById('footer-active-users') &&
         typeof window.syncFooterActiveAndTotalUsers === 'function'

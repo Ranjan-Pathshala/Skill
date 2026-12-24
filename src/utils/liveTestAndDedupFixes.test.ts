@@ -184,7 +184,7 @@ test('Turn 4: gapless combined audio handoff, speed/WPM preservation across trac
   );
   assert.ok(
     mediaJs.includes("parsed.event === 'onReady'") &&
-    mediaJs.includes("sendYouTubeAudioCommand('setPlaybackRate', [ytTargetRate])"),
+    mediaJs.includes("sendYouTubeAudioCommand('setPlaybackRate', [ytTargetRate], ytIframeSw)"),
     'YouTube track transitions must reapply playbackRate on load, onReady, and playing'
   );
   assert.ok(
@@ -239,12 +239,13 @@ test('Turn 5: combined audio all-track preload, YouTube warm-iframe transition, 
     'multi-track base WPM calibration must wait until allDurationsKnown === true'
   );
 
-  // 3. YouTube warm-iframe preloading & promotion (zero iframe boot gap)
+  // 3. YouTube in-place iframe reuse across multi-track switches (no DOM move/reload/autoplay block)
   assert.ok(
     mediaJs.includes('id="stenoshala-yt-prewarm-mount"') &&
     mediaJs.includes('window._prewarmYouTubeTrackIframe = function(') &&
-    mediaJs.includes('const canPromotePrewarm = Boolean(prewarmedYt'),
-    'switchDictationMergedTrack must promote pre-warmed #stenoshala-youtube-prewarm iframe when switching to a YouTube track'
+    mediaJs.includes("sendYouTubeAudioCommand('loadVideoById', [loadPayload], ytIframeSw)") &&
+    !mediaJs.includes('mount.appendChild(prewarmedYt)'),
+    'switchDictationMergedTrack must reuse #stenoshala-youtube-audio via loadVideoById without moving a hidden iframe'
   );
 
   // 4. AbortController listener cleanup on reused audio elements

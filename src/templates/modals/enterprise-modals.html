@@ -28,7 +28,7 @@
                 <!-- Left Column: Search Weak Words List -->
                 <div style="display: flex; flex-direction: column; gap: 10px;">
                     <div style="display: flex; gap: 8px; align-items: center;">
-                        <input type="text" id="weak-outlines-search-input" oninput="renderWeakOutlinesVaultModalList()" placeholder="Search your saved weak words..." class="form-control" style="flex: 1; margin: 0; font-size: 12.5px; font-weight: 700;">
+                        <input type="text" id="weak-outlines-search-input" name="rp_q_weak_outlines_search" oninput="renderWeakOutlinesVaultModalList()" placeholder="Search your saved weak words..." class="form-control" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" style="flex: 1; margin: 0; font-size: 12.5px; font-weight: 700;">
                     </div>
                     <div id="weak-outlines-vault-modal-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow-y: auto; padding-right: 4px;"></div>
                 </div>
@@ -242,7 +242,7 @@
           <label style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">Set Custom Password (Optional — leave blank to keep current)</label>
           <div style="display: flex; gap: 6px; align-items: center;">
             <div style="position: relative; flex: 1;">
-              <input type="password" id="admin-edit-user-password" class="form-control" minlength="8" placeholder="Enter new password (min 8 chars)" style="padding-right: 38px; margin: 0;">
+              <input type="password" id="admin-edit-user-password" name="rp_admin_edit_pass" class="form-control" minlength="8" placeholder="Enter new password (min 8 chars)" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" style="padding-right: 38px; margin: 0;">
               <button type="button" aria-label="Toggle password visibility" onclick="togglePasswordVisibility('admin-edit-user-password', document.getElementById('admin-edit-pass-eye'))" style="position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: transparent; border: none; padding: 4px 6px; cursor: pointer; color: var(--text-muted);">
                 <i class="fa-solid fa-eye" id="admin-edit-pass-eye"></i>
               </button>

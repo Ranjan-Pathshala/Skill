@@ -18,7 +18,7 @@
             <div class="rp-batch-lb-search-row">
               <div class="rp-batch-lb-search-wrap">
                 <i class="fa-solid fa-magnifying-glass rp-batch-lb-search-ico" aria-hidden="true"></i>
-                <input type="text" id="batch-lb-search-input" class="form-control rp-batch-lb-search-input" placeholder="Search student..." oninput="if(typeof window.renderBatchLeaderboardTab==='function') window.renderBatchLeaderboardTab(false)">
+                <input type="text" id="batch-lb-search-input" class="form-control rp-batch-lb-search-input" placeholder="Search student..." oninput="if(typeof window.renderBatchLeaderboardTab==='function') window.renderBatchLeaderboardTab(false)" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_batch_lb_search_input">
               </div>
               <button type="button" id="batch-lb-refresh-btn" class="btn btn-secondary btn-sm rp-batch-lb-refresh-btn" onclick="if(typeof window.renderBatchLeaderboardTab==='function') window.renderBatchLeaderboardTab(true)">
                 <i class="fa-solid fa-rotate"></i> Refresh

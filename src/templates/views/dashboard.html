@@ -458,7 +458,7 @@
             <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Batch Monitors, Admins &amp; Superadmins inspect uploaded handwritten shorthand pages here; switch to List view to scan many uploads fast.</p>
           </div>
           <div class="rp-pads-toolbar">
-            <input type="text" id="batchhub-pads-search-input" class="form-control rp-pads-search" placeholder="Search student, batch, or exercise..." oninput="if(typeof renderShorthandPadsGallery==='function') renderShorthandPadsGallery('batchhub', { resetPage: true })">
+            <input type="text" id="batchhub-pads-search-input" class="form-control rp-pads-search" placeholder="Search student, batch, or exercise..." oninput="if(typeof renderShorthandPadsGallery==='function') renderShorthandPadsGallery('batchhub', { resetPage: true })" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_batchhub_pads_search_input">
             <select id="batchhub-pads-batch-filter" class="form-control rp-pads-select" onchange="if(typeof setShorthandPadsBatch==='function') setShorthandPadsBatch('batchhub', this.value)" aria-label="Filter by batch">
               <option value="ALL">All Batches</option>
             </select>

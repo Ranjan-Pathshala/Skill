@@ -170,7 +170,7 @@
               <div class="form-group" style="margin-bottom: 6px;">
                 <label>Set New Password <span class="required-star">*</span> <small style="color: var(--text-muted); font-weight: 600;">(Updates after Dual OTP verification)</small></label>
                 <div class="password-wrapper">
-                  <input type="password" id="forget-new-password" class="form-control" placeholder="Enter New Password (min 8 chars)" minlength="8">
+                  <input type="password" id="forget-new-password" name="rp_recovery_new_pass" class="form-control" placeholder="Enter New Password (min 8 chars)" minlength="8" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true">
                   <i class="fa-solid fa-eye password-toggle" data-rp-click="toggle-password-visibility" data-rp-arg="forget-new-password"></i>
                 </div>
               </div>

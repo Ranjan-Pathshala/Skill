@@ -570,7 +570,7 @@ function buildCleanStudentsSection() {
         </div>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <input type="text" id="as-s360-search" class="form-control" list="as-users-datalist" placeholder="Search student by Name, ID or Email..." style="flex:1; min-width:200px; min-height:36px; font-size:12.5px; margin:0;">
+        <input type="text" id="as-s360-search" name="rp_q_s360_lookup" class="form-control" list="as-users-datalist" placeholder="Search student by Name, ID or Email..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" style="flex:1; min-width:200px; min-height:36px; font-size:12.5px; margin:0;">
         <button type="button" class="btn btn-primary btn-sm" onclick="window.openStudent360Drawer(document.getElementById('as-s360-search')?.value || '')"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open 360° Drawer</button>
       </div>
     </div>
@@ -1406,7 +1406,7 @@ window.renderAdminPowerSuite = function (sectionKey) {
     <div class="rp-toolbar-wrap" style="justify-content:space-between; margin-bottom:10px;">
       <div class="rp-search-wrap" style="flex:1 1 240px; min-width:min(100%, 200px); max-width:460px;">
         <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
-        <input type="text" id="rp-ps-search-input" class="form-control rp-search-input" style="margin:0; min-height:36px;" placeholder="Search any tool (e.g. inactive, duplicate, coupon, csv, maintenance)..." value="${esc(_psSearchQuery)}" oninput="window.asSetPowerSuiteSearch(this.value)">
+        <input type="text" id="rp-ps-search-input" name="rp_q_ps_search" class="form-control rp-search-input" style="margin:0; min-height:36px;" placeholder="Search any tool (e.g. inactive, duplicate, coupon, csv, maintenance)..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" value="${esc(_psSearchQuery)}" oninput="window.asSetPowerSuiteSearch(this.value)">
         <button type="button" id="rp-ps-search-clear" class="rp-search-clear-btn" style="display:${_psSearchQuery ? 'inline-flex' : 'none'};" aria-label="Clear tool search" onclick="window.asSetPowerSuiteSearch(''); const i=document.getElementById('rp-ps-search-input'); if(i) i.value='';">&times;</button>
       </div>
       <div class="rp-toolbar-wrap">

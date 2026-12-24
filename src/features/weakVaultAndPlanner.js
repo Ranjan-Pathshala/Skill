@@ -756,7 +756,8 @@ window.syncWeeklyErrorTrendToBackend = function(vaultList, immediate = false) {
         if (!cu) return;
         const uid = String(cu.userId || cu.UserID || cu.email || '').trim();
         const sessionToken = String(cu.sessionToken || cu.token || '').trim();
-        if (!uid || !sessionToken || uid.toUpperCase() === 'GUEST') return;
+        const hasCookieSession = Boolean(cu._cookieSession);
+        if (!uid || (!sessionToken && !hasCookieSession) || uid.toUpperCase() === 'GUEST') return;
         const isStaffOrMon = isCurrentUserStaffOrMonitor(cu);
         const items = Array.isArray(vaultList) ? vaultList : window.getWeakOutlinesVault();
         const uidLow = uid.toLowerCase();
@@ -795,15 +796,16 @@ window.syncWeeklyErrorTrendToBackend = function(vaultList, immediate = false) {
                 const wtTimer = wtCtrl ? setTimeout(() => { try { wtCtrl.abort(); } catch (_e) {} }, 8000) : null;
                 fetch('/api/weekly-error-trend', {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers: {
                         'Content-Type': 'application/json',
                         'x-rp-user-id': uid,
-                        'x-rp-session-token': sessionToken
+                        ...(sessionToken ? { 'x-rp-session-token': sessionToken } : {})
                     },
                     body: JSON.stringify({
                         userId: uid,
                         authUserId: uid,
-                        authSessionToken: sessionToken,
+                        ...(sessionToken ? { authSessionToken: sessionToken } : {}),
                         isStaffOrMonitor: isStaffOrMon,
                         entries: payloadEntries
                     }),
@@ -838,7 +840,8 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
         }
         const uid = String(cu.userId || cu.UserID || cu.email || '').trim();
         const sessionToken = String(cu.sessionToken || cu.token || '').trim();
-        if (!uid || !sessionToken || uid.toUpperCase() === 'GUEST') {
+        const hasCookieSession = Boolean(cu._cookieSession);
+        if (!uid || (!sessionToken && !hasCookieSession) || uid.toUpperCase() === 'GUEST') {
             _weeklyTrendFetchedUid = '';
             _weeklyTrendLastFetchAtMs = 0;
             _weeklyTrendFetchInFlight = false;
@@ -896,11 +899,12 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
             }
             const wtGetCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
             const wtGetTimer = wtGetCtrl ? setTimeout(() => { try { wtGetCtrl.abort(); } catch (_e) {} }, 8000) : null;
-            return fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}&includeOverall=true&refresh=1`, {
+            return fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}&includeOverall=true`, {
                 method: 'GET',
+                credentials: 'same-origin',
                 headers: {
                     'x-rp-user-id': uid,
-                    'x-rp-session-token': sessionToken
+                    ...(sessionToken ? { 'x-rp-session-token': sessionToken } : {})
                 },
                 ...(wtGetCtrl ? { signal: wtGetCtrl.signal } : {})
             })

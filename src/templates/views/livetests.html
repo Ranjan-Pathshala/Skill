@@ -11,7 +11,7 @@
             </p>
           </div>
           <div class="rp-livetests-filter-bar">
-            <input type="text" id="livetests-search-input" class="form-control rp-lt-search-input" placeholder="Search live tests..." oninput="if(typeof renderDedicatedLiveTestsTab==='function') renderDedicatedLiveTestsTab()" aria-label="Search live tests">
+            <input type="text" id="livetests-search-input" class="form-control rp-lt-search-input" placeholder="Search live tests..." oninput="if(typeof renderDedicatedLiveTestsTab==='function') renderDedicatedLiveTestsTab()" aria-label="Search live tests" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_livetests_search_input">
             <select id="livetests-category-filter" class="form-control rp-lt-select" aria-label="Filter by test category" onchange="if(typeof renderDedicatedLiveTestsTab==='function') renderDedicatedLiveTestsTab()">
               <option value="ALL">All Categories</option>
               <option value="audio">Audio Dictation</option>

@@ -449,6 +449,71 @@ export async function loadAndRenderBookStore(silentBackground = false) {
   renderMyBookOrdersList();
 }
 
+export async function preloadBookStoreDataIdle() {
+  if (!portalState.currentUser || !portalState.currentUser.userId) return;
+  const uid = String(portalState.currentUser.userId).trim();
+  if (!uid || uid.toUpperCase() === 'GUEST') return;
+  if (_inFlightBookStoreFetch) return _inFlightBookStoreFetch;
+  if (_bookStoreCatalogCache.length > 0 && _lastBookStoreFetchedAt > 0 && (Date.now() - _lastBookStoreFetchedAt) < 120000) {
+    return;
+  }
+  const fetchPromise = (async () => {
+    try {
+      const hasFeeCfgAlready = Boolean(portalState.globalData && portalState.globalData.feeConfig && Object.keys(portalState.globalData.feeConfig).length > 0);
+      const [booksRes, ordersRes] = await Promise.all([
+        apiCall('getBooks', { includeInactive: false }, true),
+        portalState.currentUser?.email ? apiCall('getBookOrders', { scope: 'mine' }, true) : Promise.resolve({ success: true, orders: [] }),
+        hasFeeCfgAlready ? Promise.resolve() : ensureBookStoreUpiFeeConfigLoaded()
+      ]);
+      if (booksRes && booksRes.success && Array.isArray(booksRes.books)) {
+        _bookStoreCatalogCache = booksRes.books.map(normalizeBookRecord).filter((b) => b.isActive);
+        portalState.booksCatalog = _bookStoreCatalogCache;
+        _lastBookStoreFetchedAt = Date.now();
+      }
+      if (booksRes && Array.isArray(booksRes.bookCoupons)) {
+        _bookCouponsCache = booksRes.bookCoupons.map(normalizeBookCouponRecord).filter((c) => c.code);
+        portalState.bookCoupons = _bookCouponsCache;
+      } else if (_bookCouponsCache.length === 0) {
+        try {
+          const cRes = await apiCall('getBookCoupons', { includeInactive: false }, true);
+          if (cRes && Array.isArray(cRes.coupons)) {
+            _bookCouponsCache = cRes.coupons.map(normalizeBookCouponRecord).filter((c) => c.code);
+            portalState.bookCoupons = _bookCouponsCache;
+          }
+        } catch (_cErr) {}
+      }
+      try {
+        localStorage.setItem(BOOK_STORE_FAST_CACHE_KEY, JSON.stringify({
+          books: _bookStoreCatalogCache,
+          coupons: _bookCouponsCache,
+          savedAt: Date.now()
+        }));
+      } catch (_saveErr) {}
+      if (ordersRes && ordersRes.success && Array.isArray(ordersRes.orders)) {
+        _bookOrdersCache = ordersRes.orders;
+        portalState.myBookOrders = _bookOrdersCache;
+      }
+      if (portalState.activeTab === 'books') {
+        const countBadge = document.getElementById('books-my-orders-count');
+        if (countBadge) countBadge.textContent = String(_bookOrdersCache.length);
+        const wishBadge = document.getElementById('books-wishlist-count');
+        if (wishBadge) wishBadge.textContent = String(readBookWishlistSet().size);
+        syncBookStoreMetaControls();
+        renderBookStoreGrid();
+        renderMyBookOrdersList();
+      }
+    } catch (_e) {
+    } finally {
+      if (_inFlightBookStoreFetch === fetchPromise) _inFlightBookStoreFetch = null;
+    }
+  })();
+  _inFlightBookStoreFetch = fetchPromise;
+  return fetchPromise;
+}
+if (typeof window !== 'undefined') {
+  window.preloadBookStoreDataIdle = preloadBookStoreDataIdle;
+}
+
 function syncBookStoreMetaControls() {
   const wishlistSet = readBookWishlistSet();
   const unlockedCount = _bookStoreCatalogCache.filter((b) => !!getApprovedVirtualOrderForBook(b.bookId)).length;
@@ -1734,6 +1799,8 @@ let _adminBooksList = [];
 let _adminBookOrdersList = [];
 let _adminBookCouponsList = [];
 let _adminBooksActiveSection = 'catalog';
+let _adminBooksLastFetchedAt = 0;
+let _inFlightAdminBooksFetch = null;
 
 export function switchAdminBooksSection(section = 'catalog', btnEl = null) {
   _adminBooksActiveSection = section || 'all';
@@ -2203,23 +2270,43 @@ export async function renderAdminBooksManager(silentBackground = false) {
   if (ordersTbody && _adminBookOrdersList.length === 0) ordersTbody.innerHTML = buildRowSkel(7);
   switchAdminBooksSection(_adminBooksActiveSection || 'catalog');
 
-  try {
-    const [bRes, oRes, cRes] = await Promise.all([
-      apiCall('getBooks', { includeInactive: true }, true),
-      apiCall('getBookOrders', { scope: 'all' }, true),
-      apiCall('getBookCoupons', { includeInactive: true }, true)
-    ]);
-    _adminBooksList = (bRes && bRes.success && Array.isArray(bRes.books)) ? bRes.books.map(normalizeBookRecord) : [];
-    portalState.booksCatalog = _adminBooksList;
-    _adminBookOrdersList = (oRes && oRes.success && Array.isArray(oRes.orders)) ? oRes.orders : [];
-    const rawCoupons = (cRes && cRes.success && Array.isArray(cRes.coupons))
-      ? cRes.coupons
-      : ((bRes && Array.isArray(bRes.bookCoupons)) ? bRes.bookCoupons : []);
-    _adminBookCouponsList = rawCoupons.map(normalizeBookCouponRecord).filter((c) => c.code);
-    _bookCouponsCache = _adminBookCouponsList;
-    portalState.bookCoupons = _adminBookCouponsList;
-  } catch (e) {
-    console.warn('Admin books manager load failed:', e);
+  const adminBooksFresh = !silentBackground && _adminBooksLastFetchedAt > 0 && (Date.now() - _adminBooksLastFetchedAt) < 60000;
+  if (!adminBooksFresh) {
+    if (_inFlightAdminBooksFetch && !silentBackground) {
+      try { await _inFlightAdminBooksFetch; } catch (_e) {}
+    } else {
+      const fetchPromise = (async () => {
+        try {
+          const [bRes, oRes, cRes] = await Promise.all([
+            apiCall('getBooks', { includeInactive: true }, true),
+            apiCall('getBookOrders', { scope: 'all' }, true),
+            apiCall('getBookCoupons', { includeInactive: true }, true)
+          ]);
+          if (bRes && bRes.success && Array.isArray(bRes.books)) {
+            _adminBooksList = bRes.books.map(normalizeBookRecord);
+            portalState.booksCatalog = _adminBooksList;
+            _adminBooksLastFetchedAt = Date.now();
+          }
+          if (oRes && oRes.success && Array.isArray(oRes.orders)) {
+            _adminBookOrdersList = oRes.orders;
+          }
+          const rawCoupons = (cRes && cRes.success && Array.isArray(cRes.coupons))
+            ? cRes.coupons
+            : ((bRes && Array.isArray(bRes.bookCoupons)) ? bRes.bookCoupons : null);
+          if (Array.isArray(rawCoupons)) {
+            _adminBookCouponsList = rawCoupons.map(normalizeBookCouponRecord).filter((c) => c.code);
+            _bookCouponsCache = _adminBookCouponsList;
+            portalState.bookCoupons = _adminBookCouponsList;
+          }
+        } catch (e) {
+          console.warn('Admin books manager load failed:', e);
+        } finally {
+          if (_inFlightAdminBooksFetch === fetchPromise) _inFlightAdminBooksFetch = null;
+        }
+      })();
+      _inFlightAdminBooksFetch = fetchPromise;
+      await fetchPromise;
+    }
   }
 
   const activeCount = _adminBooksList.filter((b) => b.isActive).length;
@@ -2566,4 +2653,45 @@ export async function updateAdminBookOrderStatus(orderId, status) {
     showToast(res?.message || res?.error || 'Could not update order.', 'error');
   }
   });
+}
+
+export async function preloadAdminBooksDataIdle() {
+  const role = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+  if (role !== 'admin' && role !== 'superadmin') return;
+  if (_inFlightAdminBooksFetch || (_adminBooksLastFetchedAt > 0 && (Date.now() - _adminBooksLastFetchedAt) < 120000)) {
+    return;
+  }
+  const fetchPromise = (async () => {
+    try {
+      const [bRes, oRes, cRes] = await Promise.all([
+        apiCall('getBooks', { includeInactive: true }, true),
+        apiCall('getBookOrders', { scope: 'all' }, true),
+        apiCall('getBookCoupons', { includeInactive: true }, true)
+      ]);
+      if (bRes && bRes.success && Array.isArray(bRes.books)) {
+        _adminBooksList = bRes.books.map(normalizeBookRecord);
+        portalState.booksCatalog = _adminBooksList;
+        _adminBooksLastFetchedAt = Date.now();
+      }
+      if (oRes && oRes.success && Array.isArray(oRes.orders)) {
+        _adminBookOrdersList = oRes.orders;
+      }
+      const rawCoupons = (cRes && cRes.success && Array.isArray(cRes.coupons))
+        ? cRes.coupons
+        : ((bRes && Array.isArray(bRes.bookCoupons)) ? bRes.bookCoupons : null);
+      if (Array.isArray(rawCoupons)) {
+        _adminBookCouponsList = rawCoupons.map(normalizeBookCouponRecord).filter((c) => c.code);
+        _bookCouponsCache = _adminBookCouponsList;
+        portalState.bookCoupons = _adminBookCouponsList;
+      }
+    } catch (_e) {
+    } finally {
+      if (_inFlightAdminBooksFetch === fetchPromise) _inFlightAdminBooksFetch = null;
+    }
+  })();
+  _inFlightAdminBooksFetch = fetchPromise;
+  return fetchPromise;
+}
+if (typeof window !== 'undefined') {
+  window.preloadAdminBooksDataIdle = preloadAdminBooksDataIdle;
 }

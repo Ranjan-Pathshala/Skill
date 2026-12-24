@@ -119,9 +119,8 @@ describe('Turn 4 deep bug fixes & website/admin speed optimizations', () => {
       'syncSingleDateInput must guard classList.add to prevent redundant DOM mutations'
     );
     const skipLeafMatch = mainTs.match(/const SKIP_LEAF = new Set\(\[[^\]]+\]\)/);
-    const skipDateMatch = mainTs.match(/const SKIP_DATE_LEAF = new Set\(\[[^\]]+\]\)/);
     assert.ok(skipLeafMatch && skipLeafMatch[0].includes("'TBODY'") && skipLeafMatch[0].includes("'THEAD'"));
-    assert.ok(skipDateMatch && skipDateMatch[0].includes("'TBODY'") && skipDateMatch[0].includes("'THEAD'"));
+    assert.equal((mainTs.match(/\{\s*childList:\s*true,\s*subtree:\s*true\s*\}/g) || []).length, 1);
   });
 
   it('server.ts warms Brotli static assets cleanly on boot with no dead compression block', () => {

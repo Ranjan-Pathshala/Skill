@@ -3936,7 +3936,17 @@ export function renderAnnouncements() {
       }
 
       if (paged.length === 0) {
-        list.appendChild(createInlineDataLoadStatusEl(false));
+        if (window.isPortalDataLoading && rawItems.length === 0) {
+          list.appendChild(createInlineDataLoadStatusEl(false));
+          return;
+        }
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'rp-empty-state';
+        emptyEl.style.cssText = 'padding: 14px 12px; background: var(--background); border: 1px dashed var(--border); border-radius: 8px; color: var(--text-muted); font-size: 12.5px; text-align: center;';
+        emptyEl.textContent = rawItems.length > 0
+          ? 'No announcements match your current batch filter.'
+          : 'No announcements posted yet.';
+        list.appendChild(emptyEl);
         return;
       }
 
@@ -4563,6 +4573,22 @@ export function markAllMaterialTabsLoadedFromSnapshot(materialsArr, subtabsArr, 
       sig: buildMaterialsTypeSignature(t, mats, subs)
     };
   });
+  // Persist per-type SWR caches during idle so reloading straight onto any material tab renders instantly
+  if (mats.length > 0 && typeof window !== 'undefined') {
+    const persistPerType = () => {
+      try {
+        ALL_CORE_MATERIAL_TYPES.forEach((t) => {
+          const typed = mats.filter((m) => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, t) : String(m.Type || m.type || '').toLowerCase().trim() === t));
+          if (typed.length > 0) _writeMatSwrCache(t, typed, subs);
+        });
+      } catch (_swrErr) {}
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(persistPerType, { timeout: 2500 });
+    } else {
+      setTimeout(persistPerType, 350);
+    }
+  }
 }
 
 if (typeof window !== 'undefined') {
@@ -4732,10 +4758,17 @@ export async function loadMaterials(type, silent = true) {
 
       const tabState = _loadedMaterialTabsState[normType];
       const alreadyHasLoadedData = Boolean(tabState) || existingForType.length > 0;
-      const domHasRenderedContent = Boolean(targetEl && targetEl.querySelector('.card, .word-card, .video-card, .cbt-card, .quiz-card, .subtab-btn, #typing-select-medium, [data-end-of-list="true"]'));
+      const currentSig = buildMaterialsTypeSignature(normType, portalState.materialsData, portalState.subtabsData);
+      const sigChanged = Boolean(tabState && tabState.sig && tabState.sig !== currentSig);
+      const domHasRealCards = Boolean(
+        targetEl && Array.from(targetEl.querySelectorAll('.card, .word-card, .video-card, .cbt-card, .quiz-card, .subtab-btn, #typing-select-medium'))
+          .some((el) => !el.matches('.rp-catalog-empty-state, .rp-empty-state, .rp-catalog-loading-state, [data-rp-syncing="1"]'))
+      );
+      const domHasEmptyState = Boolean(targetEl && targetEl.querySelector('.rp-catalog-empty-state, .rp-empty-state, [data-end-of-list="true"]'));
+      const domHasRenderedContent = domHasRealCards || (existingForType.length === 0 && domHasEmptyState);
 
-      // Render immediately ONLY if not yet rendered into DOM (keeps already-loaded tabs completely stable with zero reload flicker)
-      if (!domHasRenderedContent || !tabState || hydratedFromSwr) {
+      // Render immediately if not yet rendered into DOM, if data signature changed, or if items exist while DOM only shows an empty/loading placeholder
+      if (!domHasRenderedContent || !tabState || hydratedFromSwr || sigChanged || (existingForType.length > 0 && !domHasRealCards)) {
         if (normType !== 'typingtest' || !portalState.selectedTypingMedium) {
           renderByType();
         }
@@ -4797,7 +4830,7 @@ export async function loadMaterials(type, silent = true) {
         const startEpoch = window._rpTabActionEpoch || 0;
         await Promise.race([
           _inFlightDashboardSyncPromise.catch(() => null),
-          new Promise((resolve) => setTimeout(resolve, 1000))
+          new Promise((resolve) => setTimeout(resolve, 2500))
         ]);
         if ((window._rpTabActionEpoch || 0) !== startEpoch) return;
         const syncedForType = (Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
@@ -4927,8 +4960,7 @@ export function renderSubtabs(type) {
   const normType = String(type || '').toLowerCase().trim();
   const isVisibleCatalogMaterial = (m) => {
     if (!m || !isMaterialPublishedAndVisible(m)) return false;
-    const mType = String(m.Type || m.type || '').toLowerCase().trim();
-    return mType === normType;
+    return isMaterialTypeMatch(m.Type || m.type, normType);
   };
 
   const resolveCategoryName = (m) => {
@@ -4951,7 +4983,7 @@ export function renderSubtabs(type) {
   });
 
   const matchingSubtabs = (Array.isArray(portalState.subtabsData) ? portalState.subtabsData : []).filter(stb =>
-    !stb.Type || String(stb.Type).toLowerCase().trim() === normType
+    !stb.Type || isMaterialTypeMatch(stb.Type || stb.type, normType)
   );
   const seenLower = new Set();
   const orderedSubtabs = [];
@@ -4972,7 +5004,7 @@ export function renderSubtabs(type) {
 
   const savedRaw = String((portalState.currentSubtabFilter && portalState.currentSubtabFilter[type]) || 'ALL').trim();
   const matchedSaved = (savedRaw && savedRaw.toUpperCase() !== 'ALL')
-    ? orderedSubtabs.find(stb => String(stb.SubtabName || '').trim().toLowerCase() === savedRaw.toLowerCase())
+    ? orderedSubtabs.find(stb => normalizeSubtabKey(stb.SubtabName) === normalizeSubtabKey(savedRaw))
     : null;
   const activeFilter = matchedSaved
     ? matchedSaved.SubtabName
@@ -4997,8 +5029,8 @@ export function renderSubtabs(type) {
   orderedSubtabs.forEach(stb => {
     const subName = String(stb.SubtabName || '').trim();
     if (!subName || subName === '-') return;
-    const isSel = activeFilter !== 'ALL' && subName.toLowerCase() === String(activeFilter).trim().toLowerCase();
-    const subCount = countBySub[subName.toLowerCase()] || 0;
+    const isSel = activeFilter !== 'ALL' && normalizeSubtabKey(subName) === normalizeSubtabKey(activeFilter);
+    const subCount = countBySub[normalizeSubtabKey(subName)] || 0;
     if (subCount === 0 && !isSel) return;
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -5023,28 +5055,49 @@ export function renderPitmanSubtabs() {
       container.innerHTML = '';
 
       const pitmanMats = (Array.isArray(portalState.materialsData) ? portalState.materialsData : []).filter(m =>
-        m && isMaterialPublishedAndVisible(m) && String(m.Type || m.type || '').toLowerCase().trim() === 'pitman'
+        m && isMaterialPublishedAndVisible(m) && isMaterialTypeMatch(m.Type || m.type, 'pitman')
       );
+      const normalizeSubtabKey = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
       const countBySub = {};
+      const labelByLower = {};
       pitmanMats.forEach(m => {
         const subRaw = String(m.Subtab || m.subtab || '').trim();
         const catRaw = String(m.Category || m.category || '').trim();
-        const resolved = (subRaw && subRaw !== '-') ? subRaw : ((catRaw && catRaw !== '-') ? catRaw : 'General');
-        const sKey = resolved.toLowerCase();
-        if (sKey) countBySub[sKey] = (countBySub[sKey] || 0) + 1;
+        const resolved = ((subRaw && subRaw !== '-') ? subRaw : ((catRaw && catRaw !== '-') ? catRaw : 'General')).replace(/\s+/g, ' ').trim();
+        const sKey = normalizeSubtabKey(resolved);
+        if (sKey) {
+          countBySub[sKey] = (countBySub[sKey] || 0) + 1;
+          if (!labelByLower[sKey]) labelByLower[sKey] = resolved;
+        }
       });
 
       const matchingSubtabs = (Array.isArray(portalState.subtabsData) ? portalState.subtabsData : []).filter(stb =>
-        !stb.Type || String(stb.Type).toLowerCase().trim() === 'pitman'
+        !stb.Type || isMaterialTypeMatch(stb.Type || stb.type, 'pitman')
       );
+      const seenLower = new Set();
+      const orderedSubtabs = [];
+      matchingSubtabs.forEach(stb => {
+        const subName = String(stb.SubtabName || '').replace(/\s+/g, ' ').trim();
+        if (!subName || subName === '-') return;
+        const low = normalizeSubtabKey(subName);
+        if (seenLower.has(low)) return;
+        seenLower.add(low);
+        orderedSubtabs.push({ SubtabName: subName });
+      });
+      Object.keys(countBySub).forEach(low => {
+        if (!seenLower.has(low) && countBySub[low] > 0) {
+          seenLower.add(low);
+          orderedSubtabs.push({ SubtabName: labelByLower[low] || low });
+        }
+      });
 
       const savedRaw = String((portalState.currentSubtabFilter && portalState.currentSubtabFilter.pitman) || 'ALL').trim();
       const matchedSaved = (savedRaw && savedRaw.toUpperCase() !== 'ALL')
-        ? matchingSubtabs.find(stb => String(stb.SubtabName || '').trim().toLowerCase() === savedRaw.toLowerCase())
+        ? orderedSubtabs.find(stb => normalizeSubtabKey(stb.SubtabName) === normalizeSubtabKey(savedRaw))
         : null;
       const activeFilter = matchedSaved
         ? matchedSaved.SubtabName
-        : ((savedRaw && savedRaw.toUpperCase() !== 'ALL' && matchingSubtabs.length === 0) ? savedRaw : 'ALL');
+        : ((savedRaw && savedRaw.toUpperCase() !== 'ALL' && orderedSubtabs.length === 0) ? savedRaw : 'ALL');
       if (portalState.currentSubtabFilter) {
         portalState.currentSubtabFilter.pitman = activeFilter;
       }
@@ -5061,11 +5114,11 @@ export function renderPitmanSubtabs() {
       };
       container.appendChild(allBtn);
 
-      matchingSubtabs.forEach(stb => {
+      orderedSubtabs.forEach(stb => {
         const subName = String(stb.SubtabName || '').trim();
         if (!subName || subName === '-') return;
-        const isSel = activeFilter !== 'ALL' && subName.toLowerCase() === String(activeFilter).trim().toLowerCase();
-        const subCount = countBySub[subName.toLowerCase()] || 0;
+        const isSel = activeFilter !== 'ALL' && normalizeSubtabKey(subName) === normalizeSubtabKey(activeFilter);
+        const subCount = countBySub[normalizeSubtabKey(subName)] || 0;
         if (subCount === 0 && !isSel) return;
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -5533,6 +5586,47 @@ export async function loadUserFeedback(forceRefresh = false) {
         }
       }
     }
+
+let _inFlightFeedbackPreload = null;
+export async function preloadSupportAndFeedbackDataIdle() {
+  if (!portalState.currentUser || !portalState.currentUser.userId) return;
+  const curUid = String(portalState.currentUser.userId).trim();
+  if (!curUid || curUid.toUpperCase() === 'GUEST') return;
+  try {
+    if (typeof window._serverOfficialContactsCache === 'undefined' || !Array.isArray(window._serverOfficialContactsCache) || window._serverOfficialContactsCache.length === 0) {
+      if (typeof renderHelpAdminContacts === 'function') {
+        renderHelpAdminContacts(false);
+      }
+    }
+  } catch (_cErr) {}
+  if (_cachedUserFeedbackUid === curUid && Array.isArray(_cachedUserFeedbackList) && (Date.now() - _lastUserFeedbackCheckedAt) < 120000) {
+    return;
+  }
+  if (_inFlightFeedbackPreload) return _inFlightFeedbackPreload;
+  _inFlightFeedbackPreload = (async () => {
+    try {
+      const res = await apiCall('getFeedbackHistory', { userId: curUid }, true);
+      if (res && res.success) {
+        const serverList = Array.isArray(res.feedbackList)
+          ? res.feedbackList
+          : (Array.isArray(res.feedbacks) ? res.feedbacks : (Array.isArray(res.data) ? res.data : []));
+        _cachedUserFeedbackUid = curUid;
+        _cachedUserFeedbackList = serverList;
+        _lastUserFeedbackCheckedAt = Date.now();
+        if (portalState.activeTab === 'feedback' && typeof loadUserFeedback === 'function') {
+          loadUserFeedback(false);
+        }
+      }
+    } catch (_e) {
+    } finally {
+      _inFlightFeedbackPreload = null;
+    }
+  })();
+  return _inFlightFeedbackPreload;
+}
+if (typeof window !== 'undefined') {
+  window.preloadSupportAndFeedbackDataIdle = preloadSupportAndFeedbackDataIdle;
+}
 
 export function changeFeedbackPage(direction) {
       currentFeedbackPage += direction;
@@ -6269,7 +6363,7 @@ export function setupDedicatedTabsAndMoveSections() {
                   <input type="checkbox" id="weak-vault-hide-stopwords-chk" checked style="width:15px; height:15px; accent-color:var(--primary); cursor:pointer;" onchange="if(typeof window.toggleWeakVaultHideCommonWords==='function') window.toggleWeakVaultHideCommonWords(this.checked)">
                   <span>Hide Common Words</span>
                 </label>
-                <input type="text" id="weak-vault-search-input" class="form-control" placeholder="Search saved words..." oninput="window.filterWeakOutlinesVaultUI()" style="width:220px; max-width:100%; min-height:36px; font-size:12.5px; margin:0;">
+                <input type="text" id="weak-vault-search-input" name="rp_q_weak_vault_search" class="form-control" placeholder="Search saved words..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" oninput="window.filterWeakOutlinesVaultUI()" style="width:220px; max-width:100%; min-height:36px; font-size:12.5px; margin:0;">
               </div>
             </div>
 
@@ -6521,7 +6615,7 @@ export function setupDedicatedTabsAndMoveSections() {
                 </button>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; flex:1 1 240px; max-width:100%;">
-                <input type="text" id="cbt-rev-search-input" class="form-control" placeholder="Search question or topic..." oninput="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; flex:1 1 160px; min-width:min(100%, 160px);">
+                <input type="text" id="cbt-rev-search-input" name="rp_q_cbt_rev_search" class="form-control" placeholder="Search question or topic..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" oninput="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; flex:1 1 160px; min-width:min(100%, 160px);">
                 <select id="cbt-rev-srs-filter" class="form-control" onchange="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; flex:1 1 130px; min-width:min(100%, 130px); width:auto;">
                   <option value="ALL">All Statuses</option>
                   <option value="NEEDS_REVIEW">Needs Review</option>

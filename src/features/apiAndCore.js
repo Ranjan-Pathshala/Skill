@@ -13,7 +13,7 @@ import { initLearningTypingTutor, renderVideoCourseView, toggleKeystrokeLatencyH
 import { renderCbtTestCatalog, updateCbtRevisionCountsUI } from './cbtArena.js';
 import { getDateSpecificBannersMap, getWatermarkText, refreshVisibleDataLoadFooters, renderDashboardFreeTierNotice, renderDashboardUI, renderHelpAdminContacts, renderPitmanSubtabs, renderPromoBanner, renderSubtabs, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { classifyAndConvertVoiceMediaUrl, deleteEvaluationRuleByKey, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
-import { initTypingTestWizard, mergeHistoryTranscriptsPreservingCache, renderMaterialsList, renderPitmanList, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
+import { buildAlphabetBar, initTypingTestWizard, mergeHistoryTranscriptsPreservingCache, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
 import { DEFAULT_APPS_SCRIPT_URL, isKnownStaticHost, resolveStandaloneBackendUrl } from '../core/config.ts';
 import {
   clearPortalUserStorage,
@@ -891,11 +891,19 @@ export function registerPwaServiceWorker() {
           }
           return;
         }
+        // Never forcibly reload an authenticated user's active tab on background SW promotion
+        if (portalState.currentUser && portalState.currentUser.userId) {
+          window.__rpPendingSwUpdateReload = true;
+          if (!window.__rpSwUpdateToastShown) {
+            window.__rpSwUpdateToastShown = true;
+            if (typeof showToast === 'function') {
+              showToast('🔄 An updated version is ready — it will apply the next time you refresh.');
+            }
+          }
+          return;
+        }
         _swReloading = true;
         try { sessionStorage.setItem('rp_sw_last_reload_at', String(Date.now())); } catch (_stErr) {}
-        if (typeof showToast === 'function') {
-          showToast('🔄 RP Skill updated to the latest version — refreshing…');
-        }
         setTimeout(() => window.location.reload(), 650);
       };
 
@@ -3142,7 +3150,7 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
               portalState.subtabsData = dashRes.subtabs.map(normalizeSubtabRecord);
               portalState.globalData.subtabs = portalState.subtabsData;
             }
-            if (Array.isArray(dashRes.materials) && typeof window.markAllMaterialTabsLoadedFromSnapshot === 'function') {
+            if (Array.isArray(dashRes.materials) && dashRes.materials.length > 0 && typeof window.markAllMaterialTabsLoadedFromSnapshot === 'function') {
               try { window.markAllMaterialTabsLoadedFromSnapshot(portalState.materialsData, portalState.subtabsData); } catch (_mkErr) {}
             }
             if (dashRes.evaluationRulesMap && typeof dashRes.evaluationRulesMap === 'object') {
@@ -3284,6 +3292,7 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
               try {
                 if (typeof pruneExpiredNotifications24h === 'function') pruneExpiredNotifications24h();
               } catch (_e3) {}
+              try { scheduleOtherTabsBackgroundPreload(); } catch (_e4) {}
             };
             if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
               window.requestIdleCallback(_runPostSyncBackgroundChores, { timeout: 1500 });
@@ -3341,7 +3350,11 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
                 renderPitmanSubtabs();
               }
             } else if (portalState.activeTab === 'words') {
-              if (materialsChanged) renderWords();
+              if (materialsChanged) {
+                if (typeof buildAlphabetBar === 'function') buildAlphabetBar();
+                if (typeof populateWordsCategoryDropdown === 'function') populateWordsCategoryDropdown();
+                renderWords();
+              }
             } else if (portalState.activeTab === 'audio') {
               if (materialsChanged) {
                 renderSubtabs('audio');
@@ -3407,7 +3420,7 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
                   ? 'You appear offline. Cached data remains available.'
                   : (isTimedOut && isLowData
                       ? 'Slow connection detected. Showing cached data — tap Retry to refresh.'
-                      : 'Server waking up. Tap Retry to refresh.')
+                      : 'Connection is taking longer than usual. Tap Retry to refresh.')
               );
             }
           }
@@ -3437,12 +3450,106 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
       return _inFlightDashboardSyncPromise;
     }
 
+let _tabLastHiddenAtMs = 0;
+let _tabLastVisibleAtMs = 0;
 document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && portalState.currentUser && portalState.currentUser.userId) {
+      if (document.hidden) {
+        _tabLastHiddenAtMs = Date.now();
+        return;
+      }
+      const hiddenDurationMs = _tabLastHiddenAtMs > 0 ? (Date.now() - _tabLastHiddenAtMs) : 0;
+      _tabLastVisibleAtMs = Date.now();
+      if (portalState.currentUser && portalState.currentUser.userId) {
         if (typeof pruneExpiredNotifications24h === 'function') pruneExpiredNotifications24h();
-        syncPortalDataInBackground(false);
+        // Skip redundant background syncs on brief tab switches or during active exams
+        const isExamLive = Boolean(window.isCbtExamActive || (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning()));
+        if (!isExamLive && (!_lastDashboardSyncOkTs || hiddenDurationMs >= 30000)) {
+          syncPortalDataInBackground(false);
+        }
       }
     });
+
+function scheduleOtherTabsBackgroundPreload() {
+  if (!portalState.currentUser || !portalState.currentUser.userId) return;
+  const uid = String(portalState.currentUser.userId).trim();
+  if (!uid || uid.toUpperCase() === 'GUEST') return;
+  if (typeof document !== 'undefined' && document.hidden) return;
+  if (window.isCbtExamActive || (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning())) return;
+  try {
+    const conn = navigator && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+    const eff = String(conn?.effectiveType || '').toLowerCase();
+    if (conn?.saveData || eff === 'slow-2g' || eff === '2g') return;
+  } catch (_cErr) {}
+  const role = String(portalState.currentUser.role || portalState.currentUser.Role || '').toLowerCase().trim();
+  const scopeKey = `${uid}::${role}`;
+  const now = Date.now();
+  if (window._rpTabsPreloadedKey === scopeKey && window._rpTabsPreloadedAt && (now - window._rpTabsPreloadedAt) < 120000) {
+    return;
+  }
+  window._rpTabsPreloadedKey = scopeKey;
+  window._rpTabsPreloadedAt = now;
+
+  const canPreloadRun = () => Boolean(
+    portalState.currentUser &&
+    portalState.currentUser.userId &&
+    String(portalState.currentUser.userId).trim().toUpperCase() !== 'GUEST' &&
+    !(typeof document !== 'undefined' && document.hidden) &&
+    !window.isCbtExamActive &&
+    !(typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning())
+  );
+
+  const runIdle = (fn, delay) => {
+    setTimeout(() => {
+      if (!canPreloadRun()) return;
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(() => {
+          if (canPreloadRun()) {
+            try { fn(); } catch (_e) {}
+          }
+        }, { timeout: 2500 });
+      } else {
+        try { fn(); } catch (_e) {}
+      }
+    }, delay);
+  };
+
+  runIdle(() => {
+    if (typeof window.preloadBookStoreDataIdle === 'function') window.preloadBookStoreDataIdle();
+  }, 150);
+
+  runIdle(() => {
+    if (typeof window.preloadSupportAndFeedbackDataIdle === 'function') window.preloadSupportAndFeedbackDataIdle();
+  }, 550);
+
+  runIdle(() => {
+    if (typeof window.loadShorthandPadsFromServer === 'function') {
+      window.loadShorthandPadsFromServer('batchhub', false);
+    }
+    if (!portalState.globalData || !Array.isArray(portalState.globalData.liveClasses)) {
+      apiCall('getLiveClasses', {}, true).then((res) => {
+        if (res && res.success && Array.isArray(res.liveClasses)) {
+          if (portalState.globalData) portalState.globalData.liveClasses = res.liveClasses;
+          if (portalState.adminData) portalState.adminData.liveClasses = res.liveClasses;
+          if (portalState.activeTab === 'dashboard' && typeof window.renderDashboardLiveClassesCard === 'function') {
+            window.renderDashboardLiveClassesCard(false);
+          }
+        }
+      }).catch(() => {});
+    }
+  }, 950);
+
+  runIdle(() => {
+    if (typeof window.fetchWeeklyErrorTrendFromBackendOnce === 'function') {
+      window.fetchWeeklyErrorTrendFromBackendOnce();
+    }
+  }, 1350);
+
+  runIdle(() => {
+    if ((role === 'admin' || role === 'superadmin') && !window._rpAdminDataLoadedOnce && !window._isLoadingAdminData && typeof window.loadAdminData === 'function') {
+      window.loadAdminData(true);
+    }
+  }, 1800);
+}
 
 export function warmGasProxyOnce() {
       if (window._rpGasWarmSent || window._rpGasProxyUnavailable || isKnownStaticHost()) return;
@@ -3616,7 +3723,13 @@ export async function fetchPublicFooterStats(force = false, cacheHydrateOnly = f
         window.__rpFooterStatsIntervalStarted = true;
         if (window._rpFooterStatsIntervalId) clearInterval(window._rpFooterStatsIntervalId);
         window._rpFooterStatsIntervalId = setInterval(() => {
-          if (typeof document !== 'undefined' && document.visibilityState === 'visible' && navigator.onLine !== false) {
+          if (
+            typeof document !== 'undefined' &&
+            document.visibilityState === 'visible' &&
+            navigator.onLine !== false &&
+            !document.body.classList.contains('cbt-exam-fullscreen-lock') &&
+            !document.body.classList.contains('immersive-fullscreen-lock')
+          ) {
             fetchPublicFooterStats(false);
           }
         }, 120000);
@@ -4341,7 +4454,7 @@ export async function verifyUserSession(forceRemote = false) {
       // Give freshly established logins an 8s propagation grace window before polling session token
       if (window._lastSuccessfulLoginAt && (Date.now() - window._lastSuccessfulLoginAt) < 8000) return;
       const nowMs = Date.now();
-      if (!forceRemote && _lastRemoteSessionVerifyAtMs > 0 && (nowMs - _lastRemoteSessionVerifyAtMs) < 15000) {
+      if (!forceRemote && _lastRemoteSessionVerifyAtMs > 0 && (nowMs - _lastRemoteSessionVerifyAtMs) < 60000) {
         return;
       }
       if (_sessionVerifyInFlightPromise) {
@@ -4401,9 +4514,19 @@ export function ensureSessionVerifyLoopRunning() {
 
 ensureSessionVerifyLoopRunning();
 
-window.addEventListener('focus', () => { if (portalState.currentUser) verifyUserSession(false); });
+window.addEventListener('focus', () => {
+      if (!portalState.currentUser || document.hidden) return;
+      if (_tabLastVisibleAtMs > 0 && (Date.now() - _tabLastVisibleAtMs) < 1500) return;
+      if (window.isCbtExamActive || (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning())) return;
+      verifyUserSession(false);
+    });
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden && portalState.currentUser) verifyUserSession(false); });
+document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && portalState.currentUser) {
+        if (window.isCbtExamActive || (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning())) return;
+        verifyUserSession(false);
+      }
+    });
 
 window.addEventListener('storage', (ev) => {
       if (!portalState.currentUser || !portalState.currentUser.userId) return;

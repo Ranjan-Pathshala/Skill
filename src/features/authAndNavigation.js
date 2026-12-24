@@ -2982,7 +2982,14 @@ export function pruneExpiredNotifications24h() {
 if (typeof window !== 'undefined') {
   if (window.__rpNotifPruneInterval) clearInterval(window.__rpNotifPruneInterval);
   window.__rpNotifPruneInterval = setInterval(() => {
-    if (typeof document !== 'undefined' && document.hidden) return;
+    if (
+      (typeof document !== 'undefined' && (
+        document.hidden ||
+        document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+        document.body.classList.contains('immersive-fullscreen-lock')
+      )) ||
+      !portalState.currentUser
+    ) return;
     pruneExpiredNotifications24h();
   }, 60 * 1000);
 }
@@ -3350,7 +3357,12 @@ export function startUserEngagementSessionTracker() {
 
       if (portalState._sessionEngagementTimer) clearInterval(portalState._sessionEngagementTimer);
       portalState._sessionEngagementTimer = setInterval(() => {
-        if (document.hidden || !portalState.currentUser) {
+        if (
+          document.hidden ||
+          !portalState.currentUser ||
+          document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+          document.body.classList.contains('immersive-fullscreen-lock')
+        ) {
           _lastEngagementFlushAtMs = Date.now();
           return;
         }
@@ -3807,6 +3819,17 @@ window.initExpandableSearchControls = function (rootEl) {
       input.dataset.rpExpandSearchInit = '1';
       // Mark so injectClearIconsToInputs() never injects a second &times; button on this search input
       input.dataset.clearInjected = 'true';
+      input.setAttribute('autocomplete', 'off');
+      input.setAttribute('autocorrect', 'off');
+      input.setAttribute('autocapitalize', 'off');
+      input.setAttribute('spellcheck', 'false');
+      input.setAttribute('data-lpignore', 'true');
+      input.setAttribute('data-1p-ignore', 'true');
+      input.setAttribute('data-bwignore', 'true');
+      input.setAttribute('data-form-type', 'other');
+      if (!input.getAttribute('name')) {
+        input.setAttribute('name', `rp_q_${id.replace(/[^a-zA-Z0-9_]/g, '_')}`);
+      }
 
       // Remove any legacy #clear-<id> span already injected by injectClearIconsToInputs()
       const dupClearSpan = document.getElementById(`clear-${id}`);

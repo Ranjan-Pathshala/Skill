@@ -28,7 +28,7 @@
             <div class="rp-catalog-search-row" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
               <div class="rp-search-wrap" style="flex: 1 1 200px; min-width: min(100%, 180px);">
                 <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
-                <input type="text" id="words-search" class="form-control rp-search-input" placeholder="Search Word ..." oninput="activateAllSubtabs('word'); syncCatalogSearchClearBtn(this);" style="margin: 0;">
+                <input type="text" id="words-search" class="form-control rp-search-input" placeholder="Search Word ..." oninput="activateAllSubtabs('word'); syncCatalogSearchClearBtn(this);" style="margin: 0;" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_words_search">
                 <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
                 <button type="button" class="rp-search-clear-btn" aria-label="Clear search" onclick="clearCatalogSearch('words-search', 'words')" hidden>&times;</button>
               </div>

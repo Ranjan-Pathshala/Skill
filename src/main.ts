@@ -25,6 +25,7 @@ import { installAntiNewTabMaterialGuards } from './utils/mediaProxy.ts';
 import { initUniversalSearchableSelects } from './utils/searchableSelect.ts';
 import { initGlobalUnsavedGuard } from './core/unsavedGuard.ts';
 import { diffHeaderViewportMetrics, type HeaderViewportMetrics } from './utils/performanceHelpers.ts';
+import { isSearchInputAutofillTarget } from './utils/youtubePlayback.ts';
 import './utils/catalogUxHelpers.js';
 import './utils/studentPortalEnhancements.js';
 import './utils/adminSuite2026.js';
@@ -108,56 +109,18 @@ function initScrollRevealAnimations(): void {
 
   observeTargets();
   const viewport = document.getElementById('app-viewport');
-  if (viewport && 'MutationObserver' in window) {
-    let timer: number | undefined;
-    const pendingRoots = new Set<Element>();
-    const SKIP_LEAF = new Set(['SPAN', 'I', 'IMG', 'STRONG', 'B', 'EM', 'SMALL', 'BUTTON', 'OPTION', 'TD', 'TH', 'TR', 'TBODY', 'THEAD', 'SVG', 'PATH', 'BR', 'HR', 'P', 'A']);
-    const mo = new MutationObserver((mutations) => {
-      if (
-        document.body.classList.contains('immersive-fullscreen-lock') ||
-        document.body.classList.contains('cbt-exam-fullscreen-lock') ||
-        document.body.classList.contains('rp-learning-practice-active')
-      ) {
+  if (viewport) {
+    (window as unknown as Record<string, unknown>).__rpObserveRevealTargets = (roots: Element[] | null) => {
+      if (!roots) {
+        const activeView = viewport.querySelector('.app-view.active, .app-view.active-view');
+        observeTargets(activeView || viewport);
         return;
       }
-      let hasElementAdds = false;
-      for (let i = 0; i < mutations.length; i++) {
-        const added = mutations[i].addedNodes;
-        if (!added || added.length === 0) continue;
-        const tgt = mutations[i].target as Element | null;
-        if (tgt && tgt.nodeType === 1 && !SKIP_LEAF.has(tgt.tagName)) {
-          const hostView = tgt.closest ? tgt.closest('.app-view') : null;
-          if (hostView && !hostView.classList.contains('active') && !hostView.classList.contains('active-view')) {
-            continue;
-          }
-        }
-        for (let j = 0; j < added.length; j++) {
-          const node = added[j];
-          if (node && node.nodeType === 1 && !SKIP_LEAF.has((node as Element).tagName)) {
-            pendingRoots.add(node as Element);
-            hasElementAdds = true;
-          }
-        }
+      for (let k = 0; k < roots.length; k++) {
+        const el = roots[k];
+        if (el.isConnected && viewport.contains(el)) observeTargets(el);
       }
-      if (!hasElementAdds) return;
-      if (timer) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = undefined;
-        if (pendingRoots.size > 30) {
-          pendingRoots.clear();
-          const activeView = viewport.querySelector('.app-view.active, .app-view.active-view');
-          observeTargets(activeView || viewport);
-          return;
-        }
-        const batch = Array.from(pendingRoots);
-        pendingRoots.clear();
-        for (let k = 0; k < batch.length; k++) {
-          const el = batch[k];
-          if (el.isConnected) observeTargets(el);
-        }
-      }, 260);
-    });
-    mo.observe(viewport, { childList: true, subtree: true });
+    };
   }
 }
 
@@ -486,6 +449,45 @@ function initPwaAndMobileDateEnhancers(): void {
     });
   };
 
+  const shieldAutofillTargets = (root: ParentNode = document) => {
+    const inputs = root.querySelectorAll<HTMLInputElement>('input');
+    inputs.forEach((inp) => {
+      if (inp.dataset.rpAutofillShielded === '1') return;
+      const typeLow = (inp.type || 'text').toLowerCase();
+      const idStr = inp.id || '';
+      if (typeLow === 'password') {
+        const isLoginField = /^(login|signup)-/i.test(idStr) || inp.closest('#form-login, #form-signup');
+        if (!isLoginField && !inp.getAttribute('autocomplete')) {
+          inp.setAttribute('autocomplete', 'new-password');
+          inp.setAttribute('data-lpignore', 'true');
+          inp.setAttribute('data-1p-ignore', 'true');
+        }
+        inp.dataset.rpAutofillShielded = '1';
+        return;
+      }
+      if (isSearchInputAutofillTarget({
+        id: idStr,
+        name: inp.getAttribute('name') || '',
+        type: typeLow,
+        placeholder: inp.getAttribute('placeholder') || '',
+        role: inp.getAttribute('role') || '',
+      })) {
+        inp.setAttribute('autocomplete', 'off');
+        inp.setAttribute('autocorrect', 'off');
+        inp.setAttribute('autocapitalize', 'off');
+        inp.setAttribute('spellcheck', 'false');
+        inp.setAttribute('data-lpignore', 'true');
+        inp.setAttribute('data-1p-ignore', 'true');
+        inp.setAttribute('data-bwignore', 'true');
+        inp.setAttribute('data-form-type', 'other');
+        if (!inp.getAttribute('name') && idStr) {
+          inp.setAttribute('name', `rp_q_${idStr.replace(/[^a-zA-Z0-9_]/g, '_')}`);
+        }
+        inp.dataset.rpAutofillShielded = '1';
+      }
+    });
+  };
+
   // Intercept programmatic `dateInput.value = '...'` updates so modals/resets immediately refresh visible date state
   try {
     const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
@@ -512,19 +514,28 @@ function initPwaAndMobileDateEnhancers(): void {
 
   (window as unknown as Record<string, unknown>).refreshAllDateInputStates = syncDateInputs;
   syncDateInputs();
+  shieldAutofillTargets();
   if ('MutationObserver' in window) {
     const pendingRoots = new Set<Element>();
     let debounceTimer: number | undefined;
-    const flushPendingDateRoots = () => {
+    const flushPendingRoots = () => {
       debounceTimer = undefined;
+      const revealHook = (window as unknown as Record<string, unknown>).__rpObserveRevealTargets as
+        | ((roots: Element[] | null) => void)
+        | undefined;
       if (pendingRoots.size > 30) {
         pendingRoots.clear();
         const activeView = document.querySelector('.app-view.active, .app-view.active-view');
         syncDateInputs(activeView || document);
+        shieldAutofillTargets(activeView || document);
+        if (revealHook) revealHook(null);
         return;
       }
-      pendingRoots.forEach((el) => {
-        if (!el.isConnected) return;
+      const batch = Array.from(pendingRoots);
+      pendingRoots.clear();
+      for (let i = 0; i < batch.length; i++) {
+        const el = batch[i];
+        if (!el.isConnected) continue;
         if (el.matches('input[type="date"], input[type="month"], input[type="datetime-local"]')) {
           const inp = el as HTMLInputElement;
           syncSingleDateInput(inp);
@@ -538,13 +549,15 @@ function initPwaAndMobileDateEnhancers(): void {
           }
         } else {
           syncDateInputs(el);
+          shieldAutofillTargets(el);
         }
-      });
-      pendingRoots.clear();
+      }
+      if (revealHook && batch.length > 0) revealHook(batch);
     };
-    const SKIP_DATE_LEAF = new Set(['SPAN', 'I', 'IMG', 'STRONG', 'B', 'EM', 'SMALL', 'BUTTON', 'OPTION', 'TD', 'TH', 'TR', 'TBODY', 'THEAD', 'SVG', 'PATH', 'BR', 'HR', 'P', 'A']);
-    const dateMo = new MutationObserver((mutations) => {
+    const SKIP_LEAF = new Set(['SPAN', 'I', 'IMG', 'STRONG', 'B', 'EM', 'SMALL', 'BUTTON', 'OPTION', 'TD', 'TH', 'TR', 'TBODY', 'THEAD', 'SVG', 'PATH', 'BR', 'HR', 'P', 'A']);
+    const unifiedMo = new MutationObserver((mutations) => {
       if (
+        document.hidden ||
         document.body.classList.contains('immersive-fullscreen-lock') ||
         document.body.classList.contains('cbt-exam-fullscreen-lock') ||
         document.body.classList.contains('rp-learning-practice-active')
@@ -555,7 +568,7 @@ function initPwaAndMobileDateEnhancers(): void {
       for (const m of mutations) {
         if (!m.addedNodes || m.addedNodes.length === 0) continue;
         const tgt = m.target as Element | null;
-        if (tgt && tgt.nodeType === 1 && !SKIP_DATE_LEAF.has(tgt.tagName)) {
+        if (tgt && tgt.nodeType === 1 && !SKIP_LEAF.has(tgt.tagName)) {
           const hostView = tgt.closest ? tgt.closest('.app-view') : null;
           if (hostView && !hostView.classList.contains('active') && !hostView.classList.contains('active-view')) {
             continue;
@@ -565,19 +578,17 @@ function initPwaAndMobileDateEnhancers(): void {
           const node = m.addedNodes[i];
           if (node.nodeType === 1) {
             const el = node as Element;
-            if (SKIP_DATE_LEAF.has(el.tagName)) {
-              continue;
-            }
+            if (SKIP_LEAF.has(el.tagName)) continue;
             pendingRoots.add(el);
             queued = true;
           }
         }
       }
       if (queued && !debounceTimer) {
-        debounceTimer = window.setTimeout(flushPendingDateRoots, 280);
+        debounceTimer = window.setTimeout(flushPendingRoots, 280);
       }
     });
-    dateMo.observe(document.body, { childList: true, subtree: true });
+    unifiedMo.observe(document.body, { childList: true, subtree: true });
   }
 }
 
