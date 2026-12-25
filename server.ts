@@ -2109,47 +2109,47 @@ interface GasProxyCacheEntry {
 }
 
 const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
-  getPublicStats: { ttlMs: 15000, swrMs: 60000 },
-  getHelpContacts: { ttlMs: 60000, swrMs: 300000 },
-  getEvaluationRules: { ttlMs: 60000, swrMs: 300000 },
-  getFeeConfig: { ttlMs: 60000, swrMs: 300000 },
-  getMandatoryMobileVerificationSetting: { ttlMs: 60000, swrMs: 300000 },
-  getBooks: { ttlMs: 45000, swrMs: 300000 },
-  getBookReviews: { ttlMs: 45000, swrMs: 300000 },
-  getBookBundleEmiConfig: { ttlMs: 60000, swrMs: 300000 },
-  getVideoCourses: { ttlMs: 45000, swrMs: 300000 },
-  getLiveTests: { ttlMs: 30000, swrMs: 180000 },
+  getPublicStats: { ttlMs: 30000, swrMs: 600000 },
+  getHelpContacts: { ttlMs: 180000, swrMs: 1800000 },
+  getEvaluationRules: { ttlMs: 180000, swrMs: 1800000 },
+  getFeeConfig: { ttlMs: 180000, swrMs: 1800000 },
+  getMandatoryMobileVerificationSetting: { ttlMs: 180000, swrMs: 1800000 },
+  getBooks: { ttlMs: 120000, swrMs: 1800000 },
+  getBookReviews: { ttlMs: 120000, swrMs: 1800000 },
+  getBookBundleEmiConfig: { ttlMs: 180000, swrMs: 1800000 },
+  getVideoCourses: { ttlMs: 120000, swrMs: 1800000 },
 };
 
 const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
-  getDashboardData: { ttlMs: 60000, swrMs: 900000 },
-  getMaterials: { ttlMs: 120000, swrMs: 900000 },
-  getAdminData: { ttlMs: 90000, swrMs: 900000 },
-  getAdminSuitePrefs: { ttlMs: 45000, swrMs: 240000 },
-  getStaffSecuritySettings: { ttlMs: 45000, swrMs: 240000 },
-  getStudentFxPrefs: { ttlMs: 60000, swrMs: 300000 },
-  getBatchLeaderboard: { ttlMs: 35000, swrMs: 300000 },
-  getTestHistory: { ttlMs: 30000, swrMs: 240000 },
-  getUserHistory: { ttlMs: 30000, swrMs: 240000 },
-  getDailyGoalProgress: { ttlMs: 30000, swrMs: 180000 },
-  getFeeLedger: { ttlMs: 30000, swrMs: 180000 },
-  getFeedbackHistory: { ttlMs: 30000, swrMs: 180000 },
-  getShorthandPads: { ttlMs: 30000, swrMs: 180000 },
-  getShorthandPadAnnotations: { ttlMs: 30000, swrMs: 180000 },
-  getOutlineRequests: { ttlMs: 30000, swrMs: 180000 },
-  getWordOutlineRequests: { ttlMs: 30000, swrMs: 180000 },
-  getBatchGroupMessages: { ttlMs: 12000, swrMs: 45000 },
-  getSystemAutomationStatus: { ttlMs: 30000, swrMs: 180000 },
-  getBookOrders: { ttlMs: 30000, swrMs: 240000 },
-  getBookCoupons: { ttlMs: 45000, swrMs: 300000 },
-  getAdminLiveTestRanks: { ttlMs: 20000, swrMs: 120000 },
-  getAdminAuditLogs: { ttlMs: 30000, swrMs: 180000 },
-  getStudentWishlist: { ttlMs: 30000, swrMs: 240000 },
-  getLiveClasses: { ttlMs: 30000, swrMs: 180000 },
-  getWhatsAppGatewayConfig: { ttlMs: 45000, swrMs: 240000 },
-  getFeeInstallmentLedger: { ttlMs: 30000, swrMs: 180000 },
-  getGranularAuditDiffs: { ttlMs: 30000, swrMs: 180000 },
-  getActivityArchivalStatus: { ttlMs: 45000, swrMs: 240000 },
+  getDashboardData: { ttlMs: 90000, swrMs: 1800000 },
+  getMaterials: { ttlMs: 180000, swrMs: 1800000 },
+  getAdminData: { ttlMs: 120000, swrMs: 1800000 },
+  getAdminSuitePrefs: { ttlMs: 90000, swrMs: 900000 },
+  getStaffSecuritySettings: { ttlMs: 90000, swrMs: 900000 },
+  getStudentFxPrefs: { ttlMs: 90000, swrMs: 900000 },
+  getBatchLeaderboard: { ttlMs: 60000, swrMs: 900000 },
+  getTestHistory: { ttlMs: 60000, swrMs: 900000 },
+  getUserHistory: { ttlMs: 60000, swrMs: 900000 },
+  getDailyGoalProgress: { ttlMs: 45000, swrMs: 600000 },
+  getFeeLedger: { ttlMs: 60000, swrMs: 900000 },
+  getFeedbackHistory: { ttlMs: 60000, swrMs: 900000 },
+  getShorthandPads: { ttlMs: 60000, swrMs: 900000 },
+  getShorthandPadAnnotations: { ttlMs: 60000, swrMs: 900000 },
+  getOutlineRequests: { ttlMs: 45000, swrMs: 900000 },
+  getWordOutlineRequests: { ttlMs: 45000, swrMs: 900000 },
+  getBatchGroupMessages: { ttlMs: 15000, swrMs: 60000 },
+  getSystemAutomationStatus: { ttlMs: 60000, swrMs: 900000 },
+  getBookOrders: { ttlMs: 60000, swrMs: 900000 },
+  getBookCoupons: { ttlMs: 90000, swrMs: 900000 },
+  getAdminLiveTestRanks: { ttlMs: 30000, swrMs: 300000 },
+  getAdminAuditLogs: { ttlMs: 60000, swrMs: 900000 },
+  getStudentWishlist: { ttlMs: 60000, swrMs: 900000 },
+  getLiveClasses: { ttlMs: 60000, swrMs: 900000 },
+  getWhatsAppGatewayConfig: { ttlMs: 90000, swrMs: 900000 },
+  getFeeInstallmentLedger: { ttlMs: 60000, swrMs: 900000 },
+  getGranularAuditDiffs: { ttlMs: 60000, swrMs: 900000 },
+  getActivityArchivalStatus: { ttlMs: 90000, swrMs: 900000 },
+  getLiveTests: { ttlMs: 90000, swrMs: 900000 },
 };
 
 // User-private writes only invalidate that caller's scoped cache (never stalling other active students)
@@ -2218,6 +2218,7 @@ const GAS_SESSION_INVALIDATING_MUTATIONS = new Set<string>([
 ]);
 
 const GAS_PROXY_READ_CACHE = new Map<string, GasProxyCacheEntry>();
+let gasCacheGeneration = 0;
 const GAS_PROXY_INFLIGHT = new Map<string, Promise<{ status: number; text: string; isJson: boolean }>>();
 const GAS_PROXY_CACHE_MAX_ENTRIES = 300;
 let lastGasWarmTs = 0;
@@ -2340,6 +2341,7 @@ function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_share
     action === 'blockUser' ||
     action === 'deleteUser'
   ) {
+    gasCacheGeneration += 1;
     for (const key of Array.from(GAS_PROXY_READ_CACHE.keys())) {
       if (key.includes('::pub::getPublicStats::')) {
         GAS_PROXY_READ_CACHE.delete(key);
@@ -2348,8 +2350,12 @@ function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_share
   }
   if (scope === 'none') return;
   if (scope === 'global') {
+    gasCacheGeneration += 1;
     GAS_PROXY_READ_CACHE.clear();
     return;
+  }
+  if (scope === 'user_shared') {
+    gasCacheGeneration += 1;
   }
   const userMarker = tokHash ? `::usr::${tokHash}::` : '';
   for (const key of Array.from(GAS_PROXY_READ_CACHE.keys())) {
@@ -2465,6 +2471,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
   }
   // Build cache key & mutation invalidation hash AFTER injecting cookie token so cookie-auth users get proper cache scoping
   const cacheInfo = buildGasProxyCacheInfo(forwardedBody, gasUrl);
+  const reqCacheGen = gasCacheGeneration;
 
   const fetchUpstream = async (): Promise<{ status: number; text: string; isJson: boolean }> => {
     const isHeavyOrWrite = cacheInfo.mutationScope !== 'none' || cacheInfo.action === 'getDashboardData' || cacheInfo.action === 'getMaterials' || cacheInfo.action === 'getDriveFileBase64' || cacheInfo.action === 'getAdminData' || cacheInfo.action === 'getAdminLiveTestRanks';
@@ -2510,7 +2517,8 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
     return primaryRes;
   };
 
-  const storeCacheResult = (key: string, ttlMs: number, swrMs: number, result: { status: number; text: string; isJson: boolean }): void => {
+  const storeCacheResult = (key: string, ttlMs: number, swrMs: number, result: { status: number; text: string; isJson: boolean }, expectedGen = reqCacheGen): void => {
+    if (expectedGen !== gasCacheGeneration) return;
     if (!result.isJson || result.status < 200 || result.status >= 300) return;
     try {
       const parsedRes = JSON.parse(result.text);
@@ -2552,9 +2560,10 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
         sendJsonWithOptionalGzip(req, res, cached.status, cached.text);
         if (!GAS_PROXY_INFLIGHT.has(cacheInfo.cacheKey)) {
           const bgKey = cacheInfo.cacheKey;
+          const bgGen = gasCacheGeneration;
           const bgPromise = fetchUpstream()
             .then((r) => {
-              storeCacheResult(bgKey, cacheInfo.ttlMs, cacheInfo.swrMs, r);
+              storeCacheResult(bgKey, cacheInfo.ttlMs, cacheInfo.swrMs, r, bgGen);
               return r;
             })
             .finally(() => {
@@ -2644,7 +2653,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
         invalidateGasCacheForScope(cacheInfo.mutationScope, cacheInfo.tokHash, cacheInfo.action, userIdHint);
       }
     } else if (cacheInfo.cacheKey) {
-      storeCacheResult(cacheInfo.cacheKey, cacheInfo.ttlMs, cacheInfo.swrMs, result);
+      storeCacheResult(cacheInfo.cacheKey, cacheInfo.ttlMs, cacheInfo.swrMs, result, reqCacheGen);
     }
 
     syncPortalSessionCookieFromGas(req, res, rawBody, result.text);
@@ -2825,10 +2834,27 @@ async function startServer(): Promise<void> {
     }
   );
 
-  const warmPublicStatsCache = (gasUrl: string): void => {
-    const pubCacheKey = `${getGasEndpointCacheTag(gasUrl)}::pub::getPublicStats::{}`;
-    if (!gasUrl || GAS_PROXY_INFLIGHT.has(pubCacheKey)) return;
-    lastGasWarmTs = Date.now();
+  const PUBLIC_WARM_TARGETS: ReadonlyArray<{ action: string; payload: Record<string, unknown> }> = [
+    { action: 'getPublicStats', payload: {} },
+    { action: 'getEvaluationRules', payload: {} },
+    { action: 'getFeeConfig', payload: {} },
+    { action: 'getBooks', payload: { includeInactive: false } },
+    { action: 'getHelpContacts', payload: {} },
+    { action: 'getBookBundleEmiConfig', payload: {} },
+    { action: 'getMandatoryMobileVerificationSetting', payload: {} },
+  ];
+
+  const warmSinglePublicEntry = (gasUrl: string, action: string, payload: Record<string, unknown>): Promise<void> => {
+    const cfg = GAS_PUBLIC_CACHE_TTL_MS[action];
+    if (!gasUrl || !cfg) return Promise.resolve();
+    const cleanPayload = normalizeProxyCachePayload(payload, true);
+    delete cleanPayload.forceFresh;
+    const reqKey = `${getGasEndpointCacheTag(gasUrl)}::pub::${action}::${JSON.stringify(cleanPayload)}`;
+    const existing = GAS_PROXY_READ_CACHE.get(reqKey);
+    if (existing && (Date.now() - existing.cachedAt) < cfg.ttlMs) return Promise.resolve();
+    if (GAS_PROXY_INFLIGHT.has(reqKey)) return Promise.resolve();
+    const warmGen = gasCacheGeneration;
+    const reqBody = JSON.stringify({ action, payload });
     const fetchWarmOnce = async (targetUrl: string) => {
       const upstream = await fetch(targetUrl, {
         method: 'POST',
@@ -2837,12 +2863,12 @@ async function startServer(): Promise<void> {
           'Content-Type': 'text/plain;charset=utf-8',
           Accept: 'application/json, text/plain, */*',
         },
-        body: JSON.stringify({ action: 'getPublicStats', payload: {} }),
+        body: reqBody,
       });
       const rawText = await upstream.text();
       const trimmed = rawText.trim();
       const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
-      const text = isJson ? sanitizeGasProxyResponseText('{"action":"getPublicStats"}', rawText) : rawText;
+      const text = isJson ? sanitizeGasProxyResponseText(reqBody, rawText) : rawText;
       return { ok: upstream.ok, status: upstream.status, text, isJson };
     };
     const warmPromise = fetchWarmOnce(gasUrl)
@@ -2861,17 +2887,17 @@ async function startServer(): Promise<void> {
             // keep initial response
           }
         }
-        if (finalRes.ok && finalRes.isJson) {
+        if (finalRes.ok && finalRes.isJson && warmGen === gasCacheGeneration) {
           try {
             const parsed = JSON.parse(finalRes.text);
             if (parsed && parsed.success === true) {
-              const resolvedKey = `${getGasEndpointCacheTag(resolvedUrl)}::pub::getPublicStats::{}`;
+              const resolvedKey = `${getGasEndpointCacheTag(resolvedUrl)}::pub::${action}::${JSON.stringify(cleanPayload)}`;
               GAS_PROXY_READ_CACHE.set(resolvedKey, {
                 status: finalRes.status,
                 text: finalRes.text,
                 cachedAt: Date.now(),
-                ttlMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.ttlMs,
-                swrMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.swrMs,
+                ttlMs: cfg.ttlMs,
+                swrMs: cfg.swrMs,
               });
             }
           } catch {
@@ -2881,10 +2907,33 @@ async function startServer(): Promise<void> {
         return { status: finalRes.status, text: finalRes.text, isJson: finalRes.isJson };
       })
       .finally(() => {
-        GAS_PROXY_INFLIGHT.delete(pubCacheKey);
+        GAS_PROXY_INFLIGHT.delete(reqKey);
       });
-    GAS_PROXY_INFLIGHT.set(pubCacheKey, warmPromise);
-    warmPromise.catch(() => {});
+    GAS_PROXY_INFLIGHT.set(reqKey, warmPromise);
+    return warmPromise.then(() => undefined).catch(() => undefined);
+  };
+
+  let publicCatalogWarmRunning = false;
+  const warmPublicCatalogCaches = (gasUrl: string): void => {
+    if (!gasUrl || publicCatalogWarmRunning) return;
+    lastGasWarmTs = Date.now();
+    publicCatalogWarmRunning = true;
+    void (async () => {
+      try {
+        // Warm public stats first so login/landing paints instantly, then remaining catalogs 3 at a time
+        await warmSinglePublicEntry(gasUrl, 'getPublicStats', {});
+        const rest = PUBLIC_WARM_TARGETS.slice(1);
+        for (let i = 0; i < rest.length; i += 3) {
+          await Promise.all(rest.slice(i, i + 3).map((t) => warmSinglePublicEntry(gasUrl, t.action, t.payload)));
+        }
+      } finally {
+        publicCatalogWarmRunning = false;
+      }
+    })();
+  };
+
+  const warmPublicStatsCache = (gasUrl: string): void => {
+    warmPublicCatalogCaches(gasUrl);
   };
 
   app.get('/api/gas-warm', (_req: Request, res: Response) => {
@@ -2893,19 +2942,19 @@ async function startServer(): Promise<void> {
     const pubCacheKey = `${getGasEndpointCacheTag(gasUrl)}::pub::getPublicStats::{}`;
     const existingCache = GAS_PROXY_READ_CACHE.get(pubCacheKey);
     const hasFreshCache = Boolean(existingCache && (now - existingCache.cachedAt) < existingCache.ttlMs);
-    if (gasUrl && !hasFreshCache && now - lastGasWarmTs > 45000) {
-      warmPublicStatsCache(gasUrl);
+    if (gasUrl && !hasFreshCache && now - lastGasWarmTs > 30000) {
+      warmPublicCatalogCaches(gasUrl);
     }
     res.json({ ok: true, proxyReady: Boolean(gasUrl) });
   });
 
-  // Gentle background keep-warm while portal has active traffic (avoids 6-10s Apps Script cold starts)
+  // Gentle background keep-warm while portal has active traffic (avoids 2-4s Apps Script cold reads)
   const keepWarmTimer = setInterval(() => {
     const now = Date.now();
     if (now - lastServerTrafficTs > 20 * 60 * 1000) return;
     if (now - lastGasWarmTs < 4 * 60 * 1000) return;
     const gasUrl = resolveGasEndpoint();
-    if (gasUrl) warmPublicStatsCache(gasUrl);
+    if (gasUrl) warmPublicCatalogCaches(gasUrl);
   }, 4 * 60 * 1000);
   if (typeof keepWarmTimer.unref === 'function') keepWarmTimer.unref();
 

@@ -101,7 +101,7 @@ test('UserFix14 Regression Guard: stealth curtain CSS, duration extraction, live
   const serverTs = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
 
   // Item 1: Tightened public stats cache & invalidation on auth/user mutations
-  assert.ok(serverTs.includes("getPublicStats: { ttlMs: 15000, swrMs: 60000 }"));
+  assert.ok(serverTs.includes("getPublicStats: { ttlMs: 30000, swrMs: 600000 }"));
   assert.ok(serverTs.includes('::pub::getPublicStats::'));
 
   // Item 2: Stealth pause curtain hides when playing & edge masks + control row present

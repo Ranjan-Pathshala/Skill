@@ -244,7 +244,28 @@ export const AUTH_NON_RETRY_ACTIONS = {
 export const _inFlightReadRequests = new Map();
 export const _inFlightWriteRequests = new Map();
 export const _shortReadCache = new Map();
+let _shortReadCacheGen = 0;
 export const SHORT_READ_CACHE_TTL_MS = 60000;
+export const SHORT_READ_CACHE_SWR_MS = 600000;
+export const SWR_READ_ACTIONS = {
+  getPublicStats: true,
+  getEvaluationRules: true,
+  getFeeConfig: true,
+  getHelpContacts: true,
+  getBooks: true,
+  getBookReviews: true,
+  getBookBundleEmiConfig: true,
+  getVideoCourses: true,
+  getLiveTests: true,
+  getMandatoryMobileVerificationSetting: true,
+  getLiveClasses: true,
+  getAdminSuitePrefs: true,
+  getStaffSecuritySettings: true,
+  getWhatsAppGatewayConfig: true,
+  getSystemAutomationStatus: true,
+  getActivityArchivalStatus: true,
+  getGranularAuditDiffs: true
+};
 
 export const QUEUEABLE_WRITE_ACTIONS = {
   'uploadMaterial': true,
@@ -4647,7 +4668,16 @@ export function buildReadCacheKey(action, payload) {
         const clean = {};
         if (payload && typeof payload === 'object') {
           Object.keys(payload).sort().forEach((k) => {
-            if (k === 'authSessionToken' || k === 'sessionToken' || k === 'authDeviceId' || k === 'deviceId') return;
+            if (
+              k === 'authSessionToken' ||
+              k === 'sessionToken' ||
+              k === 'authDeviceId' ||
+              k === 'deviceId' ||
+              k === '_isSwrBgRefresh' ||
+              k === '_quietBackground' ||
+              k === '_quietPrefetch' ||
+              k === '_keepAliveOnNav'
+            ) return;
             clean[k] = payload[k];
           });
         }
@@ -4659,6 +4689,8 @@ export function buildReadCacheKey(action, payload) {
 
 export function clearShortReadApiCache() {
       _shortReadCache.clear();
+      _shortReadCacheGen += 1;
+      _lastDashboardSyncOkTs = 0;
     }
 
 window.clearShortReadApiCache = clearShortReadApiCache;
@@ -4996,13 +5028,25 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         }
       }
 
+      const isSwrBgRefresh = Boolean(payload && payload._isSwrBgRefresh);
       const canShortCache = isReadAction && !NON_CACHEABLE_READ_ACTIONS[action] && !payload._bypassCache;
+      const readCacheGen = _shortReadCacheGen;
       const keepAliveEarly = Boolean(payload && payload._keepAliveOnNav);
       const cacheKey = canShortCache ? buildReadCacheKey(action, payload) : '';
       if (canShortCache) {
         const cached = _shortReadCache.get(cacheKey);
-        if (cached && (Date.now() - cached.ts) < SHORT_READ_CACHE_TTL_MS) {
-          return cached.data;
+        if (cached && !isSwrBgRefresh) {
+          const cacheAge = Date.now() - cached.ts;
+          if (cacheAge < SHORT_READ_CACHE_TTL_MS) {
+            return cached.data;
+          }
+          if (cacheAge < SHORT_READ_CACHE_SWR_MS && SWR_READ_ACTIONS[action] && !payload.forceFresh) {
+            if (!_inFlightReadRequests.has(cacheKey)) {
+              const bgPayload = { ...(payload || {}), _isSwrBgRefresh: true, _quietBackground: true, _keepAliveOnNav: true };
+              _coreApiCall(action, bgPayload, true, 0, 500, true).catch(() => {});
+            }
+            return cached.data;
+          }
         }
         const existingInFlight = _inFlightReadRequests.get(cacheKey);
         if (existingInFlight) {
@@ -5033,14 +5077,13 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
       );
       const useSilent = isExplicitSilent;
       const quietBackground = Boolean(payload && payload._quietBackground);
-      if (payload && Object.prototype.hasOwnProperty.call(payload, '_quietBackground')) {
-        delete payload._quietBackground;
-      }
       const didShowBgSync = Boolean(useSilent && portalState.currentUser && !ALWAYS_SILENT_ACTIONS[action] && !quietBackground);
       const isQuietPrefetchCall = Boolean(payload && payload._quietPrefetch);
-      if (payload && '_quietPrefetch' in payload) {
+      if (payload && ('_quietBackground' in payload || '_quietPrefetch' in payload || '_isSwrBgRefresh' in payload)) {
         payload = { ...payload };
+        delete payload._quietBackground;
         delete payload._quietPrefetch;
+        delete payload._isSwrBgRefresh;
       }
       let bgSyncIncremented = false;
       if (!useSilent) {
@@ -5623,11 +5666,14 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
             return _coreApiCall(action, nextPayload, useSilent, Math.max(0, retries - 1), Math.round(delay * 1.4), skipQueue);
           }
 
-          if (canShortCache && result && result.success) {
+          if (canShortCache && result && result.success && readCacheGen === _shortReadCacheGen) {
             _shortReadCache.set(cacheKey, { ts: Date.now(), data: result });
-            if (_shortReadCache.size > 40) {
+            if (_shortReadCache.size > 120) {
               const oldestKey = _shortReadCache.keys().next().value;
               if (oldestKey) _shortReadCache.delete(oldestKey);
+            }
+            if (isSwrBgRefresh) {
+              try { portalHooks.emit('afterSwrRefresh', action, payload, result); } catch (_swrHk) {}
             }
           }
 
@@ -8301,15 +8347,50 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     'uploadMaterial', 'updateMaterial', 'bulkUpdateMaterials', 'deleteMaterial', 'bulkDeleteMaterials', 'purgeExpiredMaterials',
     'createSubtab', 'deleteSubtab', 'renameSubtab', 'manageSubtab',
     'saveEvaluationRules', 'deleteEvaluationRule',
-    'saveScheduledLiveTests', 'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'deleteInstituteBatch',
+    'saveScheduledLiveTests', 'saveLiveRankAutoConfig', 'dispatchLiveTestAutoReminder',
+    'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'deleteInstituteBatch', 'saveBatchValidityMap',
+    'updateUserBatch', 'bulkUpdateUserBatches', 'bulkPromoteBatchUsers', 'updateUserRoleStatus', 'updateMemberAccessScope', 'bulkOnboardStudentsCsv', 'applyEnrollmentValidity', 'lockUserDevices',
     'updateMaintenanceSettings', 'updateBannerSettings', 'updateDashboardCustomBanner', 'updateDateSpecificBanners',
-    'saveBook', 'saveBookCoupons', 'deleteBook', 'submitBookOrder', 'updateBookOrderStatus', 'saveBookOrderTracking', 'requestBookRefund', 'reviewBookRefund',
-    'saveFeeConfig', 'submitStudentFeePayment', 'verifyFeePayment'
+    'saveSettings', 'saveStaffSecuritySettings', 'saveWhatsAppGatewayConfig', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'saveMandatoryMobileVerificationSetting',
+    'saveLiveClasses',
+    'saveBook', 'saveAdminBook', 'saveBookCoupons', 'saveAdminBookCoupon', 'saveBookBundleEmiConfig', 'deleteBook', 'submitBookOrder', 'updateBookOrderStatus', 'saveBookOrderTracking', 'requestBookRefund', 'submitBookRefundRequest', 'reviewBookRefund', 'saveBookReview',
+    'saveFeeConfig', 'saveFeeInstallmentRecord', 'submitStudentFeePayment', 'verifyFeePayment',
+    'submitFeedback', 'adminReplyFeedback',
+    'submitOutlineRequest', 'resolveOutlineRequest', 'replyWordOutlineRequest',
+    'uploadShorthandPad', 'saveShorthandPad', 'saveShorthandPadAnnotation', 'reviewShorthandPad', 'deleteShorthandPad',
+    'saveBatchGroupMessage', 'replyBatchGroupMessage', 'deleteBatchGroupMessage',
+    'updateProfile', 'saveParentDetails', 'updateOwnContactBeforeVerify', 'verifyMobileOtp'
+  ]);
+  const MATERIAL_MUTATION_ACTIONS = new Set([
+    'uploadMaterial', 'updateMaterial', 'bulkUpdateMaterials', 'deleteMaterial', 'bulkDeleteMaterials', 'purgeExpiredMaterials',
+    'createSubtab', 'deleteSubtab', 'renameSubtab', 'manageSubtab'
+  ]);
+  const ADMIN_CORE_MUTATION_ACTIONS = new Set([
+    'uploadMaterial', 'updateMaterial', 'bulkUpdateMaterials', 'deleteMaterial', 'bulkDeleteMaterials', 'purgeExpiredMaterials',
+    'createSubtab', 'deleteSubtab', 'renameSubtab', 'manageSubtab',
+    'saveEvaluationRules', 'deleteEvaluationRule', 'saveScheduledLiveTests', 'saveLiveRankAutoConfig',
+    'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'deleteInstituteBatch', 'saveBatchValidityMap',
+    'updateUserBatch', 'bulkUpdateUserBatches', 'bulkPromoteBatchUsers', 'updateUserRoleStatus', 'updateMemberAccessScope', 'bulkOnboardStudentsCsv', 'applyEnrollmentValidity', 'lockUserDevices',
+    'updateMaintenanceSettings', 'updateBannerSettings', 'updateDashboardCustomBanner', 'updateDateSpecificBanners',
+    'saveSettings', 'saveStaffSecuritySettings', 'saveWhatsAppGatewayConfig', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'saveMandatoryMobileVerificationSetting',
+    'saveFeeConfig', 'saveFeeInstallmentRecord', 'submitStudentFeePayment', 'verifyFeePayment',
+    'adminReplyFeedback', 'resolveOutlineRequest', 'replyWordOutlineRequest', 'reviewShorthandPad'
   ]);
   portalHooks.on('afterApiSuccess', (action) => {
     if (!CROSS_PORTAL_MUTATION_ACTIONS.has(action)) return;
-    try { _shortReadCache.clear(); } catch (_e) {}
+    // Synchronously invalidate all in-memory & persistent caches so no stale snapshot survives or blocks the next load
+    try { clearShortReadApiCache(); } catch (_e) {}
     try { localStorage.removeItem(FAST_CACHE_KEY); } catch (_e) {}
+    try {
+      if (typeof window.resetLoadedMaterialTabsCache === 'function') {
+        window.resetLoadedMaterialTabsCache({ clearSwr: MATERIAL_MUTATION_ACTIONS.has(action) });
+      }
+    } catch (_e) {}
+    try {
+      if (typeof window.invalidateAdminCachesAndCooldowns === 'function') {
+        window.invalidateAdminCachesAndCooldowns(action);
+      }
+    } catch (_e) {}
     try {
       const ltGrid = document.getElementById('dedicated-livetests-grid');
       if (ltGrid) delete ltGrid.dataset.rpRenderSig;
@@ -8318,7 +8399,6 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     if (window._rpCrossPortalSyncTimer) clearTimeout(window._rpCrossPortalSyncTimer);
     window._rpCrossPortalSyncTimer = setTimeout(() => {
       const curTab = String(portalState.activeTab || '').toLowerCase();
-      try { if (typeof window.resetLoadedMaterialTabsCache === 'function') window.resetLoadedMaterialTabsCache(); } catch (_e) {}
       try { if (curTab === 'dashboard' && typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere(); } catch (_e) {}
       try { if (curTab === 'livetests' && typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab(); } catch (_e) {}
       try { if (curTab === 'cbttest' && typeof renderCbtTestCatalog === 'function' && !window.isCbtExamActive) renderCbtTestCatalog(); } catch (_e) {}
@@ -8326,7 +8406,31 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
       try { if ((curTab === 'pdf' || curTab === 'audio') && typeof renderMaterialsList === 'function') renderMaterialsList(curTab, portalState.currentSubtabFilter?.[curTab] || 'ALL'); } catch (_e) {}
       try { if (curTab === 'words' && typeof renderWords === 'function') renderWords(); } catch (_e) {}
       try { if (curTab === 'videocourse' && typeof renderVideoCourseView === 'function') renderVideoCourseView(); } catch (_e) {}
+      try {
+        if (curTab === 'admin' && ADMIN_CORE_MUTATION_ACTIONS.has(action) && !window._isLoadingAdminData && typeof window.loadAdminData === 'function') {
+          window.loadAdminData(true, { forceFresh: true });
+        }
+      } catch (_e) {}
       try { syncPortalDataInBackground(true); } catch (_e) {}
     }, 350);
+  });
+
+  // Notify active views whenever a silent background SWR refresh completes so stale values update without manual reload
+  portalHooks.on('afterSwrRefresh', (action, _payload, res) => {
+    if (!res || !res.success) return;
+    try {
+      const curTab = String(portalState.activeTab || '').toLowerCase();
+      if (action === 'getPublicStats' && typeof window.applyPublicFooterStats === 'function') {
+        window.applyPublicFooterStats(res);
+      } else if (action === 'getEvaluationRules' && res.rules && typeof portalState.allEvaluationRules === 'object') {
+        portalState.allEvaluationRules = res.rules;
+      } else if (action === 'getLiveClasses' && curTab === 'admin' && typeof window.loadAdminLiveClasses === 'function') {
+        window._rpAdminLiveClassesLastFetchedAt = Date.now();
+      } else if (action === 'getBooks' && curTab === 'books' && typeof window.renderBookStoreView === 'function') {
+        window.renderBookStoreView();
+      } else if (action === 'getHelpContacts' && curTab === 'feedback' && typeof renderHelpAdminContacts === 'function') {
+        renderHelpAdminContacts();
+      }
+    } catch (_swrUiErr) {}
   });
 }

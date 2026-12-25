@@ -88,7 +88,7 @@ test('Login & initial data loading avoid GAS lock contention and hydrate warm ca
   assert.ok(navJs.includes("['login-identifier', 'login-password'].forEach"), 'login input focus must pre-warm GAS proxy');
 
   assert.ok(apiJs.includes('!hasRulesAlready && !_inFlightDashboardSyncPromise && typeof ensureEvaluationRulesHydrated'), 'initApp must skip redundant rules fetch when already hydrated or dashboard sync is running');
-  assert.ok(serverTs.includes('getPublicStats: { ttlMs: 15000, swrMs: 60000 }'), 'getPublicStats SWR window should keep footer stats snappy');
-  assert.ok(serverTs.includes('getDashboardData: { ttlMs: 60000, swrMs: 900000 }'), 'getDashboardData SWR window should serve warm responses immediately');
-  assert.ok(serverTs.includes('getMaterials: { ttlMs: 120000, swrMs: 900000 }'), 'getMaterials SWR window should serve warm responses immediately');
+  assert.ok(serverTs.includes('getPublicStats: { ttlMs: 30000, swrMs: 600000 }'), 'getPublicStats SWR window should keep footer stats snappy');
+  assert.ok(serverTs.includes('getDashboardData: { ttlMs: 90000, swrMs: 1800000 }'), 'getDashboardData SWR window should serve warm responses immediately');
+  assert.ok(serverTs.includes('getMaterials: { ttlMs: 180000, swrMs: 1800000 }'), 'getMaterials SWR window should serve warm responses immediately');
 });

@@ -1798,6 +1798,9 @@ let _adminBookCouponsList = [];
 let _adminBooksActiveSection = 'catalog';
 let _adminBooksLastFetchedAt = 0;
 let _inFlightAdminBooksFetch = null;
+if (typeof window !== 'undefined') {
+  window._rpAdminBooksInvalidate = () => { _adminBooksLastFetchedAt = 0; };
+}
 
 export function switchAdminBooksSection(section = 'catalog', btnEl = null) {
   _adminBooksActiveSection = section || 'all';

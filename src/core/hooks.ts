@@ -35,7 +35,8 @@ export type PortalHookName =
   | 'afterCbtNavigatePrev'
   | 'beforeCbtSubmit'
   | 'afterCbtSubmit'
-  | 'afterApiSuccess';
+  | 'afterApiSuccess'
+  | 'afterSwrRefresh';
 
 export type PortalHookListener = (...args: unknown[]) => unknown;
 

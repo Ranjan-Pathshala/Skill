@@ -123,6 +123,11 @@ const TRANSPORT_META_KEYS = new Set<string>([
   'deviceId',
   'deviceName',
   'authDeviceName',
+  '_clientIp',
+  '_isSwrBgRefresh',
+  '_quietBackground',
+  '_quietPrefetch',
+  '_keepAliveOnNav',
 ]);
 
 const PUBLIC_EXTRA_STRIP_KEYS = new Set<string>([

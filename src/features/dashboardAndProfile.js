@@ -4434,9 +4434,31 @@ export function getStreamMountTargetForMaterialType(type) {
 const _loadedMaterialTabsState = {};
 const _inFlightMaterialChecks = {};
 
-export function resetLoadedMaterialTabsCache() {
+export function clearAllMaterialSwrCaches() {
+      try {
+        Object.keys(_matSwrWriteTimers).forEach((k) => {
+          clearTimeout(_matSwrWriteTimers[k]);
+          delete _matSwrWriteTimers[k];
+        });
+      } catch (_tErr) {}
+      try {
+        if (typeof localStorage !== 'undefined') {
+          const toRemove = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(MAT_SWR_KEY_PREFIX)) toRemove.push(k);
+          }
+          toRemove.forEach((k) => localStorage.removeItem(k));
+        }
+      } catch (_lErr) {}
+    }
+
+export function resetLoadedMaterialTabsCache(options = {}) {
       Object.keys(_loadedMaterialTabsState).forEach((k) => { delete _loadedMaterialTabsState[k]; });
       Object.keys(_inFlightMaterialChecks).forEach((k) => { delete _inFlightMaterialChecks[k]; });
+      if (options && options.clearSwr) {
+        clearAllMaterialSwrCaches();
+      }
       _hwCalViewYear = null;
       _hwCalViewMonth = null;
       _hwUserSelectedDate = false;
@@ -4446,6 +4468,7 @@ export function resetLoadedMaterialTabsCache() {
     }
 if (typeof window !== 'undefined') {
       window.resetLoadedMaterialTabsCache = resetLoadedMaterialTabsCache;
+      window.clearAllMaterialSwrCaches = clearAllMaterialSwrCaches;
     }
 
 function buildMaterialsTypeSignature(normType, matsList, subtabsList) {

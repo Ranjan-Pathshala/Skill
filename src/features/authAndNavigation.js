@@ -2476,9 +2476,6 @@ export async function handleLoginSubmit() {
           }
 
           completePortalLoginSuccess(candidateUser, password, true);
-          if (typeof fetchPublicFooterStats === 'function') {
-            setTimeout(() => fetchPublicFooterStats(true), 600);
-          }
           return;
         }
 

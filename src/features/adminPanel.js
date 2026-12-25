@@ -121,8 +121,11 @@ function hydrateAdminDataFromFastCache() {
     if (parsed.ownerId && uid && parsed.ownerId !== uid) return false;
     portalState.adminData = parsed.data;
     const savedAtMs = Number(parsed.savedAt || 0);
-    if (savedAtMs > 0 && Array.isArray(parsed.data.users)) {
-      _lastAdminDataLoadedAt = Math.max(_lastAdminDataLoadedAt, savedAtMs);
+    // Only treat fast cache as fresh enough to throttle sync if BOTH users AND materials are present, and cap freshness at 60s
+    const hasCoreArrays = Array.isArray(parsed.data.users) && parsed.data.users.length > 0 && Array.isArray(parsed.data.materials) && parsed.data.materials.length > 0;
+    if (savedAtMs > 0 && hasCoreArrays) {
+      const cappedAt = Math.min(savedAtMs, Date.now() - 120000);
+      _lastAdminDataLoadedAt = Math.max(_lastAdminDataLoadedAt, cappedAt);
       _hasLoadedAdminDataOnce = true;
     }
     if (Array.isArray(parsed.data.materials) && parsed.data.materials.length > 0 && (!Array.isArray(portalState.materialsData) || portalState.materialsData.length === 0)) {
@@ -173,6 +176,26 @@ function saveAdminDataToFastCache(dataObj) {
       flush();
     }
   }, 450);
+}
+
+export function invalidateAdminCachesAndCooldowns(_action = '') {
+  _lastAdminDataLoadedAt = 0;
+  if (_adminFastCacheTimer) {
+    clearTimeout(_adminFastCacheTimer);
+    _adminFastCacheTimer = null;
+  }
+  try { localStorage.removeItem(ADMIN_FAST_CACHE_KEY); } catch (_e) {}
+  try { _adminOutlineRequestsLastFetchedAt = 0; } catch (_e) {}
+  try { if (typeof window._rpAdminBooksInvalidate === 'function') window._rpAdminBooksInvalidate(); } catch (_e) {}
+  try {
+    window._rpFeeHistoryLastFetchedAtMs = 0;
+    window._rpAdminStaffSecLastFetchedAt = 0;
+    window._rpAdminLiveClassesLastFetchedAt = 0;
+    window._lastLeaderboardFetchAtMs = 0;
+  } catch (_e) {}
+}
+if (typeof window !== 'undefined') {
+  window.invalidateAdminCachesAndCooldowns = invalidateAdminCachesAndCooldowns;
 }
 
 export async function loadAdminData(silentOrForce = false, options = {}) {
@@ -9583,7 +9606,10 @@ export async function handleAdminMaterialUpload() {
             const targetPools = new Set();
             if (Array.isArray(portalState.materialsData)) targetPools.add(portalState.materialsData);
             if (portalState.globalData && Array.isArray(portalState.globalData.materials)) targetPools.add(portalState.globalData.materials);
-            if (portalState.adminData && Array.isArray(portalState.adminData.materials)) targetPools.add(portalState.adminData.materials);
+            if (portalState.adminData) {
+              if (!Array.isArray(portalState.adminData.materials)) portalState.adminData.materials = [];
+              targetPools.add(portalState.adminData.materials);
+            }
             targetPools.forEach((arr) => {
               const dupIdx = arr.findIndex(x => String(x.ID || x.id || '').trim() === resolvedMatId);
               if (dupIdx === -1) arr.unshift(newMatObj);
@@ -9617,6 +9643,7 @@ export async function handleAdminMaterialUpload() {
               });
             }
           }
+          _lastAdminDataLoadedAt = 0;
           saveFastPortalCache();
           saveAdminDataToFastCache(portalState.adminData);
           if (typeof renderAdminMaterialsTable === 'function') renderAdminMaterialsTable();
@@ -11003,9 +11030,11 @@ export async function applyBulkUpdateSelectedMaterials() {
             if (el) el.value = '';
           });
           selectedAdminMaterialIds.clear();
+          _lastAdminDataLoadedAt = 0;
           saveFastPortalCache();
+          saveAdminDataToFastCache(portalState.adminData);
           renderAdminMaterialsTable();
-          loadAdminData(true);
+          loadAdminData(true, { forceFresh: true });
         }
       } finally {
         if (applyBtn) {
@@ -11090,10 +11119,15 @@ export async function confirmBulkDeleteSelectedMaterials() {
           if (Array.isArray(portalState.materialsData)) {
             portalState.materialsData = portalState.materialsData.filter(m => !delSet.has(String(m.ID)));
           }
+          if (portalState.globalData && Array.isArray(portalState.globalData.materials)) {
+            portalState.globalData.materials = portalState.globalData.materials.filter(m => !delSet.has(String(m.ID)));
+          }
           selectedAdminMaterialIds.clear();
+          _lastAdminDataLoadedAt = 0;
           saveFastPortalCache();
+          saveAdminDataToFastCache(portalState.adminData);
           renderAdminMaterialsTable();
-          loadAdminData(true);
+          loadAdminData(true, { forceFresh: true });
         }
       } finally {
         if (delBtn) {
@@ -12030,6 +12064,10 @@ export function renderAdminMaterialsTable() {
 
       if (paginatedList.length === 0) {
         updateAdminMaterialsBulkBarUI();
+        if (window._isLoadingAdminData && !search) {
+          container.innerHTML = `<div class="rp-catalog-loading-state" style="padding:36px 20px; text-align:center; color:var(--text-muted);"><span class="mini-spin" style="display:inline-block; margin-right:8px;"></span>Loading uploaded study materials…</div>`;
+          return;
+        }
         container.innerHTML = window.buildRpEmptyStateHtml(
           'No materials match filters',
           search ? `No materials matched "${escapeHtml(search)}". Clear or reset filters to view all items.` : 'Upload your first audio dictation, typing passage, PDF, Pitman plate, Video Course, or CBT exam above.',
@@ -12253,6 +12291,9 @@ export async function quickUpdateAdminMaterialDownloadPerm(id, newSpec) {
           showToast(res.message || 'Forbidden: Could not update download permission.', true);
           return;
         }
+        _lastAdminDataLoadedAt = 0;
+        saveFastPortalCache();
+        saveAdminDataToFastCache(portalState.adminData);
         showToast(`Download permission updated to ${cleanSpec === 'No' ? 'View-Only (No Download)' : cleanSpec}!`);
       } catch (_err) {
         distinctLists.forEach((arr) => applySpecToList(arr, prevPdfDownloadable, prevExtraMetaJson));
@@ -12341,9 +12382,11 @@ export async function deleteMaterialItem(id, skipConfirm = false) {
         if (portalState.globalData && Array.isArray(portalState.globalData.materials)) {
           portalState.globalData.materials = portalState.globalData.materials.filter(m => String(m.ID || m.id || '').trim() !== delId);
         }
+        _lastAdminDataLoadedAt = 0;
         saveFastPortalCache();
+        saveAdminDataToFastCache(portalState.adminData);
         renderAdminMaterialsTable();
-        loadAdminData(true);
+        loadAdminData(true, { forceFresh: true });
       }
       });
     }
