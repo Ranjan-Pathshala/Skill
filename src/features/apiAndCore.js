@@ -2899,7 +2899,7 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
                 if (activeBgSyncCount === 0 && pill) {
                   pill.style.display = 'none';
                 }
-              }, 1500);
+              }, 900);
             } else {
               pill.style.display = 'none';
             }

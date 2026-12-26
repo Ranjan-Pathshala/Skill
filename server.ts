@@ -2425,6 +2425,8 @@ function sendJsonWithOptionalGzip(req: Request, res: Response, status: number, t
 
 async function handleGasProxy(req: Request, res: Response): Promise<void> {
   const originHeader = String(req.headers.origin || '').trim();
+  const refererHeader = String(req.headers.referer || '').trim();
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
   const reqHost = getRequestHost(req);
   if (originHeader && reqHost) {
     let sameOrigin = false;
@@ -2436,6 +2438,23 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
     if (!sameOrigin) {
       res.status(403).json({ success: false, message: 'Cross-origin request blocked.' });
       return;
+    }
+  } else if (!originHeader && reqHost) {
+    if (secFetchSite === 'cross-site') {
+      res.status(403).json({ success: false, message: 'Cross-origin request blocked.' });
+      return;
+    }
+    if (refererHeader) {
+      let sameReferer = false;
+      try {
+        sameReferer = new URL(refererHeader).host.toLowerCase() === reqHost;
+      } catch {
+        sameReferer = false;
+      }
+      if (!sameReferer) {
+        res.status(403).json({ success: false, message: 'Cross-origin request blocked.' });
+        return;
+      }
     }
   }
   lastServerTrafficTs = Date.now();
@@ -2735,20 +2754,28 @@ async function startServer(): Promise<void> {
     const warmGen = gasCacheGeneration;
     const reqBody = JSON.stringify({ action, payload });
     const fetchWarmOnce = async (targetUrl: string) => {
-      const upstream = await fetch(targetUrl, {
-        method: 'POST',
-        redirect: 'follow',
-        headers: {
-          'Content-Type': 'text/plain;charset=utf-8',
-          Accept: 'application/json, text/plain, */*',
-        },
-        body: reqBody,
-      });
-      const rawText = await upstream.text();
-      const trimmed = rawText.trim();
-      const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
-      const text = isJson ? sanitizeGasProxyResponseText(reqBody, rawText) : rawText;
-      return { ok: upstream.ok, status: upstream.status, text, isJson };
+      const warmCtrl = new AbortController();
+      const warmTimer = setTimeout(() => warmCtrl.abort(), 18000);
+      if (typeof warmTimer.unref === 'function') warmTimer.unref();
+      try {
+        const upstream = await fetch(targetUrl, {
+          method: 'POST',
+          redirect: 'follow',
+          signal: warmCtrl.signal,
+          headers: {
+            'Content-Type': 'text/plain;charset=utf-8',
+            Accept: 'application/json, text/plain, */*',
+          },
+          body: reqBody,
+        });
+        const rawText = await upstream.text();
+        const trimmed = rawText.trim();
+        const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+        const text = isJson ? sanitizeGasProxyResponseText(reqBody, rawText) : rawText;
+        return { ok: upstream.ok, status: upstream.status, text, isJson };
+      } finally {
+        clearTimeout(warmTimer);
+      }
     };
     const warmPromise = fetchWarmOnce(gasUrl)
       .then(async (resObj) => {
@@ -3101,10 +3128,10 @@ async function startServer(): Promise<void> {
             for (const name of entries) {
               if (!/\.(?:js|css)$/i.test(name)) continue;
               const reqUrl = `http://127.0.0.1:${PORT}/assets/${encodeURIComponent(name)}`;
-              await fetch(reqUrl, { headers: { 'Accept-Encoding': 'br' } }).then((r) => r.arrayBuffer()).catch(() => undefined);
+              await fetch(reqUrl, { headers: { 'Accept-Encoding': 'br' }, signal: AbortSignal.timeout(5000) }).then((r) => r.arrayBuffer()).catch(() => undefined);
             }
           }
-          await fetch(`http://127.0.0.1:${PORT}/`, { headers: { 'Accept-Encoding': 'br' } }).then((r) => r.arrayBuffer()).catch(() => undefined);
+          await fetch(`http://127.0.0.1:${PORT}/`, { headers: { 'Accept-Encoding': 'br' }, signal: AbortSignal.timeout(5000) }).then((r) => r.arrayBuffer()).catch(() => undefined);
         } catch {
           // ignore non-critical static warmup errors
         }

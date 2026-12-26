@@ -110,7 +110,7 @@ function seedAdminDataFromGlobalDataIfEmpty() {
 
 function hydrateAdminDataFromFastCache() {
   try {
-    if (portalState.adminData && Array.isArray(portalState.adminData.users) && portalState.adminData.users.length > 0) {
+    if (portalState.adminData && ((Array.isArray(portalState.adminData.users) && portalState.adminData.users.length > 0) || (Array.isArray(portalState.adminData.materials) && portalState.adminData.materials.length > 0))) {
       return true;
     }
     const raw = localStorage.getItem(ADMIN_FAST_CACHE_KEY);
@@ -483,9 +483,10 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
         try { populateAllBatchSelectDropdowns(true); } catch (_pbErr) {}
       }
       const activeSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
-      const activeSubKey = activeSubBtn?.getAttribute('data-admin-subtab') || 'content';
+      const activeSubKey = (activeSubBtn && activeSubBtn.style.display !== 'none') ? activeSubBtn.getAttribute('data-admin-subtab') : '';
       requestAnimationFrame(() => {
         if (portalState.activeTab !== 'admin') return;
+        if (!activeSubKey) return;
         try {
           if (activeSubKey === 'content') {
             populateAdminSubtabsDropdown();
@@ -841,7 +842,10 @@ export function applyAdminTabPermissions() {
   }
 
   const activeBtn = bar.querySelector('.subtab-btn.active');
-  if (activeBtn && activeBtn.style.display === 'none' && firstAllowedTab) {
+  if (permittedCount === 0) {
+    document.querySelectorAll('#view-admin .admin-tab-body').forEach(b => { b.style.display = 'none'; });
+    bar.querySelectorAll('.subtab-btn').forEach(b => b.classList.remove('active'));
+  } else if ((!activeBtn || activeBtn.style.display === 'none') && firstAllowedTab) {
     switchAdminTab(firstAllowedTab, firstAllowedBtn);
   }
   if (typeof window.initAdminSubtabsHorizontalScroll === 'function') {

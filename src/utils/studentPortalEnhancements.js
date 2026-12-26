@@ -420,8 +420,15 @@ export function renderDashboardInsightsAndChecklist() {
   const hasTest = hist.length > 0;
   const allDone = hasBatch && hasTest && weakDone;
 
+  const primaryOnboarding = typeof document !== 'undefined' ? document.getElementById('dash-onboarding-checklist-card') : null;
+  const primaryOnboardingVisible = Boolean(
+    primaryOnboarding &&
+    primaryOnboarding.style.display !== 'none' &&
+    primaryOnboarding.innerHTML.trim().length > 0
+  );
+
   let checklistHtml = '';
-  if (!dismissed && !allDone && hist.length < 3) {
+  if (!dismissed && !allDone && hist.length < 3 && !primaryOnboardingVisible) {
     checklistHtml = `
       <div id="rp-onboard-checklist-card" class="rp-hub-card rp-onboard-card">
         <div class="rp-hub-head">

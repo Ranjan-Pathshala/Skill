@@ -1237,6 +1237,12 @@ export function renderDashboardOnboardingChecklist() {
       }
 
       card.style.display = 'block';
+      const secondaryOnboard = document.getElementById('rp-onboard-checklist-card');
+      if (secondaryOnboard) {
+        const stripParent = secondaryOnboard.parentElement;
+        secondaryOnboard.remove();
+        if (stripParent) stripParent.classList.remove('has-checklist');
+      }
       card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
           <div>

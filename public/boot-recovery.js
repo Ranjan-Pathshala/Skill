@@ -1,7 +1,10 @@
 (function () {
   try {
     var clearAndReload = function (isManual) {
+      var fired = false;
       var go = function () {
+        if (fired) return;
+        fired = true;
         window.location.reload();
       };
       try {
@@ -12,6 +15,7 @@
       } catch (_rf) {}
       try {
         if ('caches' in window) {
+          setTimeout(go, 400);
           caches
             .keys()
             .then(function (ks) {

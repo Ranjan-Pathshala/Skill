@@ -337,7 +337,7 @@ export function isStudentPortalTabAllowedForCurrentUser(tabName) {
     norm === 'analytics'
   ) return true;
   if (!portalState.currentUser) return true;
-  const monitorsMap = portalState.globalData?.batchMonitors || portalState.adminData?.batchMonitors || null;
+  const monitorsMap = portalState.globalData?.batchMonitorsMap || portalState.globalData?.batchMonitors || portalState.adminData?.batchMonitorsMap || portalState.adminData?.batchMonitors || null;
   if ((norm === 'batchhub' || norm === 'attendance-matrix' || norm === 'batch-leaderboard') && isUserBatchMonitor(portalState.currentUser, monitorsMap)) {
     return true;
   }
@@ -352,7 +352,7 @@ export function applyStudentPortalTabPermissions() {
     if (authTabsList) authTabsList.style.setProperty('display', 'flex', 'important');
     const roleStr = String(portalState.currentUser.role || portalState.currentUser.Role || 'user').toLowerCase().trim();
     const isAdminOrSuper = roleStr === 'admin' || roleStr === 'superadmin';
-    const monitorsMap = portalState.globalData?.batchMonitors || portalState.adminData?.batchMonitors || null;
+    const monitorsMap = portalState.globalData?.batchMonitorsMap || portalState.globalData?.batchMonitors || portalState.adminData?.batchMonitorsMap || portalState.adminData?.batchMonitors || null;
     const isMonitor = isUserBatchMonitor(portalState.currentUser, monitorsMap);
     const allowed = new Set(getAllowedStudentPortalTabsForUser(portalState.currentUser));
     // Core navigation tabs must never disappear from the menu
@@ -366,7 +366,12 @@ export function applyStudentPortalTabPermissions() {
     navBtns.forEach(btn => {
       const t = String(btn.getAttribute('data-tab') || '').toLowerCase().trim();
       if (!t || t === 'admin' || t === 'analytics') {
-        if (t === 'admin' && isAdminOrSuper) visibleCount++;
+        if (t === 'admin' || t === 'analytics') {
+          btn.style.display = isAdminOrSuper ? 'flex' : 'none';
+          const adminLi = btn.closest('li');
+          if (adminLi) adminLi.style.display = isAdminOrSuper ? '' : 'none';
+          if (t === 'admin' && isAdminOrSuper) visibleCount++;
+        }
         return;
       }
       const isAllowed = allowed.has(t);
@@ -966,7 +971,7 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
     } else if (tabName === 'profile') {
       if (typeof syncProfileTabUI === 'function') syncProfileTabUI();
       if (typeof window.renderProfileFeesSection === 'function') window.renderProfileFeesSection(false);
-      syncPortalDataInBackground(false);
+      syncPortalDataInBackground(true);
     } else if (tabName === 'buy-plans') {
       if (typeof window.refreshBuyPlansView === 'function') window.refreshBuyPlansView(false);
     } else if (tabName === 'books') {
@@ -979,20 +984,22 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
       const renderMountedAdminNow = (skipLoad = false) => {
         if (typeof applyAdminTabPermissions === 'function') applyAdminTabPermissions();
         const activeSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
-        const activeSubKey = activeSubBtn?.getAttribute('data-admin-subtab') || 'content';
-        try {
-          if (activeSubKey === 'content') {
-            renderAdminMaterialsTable();
-            adjustAdminUploadForm();
-          } else if (typeof window.triggerAdminRenderer === 'function') {
-            window.triggerAdminRenderer(activeSubKey);
-          } else if (activeSubKey === 'users') {
-            renderAdminUsers();
-          } else if (activeSubKey === 'fees' && typeof window.renderAdminFeesManager === 'function') {
-            const needsFeesFetch = !portalState.adminData?.feeConfig || !Array.isArray(portalState.adminData?.feeLedger);
-            window.renderAdminFeesManager(needsFeesFetch);
-          }
-        } catch (e) {}
+        const activeSubKey = (activeSubBtn && activeSubBtn.style.display !== 'none') ? activeSubBtn.getAttribute('data-admin-subtab') : '';
+        if (activeSubKey) {
+          try {
+            if (activeSubKey === 'content') {
+              renderAdminMaterialsTable();
+              adjustAdminUploadForm();
+            } else if (typeof window.triggerAdminRenderer === 'function') {
+              window.triggerAdminRenderer(activeSubKey);
+            } else if (activeSubKey === 'users') {
+              renderAdminUsers();
+            } else if (activeSubKey === 'fees' && typeof window.renderAdminFeesManager === 'function') {
+              const needsFeesFetch = !portalState.adminData?.feeConfig || !Array.isArray(portalState.adminData?.feeLedger);
+              window.renderAdminFeesManager(needsFeesFetch);
+            }
+          } catch (e) {}
+        }
         if (!skipLoad) loadAdminData(true);
       };
       if (isAdminViewMounted()) {

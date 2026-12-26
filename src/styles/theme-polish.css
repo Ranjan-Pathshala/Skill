@@ -156,20 +156,16 @@
     transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, width 0.2s ease;
   }
 
-  /* Elevated Auth Hero & Dashboard Hero with Architectural Mesh + Subtle Motion */
+  /* Elevated Auth Hero & Dashboard Hero (avoid hard box-edge gradient clipping on #view-auth) */
   #view-auth {
-    background:
-      radial-gradient(ellipse 80% 50% at 15% 0%, rgba(29, 78, 216, 0.08), transparent 60%),
-      radial-gradient(ellipse 70% 50% at 90% 100%, rgba(8, 145, 178, 0.07), transparent 55%);
+    background: transparent;
     min-height: calc(100vh - 118px);
     padding: 24px 16px;
     align-items: center;
     justify-content: center;
   }
   [data-theme="dark"] #view-auth {
-    background:
-      radial-gradient(ellipse 80% 50% at 15% 0%, rgba(59, 130, 246, 0.14), transparent 60%),
-      radial-gradient(ellipse 70% 50% at 90% 100%, rgba(34, 211, 238, 0.09), transparent 55%);
+    background: transparent;
   }
 
   .rp-saas-auth-shell {
@@ -10287,12 +10283,23 @@ body.dark-mode .rp-best-score-chip {
   font-size: 9.5px;
   font-weight: 700;
 }
+.rp-spark-card .rp-hub-head {
+  flex-wrap: wrap;
+}
 .rp-spark-legend {
   display: inline-flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
   font-size: 10.5px;
   font-weight: 700;
   color: var(--text-muted, #64748b);
+  flex-shrink: 0;
+}
+.rp-spark-legend > span {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
 }
 .rp-dot-acc,
 .rp-dot-wpm {
@@ -14454,5 +14461,41 @@ body.dark-mode #admin-live-tests-table-container .table-responsive > table thead
   }
   #homework-count-below-date {
     justify-content: flex-start !important;
+  }
+}
+
+.rp-exam-goal-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+#weekly-study-planner-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+@media (max-width: 768px) {
+  .rp-exam-goal-controls {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .rp-exam-goal-controls > select,
+  .rp-exam-goal-controls > input[type="date"] {
+    flex: 1 1 180px;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  #bg-sync-status-pill {
+    bottom: 12px !important;
+    right: 12px !important;
+    padding: 5px 11px !important;
+    font-size: 10.5px !important;
+    max-width: calc(100vw - 24px) !important;
+    opacity: 0.94;
   }
 }

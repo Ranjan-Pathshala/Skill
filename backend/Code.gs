@@ -5828,7 +5828,7 @@ function sendPortalEmailNotification(toEmail, subject, plainBody, htmlBody, fall
   if (finalPlain.indexOf(greet.plainLine) === -1) {
     finalPlain = greet.plainLine + '\n\n' + finalPlain;
   }
-  var baseHtml = htmlBody || String(plainBody || '').replace(/\n/g, '<br>');
+  var baseHtml = htmlBody || escapeTelegramHtml(String(plainBody || '')).replace(/\n/g, '<br>');
   var finalHtml = greet.htmlBanner + baseHtml;
   try {
     MailApp.sendEmail({
