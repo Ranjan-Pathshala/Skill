@@ -859,7 +859,7 @@ export function printOrDownloadOfficialCertificate() {
       document.body.appendChild(printFrame);
       const doc = printFrame.contentWindow.document;
       doc.open();
-      doc.write(`<!DOCTYPE html><html><head><title>${document.title}</title><style>@page { size: landscape; margin: 12mm; } body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; margin: 0; padding: 10px; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }</style></head><body>${printContents}</body></html>`);
+      doc.write(`<!DOCTYPE html><html><head><title>${escapeHtml(document.title)}</title><style>@page { size: landscape; margin: 12mm; } body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; margin: 0; padding: 10px; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }</style></head><body>${printContents}</body></html>`);
       doc.close();
       setTimeout(() => {
         printFrame.contentWindow.focus();

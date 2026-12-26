@@ -11746,12 +11746,12 @@ window.setDictationAudioLoadingState = function(isLoading, labelText, pct) {
           statusBadge.style.color = '#0284c7';
           statusBadge.style.background = 'rgba(2,132,199,0.12)';
           statusBadge.style.borderColor = 'rgba(2,132,199,0.32)';
-          statusBadge.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="font-size: 10px;"></i> ${label}`;
+          statusBadge.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="font-size: 10px;"></i> ${escapeHtml(label)}`;
         } else {
           statusBadge.style.color = '#059669';
           statusBadge.style.background = 'rgba(16,185,129,0.12)';
           statusBadge.style.borderColor = 'rgba(16,185,129,0.3)';
-          statusBadge.innerHTML = `<i class="fa-solid fa-circle-check" style="font-size: 10px;"></i> ${label}`;
+          statusBadge.innerHTML = `<i class="fa-solid fa-circle-check" style="font-size: 10px;"></i> ${escapeHtml(label)}`;
         }
       }
       if (playBtn && !isLiveLocked) {
@@ -16288,7 +16288,7 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
       }
       if (verifyBadge) {
         verifyBadge.style.color = '#059669';
-        verifyBadge.innerHTML = `<i class="fa-solid fa-wave-square"></i> ${mediaInfo.label}`;
+        verifyBadge.innerHTML = `<i class="fa-solid fa-wave-square"></i> ${escapeHtml(mediaInfo.label)}`;
       }
       if (synthBadge) {
         synthBadge.style.color = '#059669';

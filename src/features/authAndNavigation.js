@@ -1672,7 +1672,7 @@ const RP_ONLINE_POLICIES_COPY = {
   privacy: {
     title: 'Privacy Policy — RP Skill | Ranjan Pathshala',
     html: `
-      <p><strong>1. Data Collected:</strong> We collect your Name, Email ID, 10-digit Mobile Number, Parent/Guardian Contact Details (for weekly progress alerts), Test History, Typing Metrics, Shorthand Pad photo uploads, and Book Shipping Addresses solely to operate online coaching and ship ordered physical books.</p>
+      <p><strong>1. Data Collected:</strong> We collect your Name, Email ID, 10-digit Mobile Number, Test History, Typing Metrics, Shorthand Pad photo uploads, and Book Shipping Addresses solely to operate online coaching, send opted-in progress summaries, and ship ordered physical books.</p>
       <p><strong>2. Security &amp; Access:</strong> Passwords are stored using salted cryptographic hashes and never sent in plain text. Personal data is never sold to third parties. Session IP &amp; browser metadata are logged solely to enforce single-session account security and detect unauthorized account sharing.</p>
       <p><strong>3. Contact &amp; Corrections:</strong> You can update your profile or request assistance anytime through the in-app Student Help Desk.</p>
     `
@@ -1695,7 +1695,7 @@ export function openOnlinePolicyModal(tabKey = 'terms') {
   const key = RP_ONLINE_POLICIES_COPY[tabKey] ? tabKey : 'terms';
   const entry = RP_ONLINE_POLICIES_COPY[key];
   if (titleEl) {
-    titleEl.innerHTML = `<i class="fa-solid fa-scale-balanced" style="color: var(--primary);"></i> ${entry.title}`;
+    titleEl.innerHTML = `<i class="fa-solid fa-scale-balanced" style="color: var(--primary);"></i> ${escapeHtml(entry.title)}`;
   }
   bodyEl.innerHTML = entry.html;
   modal.querySelectorAll('.rp-policy-tab-btn').forEach((btn) => {
@@ -3780,6 +3780,20 @@ let _showcaseMobileTimerId = 0;
 let _showcaseBootRetryCount = 0;
 let _showcaseVisBound = false;
 let _showcaseLastMobileMode = null;
+let _showcaseCachedLoopWidth = 0;
+let _showcaseCachedHasOverflow = false;
+let _showcaseCachedAuthVisible = false;
+
+function _invalidateShowcaseGeometryCache(viewport, rail) {
+  if (!viewport || !rail) {
+    _showcaseCachedLoopWidth = 0;
+    _showcaseCachedHasOverflow = false;
+    return;
+  }
+  const firstGroup = rail.querySelector('.rp-showcase-marquee-group');
+  _showcaseCachedLoopWidth = firstGroup ? firstGroup.offsetWidth : Math.floor(rail.scrollWidth / 2);
+  _showcaseCachedHasOverflow = _showcaseCachedLoopWidth > 20 && viewport.scrollWidth > viewport.clientWidth + 4;
+}
 
 function _isShowcaseMobileSnapMode() {
   if (typeof window === 'undefined') return false;
@@ -3799,6 +3813,8 @@ function _syncShowcaseCardMetrics(viewport) {
   } else {
     viewport.style.setProperty('--rp-showcase-card-w', '296px');
   }
+  const rail = document.getElementById('rp-showcase-marquee-rail');
+  _invalidateShowcaseGeometryCache(viewport, rail);
 }
 
 function _getShowcaseCardStep(viewport, rail) {
@@ -3898,6 +3914,7 @@ function _ensureShowcaseAutoScrollLoop() {
   }
   const authViewCheck = document.getElementById('view-auth');
   if (authViewCheck && (authViewCheck.style.display === 'none' || authViewCheck.offsetParent === null)) {
+    _showcaseCachedAuthVisible = false;
     if (_showcaseBootRetryCount < 12) {
       _showcaseBootRetryCount++;
       window.setTimeout(() => {
@@ -3907,6 +3924,7 @@ function _ensureShowcaseAutoScrollLoop() {
     return;
   }
   _showcaseBootRetryCount = 0;
+  _showcaseCachedAuthVisible = true;
   // On mobile viewports, use smooth snap-to-card auto-advance across all tracks while preserving native swipe
   if (_isShowcaseMobileSnapMode()) {
     if (_showcaseRafId) {
@@ -3918,15 +3936,21 @@ function _ensureShowcaseAutoScrollLoop() {
   }
   _stopShowcaseMobileAutoAdvance();
   if (_showcaseRafId || document.hidden || _showcaseAutoScrollPaused) return;
+  const initViewport = document.getElementById('rp-showcase-marquee-viewport');
+  const initRail = document.getElementById('rp-showcase-marquee-rail');
+  _invalidateShowcaseGeometryCache(initViewport, initRail);
   _showcaseLastTs = 0;
   const SPEED_PX_PER_SEC = 44;
+  let frameCheckCount = 0;
 
   const tick = (ts) => {
     const viewport = document.getElementById('rp-showcase-marquee-viewport');
-    const rail = document.getElementById('rp-showcase-marquee-rail');
     const authView = document.getElementById('view-auth');
-    const isAuthVisible = !authView || (authView.style.display !== 'none' && authView.offsetParent !== null);
-    if (!viewport || !rail || !document.body.contains(viewport) || !isAuthVisible || document.hidden || _showcaseAutoScrollPaused || _isShowcaseMobileSnapMode()) {
+    frameCheckCount = (frameCheckCount + 1) % 30;
+    if (frameCheckCount === 1) {
+      _showcaseCachedAuthVisible = !authView || (authView.style.display !== 'none' && authView.offsetParent !== null);
+    }
+    if (!viewport || !viewport.isConnected || !_showcaseCachedAuthVisible || document.hidden || _showcaseAutoScrollPaused || _isShowcaseMobileSnapMode()) {
       _showcaseRafId = 0;
       return;
     }
@@ -3937,16 +3961,17 @@ function _ensureShowcaseAutoScrollLoop() {
 
     const nowMs = Date.now();
     if (!_showcaseHoverPaused && nowMs >= _showcaseTouchPausedUntil) {
-      const firstGroup = rail.querySelector('.rp-showcase-marquee-group');
-      const loopWidth = firstGroup ? firstGroup.offsetWidth : Math.floor(rail.scrollWidth / 2);
-      if (loopWidth > 20 && viewport.scrollWidth > viewport.clientWidth + 4) {
+      if (_showcaseCachedLoopWidth <= 20) {
+        _invalidateShowcaseGeometryCache(viewport, document.getElementById('rp-showcase-marquee-rail'));
+      }
+      if (_showcaseCachedHasOverflow && _showcaseCachedLoopWidth > 20) {
         _showcaseSubPixelCarry += SPEED_PX_PER_SEC * dtSec;
         const delta = Math.floor(_showcaseSubPixelCarry);
         if (delta >= 1) {
           _showcaseSubPixelCarry -= delta;
           let nextScroll = viewport.scrollLeft + delta;
-          if (nextScroll >= loopWidth) {
-            nextScroll -= loopWidth;
+          if (nextScroll >= _showcaseCachedLoopWidth) {
+            nextScroll -= _showcaseCachedLoopWidth;
           }
           viewport.scrollLeft = nextScroll;
         }

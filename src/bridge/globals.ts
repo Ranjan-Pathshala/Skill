@@ -21,7 +21,90 @@ import * as cbtArenaMod from '../features/cbtArena.js';
 import * as weakVaultAndPlannerMod from '../features/weakVaultAndPlanner.js';
 import * as communityAndAnalyticsMod from '../features/communityAndAnalytics.js';
 import * as feesAndBillingMod from '../features/feesAndBilling.js';
-import * as bookStoreMod from '../features/bookStore.js';
+
+let _bookStoreLoadPromise: Promise<Record<string, unknown>> | null = null;
+
+export function ensureBookStoreLoaded(): Promise<Record<string, unknown>> {
+  if (_bookStoreLoadPromise) return _bookStoreLoadPromise;
+  _bookStoreLoadPromise = import('../features/bookStore.js').then((mod) => {
+    const win = window as unknown as Record<string, unknown>;
+    const dict = mod as unknown as Record<string, unknown>;
+    for (const [key, value] of Object.entries(dict)) {
+      if (typeof value === 'function') {
+        win[key] = value;
+      }
+    }
+    return dict;
+  }).catch((err) => {
+    _bookStoreLoadPromise = null;
+    console.warn('[RP Skill] Lazy Book Store load failed:', err);
+    return {};
+  });
+  return _bookStoreLoadPromise;
+}
+
+const LAZY_BOOK_STORE_ENTRYPOINTS = [
+  'resetBookStoreFilters',
+  'loadAndRenderBookStore',
+  'preloadBookStoreDataIdle',
+  'filterBookStoreCatalog',
+  'renderBookStoreGrid',
+  'renderMyBookOrdersList',
+  'openBookFreeSamplePreview',
+  'downloadWatermarkedVirtualBook',
+  'downloadBookOrderGstInvoicePdf',
+  'openBookRefundModal',
+  'closeBookRefundModal',
+  'submitBookRefundRequest',
+  'requestStudentBookRefund',
+  'setBookReviewRating',
+  'previewBookReviewRating',
+  'openBookReviewsModal',
+  'closeBookReviewsModal',
+  'submitBookReview',
+  'openPurchasedVirtualBook',
+  'clearBookStoreCoupon',
+  'applyBookStoreCoupon',
+  'openBookCheckoutModal',
+  'closeBookCheckoutModal',
+  'submitBookStoreOrder',
+  'switchAdminBooksSection',
+  'updateAdminBookCoverPreview',
+  'toggleAdminBookVirtualValidityFields',
+  'toggleAdminBookFormatFields',
+  'resetAdminBookForm',
+  'filterAdminBooksCatalog',
+  'filterAdminBookOrders',
+  'closeCourierPackingSlipModal',
+  'printCourierPackingSlip',
+  'onAdminBookCouponScopeChange',
+  'updateAdminBookCouponValuePlaceholder',
+  'resetAdminBookCouponForm',
+  'handleSaveAdminBookCoupon',
+  'renderAdminBooksManager',
+  'handleSaveAdminBook',
+  'preloadAdminBooksDataIdle',
+  'toggleBookWishlist',
+  'resolveBookCoverUrl',
+  'normalizeBookRecord',
+  'formatBookVirtualValidityLabel',
+  'normalizeBookCouponRecord',
+  'getBookAvailableFormats',
+  'onBookCheckoutComboToggle',
+  'copyBookCheckoutUpiId',
+  'pickEligibleBookCoupon',
+  'onBookCheckoutFormatChange',
+  'openCourierPackingSlipModal',
+  'saveAdminBookOrderTracking',
+  'reviewAdminBookRefund',
+  'renderAdminBookCouponBooksChecklist',
+  'renderAdminBookCouponsTable',
+  'editAdminBookCoupon',
+  'deleteAdminBookCoupon',
+  'editAdminBook',
+  'deleteAdminBook',
+  'updateAdminBookOrderStatus',
+];
 
 export function bindPortalGlobals(): void {
   if (typeof window === 'undefined') return;
@@ -47,7 +130,6 @@ export function bindPortalGlobals(): void {
   ...weakVaultAndPlannerMod,
   ...communityAndAnalyticsMod,
   ...feesAndBillingMod,
-  ...bookStoreMod,
   };
 
   const win = window as unknown as Record<string, unknown>;
@@ -57,6 +139,20 @@ export function bindPortalGlobals(): void {
       if (typeof win[key] !== 'function') {
         win[key] = value;
       }
+    }
+  }
+
+  win.ensureBookStoreLoaded = ensureBookStoreLoaded;
+  for (const fnName of LAZY_BOOK_STORE_ENTRYPOINTS) {
+    if (typeof win[fnName] !== 'function') {
+      win[fnName] = (...args: unknown[]) => {
+        ensureBookStoreLoaded().then((mod) => {
+          const real = mod[fnName];
+          if (typeof real === 'function') {
+            (real as (...a: unknown[]) => unknown)(...args);
+          }
+        });
+      };
     }
   }
 }

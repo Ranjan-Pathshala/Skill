@@ -3349,7 +3349,7 @@ export async function pollRealtimeBatchDiscussionMessages(manualSync = false) {
 if (window._batchCommsRealtimePollId) clearInterval(window._batchCommsRealtimePollId);
 
 window._batchCommsRealtimePollId = setInterval(() => {
-      if (!portalState.currentUser || document.hidden) return;
+      if (!portalState.currentUser || document.hidden || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
       const onBatchHub = portalState.activeTab === 'batchhub';
       const adminDiscussPane = portalState.activeTab === 'admin' ? document.getElementById('admin-sub-batch-discussion') : null;
       const onAdminDiscuss = Boolean(adminDiscussPane && adminDiscussPane.style.display !== 'none');
@@ -8473,7 +8473,8 @@ export function exportStaffAttendanceCsv() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `staff-shifts-${new Date().toISOString().slice(0, 10)}.csv`;
+  const todayStr = typeof getLocalDateString === 'function' ? getLocalDateString() : new Date().toISOString().slice(0, 10);
+  a.download = `staff-shifts-${todayStr}.csv`;
   document.body.appendChild(a);
   a.click();
   a.remove();

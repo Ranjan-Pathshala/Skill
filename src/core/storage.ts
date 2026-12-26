@@ -12,6 +12,21 @@ const EVICTABLE_CACHE_KEYS = [
   'rp_admin_directory_cache_v1',
 ];
 
+const STORAGE_WARN_COOLDOWN_MS = 60_000;
+const _lastStorageWarnAt = new Map<string, number>();
+
+function warnStorageFailure(key: string, err: unknown): void {
+  try {
+    const now = Date.now();
+    const last = _lastStorageWarnAt.get(key) || 0;
+    if (now - last < STORAGE_WARN_COOLDOWN_MS) return;
+    _lastStorageWarnAt.set(key, now);
+    console.warn(`[RP Skill] Storage write failed for "${key}" even after cache cleanup:`, err);
+  } catch {
+    // ignore console errors in locked-down contexts
+  }
+}
+
 function evictNonCriticalCaches(protectedKey: string): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   for (const k of EVICTABLE_CACHE_KEYS) {
@@ -50,7 +65,8 @@ export function safeStorageSet(key: string, value: string): boolean {
     try {
       window.localStorage.setItem(key, value);
       return true;
-    } catch {
+    } catch (retryErr) {
+      warnStorageFailure(key, retryErr);
       return false;
     }
   }
@@ -98,8 +114,8 @@ export function installSafeStorageGlobals(): void {
                 evictNonCriticalCaches(String(key));
                 nativeSetItem.call(this, key, value);
               }
-            } catch {
-              // Swallow residual QuotaExceededError so exam/admin flows never crash
+            } catch (retryErr) {
+              warnStorageFailure(String(key), retryErr);
             }
           }
         };

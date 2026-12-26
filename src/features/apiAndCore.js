@@ -608,13 +608,18 @@ export function applyAppTheme(theme) {
       }
       localStorage.setItem('steno_theme', normalized);
 
-      ['theme-toggle-icon', 'header-theme-toggle-icon', 'auth-theme-toggle-icon', 'header-public-theme-icon', 'nav-public-theme-toggle-icon'].forEach(id => {
+      ['header-theme-toggle-icon', 'auth-theme-toggle-icon', 'header-public-theme-icon', 'nav-public-theme-toggle-icon'].forEach(id => {
         const icon = document.getElementById(id);
         if (icon) {
           icon.className = normalized === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
           icon.style.color = normalized === 'dark' ? '#fbbf24' : '#d97706';
         }
       });
+      const menuThemeIcon = document.getElementById('theme-toggle-icon');
+      if (menuThemeIcon) {
+        menuThemeIcon.className = normalized === 'dark' ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
+        menuThemeIcon.style.color = normalized === 'dark' ? '#60a5fa' : '#d97706';
+      }
       ['theme-toggle-label', 'header-theme-toggle-label'].forEach(id => {
         const label = document.getElementById(id);
         if (label) {
@@ -658,7 +663,10 @@ export function syncPublicHeaderThemeToggle(themeName) {
         if (iconEl) iconEl.className = isDark ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
       });
       const menuIconEl = document.getElementById('theme-toggle-icon');
-      if (menuIconEl) menuIconEl.className = isDark ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
+      if (menuIconEl) {
+        menuIconEl.className = isDark ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
+        menuIconEl.style.color = isDark ? '#60a5fa' : '#d97706';
+      }
       ['header-public-theme-label', 'auth-theme-toggle-label', 'nav-public-theme-toggle-label'].forEach(id => {
         const labelEl = document.getElementById(id);
         if (labelEl) labelEl.textContent = isDark ? 'Light' : 'Dark';
@@ -1029,7 +1037,9 @@ function _syncEvalRulesCaches(rulesMap) {
         if (localStorage.getItem('rp_eval_rules_cache_v1') !== serialized) {
           localStorage.setItem('rp_eval_rules_cache_v1', serialized);
         }
-      } catch (_lsErr) {}
+      } catch (_lsErr) {
+        console.warn('[RP Skill] Failed to persist evaluation rules cache:', _lsErr);
+      }
     }
 
 function _hydrateEvalRulesFromLocalCachesIntoState() {
@@ -4475,7 +4485,14 @@ export async function verifyUserSession(forceRemote = false) {
 export function ensureSessionVerifyLoopRunning() {
       if (window._sessionVerifyIntervalId) clearInterval(window._sessionVerifyIntervalId);
       window._sessionVerifyIntervalId = setInterval(() => {
-        if (portalState.currentUser && portalState.currentUser.userId && !document.hidden) {
+        if (
+          portalState.currentUser &&
+          portalState.currentUser.userId &&
+          !document.hidden &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+          !document.body.classList.contains('cbt-exam-fullscreen-lock') &&
+          !document.body.classList.contains('immersive-fullscreen-lock')
+        ) {
           verifyUserSession(false);
           if (typeof checkStaticSessionRenewalReminder === 'function') checkStaticSessionRenewalReminder();
         }
@@ -7688,10 +7705,17 @@ window.rpAudioCacheManager = (function () {
       }
     }
 
+    const MAX_PREBUFFER_BYTES = 60 * 1024 * 1024;
+
     async function readResponseWithProgress(resp, onProgress) {
       const total = parseInt(resp.headers && resp.headers.get ? (resp.headers.get('content-length') || '0') : '0', 10) || 0;
+      if (total > MAX_PREBUFFER_BYTES) {
+        try { if (resp.body && typeof resp.body.cancel === 'function') await resp.body.cancel(); } catch (_c) {}
+        return null;
+      }
       if (!resp.body || typeof resp.body.getReader !== 'function') {
         const b = await resp.blob();
+        if (b.size > MAX_PREBUFFER_BYTES) return null;
         if (typeof onProgress === 'function') onProgress(100, b.size, b.size);
         return b;
       }
@@ -7703,8 +7727,12 @@ window.rpAudioCacheManager = (function () {
         const { done, value } = await reader.read();
         if (done) break;
         if (value) {
-          chunks.push(value);
           received += value.byteLength || value.length || 0;
+          if (received > MAX_PREBUFFER_BYTES) {
+            try { await reader.cancel(); } catch (_rc) {}
+            return null;
+          }
+          chunks.push(value);
           if (total > 0 && typeof onProgress === 'function') {
             const pct = Math.min(99, Math.max(0, Math.round((received / total) * 100)));
             if (pct !== lastPct) {
@@ -7746,13 +7774,22 @@ window.rpAudioCacheManager = (function () {
             const cachedResp = await cache.match(url);
             if (cachedResp) {
               blob = await cachedResp.blob();
-              if (typeof onProgress === 'function') onProgress(100, blob.size, blob.size);
+              if (blob.size > MAX_PREBUFFER_BYTES) {
+                cache.delete(url).catch(() => {});
+                blob = null;
+              } else if (typeof onProgress === 'function') {
+                onProgress(100, blob.size, blob.size);
+              }
             } else {
               const fetched = await fetch(url, fetchOpts);
               if (fetched && fetched.ok) {
-                const cloneForCache = fetched.clone();
                 blob = await readResponseWithProgress(fetched, onProgress);
-                cache.put(url, cloneForCache).catch(() => {});
+                if (blob && blob.size > 0 && blob.size <= MAX_PREBUFFER_BYTES && typeof Response === 'function') {
+                  const cachedCopy = new Response(blob, {
+                    headers: { 'content-type': blob.type || 'audio/mpeg' },
+                  });
+                  cache.put(url, cachedCopy).catch(() => {});
+                }
               }
             }
           } else {

@@ -17,8 +17,8 @@ export default defineConfig(() => {
           if (fs.existsSync(distIndex)) {
             const buildStamp = Date.now().toString(36);
             const rawHtml = fs.readFileSync(distIndex, 'utf8');
-            const stamped = rawHtml.includes('name="rp-build-id"')
-              ? rawHtml.replace(/content="[^"]*"(\s*\/?>)/, `content="${buildStamp}"$1`)
+            const stamped = /<meta\s+name="rp-build-id"\s+content="[^"]*"\s*\/?>/i.test(rawHtml)
+              ? rawHtml.replace(/(<meta\s+name="rp-build-id"\s+content=")[^"]*(")/i, `$1${buildStamp}$2`)
               : rawHtml.replace('</head>', `<meta name="rp-build-id" content="${buildStamp}">\n</head>`);
             fs.writeFileSync(distIndex, stamped, 'utf8');
           }
@@ -31,6 +31,7 @@ export default defineConfig(() => {
       },
     },
     build: {
+      emptyOutDir: true,
       target: 'es2022',
       sourcemap: false,
       minify: 'oxc',
@@ -47,19 +48,25 @@ export default defineConfig(() => {
               return 'vendor-jspdf';
             }
             if (
+              id.includes('node_modules/pdf-lib') ||
+              id.includes('node_modules/@pdf-lib') ||
+              id.includes('node_modules/pako')
+            ) {
+              return 'vendor-pdf-lib';
+            }
+            if (
               id.includes('node_modules/html2canvas') ||
               id.includes('node_modules/dompurify') ||
               id.includes('node_modules/canvg')
             ) {
               return 'vendor-html2canvas';
             }
-            if (id.includes('/src/features/bookStore')) return 'chunk-books';
+            if (id.includes('/src/features/feesAndBilling')) return 'chunk-fees';
             if (id.includes('/src/features/adminPanel')) return 'chunk-admin';
             if (id.includes('/src/features/cbtArena')) return 'chunk-cbt';
             if (id.includes('/src/features/mediaAndDictation')) return 'chunk-media-dictation';
             if (id.includes('/src/features/typingAndEvaluation')) return 'chunk-typing-eval';
             if (id.includes('/src/features/videoAndTutor')) return 'chunk-video-tutor';
-            if (id.includes('/src/features/feesAndBilling')) return 'chunk-fees';
             if (
               id.includes('/src/features/weakVaultAndPlanner') ||
               id.includes('/src/features/communityAndAnalytics')

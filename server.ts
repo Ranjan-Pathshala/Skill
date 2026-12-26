@@ -3084,7 +3084,7 @@ async function startServer(): Promise<void> {
     });
   });
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`RP Skill Portal server listening on http://0.0.0.0:${PORT}`);
     // Pre-warm public stats cache and compressed static bundles shortly after boot for instant first-visitor delivery
     const bootWarmTimer = setTimeout(() => {
@@ -3112,7 +3112,27 @@ async function startServer(): Promise<void> {
     }, 150);
     if (typeof bootWarmTimer.unref === 'function') bootWarmTimer.unref();
   });
+
+  const gracefulShutdown = (signal: string) => {
+    console.warn(`[RP Skill Server] Received ${signal}; closing server gracefully...`);
+    const forceTimer = setTimeout(() => process.exit(0), 5000);
+    if (typeof forceTimer.unref === 'function') forceTimer.unref();
+    httpServer.close(() => {
+      clearTimeout(forceTimer);
+      process.exit(0);
+    });
+  };
+  process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.once('SIGINT', () => gracefulShutdown('SIGINT'));
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[RP Skill Server] Unhandled promise rejection:', reason instanceof Error ? reason.message : String(reason));
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[RP Skill Server] Uncaught exception:', err?.message || String(err));
+});
 
 startServer().catch((err) => {
   console.error('Failed to start server:', err);

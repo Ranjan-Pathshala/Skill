@@ -2885,19 +2885,30 @@ export function renderPitmanList(filterSubtab = 'ALL') {
         const subtabStr = (item.Subtab !== undefined && item.Subtab !== null && String(item.Subtab).trim() !== '' && String(item.Subtab).trim() !== '-')
           ? String(item.Subtab).trim()
           : 'General';
+        const escPitmanJsAttr = (val) => escapeHtml(String(val ?? '')
+          .replace(/\\/g, '\\\\')
+          .replace(/'/g, "\\'")
+          .replace(/\r/g, '\\r')
+          .replace(/\n/g, '\\n')
+          .replace(/\u2028/g, '\\u2028')
+          .replace(/\u2029/g, '\\u2029'));
         const displayTitle = String(item.Title ?? item.Name ?? item.Word ?? '-');
         const safeTitleHtml = escapeHtml(displayTitle);
         const safeSubtabHtml = escapeHtml(subtabStr);
-        const safeTitle = displayTitle.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const safeTitle = escPitmanJsAttr(displayTitle);
         const pitmanWordsCount = countMasterPassageWords(item.ContentOrUrl) || Number(item.WordCount ?? item.wordCount ?? 0) || 0;
         const pitmanStrokesCount = countMasterPassageStrokes(item.ContentOrUrl) || Number(item.StrokeCount ?? item.strokeCount ?? 0) || 0;
         const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
         const batchBadgeStr = perms.targetBatch ? ` • ${escapeHtml(perms.targetBatch)}` : '';
         const safeRoleLabelHtml = escapeHtml(perms.requiredRoleLabel || '');
-        const safeRoleLabelJs = String(perms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-        const pitmanMatId = escapeHtml(String(item.ID || item.id || ''));
+        const safeRoleLabelJs = escPitmanJsAttr(perms.requiredRoleLabel || '');
+        const pitmanMatId = escPitmanJsAttr(item.ID || item.id || '');
         const rawPitmanDlUrl = String(item.ThumbnailUrl || item.ContentOrUrl || item.Url || '').trim();
-        const safeUrl = escapeHtml(rawPitmanDlUrl.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const sanitizedPitmanDlUrl = (rawPitmanDlUrl && typeof window.rpSanitizeUrl === 'function')
+          ? window.rpSanitizeUrl(rawPitmanDlUrl)
+          : rawPitmanDlUrl;
+        const safeUrl = escPitmanJsAttr(sanitizedPitmanDlUrl);
+        const safeBatchJs = escPitmanJsAttr(perms.targetBatch || '');
         const isPitmanSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(item, 'pitman');
 
         const pitmanEnrollLabel = getStudentMaterialAccessLabel(item.AccessLevel, perms);
@@ -2913,7 +2924,7 @@ export function renderPitmanList(filterSubtab = 'ALL') {
         card.innerHTML = `
           <div class="rp-thumb-frame" style="${perms.canView ? '' : 'cursor:pointer; position:relative;'}" ${perms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"`}>
             <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="${perms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
-            ${perms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:4px; background:rgba(15,23,42,0.42);"><span style="color:#fff; font-weight:700; font-size:10px; line-height:1.2; text-align:center; max-width:100%; white-space:normal; background:rgba(220,38,38,0.92); padding:3px 7px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeRoleLabelHtml}</span></div>`}
+            ${perms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:4px; background:rgba(15,23,42,0.42);"><span style="color:#fff; font-weight:700; font-size:10px; line-height:1.2; text-align:center; max-width:100%; white-space:normal; background:rgba(220,38,68,0.92); padding:3px 7px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeRoleLabelHtml}</span></div>`}
           </div>
           <strong class="rp-mat-card-title" style="margin: 2px 0; color: var(--secondary); font-size: 13.5px; line-height: 1.35; display: flex; align-items: flex-start; gap: 5px;">${pitmanDoneCheckHtml}<span style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeTitleHtml}</span></strong>
           <div style="display:flex; align-items:center; flex-wrap:wrap; gap:4px 6px;">
@@ -2925,11 +2936,11 @@ export function renderPitmanList(filterSubtab = 'ALL') {
           <span class="subtab-badge" style="margin-top: 2px; font-size: 10.5px; padding: 2px 8px; background: rgba(16, 185, 129, 0.12); color: #059669; font-weight: 800;">${pitmanWordsCount.toLocaleString()} W · ${pitmanStrokesCount.toLocaleString()} Chars</span>
           <div class="rp-mat-card-actions" style="display:flex; gap:6px; flex-wrap:wrap; margin-top: 6px; width: 100%;">
             ${perms.canView
-              ? `<button class="btn btn-primary btn-sm" ${isPitmanSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11.5px; padding: 6px 10px;" onclick='startPitmanTestById("${pitmanMatId}")'><i class="fa-solid fa-book-open"></i> Transcribe</button>
-                 ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11.5px; padding: 6px 10px;" title="Download Shorthand Plate" aria-label="Download Shorthand Plate" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(String(item.AccessLevel || 'public').toLowerCase())}', '${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', 'image', { materialId: '${escapeHtml(String(item.ID || item.id || '')).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' })"><i class="fa-solid fa-download"></i></button>` : ''}`
+              ? `<button class="btn btn-primary btn-sm" ${isPitmanSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11.5px; padding: 6px 10px;" onclick="startPitmanTestById('${pitmanMatId}')"><i class="fa-solid fa-book-open"></i> Transcribe</button>
+                 ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11.5px; padding: 6px 10px;" title="Download Shorthand Plate" aria-label="Download Shorthand Plate" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escPitmanJsAttr(String(item.AccessLevel || 'public').toLowerCase())}', '${safeBatchJs}', 'image', { materialId: '${pitmanMatId}' })"><i class="fa-solid fa-download"></i></button>` : ''}`
               : (pitmanEnrollLabel === 'Faculty Only'
                   ? `<button class="btn btn-secondary btn-sm" style="flex: 1; width: 100%; font-size: 11.5px; padding: 6px 10px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Faculty Only</button>`
-                  : `${getBatchEnrollPreviewHint(perms.targetBatch, perms.requiredRoleLabel)}<button type="button" class="btn btn-primary btn-sm" style="flex: 1; width: 100%; font-size: 11.5px; padding: 6px 10px; font-weight: 700;" onclick="openEnrollForBatch('${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', '${safeRoleLabelJs}')"><i class="fa-solid fa-graduation-cap"></i> Enroll</button>`)}
+                  : `${getBatchEnrollPreviewHint(perms.targetBatch, perms.requiredRoleLabel)}<button type="button" class="btn btn-primary btn-sm" style="flex: 1; width: 100%; font-size: 11.5px; padding: 6px 10px; font-weight: 700;" onclick="openEnrollForBatch('${safeBatchJs}', '${safeRoleLabelJs}')"><i class="fa-solid fa-graduation-cap"></i> Enroll</button>`)}
           </div>
         `;
         return card;
@@ -3496,7 +3507,9 @@ export function renderWords(debounced = false, preserveWindow = false) {
 
       const isAdminOnlyWord = accessLevel === 'admin' || accessLevel === 'superadmin';
       const studentWordAccessLabel = getStudentMaterialAccessLabel(accessLevel, perms);
-      const safeRoleJs = String(perms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      const safeRoleJs = escapeHtml(String(perms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+      const safeThumbSrc = escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl);
+      const safeAccessAttr = escapeHtml(String(accessLevel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
       const wordBadgeClass = studentWordAccessLabel === 'Free' ? 'is-free' : (studentWordAccessLabel === 'Enrolled' ? 'is-enrolled' : (studentWordAccessLabel === 'Faculty Only' ? 'is-faculty' : 'is-not-enrolled'));
       const wordBadgeIcon = studentWordAccessLabel === 'Free' ? 'fa-circle-check' : (studentWordAccessLabel === 'Enrolled' ? 'fa-user-check' : 'fa-lock');
       const wordStatusBadgeHtml = `<span class="rp-enroll-badge ${wordBadgeClass}"><i class="fa-solid ${wordBadgeIcon}"></i> ${escapeHtml(studentWordAccessLabel)}</span>`;
@@ -3507,27 +3520,28 @@ export function renderWords(debounced = false, preserveWindow = false) {
       let thumbHtml = '';
       let actionBtnHtml = '';
       if (canView) {
-        const safeFullUrlForJs = fullContentUrl.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        const safeWordBatch = String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const sanitizedFullContentUrl = (typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(fullContentUrl, 'image') : fullContentUrl) || DEFAULT_LOGO_URL;
+        const safeFullUrlForJs = escapeHtml(String(sanitizedFullContentUrl).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const safeWordBatch = escapeHtml(String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         const safeWordMatId = escapeHtml(String(w.ID || w.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         const isWordSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(w, 'word');
         thumbHtml = `
           <div class="rp-thumb-frame" style="background: #fff !important;">
-            <img src="${thumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="cursor: pointer;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index}, materialId: '${safeWordMatId}' })">
+            <img src="${safeThumbSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="cursor: pointer;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${safeAccessAttr}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index}, materialId: '${safeWordMatId}' })">
           </div>
         `;
         actionBtnHtml = `
           <div class="rp-mat-card-actions" style="display:flex; gap:6px; margin-top:auto; padding-top:4px; position:relative; z-index:1;">
-            <button type="button" class="btn btn-primary btn-sm" ${isWordSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index}, materialId: '${safeWordMatId}' })">
+            <button type="button" class="btn btn-primary btn-sm" ${isWordSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${safeAccessAttr}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index}, materialId: '${safeWordMatId}' })">
               <i class="fa-solid fa-magnifying-glass-plus"></i> Inspect
             </button>
-            ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 9px;" title="Download Outline Image" aria-label="Download Outline Image" onclick="downloadItem('${safeFullUrlForJs}', '${safeTitle}', '${accessLevel}', '${safeWordBatch}', 'image', { materialId: '${safeWordMatId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
+            ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 9px;" title="Download Outline Image" aria-label="Download Outline Image" onclick="downloadItem('${safeFullUrlForJs}', '${safeTitle}', '${safeAccessAttr}', '${safeWordBatch}', 'image', { materialId: '${safeWordMatId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
           </div>
         `;
       } else {
         thumbHtml = `
           <div class="rp-thumb-frame" style="cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
-            <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="filter: blur(6px); opacity: 0.7;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+            <img src="${safeThumbSrc}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="filter: blur(6px); opacity: 0.7;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
             <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; padding: 4px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.34);">
               <span style="color: #fff; font-weight: 700; font-size: 10px; line-height: 1.2; text-align: center; max-width: 100%; white-space: normal; background: rgba(239,68,68,0.9); padding: 3px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;">
                 <i class="fa-solid fa-lock"></i> ${escapeHtml(perms.requiredRoleLabel || 'Not Enrolled')}

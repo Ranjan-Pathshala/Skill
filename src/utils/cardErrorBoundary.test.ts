@@ -114,9 +114,9 @@ test('Pre-launch bug fixes & error boundary wiring regressions stay locked in', 
   const feesJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/feesAndBilling.js'), 'utf8');
   const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
 
-  // 1. Pitman download button safeUrl ReferenceError fixed
+  // 1. Pitman download button safeUrl ReferenceError & URL/JS-arg sanitization locked in
   assert.ok(typingJs.includes('const rawPitmanDlUrl = String(item.ThumbnailUrl || item.ContentOrUrl || item.Url || \'\').trim();'));
-  assert.ok(typingJs.includes("const safeUrl = escapeHtml(rawPitmanDlUrl.replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\"));"));
+  assert.ok(typingJs.includes('const safeUrl = escPitmanJsAttr(sanitizedPitmanDlUrl);') && typingJs.includes('window.rpSanitizeUrl(rawPitmanDlUrl)'));
 
   // 2. CBT submit section time & percentile crash fixes
   assert.ok(cbtJs.includes('computeCbtSectionTimeAnalytics(cbtQuestionsReview, cbtAnswerMap, cbtSectionSecondsMap)'));
