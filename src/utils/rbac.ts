@@ -131,6 +131,15 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'emptyServerTrashBin',
   'getSharedQuickReplies',
   'saveSharedQuickReplies',
+  'getPeriodicEmailSettings',
+  'savePeriodicEmailSettings',
+  'queuePeriodicStudentReports',
+  'processEmailQueueBatch',
+  'getEmailQueueStatus',
+  'getSheetHealthStats',
+  'checkMediaLinksHealth',
+  'saveShiftHandoverNote',
+  'getShiftHandoverNotes',
 ]);
 
 export const ALL_PORTAL_ROUTE_TABS: ReadonlySet<string> = new Set([

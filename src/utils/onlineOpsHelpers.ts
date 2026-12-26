@@ -565,7 +565,7 @@ export function computePlanExpiryReminders(
 }
 
 export interface OnboardingChecklistStep {
-  id: 'verify-contact' | 'trial-test' | 'parent-batch';
+  id: 'verify-contact' | 'trial-test' | 'batch-ready';
   title: string;
   description: string;
   done: boolean;
@@ -580,21 +580,18 @@ export function computeStudentOnboardingChecklist(
   const u = (user && typeof user === 'object') ? user : {};
   const prefs = (u.preferences && typeof u.preferences === 'object') ? (u.preferences as Record<string, unknown>) : {};
   const emailOk = Boolean(u.emailVerified === true || prefs.emailVerified === true);
-  const mobileOk = Boolean(u.mobileVerified === true || prefs.mobileVerified === true);
-  const contactDone = emailOk || mobileOk;
+  const contactDone = emailOk;
 
   const testsDone = Number(attemptedTestCount) >= 1;
 
-  const parentName = String(u.parentName || u.ParentName || prefs.parentName || prefs.guardianName || '').trim();
-  const parentPhone = String(u.parentMobile || u.ParentMobile || u.parentPhone || prefs.parentMobile || prefs.guardianPhone || '').replace(/\D/g, '');
   const hasBatch = Boolean(String(u.batch || u.Batch || '').trim());
-  const parentAndBatchDone = Boolean((parentName || parentPhone.length >= 10) && hasBatch);
+  const batchAndProfileDone = Boolean(hasBatch && String(u.name || u.Name || '').trim().length >= 2);
 
   const steps: OnboardingChecklistStep[] = [
     {
       id: 'verify-contact',
-      title: 'Verify Email / Phone',
-      description: contactDone ? 'Your registered contact is verified.' : 'Confirm your email or mobile OTP in Profile to unlock alerts.',
+      title: 'Verify Email Address',
+      description: contactDone ? 'Your registered email is verified.' : 'Confirm your Free Email OTP in Profile to unlock all alerts and scorecards.',
       done: contactDone,
       actionLabel: 'Open Profile',
       actionTarget: 'profile'
@@ -608,11 +605,11 @@ export function computeStudentOnboardingChecklist(
       actionTarget: 'audio'
     },
     {
-      id: 'parent-batch',
-      title: 'Save Parent Contact & Check Your Batch',
-      description: parentAndBatchDone ? 'Guardian contact and batch details are saved.' : 'Add parent/guardian details and review your active batch in Profile.',
-      done: parentAndBatchDone,
-      actionLabel: 'Update Details',
+      id: 'batch-ready',
+      title: 'Confirm Profile & Active Batch',
+      description: batchAndProfileDone ? 'Your profile name and active batch are ready.' : 'Check your full name and active batch inside Profile.',
+      done: batchAndProfileDone,
+      actionLabel: 'Open Profile',
       actionTarget: 'profile'
     }
   ];

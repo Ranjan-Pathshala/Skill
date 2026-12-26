@@ -30,6 +30,7 @@ import './utils/catalogUxHelpers.js';
 import './utils/studentPortalEnhancements.js';
 import './utils/adminSuite2026.js';
 import './utils/studentEnhancements2026.js';
+import { initOpsEnhancements } from './features/opsEnhancements.ts';
 
 mountPortalShell();
 bindStateToWindow();
@@ -39,6 +40,7 @@ initDelegatedEventBridge();
 installAntiNewTabMaterialGuards();
 initUniversalSearchableSelects();
 initGlobalUnsavedGuard();
+initOpsEnhancements();
 const _hasWarmAuthUser = (() => {
   try {
     const cu = (window as unknown as Record<string, unknown>).portalState as { currentUser?: { userId?: string; token?: string; role?: string } } | undefined;

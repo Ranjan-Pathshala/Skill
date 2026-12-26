@@ -1682,11 +1682,9 @@ export async function handleSignupSubmit() {
               mobileVerified: false,
               mobileOtpRequired: mobileOtpRequired,
               pendingUser: stagedUserObj,
-              promptMessage: mobileOtpRequired
-                ? `Compulsory Sign-Up Verification: Please enter the 6-digit Email OTP and Mobile Verification OTP sent to ${email}.`
-                : (res.emailSent === false
-                    ? `Sign-Up Verification: Account created for ${email}. Please check your inbox or tap Resend OTP below to receive your 6-digit verification code.`
-                    : `Sign-Up Verification: Enter the 6-digit Email OTP sent to ${email} to activate your account.`)
+              promptMessage: res.emailSent === false
+                ? `Sign-Up Verification: Account created for ${email}. Please check your inbox (and Spam/Promotions) or tap Resend OTP below to receive your 6-digit verification code.`
+                : `Sign-Up Verification: Enter the 6-digit Email OTP sent to ${email} to activate your account.`
             });
           } catch (_mfaOpenErr) {
             console.warn('[RP Skill signup] MFA screen open warning:', _mfaOpenErr);
@@ -1830,21 +1828,17 @@ export let _inPortalOtpSentOnceForUser = '';
 
 export function syncVerifiedBadgesAcrossPortal(verifiedState) {
       const emailVer = portalState.currentUser ? isUserEmailAlreadyVerified(portalState.currentUser) : Boolean(verifiedState);
-      const mobileVer = portalState.currentUser ? isUserMobileAlreadyVerified(portalState.currentUser) : false;
-      const bothVer = emailVer && mobileVer;
 
       const headerBadge = document.getElementById('header-user-verified-badge');
       if (headerBadge) {
         headerBadge.style.display = emailVer ? 'inline-flex' : 'none';
         headerBadge.style.alignItems = 'center';
         headerBadge.style.gap = '3px';
-        headerBadge.innerHTML = bothVer ? '✅ Email &amp; Mobile Verified' : '✅ Email Verified';
+        headerBadge.innerHTML = '✅ Email Verified';
       }
 
       setBadgeVerifiedState(document.getElementById('prof-email-verified-badge'), emailVer, 'Email');
-      setBadgeVerifiedState(document.getElementById('prof-mobile-verified-badge'), mobileVer, 'Mobile');
       setBadgeVerifiedState(document.getElementById('dash-email-verified-status-pill'), emailVer, '📧 Email');
-      setBadgeVerifiedState(document.getElementById('dash-mobile-verified-status-pill'), mobileVer, '📱 Mobile');
 
       const profQuickVerifyBtn = document.getElementById('prof-existing-user-verify-box') || document.getElementById('prof-unverified-quick-action');
       if (profQuickVerifyBtn) {
@@ -1858,7 +1852,7 @@ export function syncVerifiedBadgesAcrossPortal(verifiedState) {
       const dashWelcomeBadge = document.getElementById('dash-user-verified-badge');
       if (dashWelcomeBadge) {
         dashWelcomeBadge.style.display = emailVer ? 'inline-flex' : 'none';
-        dashWelcomeBadge.innerHTML = bothVer ? '✅ Email &amp; Mobile Verified' : '✅ Email Verified';
+        dashWelcomeBadge.innerHTML = '✅ Email Verified';
       }
     }
 
@@ -1870,11 +1864,9 @@ export function syncUnverifiedEmailPortalLockUI(scrollIntoViewIfLocked = false) 
         return;
       }
       const emailVer = isUserEmailAlreadyVerified(portalState.currentUser);
-      const mobileVer = isUserMobileAlreadyVerified(portalState.currentUser);
       syncVerifiedBadgesAcrossPortal(emailVer);
 
       setBadgeVerifiedState(document.getElementById('banner-email-verify-status-pill') || document.getElementById('banner-email-verify-pill'), emailVer, '📧 Email');
-      setBadgeVerifiedState(document.getElementById('banner-mobile-verify-status-pill') || document.getElementById('banner-mobile-verify-pill'), mobileVer, '📱 Mobile');
 
       // Dim non-dashboard nav buttons while email is unverified
       document.querySelectorAll('.nav-tab-btn').forEach(btn => {
@@ -1896,8 +1888,6 @@ export function syncUnverifiedEmailPortalLockUI(scrollIntoViewIfLocked = false) 
       lockBanner.style.display = 'block';
       const emailDisplay = document.getElementById('unverified-lock-user-email');
       if (emailDisplay) emailDisplay.innerText = portalState.currentUser.email || portalState.currentUser.userId || 'your registered email';
-      const mobileDisplay = document.getElementById('unverified-lock-user-mobile');
-      if (mobileDisplay) mobileDisplay.innerText = portalState.currentUser.mobile ? ('+91-' + portalState.currentUser.mobile) : 'your registered mobile';
 
       const targetKey = (portalState.currentUser.email || '') + '|' + (portalState.currentUser.mobile || '');
       if (_inPortalOtpSentOnceForUser !== targetKey) {
@@ -2296,9 +2286,7 @@ export async function handleLoginSubmit() {
               pendingUser: candidateUser,
               promptMessage: staff2faRequired
                 ? `Staff 2FA is enabled. Enter the 6-digit security OTP sent to ${userEmail} to complete your ${roleLower.toUpperCase()} login.`
-                : ((!emailAlreadyVerified && !mobileAlreadyVerified && mobileOtpRequired)
-                    ? `Account Verification: Enter the 6-digit Email OTP and Mobile Verification OTP sent to ${userEmail}.`
-                    : `Your Email ID (${userEmail}) is not verified yet! Please check your inbox and enter the 6-digit Email OTP below.`)
+                : `Your Email ID (${userEmail}) is not verified yet! Please check your inbox (and Spam/Promotions) and enter the 6-digit Email OTP below.`
             });
             showToast(staff2faRequired
               ? '🔐 Staff 2FA Required: Check your registered email for the 6-digit security code.'

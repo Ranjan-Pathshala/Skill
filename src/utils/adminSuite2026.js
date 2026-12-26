@@ -1599,22 +1599,30 @@ window.asRunMediaLinkScan = async function (liveProbe = false) {
   });
 
   if (liveProbe) {
-    toast(`Probing up to 40 media links...`);
-    const probeTargets = items.filter((x) => /^https?:\/\//i.test(x.url)).slice(0, 40);
-    await Promise.all(probeTargets.map(async (item) => {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 5000);
-      try {
-        await fetch(item.url, { method: 'HEAD', mode: 'no-cors', signal: ctrl.signal });
-        item.status = 'OK';
-        item.note = 'Reachable (opaque/HEAD)';
-      } catch {
-        item.status = 'WARN';
-        item.note = 'Timeout or blocked';
-      } finally {
-        clearTimeout(t);
+    toast('Checking media links via server-side Apps Script...');
+    try {
+      const serverRes = typeof window.callApi === 'function'
+        ? await window.callApi('checkMediaLinksHealth', { limit: 30 })
+        : null;
+      if (serverRes && serverRes.success && Array.isArray(serverRes.results)) {
+        const byUrl = new Map(serverRes.results.map((r) => [String(r.url || '').trim(), r]));
+        items.forEach((item) => {
+          const hit = byUrl.get(item.url);
+          if (!hit) return;
+          if (hit.ok) {
+            item.status = 'OK';
+            item.note = `HTTP ${hit.statusCode} — ${hit.note || 'Reachable'}`;
+          } else {
+            item.status = 'BROKEN';
+            item.note = `${hit.statusCode ? `HTTP ${hit.statusCode} — ` : ''}${hit.note || 'Unreachable / Private'}`;
+          }
+        });
+      } else {
+        toast('Server link check unavailable — syntax scan saved.');
       }
-    }));
+    } catch {
+      toast('Server link check timed out — syntax scan saved.');
+    }
   }
 
   writeJson(KEYS.mediaLinkAudit, { scannedAt: new Date().toISOString(), items });

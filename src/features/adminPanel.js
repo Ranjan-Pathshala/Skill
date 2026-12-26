@@ -1152,15 +1152,24 @@ export function triggerAdminRenderer(subTab) {
     if (typeof loadAdminSystemAutomationStatus === 'function') {
       try { loadAdminSystemAutomationStatus(true); } catch (_e) {}
     }
+    if (typeof window.loadPeriodicEmailSettingsUI === 'function') {
+      try { window.loadPeriodicEmailSettingsUI(); } catch (_e) {}
+    }
   }
   if (subTab === 'enterprise-ops') {
     if (typeof window.renderAdminEnterpriseOpsSubtab === 'function') {
       window.renderAdminEnterpriseOpsSubtab();
     }
+    if (typeof window.loadShiftHandoverNotesUI === 'function') {
+      try { window.loadShiftHandoverNotesUI(); } catch (_e) {}
+    }
   }
   if (subTab === 'power-suite') {
     if (typeof window.renderAdminPowerSuite === 'function') {
       window.renderAdminPowerSuite();
+    }
+    if (typeof window.loadSheetHealthMonitorUI === 'function') {
+      try { window.loadSheetHealthMonitorUI(); } catch (_e) {}
     }
   }
   if (typeof window.refreshAllDateInputStates === 'function') {
@@ -5862,7 +5871,7 @@ export function quickFilterAdminUsersByKpi(roleVal, statusVal) {
 
 export async function sendBulkVerificationRemindersNow() {
       if (!portalState.currentUser) return;
-      showToast('📨 Sending Email & Mobile verification reminders to pending students...');
+      showToast('📨 Sending Email verification reminders to pending students...');
       const res = await apiCall('sendBulkVerificationReminders', {});
       if (res && res.success) {
         showToast(res.message || `✅ Sent ${res.sentCount || 0} verification reminder emails!`);
@@ -5901,15 +5910,6 @@ export function renderAdminUsers() {
           if (r === 'superadmin') return true;
           if (u?.EmailVerified === true || u?.emailVerified === true) return true;
           if (typeof isUserEmailAlreadyVerified === 'function') return Boolean(isUserEmailAlreadyVerified(u));
-        } catch (e) {}
-        return false;
-      };
-      const safeMobVer = (u) => {
-        try {
-          const r = String(u?.Role || u?.role || '').toLowerCase();
-          if (r === 'superadmin') return true;
-          if (u?.MobileVerified === true || u?.mobileVerified === true) return true;
-          if (typeof isUserMobileAlreadyVerified === 'function') return Boolean(isUserMobileAlreadyVerified(u));
         } catch (e) {}
         return false;
       };
@@ -6144,8 +6144,6 @@ export function renderAdminUsers() {
           const safePermsAttr = _escUserJsAttr(uPerms || 'ALL');
           const safeStudentPermsAttr = _escUserJsAttr(uStudentPerms || 'ALL');
           const parsedRowAdminPerms = uRole === 'admin' ? parseAdminPermissionConfig(getEffectiveAdminRawPermissionsString(u)) : null;
-          const parentPreviewName = String(u.ParentName || u.parentName || '').trim();
-          const parentPreviewMobile = String(u.ParentMobile || u.parentMobile || '').trim();
           const feeStatusLabel = String(u.FeeStatus || u.feeStatus || '').trim();
           const hasAllAccess = Boolean(u.IsMemberAllAccess || u.isMemberAllAccess);
 
@@ -6160,7 +6158,6 @@ export function renderAdminUsers() {
           }).join('');
 
           const isEmailVer = safeEmailVer(u);
-          const isMobileVer = safeMobVer(u);
 
           const isRowLocked = Boolean(u.AllDevicesLocked || u.allDevicesLocked || uStatus === 'locked');
           const statusBadgeHtml = uStatus === 'blocked'
@@ -6216,23 +6213,6 @@ export function renderAdminUsers() {
                 <span><i class="fa-solid fa-calendar-check"></i> <strong id="user-validity-badge-${safeEscape(uId)}">${safeEscape(safeGetValidity(u))}</strong></span>
                 <button type="button" class="rp-inline-link-btn" ${canEditTarget ? `onclick="promptAdminQuickExtendUserValidity('${safeUidAttr}', '${safeNameAttr}')"` : 'disabled style="opacity:0.45; cursor:not-allowed;" title="Only Superadmin can modify Admin/Superadmin accounts"'}>Edit Validity</button>
               </div>
-              ${(() => {
-                const pNameLow = parentPreviewName.toLowerCase();
-                const sNameLow = String(uName || '').trim().toLowerCase();
-                const pMob10 = parentPreviewMobile.replace(/\D/g, '').slice(-10);
-                const sMob10 = String(uMobile || '').replace(/\D/g, '').slice(-10);
-                const pEmailLow = String(u.ParentEmail || u.parentEmail || '').trim().toLowerCase();
-                const sEmailLow = String(uEmail || '').trim().toLowerCase();
-                const hasDiffParent = Boolean(
-                  (pNameLow && pNameLow !== sNameLow) ||
-                  (pMob10 && pMob10 !== sMob10) ||
-                  (pEmailLow && pEmailLow !== sEmailLow)
-                );
-                if (!hasDiffParent) {
-                  return `<div style="font-size:10px; color:#059669; font-weight:700; margin-top:2px;" title="Parent details match student details"><i class="fa-solid fa-circle-check"></i> Parent: Same</div>`;
-                }
-                return `<div style="font-size:10px; color:var(--text-muted); font-weight:600; margin-top:2px;">Parent: <strong style="color:var(--secondary);">${safeEscape(parentPreviewName || '-')}</strong>${pMob10 ? ` · ${safeEscape(pMob10)}` : ''}</div>`;
-              })()}
             </td>
             <td style="min-width: 195px; vertical-align: top;">
               <div style="display:flex; flex-direction:column; gap:5px;">
@@ -6242,7 +6222,6 @@ export function renderAdminUsers() {
                 </div>
                 <div style="border-top:1px dashed var(--border); padding-top:4px;">
                   <div class="mono-num" style="font-size:12px; font-weight:700; color:var(--secondary); white-space:nowrap;"><i class="fa-solid fa-phone" style="color:#0284c7; font-size:10.5px; margin-right:4px;"></i>${safeEscape(uMobile)}</div>
-                  <div style="font-size:10px; font-weight:700; margin-top:1px; color:${isMobileVer ? '#059669' : '#d97706'};">${isMobileVer ? '✓ Mobile Verified' : '⏳ Pending Mobile'}</div>
                 </div>
               </div>
             </td>
@@ -6283,7 +6262,7 @@ export function renderAdminUsers() {
                 return `
                   <div style="display:flex; gap:5px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
                     ${canEditTarget ? `
-                      <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openAdminEditUserModal('${safeUidAttr}', false)" title="Edit Name, Email, Mobile, Parent Details & Password"><i class="fa-solid fa-user-pen"></i> Edit</button>
+                      <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openAdminEditUserModal('${safeUidAttr}', false)" title="Edit Name, Email, Mobile & Password"><i class="fa-solid fa-user-pen"></i> Edit</button>
                       ${isSuperAdmin ? `<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openSuperadminPermissionsModal('${safeUidAttr}', '${safeNameAttr}', '${uRole}', '${safeStatusAttr}', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="${(uRole === 'admin' || uRole === 'superadmin') ? 'Superadmin Only: Configure Portal Tabs, Admin Subtabs & Material Scope' : 'Superadmin Only: Configure Student Portal Tabs & Special Course Access'}"><i class="fa-solid fa-key"></i> Tabs</button>` : ''}
                     ` : ''}
                     ${canBlockOrLock ? `
@@ -6646,28 +6625,15 @@ export function openAdminEditUserModal(userId, focusPassword) {
         const nameEl = document.getElementById('admin-edit-user-name');
         const emailEl = document.getElementById('admin-edit-user-email');
         const mobEl = document.getElementById('admin-edit-user-mobile');
-        const pNameEl = document.getElementById('admin-edit-user-parent-name');
-        const pMobEl = document.getElementById('admin-edit-user-parent-mobile');
-        const pEmailEl = document.getElementById('admin-edit-user-parent-email');
         const passInput = document.getElementById('admin-edit-user-password');
         const hint = document.getElementById('admin-edit-user-pass-hint');
         const ev = document.getElementById('admin-edit-user-email-ver');
-        const mv = document.getElementById('admin-edit-user-mobile-ver');
 
         if (idIn) idIn.value = u.UserID || '';
         if (subEl) subEl.textContent = `UserID: ${u.UserID || '-'} · Role: ${String(u.Role || u.role || 'user').toUpperCase()}`;
         if (nameEl) nameEl.value = u.Name || '';
         if (emailEl) emailEl.value = u.Email || '';
         if (mobEl) mobEl.value = String(u.Mobile || '').replace(/[^0-9]/g, '').slice(-10);
-        const stuName = String(u.Name || '').trim();
-        const stuMob = String(u.Mobile || '').replace(/[^0-9]/g, '').slice(-10);
-        const stuEmail = String(u.Email || '').trim().toLowerCase();
-        const rawPName = String(u.ParentName || u.parentName || '').trim();
-        const rawPMob = String(u.ParentMobile || u.parentMobile || '').replace(/[^0-9]/g, '').slice(-10);
-        const rawPEmail = String(u.ParentEmail || u.parentEmail || '').trim().toLowerCase();
-        if (pNameEl) pNameEl.value = (rawPName && rawPName.toLowerCase() !== stuName.toLowerCase()) ? rawPName : '';
-        if (pMobEl) pMobEl.value = (rawPMob && rawPMob !== stuMob) ? rawPMob : '';
-        if (pEmailEl) pEmailEl.value = (rawPEmail && rawPEmail !== stuEmail) ? rawPEmail : '';
         if (passInput) {
           passInput.value = '';
           passInput.type = 'password';
@@ -6678,9 +6644,6 @@ export function openAdminEditUserModal(userId, focusPassword) {
         window.renderAdminEditModalTempPasswordBox(u.UserID || '', false);
         if (ev) {
           try { ev.checked = Boolean(u.EmailVerified === true || u.emailVerified === true || (typeof isUserEmailAlreadyVerified === 'function' && isUserEmailAlreadyVerified(u))); } catch (e) { ev.checked = false; }
-        }
-        if (mv) {
-          try { mv.checked = Boolean(u.MobileVerified === true || u.mobileVerified === true || (typeof isUserMobileAlreadyVerified === 'function' && isUserMobileAlreadyVerified(u))); } catch (e) { mv.checked = false; }
         }
         const wmSel = document.getElementById('admin-edit-user-work-mode');
         if (wmSel) {
@@ -6731,12 +6694,8 @@ export async function saveAdminEditedUserDetails() {
         const name = String(document.getElementById('admin-edit-user-name')?.value || '').trim();
         const email = String(document.getElementById('admin-edit-user-email')?.value || '').trim().toLowerCase();
         const mobile = String(document.getElementById('admin-edit-user-mobile')?.value || '').replace(/[^0-9]/g, '').slice(-10);
-        const parentName = String(document.getElementById('admin-edit-user-parent-name')?.value || '').trim();
-        const parentMobile = String(document.getElementById('admin-edit-user-parent-mobile')?.value || '').replace(/[^0-9]/g, '').slice(-10);
-        const parentEmail = String(document.getElementById('admin-edit-user-parent-email')?.value || '').trim().toLowerCase();
         const newPassword = String(document.getElementById('admin-edit-user-password')?.value || '').trim();
         const emailVerified = Boolean(document.getElementById('admin-edit-user-email-ver')?.checked);
-        const mobileVerified = Boolean(document.getElementById('admin-edit-user-mobile-ver')?.checked);
 
         const workMode = String(document.getElementById('admin-edit-user-work-mode')?.value || '').trim();
         const workShift = String(document.getElementById('admin-edit-user-work-shift')?.value || '').trim().slice(0, 60);
@@ -6745,8 +6704,6 @@ export async function saveAdminEditedUserDetails() {
         if (!name || name.length < 2) return showToast('Please enter a valid Full Name (at least 2 characters).');
         if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showToast('Please enter a valid Email ID.');
         if (!/^\d{10}$/.test(mobile)) return showToast('Please enter a valid 10-digit Mobile Number.');
-        if (parentMobile && !/^\d{10}$/.test(parentMobile)) return showToast('Parent Mobile must be 10 digits (or leave blank to use student mobile).');
-        if (parentEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail)) return showToast('Please enter a valid Parent Email ID (or leave blank).');
         if (newPassword && newPassword.length < 8) return showToast('New password must be at least 8 characters long.');
 
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mini-spin"></span> Saving...'; }
@@ -6755,12 +6712,8 @@ export async function saveAdminEditedUserDetails() {
           name,
           email,
           mobile,
-          parentName: parentName || name,
-          parentMobile: parentMobile || mobile,
-          parentEmail: parentEmail || email,
           newPassword: newPassword || undefined,
           emailVerified,
-          mobileVerified,
           workMode,
           workShift
         });
@@ -6776,15 +6729,10 @@ export async function saveAdminEditedUserDetails() {
                 Name: name,
                 Email: email,
                 Mobile: mobile,
-                ParentName: parentName || name,
-                ParentMobile: parentMobile || mobile,
-                ParentEmail: parentEmail || email,
                 Password: '',
                 VisiblePassword: '',
                 EmailVerified: emailVerified,
                 emailVerified: emailVerified,
-                MobileVerified: mobileVerified,
-                mobileVerified: mobileVerified,
                 WorkMode: workMode,
                 workMode: workMode,
                 WorkShift: workShift,

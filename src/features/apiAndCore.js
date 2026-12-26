@@ -1409,8 +1409,6 @@ export function normalizeUserRecord(u) {
         'Password', 'password', 'VisiblePassword', 'visiblePassword',
         'PlainPassword', 'plainPassword', 'RawPassword', 'rawPassword',
         'UserPassword', 'userPassword', 'Pass', 'pass',
-        'ParentName', 'parentName',
-        'ParentMobile', 'parentMobile', 'ParentEmail', 'parentEmail',
         'BatchValidUntil', 'EnrollmentValidUntil', 'enrollmentValidUntil',
         'MembershipPlan', 'membershipPlan', 'MembershipValidUntil', 'membershipValidUntil',
         'MemberAccessScope', 'memberAccessScope', 'MemberIncludedBatches', 'memberIncludedBatches',
@@ -1429,10 +1427,6 @@ export function normalizeUserRecord(u) {
       if (u.EmailVerified === true || u.emailVerified === true || isUserEmailAlreadyVerified(u)) {
         u.EmailVerified = true;
         u.emailVerified = true;
-      }
-      if (u.MobileVerified === true || u.mobileVerified === true) {
-        u.MobileVerified = true;
-        u.mobileVerified = true;
       }
       if (u.IsMemberAllAccess === true || u.isMemberAllAccess === true) {
         u.IsMemberAllAccess = true;
@@ -8338,7 +8332,7 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
   });
 }
 
-export const EXPECTED_BACKEND_SCHEMA_VERSION = '2026.12.25-free-v1';
+export const EXPECTED_BACKEND_SCHEMA_VERSION = '2026.12.26-ops-v1';
 let _rpHealthBannerDismissedAt = 0;
 
 export function hideBackendHealthRetryBanner() {

@@ -795,7 +795,11 @@ export function renderMyBookOrdersList() {
             <span>Ref: <strong>${escapeHtml(o.paymentRef || o.PaymentRef || '-')}</strong></span>
             ${dlModeLabel ? `<span>Reader: <strong>${escapeHtml(dlModeLabel)}</strong></span>` : ''}
           </div>
-          ${courierName || trackingNo ? `<div class="rp-book-tracking-line"><i class="fa-solid fa-truck-fast"></i> Courier: ${escapeHtml(courierName || 'Partner')} · Tracking ID: <code>${escapeHtml(trackingNo || '-')}</code></div>` : ''}
+          ${courierName || trackingNo ? (() => {
+            const trackUrl = trackingNo && typeof window.buildCourierTrackingUrl === 'function' ? window.buildCourierTrackingUrl(courierName, trackingNo) : '';
+            const safeTrackLink = trackUrl ? ` · <a href="${escapeHtml(trackUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0284c7; font-weight:800; text-decoration:underline;">Track Parcel &rarr;</a>` : '';
+            return `<div class="rp-book-tracking-line"><i class="fa-solid fa-truck-fast"></i> Courier: ${escapeHtml(courierName || 'Partner')} · Tracking ID: <code>${escapeHtml(trackingNo || '-')}</code>${safeTrackLink}</div>`;
+          })() : ''}
           ${o.shippingAddress || o.ShippingAddress ? `<div class="rp-book-subline"><i class="fa-solid fa-location-dot"></i> ${escapeHtml(o.shippingAddress || o.ShippingAddress)}</div>` : ''}
           ${o.adminNote || o.AdminNote ? `<div class="rp-book-note-line"><i class="fa-solid fa-circle-info"></i> ${escapeHtml(o.adminNote || o.AdminNote)}</div>` : ''}
         </div>
@@ -1998,6 +2002,9 @@ export function filterAdminBookOrders() {
     return;
   }
 
+  const dupPaymentRefs = typeof window.findDuplicatePaymentRefs === 'function'
+    ? window.findDuplicatePaymentRefs(_adminBookOrdersList)
+    : {};
   ordersTbody.innerHTML = filtered.map((o) => {
     const oid = String(o.orderId || o.OrderID || '');
     const st = String(o.status || o.Status || 'Pending');
@@ -2029,7 +2036,14 @@ export function filterAdminBookOrders() {
           <strong>${escapeHtml(o.bookTitle || o.BookTitle || '')}</strong>
           <div style="font-size:11px; color:var(--text-muted);">${fmt === 'physical' ? 'Physical Copy' : (fmt === 'combo' ? 'Physical + Virtual Combo' : 'Virtual eBook')} · ₹${formatInr(amt)}${couponCode && couponCode !== '-' ? ` · ${escapeHtml(couponCode)}` : ''}</div>
         </td>
-        <td class="mono-num" style="font-size:11.5px;">${escapeHtml(o.paymentRef || o.PaymentRef || '-')}</td>
+        <td class="mono-num" style="font-size:11.5px;">${(() => {
+          const refRaw = String(o.paymentRef || o.PaymentRef || '-').trim();
+          const dupIds = dupPaymentRefs[refRaw.toUpperCase()];
+          const warn = dupIds && dupIds.length > 1
+            ? `<div style="font-size:10px; font-weight:800; color:#dc2626; margin-top:2px;">⚠️ Duplicate UTR (${dupIds.length} orders)</div>`
+            : '';
+          return `${escapeHtml(refRaw)}${warn}`;
+        })()}</td>
         <td style="font-size:11px; max-width:240px;">
           ${isPhys ? `
             <div>${escapeHtml(`${shipName}${shipPhone ? ` (${shipPhone})` : ''} - ${o.shippingAddress || ''} ${shipPin}`)}</div>

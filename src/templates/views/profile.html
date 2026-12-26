@@ -70,14 +70,13 @@
           <div class="form-group" style="margin: 0;">
             <label style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
               <span>Mobile No. <span class="required-star">*</span></span>
-              <span id="prof-mobile-verified-badge" class="verified-pill-badge is-verified"><i class="fa-solid fa-circle-check"></i> Verified</span>
             </label>
             <input type="text" id="prof-mobile" class="form-control" required maxlength="10" minlength="10" pattern="[0-9]{10}" title="Please enter exactly 10 digits" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 10); if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
           </div>
 
           <div id="prof-unverified-quick-action" style="display: none; padding: 12px 14px; border-radius: 12px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.35); font-size: 12px;">
-            <div style="font-weight: 800; color: #b45309; margin-bottom: 6px;">Complete Your Email &amp; Mobile Verification</div>
-            <button type="button" class="btn btn-primary btn-sm" style="width: 100%; background: #16a34a; border-color: #16a34a;" onclick="openExistingUserVerificationModal()">Verify Email &amp; Mobile via OTP</button>
+            <div style="font-weight: 800; color: #b45309; margin-bottom: 6px;">Complete Your Email Verification</div>
+            <button type="button" class="btn btn-primary btn-sm" style="width: 100%; background: #16a34a; border-color: #16a34a;" onclick="openExistingUserVerificationModal()">Verify Email via OTP</button>
           </div>
 
           <div class="form-group" style="margin: 0;">

@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+/**
+ * Pre-Deploy Readiness Check for GitHub Pages Frontend + Google Apps Script Backend.
+ * Run: node scripts/verify-deploy-readiness.mjs
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = process.cwd();
+const errors = [];
+const warnings = [];
+
+function check(label, ok, detail = '') {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''}`);
+  if (!ok) errors.push(`${label}${detail ? ` (${detail})` : ''}`);
+}
+
+function readText(rel) {
+  const full = path.join(ROOT, rel);
+  return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '';
+}
+
+// 1. vite.config.ts relative base for GitHub Pages
+const viteCfg = readText('vite.config.ts');
+check('GitHub Pages relative base in vite.config.ts', /base:\s*['"]\.\/['"]/.test(viteCfg));
+
+// 2. Matching BACKEND_SCHEMA_VERSION between frontend & Code.gs
+const codeGs = readText('backend/Code.gs');
+const apiCore = readText('src/features/apiAndCore.js');
+const gasVer = (codeGs.match(/var BACKEND_SCHEMA_VERSION\s*=\s*['"]([^'"]+)['"]/) || [])[1] || '';
+const feVer = (apiCore.match(/export const EXPECTED_BACKEND_SCHEMA_VERSION\s*=\s*['"]([^'"]+)['"]/) || [])[1] || '';
+check('BACKEND_SCHEMA_VERSION matches frontend & Code.gs', Boolean(gasVer && feVer && gasVer === feVer), `GAS=${gasVer} FE=${feVer}`);
+
+// 3. Ensure deleted remnants stay deleted
+const adminHtml = readText('src/templates/views/admin.html');
+check('No stale Mobile Verification reminder label', !/Bulk Email &amp; Mobile Verification Reminders/i.test(adminHtml));
+check('Periodic student emails UI present', adminHtml.includes('id="admin-alerts-periodic-reports-card"'));
+check('Email Queue status UI present', adminHtml.includes('id="admin-email-queue-status-box"'));
+check('Sheet Health Monitor UI present', adminHtml.includes('id="as-sheet-health-card"'));
+
+// 4. Verify Code.gs has required actions
+for (const action of [
+  'getPeriodicEmailSettings',
+  'savePeriodicEmailSettings',
+  'queuePeriodicStudentReports',
+  'processEmailQueueBatch',
+  'getEmailQueueStatus',
+  'getSheetHealthStats',
+  'checkMediaLinksHealth',
+  'saveShiftHandoverNote',
+  'getShiftHandoverNotes',
+]) {
+  check(`Code.gs registers action: ${action}`, codeGs.includes(`'${action}'`) && codeGs.includes(`case '${action}':`));
+}
+
+// 5. Optional live ping check via GAS_URL env var
+const gasUrl = process.env.GAS_URL || '';
+if (gasUrl) {
+  try {
+    const res = await fetch(gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'getPublicStats' }),
+    });
+    const data = await res.json();
+    const liveVer = data?.backendSchemaVersion || '';
+    check('Live GAS endpoint responds & matches schema version', liveVer === feVer, `live=${liveVer}`);
+  } catch (err) {
+    check('Live GAS endpoint reachable', false, err.message);
+  }
+} else {
+  warnings.push('Tip: Set GAS_URL=<your-exec-url> to run a live Apps Script schema ping.');
+}
+
+if (warnings.length) console.log('\nWarnings:\n' + warnings.map((w) => `  - ${w}`).join('\n'));
+if (errors.length) {
+  console.error(`\n${errors.length} check(s) failed.`);
+  process.exit(1);
+}
+console.log('\nAll deploy-readiness checks passed.');

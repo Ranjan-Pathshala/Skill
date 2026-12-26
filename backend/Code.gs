@@ -50,7 +50,7 @@ function setupAndRepairAllSheets() {
       var cache = DbConnectionManager.getCache();
       if (cache) {
         var ssKey = DbConnectionManager.getSpreadsheetCacheTag();
-        cache.put('RP_SHEETS_INIT_V46_' + ssKey, '1', 21600);
+        cache.put('RP_SHEETS_INIT_V47_' + ssKey, '1', 21600);
         cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V3_' + ssKey);
         cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_ADM_V3_' + ssKey);
         cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V3_' + ssKey);
@@ -413,7 +413,11 @@ var WRITE_ACTIONS = {
   'pushServerTrashItem': true,
   'restoreServerTrashItem': true,
   'emptyServerTrashBin': true,
-  'saveSharedQuickReplies': true
+  'saveSharedQuickReplies': true,
+  'savePeriodicEmailSettings': true,
+  'queuePeriodicStudentReports': true,
+  'processEmailQueueBatch': true,
+  'saveShiftHandoverNote': true
 };
 
 var _rpPostLockTasks = [];
@@ -659,7 +663,16 @@ function dispatchPortalAction(action, payload) {
       'emptyServerTrashBin': true,
       'getSharedQuickReplies': true,
       'saveSharedQuickReplies': true,
-      'resolveOverdueStaffShift': true
+      'resolveOverdueStaffShift': true,
+      'getPeriodicEmailSettings': true,
+      'savePeriodicEmailSettings': true,
+      'queuePeriodicStudentReports': true,
+      'processEmailQueueBatch': true,
+      'getEmailQueueStatus': true,
+      'getSheetHealthStats': true,
+      'checkMediaLinksHealth': true,
+      'saveShiftHandoverNote': true,
+      'getShiftHandoverNotes': true
     };
     var SUPERADMIN_ONLY_ACTIONS = {
       'createSpreadsheetBackup': true,
@@ -1276,6 +1289,33 @@ function dispatchPortalAction(action, payload) {
       case 'getAdminSuitePrefs':
         response = handleGetAdminSuitePrefs(payload);
         break;
+      case 'getPeriodicEmailSettings':
+        response = handleGetPeriodicEmailSettings(payload);
+        break;
+      case 'savePeriodicEmailSettings':
+        response = handleSavePeriodicEmailSettings(payload);
+        break;
+      case 'queuePeriodicStudentReports':
+        response = handleQueuePeriodicStudentReports(payload);
+        break;
+      case 'processEmailQueueBatch':
+        response = handleProcessEmailQueueBatch(payload);
+        break;
+      case 'getEmailQueueStatus':
+        response = handleGetEmailQueueStatus(payload);
+        break;
+      case 'getSheetHealthStats':
+        response = handleGetSheetHealthStats(payload);
+        break;
+      case 'checkMediaLinksHealth':
+        response = handleCheckMediaLinksHealth(payload);
+        break;
+      case 'saveShiftHandoverNote':
+        response = handleSaveShiftHandoverNote(payload);
+        break;
+      case 'getShiftHandoverNotes':
+        response = handleGetShiftHandoverNotes(payload);
+        break;
       case 'staffCheckInOut':
         response = handleStaffCheckInOut(payload);
         break;
@@ -1388,7 +1428,7 @@ function isPrimarySuperadminEmail(email) {
   return Boolean(clean && clean === getPrimarySuperadminEmail());
 }
 
-var BACKEND_SCHEMA_VERSION = '2026.12.25-free-v1';
+var BACKEND_SCHEMA_VERSION = '2026.12.26-ops-v1';
 
 function mapMaterialTypeToSpecialCourseModule_(rawType) {
   var t = String(rawType || '').toLowerCase().replace(/[-_\s]/g, '').trim();
@@ -2517,7 +2557,7 @@ function formatDriveUrl(url) {
 function initSheetsOnce() {
   var cache = DbConnectionManager.getCache();
   var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
-  var initCacheKey = 'RP_SHEETS_INIT_V46_' + ssTag;
+  var initCacheKey = 'RP_SHEETS_INIT_V47_' + ssTag;
   if (cache && cache.get(initCacheKey) === '1') {
     // Fast cache hit: schema was verified within the last 6 hours; skip eager ss.getSheets() RPC
     // (DbConnectionManager.getSheet lazily loads sheets only if a cache-miss sheet read occurs)
@@ -2708,7 +2748,9 @@ var SHEET_SCHEMAS = {
   'SHORTHAND_PADS': ['PadID', 'UserID', 'UserName', 'Batch', 'MaterialID', 'MaterialTitle', 'DiagnosisTag', 'Notes', 'ImageDataOrUrl', 'SubmittedAt', 'ReviewStatus', 'ReviewedBy', 'ReviewerRole', 'ReviewerRemarks', 'ReviewedAt'],
   'TELEGRAM_CHANNELS': ['ChannelID', 'BatchName', 'ChannelLabel', 'ChannelLink', 'ChatID', 'Enabled', 'UpdatedAt'],
   'CBT_QUESTIONS': ['MaterialID', 'QuestionNo', 'Section', 'SubTopic', 'QuestionEn', 'QuestionHi', 'OptionA_En', 'OptionB_En', 'OptionC_En', 'OptionD_En', 'OptionA_Hi', 'OptionB_Hi', 'OptionC_Hi', 'OptionD_Hi', 'CorrectIndex', 'Explanation', 'ShortcutTrick'],
-  'CBT_REVIEW_LOG': ['HistoryID', 'QuestionNo', 'Section', 'SubTopic', 'QuestionText', 'OptionA', 'OptionB', 'OptionC', 'OptionD', 'CorrectIndex', 'UserChoice', 'TimeSpentSec', 'ConfidenceTag', 'Explanation']
+  'CBT_REVIEW_LOG': ['HistoryID', 'QuestionNo', 'Section', 'SubTopic', 'QuestionText', 'OptionA', 'OptionB', 'OptionC', 'OptionD', 'CorrectIndex', 'UserChoice', 'TimeSpentSec', 'ConfidenceTag', 'Explanation'],
+  'EMAIL_QUEUE': ['QueueID', 'ToEmail', 'Subject', 'HtmlBody', 'Priority', 'Category', 'PeriodKey', 'UserID', 'Status', 'Attempts', 'LastError', 'CreatedAt', 'SentAt'],
+  'SHIFT_HANDOVER_NOTES': ['NoteID', 'Date', 'AuthorID', 'AuthorName', 'AuthorRole', 'WorkMode', 'PendingItems', 'Notes', 'CreatedAt']
 };
 
 // Recover HH:mm cleanly even if Google Sheets previously coerced a cell into a 1899 Date/Time object or ISO timestamp
@@ -4588,7 +4630,9 @@ var CACHEABLE_SHEETS = {
   'BOOK_ORDERS': true,
   'BOOK_REVIEWS': true,
   'BOOK_COUPONS': true,
-  'LIVE_CLASSES': true
+  'LIVE_CLASSES': true,
+  'EMAIL_QUEUE': true,
+  'SHIFT_HANDOVER_NOTES': true
 };
 
 // Fast non-cryptographic checksum to detect torn multi-chunk CacheService reads
@@ -19569,6 +19613,9 @@ function handleReviewShorthandPad(payload) {
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0] || '').trim() === padId) {
       var targetStudentUid = String(data[i][1] || '').trim();
+      if (reviewerId && targetStudentUid && reviewerId.toLowerCase() === targetStudentUid.toLowerCase() && role !== 'superadmin') {
+        return { success: false, selfConflict: true, message: 'Integrity guard: You cannot review or grade your own shorthand pad submission. Ask another Admin or Monitor to review it.' };
+      }
       var targetStudentName = String(data[i][2] || 'Student').trim();
       var targetMaterialTitle = String(data[i][5] || 'Shorthand Dictation').trim();
       var targetBatchRawStr = String(data[i][3] || 'RP-Trail');
@@ -23233,6 +23280,11 @@ function handleVerifyFeePayment(payload) {
     };
   }
   var verifyCallerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var verifyCallerUid = String(payload._verifiedUserId || '').trim().toLowerCase();
+  var recOwnerUid = String(rec.UserID || '').trim().toLowerCase();
+  if (verifyCallerUid && recOwnerUid && verifyCallerUid === recOwnerUid && verifyCallerRole !== 'superadmin') {
+    return { success: false, selfConflict: true, message: 'Integrity guard: You cannot verify or approve your own fee payment. Ask another Admin or Superadmin to process it.' };
+  }
   if (verifyCallerRole === 'admin') {
     var verifyAdminScope = resolveCallerAdminScopeFromPayload_(payload);
     if (verifyAdminScope.isRestricted) {
@@ -27324,7 +27376,12 @@ function handleUpdateBookOrderStatus(payload) {
     }
   }
   if (foundRowIdx < 2) return { success: false, message: 'Book order not found.' };
-  if (String(payload._verifiedRole || '').toLowerCase().trim() === 'admin') {
+  var ordCallerUid = String(payload._verifiedUserId || '').trim().toLowerCase();
+  var ordCallerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (ordCallerUid && orderOwnerUid && ordCallerUid === String(orderOwnerUid).toLowerCase() && ordCallerRole !== 'superadmin') {
+    return { success: false, selfConflict: true, message: 'Integrity guard: You cannot approve, update, or refund your own book order. Ask another Admin or Superadmin to process it.' };
+  }
+  if (ordCallerRole === 'admin') {
     var ordAdminScope = resolveCallerAdminScopeFromPayload_(payload);
     if (ordAdminScope.isRestricted) {
       var ordOwnerBatch = 'RP-Trail';
@@ -27675,6 +27732,42 @@ function handleSaveBookOrderTracking(payload) {
       activityType: 'BOOK_COURIER_ASSIGNED',
       details: 'Order ' + oid + ' assigned to ' + courierDisplay + ' | Tracking ID: ' + trackingDisplay
     });
+    // Auto-queue shipping tracking notification email (priority: shipping)
+    try {
+      var ordRowsShip = getSheetData('BOOK_ORDERS') || [];
+      for (var os = 0; os < ordRowsShip.length; os++) {
+        if (String(ordRowsShip[os].OrderID || '').trim() === oid) {
+          var shipEmail = String(ordRowsShip[os].UserEmail || '').trim();
+          var shipName = String(ordRowsShip[os].UserName || 'Student').trim();
+          var shipBookTitle = String(ordRowsShip[os].BookTitle || 'Printed Book').trim();
+          if (shipEmail && shipEmail.indexOf('@') !== -1) {
+            var trackUrl = buildCourierTrackingUrlServer_(courierDisplay, trackingDisplay);
+            var shipSubject = 'Your Book Order ' + oid + ' Has Been Shipped — ' + courierDisplay;
+            var shipHtml = '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:10px;padding:18px;color:#0f172a;">'
+              + '<h3 style="margin:0 0 8px;color:#0284c7;">Book Dispatched!</h3>'
+              + '<p style="font-size:13.5px;">Hi <strong>' + sanitizeInput(shipName) + '</strong>, your printed book order <strong>' + sanitizeInput(shipBookTitle) + '</strong> (Order ID: <strong>' + sanitizeInput(oid) + '</strong>) has been shipped.</p>'
+              + '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin:12px 0;font-size:13px;">'
+              + '<div><strong>Courier Partner:</strong> ' + sanitizeInput(courierDisplay) + '</div>'
+              + '<div><strong>Tracking / AWB Number:</strong> ' + sanitizeInput(trackingDisplay) + '</div>'
+              + '</div>'
+              + (trackUrl ? '<a href="' + trackUrl + '" style="display:inline-block;background:#0284c7;color:#fff;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:8px;font-size:13px;">Track Your Parcel</a>' : '')
+              + '<p style="font-size:11px;color:#64748b;margin-top:14px;">RP Skill &amp; Ranjan Pathshala — Online Book Dispatch Desk</p>'
+              + '</div>';
+            enqueueEmailQueueItem_({
+              toEmail: shipEmail,
+              subject: shipSubject,
+              htmlBody: shipHtml,
+              priority: 'shipping',
+              category: 'book_shipping',
+              periodKey: oid,
+              userId: String(ordRowsShip[os].UserID || '')
+            });
+            res.shippingEmailQueued = true;
+          }
+          break;
+        }
+      }
+    } catch (_shipMailErr) {}
   }
   return res;
 }
@@ -28563,7 +28656,22 @@ var ADMIN_ACTION_REQUIRED_PERMS_ = {
   restoreServerTrashItem: ['power-suite'],
   emptyServerTrashBin: ['power-suite'],
   saveSharedQuickReplies: ['outline-replies', 'feedback-admin'],
-  getFreeHostHealthAndQuota: ['power-suite', 'enterprise-ops', 'logs', 'scheduled-alerts']
+  getFreeHostHealthAndQuota: ['power-suite', 'enterprise-ops', 'logs', 'scheduled-alerts'],
+  getPeriodicEmailSettings: ['scheduled-alerts'],
+  savePeriodicEmailSettings: ['scheduled-alerts'],
+  queuePeriodicStudentReports: ['scheduled-alerts'],
+  processEmailQueueBatch: ['scheduled-alerts'],
+  getEmailQueueStatus: ['scheduled-alerts'],
+  getSheetHealthStats: ['power-suite', 'enterprise-ops', 'logs'],
+  checkMediaLinksHealth: ['power-suite', 'content'],
+  saveShiftHandoverNote: ['enterprise-ops', 'logs'],
+  getShiftHandoverNotes: ['enterprise-ops', 'logs'],
+  getActivityArchivalStatus: ['logs', 'power-suite'],
+  saveAdminSuitePrefs: ['power-suite'],
+  getAdminSuitePrefs: ['power-suite'],
+  getSharedHolidays: ['power-suite', 'attendance-matrix'],
+  getServerTrashBin: ['power-suite'],
+  getSharedQuickReplies: ['outline-replies', 'feedback-admin', 'power-suite']
 };
 
 function parseAdminPermissionSubtabsServer_(rawPerms) {
@@ -28884,5 +28992,534 @@ function handleGetAdminSuitePrefs(payload) {
   }
   return { success: true, prefs: (parsed && typeof parsed === 'object') ? parsed : {} };
 }
+
+// ============================================================================
+// PERIODIC STUDENT PROGRESS EMAILS (WEEKLY / MONTHLY / QUARTERLY / HALF-YEARLY / YEARLY)
+// + QUOTA-SAFE EMAIL_QUEUE
+// ============================================================================
+var EMAIL_PRIORITY_RANK_SERVER_ = {
+  otp: 1,
+  payment: 2,
+  shipping: 3,
+  reminder: 4,
+  periodic_report: 5
+};
+
+var PERIODIC_WINDOW_DAYS_SERVER_ = {
+  weekly: 7,
+  monthly: 30,
+  quarterly: 90,
+  halfyearly: 180,
+  yearly: 365
+};
+
+function buildCourierTrackingUrlServer_(courierPartner, trackingNumber) {
+  var awb = String(trackingNumber || '').trim().replace(/\s+/g, '');
+  if (!awb || awb === '-') return '';
+  var enc = encodeURIComponent(awb);
+  var c = String(courierPartner || '').trim().toLowerCase();
+  if (c.indexOf('india post') !== -1 || c.indexOf('speed post') !== -1 || /^[A-Z]{2}\d{9}IN$/i.test(awb)) {
+    return 'https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx';
+  }
+  if (c.indexOf('delhivery') !== -1) return 'https://www.delhivery.com/track/package/' + enc;
+  if (c.indexOf('dtdc') !== -1) return 'https://www.dtdc.in/trace.asp?strCnno=' + enc;
+  if (c.indexOf('bluedart') !== -1 || c.indexOf('blue dart') !== -1) return 'https://www.bluedart.com/tracking?trackFor=0&trackNo=' + enc;
+  if (c.indexOf('ekart') !== -1) return 'https://ekartlogistics.com/shipmenttrack/' + enc;
+  if (c.indexOf('xpress') !== -1) return 'https://www.xpressbees.com/shipment/tracking?awbNo=' + enc;
+  if (c.indexOf('trackon') !== -1) return 'https://trackon.in/data/SingleShipment?TrackingNo=' + enc;
+  return 'https://www.google.com/search?q=' + encodeURIComponent((courierPartner || 'courier') + ' track ' + awb);
+}
+
+function enqueueEmailQueueItem_(item) {
+  if (!item || !item.toEmail || String(item.toEmail).indexOf('@') === -1) return null;
+  var sheet = getOrCreateSheet('EMAIL_QUEUE');
+  ensureSheetHeadersCached(sheet, 'EMAIL_QUEUE');
+  var qid = 'EQ-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
+  var nowIso = new Date().toISOString();
+  var rowObj = {
+    QueueID: qid,
+    ToEmail: String(item.toEmail).trim().toLowerCase(),
+    Subject: String(item.subject || 'RP Skill Update').slice(0, 220),
+    HtmlBody: String(item.htmlBody || '').slice(0, 45000),
+    Priority: String(item.priority || 'periodic_report').toLowerCase(),
+    Category: String(item.category || 'general'),
+    PeriodKey: String(item.periodKey || '-'),
+    UserID: String(item.userId || '-'),
+    Status: 'PENDING',
+    Attempts: 0,
+    LastError: '-',
+    CreatedAt: nowIso,
+    SentAt: '-'
+  };
+  appendMappedSheetRow(sheet, 'EMAIL_QUEUE', rowObj);
+  invalidateSheetCache('EMAIL_QUEUE');
+  return qid;
+}
+
+function getDefaultPeriodicEmailConfigServer_() {
+  return {
+    weekly: false,
+    monthly: false,
+    quarterly: false,
+    halfyearly: false,
+    yearly: false,
+    criticalReserve: 25,
+    maxPerBatch: 25,
+    portalUrl: 'https://ranjanpathshala.github.io',
+    lastRunByPeriod: {}
+  };
+}
+
+function handleGetPeriodicEmailSettings(payload) {
+  var rows = getSheetData('SETTINGS') || [];
+  var cfg = getDefaultPeriodicEmailConfigServer_();
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].Key || '').toUpperCase().trim() === 'PERIODIC_EMAIL_CONFIG') {
+      try {
+        var parsed = JSON.parse(String(rows[i].Value || '{}'));
+        if (parsed && typeof parsed === 'object') {
+          for (var k in parsed) {
+            if (Object.prototype.hasOwnProperty.call(parsed, k)) cfg[k] = parsed[k];
+          }
+        }
+      } catch (_pErr) {}
+      break;
+    }
+  }
+  return {
+    success: true,
+    config: cfg,
+    queueStatus: handleGetEmailQueueStatus(payload)
+  };
+}
+
+function handleSavePeriodicEmailSettings(payload) {
+  payload = payload || {};
+  var incoming = payload.config || payload;
+  var existingRes = handleGetPeriodicEmailSettings(payload);
+  var cfg = (existingRes && existingRes.config) ? existingRes.config : getDefaultPeriodicEmailConfigServer_();
+  ['weekly', 'monthly', 'quarterly', 'halfyearly', 'yearly'].forEach(function(p) {
+    if (incoming[p] !== undefined) cfg[p] = Boolean(incoming[p]);
+  });
+  if (incoming.criticalReserve !== undefined) {
+    cfg.criticalReserve = Math.max(5, Math.min(200, parseInt(incoming.criticalReserve, 10) || 25));
+  }
+  if (incoming.maxPerBatch !== undefined) {
+    cfg.maxPerBatch = Math.max(1, Math.min(100, parseInt(incoming.maxPerBatch, 10) || 25));
+  }
+  if (incoming.portalUrl !== undefined && String(incoming.portalUrl).trim()) {
+    cfg.portalUrl = String(incoming.portalUrl).trim().slice(0, 260);
+  }
+  upsertSettingsJsonKey('PERIODIC_EMAIL_CONFIG', cfg);
+  return { success: true, config: cfg, message: 'Periodic student email schedule saved.' };
+}
+
+function handleGetEmailQueueStatus(payload) {
+  var rows = getSheetData('EMAIL_QUEUE') || [];
+  var pending = 0;
+  var sent = 0;
+  var failed = 0;
+  var byPriority = { otp: 0, payment: 0, shipping: 0, reminder: 0, periodic_report: 0 };
+  for (var i = 0; i < rows.length; i++) {
+    var st = String(rows[i].Status || '').toUpperCase().trim();
+    if (st === 'PENDING') {
+      pending++;
+      var pr = String(rows[i].Priority || 'periodic_report').toLowerCase();
+      byPriority[pr] = (byPriority[pr] || 0) + 1;
+    } else if (st === 'SENT') {
+      sent++;
+    } else if (st === 'FAILED') {
+      failed++;
+    }
+  }
+  var remaining = 0;
+  try { remaining = MailApp.getRemainingDailyQuota(); } catch (_qErr) { remaining = -1; }
+  return {
+    success: true,
+    pending: pending,
+    sent: sent,
+    failed: failed,
+    byPriority: byPriority,
+    remainingDailyQuota: remaining
+  };
+}
+
+function handleQueuePeriodicStudentReports(payload) {
+  payload = payload || {};
+  var rawPeriod = String(payload.period || 'weekly').toLowerCase().replace(/[\s_-]+/g, '');
+  if (!PERIODIC_WINDOW_DAYS_SERVER_[rawPeriod]) {
+    return { success: false, message: 'Invalid period. Choose weekly, monthly, quarterly, halfyearly, or yearly.' };
+  }
+  var windowDays = PERIODIC_WINDOW_DAYS_SERVER_[rawPeriod];
+  var labelMap = {
+    weekly: 'Weekly',
+    monthly: 'Monthly',
+    quarterly: 'Quarterly (3-Month)',
+    halfyearly: 'Half-Yearly (6-Month)',
+    yearly: 'Annual (Yearly)'
+  };
+  var periodLabel = labelMap[rawPeriod];
+  var nowMs = Date.now();
+  var startMs = nowMs - windowDays * 86400000;
+  var periodKey = rawPeriod + '_' + new Date(nowMs).toISOString().slice(0, 10);
+
+  var cfgRes = handleGetPeriodicEmailSettings(payload);
+  var portalUrl = (cfgRes && cfgRes.config && cfgRes.config.portalUrl) ? cfgRes.config.portalUrl : 'https://ranjanpathshala.github.io';
+
+  var users = getSheetData('USERS') || [];
+  var history = getSheetData('TEST_HISTORY') || [];
+  var existingQueue = getSheetData('EMAIL_QUEUE') || [];
+  var alreadyQueuedMap = {};
+  for (var eq = 0; eq < existingQueue.length; eq++) {
+    if (String(existingQueue[eq].PeriodKey || '') === periodKey && String(existingQueue[eq].Status || '').toUpperCase() !== 'FAILED') {
+      alreadyQueuedMap[String(existingQueue[eq].UserID || '').trim().toLowerCase()] = true;
+    }
+  }
+
+  var statsByUid = {};
+  for (var h = 0; h < history.length; h++) {
+    var row = history[h];
+    var uid = String(row.UserID || '').trim().toLowerCase();
+    if (!uid) continue;
+    var rawTs = row.Timestamp || row.TypingDate || '';
+    var ms = NaN;
+    if (rawTs instanceof Date) ms = rawTs.getTime();
+    else ms = Date.parse(String(rawTs || ''));
+    if (isNaN(ms) || ms < startMs || ms > nowMs) continue;
+
+    if (!statsByUid[uid]) {
+      statsByUid[uid] = { tests: 0, wpmSum: 0, wpmCnt: 0, bestWpm: 0, accSum: 0, accCnt: 0, steno: 0, typing: 0, cbt: 0, days: {} };
+    }
+    var st = statsByUid[uid];
+    st.tests++;
+    st.days[new Date(ms).toISOString().slice(0, 10)] = true;
+    var cat = String(row.ExamCategory || row.Category || '').toLowerCase();
+    if (cat.indexOf('steno') !== -1 || cat.indexOf('dictation') !== -1 || cat.indexOf('pitman') !== -1) st.steno++;
+    else if (cat.indexOf('cbt') !== -1 || cat.indexOf('mcq') !== -1) st.cbt++;
+    else st.typing++;
+
+    var wpm = parseFloat(String(row.NetWPM || row.WPM || '0').replace(/[^0-9.]/g, '')) || 0;
+    if (wpm > 0) { st.wpmSum += wpm; st.wpmCnt++; if (wpm > st.bestWpm) st.bestWpm = wpm; }
+    var acc = parseFloat(String(row.Accuracy || '0').replace(/[^0-9.]/g, '')) || 0;
+    if (acc > 0) { st.accSum += Math.min(100, acc); st.accCnt++; }
+  }
+
+  var qSheet = getOrCreateSheet('EMAIL_QUEUE');
+  ensureSheetHeadersCached(qSheet, 'EMAIL_QUEUE');
+  var rowsToAppend = [];
+  var queuedCount = 0;
+  var skippedDuplicates = 0;
+  var nowIso = new Date(nowMs).toISOString();
+  var startLabel = new Date(startMs).toISOString().slice(0, 10);
+  var endLabel = nowIso.slice(0, 10);
+
+  for (var u = 0; u < users.length; u++) {
+    var usr = users[u];
+    var statusLow = String(usr.Status || 'active').toLowerCase();
+    if (statusLow === 'blocked' || statusLow === 'disabled' || statusLow === 'deleted') continue;
+    var email = String(usr.Email || '').trim().toLowerCase();
+    if (!email || email.indexOf('@') === -1) continue;
+    var uIdRaw = String(usr.UserID || '').trim();
+    var uIdLow = uIdRaw.toLowerCase();
+    if (alreadyQueuedMap[uIdLow]) { skippedDuplicates++; continue; }
+
+    var ag = statsByUid[uIdLow] || { tests: 0, wpmSum: 0, wpmCnt: 0, bestWpm: 0, accSum: 0, accCnt: 0, steno: 0, typing: 0, cbt: 0, days: {} };
+    var avgWpm = ag.wpmCnt > 0 ? Math.round((ag.wpmSum / ag.wpmCnt) * 10) / 10 : 0;
+    var avgAcc = ag.accCnt > 0 ? Math.round((ag.accSum / ag.accCnt) * 10) / 10 : 0;
+    var activeDays = Object.keys(ag.days).length;
+    var uName = sanitizeInput(String(usr.Name || 'Student').trim());
+
+    var subject = 'Your ' + periodLabel + ' Progress Report — ' + ag.tests + ' Tests | Avg ' + avgWpm + ' WPM';
+    var htmlBody = '<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;color:#0f172a;">'
+      + '<div style="background:#0f172a;color:#fff;padding:18px 22px;">'
+      + '<div style="font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#38bdf8;font-weight:700;">RP Skill &amp; Ranjan Pathshala</div>'
+      + '<h2 style="margin:4px 0 0;font-size:20px;">' + periodLabel + ' Progress Report</h2>'
+      + '<div style="font-size:12px;color:#cbd5e1;margin-top:4px;">' + startLabel + ' to ' + endLabel + '</div>'
+      + '</div><div style="padding:20px 22px;">'
+      + '<p style="margin:0 0 14px;font-size:14px;">Hi <strong>' + uName + '</strong>, here is your preparation summary:</p>'
+      + '<table style="width:100%;border-collapse:collapse;margin-bottom:14px;font-size:13px;">'
+      + '<tr><td style="padding:10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Total Tests</strong><div style="font-size:20px;color:#0284c7;font-weight:800;">' + ag.tests + '</div></td>'
+      + '<td style="padding:10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Active Days</strong><div style="font-size:20px;color:#059669;font-weight:800;">' + activeDays + '</div></td></tr>'
+      + '<tr><td style="padding:10px;border:1px solid #e2e8f0;"><strong>Avg / Best WPM</strong><div style="font-size:18px;font-weight:800;">' + avgWpm + ' / ' + ag.bestWpm + '</div></td>'
+      + '<td style="padding:10px;border:1px solid #e2e8f0;"><strong>Avg Accuracy</strong><div style="font-size:18px;color:#4f46e5;font-weight:800;">' + avgAcc + '%</div></td></tr>'
+      + '</table>'
+      + '<div style="font-size:13px;background:#f1f5f9;padding:12px 14px;border-radius:8px;margin-bottom:14px;">'
+      + '<strong>Breakdown:</strong> Stenography: <strong>' + ag.steno + '</strong> &middot; Typing: <strong>' + ag.typing + '</strong> &middot; CBT: <strong>' + ag.cbt + '</strong></div>'
+      + '<a href="' + portalUrl + '" style="display:inline-block;background:#0284c7;color:#fff;text-decoration:none;font-weight:700;font-size:13px;padding:10px 18px;border-radius:8px;">Open Practice Portal</a>'
+      + '<p style="margin:14px 0 0;font-size:11px;color:#64748b;">Check Gmail Spam/Promotions if you don&rsquo;t see our emails in your Inbox.</p>'
+      + '</div></div>';
+
+    rowsToAppend.push([
+      'EQ-' + nowMs + '-' + u + '-' + Math.floor(Math.random() * 999),
+      email,
+      subject,
+      htmlBody,
+      'periodic_report',
+      'periodic_' + rawPeriod,
+      periodKey,
+      uIdRaw,
+      'PENDING',
+      0,
+      '-',
+      nowIso,
+      '-'
+    ]);
+    queuedCount++;
+  }
+
+  if (rowsToAppend.length > 0) {
+    var startRow = qSheet.getLastRow() + 1;
+    qSheet.getRange(startRow, 1, rowsToAppend.length, SHEET_SCHEMAS['EMAIL_QUEUE'].length).setValues(rowsToAppend);
+    invalidateSheetCache('EMAIL_QUEUE');
+  }
+
+  var nextCfg = (cfgRes && cfgRes.config) ? cfgRes.config : getDefaultPeriodicEmailConfigServer_();
+  nextCfg.lastRunByPeriod = nextCfg.lastRunByPeriod || {};
+  nextCfg.lastRunByPeriod[rawPeriod] = nowIso;
+  upsertSettingsJsonKey('PERIODIC_EMAIL_CONFIG', nextCfg);
+
+  return {
+    success: true,
+    period: rawPeriod,
+    periodKey: periodKey,
+    queued: queuedCount,
+    skippedDuplicates: skippedDuplicates,
+    message: periodLabel + ' progress emails queued: ' + queuedCount + ' (skipped duplicates: ' + skippedDuplicates + ').'
+  };
+}
+
+function handleProcessEmailQueueBatch(payload) {
+  payload = payload || {};
+  var cfgRes = handleGetPeriodicEmailSettings(payload);
+  var cfg = (cfgRes && cfgRes.config) ? cfgRes.config : getDefaultPeriodicEmailConfigServer_();
+  var maxBatch = Math.max(1, Math.min(100, parseInt(payload.maxBatch || cfg.maxPerBatch || 25, 10) || 25));
+  var criticalReserve = Math.max(5, Math.min(200, parseInt(cfg.criticalReserve || 25, 10) || 25));
+  var remainingQuota = 0;
+  try { remainingQuota = MailApp.getRemainingDailyQuota(); } catch (_qErr) { remainingQuota = 0; }
+
+  var sheet = getOrCreateSheet('EMAIL_QUEUE');
+  ensureSheetHeadersCached(sheet, 'EMAIL_QUEUE');
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) {
+    return { success: true, sent: 0, failed: 0, pendingRemaining: 0, remainingDailyQuota: remainingQuota, message: 'Email queue is empty.' };
+  }
+
+  var pendingList = [];
+  for (var i = 1; i < data.length; i++) {
+    var st = String(data[i][8] || '').toUpperCase().trim();
+    if (st !== 'PENDING') continue;
+    var pr = String(data[i][4] || 'periodic_report').toLowerCase().trim();
+    pendingList.push({
+      rowIndex: i + 1,
+      toEmail: String(data[i][1] || '').trim(),
+      subject: String(data[i][2] || '').trim(),
+      htmlBody: String(data[i][3] || ''),
+      priority: pr,
+      rank: EMAIL_PRIORITY_RANK_SERVER_[pr] || 9,
+      attempts: parseInt(data[i][9], 10) || 0,
+      createdAt: String(data[i][11] || '')
+    });
+  }
+
+  pendingList.sort(function(a, b) {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    return a.createdAt.localeCompare(b.createdAt);
+  });
+
+  var sent = 0;
+  var failed = 0;
+  var skippedReserve = 0;
+  var nowIso = new Date().toISOString();
+
+  for (var j = 0; j < pendingList.length && (sent + failed) < maxBatch; j++) {
+    var item = pendingList[j];
+    var isCritical = (item.priority === 'otp' || item.priority === 'payment' || item.priority === 'shipping');
+    if (remainingQuota <= 0) break;
+    if (!isCritical && remainingQuota <= criticalReserve) {
+      skippedReserve++;
+      continue;
+    }
+    try {
+      MailApp.sendEmail({
+        to: item.toEmail,
+        subject: item.subject,
+        htmlBody: item.htmlBody
+      });
+      setRowNamedColumns(sheet, 'EMAIL_QUEUE', item.rowIndex, {
+        Status: 'SENT',
+        Attempts: item.attempts + 1,
+        LastError: '-',
+        SentAt: nowIso
+      });
+      sent++;
+      remainingQuota--;
+    } catch (sendErr) {
+      var nextAttempts = item.attempts + 1;
+      setRowNamedColumns(sheet, 'EMAIL_QUEUE', item.rowIndex, {
+        Status: nextAttempts >= 3 ? 'FAILED' : 'PENDING',
+        Attempts: nextAttempts,
+        LastError: String(sendErr && sendErr.message ? sendErr.message : sendErr).slice(0, 240)
+      });
+      failed++;
+    }
+  }
+  invalidateSheetCache('EMAIL_QUEUE');
+  var statusAfter = handleGetEmailQueueStatus(payload);
+  return {
+    success: true,
+    sent: sent,
+    failed: failed,
+    skippedForCriticalReserve: skippedReserve,
+    pendingRemaining: statusAfter.pending,
+    remainingDailyQuota: statusAfter.remainingDailyQuota,
+    message: 'Processed queue: ' + sent + ' sent, ' + failed + ' failed' + (skippedReserve ? (' (' + skippedReserve + ' deferred to preserve critical OTP quota)') : '') + '.'
+  };
+}
+
+function runScheduledPeriodicReportsTrigger() {
+  var now = new Date();
+  var dayOfWeek = now.getUTCDay();
+  var dayOfMonth = now.getUTCDate();
+  var month = now.getUTCMonth();
+  var cfgRes = handleGetPeriodicEmailSettings({});
+  var cfg = (cfgRes && cfgRes.config) ? cfgRes.config : getDefaultPeriodicEmailConfigServer_();
+
+  if (cfg.weekly && dayOfWeek === 0) handleQueuePeriodicStudentReports({ period: 'weekly' });
+  if (cfg.monthly && dayOfMonth === 1) handleQueuePeriodicStudentReports({ period: 'monthly' });
+  if (cfg.quarterly && dayOfMonth === 1 && month % 3 === 0) handleQueuePeriodicStudentReports({ period: 'quarterly' });
+  if (cfg.halfyearly && dayOfMonth === 1 && (month === 0 || month === 6)) handleQueuePeriodicStudentReports({ period: 'halfyearly' });
+  if (cfg.yearly && dayOfMonth === 1 && month === 0) handleQueuePeriodicStudentReports({ period: 'yearly' });
+
+  handleProcessEmailQueueBatch({ maxBatch: cfg.maxPerBatch || 25 });
+}
+
+// ============================================================================
+// GOOGLE SHEET ROW-LIMIT HEALTH MONITOR & SERVER-SIDE MEDIA LINK CHECKER
+// ============================================================================
+function handleGetSheetHealthStats(payload) {
+  var ss = DbConnectionManager.getSpreadsheet();
+  var sheetNames = ['USERS', 'TEST_HISTORY', 'TEST_HISTORY_ARCHIVE', 'ACTIVITY_LOGS', 'ACTIVITY_LOGS_ARCHIVE', 'FEE_LEDGER', 'BOOK_ORDERS', 'CBT_REVIEW_LOG', 'AUDIT_DIFF_LOGS', 'EMAIL_QUEUE', 'SHORTHAND_PADS'];
+  var tables = [];
+  var totalCellsUsed = 0;
+  for (var i = 0; i < sheetNames.length; i++) {
+    var name = sheetNames[i];
+    var sh = ss.getSheetByName(name);
+    var rows = sh ? Math.max(0, sh.getLastRow() - 1) : 0;
+    var cols = sh ? sh.getLastColumn() : 0;
+    var cells = rows * cols;
+    totalCellsUsed += cells;
+    tables.push({ name: name, rows: rows, cols: cols, cells: cells });
+  }
+  var mailQuota = 0;
+  try { mailQuota = MailApp.getRemainingDailyQuota(); } catch (_mq) { mailQuota = -1; }
+  return {
+    success: true,
+    backendSchemaVersion: BACKEND_SCHEMA_VERSION,
+    totalCellsUsed: totalCellsUsed,
+    sheetCellLimit: 10000000,
+    cellUsagePct: Math.round((totalCellsUsed / 10000000) * 10000) / 100,
+    remainingDailyEmailQuota: mailQuota,
+    emailQueue: handleGetEmailQueueStatus(payload),
+    tables: tables
+  };
+}
+
+function handleCheckMediaLinksHealth(payload) {
+  payload = payload || {};
+  var limit = Math.max(1, Math.min(30, parseInt(payload.limit || 20, 10) || 20));
+  var materials = getSheetData('MATERIALS') || [];
+  var results = [];
+  var brokenCount = 0;
+  for (var i = 0; i < materials.length && results.length < limit; i++) {
+    var m = materials[i];
+    var rawUrl = String(m.ContentUrl || m.Url || m.AudioUrl || m.PdfUrl || '').trim();
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) continue;
+    var statusCode = 0;
+    var ok = false;
+    var note = '';
+    try {
+      var resp = UrlFetchApp.fetch(rawUrl, {
+        method: 'get',
+        muteHttpExceptions: true,
+        followRedirects: true,
+        headers: { Range: 'bytes=0-0' }
+      });
+      statusCode = resp.getResponseCode();
+      ok = (statusCode >= 200 && statusCode < 400);
+      if (statusCode === 401 || statusCode === 403) note = 'Access denied / private sharing';
+      else if (statusCode === 404) note = 'Link not found (404)';
+      else if (statusCode >= 500) note = 'Host server error';
+      else if (ok) note = 'Reachable';
+      else note = 'HTTP ' + statusCode;
+    } catch (fetchErr) {
+      ok = false;
+      note = String(fetchErr && fetchErr.message ? fetchErr.message : 'Timeout / network error').slice(0, 120);
+    }
+    if (!ok) brokenCount++;
+    results.push({
+      id: String(m.ID || m.MaterialID || ''),
+      title: String(m.Title || 'Untitled'),
+      url: rawUrl,
+      statusCode: statusCode,
+      ok: ok,
+      note: note
+    });
+  }
+  return {
+    success: true,
+    checked: results.length,
+    brokenCount: brokenCount,
+    results: results
+  };
+}
+
+// ============================================================================
+// OFFICE / WFH SHIFT HANDOVER NOTES & WORK OUTPUT
+// ============================================================================
+function handleSaveShiftHandoverNote(payload) {
+  payload = payload || {};
+  var notes = sanitizeInput(String(payload.notes || '').trim()).slice(0, 1500);
+  var pendingItems = sanitizeInput(String(payload.pendingItems || '').trim()).slice(0, 800);
+  var workMode = sanitizeInput(String(payload.workMode || 'WFH').trim());
+  if (!notes && !pendingItems) {
+    return { success: false, message: 'Enter handover notes or pending items before saving.' };
+  }
+  var sheet = getOrCreateSheet('SHIFT_HANDOVER_NOTES');
+  ensureSheetHeadersCached(sheet, 'SHIFT_HANDOVER_NOTES');
+  var nowIso = new Date().toISOString();
+  var noteId = 'HO-' + Date.now();
+  appendMappedSheetRow(sheet, 'SHIFT_HANDOVER_NOTES', {
+    NoteID: noteId,
+    Date: nowIso.slice(0, 10),
+    AuthorID: String(payload._verifiedUserId || ''),
+    AuthorName: sanitizeInput(String(payload.authorName || payload.actorName || 'Staff')),
+    AuthorRole: String(payload._verifiedRole || 'admin'),
+    WorkMode: workMode,
+    PendingItems: pendingItems || '-',
+    Notes: notes || '-',
+    CreatedAt: nowIso
+  });
+  invalidateSheetCache('SHIFT_HANDOVER_NOTES');
+  return { success: true, noteId: noteId, message: 'Shift handover note saved.' };
+}
+
+function handleGetShiftHandoverNotes(payload) {
+  var rows = getSheetData('SHIFT_HANDOVER_NOTES') || [];
+  var items = rows.slice(-25).reverse().map(function(r) {
+    return {
+      noteId: String(r.NoteID || ''),
+      date: String(r.Date || ''),
+      authorId: String(r.AuthorID || ''),
+      authorName: String(r.AuthorName || 'Staff'),
+      authorRole: String(r.AuthorRole || ''),
+      workMode: String(r.WorkMode || 'WFH'),
+      pendingItems: String(r.PendingItems || ''),
+      notes: String(r.Notes || ''),
+      createdAt: String(r.CreatedAt || '')
+    };
+  });
+  return { success: true, notes: items };
+}
+
 
 

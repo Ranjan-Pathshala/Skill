@@ -466,7 +466,7 @@ export async function confirmProfileUpdateWithOtp() {
           syncIdentityInRows(portalState.globalData?.testHistory);
           syncIdentityInRows(portalState.adminData?.users);
           syncIdentityInRows(portalState.adminData?.testHistory);
-          logPortalAction('PROFILE_UPDATE_2FA', `Updated profile settings with verified Email + Mobile 2FA for ${payload.name}`);
+          logPortalAction('PROFILE_UPDATE_2FA', `Updated profile settings with verified Email OTP for ${payload.name}`);
           _pendingProfileUpdatePayload = null;
           cancelProfileUpdateOtpStep();
           if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#profile-subtab-details', false);
@@ -474,7 +474,7 @@ export async function confirmProfileUpdateWithOtp() {
           syncUnverifiedEmailPortalLockUI(false);
           toggleProfileCard();
           renderGlobalWatermark();
-          showToast(res.message || '✅ Email & Mobile verified and profile updated!');
+          showToast(res.message || '✅ Email verified and profile updated!');
         } else {
           showToast((res && res.message) || '❌ Invalid or expired 6-digit OTP code(s). Profile was NOT updated.');
         }

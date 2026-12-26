@@ -73,7 +73,7 @@ test('Pass 4: async notification queue is actively wired for non-OTP emails with
   assert.ok(callers.length >= 5, 'Expected at least 5 non-OTP email callers using enqueueAsyncQueueJob_');
 
   const revIdx = gs.indexOf('function handleReviewShorthandPad(payload)');
-  const revBlock = gs.slice(revIdx, revIdx + 6200);
+  const revBlock = gs.slice(revIdx, revIdx + 7000);
   assert.ok(revBlock.includes("enqueueAsyncQueueJob_('email'"), 'handleReviewShorthandPad must enqueue student review email');
   assert.ok(revBlock.includes('studentEmailQueued'), 'handleReviewShorthandPad must report studentEmailQueued');
   assert.ok(revBlock.includes('sendPortalEmailNotification('), 'handleReviewShorthandPad must retain sync fallback');

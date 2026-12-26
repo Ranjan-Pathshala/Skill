@@ -78,7 +78,7 @@ test('computeStudentOnboardingChecklist tracks 3 steps and completion state', ()
   assert.equal(partial.allDone, false);
 
   const complete = computeStudentOnboardingChecklist(
-    { emailVerified: true, batch: 'SSC-2026', preferences: { parentName: 'Mr. Sharma', parentMobile: '9876543210' } },
+    { name: 'Rohan Sharma', emailVerified: true, batch: 'SSC-2026' },
     1
   );
   assert.equal(complete.completedCount, 3);

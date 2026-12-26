@@ -188,3 +188,44 @@ export function buildCourierPackingSlipHtml(
     </div>
   `;
 }
+
+export function buildCourierTrackingUrl(courierPartner: unknown, trackingNumber: unknown): string {
+  const awb = String(trackingNumber ?? '').trim().replace(/\s+/g, '');
+  if (!awb) return '';
+  const enc = encodeURIComponent(awb);
+  const c = String(courierPartner ?? '').trim().toLowerCase();
+
+  if (c.includes('india post') || c.includes('speed post') || c.includes('postal') || /^[A-Z]{2}\d{9}IN$/i.test(awb)) {
+    return `https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx`;
+  }
+  if (c.includes('delhivery')) return `https://www.delhivery.com/track/package/${enc}`;
+  if (c.includes('dtdc')) return `https://www.dtdc.in/trace.asp?strCnno=${enc}`;
+  if (c.includes('bluedart') || c.includes('blue dart')) return `https://www.bluedart.com/tracking?trackFor=0&trackNo=${enc}`;
+  if (c.includes('ekart')) return `https://ekartlogistics.com/shipmenttrack/${enc}`;
+  if (c.includes('xpressbees') || c.includes('xpress')) return `https://www.xpressbees.com/shipment/tracking?awbNo=${enc}`;
+  if (c.includes('trackon')) return `https://trackon.in/data/SingleShipment?TrackingNo=${enc}`;
+  if (c.includes('professional')) return `https://www.tpcindia.com/`;
+  if (c.includes('shadowfax')) return `https://tracker.shadowfax.in/#/track?awb=${enc}`;
+  return `https://www.google.com/search?q=${encodeURIComponent(`${String(courierPartner || 'courier')} track ${awb}`)}`;
+}
+
+export function findDuplicatePaymentRefs(
+  orders: Array<{ orderId?: string; OrderID?: string; paymentRef?: string; PaymentRef?: string; status?: string; Status?: string }>,
+): Record<string, string[]> {
+  const byRef = new Map<string, string[]>();
+  for (const ord of orders || []) {
+    const st = String(ord.status || ord.Status || '').trim().toLowerCase();
+    if (st === 'cancelled' || st === 'rejected' || st === 'refunded') continue;
+    const ref = String(ord.paymentRef || ord.PaymentRef || '').trim().toUpperCase();
+    if (!ref || ref === '-' || ref.length < 4) continue;
+    const id = String(ord.orderId || ord.OrderID || '').trim();
+    if (!byRef.has(ref)) byRef.set(ref, []);
+    byRef.get(ref)!.push(id);
+  }
+  const duplicates: Record<string, string[]> = {};
+  for (const [ref, ids] of byRef.entries()) {
+    if (ids.length > 1) duplicates[ref] = ids;
+  }
+  return duplicates;
+}
+

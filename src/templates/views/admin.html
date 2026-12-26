@@ -360,20 +360,20 @@
           </div>
         </div>
 
-        <!-- 6. Bulk Student Verification Reminders -->
+        <!-- 6. Bulk Student Email Verification Reminders -->
         <div id="admin-alerts-verification-reminders-card" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #7c3aed; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
           <div>
             <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #7c3aed;">6. Account Hygiene Reminders</div>
             <h5 style="margin: 2px 0 4px 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
-              <i class="fa-solid fa-user-check" style="color: #7c3aed;"></i> Bulk Email &amp; Mobile Verification Reminders
+              <i class="fa-solid fa-envelope-circle-check" style="color: #7c3aed;"></i> Bulk Email Verification Reminders
             </h5>
             <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); line-height: 1.5;">
-              Send a one-click verification reminder email to all students who have not yet verified their registered email address or mobile number.
+              Send a one-click Free Email OTP reminder to students who have not yet verified their registered email address. Advise students to check their Gmail Spam/Promotions folder if needed.
             </p>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
             <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed; font-weight: 800;" onclick="if(typeof window.sendBulkVerificationRemindersNow==='function') window.sendBulkVerificationRemindersNow()">
-              <i class="fa-solid fa-paper-plane"></i> Send Verification Reminders Now
+              <i class="fa-solid fa-paper-plane"></i> Send Email Verification Reminders
             </button>
           </div>
         </div>
@@ -398,6 +398,78 @@
             </button>
           </div>
           <div id="admin-plan-expiry-reminders-status" style="font-size: 11px; color: var(--text-muted); font-weight: 600;"></div>
+        </div>
+
+        <!-- 6B. Periodic Student Progress Emails (Weekly / Monthly / Quarterly / Half-Yearly / Yearly) + Quota-Safe Email Queue -->
+        <div id="admin-alerts-periodic-reports-card" style="grid-column: 1 / -1; background: var(--background); border: 1px solid var(--border); border-top: 3px solid #0d9488; border-radius: 12px; padding: 15px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+            <div>
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #0d9488;">6B. Periodic Student Progress Reports</div>
+              <h5 style="margin: 2px 0 3px 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
+                <i class="fa-solid fa-calendar-check" style="color: #0d9488;"></i> Weekly, Monthly, Quarterly, Half-Yearly &amp; Yearly Student Emails
+              </h5>
+              <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); line-height: 1.45;">
+                Queues personalized student progress emails (Total Tests, Active Days, Avg/Best WPM, Accuracy, Steno/Typing/CBT breakdown) into a priority-ordered <code>EMAIL_QUEUE</code> sheet. Email OTP, payment, and book shipping emails always send first.
+              </p>
+            </div>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.loadPeriodicEmailSettingsUI==='function') window.loadPeriodicEmailSettingsUI(true)">
+                <i class="fa-solid fa-rotate"></i> Refresh Queue
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" style="background: #0d9488; border-color: #0d9488; font-weight: 800;" onclick="if(typeof window.savePeriodicEmailSettingsUI==='function') window.savePeriodicEmailSettingsUI()">
+                <i class="fa-solid fa-floppy-disk"></i> Save Schedule
+              </button>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px; margin-bottom: 12px;">
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;">
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
+                <input type="checkbox" id="periodic-email-weekly-chk" style="accent-color: #0d9488;"> Weekly (7 Days)
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="if(typeof window.queuePeriodicReportsNow==='function') window.queuePeriodicReportsNow('weekly')">Queue Weekly Now</button>
+            </div>
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;">
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
+                <input type="checkbox" id="periodic-email-monthly-chk" style="accent-color: #0d9488;"> Monthly (30 Days)
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="if(typeof window.queuePeriodicReportsNow==='function') window.queuePeriodicReportsNow('monthly')">Queue Monthly Now</button>
+            </div>
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;">
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
+                <input type="checkbox" id="periodic-email-quarterly-chk" style="accent-color: #0d9488;"> Quarterly (90 Days)
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="if(typeof window.queuePeriodicReportsNow==='function') window.queuePeriodicReportsNow('quarterly')">Queue Quarterly Now</button>
+            </div>
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;">
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
+                <input type="checkbox" id="periodic-email-halfyearly-chk" style="accent-color: #0d9488;"> Half-Yearly (180 Days)
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="if(typeof window.queuePeriodicReportsNow==='function') window.queuePeriodicReportsNow('halfyearly')">Queue Half-Yearly Now</button>
+            </div>
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;">
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
+                <input type="checkbox" id="periodic-email-yearly-chk" style="accent-color: #0d9488;"> Yearly (365 Days)
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="if(typeof window.queuePeriodicReportsNow==='function') window.queuePeriodicReportsNow('yearly')">Queue Yearly Now</button>
+            </div>
+          </div>
+
+          <div id="admin-email-queue-status-box" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; background: var(--surface); border: 1px dashed var(--border); border-radius: 9px; padding: 10px 12px;">
+            <div id="admin-email-queue-metrics" style="font-size: 12px; font-weight: 700; color: var(--secondary);">
+              Click <strong>Refresh Queue</strong> to inspect MailApp quota &amp; queued emails.
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+              <label style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin: 0;">
+                OTP Reserve:
+                <input type="number" id="periodic-email-reserve-input" class="form-control" min="5" max="200" value="25" style="width: 64px; display: inline-block; min-height: 28px; padding: 2px 6px; margin-left: 4px; font-size: 11.5px;">
+              </label>
+              <button type="button" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; font-weight: 800;" onclick="if(typeof window.processEmailQueueBatchNow==='function') window.processEmailQueueBatchNow()">
+                <i class="fa-solid fa-play"></i> Send Queued Batch Now
+              </button>
+            </div>
+          </div>
+          <div id="admin-periodic-email-status-msg" style="font-size: 11.5px; color: var(--text-muted); font-weight: 600; margin-top: 7px;"></div>
         </div>
 
         <!-- 6B. Role-Based Alert Routing Controls (Superadmin / Admin / Monitor / User) -->
@@ -518,7 +590,7 @@
               </div>
               <div style="display: flex; flex-direction: column; gap: 7px; font-size: 11.5px;">
                 <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
-                  <span>Weekly Progress Email</span>
+                  <span>Periodic Progress Emails (W/M/Q/H/Y)</span>
                   <input type="checkbox" id="role-alert-user-weeklyReportEmail" checked onchange="if(typeof window.toggleRoleAlertItem==='function') window.toggleRoleAlertItem('user', 'weeklyReportEmail', this.checked)" style="accent-color: #059669;">
                 </label>
                 <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; margin: 0;">
@@ -3521,7 +3593,7 @@
               <div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px;">
                 <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer;">
                   <input type="checkbox" id="suite-csv-require-verification-chk" checked style="width: 14px; height: 14px; accent-color: #059669;">
-                  <span>Require students to verify Email ID &amp; Mobile No. via OTP on first login</span>
+                  <span>Require students to verify Email ID via OTP on first login</span>
                 </label>
                 <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer;">
                   <input type="checkbox" id="suite-csv-send-welcome-chk" checked style="width: 14px; height: 14px; accent-color: #2563eb;">
@@ -3651,7 +3723,7 @@
                   <option value="Hybrid">Hybrid (Office + Home)</option>
                 </select>
                 <input type="text" id="staff-shift-tag" class="form-control" placeholder="Shift / Job tag (auto-filled from assigned work)" style="margin: 0; min-height: 34px; font-size: 12px;">
-                <input type="text" id="staff-shift-desk-tag" class="form-control" placeholder="Desk / Seat tag (Required for Office)" style="margin: 0; min-height: 34px; font-size: 12px;">
+                <input type="text" id="staff-shift-desk-tag" class="form-control" placeholder="Desk / Seat tag (Optional — flexible office/WFH)" style="margin: 0; min-height: 34px; font-size: 12px;">
                 <input type="text" id="staff-shift-notes" class="form-control" placeholder="Daily work summary (Required on Check-Out)" style="margin: 0; min-height: 34px; font-size: 12px;">
               </div>
               <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
@@ -3665,6 +3737,26 @@
               <div id="staff-shift-monthly-summary" style="display: none; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 8px;"></div>
               <div id="staff-shift-logs-container" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface);">
                 <div style="font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center;">Click Refresh to load staff shifts.</div>
+              </div>
+
+              <!-- Shift Handover Notes (Office <-> WFH Handoff) -->
+              <div id="staff-shift-handover-card" style="margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 12px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
+                  <div style="font-size: 13px; font-weight: 800; color: var(--secondary);">
+                    <i class="fa-solid fa-handshake" style="color: #7c3aed;"></i> Shift Handover Notes (Office &harr; WFH)
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 26px;" onclick="if(typeof window.loadShiftHandoverNotesUI==='function') window.loadShiftHandoverNotesUI()">
+                    <i class="fa-solid fa-rotate"></i> Refresh Notes
+                  </button>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-bottom: 8px;">
+                  <input type="text" id="staff-handover-pending-input" class="form-control" placeholder="Pending items (e.g. 4 book orders, 7 shorthand pads)" style="margin: 0; min-height: 34px; font-size: 12px;">
+                  <input type="text" id="staff-handover-notes-input" class="form-control" placeholder="Handover note for next shift staff..." style="margin: 0; min-height: 34px; font-size: 12px;">
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed; font-weight: 800; margin-bottom: 8px;" onclick="if(typeof window.saveShiftHandoverNoteUI==='function') window.saveShiftHandoverNoteUI()">
+                  <i class="fa-solid fa-paper-plane"></i> Save Handover Note
+                </button>
+                <div id="staff-handover-notes-list" style="max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;"></div>
               </div>
             </div>
           </div>
@@ -4053,6 +4145,26 @@
             Only extra tools that are not already in other Admin tabs are shown here. <strong style="color:#059669;">Live Data</strong> tools read your real portal records; <strong style="color:#b45309;">Local Helper</strong> tools save notes or settings in your workspace.
           </p>
         </div>
+      </div>
+      <div id="as-sheet-health-card" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #059669; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+          <div>
+            <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
+              <i class="fa-solid fa-heart-pulse" style="color: #059669;"></i> Google Sheet Row-Limit, Backend Version &amp; Email Quota Monitor
+            </div>
+            <div style="font-size: 11.5px; color: var(--text-muted);">Live health check against Google Sheets 10M-cell limit, frontend/backend schema version sync, and daily MailApp quota.</div>
+          </div>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; font-weight: 800;" onclick="if(typeof window.loadSheetHealthMonitorUI==='function') window.loadSheetHealthMonitorUI()">
+              <i class="fa-solid fa-rotate"></i> Check Live Health
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.runServerMediaLinkHealthCheckUI==='function') window.runServerMediaLinkHealthCheckUI()">
+              <i class="fa-solid fa-link"></i> Server Link Check
+            </button>
+          </div>
+        </div>
+        <div id="as-sheet-health-output" style="font-size: 12px; color: var(--text-muted);">Click <strong>Check Live Health</strong> to inspect Google Sheets row counts and Apps Script schema sync.</div>
+        <div id="as-server-link-check-output" style="margin-top: 8px; font-size: 12px;"></div>
       </div>
       <div id="admin-power-suite-mount"></div>
     </div>
