@@ -816,7 +816,7 @@ test('Large PDFs (400MB), large/video/cross-tab downloads, fullscreen alerts, au
   assert.ok(typingJs.includes('_keepAliveOnNav: true'), 'downloadItem cloud relay must set _keepAliveOnNav: true');
   assert.ok(typingJs.includes('_triggerNativeStreamingDownload'), 'downloadItem must support native streaming downloads for videos and >25MB files');
   assert.ok(modalsHtml.includes('id="ref-video-download-btn"'), 'Reference Video modal must expose Download Video button');
-  assert.ok(dashJs.includes('title="Download Video"'), 'Dashboard Live Dictation Classes cards must render Download Video button when permitted');
+  assert.ok(videoJs.includes('title="Download Video"'), 'Video Course cards must render Download Video button when permitted');
 
   assert.ok(videoJs.includes('window.requestExamNativeFullscreen(true)'), 'Uploaded Learning Passage must request native fullscreen mode on start');
   assert.ok(typingJs.includes('window.requestExamNativeFullscreen(true)'), 'Skill Typing & Pitman tests must request native fullscreen mode on start');

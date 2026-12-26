@@ -27,6 +27,7 @@ import { getCachedMaterialBytes, putCachedMaterialBytes } from '../utils/materia
 import { HINDI_SELFCHECK_SAMPLES, applyTypingExamDisciplineOverrides, checkHindiFontGlyphReadiness, computeKdphAndDestTarget } from '../utils/examDiagnostics2026.ts';
 import { getHindiLayoutSummary, normalizeHindiKeyboardLayout, remapHindiKey } from '../utils/hindiKeyboardRemapper.ts';
 import { computeSscMistakeBreakdown } from '../utils/sscMistakeBreakdown.ts';
+import { computeScorecardPreviousDelta, formatSignedDelta } from '../utils/scorecardDelta.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -9079,6 +9080,47 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             <div class="rp-sc-kpi-sub">Rule: ${escapeHtml(resolvedBackspaceRuleLabel)}</div>
           </div>
         </div>
+        ${(() => {
+          const histPool = Array.isArray(portalState.allTestHistoryList) && portalState.allTestHistoryList.length > 0
+            ? portalState.allTestHistoryList
+            : (Array.isArray(portalState.globalData?.testHistory) ? portalState.globalData.testHistory : []);
+          const prevDelta = computeScorecardPreviousDelta({
+            id: String(historyItem.HistoryID || historyItem.historyId || historyItem.TestID || historyItem.testId || ''),
+            attemptToken: String(historyItem.attemptToken || historyItem.AttemptToken || ''),
+            materialId: String(historyItem.materialId || historyItem.MaterialID || (matchedMaterialForReview && (matchedMaterialForReview.ID || matchedMaterialForReview.id)) || ''),
+            title: String(passageTitle || historyItem.PassageTitle || historyItem.passageTitle || ''),
+            examName: String(displayExamTitle || historyItem.ExamName || historyItem.examName || ''),
+            examCategory: isPitmanComparison ? 'pitman' : (isStrictAudioComparison ? 'audio' : String(historyItem.examCategory || historyItem.tabType || 'typing')),
+            date: String(historyItem.Date || historyItem.date || dateVal || ''),
+            submittedTime: String(historyItem.submissionTime || historyItem.SubmissionTime || submittedTimeStr || ''),
+            wpm: parseFloat(netAdmin) || parseFloat(netUserTime) || 0,
+            accuracy: scAccNum,
+            mistakes: Number(scTotalMistakesCount) || 0
+          }, histPool);
+          if (!prevDelta) return '';
+          const matchBadge = prevDelta.matchType === 'same-test' ? 'Same Test' : 'Same Category';
+          const pillStyle = (improved, neutral) => neutral
+            ? 'background: rgba(148,163,184,0.16); color: var(--secondary); border: 1px solid rgba(148,163,184,0.35);'
+            : (improved
+                ? 'background: rgba(16,185,129,0.14); color: #047857; border: 1px solid rgba(16,185,129,0.35);'
+                : 'background: rgba(239,68,68,0.12); color: #b91c1c; border: 1px solid rgba(239,68,68,0.32);');
+          const dateNote = prevDelta.previousDate ? ` · ${escapeHtml(formatHumanReadableDate(prevDelta.previousDate) || prevDelta.previousDate)}` : '';
+          return `
+            <div class="rp-sc-prev-delta-bar" aria-label="Comparison versus previous attempt" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:10px 14px; border-radius:12px; background:var(--surface); border:1px solid var(--border); box-shadow:0 2px 6px var(--shadow);">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12.5px; font-weight:800; color:var(--secondary);">
+                <i class="fa-solid fa-code-compare" style="color:var(--primary);"></i>
+                <span>vs Previous Attempt</span>
+                <span style="padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:800; background:rgba(37,99,235,0.1); color:var(--primary);">${matchBadge}</span>
+                <span style="font-size:11.5px; font-weight:600; color:var(--text-muted);">${escapeHtml(prevDelta.previousTitle)}${dateNote}</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; font-weight:800;" class="mono-num">
+                <span style="padding:4px 10px; border-radius:999px; ${pillStyle(prevDelta.isWpmImproved, prevDelta.wpmDelta === 0)}">${escapeHtml(formatSignedDelta(prevDelta.wpmDelta, ' WPM'))}</span>
+                <span style="padding:4px 10px; border-radius:999px; ${pillStyle(prevDelta.isAccuracyImproved, prevDelta.accuracyDelta === 0)}">${escapeHtml(formatSignedDelta(prevDelta.accuracyDelta, '%'))} Accuracy</span>
+                <span style="padding:4px 10px; border-radius:999px; ${pillStyle(prevDelta.isMistakesImproved, prevDelta.mistakesDelta === 0)}">${escapeHtml(formatSignedDelta(prevDelta.mistakesDelta, ' mistakes'))}</span>
+              </div>
+            </div>
+          `;
+        })()}
         ${(() => {
           if (!validScStamina) return '';
           const dropNum = Number(validScStamina.dropOff || 0);

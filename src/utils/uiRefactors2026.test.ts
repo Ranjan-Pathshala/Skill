@@ -201,7 +201,7 @@ test('Profile, Enrolled Batches, Buy Plans, Fee History & Receipt Modal refactor
   assert.ok(permissionsTs.includes("'Words & Outlines'") && !permissionsTs.includes("'Words & Outline'"));
 
   // Part 4 & 5: Fee Payment History & Receipt Modal
-  assert.ok(profileHtml.includes('Refresh History') && !profileHtml.includes('GST-compliant Receipts'));
+  assert.ok(profileHtml.includes('Fee Payment History &amp; Receipts') && !profileHtml.includes('GST-compliant Receipts'));
   assert.ok(polishCss.includes('.rp-fee-table-wrap table.data-table {\n  width: 100%;\n  min-width: 0;'));
   assert.ok(feesJs.includes('Total Receipts') && !feesJs.includes('Total Ledger Records'));
   assert.ok(feesJs.includes('function resolveFormattedReceiptValidUntil(') && feesJs.includes('function resolveReceiptGstContext('));

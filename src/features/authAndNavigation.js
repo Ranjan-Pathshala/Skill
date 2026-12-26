@@ -1291,36 +1291,6 @@ export function isUserEmailAlreadyVerified(userOrRes) {
       return false;
     }
 
-export const VERIFIED_MOBILES_STORAGE_KEY = 'rp_verified_mobiles_v1';
-
-export function getVerifiedMobilesMap() {
-      const parsed = readMemoizedJsonStorage(VERIFIED_MOBILES_STORAGE_KEY, {});
-      return (parsed && typeof parsed === 'object') ? parsed : {};
-    }
-
-export function isUserMobileAlreadyVerified(userOrRes) {
-      if (!userOrRes) return false;
-      const roleVal = String(userOrRes.role || userOrRes.Role || (userOrRes.user && (userOrRes.user.role || userOrRes.user.Role)) || '').toLowerCase();
-      if (roleVal === 'superadmin') return true;
-      const prefs = userOrRes.preferences || userOrRes.userPreferences || (userOrRes.user && (userOrRes.user.preferences || userOrRes.user.userPreferences)) || {};
-      const explicitFalse = (
-        userOrRes.mobileVerified === false ||
-        String(userOrRes.MobileVerified || '').toLowerCase().trim() === 'no' ||
-        prefs.mobileVerified === false ||
-        (userOrRes.user && (userOrRes.user.mobileVerified === false || String(userOrRes.user.MobileVerified || '').toLowerCase().trim() === 'no'))
-      );
-      if (explicitFalse) return false;
-      if (
-        parseBooleanFlag(prefs.mobileVerified) ||
-        parseBooleanFlag(userOrRes.mobileVerified) ||
-        parseBooleanFlag(userOrRes.MobileVerified) ||
-        (userOrRes.user && (parseBooleanFlag(userOrRes.user.mobileVerified) || parseBooleanFlag(userOrRes.user.MobileVerified)))
-      ) {
-        return true;
-      }
-      return false;
-    }
-
 export function markUserEmailVerified(email, userId) {
       const map = { ...getVerifiedEmailsMap() };
       const cleanEmail = String(email || '').toLowerCase().trim();
@@ -1334,23 +1304,6 @@ export function markUserEmailVerified(email, userId) {
       if (portalState.currentUser) {
         portalState.currentUser.emailVerified = true;
         portalState.currentUser.preferences = { ...(portalState.currentUser.preferences || {}), emailVerified: true };
-        if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
-      }
-    }
-
-export function markUserMobileVerified(mobile, userId) {
-      const map = { ...getVerifiedMobilesMap() };
-      const cleanMob = String(mobile || '').replace(/\D/g, '').slice(-10);
-      const cleanUid = String(userId || '').trim();
-      if (cleanMob) map[cleanMob] = true;
-      if (cleanUid) map['uid_' + cleanUid] = true;
-      try {
-        localStorage.setItem(VERIFIED_MOBILES_STORAGE_KEY, JSON.stringify(map));
-        invalidateMemoizedJsonStorage(VERIFIED_MOBILES_STORAGE_KEY);
-      } catch (e) {}
-      if (portalState.currentUser) {
-        portalState.currentUser.mobileVerified = true;
-        portalState.currentUser.preferences = { ...(portalState.currentUser.preferences || {}), mobileVerified: true };
         if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
       }
     }
@@ -1656,7 +1609,6 @@ export async function handleSignupSubmit() {
             termBanner.style.display = 'none';
           }
 
-          const mobileOtpRequired = Boolean(res.mobileOtpRequired);
           const stagedUserObj = res.newUser || {
             userId: res.userId || ('USR-' + Date.now()),
             name,
@@ -1664,7 +1616,7 @@ export async function handleSignupSubmit() {
             mobile,
             role: 'user',
             batch: 'RP-Trail',
-            preferences: { emailVerified: false, mobileVerified: false, mfaEnabled: true }
+            preferences: { emailVerified: false, mfaEnabled: true }
           };
           try { localStorage.removeItem('rp_admin_saved_passwords_v1'); } catch (_pe) {}
 
@@ -1679,8 +1631,6 @@ export async function handleSignupSubmit() {
               identifier: email,
               password: '',
               emailVerified: false,
-              mobileVerified: false,
-              mobileOtpRequired: mobileOtpRequired,
               pendingUser: stagedUserObj,
               promptMessage: res.emailSent === false
                 ? `Sign-Up Verification: Account created for ${email}. Please check your inbox (and Spam/Promotions) or tap Resend OTP below to receive your 6-digit verification code.`
@@ -1690,10 +1640,7 @@ export async function handleSignupSubmit() {
             console.warn('[RP Skill signup] MFA screen open warning:', _mfaOpenErr);
             switchAuthTab('mfa');
           }
-          const cleanSuccessMsg = mobileOtpRequired
-            ? `✅ Verification OTPs sent to ${email}! Enter both codes to complete sign-up.`
-            : `✅ 6-Digit Verification OTP sent to ${email}! Check your inbox to activate your account.`;
-          showToast(cleanSuccessMsg);
+          showToast(`✅ 6-Digit Verification OTP sent to ${email}! Check your inbox to activate your account.`);
         } else {
           showSignupErr((res && res.message) || 'Registration failed. Please try again.');
         }
@@ -1952,13 +1899,11 @@ export async function verifyInPortalEmailOtpNow() {
           portalState.currentUser.emailVerified = true;
         }
         if (res.mobileVerified) {
-          markUserMobileVerified(portalState.currentUser.mobile, portalState.currentUser.userId);
           portalState.currentUser.mobileVerified = true;
         }
         portalState.currentUser.preferences = {
           ...(portalState.currentUser.preferences || {}),
           emailVerified: isUserEmailAlreadyVerified(portalState.currentUser),
-          mobileVerified: isUserMobileAlreadyVerified(portalState.currentUser),
           mfaEnabled: false
         };
         const safePersistUser = { ...portalState.currentUser };
@@ -2003,21 +1948,15 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
       const roleStr = String((userObj && (userObj.role || userObj.Role)) || 'user').toLowerCase();
       const isSuperAdminAccount = (roleStr === 'superadmin');
       const wasEmailVerified = Boolean(forceMarkVerified || isSuperAdminAccount || isUserEmailAlreadyVerified(userObj));
-      const wasMobileVerified = Boolean(forceMarkVerified || isSuperAdminAccount || isUserMobileAlreadyVerified(userObj) || (userObj && userObj.mobileVerified === true));
 
       if (userObj && wasEmailVerified) {
         markUserEmailVerified(userObj.email, userObj.userId);
         userObj.emailVerified = true;
       }
-      if (userObj && wasMobileVerified) {
-        markUserMobileVerified(userObj.mobile, userObj.userId);
-        userObj.mobileVerified = true;
-      }
       if (userObj) {
         userObj.preferences = {
           ...(userObj.preferences || {}),
           emailVerified: wasEmailVerified,
-          mobileVerified: wasMobileVerified,
           mfaEnabled: false
         };
       }
@@ -2035,7 +1974,7 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
         token: syncedToken || sanitizedUser.token || '',
         sessionToken: syncedToken || sanitizedUser.sessionToken || '',
         emailVerified: wasEmailVerified,
-        mobileVerified: wasMobileVerified,
+        mobileVerified: Boolean(sanitizedUser.mobileVerified === true),
         mustChangePassword: mustChangePwFlag
       };
       registerSingleDeviceSession(portalState.currentUser);
@@ -2237,15 +2176,13 @@ export async function handleLoginSubmit() {
           const candidateUser = baseUser;
 
           const roleLower = String(candidateUser.role || 'user').toLowerCase();
-          const mobileOtpRequired = Boolean(res.mobileOtpRequired);
           const staff2faRequired = Boolean(res.staff2faRequired === true);
           const serverExplicitlyRequiresMfa = Boolean(
             staff2faRequired || (
               roleLower !== 'superadmin' && (
                 res.mfaRequired === true ||
                 res.verificationRequired === true ||
-                res.emailVerificationRequired === true ||
-                (mobileOtpRequired && res.mobileVerificationRequired === true)
+                res.emailVerificationRequired === true
               )
             )
           );
@@ -2258,17 +2195,9 @@ export async function handleLoginSubmit() {
               (res.emailVerified !== false && !res.emailVerificationRequired && isUserEmailAlreadyVerified(candidateUser))
             );
 
-          const mobileAlreadyVerified =
-            staff2faRequired ||
-            roleLower === 'superadmin' ||
-            res.mobileVerified === true ||
-            (res.user && res.user.mobileVerified === true && !res.mobileVerificationRequired) ||
-            (res.mobileVerified !== false && !mobileOtpRequired && !res.mobileVerificationRequired && isUserMobileAlreadyVerified(candidateUser));
-
           if (!staff2faRequired && emailAlreadyVerified) markUserEmailVerified(candidateUser.email, candidateUser.userId);
-          if (!staff2faRequired && mobileAlreadyVerified) markUserMobileVerified(candidateUser.mobile, candidateUser.userId);
 
-          if (staff2faRequired || (serverExplicitlyRequiresMfa && (!emailAlreadyVerified || !mobileAlreadyVerified))) {
+          if (staff2faRequired || (serverExplicitlyRequiresMfa && !emailAlreadyVerified)) {
             const userEmail = candidateUser.email || identifier;
             const userMobile = candidateUser.mobile || '';
             openMfaVerificationScreen({
@@ -2281,8 +2210,6 @@ export async function handleLoginSubmit() {
               identifier: userEmail,
               password: '',
               emailVerified: staff2faRequired ? false : emailAlreadyVerified,
-              mobileVerified: staff2faRequired ? true : mobileAlreadyVerified,
-              mobileOtpRequired: staff2faRequired ? false : mobileOtpRequired,
               pendingUser: candidateUser,
               promptMessage: staff2faRequired
                 ? `Staff 2FA is enabled. Enter the 6-digit security OTP sent to ${userEmail} to complete your ${roleLower.toUpperCase()} login.`
@@ -2376,7 +2303,7 @@ export async function handleMfaVerifySubmit(e) {
           identifier: state.identifier,
           code: needEmail ? code : '',
           otpCode: needEmail ? code : '',
-          mobileOtpCode: needMobile ? mobileOtpCode : '',
+          mobileOtpCode: '',
           deviceId: CLIENT_DEVICE_ID
         }, false, 0);
 
@@ -2392,14 +2319,10 @@ export async function handleMfaVerifySubmit(e) {
           if (!finalUser.role && res.role) finalUser.role = res.role;
           if (!finalUser.batch && res.batch) finalUser.batch = res.batch;
           const emailNowVerified = Boolean(needEmail || res.emailVerified || state.emailVerified);
-          const mobileNowVerified = Boolean((needMobile && mobileOtpCode.length === 6) || res.mobileVerified === true || state.mobileVerified === true || !needMobile);
           if (emailNowVerified) markUserEmailVerified(finalUser.email || state.email, finalUser.userId || state.userId);
-          if (mobileNowVerified) markUserMobileVerified(finalUser.mobile || state.mobile, finalUser.userId || state.userId);
           finalUser.emailVerified = emailNowVerified;
-          finalUser.mobileVerified = mobileNowVerified;
           if (!finalUser.preferences || typeof finalUser.preferences !== 'object') finalUser.preferences = {};
           finalUser.preferences.emailVerified = emailNowVerified;
-          finalUser.preferences.mobileVerified = mobileNowVerified;
 
           const wasSignupFlow = state.verificationReason === 'SIGNUP_COMPULSORY_2FA';
           if (wasSignupFlow) {
@@ -2477,9 +2400,6 @@ export async function resendMfaOtpCode() {
       if (fallbackHint && res) {
         fallbackHint.style.display = 'block';
         fallbackHint.innerHTML = `<i class="fa-solid fa-envelope-circle-check"></i> Fresh 6-digit Email OTP dispatched to <strong>${window.escapeHtml(_pendingMfaLoginState.email || _pendingMfaLoginState.identifier)}</strong>. Please check your inbox.`;
-      }
-      if (res) {
-        _pendingMfaLoginState.mobileOtpRequired = Boolean(res.mobileOtpRequired);
       }
       showToast((res && res.message) ? res.message : 'New 6-Digit Verification OTP Sent To Your Email!');
     }
@@ -2590,7 +2510,6 @@ export async function handleForgetPasswordSubmit() {
 
         if (res && res.success === true && res.verified === true && !res.deduplicated && !res.inProgress) {
           markUserEmailVerified(email, '');
-          markUserMobileVerified(mobile, '');
           showToast(res.message || `✅ Email OTP Verified! Your Password Has Been Updated.`);
           logPortalAction('PASSWORD_RECOVERY_VERIFIED', `Password reset verified via Email 2FA for ${email}`);
           document.getElementById('form-forget')?.reset();

@@ -31,9 +31,6 @@
               <button type="button" class="btn btn-primary btn-sm" style="flex: 1 1 140px; padding: 8px 12px; font-weight: 800; background: linear-gradient(135deg, #2563eb 0%, #16a34a 100%);" onclick="verifyInPortalEmailOtpNow()">
                 <i class="fa-solid fa-check-double"></i> Verify &amp; Unlock
               </button>
-              <button type="button" class="btn btn-secondary btn-sm" style="padding: 8px 10px; font-weight: 800;" onclick="openExistingUserVerificationModal()">
-                📲 Full Verify Popup
-              </button>
             </div>
           </div>
         </div>
@@ -158,7 +155,7 @@
 
       <div class="single-row-carousel-wrap" style="margin-bottom: 18px;">
         <div id="dashboard-stats-carousel" class="single-row-carousel">
-          <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('audio', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('audio', true, true);}">
+          <div class="stat-card">
             <div>
               <span class="rp-stat-label">Stenography Tests</span>
               <h2 id="stat-audios" class="rp-stat-val mono-num">0</h2>
@@ -166,7 +163,7 @@
             <div class="stat-icon" style="background: rgba(16,185,129,0.1); color: #059669;"><i class="fa-solid fa-headphones"></i></div>
           </div>
 
-          <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('pitman', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('pitman', true, true);}">
+          <div class="stat-card">
             <div>
               <span class="rp-stat-label">Pitman Exercises</span>
               <h2 id="stat-pitman-uploaded" class="rp-stat-val mono-num">0</h2>
@@ -174,7 +171,7 @@
             <div class="stat-icon" style="background: rgba(245,158,11,0.12); color: #d97706;"><i class="fa-solid fa-book-open-reader"></i></div>
           </div>
 
-          <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('words', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('words', true, true);}">
+          <div class="stat-card">
             <div>
               <span class="rp-stat-label">Words &amp; Outlines</span>
               <h2 id="stat-words" class="rp-stat-val mono-num">0</h2>
@@ -182,7 +179,7 @@
             <div class="stat-icon" style="background: rgba(6,182,212,0.1); color: #0891b2;"><i class="fa-solid fa-pen-nib"></i></div>
           </div>
 
-          <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('typingtest', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('typingtest', true, true);}">
+          <div class="stat-card">
             <div>
               <span class="rp-stat-label">Typing Tests</span>
               <h2 id="stat-typing-uploaded" class="rp-stat-val mono-num">0</h2>
@@ -190,7 +187,7 @@
             <div class="stat-icon" style="background: rgba(139,92,246,0.1); color: #7c3aed;"><i class="fa-solid fa-keyboard"></i></div>
           </div>
 
-          <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('learningtyping', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('learningtyping', true, true);}">
+          <div class="stat-card">
             <div>
               <span class="rp-stat-label">Typing for Beginners</span>
               <h2 id="stat-learning-uploaded" class="rp-stat-val mono-num">0</h2>
@@ -198,7 +195,7 @@
             <div class="stat-icon" style="background: rgba(20,184,166,0.12); color: #0d9488;"><i class="fa-solid fa-graduation-cap"></i></div>
           </div>
 
-          <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('cbttest', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('cbttest', true, true);}">
+          <div class="stat-card">
             <div>
               <span class="rp-stat-label">CBT Exams</span>
               <h2 id="stat-cbt-uploaded" class="rp-stat-val mono-num">0</h2>
@@ -206,7 +203,7 @@
             <div class="stat-icon" style="background: rgba(236,72,153,0.1); color: #db2777;"><i class="fa-solid fa-desktop"></i></div>
           </div>
 
-          <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('videocourse', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('videocourse', true, true);}">
+          <div class="stat-card">
             <div>
               <span class="rp-stat-label">Video Courses</span>
               <h2 id="stat-videocourses" class="rp-stat-val mono-num">0</h2>
@@ -214,7 +211,7 @@
             <div class="stat-icon" style="background: rgba(239,68,68,0.1); color: #dc2626;"><i class="fa-solid fa-clapperboard"></i></div>
           </div>
 
-          <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('pdf', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('pdf', true, true);}">
+          <div class="stat-card">
             <div>
               <span class="rp-stat-label">PDF Library</span>
               <h2 id="stat-pdfs" class="rp-stat-val mono-num">0</h2>
@@ -222,7 +219,7 @@
             <div class="stat-icon"><i class="fa-solid fa-file-pdf"></i></div>
           </div>
 
-          <div class="stat-card rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('test', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('test', true, true);}">
+          <div class="stat-card">
             <div>
               <span class="rp-stat-label">Your Attempted Tests</span>
               <h2 id="stat-total-tests-given" class="rp-stat-val mono-num">0</h2>
@@ -236,7 +233,7 @@
       <div id="dashboard-live-tests-overview-section" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 12px; margin: 10px 0 12px 0; border-radius: 10px; background: var(--surface); border: 1px solid var(--border);">
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <span class="rp-dash-section-kicker" style="margin: 0; font-size: 11px;"><span class="rp-dash-section-num">02</span> Live Tests</span>
-          <div class="rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('livetests', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('livetests', true, true);}" style="display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 8px; background: var(--background); border: 1px solid var(--border); border-left: 3px solid #dc2626; cursor: pointer;">
+          <div style="display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 8px; background: var(--background); border: 1px solid var(--border); border-left: 3px solid #dc2626;">
             <i class="fa-solid fa-tower-broadcast" style="color: #dc2626; font-size: 12px;"></i>
             <span style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">Total Live Tests</span>
             <strong id="stat-total-live-tests" class="mono-num" style="font-size: 15px; font-weight: 900; color: var(--secondary); line-height: 1;">0</strong>
@@ -244,7 +241,7 @@
               <span id="stat-live-now-tests" class="mono-num">0</span> Live
             </span>
           </div>
-          <div class="rp-stat-clickable" role="button" tabindex="0" onclick="navigateTo('livetests', true, true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('livetests', true, true);}" style="display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 8px; background: var(--background); border: 1px solid var(--border); border-left: 3px solid #d97706; cursor: pointer;">
+          <div style="display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 8px; background: var(--background); border: 1px solid var(--border); border-left: 3px solid #d97706;">
             <i class="fa-solid fa-hourglass-start" style="color: #d97706; font-size: 12px;"></i>
             <span style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">Upcoming Live Tests</span>
             <strong id="stat-upcoming-live-tests" class="mono-num" style="font-size: 15px; font-weight: 900; color: var(--secondary); line-height: 1;">0</strong>
@@ -502,20 +499,6 @@
           </div>
         </div>
         <div id="batchhub-pads-pagination" class="rp-pads-pagination"></div>
-      </div>
-
-      <!-- SECTION 06: VIDEO TUTORIALS & REFERENCE LIBRARY -->
-      <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">06</span> Videos</span>
-      </div>
-
-      <div class="card" id="dashboard-video-tutorials-card" style="margin-bottom: 0;">
-        <div style="border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 14px;">
-          <h4 style="margin: 0; font-size: 15px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
-            <i class="fa-solid fa-circle-play" style="color: #ef4444;"></i> Video Tutorials &amp; Reference Library
-          </h4>
-        </div>
-        <div id="video-grid" class="video-grid-cards"></div>
       </div>
     </section>
 

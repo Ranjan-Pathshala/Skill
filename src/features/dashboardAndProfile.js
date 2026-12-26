@@ -7,7 +7,7 @@
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { onDomReady, scheduleFrameTasks } from '../core/domReady.ts';
-import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, closeAllDeviceNavMenu, ensureHelpDeskFeedbackFormVisible, getMaintenanceConfig, getUserCustomPreferences, getWorkingTabsUnderMaintenance, isUserEmailAlreadyVerified, markUserEmailVerified, markUserMobileVerified, navigateTo, openAllDeviceNavMenu, renderAuthView, renderNotificationCenterUI, sortMaterialsLatestFirst, startUserEngagementSessionTracker, switchAuthTab, syncUnverifiedEmailPortalLockUI, syncVerifiedBadgesAcrossPortal, toggleNotificationCenterDrawer, updateActiveTabHeaderBadge } from './authAndNavigation.js';
+import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, closeAllDeviceNavMenu, ensureHelpDeskFeedbackFormVisible, getMaintenanceConfig, getUserCustomPreferences, getWorkingTabsUnderMaintenance, isUserEmailAlreadyVerified, markUserEmailVerified, navigateTo, openAllDeviceNavMenu, renderAuthView, renderNotificationCenterUI, sortMaterialsLatestFirst, startUserEngagementSessionTracker, switchAuthTab, syncUnverifiedEmailPortalLockUI, syncVerifiedBadgesAcrossPortal, toggleNotificationCenterDrawer, updateActiveTabHeaderBadge } from './authAndNavigation.js';
 import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
 import { DEFAULT_LOGO_URL, SITE_NAME, _inFlightDashboardSyncPromise, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, closeAllOpenPortalModalsOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialPayloadHydrated, isMaterialPublishedAndVisible, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, rpWithActionLock, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
@@ -428,7 +428,6 @@ export async function confirmProfileUpdateWithOtp() {
             localStorage.setItem('steno_user_custom_prefs', JSON.stringify(mergedPrefs));
           } catch (e) {}
           if (nextEmailVerified) markUserEmailVerified(payload.email, portalState.currentUser.userId);
-          if (nextMobileVerified) markUserMobileVerified(payload.mobile, portalState.currentUser.userId);
           portalState.currentUser.name = payload.name;
           portalState.currentUser.email = payload.email;
           portalState.currentUser.mobile = payload.mobile;
@@ -976,7 +975,6 @@ export function renderDashboardUI() {
         () => { if (portalState.activeTab === 'batchhub' && typeof renderDashboardBatchMonitoringHub === 'function') renderDashboardBatchMonitoringHub(); },
         () => renderAnnouncements(),
         () => renderHomework(),
-        () => renderVideoReferences(),
         () => renderUserDashboardLeaderboards()
       ], 10);
     }
@@ -4235,49 +4233,6 @@ export function getThumbnailUrl(item) {
       return DEFAULT_LOGO_URL;
     }
 
-export function renderVideoReferences() {
-      const grid = document.getElementById('video-grid');
-      if (!grid) return;
-
-      const videos = sortMaterialsLatestFirst((portalState.globalData.materials || []).filter(m => m.Type === 'video'));
-      const cardEl = document.getElementById('dashboard-video-tutorials-card');
-      if (videos.length === 0) {
-        if (cardEl) cardEl.style.display = 'none';
-        grid.innerHTML = '';
-        return;
-      }
-      if (cardEl) cardEl.style.display = 'block';
-      streamRenderCardsToContainer(grid, videos, (vid) => {
-        const card = document.createElement('div');
-        card.className = 'card video-card';
-        const thumbUrl = getThumbnailUrl(vid);
-        const escJsVal = (v) => escapeHtml(String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
-        const safeUrl = escJsVal(vid.ContentOrUrl || '');
-        const safeTitle = escJsVal(vid.Title || '');
-        const safeAttachedPdf = escJsVal(vid.AttachedPdfUrl || vid.attachedPdfUrl || '');
-        const safeMatId = escJsVal(vid.ID || vid.id || '');
-        const vidAccess = String(vid.AccessLevel || 'public').toLowerCase().trim() || 'public';
-        const vidPerms = typeof checkMaterialAccessPermissions === 'function'
-          ? checkMaterialAccessPermissions(vidAccess, vid)
-          : { canView: true, canDownload: true, targetBatch: String(vid.TargetBatch || '') };
-        const safeAccess = escJsVal(vidAccess);
-        const safeBatch = escJsVal(vidPerms.targetBatch || vid.TargetBatch || '');
-        const isVidSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(vid, 'video');
-
-        card.innerHTML = `
-          <div class="rp-thumb-frame">
-            <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" class="card-thumb" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
-          </div>
-          <strong style="color:var(--secondary); font-size:12.5px; margin: 4px 0; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${escapeHtml(vid.Title || '')}</strong>
-          <div class="rp-mat-card-actions" style="margin-top:auto; display:flex; gap:6px; align-items:center; width:100%;">
-            <button type="button" class="btn btn-primary btn-sm" ${isVidSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; min-width:0; font-size: 11px; padding: 5px 8px;" onclick="openReferenceVideoModal('${safeUrl}', '${safeTitle}', '${safeAttachedPdf}', '${safeMatId}')">${isVidSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-play"></i> Watch'}</button>
-            ${vidPerms.canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px; flex-shrink:0;" title="Download Video" aria-label="Download Video" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${safeBatch}', 'video', { materialId: '${safeMatId}' })"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg></button>` : ''}
-          </div>
-        `;
-        return card;
-      }, 1);
-    }
-
 export function getWatermarkText(options = {}) {
       const brand = 'RP SKILL | Ranjan Pathshala';
       const u = portalState.currentUser;
@@ -5861,7 +5816,7 @@ onDomReady(() => {
         switchDashboardFocusTab('overview');
         switchAdminInnerSubtab('content', 'upload');
         switchAdminInnerSubtab('users', 'directory');
-        switchAdminInnerSubtab('evaluation', 'all');
+        switchAdminInnerSubtab('evaluation', 'builder');
         if (typeof window.resetBannerPromoCardSelection === 'function') {
           window.resetBannerPromoCardSelection();
         }
@@ -6104,12 +6059,6 @@ export function makeCommandDeckShowAllData() {
       'dashboard-alumni-hall-of-fame-bar',
       'dashboard-pinned-directives-card'
     ];
-    const vidCardEl = document.getElementById('dashboard-video-tutorials-card');
-    const vidGridEl = document.getElementById('video-grid');
-    if (vidCardEl) {
-      const hasVids = Boolean(vidGridEl && vidGridEl.querySelector('.video-card'));
-      vidCardEl.style.display = hasVids ? 'block' : 'none';
-    }
     showBlockIds.forEach(id => {
       const el = document.getElementById(id);
       if (el) el.style.display = 'block';
@@ -6223,9 +6172,6 @@ export function setupDedicatedTabsAndMoveSections() {
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button type="button" class="btn btn-primary btn-sm" style="background:#e11d48; border:none; font-weight:800;" onclick="if(typeof launchWeakOutlinesCustomDrill==='function') launchWeakOutlinesCustomDrill();">
                   <i class="fa-solid fa-play"></i> Practice Weak Words
-                </button>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="navigateTo('words')">
-                  <i class="fa-solid fa-book"></i> Words &amp; Outlines
                 </button>
                 <button type="button" class="btn btn-secondary btn-sm" style="color:var(--danger);" onclick="if(typeof window.clearAllWeakOutlinesVault==='function') window.clearAllWeakOutlinesVault();">
                   <i class="fa-solid fa-trash-can"></i> Clear Saved Words

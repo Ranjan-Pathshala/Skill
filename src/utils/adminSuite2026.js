@@ -10,10 +10,8 @@ import { esc, toast, safeCsvCell as csvCell } from './suiteShared.js';
 const LS_PREFIX = 'rp_admin_suite_v1_';
 const KEYS = {
   attendanceOverrides: `${LS_PREFIX}attendance_overrides`,
-  lowStockRule: `${LS_PREFIX}low_stock_rule`,
   cannedReplies: `${LS_PREFIX}canned_replies`,
   trashBin: `${LS_PREFIX}trash_bin`,
-  couponTracker: `${LS_PREFIX}coupon_tracker`,
   mediaLinkAudit: `${LS_PREFIX}media_link_audit`,
   auditDiffs: `${LS_PREFIX}audit_diffs`,
   holidayCalendar: `${LS_PREFIX}holiday_calendar`
@@ -359,21 +357,9 @@ const SUITE_SECTIONS_META = [
   }
 ];
 
-const SUITE_EXISTING_TAB_JUMPS = [
-  { label: 'Maintenance', tab: 'banner', icon: 'fa-screwdriver-wrench', title: 'Open Banner & Maintenance Studio' },
-  { label: 'CSV Import', tab: 'enterprise-ops', icon: 'fa-file-import', title: 'Open Online Ops → Bulk CSV Onboarding' },
-  { label: 'Coupons & Orders', tab: 'books', icon: 'fa-ticket', title: 'Open Book Store (Coupons & Orders)' },
-  { label: 'Live Tests', tab: 'livetests', icon: 'fa-radar', title: 'Open Live Scheduled Tests' },
-  { label: 'Alerts & Backups', tab: 'scheduled-alerts', icon: 'fa-bell', title: 'Open Scheduled Alerts & Auto-Reports' },
-  { label: 'Permissions', tab: 'users', icon: 'fa-users-gear', title: 'Open Users & Tab Permissions' },
-  { label: 'Audit Logs', tab: 'logs', icon: 'fa-file-shield', title: 'Open Security & Activity Audit Logs' },
-  { label: 'Attendance', tab: 'attendance-matrix', icon: 'fa-table-cells', title: 'Open Monthly Attendance Matrix' }
-];
-
 const SUITE_TOOL_INDEX = [
   // Students & Batches
   { section: 'students', mode: 'live', title: 'Student 360° Lookup', desc: 'Open tests, accuracy, fees, book orders, and tickets for any student.' },
-  { section: 'students', mode: 'live', title: 'Inactive Students (7+ Days)', desc: 'Spot students who stopped practicing and export CSV.' },
   { section: 'students', mode: 'live', title: 'Batch vs Batch Comparison', desc: 'Compare average WPM, accuracy, and tests across batches.' },
   { section: 'students', mode: 'live', title: 'Staff Activity Heatmap', desc: 'See which days and hours your team is most active.' },
   // Content & Money
@@ -381,22 +367,10 @@ const SUITE_TOOL_INDEX = [
   { section: 'content-money', mode: 'live', title: 'Broken Media Link Checker', desc: 'Check audio, PDF, and video links for mistakes or timeouts.' },
   { section: 'content-money', mode: 'live', title: 'Exam Schedule Conflict Checker', desc: 'Catch overlapping live tests and test a new time slot.' },
   { section: 'content-money', mode: 'live', title: 'Fee Overdue Aging', desc: 'Group pending fees into 0–30, 31–60, and 60+ day buckets.' },
-  { section: 'content-money', mode: 'live', title: 'Low-Stock Books Alert', desc: 'Set a copy threshold and see books running low.' },
-  { section: 'content-money', mode: 'live', title: 'Coupon Usage Summary', desc: 'View coupon uses, discounts given, and order revenue.' },
   // Helpdesk & Safety
   { section: 'helpdesk-safety', mode: 'live', title: 'Saved Quick Replies', desc: 'Google Sheets-synced reply templates for Feedback and Outlines.' },
   { section: 'helpdesk-safety', mode: 'live', title: 'Holiday & Attendance Overrides', desc: 'Google Sheets-synced institute holidays and batch overrides.' },
-  { section: 'helpdesk-safety', mode: 'live', title: 'Live Apps Script Email Quota', desc: 'Real daily remaining MailApp quota directly from Apps Script.' },
-  { section: 'helpdesk-safety', mode: 'live', title: 'Soft-Delete Trash Bin', desc: 'Google Sheets-synced 30-day recovery bin for deleted Power Suite items.' },
-  // Redirects for tools that already live in dedicated Admin tabs
-  { externalTab: 'banner', externalLabel: 'Banner & Maintenance Studio', title: 'Maintenance Mode & Schedules', desc: 'Turn on full-site or per-tab maintenance and schedule start/end times.' },
-  { externalTab: 'enterprise-ops', externalLabel: 'Online Ops', title: 'Bulk CSV Student Import', desc: 'Import students in bulk from CSV in Online Ops → Bulk CSV Onboarding.' },
-  { externalTab: 'books', externalLabel: 'Book Store', title: 'Coupon Codes & Courier Orders', desc: 'Create book coupons and manage shipping/tracking in RP Book Store.' },
-  { externalTab: 'livetests', externalLabel: 'Live Scheduled Tests', title: 'Live Scheduled Tests Monitor', desc: 'Manage scheduled live tests and monitor participants.' },
-  { externalTab: 'scheduled-alerts', externalLabel: 'Scheduled Alerts', title: 'Test Reminders, Daily Reports & Backups', desc: 'Send real email/Telegram reminders, reports, and cloud backups.' },
-  { externalTab: 'users', externalLabel: 'Users & Permissions', title: 'Edit User Roles & Tab Permissions', desc: 'Assign real staff/student roles and tab access.' },
-  { externalTab: 'logs', externalLabel: 'Security & Logs', title: 'Full Activity Audit Logs', desc: 'Search and export all real portal activity logs.' },
-  { externalTab: 'attendance-matrix', externalLabel: 'Attendance Matrix', title: 'Student Monthly Attendance', desc: 'View monthly attendance and streaks per batch.' }
+  { section: 'helpdesk-safety', mode: 'live', title: 'Soft-Delete Trash Bin', desc: 'Google Sheets-synced 30-day recovery bin for deleted Power Suite items.' }
 ];
 
 function computePowerSuiteLiveStats() {
@@ -404,8 +378,7 @@ function computePowerSuiteLiveStats() {
   const history = getAllHistory();
   const materials = getAllMaterials();
   const books = getAllBooks();
-  const lowStockRule = readJson(KEYS.lowStockRule, { threshold: 10 });
-  const threshold = Math.max(1, Number(lowStockRule.threshold || 10));
+  const threshold = 10;
 
   const lastActivityByUser = new Map();
   history.forEach((h) => {
@@ -525,33 +498,7 @@ function buildCleanStudentsSection() {
       </div>
     </div>
 
-    <div data-ps-mode="live" data-ps-desc="Students who have not practiced for 7 or more days." style="${cardStyle()}">
-      <div style="${headStyle()}">
-        <div>
-          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-user-clock" style="color:#dc2626;"></i> Inactive Students (7+ Days)</h5>
-          <div style="font-size:11.5px; color:var(--text-muted);">${atRisk.length} student${atRisk.length === 1 ? '' : 's'} inactive for 7+ days.</div>
-        </div>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asExportRiskBoardCsv()"><i class="fa-solid fa-file-csv"></i> Export CSV</button>
-      </div>
-      ${atRisk.length === 0 ? `<div style="font-size:12px; color:#059669; font-weight:700;">All students have recent activity.</div>` : `
-        <div style="overflow-x:auto; max-height:240px;">
-          <table style="width:100%; border-collapse:collapse; font-size:12px;">
-            <thead><tr style="border-bottom:1px solid var(--border); text-align:left;"><th style="padding:6px;">Student</th><th style="padding:6px;">Batch</th><th style="padding:6px;">Last Active</th><th style="padding:6px;">Action</th></tr></thead>
-            <tbody>
-              ${atRisk.slice(0, 30).map((r) => {
-                const lvl = r.idleDays >= 21 ? { t: 'HIGH', c: '#dc2626' } : (r.idleDays >= 14 ? { t: 'MEDIUM', c: '#d97706' } : { t: 'WATCH', c: '#0284c7' });
-                return `<tr style="border-bottom:1px solid var(--border);">
-                  <td style="padding:6px;"><strong>${esc(r.name)}</strong> <small style="color:var(--text-muted);">(${esc(r.uid)})</small></td>
-                  <td style="padding:6px;">${esc(r.batch)}</td>
-                  <td style="padding:6px; font-weight:800; color:${lvl.c};">${lvl.t} · ${r.idleDays >= 999 ? 'No activity' : `${r.idleDays}d ago`}</td>
-                  <td style="padding:6px;"><button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:11px;" onclick="window.openStudent360Drawer('${esc(r.uid)}')">View</button></td>
-                </tr>`;
-              }).join('')}
-            </tbody>
-          </table>
-        </div>
-      `}
-    </div>
+
 
     <div data-ps-mode="live" data-ps-desc="Compare average WPM, accuracy, and total tests across batches." style="${cardStyle()}">
       <div style="${headStyle()}">
@@ -610,9 +557,7 @@ function buildContentMoneySection() {
   const fees = getAllFees();
   const books = getAllBooks();
   const liveTests = getAllLiveTests();
-  const lowStockRule = readJson(KEYS.lowStockRule, { threshold: 10, autoAlert: true });
   const mediaAudit = readJson(KEYS.mediaLinkAudit, { scannedAt: '', items: [] });
-  const customCoupons = readJson(KEYS.couponTracker, []);
 
   // Duplicate material titles
   const titleMap = new Map();
@@ -680,7 +625,7 @@ function buildContentMoneySection() {
   });
 
   // Low stock books
-  const threshold = Math.max(1, Number(lowStockRule.threshold || 10));
+  const threshold = 10;
   const lowStockBooks = books.filter((b) => {
     const stock = b.stock ?? b.Stock ?? b.qty ?? b.quantity;
     return stock !== undefined && stock !== '' && Number(stock) <= threshold;
@@ -702,18 +647,6 @@ function buildContentMoneySection() {
       uses: Number(c.UsedCount || c.usedCount || c.Uses || 0),
       discount: Number(c.TotalDiscount || c.totalDiscount || 0),
       revenue: Number(c.TotalRevenue || c.totalRevenue || 0)
-    });
-  });
-  customCoupons.forEach((c) => {
-    const code = String(c.code || '').trim().toUpperCase();
-    if (!code) return;
-    const prev = couponMap.get(code) || { code, label: c.label || 'Manual Note', uses: 0, discount: 0, revenue: 0 };
-    couponMap.set(code, {
-      ...prev,
-      label: c.label || prev.label,
-      uses: prev.uses + Number(c.uses || 0),
-      discount: prev.discount + Number(c.discount || 0),
-      revenue: prev.revenue + Number(c.revenue || 0)
     });
   });
   allFeesAndOrders.forEach((row) => {
@@ -808,66 +741,6 @@ function buildContentMoneySection() {
         <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:11px; color:var(--text-muted); font-weight:700;">31–60 Days</div><div style="font-size:18px; font-weight:800; color:#d97706;">₹${aging.b31_60.toLocaleString('en-IN')}</div></div>
         <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:11px; color:var(--text-muted); font-weight:700;">60+ Days Overdue</div><div style="font-size:18px; font-weight:800; color:#dc2626;">₹${aging.b60p.toLocaleString('en-IN')}</div></div>
       </div>
-    </div>
-
-    <div data-ps-mode="live" data-ps-desc="Highlight books whose remaining stock is at or below your threshold." style="${cardStyle()}">
-      <div style="${headStyle()}">
-        <div>
-          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-boxes-stacked" style="color:#ea580c;"></i> Low-Stock Books Alert</h5>
-          <div style="font-size:11.5px; color:var(--text-muted);">${lowStockBooks.length} book${lowStockBooks.length === 1 ? '' : 's'} at or below ${threshold} copies.</div>
-        </div>
-        <div style="display:flex; gap:6px; align-items:center;">
-          <input type="number" id="as-lowstock-thresh" class="form-control" value="${threshold}" min="1" max="500" style="width:74px; min-height:30px; font-size:12px; margin:0;">
-          <button type="button" class="btn btn-primary btn-sm" onclick="window.asSaveLowStockRule()">Save Limit</button>
-        </div>
-      </div>
-      ${lowStockBooks.length === 0 ? `<div style="font-size:12px; color:#059669; font-weight:700;">All tracked books are above ${threshold} copies.</div>` : lowStockBooks.map((b) => `
-        <div style="display:flex; justify-content:space-between; padding:6px 10px; border-radius:8px; background:rgba(234,88,12,0.08); border:1px solid rgba(234,88,12,0.28); font-size:12px; margin-bottom:4px;">
-          <strong>${esc(b.title || b.Title || 'Book')}</strong>
-          <span style="color:#c2410c; font-weight:800;">${esc(b.stock ?? b.Stock ?? 0)} left</span>
-        </div>
-      `).join('')}
-    </div>
-
-    <div data-ps-mode="live" data-ps-desc="Combines live coupon usage from orders/fees with optional manual notes." style="${cardStyle()}">
-      <div style="${headStyle()}">
-        <div>
-          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-tags" style="color:#059669;"></i> Coupon Usage Summary</h5>
-          <div style="font-size:11.5px; color:var(--text-muted);">Create or edit actual coupon codes in <button type="button" class="rp-ps-inline-link" onclick="window.switchAdminTab?.('books')">RP Book Store</button>.</div>
-        </div>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asExportCouponRoiCsv()" ${couponRows.length ? '' : 'disabled'}><i class="fa-solid fa-file-csv"></i> Export CSV</button>
-      </div>
-      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-bottom:10px;">
-        <input type="text" id="as-cpn-code" class="form-control" placeholder="Code (e.g. SAVE20)" style="margin:0; min-height:32px; font-size:12px;">
-        <input type="text" id="as-cpn-label" class="form-control" placeholder="Note / Campaign" style="margin:0; min-height:32px; font-size:12px;">
-        <input type="number" id="as-cpn-uses" class="form-control" placeholder="Uses" min="0" style="margin:0; min-height:32px; font-size:12px;">
-        <input type="number" id="as-cpn-disc" class="form-control" placeholder="Discount (₹)" min="0" style="margin:0; min-height:32px; font-size:12px;">
-        <input type="number" id="as-cpn-rev" class="form-control" placeholder="Revenue (₹)" min="0" style="margin:0; min-height:32px; font-size:12px;">
-        <button type="button" class="btn btn-primary btn-sm" onclick="window.asAddTrackedCoupon()">Add Note</button>
-      </div>
-      ${couponRows.length === 0 ? `<div style="font-size:12px; color:var(--text-muted);">No coupon activity found yet.</div>` : `
-        <div style="overflow-x:auto;">
-          <table style="width:100%; border-collapse:collapse; font-size:12px;">
-            <thead><tr style="border-bottom:1px solid var(--border); text-align:left;">
-              <th style="padding:6px;">Code</th><th style="padding:6px;">Campaign</th><th style="padding:6px; text-align:right;">Uses</th><th style="padding:6px; text-align:right;">Discount</th><th style="padding:6px; text-align:right;">Revenue</th><th style="padding:6px; text-align:right;">ROI</th>
-            </tr></thead>
-            <tbody>
-              ${couponRows.map((c) => {
-                const net = c.revenue - c.discount;
-                const roi = c.discount > 0 ? `${(net / c.discount).toFixed(2)}x` : (c.revenue > 0 ? '∞' : '—');
-                return `<tr style="border-bottom:1px solid var(--border);">
-                  <td style="padding:6px; font-weight:800; color:var(--primary);">${esc(c.code)}</td>
-                  <td style="padding:6px;">${esc(c.label)}</td>
-                  <td style="padding:6px; text-align:right;">${c.uses}</td>
-                  <td style="padding:6px; text-align:right; color:#d97706;">₹${c.discount.toLocaleString('en-IN')}</td>
-                  <td style="padding:6px; text-align:right; font-weight:700; color:#059669;">₹${c.revenue.toLocaleString('en-IN')}</td>
-                  <td style="padding:6px; text-align:right; font-weight:800;">${roi}</td>
-                </tr>`;
-              }).join('')}
-            </tbody>
-          </table>
-        </div>
-      `}
     </div>
   `;
 }
@@ -974,24 +847,7 @@ function buildHelpdeskSafetySection() {
       </div>
     </div>
 
-    <div data-ps-mode="live" data-ps-desc="Real remaining MailApp email quota reported directly by Google Apps Script." style="${cardStyle()} border-top:3px solid ${quotaColor};">
-      <div style="${headStyle()}">
-        <div>
-          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-gauge-high" style="color:${quotaColor};"></i> Live Apps Script Email Quota</h5>
-          <div style="font-size:11.5px; color:var(--text-muted);">Real daily limit via <code>MailApp.getRemainingDailyQuota()</code> (free Gmail ≈ 100/day, Workspace ≈ 1,500/day).</div>
-        </div>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asRefreshPowerSuiteCloudSync()"><i class="fa-solid fa-rotate"></i> Refresh Live</button>
-      </div>
-      ${mailRem === null
-        ? `<div style="font-size:12px; color:var(--text-muted);">Click <strong>Refresh Live</strong> to read today's remaining email quota from Apps Script.</div>`
-        : `<div style="display:flex; align-items:center; justify-content:space-between; font-size:12.5px; font-weight:800; margin-bottom:6px;">
-            <span style="color:var(--secondary);">${mailRem.toLocaleString('en-IN')} emails remaining today (est. ~${mailLim.toLocaleString('en-IN')}/day tier)</span>
-            <span style="color:${quotaColor};">${remPct}% left${remPct <= 15 ? ' · Critical' : (remPct <= 35 ? ' · Low' : ' · Healthy')}</span>
-          </div>
-          <div style="height:10px; border-radius:999px; background:var(--background); border:1px solid var(--border); overflow:hidden;">
-            <div style="height:100%; width:${remPct}%; background:${quotaColor}; transition:width 0.25s;"></div>
-          </div>`}
-    </div>
+
 
     <div data-ps-mode="live" data-ps-desc="Restore Power Suite items deleted within the last 30 days (synced across devices)." style="${cardStyle()}">
       <div style="${headStyle()}">
@@ -1199,34 +1055,16 @@ window.renderAdminPowerSuite = function (sectionKey) {
     <datalist id="as-users-datalist">${users.slice(0, 150).map((u) => `<option value="${esc(u.Email || u.email || u.UserID || u.userId || '')}">${esc(u.Name || u.name || '')}</option>`).join('')}</datalist>
     <datalist id="as-tr-batches-list">${batches.map((b) => `<option value="${esc(b)}"></option>`).join('')}</datalist>
 
-    <!-- 3-Card Live Summary Strip -->
-    <div class="rp-ps-kpi-grid">
-      <button type="button" class="rp-ps-kpi-card" onclick="window.asJumpToSuiteTool('students', 'Inactive Students (7+ Days)')">
-        <span class="rp-ps-kpi-label"><i class="fa-solid fa-user-clock" style="color:${stats.inactiveCount ? '#dc2626' : '#059669'};"></i> Inactive Students (7+d)</span>
-        <span class="rp-ps-kpi-value" style="color:${stats.inactiveCount ? '#dc2626' : '#059669'};">${stats.inactiveCount}</span>
-        <span class="rp-ps-kpi-sub">Click to review &amp; export</span>
-      </button>
+    <!-- Live Duplicate Summary -->
+    <div class="rp-ps-kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
       <button type="button" class="rp-ps-kpi-card" onclick="window.asJumpToSuiteTool('content-money', 'Duplicate Material Finder')">
         <span class="rp-ps-kpi-label"><i class="fa-solid fa-clone" style="color:${stats.duplicateGroupCount ? '#d97706' : '#059669'};"></i> Duplicate Titles</span>
         <span class="rp-ps-kpi-value" style="color:${stats.duplicateGroupCount ? '#d97706' : '#059669'};">${stats.duplicateGroupCount}</span>
         <span class="rp-ps-kpi-sub">Click to inspect groups</span>
       </button>
-      <button type="button" class="rp-ps-kpi-card" onclick="window.asJumpToSuiteTool('content-money', 'Low-Stock Books Alert')">
-        <span class="rp-ps-kpi-label"><i class="fa-solid fa-boxes-stacked" style="color:${stats.lowStockCount ? '#ea580c' : '#059669'};"></i> Low-Stock Books</span>
-        <span class="rp-ps-kpi-value" style="color:${stats.lowStockCount ? '#ea580c' : '#059669'};">${stats.lowStockCount}</span>
-        <span class="rp-ps-kpi-sub">At or below ${stats.threshold} copies</span>
-      </button>
     </div>
 
-    <!-- Already in Other Admin Tabs Quick-Jump Bar -->
-    <div class="rp-ps-jumps-bar">
-      <span class="rp-ps-jumps-label"><i class="fa-solid fa-compass"></i> Already in other Admin tabs:</span>
-      ${SUITE_EXISTING_TAB_JUMPS.map((j) => `
-        <button type="button" class="rp-ps-jump-chip" title="${esc(j.title)}" onclick="window.asJumpToAdminTab('${esc(j.tab)}')">
-          <i class="fa-solid ${j.icon}"></i> ${esc(j.label)}
-        </button>
-      `).join('')}
-    </div>
+
 
     <!-- Search & Expand Controls -->
     <div class="rp-toolbar-wrap" style="justify-content:space-between; margin-bottom:10px;">
@@ -1291,25 +1129,11 @@ window.asDeleteAttendanceOverride = function (id) {
   window.renderAdminPowerSuite('helpdesk-safety');
 };
 
-window.asExportRiskBoardCsv = function () {
-  const users = getAllUsers();
-  const rows = [['Name', 'ID', 'Batch', 'Email', 'Role']];
-  users.forEach((u) => rows.push([u.Name || u.name, u.UserID || u.userId, u.Batch || u.batch, u.Email || u.email, u.Role || u.role]));
-  downloadBlob('student-risk-board.csv', rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv;charset=utf-8');
-};
-
 window.asExportFeeAgingCsv = function () {
   const fees = getAllFees();
   const rows = [['Student', 'Batch', 'Amount', 'Status', 'Date', 'AgeDays']];
   fees.forEach((f) => rows.push([f.Name || f.name || f.UserID, f.Batch || f.batch, f.Balance || f.Amount || 0, f.Status || f.status, f.Date || f.date, daysBetween(f.Date || f.date) ?? '']));
   downloadBlob('fee-aging-report.csv', rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv;charset=utf-8');
-};
-
-window.asSaveLowStockRule = function () {
-  const threshold = Math.max(1, Number(document.getElementById('as-lowstock-thresh')?.value || 10));
-  writeJson(KEYS.lowStockRule, { threshold, autoAlert: true });
-  toast(`Low-stock threshold saved (${threshold} copies).`);
-  window.renderAdminPowerSuite('content-commerce');
 };
 
 function syncQuickRepliesToServer(list) {
@@ -1438,74 +1262,6 @@ window.openStudent360Drawer = function (query) {
   drawer.style.display = 'flex';
 };
 
-// ---------------------------------------------------------------------------
-// #5 Global Visual Command Palette (Ctrl+K / Cmd+K)
-// ---------------------------------------------------------------------------
-const PALETTE_COMMANDS = [
-  { label: 'Power Suite: Students & Batches', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('students'); } },
-  { label: 'Power Suite: Content & Money', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('content-money'); } },
-  { label: 'Power Suite: Helpdesk & Safety', action: () => { window.switchAdminTab?.('power-suite'); window.renderAdminPowerSuite('helpdesk-safety'); } },
-  { label: 'Admin: Content Uploaded', action: () => window.switchAdminTab?.('content') },
-  { label: 'Admin: Live Scheduled Tests', action: () => window.switchAdminTab?.('livetests') },
-  { label: 'Admin: Book Store (Coupons & Orders)', action: () => window.switchAdminTab?.('books') },
-  { label: 'Admin: User & Tab Permissions', action: () => window.switchAdminTab?.('users') },
-  { label: 'Admin: Batch & Member Fees', action: () => window.switchAdminTab?.('fees') },
-  { label: 'Admin: Attendance & Streak', action: () => window.switchAdminTab?.('attendance-matrix') },
-  { label: 'Admin: Scheduled Alerts, Email & Telegram', action: () => window.switchAdminTab?.('scheduled-alerts') },
-  { label: 'Admin: Banner & Maintenance Studio', action: () => window.switchAdminTab?.('banner') },
-  { label: 'Admin: Online Ops & Bulk CSV Import', action: () => window.switchAdminTab?.('enterprise-ops') },
-  { label: 'Admin: Security & Logs', action: () => window.switchAdminTab?.('logs') },
-  { label: 'Action: Open Student 360° Drawer', action: () => window.openStudent360Drawer('') },
-  { label: 'Action: Check Broken Media Links', action: () => { window.switchAdminTab?.('power-suite'); window.asJumpToSuiteTool('content-money', 'Broken Media Link Checker'); window.asRunMediaLinkScan?.(true); } },
-  { label: 'Action: Sync Holidays, Trash & Quota', action: () => window.asRefreshPowerSuiteCloudSync() },
-  { label: 'Action: Refresh Admin Data', action: () => window.loadAdminData?.(true, { forceFresh: true }) }
-];
-
-window.openAdminCommandPalette = function () {
-  const role = getCurrentRole();
-  if (!['admin', 'superadmin'].includes(role)) return;
-  let modal = document.getElementById('rp-admin-cmd-palette');
-  if (!modal) {
-    modal = document.createElement('div');
-    modal.id = 'rp-admin-cmd-palette';
-    modal.style.cssText = 'position:fixed; inset:0; z-index:9999; background:rgba(15,23,42,0.55); display:flex; align-items:flex-start; justify-content:center; padding-top:12vh;';
-    modal.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = 'none'; });
-    document.body.appendChild(modal);
-  }
-  modal.innerHTML = `<div style="width:min(540px, 94vw); background:var(--surface); border:1px solid var(--border); border-radius:14px; overflow:hidden; box-shadow:0 24px 48px rgba(0,0,0,0.28);">
-    <div style="display:flex; align-items:center; gap:8px; padding:12px 14px; border-bottom:1px solid var(--border);">
-      <i class="fa-solid fa-magnifying-glass" style="color:var(--primary);"></i>
-      <input type="text" id="rp-cmd-palette-input" placeholder="Jump to any admin tool, subtab, or action..." style="flex:1; border:none; outline:none; background:transparent; color:var(--secondary); font-size:14px;">
-      <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:11px;" onclick="document.getElementById('rp-admin-cmd-palette').style.display='none'">Esc</button>
-    </div>
-    <div id="rp-cmd-palette-list" style="max-height:320px; overflow-y:auto; padding:8px;"></div>
-  </div>`;
-  modal.style.display = 'flex';
-  const inp = document.getElementById('rp-cmd-palette-input');
-  const listEl = document.getElementById('rp-cmd-palette-list');
-
-  const renderList = (term) => {
-    const t = String(term || '').trim().toLowerCase();
-    const matches = PALETTE_COMMANDS.filter((c) => !t || c.label.toLowerCase().includes(t));
-    listEl.innerHTML = matches.map((c, idx) => `
-      <button type="button" data-cmd-idx="${PALETTE_COMMANDS.indexOf(c)}" style="width:100%; text-align:left; padding:9px 11px; border:none; background:${idx === 0 ? 'rgba(37,99,235,0.1)' : 'transparent'}; color:var(--secondary); border-radius:8px; cursor:pointer; font-size:13px; font-weight:700; display:block;">
-        ${esc(c.label)}
-      </button>
-    `).join('') || `<div style="padding:14px; font-size:12px; color:var(--text-muted); text-align:center;">No matching commands.</div>`;
-    listEl.querySelectorAll('button[data-cmd-idx]').forEach((btn) => {
-      btn.onclick = () => {
-        const i = Number(btn.getAttribute('data-cmd-idx'));
-        modal.style.display = 'none';
-        if (window.portalState?.activeTab !== 'admin' && typeof window.navigateTo === 'function') window.navigateTo('admin');
-        PALETTE_COMMANDS[i]?.action();
-      };
-    });
-  };
-  renderList('');
-  inp?.focus();
-  inp?.addEventListener('input', () => renderList(inp.value));
-};
-
 // ===========================================================================
 // BATCH, MEDIA & GROWTH SUITE — 9 NEW ADMIN TOOLS (#1, #2, #4–#10)
 // (Strictly excludes #3 Certificate Designer, #11 KPI Layout, #12 Webhooks)
@@ -1532,26 +1288,6 @@ let mediaAuditFilter = 'ALL';
 let mediaScanRunning = false;
 
 // ---- Handlers for Growth & Ops Suite ----
-
-window.asAddTrackedCoupon = function () {
-  const code = (document.getElementById('as-cpn-code')?.value || '').trim().toUpperCase();
-  if (!code) return toast('Enter a coupon code.');
-  const label = (document.getElementById('as-cpn-label')?.value || 'Campaign').trim();
-  const uses = Math.max(0, Number(document.getElementById('as-cpn-uses')?.value || 0));
-  const discount = Math.max(0, Number(document.getElementById('as-cpn-disc')?.value || 0));
-  const revenue = Math.max(0, Number(document.getElementById('as-cpn-rev')?.value || 0));
-  const list = readJson(KEYS.couponTracker, []);
-  list.unshift({ code, label, uses, discount, revenue, ts: new Date().toISOString() });
-  writeJson(KEYS.couponTracker, list);
-  toast(`Logged coupon note for ${code}.`);
-  window.renderAdminPowerSuite('content-money');
-};
-
-window.asExportCouponRoiCsv = function () {
-  const rows = [['Code', 'Campaign', 'Uses', 'Discount', 'Revenue']];
-  readJson(KEYS.couponTracker, []).forEach((c) => rows.push([c.code, c.label, c.uses, c.discount, c.revenue]));
-  downloadBlob('coupon-roi.csv', rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv;charset=utf-8');
-};
 
 window.asCheckProposedSlot = function () {
   const batch = (document.getElementById('as-cf-batch')?.value || 'ALL').trim().toLowerCase();
@@ -1702,18 +1438,3 @@ window.asSyncHolidaysToAttendance = function () {
   window.renderAdminPowerSuite('helpdesk-safety');
 };
 
-if (typeof window !== 'undefined' && !window.__rpAdminPaletteKeyBound) {
-  window.__rpAdminPaletteKeyBound = true;
-  document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
-      const role = getCurrentRole();
-      if (['admin', 'superadmin'].includes(role)) {
-        e.preventDefault();
-        window.openAdminCommandPalette();
-      }
-    } else if (e.key === 'Escape') {
-      const m = document.getElementById('rp-admin-cmd-palette');
-      if (m) m.style.display = 'none';
-    }
-  });
-}

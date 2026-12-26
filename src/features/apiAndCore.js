@@ -3362,7 +3362,17 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
             _consecutiveDashSyncFailures += 1;
             const hasCachedContent = Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0;
             const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-            const isLowData = typeof isLowDataConnection === 'function' && isLowDataConnection();
+            const isLowData = (() => {
+              try {
+                const conn = typeof navigator !== 'undefined' && (navigator.connection || navigator.mozConnection || navigator.webkitConnection);
+                if (!conn) return false;
+                if (conn.saveData) return true;
+                const eff = String(conn.effectiveType || '').toLowerCase();
+                return eff === 'slow-2g' || eff === '2g';
+              } catch (_cErr) {
+                return false;
+              }
+            })();
             const isTimedOut = Boolean(dashRes && dashRes.timedOut);
             if (!_isQuietRecoveryPass && !isOffline && !(isTimedOut && isLowData)) {
               if (_dashQuietRecoveryTimer) clearTimeout(_dashQuietRecoveryTimer);

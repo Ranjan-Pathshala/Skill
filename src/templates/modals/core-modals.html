@@ -156,7 +156,6 @@
           <button type="button" id="test-split-layout-toggle-btn" class="btn btn-sm btn-secondary" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 8px; min-height: 26px; display: none; align-items: center; gap: 4px; white-space: nowrap;" onclick="toggleTypingSplitLayoutMode()" title="Switch Split View: Material Top/Bottom vs Left/Right"><i class="fa-solid fa-table-columns"></i> <span id="test-split-layout-toggle-label">Top / Bottom</span></button>
           <button type="button" id="test-header-fullscreen-btn" class="btn btn-sm rp-exit-fs-btn" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 10px; min-height: 26px; display: none; align-items: center; gap: 4px; white-space: nowrap;" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label rp-mobile-hide-label">Exit Fullscreen</span></button>
           <button type="button" id="test-tools-drawer-toggle-btn" class="btn btn-sm btn-secondary" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 9px; min-height: 26px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;" onclick="window.toggleActiveTestToolsBar()" title="Show / Hide Words, Chars, WPM, Zoom, Split &amp; Hall Noise"><i class="fa-solid fa-sliders"></i> <span>Tools</span></button>
-          <button type="button" id="test-header-exit-btn" class="btn btn-sm btn-danger" style="display: none; border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 10px; min-height: 26px; white-space: nowrap;" onclick="cancelStenoTest()" title="Back to Stenography Test"><i class="fa-solid fa-arrow-left"></i> <span class="rp-mobile-hide-label">Back to Test</span></button>
         </div>
       </div>
 
@@ -655,7 +654,7 @@
             <span style="font-size: 10.5px; font-weight: 800; color: var(--primary); text-transform: uppercase; letter-spacing: 0.6px;">Complete Evaluation Rule Customizer • Learning Typing</span>
             <h3 style="margin: 2px 0 0 0; color: var(--secondary); font-size: 17px; font-weight: 800; line-height: 1.25;"><i class="fa-solid fa-sliders" style="color: var(--primary);"></i> Customize Complete Evaluation Rule (This Practice Attempt)</h3>
           </div>
-          <button type="button" class="btn btn-danger btn-sm" onclick="closeLearningEphemeralRuleModal()" style="white-space: nowrap; flex-shrink: 0; margin-left: auto;"><i class="fa-solid fa-xmark"></i> Close</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="closeLearningEphemeralRuleModal()" aria-label="Close" title="Close" style="flex-shrink: 0; margin-left: auto; min-width: 32px; padding: 4px 8px;"><i class="fa-solid fa-xmark"></i></button>
         </div>
       </div>
       <div style="display: flex; flex-direction: column; gap: 10px; background: linear-gradient(135deg, rgba(37,99,235,0.06), rgba(16,185,129,0.06)); border: 1px solid rgba(37,99,235,0.22); padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;">
@@ -885,10 +884,6 @@
           <input type="text" id="modal-email-otp-input" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit Email OTP" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="flex:1; text-align:center; font-size:15px; font-weight:800; letter-spacing:4px;">
           <button type="button" class="btn btn-primary btn-sm" style="padding:8px 14px; font-size:12px;" onclick="verifyExistingUserEmailAndMobileOtp('email')">Verify Email</button>
         </div>
-      </div>
-
-      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
-        <button type="button" class="btn btn-secondary" style="padding:9px 14px; font-size:12px;" onclick="closeExistingUserVerificationModal()">Close</button>
       </div>
     </div>
   </div>

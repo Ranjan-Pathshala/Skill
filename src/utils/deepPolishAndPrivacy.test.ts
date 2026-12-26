@@ -92,7 +92,7 @@ test('Anti-Freeze, Performance & UI Deduplication: try/finally locks, unclipped 
 
   // Deduplication & observer filtering
   assert.ok(!enhJs.includes('badge.id = \'rp-dash-streak-inline\''), 'Daily Goal card must not inject a duplicate Dashboard streak badge');
-  assert.ok(dashJs.includes('if (videos.length === 0) {\n        if (cardEl) cardEl.style.display = \'none\';'), 'Empty Reference Video card must stay hidden');
+  assert.ok(!dashJs.includes('dashboard-video-tutorials-card'), 'Duplicate Dashboard Reference Video card code must remain removed');
   assert.ok(commJs.includes('const freeTierBanner = document.getElementById(\'dashboard-free-tier-notice\');'), 'Duplicate expiry/free-tier banners must not stack on Dashboard');
   assert.ok(enhJs.includes('hasRelevantAddedEl') && enh2026Js.includes('hasRelevantAddedEl'), 'Document MutationObservers must filter out non-element and table/typing churn');
 });

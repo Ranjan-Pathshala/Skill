@@ -12260,7 +12260,8 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
               } catch (_armErr) {}
             }
             // Gapless pre-handoff for full tracks when next track is buffered so transition is instantaneous without decoder tail pause
-            const nextIsReady = Boolean((nextPre && nextPre.el && nextPre.el.readyState >= 2) || (queue[uni.activeIdx + 1] && queue[uni.activeIdx + 1]._cachedDataUrl));
+            const activeQueue = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
+            const nextIsReady = Boolean((nextPre && nextPre.el && nextPre.el.readyState >= 2) || (activeQueue[uni.activeIdx + 1] && activeQueue[uni.activeIdx + 1]._cachedDataUrl));
             const nextIsYt = Boolean(nextTr && nextTr.url && /youtube\.com|youtu\.be/i.test(String(nextTr.url)));
             if (!nextIsYt && nextIsReady && remainingTrackSec <= 0.09 && window.__rpGaplessAdvancingFrom !== uni.activeIdx && !(window.__rpWordPauseState && window.__rpWordPauseState.stopAtSec !== null && uni.activeIdx >= Number(window.__rpWordPauseState.stopTrackIdx || 0))) {
               window.__rpGaplessAdvancingFrom = uni.activeIdx;

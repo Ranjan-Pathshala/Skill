@@ -74,7 +74,9 @@ test('Admin Live Tests includes multi-select checkboxes and bulk delete/notify a
   const mediaJs = read('src/features/mediaAndDictation.js');
   assert.ok(adminHtml.includes('id="admin-live-tests-bulk-bar"'), 'Admin Live Tests must include bulk action toolbar');
   assert.ok(adminHtml.includes('bulkDeleteSelectedLiveTests'), 'Bulk toolbar must include Delete Selected action');
-  assert.ok(adminHtml.includes("bulkNotifySelectedLiveTests('email')"), 'Bulk toolbar must include Send Email action');
+  assert.ok(adminHtml.includes('id="admin-live-test-bulk-notify-channel"'), 'Bulk toolbar must include notification channel selector');
+  assert.ok(adminHtml.includes('<option value="email">'), 'Channel selector must include Email option');
+  assert.ok(adminHtml.includes('bulkNotifySelectedLiveTests'), 'Bulk toolbar must include Send Alert notification action');
   assert.ok(mediaJs.includes('id="admin-live-tests-select-all"'), 'Live Tests table must include Select All checkbox');
   assert.ok(mediaJs.includes('rp-live-test-row-chk'), 'Live Tests rows must include selection checkboxes');
 });

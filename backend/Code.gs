@@ -29403,6 +29403,44 @@ function handleProcessEmailQueueBatch(payload) {
   };
 }
 
+function pruneOldEmailQueueSentRows_(retentionDays) {
+  try {
+    var days = Math.max(7, parseInt(retentionDays || 30, 10) || 30);
+    var cutoffMs = Date.now() - days * 86400000;
+    var ss = DbConnectionManager.getSpreadsheet();
+    var sheet = ss.getSheetByName('EMAIL_QUEUE');
+    if (!sheet || sheet.getLastRow() <= 1) return 0;
+    var data = sheet.getDataRange().getValues();
+    var headers = data[0] || [];
+    var statusCol = -1;
+    var dateCol = -1;
+    for (var c = 0; c < headers.length; c++) {
+      var h = String(headers[c] || '').toLowerCase().trim();
+      if (h === 'status') statusCol = c;
+      if (h === 'sentat' || h === 'createdat' || h === 'updatedat') {
+        if (dateCol === -1 || h === 'sentat') dateCol = c;
+      }
+    }
+    if (statusCol === -1 || dateCol === -1) return 0;
+    var rowsToDelete = [];
+    for (var r = 1; r < data.length; r++) {
+      var st = String(data[r][statusCol] || '').toUpperCase().trim();
+      if (st !== 'SENT') continue;
+      var ts = new Date(data[r][dateCol]).getTime();
+      if (!isNaN(ts) && ts > 0 && ts < cutoffMs) {
+        rowsToDelete.push(r + 1);
+      }
+    }
+    for (var d = rowsToDelete.length - 1; d >= 0; d--) {
+      sheet.deleteRow(rowsToDelete[d]);
+    }
+    if (rowsToDelete.length > 0) invalidateSheetCache('EMAIL_QUEUE');
+    return rowsToDelete.length;
+  } catch (_pruneErr) {
+    return 0;
+  }
+}
+
 function runScheduledPeriodicReportsTrigger() {
   var now = new Date();
   var dayOfWeek = now.getUTCDay();
@@ -29418,6 +29456,7 @@ function runScheduledPeriodicReportsTrigger() {
   if (cfg.yearly && dayOfMonth === 1 && month === 0) handleQueuePeriodicStudentReports({ period: 'yearly' });
 
   handleProcessEmailQueueBatch({ maxBatch: cfg.maxPerBatch || 25 });
+  pruneOldEmailQueueSentRows_(30);
 }
 
 // ============================================================================

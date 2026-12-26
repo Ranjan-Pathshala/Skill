@@ -2687,30 +2687,6 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
   background: #ffffff;
 }
 
-#cbt-active-interface.rp-cbt-theme-ssc .rp-cbt-ssc-zoom-controls {
-  display: inline-flex !important;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-}
-
-#cbt-active-interface.rp-cbt-theme-ssc .rp-cbt-ssc-zoom-btn {
-  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
-  color: #ffffff;
-  border: 1px solid #1e40af;
-  border-radius: 999px;
-  padding: 1px 9px;
-  font-size: 10px;
-  font-weight: 800;
-  cursor: pointer;
-  line-height: 1.45;
-  white-space: nowrap;
-  box-shadow: 0 1px 2px rgba(30, 64, 175, 0.25);
-}
-#cbt-active-interface.rp-cbt-theme-ssc .rp-cbt-ssc-zoom-btn:hover {
-  filter: brightness(1.08);
-}
-
 #cbt-active-interface.rp-cbt-theme-ssc .rp-cbt-header-center-meta {
   align-items: center !important;
   text-align: center !important;

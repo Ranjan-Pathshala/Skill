@@ -12,9 +12,6 @@
       <button type="button" id="admin-my-shift-launch-btn" class="btn btn-secondary btn-sm" style="min-height: 28px; padding: 3px 10px; font-size: 11.5px; font-weight: 800; border-color: rgba(16,185,129,0.45); color: #047857;" onclick="window.openMyStaffShiftModal && window.openMyStaffShiftModal()" title="Check In / Check Out your duty shift">
         <i class="fa-solid fa-clock"></i> My Shift
       </button>
-      <button type="button" id="admin-cmd-palette-launch-btn" class="btn btn-secondary btn-sm" style="min-height: 28px; padding: 3px 10px; font-size: 11.5px; font-weight: 800;" onclick="window.openAdminCommandPalette && window.openAdminCommandPalette()" title="Open Admin Command Palette (Ctrl+K)">
-        <i class="fa-solid fa-magnifying-glass"></i> Ctrl+K
-      </button>
       <button type="button" id="admin-manual-refresh-btn" class="btn btn-secondary btn-sm" style="min-height: 28px; padding: 3px 10px; font-size: 11.5px; font-weight: 800;" onclick="loadAdminData(true, { forceFresh: true })" title="Refresh Admin Data">
         <i class="fa-solid fa-rotate"></i> Refresh
       </button>
@@ -34,9 +31,6 @@
   <div id="admin-schema-mismatch-banner" role="alert" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.45); border-left: 4px solid #d97706; padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 12.5px; color: var(--secondary);">
     <span id="admin-schema-mismatch-text" style="font-weight: 700;"><i class="fa-solid fa-code-branch" style="color: #d97706; margin-right: 6px;"></i>Apps Script backend version mismatch detected. Redeploy <code>backend/Code.gs</code> as a new Web App version to enable all features.</span>
     <div style="display: flex; align-items: center; gap: 8px;">
-      <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 10px; font-size: 11.5px; font-weight: 800;" onclick="checkDeployedBackendUrl()">
-        <i class="fa-solid fa-plug-circle-check"></i> Check Backend
-      </button>
       <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 9px; font-size: 11.5px;" onclick="const b=document.getElementById('admin-schema-mismatch-banner');if(b)b.style.display='none';" aria-label="Dismiss version alert">&times;</button>
     </div>
   </div>
@@ -422,37 +416,35 @@
             </div>
           </div>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px; margin-bottom: 12px;">
-            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;">
-              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
-                <input type="checkbox" id="periodic-email-weekly-chk" style="accent-color: #0d9488;"> Weekly (7 Days)
-              </label>
-              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="if(typeof window.queuePeriodicReportsNow==='function') window.queuePeriodicReportsNow('weekly')">Queue Weekly Now</button>
-            </div>
-            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;">
-              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
-                <input type="checkbox" id="periodic-email-monthly-chk" style="accent-color: #0d9488;"> Monthly (30 Days)
-              </label>
-              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="if(typeof window.queuePeriodicReportsNow==='function') window.queuePeriodicReportsNow('monthly')">Queue Monthly Now</button>
-            </div>
-            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;">
-              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
-                <input type="checkbox" id="periodic-email-quarterly-chk" style="accent-color: #0d9488;"> Quarterly (90 Days)
-              </label>
-              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="if(typeof window.queuePeriodicReportsNow==='function') window.queuePeriodicReportsNow('quarterly')">Queue Quarterly Now</button>
-            </div>
-            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;">
-              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
-                <input type="checkbox" id="periodic-email-halfyearly-chk" style="accent-color: #0d9488;"> Half-Yearly (180 Days)
-              </label>
-              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="if(typeof window.queuePeriodicReportsNow==='function') window.queuePeriodicReportsNow('halfyearly')">Queue Half-Yearly Now</button>
-            </div>
-            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;">
-              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
-                <input type="checkbox" id="periodic-email-yearly-chk" style="accent-color: #0d9488;"> Yearly (365 Days)
-              </label>
-              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="if(typeof window.queuePeriodicReportsNow==='function') window.queuePeriodicReportsNow('yearly')">Queue Yearly Now</button>
-            </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 8px; margin-bottom: 10px;">
+            <label style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
+              <input type="checkbox" id="periodic-email-weekly-chk" style="accent-color: #0d9488;"> Weekly (7 Days)
+            </label>
+            <label style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
+              <input type="checkbox" id="periodic-email-monthly-chk" style="accent-color: #0d9488;"> Monthly (30 Days)
+            </label>
+            <label style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
+              <input type="checkbox" id="periodic-email-quarterly-chk" style="accent-color: #0d9488;"> Quarterly (90 Days)
+            </label>
+            <label style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
+              <input type="checkbox" id="periodic-email-halfyearly-chk" style="accent-color: #0d9488;"> Half-Yearly (180 Days)
+            </label>
+            <label style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 0;">
+              <input type="checkbox" id="periodic-email-yearly-chk" style="accent-color: #0d9488;"> Yearly (365 Days)
+            </label>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
+            <label for="periodic-email-manual-period-select" style="font-size: 11.5px; font-weight: 800; color: var(--text-muted); margin: 0;">Manual Dispatch:</label>
+            <select id="periodic-email-manual-period-select" class="form-control" style="width: auto; min-width: 170px; min-height: 30px; padding: 3px 8px; font-size: 12px; margin: 0;">
+              <option value="weekly">Weekly (7 Days)</option>
+              <option value="monthly">Monthly (30 Days)</option>
+              <option value="quarterly">Quarterly (90 Days)</option>
+              <option value="halfyearly">Half-Yearly (180 Days)</option>
+              <option value="yearly">Yearly (365 Days)</option>
+            </select>
+            <button type="button" id="periodic-email-manual-queue-btn" class="btn btn-secondary btn-sm" style="font-size: 11.5px; min-height: 30px; font-weight: 800;" onclick="if(typeof window.queuePeriodicReportsNow==='function'){ const sel=document.getElementById('periodic-email-manual-period-select'); window.queuePeriodicReportsNow(sel ? sel.value : 'weekly'); }">
+              <i class="fa-solid fa-paper-plane"></i> Queue Report Now
+            </button>
           </div>
 
           <div id="admin-email-queue-status-box" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; background: var(--surface); border: 1px dashed var(--border); border-radius: 9px; padding: 10px 12px;">
@@ -708,9 +700,6 @@
       <button type="button" class="rp-segmented-btn" data-bd-view="pads" onclick="if(typeof switchAdminBatchDiscussionSection==='function') switchAdminBatchDiscussionSection('pads', this)">
         <i class="fa-solid fa-camera-retro"></i> 2. Shorthand Pad Reviews
       </button>
-      <button type="button" class="rp-segmented-btn" data-bd-view="all" onclick="if(typeof switchAdminBatchDiscussionSection==='function') switchAdminBatchDiscussionSection('all', this)">
-        <i class="fa-solid fa-table-columns"></i> Show Both Together
-      </button>
     </div>
 
     <!-- Section 1: Batch Discussion & Study Target Board (Clean 2-Column Layout: Left = Post Composer, Right = Live Feed) -->
@@ -853,7 +842,6 @@
       <span class="subtab-title-label">📚 Content Workspace:</span>
       <button type="button" class="section-subtab-btn admin-content-sub-btn active" data-sub="upload" onclick="switchAdminInnerSubtab('content', 'upload')">➕ 1. Upload / Edit Material Studio</button>
       <button type="button" class="section-subtab-btn admin-content-sub-btn" data-sub="catalog" onclick="switchAdminInnerSubtab('content', 'catalog')">🗂️ 2. Existing Materials Directory</button>
-      <button type="button" class="section-subtab-btn admin-content-sub-btn" data-sub="all" onclick="switchAdminInnerSubtab('content', 'all')">🌐 Show Both</button>
     </div>
     <div class="card" id="admin-content-upload-card">
       <h4 id="admin-content-upload-heading">Upload / Edit Material Studio</h4>
@@ -931,9 +919,6 @@
             <label for="adm-upload-cbt-eval-rule" style="margin: 0; color: #0284c7; font-weight: 800; font-size: 13px;">
               <i class="fa-solid fa-scale-balanced"></i> Select Set CBT Evaluation Rule &amp; Exam Pattern <span class="required-star">*</span>
             </label>
-            <button type="button" class="btn btn-sm btn-secondary" style="font-size: 11px; padding: 3px 9px;" onclick="switchAdminTab('evaluation', document.querySelector('[data-admin-subtab=\'evaluation\']')); const ec=document.getElementById('eval-category-select'); if(ec){ec.value='cbttest'; handleEvalCategoryChange();}">
-              <i class="fa-solid fa-sliders"></i> Configure CBT Rules in Evaluation Tab
-            </button>
           </div>
           <select id="adm-upload-cbt-eval-rule" class="form-control" onchange="previewUploadSelectedCbtEvalRule(this.value)">
             <option value="">-- Select Saved CBT Evaluation Rule (Marks, Sections, Timing &amp; Pattern) --</option>
@@ -1417,9 +1402,6 @@
           <button type="button" class="btn btn-outline btn-sm" style="border-color:#4f46e5; color:#4f46e5; font-weight:700;" onclick="toggleBulkStudentPromotionWizard()" title="One-click batch-to-batch student promotion">
             <i class="fa-solid fa-wand-magic-sparkles"></i> Bulk Promote Batch
           </button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="loadAdminData(true, { forceFresh: true }).then(() => { renderAdminUsers(); showToast('Synced latest Users & Permissions from server.'); })">
-            <i class="fa-solid fa-rotate"></i> Sync Users
-          </button>
         </div>
       </div>
       <div id="admin-staff-batch-audit-result" style="display: none; margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.35); font-size: 12px;"></div>
@@ -1591,7 +1573,6 @@
               </h4>
               <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Accounts expired or expiring within 14 days.</p>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.renderAdminValidityExpiryReport==='function') window.renderAdminValidityExpiryReport()"><i class="fa-solid fa-rotate"></i> Refresh</button>
           </div>
           <div id="admin-expiry-summary-strip" class="rp-expiry-summary-strip">
             <button type="button" class="rp-expiry-pill is-active" data-expiry-filter="ALL" onclick="if(typeof window.setAdminValidityExpiryFilter==='function') window.setAdminValidityExpiryFilter('ALL')">All <strong id="admin-expiry-count-all">0</strong></button>
@@ -1833,9 +1814,6 @@
           <select id="admin-attendance-batch-filter" class="form-control rp-att-batch-select" style="min-height: 34px; padding: 4px 8px; font-size: 12px; margin: 0;" onchange="renderAdminMonthlyAttendanceMatrix()">
             <option value="ALL">All Batches</option>
           </select>
-          <button type="button" class="btn btn-secondary btn-sm rp-att-refresh-btn" style="white-space:nowrap;" onclick="if(typeof loadAdminData==='function'){ loadAdminData(true, { forceFresh: true }).then(() => renderAdminMonthlyAttendanceMatrix()); } else { renderAdminMonthlyAttendanceMatrix(); }">
-            <i class="fa-solid fa-rotate"></i> Refresh
-          </button>
           <button type="button" class="btn btn-primary btn-sm rp-att-export-btn" style="background: #059669; border-color: #059669; white-space:nowrap;" onclick="exportAdminMonthlyAttendanceMatrixCSV()">
             <i class="fa-solid fa-file-csv"></i> Export CSV
           </button>
@@ -2030,7 +2008,6 @@
       <span class="subtab-title-label">⚙️ Evaluation Rules Studio:</span>
       <button type="button" class="section-subtab-btn admin-evaluation-sub-btn active" data-sub="builder" onclick="switchAdminInnerSubtab('evaluation', 'builder')">🛠️ 1. Rule Configuration Builder</button>
       <button type="button" class="section-subtab-btn admin-evaluation-sub-btn" data-sub="saved" onclick="switchAdminInnerSubtab('evaluation', 'saved')">📋 2. Saved Evaluation Rules Directory</button>
-      <button type="button" class="section-subtab-btn admin-evaluation-sub-btn" data-sub="all" onclick="switchAdminInnerSubtab('evaluation', 'all')">🌐 Show Both</button>
     </div>
     <div class="card" id="admin-eval-builder-card" style="max-width: 1140px; margin: 0 auto; border-top: 4px solid var(--primary); padding: 20px 22px;">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border);">
@@ -2773,7 +2750,6 @@
     <div class="card" style="max-width: 1020px; margin: 0 auto 16px auto; padding: 16px 18px;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
         <h4 style="margin: 0; color: var(--secondary); font-size: 15px; font-weight: 800;"><i class="fa-solid fa-list-check" style="color: var(--primary);"></i> Scheduled &amp; Active Live Tests</h4>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="renderAdminLiveTestsTable(); renderLiveTestsEverywhere();"><i class="fa-solid fa-rotate"></i> Refresh Status</button>
       </div>
       <div id="admin-live-tests-bulk-bar" style="display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px; margin-bottom: 10px; border-radius: 10px; background: rgba(79, 70, 229, 0.08); border: 1px solid rgba(79, 70, 229, 0.28);">
         <div style="font-size: 12.5px; font-weight: 800; color: var(--secondary); display: inline-flex; align-items: center; gap: 6px;">
@@ -2781,9 +2757,12 @@
           <span id="admin-live-tests-selected-count">0 Selected</span>
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
-          <button type="button" class="btn btn-sm" style="padding: 5px 10px; font-size: 11px; font-weight: 800; background: #7c3aed; color: #fff; border: 1px solid #7c3aed;" onclick="window.bulkNotifySelectedLiveTests && window.bulkNotifySelectedLiveTests('both')"><i class="fa-solid fa-bell"></i> Send Notification (Both)</button>
-          <button type="button" class="btn btn-sm" style="padding: 5px 10px; font-size: 11px; font-weight: 800; background: #059669; color: #fff; border: 1px solid #059669;" onclick="window.bulkNotifySelectedLiveTests && window.bulkNotifySelectedLiveTests('email')"><i class="fa-solid fa-envelope"></i> Send Email</button>
-          <button type="button" class="btn btn-sm" style="padding: 5px 10px; font-size: 11px; font-weight: 800; background: #0284c7; color: #fff; border: 1px solid #0284c7;" onclick="window.bulkNotifySelectedLiveTests && window.bulkNotifySelectedLiveTests('telegram')"><i class="fa-brands fa-telegram"></i> Send Telegram</button>
+          <select id="admin-live-test-bulk-notify-channel" class="form-control" aria-label="Notification Channel" style="width: auto; min-height: 28px; padding: 3px 8px; font-size: 11px; font-weight: 700; margin: 0;">
+            <option value="both">Email + Telegram</option>
+            <option value="email">Email Only</option>
+            <option value="telegram">Telegram Only</option>
+          </select>
+          <button type="button" class="btn btn-sm" style="padding: 5px 10px; font-size: 11px; font-weight: 800; background: #7c3aed; color: #fff; border: 1px solid #7c3aed;" onclick="window.bulkNotifySelectedLiveTests && window.bulkNotifySelectedLiveTests((document.getElementById('admin-live-test-bulk-notify-channel')?.value) || 'both')"><i class="fa-solid fa-bell"></i> Send Alert</button>
           <button type="button" class="btn btn-sm" style="padding: 5px 10px; font-size: 11px; font-weight: 800; background: #dc2626; color: #fff; border: 1px solid #dc2626;" onclick="window.bulkDeleteSelectedLiveTests && window.bulkDeleteSelectedLiveTests()"><i class="fa-solid fa-trash-can"></i> Delete Selected</button>
           <button type="button" class="btn btn-secondary btn-sm" style="padding: 5px 9px; font-size: 11px;" onclick="window.clearAdminLiveTestSelection && window.clearAdminLiveTestSelection()">Clear</button>
         </div>
@@ -3436,9 +3415,6 @@
           <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Review student support tickets, send official mentor/admin responses, and track resolution rates.</p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof loadAdminData==='function'){ loadAdminData(true, { forceFresh: true }).then(() => renderAdminFeedback()); } else { renderAdminFeedback(); }">
-            <i class="fa-solid fa-rotate"></i> Refresh
-          </button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('admin-search-feedback').value=''; document.getElementById('admin-filter-feedback-status').value='ALL'; if(document.getElementById('admin-filter-feedback-category')) document.getElementById('admin-filter-feedback-category').value='ALL'; currentAdminFeedbackPage=1; renderAdminFeedback();">
             <i class="fa-solid fa-filter-circle-xmark"></i> Reset Filters
           </button>
@@ -3546,7 +3522,6 @@
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="security" onclick="switchAdminInnerSubtab('enterprise', 'security')">🛡️ 2. Sharing Alerts &amp; Sessions</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="live-classes" onclick="switchAdminInnerSubtab('enterprise', 'live-classes')">🎥 3. Live Class Hub</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="staff-shifts" onclick="switchAdminInnerSubtab('enterprise', 'staff-shifts')">🕒 4. Staff Shifts</button>
-          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="all" onclick="switchAdminInnerSubtab('enterprise', 'all')">🌐 Show All</button>
         </div>
         <div class="card" style="border-top: 4px solid #0d9488; padding: 18px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
@@ -3557,10 +3532,6 @@
               <p style="margin: 4px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
                 Onboard students via CSV, detect &amp; resolve suspicious account-sharing sessions, publish Live Class links, and log Office / WFH / Hybrid staff shifts (GitHub Pages + Google Apps Script + Google Sheets).
               </p>
-            </div>
-            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="switchAdminTab('scheduled-alerts')"><i class="fa-solid fa-bell"></i> Alerts &amp; Telegram</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="switchAdminTab('power-suite')"><i class="fa-solid fa-wand-magic-sparkles"></i> Power Suite</button>
             </div>
           </div>
 
@@ -3710,9 +3681,6 @@
                   <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="window.exportStaffAttendanceCsv && window.exportStaffAttendanceCsv()">
                     <i class="fa-solid fa-file-csv"></i> Export CSV
                   </button>
-                  <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="loadStaffAttendanceLogs(true)">
-                    <i class="fa-solid fa-rotate"></i> Refresh
-                  </button>
                 </div>
               </div>
               <div id="staff-shift-active-banner" style="display: none; padding: 8px 10px; border-radius: 8px; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); font-size: 12px; font-weight: 700; color: #047857; margin-bottom: 10px;"></div>
@@ -3788,9 +3756,6 @@
     <!-- Clean Inner Workspace Switcher -->
     <div class="rp-books-admin-workspace-bar">
       <div class="rp-books-admin-tabs" role="tablist" aria-label="Book Store Admin Sections">
-        <button type="button" class="btn btn-sm btn-secondary rp-books-ws-btn" data-books-sec="all" onclick="switchAdminBooksSection('all', this)">
-          <i class="fa-solid fa-table-cells-large"></i> Overview (All)
-        </button>
         <button type="button" class="btn btn-sm btn-secondary rp-books-ws-btn" data-books-sec="form" onclick="switchAdminBooksSection('form', this)">
           <i class="fa-solid fa-plus-circle"></i> 1. Add / Edit Book
         </button>
@@ -3804,9 +3769,6 @@
           <i class="fa-solid fa-ticket"></i> 4. Book Coupons
         </button>
       </div>
-      <button type="button" class="btn btn-outline btn-sm" onclick="renderAdminBooksManager()">
-        <i class="fa-solid fa-rotate"></i> Refresh Store Data
-      </button>
     </div>
 
     <!-- SECTION 1: ADD / EDIT BOOK STUDIO -->
@@ -3821,7 +3783,7 @@
           </p>
         </div>
         <button type="button" class="btn btn-outline btn-sm" onclick="if(typeof resetAdminBookForm==='function') resetAdminBookForm()">
-          <i class="fa-solid fa-rotate-left"></i> Clear Form
+          <i class="fa-solid fa-rotate-left"></i> Reset
         </button>
       </div>
 
@@ -3960,9 +3922,6 @@
             <option value="physical">Physical Only</option>
             <option value="virtual">Virtual Only</option>
           </select>
-          <button type="button" class="btn btn-primary btn-sm" style="white-space: nowrap;" onclick="if(typeof resetAdminBookForm==='function') resetAdminBookForm(); switchAdminBooksSection('form');">
-            <i class="fa-solid fa-plus"></i> Add New Book
-          </button>
         </div>
       </div>
       <div id="admin-books-low-stock-alert" style="display: none; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 9px; background: rgba(220,38,38,0.08); border: 1px solid rgba(220,38,38,0.35); color: #b91c1c; font-size: 12px;"></div>

@@ -13688,49 +13688,6 @@ body.dark-mode .rp-ps-section-hint {
   color: var(--text-muted);
 }
 
-.rp-ps-jumps-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 9px 11px;
-  margin-bottom: 12px;
-  border-radius: 10px;
-  background: var(--background);
-  border: 1px dashed var(--border);
-}
-
-.rp-ps-jumps-label {
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--text-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-right: 4px;
-}
-
-.rp-ps-jump-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--secondary);
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-}
-
-.rp-ps-jump-chip:hover {
-  border-color: var(--primary);
-  color: var(--primary);
-  background: rgba(37, 99, 235, 0.06);
-}
-
 .rp-ps-tool-head-left {
   display: flex;
   flex-direction: column;

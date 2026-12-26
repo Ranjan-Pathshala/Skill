@@ -78,12 +78,12 @@ export function renderVideoCourseList(subtab = 'ALL') {
       const searchInput = document.getElementById('videocourse-search-input') || document.getElementById('search-videocourse');
       const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
 
-      // 👉 Requirement #1: Strictly filter ONLY 'videocourse' (never show Dashboard Reference Video 'video' here)
+      // Include both videocourse and legacy video/videos items in the single Video Course tab
       let list = sortMaterialsLatestFirst(
         (portalState.materialsData || []).filter(m => {
           if (!m || !isMaterialPublishedAndVisible(m)) return false;
           const rawT = String(m.Type || m.type || '').toLowerCase().replace(/[-_\s]/g, '');
-          return rawT === 'videocourse' || rawT === 'videocourses';
+          return rawT === 'videocourse' || rawT === 'videocourses' || rawT === 'video' || rawT === 'videos';
         })
       );
       if (subtab !== 'ALL' && !query) {

@@ -3301,6 +3301,9 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
       stEl.innerHTML = '<span class="mini-spin"></span> Saving Telegram &amp; Email config to server...';
     }
 
+    const telegramAutoTime = String(prev.telegramAutoTime || '').trim();
+    const emailAutoTime = String(prev.emailAutoTime || '').trim();
+
     let saveRes = null;
     try {
       if (typeof apiCall === 'function') {
@@ -3957,9 +3960,8 @@ window.renderDashboardPinnedDirectivesOnly = function() {
 
     if (combined.length === 0) {
       mount.innerHTML = `
-        <div style="grid-column: 1 / -1; padding: 12px 14px; border-radius: 10px; background: var(--background); border: 1px dashed var(--border); font-size: 12px; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <div style="grid-column: 1 / -1; padding: 12px 14px; border-radius: 10px; background: var(--background); border: 1px dashed var(--border); font-size: 12px; color: var(--text-muted);">
           <span>📌 No pinned notices from your Batch Monitor or Faculty for <strong>${window.escapeHtml(myBatch)}</strong> right now.</span>
-          <button type="button" class="btn btn-sm btn-secondary" onclick="navigateTo('batchhub')">Open Batch Hub &amp; Polls &rarr;</button>
         </div>
       `;
       return;

@@ -33,6 +33,8 @@ export default defineConfig(() => {
     build: {
       target: 'es2022',
       sourcemap: false,
+      minify: 'oxc',
+      cssMinify: true,
       cssCodeSplit: true,
       chunkSizeWarningLimit: 1200,
       rollupOptions: {

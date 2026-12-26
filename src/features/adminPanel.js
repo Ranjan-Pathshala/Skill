@@ -9,7 +9,7 @@ import { portalHooks } from '../core/hooks.ts';
 import { onDomReady } from '../core/domReady.ts';
 import { isKnownStaticHost, resolveStandaloneBackendUrl } from '../core/config.ts';
 import { ADMIN_LEADERBOARD_PER_PAGE, ADMIN_USERS_PER_PAGE, DEFAULT_LOGO_URL, apiCall, forceSingleDeviceLogout, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, normalizeSubtabRecord, normalizeUserRecord, populateEvalCategoryDropdown, rpWithActionLock, saveFastPortalCache, showToast, singleSessionChannel } from './apiAndCore.js';
-import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, evaluateMaintenanceWindowClient, getMaintenanceConfig, getWorkingTabsUnderMaintenance, isTabUnderMaintenance, isUserEmailAlreadyVerified, isUserMobileAlreadyVerified, pushPortalNotification, saveMaintenanceConfigToStorage, sortMaterialsLatestFirst } from './authAndNavigation.js';
+import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, evaluateMaintenanceWindowClient, getMaintenanceConfig, getWorkingTabsUnderMaintenance, isTabUnderMaintenance, isUserEmailAlreadyVerified, pushPortalNotification, saveMaintenanceConfigToStorage, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, openPdfModal, openReferenceVideoModal, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
@@ -5963,7 +5963,7 @@ export function renderAdminUsers() {
         else if (rLow === 'admin') adminU++;
         if (sLow === 'active') activeU++;
         else if (sLow === 'blocked') blockedU++;
-        if (!safeEmailVer(u) || !safeMobVer(u)) unverifiedU++;
+        if (!safeEmailVer(u)) unverifiedU++;
         const bList = getCachedUserBatches(u);
         if (bList.some(b => String(b || '').toLowerCase() === 'rp-trail')) rpTrailAllU++;
         if (Boolean(u.AutoSwitchedToFreeTier) || (bList.length === 1 && String(bList[0] || '').toLowerCase() === 'rp-trail')) freeOnlyU++;
@@ -6045,7 +6045,7 @@ export function renderAdminUsers() {
         const rowRoleLow = String(u.Role || u.role || '').toLowerCase();
         if (activeRoleLow && rowRoleLow !== activeRoleLow) return false;
         if (activeStatus === 'unverified') {
-          if (safeEmailVer(u) && safeMobVer(u)) return false;
+          if (safeEmailVer(u)) return false;
         } else if (activeStatusLow && String(u.Status ?? 'active').toLowerCase() !== activeStatusLow) {
           return false;
         }
@@ -10361,10 +10361,6 @@ export function editMaterialItem(id) {
         const wpmRaw = Number(parsedMeta.AudioBaseWpm || item.AudioBaseWpm || item.audioBaseWpm || item.BaseWpm || 0);
         editAudioBaseWpmEl.value = (Number.isFinite(wpmRaw) && wpmRaw >= 40 && wpmRaw <= 250) ? String(Math.round(wpmRaw * 100) / 100) : '';
       }
-      if (typeof populateAdminMergedAudioTracks === 'function') {
-        const tracks = Array.isArray(item.MergedAudioTracks) ? item.MergedAudioTracks : (Array.isArray(parsedMeta.MergedAudioTracks) ? parsedMeta.MergedAudioTracks : []);
-        populateAdminMergedAudioTracks(tracks);
-      }
 
       const submitBtn = document.getElementById('adm-upload-submit-btn');
       if (submitBtn) submitBtn.innerText = 'Update Material';
@@ -10556,7 +10552,6 @@ export function cancelEditingMaterial(silent = false, _bypassUnsavedGuard = fals
       if (document.getElementById('adm-drive-content-upload-status')) document.getElementById('adm-drive-content-upload-status').innerHTML = '';
       if (document.getElementById('adm-drive-thumb-file-input')) document.getElementById('adm-drive-thumb-file-input').value = '';
       if (document.getElementById('adm-drive-thumb-upload-status')) document.getElementById('adm-drive-thumb-upload-status').innerHTML = '';
-      if (typeof populateAdminMergedAudioTracks === 'function') populateAdminMergedAudioTracks([]);
       const submitBtn = document.getElementById('adm-upload-submit-btn');
       if (submitBtn) submitBtn.innerText = 'Upload Item';
       const cancelBtn = document.getElementById('adm-upload-cancel-btn');

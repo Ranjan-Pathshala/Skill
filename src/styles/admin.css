@@ -1,7 +1,6 @@
 /* RP Skill Portal — Admin Control Center & Attendance Matrix */
 
 .grid-cards > .card,
-    .video-grid-cards > .card,
     #view-admin .admin-tab-body > .card {
       opacity: 1;
     }
