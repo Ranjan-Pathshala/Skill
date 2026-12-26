@@ -123,7 +123,7 @@ test('Fix 5 (Pure Logic): Weak Outlines never misclassify words into Audio when 
   assert.equal(classifyHistoryRecordStream({ ExamName: 'Pitman Shorthand 100 WPM' }), 'pitman');
 });
 
-test('Fix 6: All Email, Telegram, WhatsApp, and Alert settings are consolidated under ONE unified tab with zero duplicates', () => {
+test('Fix 6: All Email, Telegram, and Alert settings are consolidated under ONE unified tab with zero duplicates', () => {
   const adminHtml = read('src/templates/views/admin.html');
   const commJs = read('src/features/communityAndAnalytics.js');
   const dashJs = read('src/features/dashboardAndProfile.js');
@@ -139,8 +139,6 @@ test('Fix 6: All Email, Telegram, WhatsApp, and Alert settings are consolidated 
     'suite-telegram-channel-link',
     'suite-telegram-bot-token',
     'suite-telegram-batch-select',
-    'suite-whatsapp-common-link',
-    'admin-mandatory-mobile-verify-chk',
     'suite-email-auto-send-toggle',
     'suite-telegram-auto-send-toggle'
   ];
@@ -149,13 +147,14 @@ test('Fix 6: All Email, Telegram, WhatsApp, and Alert settings are consolidated 
     const totalMatches = adminHtml.match(new RegExp(`id="${id}"`, 'g')) || [];
     assert.equal(totalMatches.length, 1, `#${id} must exist exactly once in admin.html (found ${totalMatches.length})`);
   }
+  assert.ok(!adminHtml.includes('suite-whatsapp-common-link'), 'Removed WhatsApp UI must not remain in admin.html');
 
-  // Enterprise Ops must no longer contain Telegram/WhatsApp subtab or duplicate panel
+  // Enterprise Ops must no longer contain Telegram subtab or duplicate panel
   const entStart = adminHtml.indexOf('id="admin-sub-enterprise-ops"');
   const entEnd = adminHtml.indexOf('<!-- DEDICATED ADMIN SUBTAB: RP BOOK STORE', entStart);
   const entRendered = adminHtml.slice(entStart, entEnd).replace(/<!--[\s\S]*?-->/g, '');
-  assert.ok(!entRendered.includes('admin-enterprise-webhook-panel'), 'Enterprise Ops must not duplicate Telegram/WhatsApp panel');
-  assert.ok(!entRendered.includes('data-sub="community"'), 'Enterprise Ops must not have duplicate Telegram & WhatsApp Invites subtab');
+  assert.ok(!entRendered.includes('admin-enterprise-webhook-panel'), 'Enterprise Ops must not duplicate Telegram panel');
+  assert.ok(!entRendered.includes('data-sub="community"'), 'Enterprise Ops must not have duplicate community subtab');
 
   // Users tab must not duplicate Bulk Verification Reminders button
   const usersStart = adminHtml.indexOf('id="admin-sub-users"');

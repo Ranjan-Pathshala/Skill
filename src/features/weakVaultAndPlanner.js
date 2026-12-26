@@ -1803,27 +1803,10 @@ window.toggleWeakOutlineMastered = function(word, sourceType = '') {
             item.correctCount = Math.max(Number(item.correctCount) || 0, 1);
         }
         window.saveWeakOutlinesVault(vault, { immediate: true });
-        window.renderWeakOutlinesVaultModalList();
         window.renderDashboardWeakOutlinesVault(true);
-        const modalMasterBtn = document.getElementById('pitman-inspector-master-toggle-btn');
-        if (modalMasterBtn && String(window.__currentInspectedPitmanWord || '').trim().toLowerCase() === target) {
-            modalMasterBtn.className = `btn btn-sm ${item.mastered ? 'btn-success' : 'btn-primary'}`;
-            modalMasterBtn.innerHTML = item.mastered
-                ? '<i class="fas fa-check-circle"></i> Marked Fixed (Undo)'
-                : '<i class="fas fa-check"></i> Mark as Fixed';
-        }
         if (typeof showToast === 'function') {
             showToast(item.mastered ? `Marked "${item.word}" as Mastered & Saved.` : `Moved "${item.word}" back to Needs Practice.`, 'success');
         }
-    };
-
-window.toggleCurrentInspectedWeakWordMastered = function() {
-        const w = String(window.__currentInspectedPitmanWord || '').trim();
-        if (!w) {
-            if (typeof showToast === 'function') showToast('Select a word first to mark as fixed.');
-            return;
-        }
-        window.toggleWeakOutlineMastered(w, window.__currentInspectedPitmanSource || '');
     };
 
 window.__selectedWeakVaultWords = window.__selectedWeakVaultWords || new Set();
@@ -1881,7 +1864,6 @@ window.deleteSelectedWeakOutlineWords = function() {
             });
             selSet.clear();
             window.saveWeakOutlinesVault(vault, { immediate: true });
-            window.renderWeakOutlinesVaultModalList();
             window.renderDashboardWeakOutlinesVault(true);
             if (typeof showToast === 'function') showToast(`Deleted ${count} selected word${count === 1 ? '' : 's'} from Weak Outlines Vault.`);
         };
@@ -1911,7 +1893,6 @@ window.deleteWeakOutlineWord = function(word, skipConfirm = false, sourceType = 
                 window.__selectedWeakVaultWords.delete(src ? `${target}::${src}` : target);
             }
             window.saveWeakOutlinesVault(vault, { immediate: true });
-            window.renderWeakOutlinesVaultModalList();
             window.renderDashboardWeakOutlinesVault(true);
             if (typeof showToast === 'function') showToast(`Removed "${word}" from your Weak Outlines Vault.`);
         };
@@ -1935,7 +1916,6 @@ window.clearAllWeakOutlinesVault = function() {
         const doClearAll = () => {
             if (window.__selectedWeakVaultWords) window.__selectedWeakVaultWords.clear();
             window.saveWeakOutlinesVault([], { immediate: true });
-            window.renderWeakOutlinesVaultModalList();
             window.renderDashboardWeakOutlinesVault(true);
             if (typeof showToast === 'function') showToast('Cleared all words from your Weak Outlines Vault.');
         };
@@ -1969,13 +1949,6 @@ window.renderInlinePitmanInspectorEmpty = function() {
             input.placeholder = 'Select a word first to start 5x practice...';
         }
         if (progressEl) progressEl.textContent = '0 / 5 reps';
-    };
-
-window.closeWeakOutlinesVaultModal = function() {
-        const modal = document.getElementById('weak-outlines-vault-modal');
-        if (!modal) return;
-        modal.classList.add('hidden');
-        modal.style.display = 'none';
     };
 
 window.getWeakVaultWordTabStatus = function(rawWord) {
@@ -2108,50 +2081,6 @@ window.inspectPitmanWordInVault = function(word, inlineOnly = false, preferredSo
         }
         if (inlineProgress) inlineProgress.textContent = '0 / 5 reps';
 
-        // 2. Unified single-section layout: when inside #view-weak-vault, NEVER pop open the duplicate modal
-        const vaultViewEl = document.getElementById('view-weak-vault');
-        const isVaultTabOpen = getActiveViewName() === 'weak-vault'
-            || (typeof portalState.activeTab !== 'undefined' && portalState.activeTab === 'weak-vault')
-            || Boolean(vaultViewEl && vaultViewEl.style.display && vaultViewEl.style.display !== 'none');
-        const modal = document.getElementById('weak-outlines-vault-modal');
-        if (modal && !inlineOnly && !isVaultTabOpen) {
-            modal.classList.remove('hidden');
-            modal.style.display = 'flex';
-        }
-        window.renderWeakOutlinesVaultModalList();
-
-        const posBadge = document.getElementById('pitman-inspector-position-badge');
-        const stage = document.getElementById('pitman-outline-svg-stage');
-        const notes = document.getElementById('pitman-outline-Coaching-notes');
-        const input = document.getElementById('pitman-inspector-practice-input');
-        const modalMasterBtn = document.getElementById('pitman-inspector-master-toggle-btn');
-        if (modalMasterBtn) {
-            const inspectedItem = vault.find(v => String(v.word || '').trim().toLowerCase() === String(info.word || '').trim().toLowerCase() && window.classifyWeakWordSources(v)[0] === resolvedSrc)
-                || vault.find(v => String(v.word || '').trim().toLowerCase() === String(info.word || '').trim().toLowerCase());
-            const isMasteredNow = Boolean(inspectedItem && inspectedItem.mastered);
-            modalMasterBtn.style.display = 'inline-flex';
-            modalMasterBtn.className = `btn btn-sm ${isMasteredNow ? 'btn-success' : 'btn-primary'}`;
-            modalMasterBtn.innerHTML = isMasteredNow
-                ? '<i class="fas fa-check-circle"></i> Marked Fixed (Undo)'
-                : '<i class="fas fa-check"></i> Mark as Fixed';
-        }
-        if (posBadge) posBadge.textContent = resolvedExistingOutlineUrl ? info.word : info.position;
-        if (stage) {
-            stage.innerHTML = `
-                <div style="font-size: 16px; font-weight: 900; color: var(--secondary); letter-spacing: 0.6px; text-transform: uppercase; margin-bottom: 6px;">${window.escapeHtml(info.word)}</div>
-                ${stageVisualHtml}
-            `;
-        }
-        if (notes) {
-            notes.innerHTML = resolvedExistingOutlineUrl
-              ? ''
-              : info.rules.map(r => `<div style="display:flex; align-items:flex-start; gap:8px; background:var(--surface); padding:6px 10px; border-radius:8px; border:1px solid var(--border);"><i class="fas fa-check-circle" style="color:var(--primary); margin-top:3px;"></i><span>${r}</span></div>`).join('');
-        }
-        if (input) {
-            input.value = '';
-            input.placeholder = `Type "${info.word}" 5x separated by space...`;
-        }
-
         // Highlight active item in inline list
         window.renderDashboardWeakOutlinesVault(true);
     };
@@ -2181,7 +2110,6 @@ window.checkPitmanInspectorPracticeInput = function(inputEl) {
                 item.lastSeen = new Date(nowMs).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
             }
             window.saveWeakOutlinesVault(vault, { immediate: true });
-            window.renderWeakOutlinesVaultModalList();
             window.renderDashboardWeakOutlinesVault(true);
             inputEl.value = '';
             if (progressEl) progressEl.textContent = '5 / 5 Mastered';
@@ -2467,52 +2395,10 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
         }
     };
 
-window.renderWeakOutlinesVaultModalList = function() {
-        const container = document.getElementById('weak-outlines-vault-modal-list');
-        if (!container) return;
-        const q = String(document.getElementById('weak-outlines-search-input')?.value || '').toLowerCase().trim();
-        const vault = window.getWeakOutlinesVault().filter(v => !q || String(v.word || '').toLowerCase().includes(q) || String(v.category || '').toLowerCase().includes(q));
-        if (vault.length === 0) {
-            container.innerHTML = `<div style="padding: 20px; text-align: center; font-size: 12.5px; color: var(--text-muted); background: var(--background); border-radius: 12px; border: 1px dashed var(--border);">No saved weak words yet. Complete a skill test or type any difficult word above to add &amp; inspect its stroke.</div>`;
-            return;
-        }
-        container.innerHTML = vault.map(item => {
-            const wrongTimes = Number(item.wrongCount ?? item.count) || 1;
-            const correctTimes = Number(item.correctCount) || 0;
-            const totalTimes = wrongTimes + correctTimes;
-            const itemSrc = window.classifyWeakWordSources(item)[0] || 'pitman';
-            const safeWord = window.escapeHtml(String(item.word || ''));
-            const safeJsWord = window.escapeHtml(String(item.word || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-            return `
-            <div onclick="inspectPitmanWordInVault('${safeJsWord}', false, '${itemSrc}')" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 12px; border: 1.5px solid ${item.mastered ? 'rgba(16,185,129,0.4)' : 'var(--border)'}; background: ${item.mastered ? 'rgba(16,185,129,0.06)' : 'var(--background)'}; cursor: pointer; transition: all 0.15s ease;">
-                <div style="min-width: 0; flex: 1;">
-                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                        <strong style="font-size: 14px; color: var(--secondary);">${safeWord}</strong>
-                        <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted);">${window.escapeHtml(item.category || 'Steno')}</span>
-                        <span style="font-size: 10.5px; font-weight: 800; color: #e11d48; font-variant-numeric:tabular-nums;">Wrong: ${wrongTimes}x</span>
-                        <span style="font-size: 10.5px; font-weight: 800; color: #059669; font-variant-numeric:tabular-nums;">Correct: ${correctTimes}x</span>
-                        <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); font-variant-numeric:tabular-nums;">Total: ${totalTimes}x</span>
-                        ${item.mastered ? '<span style="font-size: 10.5px; font-weight: 800; color: #059669;"><i class="fas fa-check-circle"></i> Mastered</span>' : ''}
-                    </div>
-                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 3px;">Last Typed: <span class="mono-num" style="color: #e11d48; font-weight: 700;">${window.escapeHtml(item.typed || 'Outline Drill')}</span> &bull; ${window.escapeHtml(item.lastSeen || 'Active')}</div>
-                </div>
-                <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-                    <button type="button" onclick="event.stopPropagation(); toggleWeakOutlineMastered('${safeJsWord}', '${itemSrc}')" class="btn btn-sm ${item.mastered ? 'btn-success' : 'btn-secondary'}" style="font-size: 11px; font-weight: 800; padding: 5px 9px;" title="${item.mastered ? 'Marked Fixed (Click to Undo)' : 'Mark as Fixed / Mastered'}">
-                        <i class="fas ${item.mastered ? 'fa-rotate-left' : 'fa-check'}"></i> ${item.mastered ? 'Fixed' : 'Mark Fix'}
-                    </button>
-                    <button type="button" class="btn btn-sm btn-secondary" style="font-size: 11px; font-weight: 800; padding: 5px 10px; color: var(--primary);">
-                        <i class="fas fa-pen-nib"></i> View Stroke
-                    </button>
-                </div>
-            </div>
-        `;
-        }).join('');
-    };
-
 window.clearMasteredWeakOutlines = function() {
         const vault = window.getWeakOutlinesVault().filter(v => !v.mastered);
         window.saveWeakOutlinesVault(vault, { immediate: true });
-        window.renderWeakOutlinesVaultModalList();
+        window.renderDashboardWeakOutlinesVault(true);
         if (typeof showToast === 'function') showToast('Cleared mastered words from Weak Outlines Vault.');
     };
 
@@ -2524,7 +2410,6 @@ window.toggleWeakDrillCommonWords = function() {
     };
 
 window.launchWeakOutlinesCustomDrill = function() {
-        window.closeWeakOutlinesVaultModal();
         if (typeof window.requestExamNativeFullscreen === 'function') {
             window.requestExamNativeFullscreen(true);
         }
@@ -3189,121 +3074,6 @@ window.togglePyramidSpeedRampMode = function() {
             }
             if (typeof showToast === 'function') showToast('Pyramid Speed-Ramp OFF — Speed Restored To Base Pace.', 'info');
         }
-    };
-
-export let __speechRec = null;
-
-export let __speechRecActive = false;
-
-window.loadSamplePassageIntoVoiceReadback = function() {
-        const masterBox = document.getElementById('voice-readback-master-text');
-        if (!masterBox) return;
-        let passage = window.fullMasterPassageText || portalState.currentReferenceText || window.currentAudioOriginalText || '';
-        if (!passage && Array.isArray(window.materialsData)) {
-            const found = window.materialsData.find(m => m.ContentOrUrl && !String(m.ContentOrUrl).startsWith('http'));
-            if (found) passage = found.ContentOrUrl;
-        }
-        if (!passage) {
-            if (typeof showToast === 'function') showToast('No uploaded reference passage found yet. Open a dictation/typing passage or paste your own text.');
-            return;
-        }
-        masterBox.value = String(passage).trim();
-        if (typeof showToast === 'function') showToast('Loaded reference passage for Voice Read-Back Self-Check!');
-    };
-
-window.closeVoiceReadbackSelfCheckModal = function() {
-        if (__speechRec && __speechRecActive) {
-            try { __speechRec.stop(); } catch (e) {}
-            __speechRecActive = false;
-        }
-        const modal = document.getElementById('voice-readback-selfcheck-modal');
-        if (modal) {
-            modal.classList.add('hidden');
-            modal.style.display = 'none';
-        }
-    };
-
-window.toggleVoiceReadbackRecognition = function() {
-        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-        const statusPill = document.getElementById('voice-readback-status-pill');
-        const btnLabel = document.getElementById('voice-readback-mic-label');
-        const spokenBox = document.getElementById('voice-readback-spoken-text');
-
-        if (!SpeechRecognition) {
-            if (statusPill) statusPill.textContent = '⚠️ Web Speech API not supported in this browser — type or paste your read-back directly.';
-            if (spokenBox) spokenBox.focus();
-            return;
-        }
-        if (__speechRecActive && __speechRec) {
-            try { __speechRec.stop(); } catch (e) {}
-            __speechRecActive = false;
-            if (btnLabel) btnLabel.textContent = 'Start Speaking Read-Back';
-            if (statusPill) statusPill.textContent = '⏸️ Microphone Paused';
-            return;
-        }
-        try {
-            __speechRec = new SpeechRecognition();
-            __speechRec.lang = 'en-IN';
-            __speechRec.continuous = true;
-            __speechRec.interimResults = true;
-            const baseText = spokenBox ? spokenBox.value.trim() : '';
-
-            __speechRec.onresult = (event) => {
-                let transcript = '';
-                for (let i = 0; i < event.results.length; i++) {
-                    transcript += event.results[i][0].transcript + ' ';
-                }
-                if (spokenBox) spokenBox.value = (baseText ? baseText + ' ' : '') + transcript.trim();
-            };
-            __speechRec.onend = () => {
-                __speechRecActive = false;
-                if (btnLabel) btnLabel.textContent = 'Start Speaking Read-Back';
-            };
-            __speechRec.start();
-            __speechRecActive = true;
-            if (btnLabel) btnLabel.textContent = 'Stop Microphone';
-            if (statusPill) statusPill.textContent = '🔴 Listening live to your shorthand read-back...';
-        } catch (err) {
-            if (statusPill) statusPill.textContent = '⚠️ Could not start microphone. Check browser mic permissions.';
-        }
-    };
-
-window.evaluateVoiceReadbackAgainstMaster = function() {
-        const master = String(document.getElementById('voice-readback-master-text')?.value || '').trim();
-        const spoken = String(document.getElementById('voice-readback-spoken-text')?.value || '').trim();
-        const diffBox = document.getElementById('voice-readback-diff-result');
-        if (!diffBox) return;
-        diffBox.classList.remove('hidden');
-        diffBox.style.display = 'block';
-        if (!master || !spoken) {
-            diffBox.innerHTML = `<p style="margin:0; font-size:12.5px; color:#e11d48; font-weight:800;"><i class="fas fa-exclamation-circle"></i> Please provide both the Master Reference Passage (or click "Load Latest Passage") and your Spoken Read-Back Transcript.</p>`;
-            return;
-        }
-        const mWords = master.split(/\s+/);
-        const sWords = spoken.split(/\s+/);
-        let matched = 0;
-        const normalizeVoiceWord = (w) => String(w || '').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, '');
-        const sSet = new Set(sWords.map(normalizeVoiceWord).filter(Boolean));
-        const wordTokensHtml = mWords.map(w => {
-            const norm = normalizeVoiceWord(w);
-            const safeW = escapeHtml(w);
-            if (norm && sSet.has(norm)) {
-                matched++;
-                return `<span style="color: #059669; font-weight: 700;">${safeW}</span>`;
-            }
-            return `<span style="background: rgba(225,29,72,0.14); color: #e11d48; padding: 1px 5px; border-radius: 5px; font-weight: 800;" title="Missed or misread in spoken read-back">${safeW}</span>`;
-        }).join(' ');
-        const accuracy = ((matched / Math.max(1, mWords.length)) * 100).toFixed(1);
-        diffBox.innerHTML = `
-            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);">
-                <span style="font-size: 12px; font-weight: 900; text-transform: uppercase; color: var(--primary);"><i class="fas fa-poll-h"></i> Shorthand Read-Back Verification Result</span>
-                <div style="display: flex; align-items: center; gap: 12px; font-size: 12.5px; font-weight: 800;">
-                    <span style="color: #059669;">Read-Back Accuracy: ${accuracy}%</span>
-                    <span style="color: var(--secondary);">Matched: ${matched} / ${mWords.length} Words</span>
-                </div>
-            </div>
-            <div style="font-size: 13px; line-height: 1.75; max-height: 180px; overflow-y: auto;">${wordTokensHtml}</div>
-        `;
     };
 
 window.__ghostRaceState = {

@@ -123,9 +123,9 @@ test('Points 2, 3, 4, 8, 9, 10, 12, 13, 17, 18: Architectural & UI guarantees re
   assert.ok(typingJs.includes('isStrictAudioComparison'), 'Result comparison must isolate strict Audio mode');
   assert.ok(typingJs.includes('isPitmanComparison'), 'Result comparison must isolate Pitman plate + Master + User passage');
 
-  // Point 17 & 18: Anti-flicker surfaces & Live Test strip hidden on Dashboard
+  // Point 17 & 18: Anti-flicker surfaces & dead Live Test strip deleted from Dashboard
   assert.ok(layoutCss.includes('#app-root') && layoutCss.includes('background-color: var(--background)'), 'Core layout containers must paint explicit canvas background');
-  assert.ok(/id="dashboard-live-tests-strip"[^>]*display:\s*none/i.test(dashHtml), 'Dashboard live test strip must stay hidden');
+  assert.ok(!dashHtml.includes('dashboard-live-tests-strip'), 'Dead #dashboard-live-tests-strip must be completely deleted from Dashboard');
 
   // Material proxy & embed backward-compatibility
   const extEmbed = buildStaticHostPdfEmbedCandidates('https://example.org/file.pdf');

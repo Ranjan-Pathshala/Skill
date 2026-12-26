@@ -188,9 +188,9 @@ test('All 6 explicit user exceptions remain active in code', () => {
   // 4. Physical Shorthand Pad Photo Uploads
   assert.match(gs, /SHORTHAND_PADS/);
   assert.match(gs, /uploadShorthandPad/);
-  // 5. Parent / Guardian Details
-  assert.match(gs, /saveParentDetails/);
-  assert.match(dashJs, /saveParentDetails/);
+  // 5. Parent / Guardian Details (explicitly deleted per user directive)
+  assert.doesNotMatch(gs, /saveParentDetails/);
+  assert.doesNotMatch(dashJs, /saveParentDetails/);
   // 6. Manual Payment Checking
   assert.match(feeJs, /submitStudentFeeUtrPayment/);
   assert.match(feeJs, /adminVerifyFeePayment/);

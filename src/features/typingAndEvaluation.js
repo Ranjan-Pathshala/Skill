@@ -25,6 +25,8 @@ import { hasPdfMagic, stampTopWatermarkOnImageBytes, stampTopWatermarkOnPdfBytes
 import { createSmoothSubmissionProgressController } from '../utils/submissionProgress.ts';
 import { getCachedMaterialBytes, putCachedMaterialBytes } from '../utils/materialCache.ts';
 import { HINDI_SELFCHECK_SAMPLES, applyTypingExamDisciplineOverrides, checkHindiFontGlyphReadiness, computeKdphAndDestTarget } from '../utils/examDiagnostics2026.ts';
+import { getHindiLayoutSummary, normalizeHindiKeyboardLayout, remapHindiKey } from '../utils/hindiKeyboardRemapper.ts';
+import { computeSscMistakeBreakdown } from '../utils/sscMistakeBreakdown.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -1682,6 +1684,9 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
               <div class="rp-typing-pane-head" style="font-weight: 700; font-size: 12px; color: var(--secondary); border-bottom: 1px solid var(--border); padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap;">
                 <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><i class="fa-solid fa-file-lines" style="color: var(--primary);"></i> Master Passage</span>
                 <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap;">
+                  <button type="button" id="test-live-highlight-toggle-btn" class="btn btn-sm btn-secondary" onclick="toggleActiveTestWordHighlight()" style="padding: 2px 8px; min-height: 24px; font-size: 11px; font-weight: 700;" title="Toggle live word highlight On/Off">
+                    Highlight: ${rules.highlightMode === 'on' ? 'On' : 'Off'}
+                  </button>
                   <div class="rp-pane-font-ctrl" title="Adjust Master Passage Font Size Only">
                     <span class="rp-pane-font-label">Master</span>
                     <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(-2)" aria-label="Decrease master passage text size">A-</button>
@@ -1698,6 +1703,13 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
               <div class="rp-typing-pane-head" style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px; flex-wrap: wrap;">
                 <span><i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Your Typing Area</span>
                 <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap;">
+                  <span id="test-para-align-warning" style="display: none; font-size: 10.5px; font-weight: 800; color: #b45309; background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.35); padding: 1px 7px; border-radius: 999px;"></span>
+                  <select id="test-hindi-keyboard-layout-select" class="form-control" onchange="setActiveHindiKeyboardLayout(this.value)" aria-label="Keyboard layout mode" title="In-browser Hindi keyboard layout remapper (SSC Remington GAIL / Kruti Dev 010 / InScript)" style="width: auto; min-height: 24px; height: 26px; padding: 1px 7px; font-size: 11px; font-weight: 700; margin: 0;">
+                    <option value="system" ${normalizeHindiKeyboardLayout(portalState.activeHindiKeyboardLayout) === 'system' ? 'selected' : ''}>KB: System IME</option>
+                    <option value="remington_gail" ${normalizeHindiKeyboardLayout(portalState.activeHindiKeyboardLayout) === 'remington_gail' ? 'selected' : ''}>KB: Remington GAIL (हिंदी)</option>
+                    <option value="krutidev_010" ${normalizeHindiKeyboardLayout(portalState.activeHindiKeyboardLayout) === 'krutidev_010' ? 'selected' : ''}>KB: Kruti Dev 010 (हिंदी)</option>
+                    <option value="inscript" ${normalizeHindiKeyboardLayout(portalState.activeHindiKeyboardLayout) === 'inscript' ? 'selected' : ''}>KB: InScript (हिंदी)</option>
+                  </select>
                   <span class="rp-typing-start-hint" style="font-size: 11px;">Timer starts on first keypress</span>
                   <div class="rp-pane-font-ctrl" title="Adjust Your Typing Text Size Only">
                     <span class="rp-pane-font-label">Your Text</span>
@@ -1708,6 +1720,7 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
                   </div>
                 </div>
               </div>
+              <div id="test-hindi-keymap-hint-bar" style="display: ${normalizeHindiKeyboardLayout(portalState.activeHindiKeyboardLayout) !== 'system' ? 'flex' : 'none'}; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 4px 9px; border-radius: 7px; background: rgba(2,132,199,0.08); border: 1px solid rgba(2,132,199,0.25); font-size: 11px; color: var(--secondary); margin-bottom: 4px;"></div>
               <textarea id="test-user-input" 
                         class="form-control rp-exam-no-assist" 
                         spellcheck="false" 
@@ -1992,6 +2005,39 @@ export function updateLiveTypingStatusBar(statusText = 'Typing...') {
       refreshActiveTestAvailableTotals();
     }
 
+export function setActiveHindiKeyboardLayout(layoutVal) {
+  const normalized = normalizeHindiKeyboardLayout(layoutVal);
+  portalState.activeHindiKeyboardLayout = normalized;
+  try { window.localStorage?.setItem('rp_hindi_kb_layout', normalized); } catch (_lsErr) {}
+  const sel = document.getElementById('test-hindi-keyboard-layout-select');
+  if (sel && sel.value !== normalized) sel.value = normalized;
+  const bar = document.getElementById('test-hindi-keymap-hint-bar');
+  if (bar) {
+    const info = getHindiLayoutSummary(normalized);
+    if (normalized === 'system') {
+      bar.style.display = 'none';
+      bar.innerHTML = '';
+    } else {
+      const chips = info.cheatSheet.map((c) => `<span style="background:var(--surface); border:1px solid var(--border); padding:1px 6px; border-radius:4px;"><code>${escapeHtml(c.key)}</code> → <strong>${escapeHtml(c.out)}</strong></span>`).join(' ');
+      bar.style.display = 'flex';
+      bar.innerHTML = `<span><strong>${escapeHtml(info.label)}:</strong> ${escapeHtml(info.hint)}</span><span style="display:inline-flex; gap:4px; flex-wrap:wrap;">${chips}</span>`;
+    }
+  }
+}
+window.setActiveHindiKeyboardLayout = setActiveHindiKeyboardLayout;
+
+export function toggleActiveTestWordHighlight() {
+  const rules = window.currentExamRules || getEvaluationRulesForTab(portalState.activeTestSubtabKey) || {};
+  const nextMode = rules.highlightMode === 'on' ? 'off' : 'on';
+  rules.highlightMode = nextMode;
+  window.currentExamRules = rules;
+  const btn = document.getElementById('test-live-highlight-toggle-btn');
+  if (btn) btn.textContent = `Highlight: ${nextMode === 'on' ? 'On' : 'Off'}`;
+  handleTypingInputProgress();
+  showToast(nextMode === 'on' ? 'Passage word highlight turned On.' : 'Passage word highlight turned Off (Real Exam look).');
+}
+window.toggleActiveTestWordHighlight = toggleActiveTestWordHighlight;
+
 export function handleTestKeyDown(event) {
   if (portalState.isTestPaused) {
     event.preventDefault();
@@ -2058,6 +2104,34 @@ export function handleTestKeyDown(event) {
     event.preventDefault();
     showToast('🚫 Function keys (F1–F12) are disabled under current exam rules.');
     return;
+  }
+
+  const activeKbLayout = normalizeHindiKeyboardLayout(
+    portalState.activeHindiKeyboardLayout ||
+    document.getElementById('test-hindi-keyboard-layout-select')?.value ||
+    'system'
+  );
+  if (activeKbLayout !== 'system' && event.target && typeof event.target.value === 'string') {
+    const mapped = remapHindiKey(event.key, event.code, event.shiftKey, activeKbLayout, Boolean(event.ctrlKey || event.metaKey || event.altKey));
+    if (mapped && mapped.text) {
+      event.preventDefault();
+      const el = event.target;
+      const start = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
+      const end = typeof el.selectionEnd === 'number' ? el.selectionEnd : el.value.length;
+      el.value = el.value.slice(0, start) + mapped.text + el.value.slice(end);
+      const nextCaret = start + mapped.text.length;
+      if (typeof el.setSelectionRange === 'function') {
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+      if (typeof window.recordKeystrokeLatencyForHeatmap === 'function') {
+        window.recordKeystrokeLatencyForHeatmap(event, 'test');
+      }
+      if (typeof window.triggerExamHallKeyClick === 'function') {
+        window.triggerExamHallKeyClick();
+      }
+      handleTypingInputProgress();
+      return;
+    }
   }
 
   if (typeof window.recordKeystrokeLatencyForHeatmap === 'function') {
@@ -2192,6 +2266,24 @@ export function handleTypingInputProgress() {
           activeSpan.setAttribute('style', nextActiveStyle);
         }
         if (afterSpan.textContent !== seg.afterText) afterSpan.textContent = seg.afterText;
+      } else if (passageContainer.dataset.rpFastHighlight === '1') {
+        passageContainer.dataset.rpFastHighlight = '';
+        passageContainer.textContent = ref;
+      }
+
+      const paraWarnEl = document.getElementById('test-para-align-warning');
+      if (paraWarnEl && ref.includes('\n')) {
+        const expectedParas = (ref.slice(0, typed.length).match(/\n+/g) || []).length;
+        const typedParas = (typed.match(/\n+/g) || []).length;
+        const missingParas = Math.max(0, expectedParas - typedParas);
+        if (missingParas > 0) {
+          paraWarnEl.style.display = 'inline-block';
+          paraWarnEl.textContent = `Missing ${missingParas} Para Break (↵ Enter)`;
+        } else {
+          paraWarnEl.style.display = 'none';
+        }
+      } else if (paraWarnEl) {
+        paraWarnEl.style.display = 'none';
       }
 
       if (rules.autoScrollMode === 'on') {
@@ -9097,6 +9189,50 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             </div>
           </div>
         </div>
+
+        ${(() => {
+          const ssc = computeSscMistakeBreakdown({
+            omission: wordsLeftCount,
+            extra: extraWordsCount,
+            spelling: spellingWordsCount,
+            wrong: wrongWordsCount,
+            para: paraNotChangedCount,
+            punct: totalPunctErrorCount,
+            capital: capitalErrorCount,
+            singularPlural: singularPluralCount,
+            verbForm: verbFormCount,
+            fullPenalty: scReconciled.fullMistakes,
+            halfPenalty: scReconciled.halfMistakes
+          }, totalWordsMaterial);
+          const fullRows = ssc.rows.filter((r) => r.category === 'full');
+          const halfRows = ssc.rows.filter((r) => r.category === 'half');
+          return `
+            <div id="ssc-full-half-mistake-breakdown-card" class="rp-sc-panel-card" style="padding: 14px 16px; border-left: 4px solid #2563eb;">
+              <div class="rp-sc-panel-head" style="margin-bottom: 10px;">
+                <h4><i class="fa-solid fa-scale-balanced" style="color: #2563eb;"></i> SSC Official Full vs Half Mistake Split</h4>
+                <span class="mono-num" style="font-size: 12px; font-weight: 800; color: #0284c7;">
+                  Full: ${ssc.fullMistakes} · Half: ${ssc.halfMistakes} (=${ssc.halfMistakesAsFull}) · Weighted Error: ${ssc.weightedMistakes} (${ssc.sscErrorPercent}%)
+                </span>
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px;">
+                <div style="background: var(--background); border: 1px solid rgba(220,38,38,0.25); border-radius: 10px; padding: 10px 12px;">
+                  <div style="font-size: 11.5px; font-weight: 800; color: #dc2626; margin-bottom: 6px; display: flex; justify-content: space-between;">
+                    <span>FULL MISTAKES (1.0× Weight)</span>
+                    <span class="mono-num">${ssc.fullMistakes}</span>
+                  </div>
+                  ${fullRows.map((r) => `<div style="display:flex; justify-content:space-between; font-size:11.5px; padding:2px 0; color:var(--text);"><span>${escapeHtml(r.label)}</span><strong class="mono-num">${r.rawCount}</strong></div>`).join('')}
+                </div>
+                <div style="background: var(--background); border: 1px solid rgba(217,119,6,0.28); border-radius: 10px; padding: 10px 12px;">
+                  <div style="font-size: 11.5px; font-weight: 800; color: #b45309; margin-bottom: 6px; display: flex; justify-content: space-between;">
+                    <span>HALF MISTAKES (0.5× Weight)</span>
+                    <span class="mono-num">${ssc.halfMistakes} (= ${ssc.halfMistakesAsFull})</span>
+                  </div>
+                  ${halfRows.map((r) => `<div style="display:flex; justify-content:space-between; font-size:11.5px; padding:2px 0; color:var(--text);"><span>${escapeHtml(r.label)}</span><strong class="mono-num">${r.rawCount}</strong></div>`).join('')}
+                </div>
+              </div>
+            </div>
+          `;
+        })()}
 
         ${topStats.highestMistakeWordsCount > 0 ? `
         <!-- DEDICATED SECTION: HIGHEST MISTAKE WORDS (ONLY WORDS WHERE LOWER MISTAKE WAS SKIPPED) -->

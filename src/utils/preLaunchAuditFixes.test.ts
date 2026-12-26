@@ -107,8 +107,8 @@ describe('Pre-Launch Deep Audit Fixes — Security, Anti-Freeze, Speed & Dead Co
       'propagateUserIdentityAcrossSheets_ must target BATCH_MESSAGES.AuthorID/AuthorName',
     );
     assert.ok(
-      codeGs.includes("var emailColIdx = uHeaders.indexOf('Email') !== -1 ? uHeaders.indexOf('Email') : 2;"),
-      'handleSendMobileVerificationOtp must resolve Email column index dynamically',
+      !codeGs.includes('function handleSendMobileVerificationOtp'),
+      'Removed handleSendMobileVerificationOtp must stay deleted',
     );
   });
 

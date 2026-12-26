@@ -63,8 +63,7 @@ test('Security Hardening: email HTML escaping, outline-request IDOR guard, and l
 
   assert.ok(mediaJs.includes('const safeLinkUrl = rpSanitizeUrl(url);'), 'Notice link modal must sanitize URLs with rpSanitizeUrl');
   assert.ok(!mediaJs.includes('<a href="${escapeHtml(url)}"'), 'Notice link modal must not render unsanitized href');
-  assert.ok(commJs.includes('const sanitizedCommon = rpSanitizeUrl(String(cfg.commonLink || \'\').trim());'), 'Common WhatsApp link must be protocol-sanitized');
-  assert.ok(commJs.includes('const safeUrl = sanitizedGroupUrl ? escapeHtml(sanitizedGroupUrl) : \'\';'), 'Batch WhatsApp link must be protocol-sanitized and HTML-escaped');
+  assert.ok(!commJs.includes('getWhatsAppGroupConfig'), 'Deleted WhatsApp group helpers must not remain in communityAndAnalytics.js');
 
   // Strict ES5 check on backend/Code.gs
   assert.doesNotThrow(() => new Function(codeGs));

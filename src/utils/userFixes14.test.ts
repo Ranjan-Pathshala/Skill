@@ -118,9 +118,10 @@ test('UserFix14 Regression Guard: stealth curtain CSS, duration extraction, live
   // Item 4: Full leaderboard excluded from mobile modal clamps
   assert.ok(polishCss.includes('.rp-full-lb-table-wrap'));
 
-  // Item 5: Keep duplicate dashboard live-test strip hidden (Section 02 Overview & Live Tests tab show live tests once)
-  assert.ok(mediaJs.includes("dashStripEl.style.display = 'none';"));
-  assert.ok(polishCss.includes('.rp-dash-live-countdown-chip'));
+  // Item 5: Duplicate dashboard live-test strip completely deleted from DOM & JS (Section 02 Overview & Live Tests tab show live tests once)
+  const dashHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/dashboard.html'), 'utf8');
+  assert.ok(!dashHtml.includes('id="dashboard-live-tests-strip"'));
+  assert.ok(!mediaJs.includes('dashboard-live-tests-strip'));
 
   // Item 6: Evaluation rules skip reading time checkbox & Pitman bypass fix
   assert.ok(adminHtml.includes('id="eval-allow-skip-reading"'));

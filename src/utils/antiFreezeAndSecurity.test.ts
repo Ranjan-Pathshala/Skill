@@ -388,7 +388,6 @@ test('isNonLockingFloatingOverlayId exempts banners/toasts but still locks real 
     'pwa-install-banner',
     'bg-sync-status-pill',
     'top-sync-progress-bar',
-    'floating-whatsapp-help-btn',
     'shorthand-outline-hover-tooltip',
   ]) {
     assert.equal(isNonLockingFloatingOverlayId(id), true, `expected ${id} to be non-locking`);

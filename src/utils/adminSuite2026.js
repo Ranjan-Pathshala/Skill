@@ -379,7 +379,6 @@ const SUITE_TOOL_INDEX = [
   // Content & Money
   { section: 'content-money', mode: 'live', title: 'Duplicate Material Finder', desc: 'Scan uploaded materials for repeated titles.' },
   { section: 'content-money', mode: 'live', title: 'Broken Media Link Checker', desc: 'Check audio, PDF, and video links for mistakes or timeouts.' },
-  { section: 'content-money', mode: 'local', title: 'Passage Readability Checker', desc: 'Measure word length, difficulty score, and recommended WPM.' },
   { section: 'content-money', mode: 'live', title: 'Exam Schedule Conflict Checker', desc: 'Catch overlapping live tests and test a new time slot.' },
   { section: 'content-money', mode: 'live', title: 'Fee Overdue Aging', desc: 'Group pending fees into 0–30, 31–60, and 60+ day buckets.' },
   { section: 'content-money', mode: 'live', title: 'Low-Stock Books Alert', desc: 'Set a copy threshold and see books running low.' },
@@ -773,21 +772,6 @@ function buildContentMoneySection() {
         </div>
       `}
       <div class="rp-ps-card-note">Note: External cloud or video hosts may block detailed HTTP status codes in browsers, so live probes report reachability only.</div>
-    </div>
-
-    <div data-ps-mode="local" data-ps-desc="Paste a dictation passage to check difficulty and recommended WPM." style="${cardStyle()}">
-      <div style="${headStyle()}">
-        <div>
-          <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-spell-check" style="color:#4f46e5;"></i> Passage Readability Checker</h5>
-          <div style="font-size:11.5px; color:var(--text-muted);">Check word length, long/complex terms, and suggested target WPM before scheduling a dictation.</div>
-        </div>
-      </div>
-      <textarea id="as-read-text" class="form-control" rows="3" placeholder="Paste an English or Hindi dictation passage here..." style="font-size:12px; margin-bottom:8px;"></textarea>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-        <button type="button" class="btn btn-primary btn-sm" onclick="window.asRunReadabilityAnalysis()"><i class="fa-solid fa-gauge"></i> Check Difficulty</button>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="window.asLoadSamplePassage()">Try Sample</button>
-      </div>
-      <div id="as-read-result"></div>
     </div>
 
     <div data-ps-mode="live" data-ps-desc="Detect overlapping live tests and test a proposed time slot." style="${cardStyle()}">
@@ -1665,57 +1649,6 @@ function recordAuditDiff(entity, field, beforeVal, afterVal) {
   });
   writeJson(KEYS.auditDiffs, list.slice(0, 150));
 }
-
-function analyzePassageReadability(text) {
-  const clean = String(text || '').trim();
-  if (!clean) return null;
-  const words = clean.split(/\s+/).filter(Boolean);
-  const sentences = clean.split(/[.!?।]+/).map((s) => s.trim()).filter(Boolean);
-  const alphaWords = words.map((w) => w.replace(/[^a-zA-Z\u0900-\u097F]/g, '')).filter(Boolean);
-  const avgLen = alphaWords.length ? alphaWords.reduce((s, w) => s + w.length, 0) / alphaWords.length : 0;
-  const longWords = alphaWords.filter((w) => w.length >= 8);
-  const jargonHits = alphaWords.filter((w) => w.length >= 11);
-  const avgSent = sentences.length ? words.length / sentences.length : words.length;
-  const rawScore = (avgLen * 11) + (avgSent * 0.9) + ((longWords.length / Math.max(1, alphaWords.length)) * 55);
-  const score = Math.max(10, Math.min(100, Math.round(rawScore)));
-  const tier = score >= 76 ? { label: 'Expert / Court', color: '#dc2626', recWpm: '80–95 WPM' }
-    : score >= 58 ? { label: 'Hard / SSC High', color: '#d97706', recWpm: '90–105 WPM' }
-    : score >= 40 ? { label: 'Moderate', color: '#0284c7', recWpm: '100–115 WPM' }
-    : { label: 'Easy / Warmup', color: '#059669', recWpm: '110–130 WPM' };
-  return {
-    wordCount: words.length,
-    sentenceCount: sentences.length || 1,
-    avgWordLen: avgLen.toFixed(1),
-    avgSentLen: avgSent.toFixed(1),
-    longWordPct: alphaWords.length ? Math.round((longWords.length / alphaWords.length) * 100) : 0,
-    sampleJargon: Array.from(new Set(jargonHits.map((w) => w.toLowerCase()))).slice(0, 8),
-    score,
-    tier
-  };
-}
-
-window.asLoadSamplePassage = function () {
-  const el = document.getElementById('as-read-text');
-  if (el) el.value = 'Honourable Members of the Parliament, the comprehensive implementation of administrative reforms requires consistent accountability, transparent governance, and measurable institutional modernization across every constitutional department.';
-  window.asRunReadabilityAnalysis();
-};
-
-window.asRunReadabilityAnalysis = function () {
-  const text = document.getElementById('as-read-text')?.value || '';
-  const box = document.getElementById('as-read-result');
-  if (!box) return;
-  const res = analyzePassageReadability(text);
-  if (!res) { box.innerHTML = '<div style="font-size:12px; color:#d97706;">Paste a passage first.</div>'; return; }
-  const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(String(res.tier.color || '')) ? res.tier.color : '#2563eb';
-  box.innerHTML = `<div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid ${safeColor}; font-size:12px;">
-    <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:5px;">
-      <span>Difficulty: <strong style="color:${safeColor};">${esc(res.tier.label)} (${Number(res.score) || 0}/100)</strong></span>
-      <span>Recommended Target: <strong style="color:var(--primary);">${esc(res.tier.recWpm)}</strong></span>
-    </div>
-    <div style="color:var(--text-muted);">${Number(res.wordCount) || 0} words · ${Number(res.sentenceCount) || 0} sentence(s) · Avg word ${Number(res.avgWordLen) || 0} chars · Long words (8+ chars): ${Number(res.longWordPct) || 0}%</div>
-    ${res.sampleJargon.length ? `<div style="margin-top:4px; font-size:11px;">Complex terms: <strong>${res.sampleJargon.map(esc).join(', ')}</strong></div>` : ''}
-  </div>`;
-};
 
 window.asAddHoliday = function () {
   const date = document.getElementById('as-hol-date')?.value || '';

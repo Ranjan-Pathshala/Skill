@@ -86,7 +86,6 @@ test('superadmin-only client handlers guard before mutating local state or calli
     "change maintenance mode settings",
     "reset maintenance mode settings",
     "configure system automation triggers",
-    "change mandatory mobile verification settings",
     "run cloud database backups",
     "archive old test history rows",
     "archive old activity logs",
@@ -112,5 +111,5 @@ test('superadmin-only client handlers guard before mutating local state or calli
   assert.ok(comm.includes("Only Superadmin can delete batch Telegram channels."));
   assert.ok(comm.includes("Only Superadmin can change auto-alert schedules."));
   assert.ok(comm.includes("Only Superadmin can save Telegram channel settings."));
-  assert.ok(comm.includes("Only Superadmin can update WhatsApp community group settings."));
+  assert.ok(!comm.includes("WhatsApp"));
 });

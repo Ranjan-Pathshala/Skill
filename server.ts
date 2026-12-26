@@ -2205,6 +2205,8 @@ const GAS_USER_SHARED_MUTATIONS = new Set<string>([
   'reviewBookRefund',
   'saveBookReview',
   'dispatchLiveTestAutoReminder',
+  'staffCheckInOut',
+  'resolveOverdueStaffShift',
 ]);
 
 const GAS_SESSION_INVALIDATING_MUTATIONS = new Set<string>([

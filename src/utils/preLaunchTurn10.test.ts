@@ -43,9 +43,7 @@ test('Turn 10 security: getLiveTestReminders restricted to admins and user-scope
     assert.ok(fnSrc.includes('payload._verifiedUserId'), `${fnName} must bind strictly to _verifiedUserId`);
   }
 
-  const parentSrc = extractFunctionFromSource(codeGs, 'handleSaveParentDetails');
-  assert.ok(!parentSrc.includes('payload.userId'), 'handleSaveParentDetails must not fall back to untrusted payload.userId');
-  assert.ok(parentSrc.includes('payload._verifiedUserId'), 'handleSaveParentDetails must bind strictly to _verifiedUserId');
+  assert.ok(!codeGs.includes('function handleSaveParentDetails'), 'Removed handleSaveParentDetails must stay deleted');
 
   const goalSrc = extractFunctionFromSource(codeGs, 'handleGetDailyGoalProgress');
   assert.ok(

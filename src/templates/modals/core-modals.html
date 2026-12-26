@@ -848,21 +848,20 @@
   </div>
 
   <!-- ==========================================================================
-       EXISTING & NEW USER EMAIL + MOBILE VERIFICATION MODAL (FREE EMAIL OTP)
+       EXISTING & NEW USER EMAIL VERIFICATION MODAL (FREE EMAIL OTP)
        ========================================================================== -->
   <div id="existing-user-verify-modal" class="hidden" style="position:fixed; inset:0; z-index:99990; background:rgba(15, 23, 42, 0.78); backdrop-filter:blur(5px); display:flex; align-items:center; justify-content:center; padding:16px;">
     <div class="card" style="max-width:540px; width:100%; max-height:92vh; overflow-y:auto; border-radius:16px; border:1px solid var(--border); padding:20px 22px; box-shadow:0 24px 48px rgba(15, 23, 42, 0.4);">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
         <div>
-          <h3 style="margin:0; font-size:17px; font-weight:800; color:var(--secondary); border:none;">Verify Your Email ID &amp; Mobile Number</h3>
-          <p style="margin:4px 0 0 0; font-size:12px; color:var(--text-muted);">Bulk-added and registered students can update any missing Email or 10-digit Mobile Number below and verify both via 6-digit OTP.</p>
+          <h3 style="margin:0; font-size:17px; font-weight:800; color:var(--secondary); border:none;">Verify Your Email ID</h3>
+          <p style="margin:4px 0 0 0; font-size:12px; color:var(--text-muted);">Bulk-added and registered students can update their Email ID or contact number below and verify their Email via 6-digit OTP.</p>
         </div>
         <button type="button" onclick="closeExistingUserVerificationModal()" style="background:transparent; border:none; font-size:18px; font-weight:800; cursor:pointer; color:var(--text-muted);">✕</button>
       </div>
 
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; padding:8px 10px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
         <span id="modal-verify-email-badge" class="verified-pill-badge is-unverified">Email: Unverified</span>
-        <span id="modal-verify-mobile-badge" class="verified-pill-badge is-unverified">Mobile: Unverified</span>
       </div>
 
       <!-- Editable Contact Box for Bulk-Onboarded Students -->
@@ -875,10 +874,10 @@
         </div>
       </div>
 
-      <!-- 1. Email OTP Section -->
-      <div id="modal-email-verify-section" style="padding:12px; border-radius:12px; border:1px solid var(--border); background:var(--background); margin-bottom:12px;">
+      <!-- Free Email OTP Section -->
+      <div id="modal-email-verify-section" style="padding:12px; border-radius:12px; border:1px solid var(--border); background:var(--background); margin-bottom:14px;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-          <strong style="font-size:12.5px; color:var(--primary);">1. Email Verification (<span id="modal-verify-email-addr">user@email.com</span>)</strong>
+          <strong style="font-size:12.5px; color:var(--primary);">Email Verification (<span id="modal-verify-email-addr">user@email.com</span>)</strong>
           <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11px;" onclick="sendExistingUserVerificationOtp()">Send Email OTP</button>
         </div>
         <div id="modal-email-otp-hint-box" class="hidden" style="margin-bottom:8px; padding:8px; border-radius:8px; background:rgba(245,158,11,0.12); border:1px dashed #f59e0b; font-size:11.5px; color:var(--secondary);"></div>
@@ -888,21 +887,7 @@
         </div>
       </div>
 
-      <!-- 2. Mobile OTP Section (Dispatched via Registered Email Free of Cost) -->
-      <div id="modal-mobile-verify-section" style="padding:12px; border-radius:12px; border:1px solid var(--border); background:var(--background); margin-bottom:14px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-          <strong style="font-size:12.5px; color:#059669;">2. Mobile Verification (+91-<span id="modal-verify-mobile-num">Not Set</span>)</strong>
-          <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11px; border-color:#10b981; color:#059669;" onclick="sendExistingUserMobileOtpOnly()">Send Mobile OTP</button>
-        </div>
-        <div id="modal-mobile-otp-notice-card" class="rp-mobile-otp-notice hidden" style="margin-bottom:8px;"></div>
-        <div style="display:flex; gap:8px;">
-          <input type="text" id="modal-mobile-otp-input" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit Mobile OTP" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="flex:1; text-align:center; font-size:15px; font-weight:800; letter-spacing:4px;">
-          <button type="button" class="btn btn-primary btn-sm" style="padding:8px 14px; font-size:12px; background:#059669; border-color:#059669;" onclick="verifyExistingUserEmailAndMobileOtp('mobile')">Verify Mobile</button>
-        </div>
-      </div>
-
-      <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap;">
-        <button type="button" class="btn btn-primary" style="flex:1; padding:9px 14px; font-size:12.5px; font-weight:800;" onclick="verifyExistingUserEmailAndMobileOtp('both')">Verify Both Together</button>
+      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
         <button type="button" class="btn btn-secondary" style="padding:9px 14px; font-size:12px;" onclick="closeExistingUserVerificationModal()">Close</button>
       </div>
     </div>
@@ -931,11 +916,11 @@
           <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary);">Appointed Job / Shift Tag
             <input type="text" id="my-shift-tag" class="form-control" placeholder="Auto-filled from assigned work" style="margin: 4px 0 0; min-height: 36px; font-size: 12.5px;">
           </label>
-          <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary);">Desk / Location Tag (Optional)
-            <input type="text" id="my-shift-desk-tag" class="form-control" placeholder="e.g. Desk-2 or Home-Patna" style="margin: 4px 0 0; min-height: 36px; font-size: 12.5px;">
+          <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary);">Desk / Location Tag (Required for Office)
+            <input type="text" id="my-shift-desk-tag" class="form-control" placeholder="e.g. Desk-2 / Office Room-1" style="margin: 4px 0 0; min-height: 36px; font-size: 12.5px;">
           </label>
         </div>
-        <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary);">Daily Work Summary / Output
+        <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary);">Daily Work Summary / Output (Required on Check-Out)
           <input type="text" id="my-shift-notes" class="form-control" placeholder="e.g. Uploaded 3 dictations / Checked 12 outlines / Verified 8 fees" style="margin: 4px 0 0; min-height: 36px; font-size: 12.5px;">
         </label>
       </div>

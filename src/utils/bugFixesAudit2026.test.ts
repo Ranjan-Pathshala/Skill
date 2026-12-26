@@ -56,15 +56,13 @@ test('server.ts removes dead Express reminder and weekly-error-trend helpers', (
   assert.equal(serverTs.includes('/api/weekly-error-trend'), false);
 });
 
-test('weakVaultAndPlanner.js: getWeakOutlinesVault is read-only & evaluateVoiceReadbackAgainstMaster supports Unicode + escapes HTML', () => {
+test('weakVaultAndPlanner.js: getWeakOutlinesVault is read-only & removed voice read-back stays deleted', () => {
   const weakJs = readWorkspaceFile('src/features/weakVaultAndPlanner.js');
   const getVaultFn = extractBraceBlock(weakJs, 'window.getWeakOutlinesVault = function()');
   assert.equal(getVaultFn.includes('localStorage.setItem'), false);
   assert.equal(getVaultFn.includes('syncUserCloudStateToBackend'), false);
 
-  const voiceFn = extractBraceBlock(weakJs, 'window.evaluateVoiceReadbackAgainstMaster = function(');
-  assert.ok(voiceFn.includes('\\p{L}'), 'Voice evaluation should preserve Unicode letters/matras for Hindi');
-  assert.ok(voiceFn.includes('escapeHtml('), 'Voice evaluation must HTML-escape rendered tokens');
+  assert.equal(weakJs.includes('evaluateVoiceReadbackAgainstMaster'), false, 'Voice-to-Text Read-Back must stay completely removed');
 });
 
 test('typingAndEvaluation.js: free-tier expiry, rp-trial alias, search filter, and Unicode PDF rasterization', () => {

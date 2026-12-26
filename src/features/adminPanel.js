@@ -977,7 +977,6 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
   }
 
   let targetId = `admin-sub-${normalizedSub}`;
-  if (normalizedSub === 'analytics') targetId = 'admin-sub-analytics';
   if (normalizedSub === 'batch-discussion') targetId = 'admin-sub-batch-discussion';
   if (normalizedSub === 'feedback' || normalizedSub === 'feedback-admin') targetId = 'admin-sub-feedback-admin';
   if (normalizedSub === 'banner') targetId = 'admin-sub-banner';
@@ -1118,6 +1117,9 @@ export function triggerAdminRenderer(subTab) {
     } else {
       loadSelectedEvaluationRulesIntoForm();
     }
+    if (typeof window.toggleAdminEvalFullParameters === 'function') {
+      window.toggleAdminEvalFullParameters(true);
+    }
     renderAdminEvaluationRulesTable();
     const ruleKeysCount = portalState.allEvaluationRules ? Object.keys(portalState.allEvaluationRules).length : 0;
     if (ruleKeysCount === 0 && typeof window.ensureEvaluationRulesHydrated === 'function') {
@@ -1137,15 +1139,6 @@ export function triggerAdminRenderer(subTab) {
     }
     if (typeof window.loadAdminTelegramChannelConfig === 'function') {
       try { window.loadAdminTelegramChannelConfig(); } catch (_e) {}
-    }
-    if (typeof window.renderSavedWhatsAppGroupConfigSummary === 'function') {
-      try { window.renderSavedWhatsAppGroupConfigSummary(); } catch (_e) {}
-    }
-    if (typeof window.syncMandatoryMobileVerificationUI === 'function' && portalState.globalData?.mandatoryMobileVerification !== undefined) {
-      try { window.syncMandatoryMobileVerificationUI(Boolean(portalState.globalData.mandatoryMobileVerification)); } catch (_e) {}
-    }
-    if (typeof window.syncWeeklyAutoBadgesUI === 'function') {
-      try { window.syncWeeklyAutoBadgesUI(); } catch (_e) {}
     }
     if (typeof window.syncAdminDailyReportBadgesOnly === 'function') {
       try { window.syncAdminDailyReportBadgesOnly(); } catch (_e) {}
@@ -6432,33 +6425,6 @@ function copyTextWithFallback_(text) {
       }
     }
 
-window.shareAdminTempPasswordWhatsApp = function(userId) {
-      const uidStr = String(userId || '').trim();
-      const plain = getAdminSavedPassword(uidStr);
-      if (!plain) {
-        showToast('Click "Reset & Copy" or "Set" first to issue a temporary password.');
-        return;
-      }
-      const list = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(normalizeUserRecord) : [];
-      const u = list.find(x => String(x.UserID || x.userId || '') === uidStr);
-      const mob10 = u ? String(u.Mobile || '').replace(/[^0-9]/g, '').slice(-10) : '';
-      if (mob10.length !== 10) {
-        showToast('Valid 10-digit student mobile number not available.');
-        return;
-      }
-      const studentName = String((u && u.Name) || 'Student').trim();
-      const loginId = String((u && u.Email) || mob10).trim();
-      const msg = `Hello ${studentName},\n\nYour temporary login password for RP Skill | Ranjan Pathshala has been reset:\nLogin ID: ${loginId}\nTemporary Password: ${plain}\n\nPlease sign in and change it to your preferred password from Profile Settings.`;
-      const waLink = `https://wa.me/91${mob10}?text=${encodeURIComponent(msg)}`;
-      const a = document.createElement('a');
-      a.href = waLink;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-    };
-
 export function openAdminUserBatchManagerModal(userId) {
       const list = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(normalizeUserRecord) : [];
       const u = list.find(x => String(x.UserID || x.userId || '') === String(userId || ''));
@@ -6598,7 +6564,6 @@ window.renderAdminEditModalTempPasswordBox = function(userId, autoReveal = false
       const box = document.getElementById('admin-edit-temp-pass-box');
       const valEl = document.getElementById('admin-edit-temp-pass-val');
       const revBtn = document.getElementById('admin-edit-temp-pass-reveal-btn');
-      const waBtn = document.getElementById('admin-edit-temp-pass-wa-btn');
       if (!box || !valEl) return;
       const plain = getAdminSavedPassword(uidStr);
       if (!plain) {
@@ -6616,10 +6581,6 @@ window.renderAdminEditModalTempPasswordBox = function(userId, autoReveal = false
         valEl.textContent = '••••••••';
         valEl.setAttribute('data-revealed', '0');
         if (revBtn) revBtn.innerHTML = '<i class="fa-solid fa-eye"></i>';
-      }
-      if (waBtn) {
-        const mob10 = String(document.getElementById('admin-edit-user-mobile')?.value || '').replace(/[^0-9]/g, '').slice(-10);
-        waBtn.style.display = mob10.length === 10 ? 'inline-flex' : 'none';
       }
     };
 
@@ -6665,13 +6626,6 @@ window.copyAdminEditModalTempPass = function() {
       copyTextWithFallback_(plain).then((ok) => {
         showToast(ok ? '📋 Temporary password copied to clipboard!' : '⚠️ Unable to copy automatically — click the eye icon to view.');
       });
-    };
-
-window.shareAdminEditModalTempPassWhatsApp = function() {
-      const uidStr = String(document.getElementById('admin-edit-user-id')?.value || '').trim();
-      if (uidStr && typeof window.shareAdminTempPasswordWhatsApp === 'function') {
-        window.shareAdminTempPasswordWhatsApp(uidStr);
-      }
     };
 
 export function openAdminEditUserModal(userId, focusPassword) {
@@ -8391,18 +8345,50 @@ function formatShiftMinutes(mins) {
 let _staffShiftsLoadedAt = 0;
 let _lastStaffShiftLogs = [];
 
+function syncStaffShiftWorkModeSelect(selectEl) {
+  if (!selectEl || !portalState?.currentUser) return;
+  const assignedRaw = portalState.currentUser.workMode || portalState.currentUser.WorkMode || portalState.currentUser.preferences?.workMode || '';
+  const assigned = normalizeStaffWorkMode(assignedRaw);
+  if (assigned === 'Office' || assigned === 'WFH') {
+    selectEl.value = assigned;
+    selectEl.title = `Appointed Work Mode: ${assigned}`;
+  } else if (assigned === 'Hybrid' && !selectEl.dataset.userChanged) {
+    selectEl.value = 'Hybrid';
+  }
+}
+
 export async function openMyStaffShiftModal() {
   const modal = document.getElementById('staff-my-shift-modal');
   if (!modal) return;
   modal.style.display = 'flex';
   const tagEl = document.getElementById('my-shift-tag');
   if (tagEl && !tagEl.value.trim()) tagEl.value = resolveCurrentStaffJobTag();
+  syncStaffShiftWorkModeSelect(document.getElementById('my-shift-mode'));
   await loadStaffAttendanceLogs(true);
 }
 
 export function closeMyStaffShiftModal() {
   const modal = document.getElementById('staff-my-shift-modal');
   if (modal) modal.style.display = 'none';
+}
+
+export async function resolveOverdueStaffShift(logId, staffName = '') {
+  if (!_requireSuperadminAction('resolve overdue staff shifts')) return null;
+  const cleanId = String(logId || '').trim();
+  if (!cleanId) return null;
+  try {
+    const res = await apiCall('resolveOverdueStaffShift', { logId: cleanId, durationMinutes: 480 }, true);
+    if (res && res.success) {
+      if (typeof showToast === 'function') showToast(res.message || `Resolved overdue shift for ${staffName || cleanId}.`, 'success');
+      await loadStaffAttendanceLogs(true);
+    } else {
+      if (typeof showToast === 'function') showToast(res?.message || 'Could not resolve overdue shift.', 'error');
+    }
+    return res;
+  } catch (_err) {
+    if (typeof showToast === 'function') showToast('Network error resolving overdue shift.', 'error');
+    return null;
+  }
 }
 
 export async function loadStaffAttendanceLogs(force = false) {
@@ -8419,6 +8405,8 @@ export async function loadStaffAttendanceLogs(force = false) {
   const defaultJobTag = resolveCurrentStaffJobTag();
   if (panelTagEl && !panelTagEl.value.trim()) panelTagEl.value = defaultJobTag;
   if (myTagEl && !myTagEl.value.trim()) myTagEl.value = defaultJobTag;
+  syncStaffShiftWorkModeSelect(document.getElementById('staff-shift-mode'));
+  syncStaffShiftWorkModeSelect(document.getElementById('my-shift-mode'));
 
   if (typeof apiCall !== 'function') return;
   if (!force && box && Date.now() - _staffShiftsLoadedAt < 25000 && box.dataset.loaded === '1') return;
@@ -8484,6 +8472,7 @@ export async function loadStaffAttendanceLogs(force = false) {
       box.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:12px; text-align:center;">No staff shifts logged yet. Use Check In to record your shift.</div>`;
       return;
     }
+    const canResolveOverdue = String(portalState?.currentUser?.role || portalState?.currentUser?.Role || '').toLowerCase().trim() === 'superadmin';
     box.innerHTML = `<table style="width:100%; border-collapse:collapse; font-size:11.5px; font-variant-numeric:tabular-nums;">
       <thead><tr style="background:var(--background); text-align:left; border-bottom:1px solid var(--border);">
         <th style="padding:6px 8px;">Staff</th><th style="padding:6px 8px;">Mode</th><th style="padding:6px 8px;">Job / Shift</th><th style="padding:6px 8px;">In / Out</th><th style="padding:6px 8px;">Dur</th>
@@ -8491,16 +8480,19 @@ export async function loadStaffAttendanceLogs(force = false) {
       <tbody>${logs.map((l) => {
         const inTime = l.checkInAt ? new Date(l.checkInAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
         const overdueFlag = Boolean(l.isOverdue || (l.status === 'CHECKED_IN' && l.elapsedMinutes > 720));
+        const resolveBtnHtml = (overdueFlag && canResolveOverdue && l.logId)
+          ? ` <button type="button" class="btn btn-sm" style="padding:1px 6px; font-size:10px; background:#f59e0b; color:#fff; border:none; border-radius:5px; margin-left:4px;" onclick="resolveOverdueStaffShift('${escapeHtml(l.logId)}', '${escapeHtml(l.name || l.userId)}')">Resolve</button>`
+          : '';
         const outTime = l.checkOutAt
           ? new Date(l.checkOutAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
           : overdueFlag
-            ? '<span style="color:#b45309; font-weight:800;">&gt;12h (forgot check-out?)</span>'
+            ? `<span style="color:#b45309; font-weight:800;">&gt;12h (forgot check-out?)</span>${resolveBtnHtml}`
             : '<span style="color:#059669; font-weight:800;">Active</span>';
         const modeLabel = normalizeStaffWorkMode(l.workMode) || 'Office';
         return `<tr style="border-bottom:1px solid var(--border);${overdueFlag ? ' background:rgba(245,158,11,0.06);' : ''}">
           <td style="padding:6px 8px;"><strong>${escapeHtml(l.name || l.userId)}</strong><br><small style="color:var(--text-muted);">${escapeHtml(l.date)}</small></td>
           <td style="padding:6px 8px; font-weight:700;">${escapeHtml(modeLabel)}${l.deskTag ? `<br><small style="color:var(--text-muted); font-weight:600;">${escapeHtml(l.deskTag)}</small>` : ''}</td>
-          <td style="padding:6px 8px;">${escapeHtml(l.shiftTag || '—')}</td>
+          <td style="padding:6px 8px;">${escapeHtml(l.shiftTag || '—')}${l.notes ? `<br><small style="color:var(--text-muted);">${escapeHtml(l.notes)}</small>` : ''}</td>
           <td style="padding:6px 8px;">${inTime} → ${outTime}</td>
           <td style="padding:6px 8px;">${l.durationMinutes ? formatShiftMinutes(l.durationMinutes) : '—'}</td>
         </tr>`;
@@ -8542,21 +8534,34 @@ export function exportStaffAttendanceCsv() {
 
 export async function submitStaffShiftAction(shiftAction = 'checkin', source = 'panel') {
   const prefix = source === 'my' ? 'my-shift' : 'staff-shift';
-  const workMode = normalizeStaffWorkMode(document.getElementById(`${prefix}-mode`)?.value || 'Office') || 'Office';
+  const modeEl = document.getElementById(`${prefix}-mode`);
+  const workMode = normalizeStaffWorkMode(modeEl?.value || 'Office') || 'Office';
   const shiftTag = (document.getElementById(`${prefix}-tag`)?.value || resolveCurrentStaffJobTag()).trim();
-  const deskTag = (document.getElementById(`${prefix}-desk-tag`)?.value || '').trim().slice(0, 60);
-  const notes = (document.getElementById(`${prefix}-notes`)?.value || '').trim();
+  const deskEl = document.getElementById(`${prefix}-desk-tag`);
+  const deskTag = (deskEl?.value || '').trim().slice(0, 60);
+  const notesEl = document.getElementById(`${prefix}-notes`);
+  const notes = (notesEl?.value || '').trim();
+
+  if (shiftAction !== 'checkout' && workMode === 'Office' && !deskTag) {
+    if (deskEl) deskEl.focus();
+    if (typeof showToast === 'function') showToast('Enter your Office Desk / Room Tag (e.g. Desk-2) for In-Office check-in.', 'error');
+    return;
+  }
+  if (shiftAction === 'checkout' && notes.length < 3) {
+    if (notesEl) notesEl.focus();
+    if (typeof showToast === 'function') showToast('Enter a brief Daily Work Summary / Output before checking out.', 'error');
+    return;
+  }
+
   try {
     const res = await apiCall('staffCheckInOut', { shiftAction, workMode, shiftTag, deskTag, notes }, true);
     if (res && res.success) {
       if (typeof showToast === 'function') showToast(res.message || 'Shift updated.');
-      const notesEl = document.getElementById(`${prefix}-notes`);
       if (notesEl) notesEl.value = '';
-      const deskEl = document.getElementById(`${prefix}-desk-tag`);
       if (deskEl) deskEl.value = '';
       await loadStaffAttendanceLogs(true);
     } else {
-      if (typeof showToast === 'function') showToast(res?.message || 'Could not update shift.');
+      if (typeof showToast === 'function') showToast(res?.message || 'Could not update shift.', 'error');
     }
   } catch (_err) {
     if (typeof showToast === 'function') showToast('Network error saving shift.');
@@ -8574,7 +8579,7 @@ export async function checkDeployedBackendUrl() {
   const isStatic = typeof isKnownStaticHost === 'function' && isKnownStaticHost();
   const modeLabel = isStatic
     ? 'Static / GitHub Pages (Direct Apps Script)'
-    : 'Preview Proxy (/api/gas-proxy → Apps Script)';
+    : 'Local Preview Server (Apps Script)';
   if (out) {
     out.style.display = 'block';
     out.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Checking <strong>${escapeHtml(maskedUrl)}</strong> &amp; GitHub Pages readiness…`;
@@ -8606,7 +8611,7 @@ export async function checkDeployedBackendUrl() {
     fallback404Note = 'unreachable';
   }
   try {
-    const res = await apiCall('getMandatoryMobileVerificationSetting', { forceFresh: true }, true);
+    const res = await apiCall('getPublicStats', { forceFresh: true }, true);
     const ms = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0);
     const expectedVer = window.EXPECTED_BACKEND_SCHEMA_VERSION || '';
     const actualVer = String(res?.backendSchemaVersion || '');
@@ -9203,7 +9208,7 @@ export function adjustAdminUploadForm() {
 
       const groupAudioPassage = document.getElementById('group-adm-audio-passage');
       const groupMediaClipMerge = document.getElementById('group-adm-media-clip-merge');
-      const groupAudioMergerSec = document.getElementById('group-adm-audio-merger-section');
+      const groupAudioVaultUpload = document.getElementById('group-adm-audio-vault-upload');
       const groupLogo = document.getElementById('group-adm-logo');
       const groupSubtab = document.getElementById('group-adm-subtab');
       const groupTitle = document.getElementById('group-adm-title-container');
@@ -9258,7 +9263,7 @@ export function adjustAdminUploadForm() {
       // Empty initial state: hide all type-specific fields until a Material Type is chosen
       if (!normalizedType) {
         if (hintEl) hintEl.style.display = 'block';
-        [groupSubtab, groupCategory, groupTitle, groupTargetDate, groupContentUrl, groupThumb, groupLogo, groupAccess, groupTargetBatch, groupScheduleWrap, groupMedium, groupDifficulty, groupExamDate, groupAudioPassage, groupMediaClipMerge, groupAudioMergerSec, groupVideoPdf, groupTimeLimit, groupCbtEvalRule, groupLearningStudioCfg].forEach(el => {
+        [groupSubtab, groupCategory, groupTitle, groupTargetDate, groupContentUrl, groupThumb, groupLogo, groupAccess, groupTargetBatch, groupScheduleWrap, groupMedium, groupDifficulty, groupExamDate, groupAudioPassage, groupMediaClipMerge, groupAudioVaultUpload, groupVideoPdf, groupTimeLimit, groupCbtEvalRule, groupLearningStudioCfg].forEach(el => {
           if (el) el.style.display = 'none';
         });
         syncAdminUploadDownloadPermVisibility('');
@@ -9283,7 +9288,7 @@ export function adjustAdminUploadForm() {
 
       if (groupAudioPassage) groupAudioPassage.style.display = (normalizedType === 'audio') ? 'block' : 'none';
       if (groupMediaClipMerge) groupMediaClipMerge.style.display = isAudioOrVideoType ? 'block' : 'none';
-      if (groupAudioMergerSec) groupAudioMergerSec.style.display = (normalizedType === 'audio') ? 'block' : 'none';
+      if (groupAudioVaultUpload) groupAudioVaultUpload.style.display = (normalizedType === 'audio') ? 'block' : 'none';
       if (groupLogo) groupLogo.style.display = (normalizedType === 'pitman') ? 'block' : 'none';
       if (groupVideoPdf) groupVideoPdf.style.display = ['videocourse', 'video', 'videos'].includes(normalizedType) ? 'block' : 'none';
       if (groupLearningStudioCfg) groupLearningStudioCfg.style.display = (normalizedType === 'learningtyping') ? 'block' : 'none';
@@ -9831,22 +9836,7 @@ export async function handleAdminMaterialUpload() {
           }
         }
       }
-      const mergeTracksListEl = document.getElementById('adm-audio-merge-tracks-list');
-      const domMergedAudioTracks = mergeTracksListEl
-        ? Array.from(mergeTracksListEl.querySelectorAll('.adm-merge-audio-track-row'))
-            .map((row, idx) => {
-              const trUrl = String(row.querySelector('.adm-merge-track-url')?.value || '').trim();
-              if (!trUrl) return null;
-              const trTitle = String(row.querySelector('.adm-merge-track-title')?.value || '').trim() || `Part ${idx + 2}`;
-              const trStart = normalizeMediaClipTimeValue(row.querySelector('.adm-merge-track-start')?.value || '');
-              const trEnd = normalizeMediaClipTimeValue(row.querySelector('.adm-merge-track-end')?.value || '');
-              return { title: trTitle, url: trUrl, startTime: trStart, endTime: trEnd };
-            })
-            .filter(Boolean)
-        : [];
-      const mergedAudioTracksVal = domMergedAudioTracks.length > 0
-        ? domMergedAudioTracks
-        : (type.toLowerCase() === 'audio' && mergeTracksListEl ? [] : preservedMergedTracks);
+      const mergedAudioTracksVal = preservedMergedTracks;
       const origSnap = (editIdSnapshot && window.__rpEditingOriginalMaterial && String(window.__rpEditingOriginalMaterial.ID || window.__rpEditingOriginalMaterial.id || '').trim() === editIdSnapshot)
         ? window.__rpEditingOriginalMaterial
         : null;
@@ -10619,12 +10609,6 @@ export function cancelEditingMaterial(silent = false, _bypassUnsavedGuard = fals
       if (document.getElementById('adm-drive-thumb-file-input')) document.getElementById('adm-drive-thumb-file-input').value = '';
       if (document.getElementById('adm-drive-thumb-upload-status')) document.getElementById('adm-drive-thumb-upload-status').innerHTML = '';
       if (typeof populateAdminMergedAudioTracks === 'function') populateAdminMergedAudioTracks([]);
-      const mergeFilesInp = document.getElementById('adm-local-audio-merge-files');
-      if (mergeFilesInp) mergeFilesInp.value = '';
-      const mergeStatus = document.getElementById('adm-local-audio-merge-status');
-      if (mergeStatus) mergeStatus.textContent = '';
-      const mergeResult = document.getElementById('adm-local-audio-merge-result');
-      if (mergeResult) { mergeResult.style.display = 'none'; mergeResult.innerHTML = ''; }
       const submitBtn = document.getElementById('adm-upload-submit-btn');
       if (submitBtn) submitBtn.innerText = 'Upload Item';
       const cancelBtn = document.getElementById('adm-upload-cancel-btn');
@@ -11061,166 +11045,6 @@ window.resolveMaterialMediaClipConfig = function(rawUrl, title, explicitItem) {
         tracks
       };
     };
-
-export function addAdminMergeAudioTrackRow(trackData) {
-      const list = document.getElementById('adm-audio-merge-tracks-list');
-      if (!list) return;
-      list.style.display = 'flex';
-      const idx = list.children.length + 1;
-      const row = document.createElement('div');
-      row.className = 'adm-merge-audio-track-row';
-      row.style.cssText = 'display:grid; grid-template-columns: 1.1fr 2fr 0.75fr 0.75fr auto; gap:8px; align-items:center; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:8px 10px;';
-      const tTitle = String(trackData?.title || `Part ${idx + 1}`).replace(/"/g, '&quot;');
-      const tUrl = String(trackData?.url || '').replace(/"/g, '&quot;');
-      const tStart = String(normalizeMediaClipTimeValue(trackData?.startTime) || '').replace(/"/g, '&quot;');
-      const tEnd = String(normalizeMediaClipTimeValue(trackData?.endTime) || '').replace(/"/g, '&quot;');
-      row.innerHTML = `
-        <input type="text" class="form-control adm-merge-track-title" value="${tTitle}" placeholder="Part Title" style="margin:0; font-size:12px; padding:6px 8px;">
-        <input type="text" class="form-control adm-merge-track-url" value="${tUrl}" placeholder="Audio / YouTube / Cloud URL to append..." style="margin:0; font-size:12px; padding:6px 8px;">
-        <input type="text" class="form-control adm-merge-track-start" value="${tStart}" placeholder="Start (MM:SS)" style="margin:0; font-size:12px; padding:6px 8px;">
-        <input type="text" class="form-control adm-merge-track-end" value="${tEnd}" placeholder="End (MM:SS)" style="margin:0; font-size:12px; padding:6px 8px;">
-        <button type="button" class="btn btn-danger btn-sm" style="padding:5px 9px;" onclick="this.closest('.adm-merge-audio-track-row').remove()" title="Remove Track"><i class="fa-solid fa-trash"></i></button>
-      `;
-      list.appendChild(row);
-    }
-
-export function populateAdminMergedAudioTracks(tracks) {
-      const list = document.getElementById('adm-audio-merge-tracks-list');
-      if (!list) return;
-      list.innerHTML = '';
-      if (Array.isArray(tracks) && tracks.length > 0) {
-        tracks.forEach(tr => addAdminMergeAudioTrackRow(tr));
-      }
-    }
-
-export function encodeAudioBufferToWavBlob(audioBuffer) {
-      const numChannels = Math.min(2, audioBuffer.numberOfChannels || 1);
-      const sampleRate = audioBuffer.sampleRate || 44100;
-      const length = audioBuffer.length;
-      const bytesPerSample = 2;
-      const blockAlign = numChannels * bytesPerSample;
-      const dataSize = length * blockAlign;
-      const buffer = new ArrayBuffer(44 + dataSize);
-      const view = new DataView(buffer);
-      const writeStr = (offset, str) => { for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i)); };
-
-      writeStr(0, 'RIFF');
-      view.setUint32(4, 36 + dataSize, true);
-      writeStr(8, 'WAVE');
-      writeStr(12, 'fmt ');
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true);
-      view.setUint16(22, numChannels, true);
-      view.setUint32(24, sampleRate, true);
-      view.setUint32(28, sampleRate * blockAlign, true);
-      view.setUint16(32, blockAlign, true);
-      view.setUint16(34, 16, true);
-      writeStr(36, 'data');
-      view.setUint32(40, dataSize, true);
-
-      const channels = [];
-      for (let ch = 0; ch < numChannels; ch++) {
-        channels.push(audioBuffer.getChannelData(ch));
-      }
-      let offset = 44;
-      for (let i = 0; i < length; i++) {
-        for (let ch = 0; ch < numChannels; ch++) {
-          let sample = Math.max(-1, Math.min(1, channels[ch][i] || 0));
-          view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
-          offset += 2;
-        }
-      }
-      return new Blob([buffer], { type: 'audio/wav' });
-    }
-
-export async function mergeSelectedLocalAudioFiles() {
-      const fileInput = document.getElementById('adm-local-audio-merge-files');
-      const statusEl = document.getElementById('adm-local-audio-merge-status');
-      const resultEl = document.getElementById('adm-local-audio-merge-result');
-      const btn = document.getElementById('adm-local-audio-merge-btn');
-      const gapSec = Math.max(0, parseFloat(document.getElementById('adm-local-audio-merge-gap')?.value || '0') || 0);
-
-      if (!fileInput || !fileInput.files || fileInput.files.length < 2) {
-        showToast('⚠️ Please select at least 2 audio files to merge.');
-        return;
-      }
-
-      const files = Array.from(fileInput.files);
-      if (btn) btn.disabled = true;
-      if (statusEl) statusEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Decoding &amp; merging ${files.length} audio files...`;
-
-      let mergeAudioCtx = null;
-      try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) throw new Error('Web Audio API is not supported in this browser.');
-        const ctx = new AudioCtx();
-        mergeAudioCtx = ctx;
-        const decoded = [];
-        for (let i = 0; i < files.length; i++) {
-          const arrBuf = await files[i].arrayBuffer();
-          const audioBuf = await ctx.decodeAudioData(arrBuf.slice(0));
-          decoded.push(audioBuf);
-        }
-
-        const sampleRate = decoded[0].sampleRate || 44100;
-        const numChannels = Math.min(2, Math.max(...decoded.map(b => b.numberOfChannels || 1)));
-        const gapFrames = Math.floor(gapSec * sampleRate);
-        let totalFrames = 0;
-        decoded.forEach((b, idx) => {
-          totalFrames += b.length + (idx < decoded.length - 1 ? gapFrames : 0);
-        });
-
-        const mergedBuffer = ctx.createBuffer(numChannels, totalFrames, sampleRate);
-        let writeOffset = 0;
-        decoded.forEach((buf, idx) => {
-          for (let ch = 0; ch < numChannels; ch++) {
-            const srcData = buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1));
-            mergedBuffer.getChannelData(ch).set(srcData, writeOffset);
-          }
-          writeOffset += buf.length + (idx < decoded.length - 1 ? gapFrames : 0);
-        });
-
-        const wavBlob = encodeAudioBufferToWavBlob(mergedBuffer);
-        if (window.__lastMergedAdminWavUrl) {
-          try { URL.revokeObjectURL(window.__lastMergedAdminWavUrl); } catch (e) {}
-        }
-        const blobUrl = URL.createObjectURL(wavBlob);
-        window.__lastMergedAdminWavUrl = blobUrl;
-        window.__lastMergedAdminWavBlob = wavBlob;
-
-        const durLabel = window.formatMediaClipSec(mergedBuffer.duration);
-        const sizeMb = (wavBlob.size / (1024 * 1024)).toFixed(2);
-
-        if (statusEl) {
-          statusEl.innerHTML = `<span style="color:#059669; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Successfully merged ${files.length} audio files! Total Length: ${durLabel} (${sizeMb} MB)</span>`;
-        }
-        if (resultEl) {
-          resultEl.style.display = 'flex';
-          resultEl.innerHTML = `
-            <audio controls src="${blobUrl}" style="width:100%; height:38px;"></audio>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <a href="${blobUrl}" download="merged-dictation-${Date.now()}.wav" class="btn btn-primary btn-sm" style="text-decoration:none;">
-                <i class="fa-solid fa-download"></i> Download Merged WAV (${sizeMb} MB)
-              </a>
-              <button type="button" class="btn btn-secondary btn-sm" disabled title="Temporary browser blob URLs expire on refresh — download the WAV and upload to permanent cloud storage first">
-                <i class="fa-solid fa-cloud-arrow-up"></i> Download &amp; Upload for Permanent Link
-              </button>
-              <span style="font-size:11px; color:#b45309; font-weight:600;">Note: Temporary browser audio links cannot be saved permanently. Download the WAV above, upload to cloud storage, and paste the permanent HTTPS link.</span>
-            </div>
-          `;
-        }
-        showToast(`✅ Merged ${files.length} audio files (${durLabel})!`);
-      } catch (err) {
-        const safeErr = typeof escapeHtml === 'function' ? escapeHtml(err?.message || String(err || 'Unknown error')) : String(err?.message || err || 'Unknown error').replace(/[&<>"']/g, '');
-        if (statusEl) statusEl.innerHTML = `<span style="color:#dc2626; font-weight:700;">Failed to merge audio files: ${safeErr}</span>`;
-        showToast('⚠️ Could not decode one of the selected audio files. Try standard MP3/WAV files.');
-      } finally {
-        if (mergeAudioCtx) {
-          try { await mergeAudioCtx.close(); } catch (e) {}
-        }
-        if (btn) btn.disabled = false;
-      }
-    }
 
 export function syncAdminAutoDeleteDaysPreset(daysVal) {
       const dtInput = document.getElementById('adm-upload-autodelete-at');
@@ -14531,15 +14355,6 @@ window.renderAdminEnterpriseOpsSubtab = function() {
     if (typeof window.loadAdminLiveClasses === 'function') {
       window.loadAdminLiveClasses(false);
     }
-    if (document.getElementById('admin-mandatory-mobile-verify-chk')) {
-      apiCall('getMandatoryMobileVerificationSetting', {}, true)
-        .then((mRes) => {
-          if (mRes && mRes.success && typeof window.syncMandatoryMobileVerificationUI === 'function') {
-            window.syncMandatoryMobileVerificationUI(Boolean(mRes.enabled));
-          }
-        })
-        .catch(() => {});
-    }
     if (document.getElementById('admin-telegram-bot-token') || document.getElementById('admin-telegram-config-summary')) {
       if (typeof window.loadAdminTelegramChannelConfig === 'function') {
         window.loadAdminTelegramChannelConfig();
@@ -14836,39 +14651,6 @@ window.deleteAdminLiveClassEntry = async function(classId) {
         showToast((res && res.message) || '⚠️ Could not remove class link.');
       }
     });
-  };
-
-window.syncMandatoryMobileVerificationUI = function(enabled) {
-    const isOn = Boolean(enabled);
-    window._rpMandatoryMobileVerification = isOn;
-    const chk = document.getElementById('admin-mandatory-mobile-verify-chk');
-    const badge = document.getElementById('admin-mandatory-mobile-verify-badge');
-    if (chk) chk.checked = isOn;
-    if (badge) {
-      badge.textContent = isOn ? 'ON (Mandatory)' : 'OFF (Optional)';
-      badge.style.background = isOn ? 'rgba(5,150,105,0.14)' : 'rgba(100,116,139,0.14)';
-      badge.style.color = isOn ? '#059669' : '#475569';
-    }
-  };
-
-window.toggleMandatoryMobileVerificationSetting = async function(enabled) {
-    if (!_requireSuperadminAction('change mandatory mobile verification settings')) {
-      window.syncMandatoryMobileVerificationUI(!Boolean(enabled));
-      return;
-    }
-    const targetVal = Boolean(enabled);
-    window.syncMandatoryMobileVerificationUI(targetVal);
-    const res = await apiCall('saveMandatoryMobileVerificationSetting', { enabled: targetVal }, true);
-    if (res && res.success) {
-      window.syncMandatoryMobileVerificationUI(Boolean(res.enabled));
-      if (portalState.globalData) portalState.globalData.mandatoryMobileVerification = Boolean(res.enabled);
-      if (typeof showToast === 'function') {
-        showToast(res.enabled ? '🔒 Mandatory Mobile Verification turned ON (saved to cloud).' : '✅ Mandatory Mobile Verification turned OFF — users will not be blocked by mobile OTP.');
-      }
-    } else {
-      window.syncMandatoryMobileVerificationUI(!targetVal);
-      if (typeof showToast === 'function') showToast((res && res.message) || '⚠️ Could not update Mandatory Mobile Verification setting.');
-    }
   };
 
 // Paid WhatsApp/SMS OTP webhook configuration code removed for free-hosting (Email OTP via Apps Script is active).

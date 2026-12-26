@@ -828,11 +828,6 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
   border-color: rgba(37, 99, 235, 0.45) !important;
   color: var(--primary) !important;
 }
-.rp-contact-action-btn--whatsapp:hover {
-  background: rgba(16, 185, 129, 0.08) !important;
-  border-color: rgba(16, 185, 129, 0.45) !important;
-  color: #059669 !important;
-}
 @media (max-width: 640px) {
   .rp-contact-actions-row {
     display: grid !important;

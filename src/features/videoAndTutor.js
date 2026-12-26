@@ -1377,22 +1377,13 @@ export function syncLearningStudioSpeechButtonsAndSummary() {
       }
 
       const wordActive = speechMode === 'words' || speechMode === 'both';
-      const strokeActive = speechMode === 'strokes' || speechMode === 'both';
       const btnWord = document.getElementById('learn-btn-speak-word');
-      const btnStroke = document.getElementById('learn-btn-speak-stroke');
       if (btnWord) {
         btnWord.innerHTML = `<i class="fa-solid fa-volume-high"></i> Speak Word: ${wordActive ? 'ON' : 'OFF'}`;
         btnWord.style.background = wordActive ? 'rgba(16,185,129,0.16)' : '';
         btnWord.style.borderColor = wordActive ? '#10b981' : '';
         btnWord.style.color = wordActive ? '#059669' : '';
         btnWord.style.fontWeight = wordActive ? '800' : '';
-      }
-      if (btnStroke) {
-        btnStroke.innerHTML = `<i class="fa-solid fa-microphone-lines"></i> Speak Stroke: ${strokeActive ? 'ON' : 'OFF'}`;
-        btnStroke.style.background = strokeActive ? 'rgba(16,185,129,0.16)' : '';
-        btnStroke.style.borderColor = strokeActive ? '#10b981' : '';
-        btnStroke.style.color = strokeActive ? '#059669' : '';
-        btnStroke.style.fontWeight = strokeActive ? '800' : '';
       }
     }
 
@@ -2023,6 +2014,7 @@ export function switchHindiKeymapLayout(layoutKey, targetId) {
       });
       if (targetId) renderHindiKeymapOverlayBox(targetId);
     }
+window.switchHindiKeymapLayout = switchHindiKeymapLayout;
 
 export function toggleHindiKeymapOverlay(context = 'learning') {
       const idMap = {

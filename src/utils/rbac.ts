@@ -44,7 +44,6 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'saveTelegramWebhookConfig',
   'configureSystemAutomationTriggers',
   'saveContentAutoDeletePolicy',
-  'saveMandatoryMobileVerificationSetting',
   'archiveOldTestHistoryRows',
   'archiveOldActivityLogs',
   'setupDailyDigestTrigger',
@@ -60,6 +59,7 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'saveEvaluationRules',
   'saveStaffSecuritySettings',
   'revokeUnpaidStaffBatches',
+  'resolveOverdueStaffShift',
 ]);
 
 /**
@@ -83,7 +83,6 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'renameInstituteBatch',
   'toggleBatchEnrollment',
   'sendDailyCategoryTestReport',
-  'sendWeeklyReportToAll',
   'saveFeeInstallmentRecord',
   'getFeeInstallmentLedger',
   'saveFeeConfig',

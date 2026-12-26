@@ -138,10 +138,10 @@
             <i class="fa-solid fa-bell"></i> Centralized Alert &amp; Auto-Dispatch Command
           </div>
           <h4 style="margin: 0; font-size: 16.5px; font-weight: 800; color: var(--secondary);">
-            Unified Alerts, Email, Telegram &amp; WhatsApp Command Center
+            Unified Alerts, Email &amp; Telegram Command Center
           </h4>
           <p style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">
-            Manage every Email, Telegram &amp; WhatsApp channel/bot credential, automated report schedule, Live Test reminder, account reminder, and instant broadcast from this single tab.
+            Manage every Email &amp; Telegram channel/bot credential, automated report schedule, Live Test reminder, account reminder, and instant broadcast from this single tab.
           </p>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -169,8 +169,6 @@
                 <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram Auto-Send (Uploads, Live Exams &amp; Notices)</span>
               </label>
               <span class="rp-instant-chip" title="Fires immediately on event">Instant</span>
-              <input type="time" id="suite-telegram-auto-time-input" style="display:none;" aria-hidden="true" onchange="saveAdminTelegramChannelConfig(true)">
-              <span id="suite-telegram-auto-stop-btn" style="display:none;" aria-hidden="true">Active</span>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
               <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
@@ -178,8 +176,6 @@
                 <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email Auto-Alert (Live Exams, Notices &amp; Batch Alerts)</span>
               </label>
               <span class="rp-instant-chip" title="Fires immediately on event">Instant</span>
-              <input type="time" id="suite-email-auto-time-input" style="display:none;" aria-hidden="true" onchange="saveAdminTelegramChannelConfig(true)">
-              <span id="suite-email-auto-stop-btn" style="display:none;" aria-hidden="true">Active</span>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
               <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
@@ -192,12 +188,12 @@
 
           <div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; padding: 8px 10px; border-radius: 9px; background: rgba(2,132,199,0.06); border: 1px solid rgba(2,132,199,0.2);">
             <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); cursor: pointer;">
-              <input type="checkbox" id="suite-auto-invite-new-user-chk" checked onchange="if(typeof window.saveAdminWhatsAppGroupConfig==='function') window.saveAdminWhatsAppGroupConfig(true)" style="accent-color: #0284c7;">
-              <span>Auto-send Telegram &amp; WhatsApp join invites to every new user on registration</span>
+              <input type="checkbox" id="suite-auto-invite-new-user-chk" checked onchange="if(typeof saveAdminTelegramChannelConfig==='function') saveAdminTelegramChannelConfig(true)" style="accent-color: #0284c7;">
+              <span>Auto-send Official Telegram join invites to every new user on registration</span>
             </label>
             <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); cursor: pointer;">
-              <input type="checkbox" id="suite-auto-invite-batch-join-chk" checked onchange="if(typeof window.saveAdminWhatsAppGroupConfig==='function') window.saveAdminWhatsAppGroupConfig(true)" style="accent-color: #059669;">
-              <span>Auto-send Batch Telegram &amp; WhatsApp invite links when a student joins a batch</span>
+              <input type="checkbox" id="suite-auto-invite-batch-join-chk" checked onchange="if(typeof saveAdminTelegramChannelConfig==='function') saveAdminTelegramChannelConfig(true)" style="accent-color: #059669;">
+              <span>Auto-send Batch Telegram channel invite links when a student joins a batch</span>
             </label>
           </div>
 
@@ -279,59 +275,7 @@
           <div id="admin-daily-category-report-status-msg" style="font-size: 11.5px; color: var(--text-muted); margin-top: 8px;"></div>
         </div>
 
-        <!-- 3. Parent & Student Weekly Progress Report Automation -->
-        <div id="admin-alerts-weekly-report-card" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #059669; border-radius: 12px; padding: 15px;">
-          <div style="margin-bottom: 10px;">
-            <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #059669;">3. Guardian Report Automation</div>
-            <h5 style="margin: 2px 0 3px 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
-              <i class="fa-solid fa-chart-line" style="color: #059669;"></i> Student &amp; Guardian Weekly Progress Report
-            </h5>
-            <p style="margin: 0; font-size: 11.5px; color: var(--text-muted);">Dispatch weekly attendance, tests completed, net WPM, and batch rank reports to all students/parents.</p>
-          </div>
-          <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <label class="rp-switch-label" style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" class="rp-toggle-input" id="admin-auto-weekly-report-all-chk" onchange="toggleAdminAutoWeeklyReportToAll(this.checked)">
-                <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email (Every Sunday)</span>
-              </label>
-              <div style="display: inline-flex; align-items: center; gap: 6px;">
-                <input type="time" id="admin-weekly-report-time-input" class="form-control" value="" title="Optional Sunday email time" onchange="if(typeof window.saveAdminWeeklyReportScheduleTime==='function') window.saveAdminWeeklyReportScheduleTime(this.value)" style="width: auto; min-width: 96px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                <span id="admin-weekly-report-auto-badge" style="font-size: 10px; font-weight: 800; color: var(--text-muted); padding: 2px 7px; border-radius: 6px; background: var(--background);">OFF</span>
-              </div>
-            </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
-              <label class="rp-switch-label" style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" class="rp-toggle-input" id="admin-auto-weekly-report-tg-chk" onchange="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('telegram', this.checked)">
-                <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram (Every Sunday)</span>
-              </label>
-              <div style="display: inline-flex; align-items: center; gap: 6px;">
-                <input type="time" id="admin-weekly-report-tg-time-input" class="form-control" value="" title="Optional Sunday Telegram time" onchange="if(typeof window.saveAdminWeeklyAutoConfig==='function') window.saveAdminWeeklyAutoConfig()" style="width: auto; min-width: 96px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                <span id="admin-weekly-tg-auto-badge" style="font-size: 10px; font-weight: 800; color: var(--text-muted); padding: 2px 7px; border-radius: 6px; background: var(--background);">OFF</span>
-              </div>
-            </div>
-          </div>
-          <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: space-between;">
-            <select id="admin-weekly-report-channel-select" class="form-control" style="width: auto; min-width: 150px; min-height: 32px; padding: 4px 8px; font-size: 11.5px; font-weight: 700; margin: 0;" title="Choose Manual Weekly Report Delivery Channel">
-              <option value="both" selected>Manual: Email + Telegram</option>
-              <option value="email">Manual: Email Only</option>
-              <option value="telegram">Manual: Telegram Only</option>
-            </select>
-            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.saveAdminWeeklyAutoConfig==='function') window.saveAdminWeeklyAutoConfig()">
-                <i class="fa-regular fa-clock"></i> Save Schedule
-              </button>
-              <button type="button" class="btn btn-success btn-sm" onclick="triggerAdminSendWeeklyReportToAllNow()">
-                <i class="fa-solid fa-paper-plane"></i> Send Weekly Now
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="openParentWeeklySummaryModal()">
-                <i class="fa-solid fa-share-nodes"></i> Send / Share Single Student
-              </button>
-            </div>
-          </div>
-          <div id="admin-weekly-report-status-msg" style="font-size: 11.5px; color: var(--text-muted); margin-top: 8px;"></div>
-        </div>
-
-        <!-- 4. Global Live Test Reminder Runner -->
+        <!-- 3. Global Live Test Reminder Runner -->
         <div id="admin-alerts-livetest-reminder-card" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #d97706; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 9px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
             <div>
@@ -595,13 +539,13 @@
           <div id="admin-role-alerts-status-msg" style="font-size: 11.5px; color: var(--text-muted); margin-top: 9px;"></div>
         </div>
 
-        <!-- 7. Official Telegram Channels, WhatsApp Groups & OTP Policy -->
+        <!-- 7. Official Telegram Channels & Free Email OTP Policy -->
         <div id="admin-enterprise-webhook-panel" style="grid-column: 1 / -1; background: var(--background); border: 1px solid var(--border); border-top: 3px solid #0f766e; border-radius: 12px; padding: 15px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
             <div>
-              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #0f766e;">7. Official Channels &amp; OTP Policy</div>
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #0f766e;">7. Official Channels &amp; Email OTP</div>
               <h5 style="margin: 2px 0 0 0; font-size: 14.5px; font-weight: 900; color: var(--secondary);">
-                <i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Official Telegram Channels, WhatsApp Groups &amp; Free Email OTP
+                <i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Official Telegram Channels &amp; Free Email OTP
               </h5>
             </div>
           </div>
@@ -661,66 +605,14 @@
               <div id="suite-telegram-batch-channels-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
             </div>
 
-            <!-- Official WhatsApp Group Auto-Invite Links (Common + Per-Batch) -->
-            <div style="background: var(--surface); border: 1px solid rgba(16,185,129,0.3); border-radius: 10px; padding: 11px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
-                <span style="font-size: 11.5px; font-weight: 800; color: #059669;">
-                  <i class="fa-brands fa-whatsapp"></i> Official WhatsApp Group Invite Links (Common + Per-Batch)
-                </span>
-                <span style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Auto-sent to new users &amp; batch joiners</span>
-              </div>
-              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px;">
-                <input type="url" id="suite-whatsapp-common-link" class="form-control" style="flex: 1; min-width: min(100%, 190px); font-size: 11.5px; margin: 0;" placeholder="💬 Common WhatsApp Group Link (https://chat.whatsapp.com/...)">
-                <button type="button" id="suite-whatsapp-common-save-btn" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; white-space: nowrap;" onclick="if(typeof window.saveAdminWhatsAppGroupConfig==='function') window.saveAdminWhatsAppGroupConfig()">
-                  <i class="fa-solid fa-floppy-disk"></i> Save Common WA
-                </button>
-              </div>
-              <div id="suite-whatsapp-saved-config-box" style="margin-bottom: 8px;"></div>
-
-              <div style="border-top: 1px dashed var(--border); padding-top: 8px; margin-top: 4px;">
-                <div style="font-size: 11px; font-weight: 800; color: #047857; margin-bottom: 5px;">
-                  <i class="fa-solid fa-users-between-lines"></i> Per-Batch WhatsApp Group Links
-                </div>
-                <input type="hidden" id="suite-whatsapp-batch-edit-id" value="">
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; margin-bottom: 6px;">
-                  <select id="suite-whatsapp-batch-select" class="form-control" style="font-size: 11.5px; font-weight: 700; margin: 0;">
-                    <option value="">-- Select Batch --</option>
-                  </select>
-                  <input type="url" id="suite-whatsapp-batch-link" class="form-control" style="font-size: 11.5px; margin: 0;" placeholder="🔗 Batch WhatsApp Group Link (https://chat.whatsapp.com/...)">
-                </div>
-                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end;">
-                  <button type="button" id="suite-whatsapp-batch-cancel-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="if(typeof window.cancelEditAdminBatchWhatsAppGroup==='function') window.cancelEditAdminBatchWhatsAppGroup()">
-                    Cancel
-                  </button>
-                  <button type="button" id="suite-whatsapp-batch-save-btn" class="btn btn-primary btn-sm" style="background: #10b981; border-color: #10b981; white-space: nowrap;" onclick="if(typeof window.saveAdminBatchWhatsAppGroup==='function') window.saveAdminBatchWhatsAppGroup()">
-                    <i class="fa-solid fa-plus"></i> Save Batch WhatsApp
-                  </button>
-                </div>
-                <div id="suite-whatsapp-batch-groups-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
-              </div>
-              <div id="suite-whatsapp-group-status" style="font-size: 11px; color: #059669; font-weight: 700; margin-top: 6px;"></div>
-            </div>
-
-            <!-- Mobile Verification & Free Email OTP Policy -->
+            <!-- Free Email OTP Verification Notice -->
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 11px;">
               <div style="font-size: 12.5px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">
-                <i class="fa-solid fa-envelope-circle-check" style="color: #059669;"></i> Mobile Verification &amp; OTP Policy (Free Email OTP)
+                <i class="fa-solid fa-envelope-circle-check" style="color: #059669;"></i> Account Verification Policy (Free Email OTP)
               </div>
-              <p style="font-size: 11.5px; color: var(--text-muted); margin: 0 0 8px 0; line-height: 1.45;">
-                All verification codes are sent free of cost to the user's registered email address via Apps Script.
+              <p style="font-size: 11.5px; color: var(--text-muted); margin: 0; line-height: 1.45;">
+                All verification codes and password recovery OTPs are sent free of cost directly to the user's registered email address via Google Apps Script MailApp.
               </p>
-              <div style="margin: 10px 0 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(37,99,235,0.28); background: rgba(37,99,235,0.06);">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-                  <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
-                    <input type="checkbox" id="admin-mandatory-mobile-verify-chk" onchange="toggleMandatoryMobileVerificationSetting(this.checked)" style="width: 16px; height: 16px; accent-color: #2563eb;">
-                    <span><i class="fa-solid fa-mobile-screen-button" style="color: #2563eb;"></i> Mandatory Mobile Verification (OTP via Email) for Users</span>
-                  </label>
-                  <span id="admin-mandatory-mobile-verify-badge" style="font-size: 10.5px; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: rgba(100,116,139,0.14); color: #475569;">OFF (Optional)</span>
-                </div>
-                <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px; line-height: 1.4;">
-                  Keep <strong>OFF</strong> for single-step Email OTP verification. Turn <strong>ON</strong> to require a separate mobile verification OTP (sent to the user's registered email).
-                </div>
-              </div>
             </div>
           </div>
         </div>
@@ -1096,7 +988,7 @@
           </div>
         </div>
 
-        <!-- Audio / Video Playback Trim Window (Start & End Time) + Multi-Audio Merger -->
+        <!-- Audio / Video Playback Trim Window (Start & End Time) + Direct Cloud Audio Vault Upload -->
         <div class="form-group" id="group-adm-media-clip-merge" style="display: none; grid-column: 1 / -1; background: var(--background); border: 1.5px solid var(--border); border-radius: 12px; padding: 14px 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
             <strong style="font-size: 13px; color: var(--secondary);"><i class="fa-solid fa-scissors" style="color: var(--primary);"></i> Audio / Video Playback Start &amp; End Time (Optional Trim)</strong>
@@ -1113,27 +1005,7 @@
             </div>
           </div>
 
-          <div id="group-adm-audio-merger-section" style="display: none; margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border);">
-            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                <div>
-                  <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-layer-group" style="color: #7c3aed;"></i> Additional Audio Links / Multi-Part Dictation (Optional)</strong>
-                  <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Add 2 or more audio links (Cloud Storage, MP3, or YouTube) to play sequentially as one dictation test.</div>
-                </div>
-                <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed;" onclick="addAdminMergeAudioTrackRow()">
-                  <i class="fa-solid fa-plus"></i> Add Another Audio Link
-                </button>
-              </div>
-              <div id="adm-audio-merge-tracks-list" style="display: flex; flex-direction: column; gap: 8px; margin-top: 8px;"></div>
-              <div style="display: none;">
-                <input type="file" id="adm-local-audio-merge-files" accept="audio/*" multiple class="form-control">
-                <select id="adm-local-audio-merge-gap" class="form-control"><option value="2" selected>2s</option></select>
-                <button type="button" id="adm-local-audio-merge-btn" class="btn btn-success btn-sm" onclick="mergeSelectedLocalAudioFiles()">Merge</button>
-                <div id="adm-local-audio-merge-status"></div>
-                <div id="adm-local-audio-merge-result"></div>
-              </div>
-            </div>
-
+          <div id="group-adm-audio-vault-upload" style="display: none; margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border);">
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
               <div style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-cloud-arrow-up" style="color: #2563eb;"></i> Direct Cloud Audio Vault Upload (Fast Streaming Link)</div>
               <div style="font-size: 11px; color: var(--text-muted);">Uploads single dictation audio directly to secure cloud storage and auto-fills the direct streaming URL above.</div>
@@ -1463,7 +1335,7 @@
             <i class="fa-solid fa-users-gear" style="color: var(--primary);"></i> User Accounts, Verification &amp; Tab Permissions
           </h4>
           <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">
-            Manage registered users, edit Name/Email/Mobile/Password, track Email &amp; Mobile OTP verification, and control Admin/Student tab permissions.
+            Manage registered users, edit Name/Email/Mobile/Password, track Email OTP verification, and control Admin/Student tab permissions.
           </p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -1582,7 +1454,7 @@
       </div>
     </div>
 
-    <!-- SIBLING CARD 2: ENROLLMENT VALIDITY (AUTO-SWITCH TO FREE TIER) & PARENT WEEKLY REPORT -->
+    <!-- SIBLING CARD 2: ENROLLMENT VALIDITY (AUTO-SWITCH TO FREE TIER) -->
     <div id="admin-validity-and-parent-report-card" class="card" style="display: none; margin-bottom: 16px; padding: 16px 18px;">
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px;">
         <!-- Left Column: Enrollment Validity & Auto Free-Tier Policy -->
@@ -2168,14 +2040,14 @@
         
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 14px; border-radius: 10px; background: var(--background); border: 1px dashed rgba(37,99,235,0.35);">
           <div style="font-size: 12px; color: var(--text-muted); font-weight: 600;">
-            <i class="fa-solid fa-sliders" style="color: var(--primary);"></i> <span id="eval-params-collapse-hint">Advanced rule parameters are collapsed.</span>
+            <i class="fa-solid fa-sliders" style="color: var(--primary);"></i> <span id="eval-params-collapse-hint">Showing all evaluation parameters below (manual rule builder).</span>
           </div>
           <button type="button" id="btn-admin-toggle-eval-full-params" class="btn btn-primary btn-sm" onclick="if(typeof window.toggleAdminEvalFullParameters==='function') window.toggleAdminEvalFullParameters()">
-            <i class="fa-solid fa-eye"></i> Show Full Parameters
+            <i class="fa-solid fa-eye-slash"></i> Hide Full Parameters
           </button>
         </div>
 
-        <div id="admin-eval-full-params-wrapper" style="display: none; flex-direction: column; gap: 14px;">
+        <div id="admin-eval-full-params-wrapper" style="display: flex; flex-direction: column; gap: 14px;">
         <!-- STEP 2: General Exam Limits, Total Marks & Passing Cutoff -->
         <div style="background: var(--background); padding: 14px; border-radius: 10px; border: 1px solid var(--border); border-left: 4px solid #2563eb;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;">
@@ -3779,8 +3651,8 @@
                   <option value="Hybrid">Hybrid (Office + Home)</option>
                 </select>
                 <input type="text" id="staff-shift-tag" class="form-control" placeholder="Shift / Job tag (auto-filled from assigned work)" style="margin: 0; min-height: 34px; font-size: 12px;">
-                <input type="text" id="staff-shift-desk-tag" class="form-control" placeholder="Desk / Location tag (optional)" style="margin: 0; min-height: 34px; font-size: 12px;">
-                <input type="text" id="staff-shift-notes" class="form-control" placeholder="Daily work summary / task output" style="margin: 0; min-height: 34px; font-size: 12px;">
+                <input type="text" id="staff-shift-desk-tag" class="form-control" placeholder="Desk / Seat tag (Required for Office)" style="margin: 0; min-height: 34px; font-size: 12px;">
+                <input type="text" id="staff-shift-notes" class="form-control" placeholder="Daily work summary (Required on Check-Out)" style="margin: 0; min-height: 34px; font-size: 12px;">
               </div>
               <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
                 <button type="button" id="btn-staff-checkin" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="submitStaffShiftAction('checkin')">

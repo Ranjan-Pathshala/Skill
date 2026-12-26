@@ -116,8 +116,6 @@ export function setupAuthenticatedUI() {
       if (profMobileEl) profMobileEl.value = portalState.currentUser.mobile || '';
       if (typeof syncProfileTabUI === 'function') {
         syncProfileTabUI();
-      } else if (typeof syncProfileParentDetailsInputs === 'function') {
-        syncProfileParentDetailsInputs();
       }
 
       syncVerifiedBadgesAcrossPortal(isUserEmailAlreadyVerified(portalState.currentUser));
@@ -128,62 +126,6 @@ export function setupAuthenticatedUI() {
     
   try { portalHooks.emit('afterAuthenticatedSetup'); } catch (_hk) {}
 }
-
-export function resolveUserParentDetails(userObj) {
-      const u = userObj || portalState.currentUser || {};
-      const prefs = (u.preferences && typeof u.preferences === 'object') ? u.preferences : (getUserCustomPreferences() || {});
-      const fallbackName = String(u.name || u.Name || '').trim();
-      const fallbackMobile = String(u.mobile || u.Mobile || '').replace(/\D/g, '').slice(-10);
-      const fallbackEmail = String(u.email || u.Email || '').trim().toLowerCase();
-      const rawParentName = String(u.parentName || u.ParentName || prefs.parentName || '').trim();
-      const rawParentMobile = String(u.parentMobile || u.ParentMobile || prefs.parentMobile || '').replace(/\D/g, '').slice(-10);
-      const rawParentEmail = String(u.parentEmail || u.ParentEmail || prefs.parentEmail || '').trim().toLowerCase();
-      const explicitlySame = prefs.parentIsDifferent === false;
-      const differsFromStudent = !explicitlySame && Boolean(
-        (rawParentName && rawParentName.toLowerCase() !== fallbackName.toLowerCase()) ||
-        (rawParentMobile && rawParentMobile !== fallbackMobile) ||
-        (rawParentEmail && rawParentEmail !== fallbackEmail)
-      );
-      const hasCustomParent = Boolean(prefs.parentIsDifferent === true || differsFromStudent);
-      return {
-        parentName: hasCustomParent ? (rawParentName || fallbackName) : fallbackName,
-        parentMobile: hasCustomParent ? (rawParentMobile || fallbackMobile) : fallbackMobile,
-        parentEmail: hasCustomParent ? (rawParentEmail || fallbackEmail) : fallbackEmail,
-        isFallback: !hasCustomParent,
-        isDifferent: hasCustomParent
-      };
-    }
-
-export function applyParentInputsLockState(isDifferent) {
-      const pn = document.getElementById('prof-parent-name');
-      const pm = document.getElementById('prof-parent-mobile');
-      const pe = document.getElementById('prof-parent-email');
-      const badge = document.getElementById('prof-parent-fallback-badge');
-      const fieldsWrap = document.getElementById('prof-parent-fields-wrap');
-      const tickBox = document.getElementById('prof-parent-same-tick-box');
-      if (fieldsWrap) fieldsWrap.style.display = isDifferent ? 'flex' : 'none';
-      if (tickBox) tickBox.style.display = isDifferent ? 'none' : 'flex';
-      [pn, pm, pe].forEach((inp) => {
-        if (!inp) return;
-        inp.readOnly = !isDifferent;
-        inp.style.opacity = isDifferent ? '1' : '0.78';
-        inp.style.background = isDifferent ? '' : 'var(--background)';
-        inp.style.cursor = isDifferent ? '' : 'not-allowed';
-      });
-      if (badge) {
-        badge.innerHTML = isDifferent
-          ? '<i class="fa-solid fa-user-check"></i> Different Parent Details'
-          : '<i class="fa-solid fa-circle-check"></i> Same as Student';
-        badge.style.color = isDifferent ? '#0284c7' : '#059669';
-      }
-    }
-
-let _initialParentDetailsState = {
-      isDifferent: false,
-      name: '',
-      mobile: '',
-      email: ''
-    };
 
 let _initialProfileDetailsState = { name: '', email: '', mobile: '' };
 
@@ -211,152 +153,6 @@ export function updateProfileSaveButtonState() {
       btn.disabled = !isDirty;
     }
 window.updateProfileSaveButtonState = updateProfileSaveButtonState;
-
-export function updateParentDetailsSaveButtonState() {
-      const btn = document.getElementById('prof-parent-save-btn');
-      if (!btn) return;
-      const chk = document.getElementById('prof-parent-different-chk');
-      const isDifferent = Boolean(chk && chk.checked);
-      const pn = String(document.getElementById('prof-parent-name')?.value || '').trim();
-      const pm = String(document.getElementById('prof-parent-mobile')?.value || '').replace(/\D/g, '').slice(-10);
-      const pe = String(document.getElementById('prof-parent-email')?.value || '').trim().toLowerCase();
-
-      const modeChanged = isDifferent !== Boolean(_initialParentDetailsState.isDifferent);
-      const valuesChanged = isDifferent && (
-        pn !== _initialParentDetailsState.name ||
-        pm !== _initialParentDetailsState.mobile ||
-        pe !== _initialParentDetailsState.email
-      );
-      const hasValidDifferentPayload = !isDifferent || Boolean(pn || pm || pe);
-      const canSave = (modeChanged || valuesChanged) && hasValidDifferentPayload;
-      btn.disabled = !canSave;
-      btn.style.display = canSave ? 'inline-flex' : 'none';
-    }
-window.updateParentDetailsSaveButtonState = updateParentDetailsSaveButtonState;
-
-export function toggleParentDetailsDifferentMode(isDifferent) {
-      const u = portalState.currentUser || {};
-      const chk = document.getElementById('prof-parent-different-chk');
-      const pn = document.getElementById('prof-parent-name');
-      const pm = document.getElementById('prof-parent-mobile');
-      const pe = document.getElementById('prof-parent-email');
-      const diffFlag = Boolean(isDifferent);
-      if (chk) chk.checked = diffFlag;
-
-      const stuName = String(document.getElementById('prof-name')?.value || u.name || u.Name || '').trim();
-      const stuMobile = String(document.getElementById('prof-mobile')?.value || u.mobile || u.Mobile || '').replace(/\D/g, '').slice(-10);
-      const stuEmail = String(document.getElementById('prof-email')?.value || u.email || u.Email || '').trim().toLowerCase();
-
-      applyParentInputsLockState(diffFlag);
-      if (!diffFlag) {
-        if (pn) pn.value = stuName;
-        if (pm) pm.value = stuMobile;
-        if (pe) pe.value = stuEmail;
-      } else {
-        if (pn && pn.value.trim().toLowerCase() === stuName.toLowerCase()) pn.value = '';
-        if (pm && pm.value.replace(/\D/g, '').slice(-10) === stuMobile) pm.value = '';
-        if (pe && pe.value.trim().toLowerCase() === stuEmail) pe.value = '';
-        if (pn) pn.focus();
-      }
-      updateParentDetailsSaveButtonState();
-    }
-window.toggleParentDetailsDifferentMode = toggleParentDetailsDifferentMode;
-
-export function syncProfileParentDetailsInputs() {
-      if (!portalState.currentUser) return;
-      const resolved = resolveUserParentDetails(portalState.currentUser);
-      const chk = document.getElementById('prof-parent-different-chk');
-      const pn = document.getElementById('prof-parent-name');
-      const pm = document.getElementById('prof-parent-mobile');
-      const pe = document.getElementById('prof-parent-email');
-      const isDiff = Boolean(resolved.isDifferent);
-      if (chk) chk.checked = isDiff;
-      if (pn) pn.value = resolved.parentName || '';
-      if (pm) pm.value = resolved.parentMobile || '';
-      if (pe) pe.value = resolved.parentEmail || '';
-      _initialParentDetailsState = {
-        isDifferent: isDiff,
-        name: isDiff ? String(resolved.parentName || '').trim() : '',
-        mobile: isDiff ? String(resolved.parentMobile || '').replace(/\D/g, '').slice(-10) : '',
-        email: isDiff ? String(resolved.parentEmail || '').trim().toLowerCase() : ''
-      };
-      applyParentInputsLockState(isDiff);
-      updateParentDetailsSaveButtonState();
-    }
-
-export async function saveParentDetailsFromProfile() {
-      return rpWithActionLock('profile_parent_save', 'prof-parent-save-btn', async () => {
-      if (!portalState.currentUser) return;
-      const chk = document.getElementById('prof-parent-different-chk');
-      const isDifferent = Boolean(chk && chk.checked);
-      const stuName = String(portalState.currentUser.name || portalState.currentUser.Name || '').trim();
-      const stuMobile = String(portalState.currentUser.mobile || portalState.currentUser.Mobile || '').replace(/\D/g, '').slice(-10);
-      const stuEmail = String(portalState.currentUser.email || portalState.currentUser.Email || '').trim().toLowerCase();
-
-      const pn = isDifferent ? String(document.getElementById('prof-parent-name')?.value || '').trim() : '';
-      const pm = isDifferent ? String(document.getElementById('prof-parent-mobile')?.value || '').replace(/\D/g, '').slice(-10) : '';
-      const pe = isDifferent ? String(document.getElementById('prof-parent-email')?.value || '').trim().toLowerCase() : '';
-
-      if (isDifferent) {
-        if (!pn && !pm && !pe) {
-          showToast('⚠️ Please enter Parent / Guardian details or uncheck the "different" box to use your own details.');
-          return;
-        }
-        if (pm && pm.length !== 10) {
-          showToast('⚠️ Parent Mobile Number must be 10 digits.');
-          return;
-        }
-        if (pe && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pe)) {
-          showToast('⚠️ Please enter a valid Parent Email ID.');
-          return;
-        }
-      }
-      const res = await apiCall('saveParentDetails', {
-        userId: portalState.currentUser.userId,
-        parentName: pn,
-        parentMobile: pm,
-        parentEmail: pe
-      });
-      if (res && res.success) {
-        const effName = isDifferent ? (res.parentName || pn || stuName) : stuName;
-        const effMobile = isDifferent ? (res.parentMobile || pm || stuMobile) : stuMobile;
-        const effEmail = isDifferent ? (res.parentEmail || pe || stuEmail) : stuEmail;
-        portalState.currentUser.parentName = isDifferent ? effName : '';
-        portalState.currentUser.parentMobile = isDifferent ? effMobile : '';
-        portalState.currentUser.parentEmail = isDifferent ? effEmail : '';
-        portalState.currentUser.parentIsFallback = !isDifferent;
-        let existingStoredPrefs = {};
-        try { existingStoredPrefs = JSON.parse(localStorage.getItem('steno_user_custom_prefs') || '{}') || {}; } catch (_pe) {}
-        const mergedDismissedInvites = Array.from(new Set([
-          ...(Array.isArray(existingStoredPrefs.dismissedCommunityInvites) ? existingStoredPrefs.dismissedCommunityInvites : []),
-          ...(Array.isArray(portalState.currentUser.preferences?.dismissedCommunityInvites) ? portalState.currentUser.preferences.dismissedCommunityInvites : [])
-        ])).slice(-150);
-        portalState.currentUser.preferences = {
-          ...existingStoredPrefs,
-          ...(portalState.currentUser.preferences || {}),
-          dismissedCommunityInvites: mergedDismissedInvites,
-          parentIsDifferent: isDifferent,
-          parentName: pn,
-          parentMobile: pm,
-          parentEmail: pe
-        };
-        try {
-          if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
-          localStorage.setItem('steno_user_custom_prefs', JSON.stringify(portalState.currentUser.preferences));
-          localStorage.setItem('rp_parent_weekly_summary_prefs_v1', JSON.stringify({
-            guardianName: effName,
-            whatsapp: effMobile,
-            email: effEmail,
-            optIn: true
-          }));
-        } catch (e) {}
-        syncProfileParentDetailsInputs();
-        showToast(isDifferent ? (res.message || '✅ Separate Parent / Guardian details saved!') : '✅ Parent / Guardian details set to mirror your own details.');
-      } else {
-        showToast((res && res.message) || '⚠️ Could not save Parent details.');
-      }
-      });
-    }
 
 export function syncProfileTabUI() {
       if (!portalState.currentUser) return;
@@ -419,7 +215,6 @@ export function syncProfileTabUI() {
         };
       }
       updateProfileSaveButtonState();
-      syncProfileParentDetailsInputs();
     }
 
 window.switchProfileSubtab = function(tabKey, btnEl, _bypassUnsavedGuard = false) {
@@ -671,7 +466,7 @@ export async function confirmProfileUpdateWithOtp() {
           syncIdentityInRows(portalState.globalData?.testHistory);
           syncIdentityInRows(portalState.adminData?.users);
           syncIdentityInRows(portalState.adminData?.testHistory);
-          logPortalAction('PROFILE_UPDATE_2FA', `Updated profile settings with verified Email + WhatsApp 2FA for ${payload.name}`);
+          logPortalAction('PROFILE_UPDATE_2FA', `Updated profile settings with verified Email + Mobile 2FA for ${payload.name}`);
           _pendingProfileUpdatePayload = null;
           cancelProfileUpdateOtpStep();
           if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#profile-subtab-details', false);
@@ -679,7 +474,7 @@ export async function confirmProfileUpdateWithOtp() {
           syncUnverifiedEmailPortalLockUI(false);
           toggleProfileCard();
           renderGlobalWatermark();
-          showToast(res.message || '✅ Email & Mobile (WhatsApp) verified and profile updated!');
+          showToast(res.message || '✅ Email & Mobile verified and profile updated!');
         } else {
           showToast((res && res.message) || '❌ Invalid or expired 6-digit OTP code(s). Profile was NOT updated.');
         }
@@ -3280,7 +3075,6 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
             <button type="button" class="btn btn-sm btn-primary rp-contact-action-btn" onclick="window.prefillHelpFeedbackTemplate('General Query', 'Dear ${rawName}, I need assistance regarding: ');"><i class="fa-solid fa-pen-to-square"></i> In-App Ticket</button>
             ${c.email !== '-' ? `<a href="mailto:${dispEmail}" class="btn btn-sm rp-contact-action-btn" style="text-decoration: none;"><i class="fa-solid fa-envelope"></i> Email</a>` : ''}
             ${showDirectPhone && cleanDigits.length >= 10 ? `<a href="tel:${cleanDigits.slice(-10)}" class="btn btn-sm rp-contact-action-btn" style="text-decoration: none;"><i class="fa-solid fa-phone"></i> Call</a>` : ''}
-            ${showDirectPhone && cleanDigits.length >= 10 ? `<a href="https://wa.me/91${cleanDigits.slice(-10)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm rp-contact-action-btn rp-contact-action-btn--whatsapp" style="text-decoration: none;"><i class="fa-brands fa-whatsapp"></i> WhatsApp</a>` : ''}
           </div>
         `;
         return card;
@@ -3477,7 +3271,7 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
     }
 
 export function renderWebsiteTelegramChannelBanner() {
-      // Legacy static banners stay hidden; surface dynamic Auto Telegram & WhatsApp Join Invites
+      // Legacy static banners stay hidden; surface dynamic Auto Telegram Join Invites
       [
         document.getElementById('dashboard-telegram-channel-banner'),
         document.getElementById('help-telegram-channel-banner')
@@ -6010,14 +5804,10 @@ export function switchAdminInnerSubtab(sectionKey, subKey, _bypassUnsavedGuard =
         const createBatchesCard = document.getElementById('admin-users-create-batches-card');
         const assignMonitorsCard = document.getElementById('admin-users-assign-monitors-card');
         const validityCard = document.getElementById('admin-validity-and-parent-report-card');
-        const legacyBatchesSec = document.getElementById('admin-users-batches-section');
         if (dirCard) dirCard.style.display = (normalizedUserMode === 'all' || normalizedUserMode === 'directory') ? '' : 'none';
         if (createBatchesCard) createBatchesCard.style.display = (normalizedUserMode === 'all' || normalizedUserMode === 'batches-create') ? '' : 'none';
         if (assignMonitorsCard) assignMonitorsCard.style.display = (normalizedUserMode === 'all' || normalizedUserMode === 'batches-assign') ? '' : 'none';
         if (validityCard) validityCard.style.display = (normalizedUserMode === 'all' || normalizedUserMode === 'validity') ? '' : 'none';
-        if (legacyBatchesSec && !createBatchesCard && !assignMonitorsCard) {
-          legacyBatchesSec.style.display = (normalizedUserMode === 'all' || normalizedUserMode === 'batches-create' || normalizedUserMode === 'batches-assign') ? '' : 'none';
-        }
       } else if (sectionKey === 'evaluation') {
         const bCard = document.getElementById('admin-eval-builder-card');
         const evalForm = document.getElementById('admin-eval-form') || (bCard ? bCard.querySelector('form') : null);
@@ -6302,7 +6092,7 @@ window.renderBatchShorthandDoubtWall = function() {
 
 
 export function makeCommandDeckShowAllData() {
-    ['dashboard-subview-organizer-card', 'dashboard-subview-tabs-bar', 'dashboard-focus-subtab-bar'].forEach(id => {
+    ['dashboard-subview-tabs-bar', 'dashboard-focus-subtab-bar'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
     });
@@ -6311,7 +6101,6 @@ export function makeCommandDeckShowAllData() {
       'dashboard-analytics-hub-card',
       'dashboard-toppers-leaderboard-card',
       'ai-coach-banner',
-      'dashboard-parent-guardian-summary-bar',
       'dashboard-alumni-hall-of-fame-bar',
       'dashboard-pinned-directives-card'
     ];
@@ -6617,12 +6406,6 @@ export function setupDedicatedTabsAndMoveSections() {
       mainContainer.appendChild(batchSec);
     }
 
-    // Legacy analytics sections remain hidden
-    ['student-engagement-suite-row', 'dashboard-planner-source-wrapper', 'd3-weekly-heatmap-card', 'user-engagement-session-card'].forEach(remId => {
-      const remEl = document.getElementById(remId);
-      if (remEl) remEl.style.display = 'none';
-    });
-
     // Move Institution Batch Monitoring & Communication Card into #batchhub-dedicated-mount and Shorthand Pad Review Desk into #batchhub-pads-mount
     const batchCard = document.getElementById('dashboard-batch-monitoring-card');
     const batchPadsCard = document.getElementById('batchhub-shorthand-pads-card');
@@ -6690,8 +6473,6 @@ export function setupDedicatedTabsAndMoveSections() {
 
     const cbtSubSwitcher = document.getElementById('cbttest-subview-switcher-bar');
     if (cbtSubSwitcher) cbtSubSwitcher.style.display = 'none';
-    const savedPillInCbt = document.getElementById('cbt-saved-mcqs-count-pill');
-    const revToolbarInCbt = savedPillInCbt ? savedPillInCbt.closest('div[style*="linear-gradient"]') : null;
 
     // =========================================================================
     // CLEAN, ZERO-CONFUSION SAVED MCQs & ERROR LOGBOOK TAB (#view-cbt-revision)
@@ -6773,10 +6554,5 @@ export function setupDedicatedTabsAndMoveSections() {
         </div>
       `;
       mainContainer.appendChild(revSec);
-    }
-
-    // Hide legacy duplicated CBT revision toolbar so the revision tab stays clean and uncluttered
-    if (revToolbarInCbt) {
-      revToolbarInCbt.style.display = 'none';
     }
   }

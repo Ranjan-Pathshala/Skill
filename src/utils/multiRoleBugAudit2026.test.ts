@@ -43,15 +43,15 @@ test('Code.gs protects restricted admin boundaries and forwards verified identit
   );
 });
 
-test('Code.gs hardens Mobile OTP cooldown, Drive proxy batch checks, and live-test start window', () => {
+test('Code.gs removes Mobile OTP handlers, hardens Drive proxy batch checks, and guards live-test start window', () => {
   const codeGs = readText('backend/Code.gs');
   assert.ok(
-    codeGs.includes("OTP_COOLDOWN_MOB_"),
-    'Mobile OTP must enforce a cooldown'
+    !codeGs.includes('handleSendMobileVerificationOtp') && !codeGs.includes('handleVerifyMobileOtp'),
+    'Removed Mobile OTP handlers must stay deleted'
   );
   assert.ok(
-    codeGs.includes("var SELF_SCOPED_USER_ACTIONS") && codeGs.includes("'verifyMobileOtp': true"),
-    'verifyMobileOtp must be scoped to verified session'
+    !codeGs.includes("'verifyMobileOtp': true"),
+    'verifyMobileOtp must stay deleted from backend action maps'
   );
   assert.ok(
     !codeGs.includes("handleSendWhatsAppOtp") && !codeGs.includes("handleVerifyWhatsAppOtp"),

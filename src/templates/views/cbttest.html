@@ -171,7 +171,6 @@
             <div class="rp-cbt-q-stage-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-bottom: 8px; flex-shrink: 0;">
               <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
                 <strong id="cbt-question-number-label" class="rp-cbt-qnum-label" style="font-size: 13px; color: var(--secondary);">Question: 1</strong>
-                <span id="cbt-q-time-spent-badge" style="display: none !important;" aria-hidden="true">0s</span>
                 <span id="cbt-q-concept-tag-badge" style="font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(99,102,241,0.1); color: #4f46e5;">Concept</span>
               </div>
               <div style="display: flex; gap: 5px; align-items: center; flex-wrap: wrap;">
@@ -180,8 +179,8 @@
                   <span id="cbt-pos-marks-badge" style="color: var(--success); background: rgba(16,185,129,0.12); padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 800;">+1</span>
                   <span id="cbt-neg-marks-badge" style="color: var(--danger); background: rgba(239,68,68,0.12); padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 800;">-0.25</span>
                 </div>
-                <button type="button" id="cbt-tcs-ion-q-lang-btn" class="btn btn-sm btn-secondary rp-cbt-qlang-btn" onclick="toggleSingleCbtQuestionLanguage()" style="padding: 2px 7px; min-height: 24px; font-size: 10.5px; font-weight: 800; border-color: #0284c7; color: #0284c7;" title="Switch This Question Language (English ⇄ हिंदी)">
-                  <i class="fa-solid fa-language rp-cbt-qlang-icon"></i> <span id="cbt-tcs-ion-q-lang-label">EN ⇄ हिंदी</span>
+                <button type="button" id="cbt-tcs-ion-q-lang-btn" class="btn btn-sm btn-secondary rp-cbt-qlang-btn" onclick="toggleSingleCbtQuestionLanguage()" style="padding: 2px 7px; min-height: 24px; font-size: 10.5px; font-weight: 800; border-color: #0284c7; color: #0284c7;" title="Switch Question Language (EN / हिंदी / Bilingual Both)">
+                  <i class="fa-solid fa-language rp-cbt-qlang-icon"></i> <span id="cbt-tcs-ion-q-lang-label">EN · Click for हिंदी</span>
                 </button>
                 <button type="button" id="cbt-bookmark-question-btn" class="btn btn-sm btn-secondary" onclick="toggleCbtCurrentQuestionBookmark()" style="font-size: 10.5px; padding: 2px 7px; min-height: 24px; border-color: #6366f1; color: #4f46e5;" title="Bookmark MCQ"><i class="fa-regular fa-bookmark" id="cbt-bookmark-question-icon"></i> <span id="cbt-bookmark-question-btn-text" class="rp-mobile-hide-label">Save</span></button>
               </div>

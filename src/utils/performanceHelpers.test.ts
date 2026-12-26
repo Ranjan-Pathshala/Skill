@@ -141,8 +141,8 @@ test('startup & backend performance invariants hold across index.html and backen
 
   const apiCode = fs.readFileSync(path.join(ROOT, 'src/features/apiAndCore.js'), 'utf8');
   assert.ok(
-    apiCode.includes("'getMandatoryMobileVerificationSetting': true"),
-    'getMandatoryMobileVerificationSetting must be in READ_ONLY_ACTIONS so it never wipes _shortReadCache',
+    !apiCode.includes("'getMandatoryMobileVerificationSetting': true"),
+    'removed getMandatoryMobileVerificationSetting must stay deleted from apiAndCore.js',
   );
   assert.ok(
     apiCode.includes('_publicFooterStatsInFlight'),

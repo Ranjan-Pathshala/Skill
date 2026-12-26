@@ -129,7 +129,7 @@ test('paid/server-only bloat is deleted with code while KEEP features and new fr
   assert.match(apiJs, /rp-pwa-install-guide-modal/);
 
   // Paid/server-only features removed with code (not just hidden)
-  assert.match(adminHtml, /id="admin-mandatory-mobile-verify-chk"/);
+  assert.doesNotMatch(adminHtml, /id="admin-mandatory-mobile-verify-chk"/);
   assert.doesNotMatch(adminHtml, /admin-whatsapp-webhook-url/);
   assert.doesNotMatch(adminHtml, /admin-proctor-autopoll-btn|admin-live-proctoring-monitor-card/);
   assert.doesNotMatch(adminJs, /loadAdminWhatsAppGatewayConfig|saveAdminWhatsAppGatewayConfig|refreshAdminLiveProctoringMonitor|toggleAdminProctoringAutoPoll/);
@@ -228,9 +228,9 @@ test('local-only Power Suite tools removed, duplicate OTP boxes hidden by defaul
   );
   assert.doesNotMatch(codeGs, /rp_admin_suite_v1_material_versions|rp_admin_suite_v1_email_quota|rp_admin_suite_v1_batch_transfers/);
 
-  // Dead secondary OTP boxes removed completely; unified MFA mobile OTP group hidden by default
+  // Dead secondary OTP boxes removed completely
   assert.doesNotMatch(authHtml, /id="forget-wa-otp-group"/);
-  assert.match(authHtml, /id="mfa-mobile-otp-group"[^>]*display:\s*none/);
+  assert.doesNotMatch(authHtml, /id="mfa-mobile-otp-group"/);
   assert.doesNotMatch(dashHtml, /id="inportal-wa-verify-otp-input"/);
   assert.doesNotMatch(profHtml, /id="prof-update-wa-otp-input"/);
 

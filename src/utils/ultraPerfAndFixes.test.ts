@@ -43,14 +43,12 @@ test('submissionProgress steps strictly 1% by 1% from 1 to 100 without skipping 
   }
 });
 
-test('Dashboard hides live test preview cards while preserving dedicated Live Tests tab', () => {
+test('Dashboard deletes dead live test strip while preserving dedicated Live Tests tab', () => {
   const mediaSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'src/templates/views/dashboard.html'), 'utf8');
 
-  assert.ok(dashHtml.includes('id="dashboard-live-tests-strip"'), 'Dashboard template must contain hidden strip placeholder');
-  assert.ok(dashHtml.includes('aria-hidden="true"'), 'Dashboard live tests placeholder must be aria-hidden');
-  assert.ok(mediaSrc.includes("dashStripEl.style.display = 'none';"), 'renderLiveTestsEverywhere must keep #dashboard-live-tests-strip hidden');
-  assert.ok(mediaSrc.includes("dashStripEl.innerHTML = '';"), 'renderLiveTestsEverywhere must not inject live test cards onto Dashboard');
+  assert.ok(!dashHtml.includes('dashboard-live-tests-strip'), 'Dashboard template must not contain dead #dashboard-live-tests-strip');
+  assert.ok(!mediaSrc.includes('dashboard-live-tests-strip'), 'mediaAndDictation.js must not reference deleted #dashboard-live-tests-strip');
   assert.ok(mediaSrc.includes('renderDedicatedLiveTestsTab()'), 'Dedicated livetests tab must still render live contests');
 });
 

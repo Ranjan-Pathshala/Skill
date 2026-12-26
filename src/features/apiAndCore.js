@@ -214,7 +214,6 @@ export const READ_ONLY_ACTIONS = {
   'getWeeklyErrorTrend': true,
   'getLiveTestReminders': true,
   'getStudentWishlist': true,
-  'getMandatoryMobileVerificationSetting': true,
   'getStaffAttendanceLogs': true,
   'getSharedHolidays': true,
   'getServerTrashBin': true,
@@ -235,9 +234,7 @@ export const AUTH_NON_RETRY_ACTIONS = {
   'signup': true,
   'login': true,
   'verifyMfaOtp': true,
-  'verifyMobileOtp': true,
   'sendMfaOtp': true,
-  'sendMobileVerificationOtp': true,
   'forgetPassword': true,
   'updateProfile': true
 };
@@ -257,7 +254,6 @@ export const SWR_READ_ACTIONS = {
   getBookReviews: true,
   getVideoCourses: true,
   getLiveTests: true,
-  getMandatoryMobileVerificationSetting: true,
   getLiveClasses: true,
   getAdminSuitePrefs: true,
   getStaffSecuritySettings: true,
@@ -280,7 +276,6 @@ export const QUEUEABLE_WRITE_ACTIONS = {
   'purgeExpiredMaterials': true,
   'saveContentAutoDeletePolicy': true,
   'adminUpdateUserDetails': true,
-  'saveParentDetails': true,
   'saveFeeConfig': true,
   'submitStudentFeePayment': true,
   'verifyFeePayment': true,
@@ -3070,12 +3065,6 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
               if (usrEl) usrEl.textContent = Number(resolvedDashStats.totalUsers || 0).toLocaleString('en-US');
               if (visEl) visEl.textContent = Number(resolvedDashStats.totalVisits || 0).toLocaleString('en-US');
             }
-            if (dashRes.mandatoryMobileVerification !== undefined) {
-              window._rpMandatoryMobileVerification = Boolean(dashRes.mandatoryMobileVerification);
-              if (typeof window.syncMandatoryMobileVerificationUI === 'function') {
-                try { window.syncMandatoryMobileVerificationUI(window._rpMandatoryMobileVerification); } catch (_m) {}
-              }
-            }
             if (Array.isArray(dashRes.examDrafts)) {
               portalState.cloudExamDrafts = dashRes.examDrafts;
               if (typeof window.hydrateCloudExamDraftsToLocal === 'function') {
@@ -4298,7 +4287,6 @@ export function clearAllPortalCacheOnLogout() {
       portalState.allTestHistoryList = [];
       try {
         [
-          'dashboard-live-tests-strip',
           'dedicated-livetests-grid',
           'pdf-grid',
           'audio-grid',
@@ -4936,7 +4924,6 @@ const NON_CATALOG_INVALIDATING_WRITES = {
   saveWeeklyErrorTrend: true,
   sendScorecardPdf: true,
   sendMfaOtp: true,
-  sendMobileVerificationOtp: true,
   forgetPassword: true,
   saveStudentWishlist: true,
   toggleStudentWishlist: true
@@ -5613,11 +5600,15 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           const isServerBusyReply = Boolean(
             result &&
             !result.success &&
-            result.message &&
-            /server\s*busy|busy\s*now|try\s*again\s*shortly/i.test(String(result.message))
+            (
+              result.busy === true ||
+              result.skipped === true ||
+              (result.message && /server\s*busy|busy\s*now|busy\s*saving|try\s*again\s*shortly/i.test(String(result.message)))
+            )
           );
           const isSafeBusyRetryAction = action === 'uploadMaterial' || action === 'updateMaterial';
-          const canRetryBusy = retries > 0 || (isSafeBusyRetryAction && !(payload && payload._busyRetried));
+          const isSafeBusyOpAction = isSafeBusyRetryAction || action === 'staffCheckInOut' || action === 'submitBookOrder' || action === 'saveEvaluationRules' || action === 'saveBook';
+          const canRetryBusy = retries > 0 || (isSafeBusyOpAction && !(payload && payload._busyRetried));
           if (isServerBusyReply && canRetryBusy) {
             willRetry = true;
             if (!useSilent) showLoader(false);
@@ -5625,8 +5616,9 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               setBackgroundSyncIndicator(false);
               bgSyncIncremented = false;
             }
-            const nextPayload = isSafeBusyRetryAction ? { ...(payload || {}), _busyRetried: true } : payload;
-            await new Promise(resolve => setTimeout(resolve, Math.max(900, delay)));
+            const nextPayload = isSafeBusyOpAction ? { ...(payload || {}), _busyRetried: true } : payload;
+            const waitMs = Math.max(Number(result?.retryAfterMs || 0), Math.max(900, delay));
+            await new Promise(resolve => setTimeout(resolve, waitMs));
             return _coreApiCall(action, nextPayload, useSilent, Math.max(0, retries - 1), Math.round(delay * 1.4), skipQueue);
           }
 
@@ -6451,7 +6443,7 @@ window.startNewEvaluationRuleDraft = function(opts = {}) {
       window.switchAdminInnerSubtab('evaluation', 'builder');
     }
   }
-  if (!silent && typeof window.toggleAdminEvalFullParameters === 'function') {
+  if (typeof window.toggleAdminEvalFullParameters === 'function') {
     window.toggleAdminEvalFullParameters(true);
   }
   if (typeof window.resetEvaluationRuleFormBlank === 'function') {
@@ -6507,28 +6499,6 @@ window.cancelEditEvaluationRule = cancelEditEvaluationRule;
 
 window.hydrateAdminAutoSendSchedulesFromServer = function(res) {
   if (!res || typeof res !== 'object') return;
-  try {
-    const wkAuto = res.weeklyAutoConfig || null;
-    if (wkAuto || res.autoWeeklyReportTime || typeof res.autoWeeklyReportAll === 'boolean') {
-      const wkEmailOn = wkAuto && wkAuto.emailEnabled !== undefined ? Boolean(wkAuto.emailEnabled) : (typeof res.autoWeeklyReportAll === 'boolean' ? res.autoWeeklyReportAll : true);
-      const wkTgOn = wkAuto && wkAuto.telegramEnabled !== undefined ? Boolean(wkAuto.telegramEnabled) : true;
-      const wkTime = (wkAuto && /^\d{2}:\d{2}$/.test(String(wkAuto.emailTime || ''))) ? String(wkAuto.emailTime) : (/^\d{2}:\d{2}$/.test(String(res.autoWeeklyReportTime || '')) ? String(res.autoWeeklyReportTime) : (localStorage.getItem('rp_admin_weekly_report_time') || '18:00'));
-      const wkTgTime = (wkAuto && /^\d{2}:\d{2}$/.test(String(wkAuto.telegramTime || ''))) ? String(wkAuto.telegramTime) : (localStorage.getItem('rp_admin_weekly_report_tg_time') || '18:15');
-      localStorage.setItem('rp_admin_auto_weekly_report_all', wkEmailOn ? 'true' : 'false');
-      localStorage.setItem('rp_admin_auto_weekly_report_tg', wkTgOn ? 'true' : 'false');
-      localStorage.setItem('rp_admin_weekly_report_time', wkTime);
-      localStorage.setItem('rp_admin_weekly_report_tg_time', wkTgTime);
-      const wkChk = document.getElementById('admin-auto-weekly-report-all-chk');
-      const wkTgChk = document.getElementById('admin-auto-weekly-report-tg-chk');
-      const wkTimeEl = document.getElementById('admin-weekly-report-time-input');
-      const wkTgTimeEl = document.getElementById('admin-weekly-report-tg-time-input');
-      if (wkChk) wkChk.checked = wkEmailOn;
-      if (wkTgChk) wkTgChk.checked = wkTgOn;
-      if (wkTimeEl && /^\d{2}:\d{2}$/.test(wkTime)) wkTimeEl.value = wkTime;
-      if (wkTgTimeEl && /^\d{2}:\d{2}$/.test(wkTgTime)) wkTgTimeEl.value = wkTgTime;
-      if (typeof window.syncWeeklyAutoBadgesUI === 'function') window.syncWeeklyAutoBadgesUI();
-    }
-  } catch (_e) {}
   try {
     const dAuto = res.dailyAutoConfig || null;
     if (dAuto || res.dailyDigestTime || res.dailyDigestChannel) {
@@ -6925,6 +6895,9 @@ export function loadSelectedEvaluationRulesIntoForm() {
   }
   const key = selectedDropdownKey;
   if (!key) return;
+  if (typeof window.toggleAdminEvalFullParameters === 'function') {
+    window.toggleAdminEvalFullParameters(true);
+  }
 
   const existingRule = getEvaluationRulesForTab(key);
   const allNumericRuleIds = [
@@ -8281,7 +8254,7 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'deleteInstituteBatch', 'saveBatchValidityMap',
     'updateUserBatch', 'bulkUpdateUserBatches', 'bulkPromoteBatchUsers', 'updateUserRoleStatus', 'updateMemberAccessScope', 'bulkOnboardStudentsCsv', 'applyEnrollmentValidity', 'lockUserDevices',
     'updateMaintenanceSettings', 'updateBannerSettings', 'updateDashboardCustomBanner', 'updateDateSpecificBanners',
-    'saveSettings', 'saveStaffSecuritySettings', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'saveMandatoryMobileVerificationSetting', 'revokeUnpaidStaffBatches',
+    'saveSettings', 'saveStaffSecuritySettings', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'revokeUnpaidStaffBatches',
     'saveLiveClasses',
     'saveBook', 'saveAdminBook', 'saveBookCoupons', 'saveAdminBookCoupon', 'deleteBook', 'submitBookOrder', 'updateBookOrderStatus', 'saveBookOrderTracking', 'requestBookRefund', 'submitBookRefundRequest', 'reviewBookRefund', 'saveBookReview',
     'saveFeeConfig', 'saveFeeInstallmentRecord', 'submitStudentFeePayment', 'verifyFeePayment',
@@ -8289,7 +8262,7 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     'submitOutlineRequest', 'resolveOutlineRequest', 'replyWordOutlineRequest',
     'uploadShorthandPad', 'saveShorthandPad', 'saveShorthandPadAnnotation', 'reviewShorthandPad', 'deleteShorthandPad',
     'saveBatchGroupMessage', 'replyBatchGroupMessage', 'deleteBatchGroupMessage',
-    'updateProfile', 'saveParentDetails', 'updateOwnContactBeforeVerify', 'verifyMobileOtp'
+    'updateProfile', 'updateOwnContactBeforeVerify'
   ]);
   const MATERIAL_MUTATION_ACTIONS = new Set([
     'uploadMaterial', 'updateMaterial', 'bulkUpdateMaterials', 'deleteMaterial', 'bulkDeleteMaterials', 'purgeExpiredMaterials',
@@ -8302,7 +8275,7 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'deleteInstituteBatch', 'saveBatchValidityMap',
     'updateUserBatch', 'bulkUpdateUserBatches', 'bulkPromoteBatchUsers', 'updateUserRoleStatus', 'updateMemberAccessScope', 'bulkOnboardStudentsCsv', 'applyEnrollmentValidity', 'lockUserDevices',
     'updateMaintenanceSettings', 'updateBannerSettings', 'updateDashboardCustomBanner', 'updateDateSpecificBanners',
-    'saveSettings', 'saveStaffSecuritySettings', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'saveMandatoryMobileVerificationSetting', 'revokeUnpaidStaffBatches',
+    'saveSettings', 'saveStaffSecuritySettings', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'revokeUnpaidStaffBatches',
     'saveFeeConfig', 'saveFeeInstallmentRecord', 'submitStudentFeePayment', 'verifyFeePayment',
     'adminReplyFeedback', 'resolveOutlineRequest', 'replyWordOutlineRequest', 'reviewShorthandPad'
   ]);

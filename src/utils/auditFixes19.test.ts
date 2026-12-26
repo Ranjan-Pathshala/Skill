@@ -122,7 +122,7 @@ test('Issues #1-#7, #10-#15, #18: Architectural & regression invariants hold acr
   // #2 & #3: Complete weekly/daily reports without top-8 or top-35 truncation
   assert.ok(!codeGs.includes('var topRows = b.attempts.slice(0, 8)'), 'Daily/Weekly reports must not truncate at 8 rows');
   assert.ok(codeGs.includes('Complete Student-Wise Attempt Ledger'), 'Daily/Weekly PDF should include complete Student-Wise Attempt Ledger');
-  assert.ok(codeGs.includes('All Tests Attempted This Week'), 'Weekly student email must list all attempted tests');
+  assert.ok(!codeGs.includes('function handleSendWeeklyReportToAll'), 'Removed Weekly student/guardian report handler must stay deleted');
 
   // #4: Audio/video speed cap removed (>2x up to 4x)
   assert.ok(mediaDict.includes('Math.min(4.0,'), 'HTML5 audio/video speed ceiling must allow up to 4.0x');
@@ -165,9 +165,9 @@ test('Issues #1-#7, #10-#15, #18: Architectural & regression invariants hold acr
   assert.ok(typingEval.includes('Batch Approval Required (Admin Panel):'), 'Superadmin must require Admin Panel batch approval for paid batch materials');
   assert.ok(!codeGs.includes("if (uRoleLow !== 'superadmin')"), 'Backend batch leaderboard must NOT exempt superadmin from batch validity expiry');
 
-  // Follow-up #1: Weekly reports parse all date formats & show dynamic Weekly/Daily wording + full student ledger
-  assert.ok(codeGs.includes('_parseReportAttemptTimestampMs_') && codeGs.includes('_parseWeeklyAttemptMs_'), 'Weekly reports must parse ISO, DD/MM/YYYY, and TypingDate timestamps without dropping attempts');
-  assert.ok(codeGs.includes("var periodWord = String(periodLabel || 'Daily').toLowerCase() === 'weekly' ? 'This Week' : 'Today';"), 'Weekly reports must say This Week instead of Today');
+  // Follow-up #1: Daily reports parse all date formats; deleted weekly report helper _parseWeeklyAttemptMs_ stays removed
+  assert.ok(codeGs.includes('_parseReportAttemptTimestampMs_') && !codeGs.includes('_parseWeeklyAttemptMs_'), 'Daily reports must parse ISO, DD/MM/YYYY, and TypingDate timestamps while deleted weekly report helper stays removed');
+  assert.ok(codeGs.includes("var periodWord = String(periodLabel || 'Daily').toLowerCase() === 'weekly' ? 'This Week' : 'Today';"), 'Report formatter must handle dynamic period wording');
 
   // Follow-up #2: Honest >2x playback reporting & 320 WPM ceiling across dictation controls
   assert.ok(mediaDict.includes('__rpLastActualPlaybackState') && mediaDict.includes('audioElem.defaultPlaybackRate = effectiveRate'), 'Audio playback must enforce defaultPlaybackRate and report actual YouTube 2x cap honestly');

@@ -33,9 +33,10 @@ test('all 7 modular CSS stylesheets exist and are imported by src/styles/index.c
   }
 });
 
-test('all 20 HTML views and both modal suites are extracted into src/templates/', () => {
+test('all 19 HTML views and both modal suites are extracted into src/templates/', () => {
   const viewFiles = fs.readdirSync(path.join(ROOT, 'src/templates/views')).filter((f) => f.endsWith('.html'));
-  assert.equal(viewFiles.length, 20, `Expected 20 modular HTML views, found ${viewFiles.length}`);
+  assert.equal(viewFiles.length, 19, `Expected 19 modular HTML views, found ${viewFiles.length}`);
+  assert.ok(!fs.existsSync(path.join(ROOT, 'src/templates/views/buy-plans.html')), 'Dead buy-plans.html must remain deleted');
   assert.ok(fs.existsSync(path.join(ROOT, 'src/templates/shell.html')));
   assert.ok(fs.existsSync(path.join(ROOT, 'src/templates/modals/core-modals.html')));
   assert.ok(fs.existsSync(path.join(ROOT, 'src/templates/modals/enterprise-modals.html')));

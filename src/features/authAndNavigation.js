@@ -1380,24 +1380,17 @@ export function openMfaVerificationScreen(stateObj) {
       const submitBtn = document.getElementById('btn-mfa-verify-submit');
       const skipBtn = document.getElementById('btn-mfa-continue-dashboard');
       const emailPill = document.getElementById('mfa-status-pill-email');
-      const mobilePill = document.getElementById('mfa-status-pill-mobile');
       const otpIn = document.getElementById('mfa-otp-input');
-      const mobileOtpIn = document.getElementById('mfa-mobile-otp-input');
 
       const emailDone = Boolean(stateObj.emailVerified);
-      const mobileDone = Boolean(stateObj.mobileVerified);
       setBadgeVerifiedState(emailPill, emailDone, '📧 Email');
-      setBadgeVerifiedState(mobilePill, mobileDone, '📱 Mobile');
-
-      const mobileGroup = document.getElementById('mfa-mobile-otp-group');
-      const mobileOtpRequired = Boolean(stateObj.mobileOtpRequired);
 
       if (titleEl) {
         titleEl.innerText = isStaff2fa
           ? 'Staff 2FA Security Check: 6-Digit Email OTP'
           : (isSignup
-              ? (mobileOtpRequired ? 'Sign-Up Verification: Email & Mobile OTP' : 'Sign-Up Verification: 6-Digit Email OTP')
-              : (mobileOtpRequired ? 'Account Verification: Email & Mobile OTP' : 'Account Verification: 6-Digit Email OTP'));
+              ? 'Sign-Up Verification: 6-Digit Email OTP'
+              : 'Account Verification: 6-Digit Email OTP');
       }
       if (reasonPill) {
         reasonPill.innerText = isStaff2fa
@@ -1405,17 +1398,13 @@ export function openMfaVerificationScreen(stateObj) {
           : (isSignup ? 'COMPULSORY SIGN-UP VERIFICATION' : 'ACCOUNT VERIFICATION');
       }
       if (msgEl) {
-        msgEl.innerText = stateObj.promptMessage || (mobileOtpRequired
-          ? `Enter the 6-digit Email OTP and Mobile Verification OTP sent to ${stateObj.email || stateObj.identifier}.`
-          : `Enter the 6-digit Email OTP sent to ${stateObj.email || stateObj.identifier} to activate your account.`);
+        msgEl.innerText = stateObj.promptMessage || `Enter the 6-digit Email OTP sent to ${stateObj.email || stateObj.identifier} to activate your account.`;
       }
       if (submitBtn) {
         submitBtn.innerHTML = isStaff2fa
           ? '<i class="fa-solid fa-shield-halved"></i> Verify Staff 2FA Code &amp; Log In'
           : (isSignup
-              ? (mobileOtpRequired
-                  ? '<i class="fa-solid fa-check-double"></i> Verify OTPs &amp; Complete Sign Up'
-                  : '<i class="fa-solid fa-check-double"></i> Verify Email OTP &amp; Complete Sign Up')
+              ? '<i class="fa-solid fa-check-double"></i> Verify Email OTP &amp; Complete Sign Up'
               : '<i class="fa-solid fa-shield-halved"></i> Verify OTP &amp; Log In');
       }
       if (skipBtn) {
@@ -1426,14 +1415,6 @@ export function openMfaVerificationScreen(stateObj) {
         otpIn.value = '';
         otpIn.disabled = emailDone;
         otpIn.placeholder = emailDone ? '✅ Email Already Verified' : 'Enter 6-Digit Email OTP';
-      }
-      if (mobileGroup) {
-        mobileGroup.style.display = (!mobileDone && mobileOtpRequired) ? 'block' : 'none';
-      }
-      if (mobileOtpIn) {
-        mobileOtpIn.value = '';
-        mobileOtpIn.disabled = mobileDone || !mobileOtpRequired;
-        mobileOtpIn.placeholder = mobileDone ? '✅ Mobile Verified' : 'Enter 6-Digit Mobile OTP';
       }
 
       if (fallbackHint) {
@@ -1468,14 +1449,10 @@ export async function openExistingUserVerificationModal() {
       modal.classList.remove('hidden');
 
       const emailVerified = isUserEmailAlreadyVerified(portalState.currentUser);
-      const mobileVerified = isUserMobileAlreadyVerified(portalState.currentUser);
       setBadgeVerifiedState(document.getElementById('modal-verify-email-badge'), emailVerified, '📧 Email');
-      setBadgeVerifiedState(document.getElementById('modal-verify-mobile-badge'), mobileVerified, '📱 Mobile');
 
       const emailAddrEl = document.getElementById('modal-verify-email-addr');
-      const mobNumEl = document.getElementById('modal-verify-mobile-num');
       if (emailAddrEl) emailAddrEl.textContent = portalState.currentUser.email || 'Not set';
-      if (mobNumEl) mobNumEl.textContent = (portalState.currentUser.mobile && portalState.currentUser.mobile !== '-') ? portalState.currentUser.mobile : 'Not set — add below';
 
       const editEmailIn = document.getElementById('modal-edit-contact-email');
       const editMobIn = document.getElementById('modal-edit-contact-mobile');
@@ -1485,20 +1462,13 @@ export async function openExistingUserVerificationModal() {
       }
       if (editMobIn) {
         editMobIn.value = (portalState.currentUser.mobile && portalState.currentUser.mobile !== '-' && portalState.currentUser.mobile !== '9999999999') ? portalState.currentUser.mobile : '';
-        editMobIn.disabled = mobileVerified;
       }
 
       const emailInput = document.getElementById('modal-email-otp-input');
-      const mobInput = document.getElementById('modal-mobile-otp-input');
       if (emailInput) {
         emailInput.disabled = emailVerified;
         emailInput.value = '';
         emailInput.placeholder = emailVerified ? '✅ Email Verified' : '6-digit Email OTP';
-      }
-      if (mobInput) {
-        mobInput.disabled = mobileVerified;
-        mobInput.value = '';
-        mobInput.placeholder = mobileVerified ? '✅ Mobile Verified' : '6-digit Mobile OTP';
       }
 
       if (!emailVerified && portalState.currentUser.email && portalState.currentUser.email.includes('@')) {
@@ -1531,9 +1501,7 @@ export async function saveOwnContactBeforeVerify() {
         if (res.mobile) portalState.currentUser.mobile = res.mobile;
         if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
         const emailAddrEl = document.getElementById('modal-verify-email-addr');
-        const mobNumEl = document.getElementById('modal-verify-mobile-num');
         if (emailAddrEl) emailAddrEl.textContent = portalState.currentUser.email || 'Not set';
-        if (mobNumEl) mobNumEl.textContent = portalState.currentUser.mobile || 'Not set';
         if (statusEl) statusEl.innerHTML = '<span style="color:#059669;">✅ Contact details saved! You can now click Send OTP below.</span>';
         showToast('✅ Contact details updated! Now request your OTP.');
       } else {
@@ -1563,133 +1531,34 @@ export async function sendExistingUserVerificationOtp() {
           emailHintBox.innerHTML = '📧 A 6-digit verification OTP has been sent to <strong>' + window.escapeHtml(portalState.currentUser.email || '') + '</strong>. Check your inbox.';
           emailHintBox.classList.remove('hidden');
         }
-        const noticeCard = document.getElementById('modal-mobile-otp-notice-card');
-        if (noticeCard) {
-          if (res.mobileOtpRequired && !isUserMobileAlreadyVerified(portalState.currentUser)) {
-            noticeCard.innerHTML = '<div style="font-size:12px; color:#047857; font-weight:700;">📲 Mobile OTP dispatched to your registered email for +91-' + window.escapeHtml(portalState.currentUser.mobile || '') + '.</div>';
-            noticeCard.classList.remove('hidden');
-          } else {
-            noticeCard.classList.add('hidden');
-          }
-        }
         showToast(res.message || 'Verification OTP sent to your registered email!');
-      }
-      });
-    }
-
-export async function sendExistingUserMobileOtpOnly() {
-      if (!portalState.currentUser) return;
-      return rpWithActionLock('send_existing_mobile_otp', null, async () => {
-      const typedMob = (document.getElementById('modal-edit-contact-mobile')?.value || '').replace(/\D/g, '');
-      const targetMob = typedMob.length === 10 ? typedMob : String(portalState.currentUser.mobile || '').replace(/\D/g, '');
-      if (targetMob.length !== 10) {
-        showToast('⚠️ Please enter and save a valid 10-digit Mobile Number above first.');
-        document.getElementById('modal-edit-contact-mobile')?.focus();
-        return;
-      }
-      const res = await apiCall('sendMobileVerificationOtp', {
-        userId: portalState.currentUser.userId,
-        mobile: targetMob,
-        email: portalState.currentUser.email
-      });
-      if (res && res.success) {
-        portalState.currentUser.mobile = targetMob;
-        if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
-        const mobNumEl = document.getElementById('modal-verify-mobile-num');
-        if (mobNumEl) mobNumEl.textContent = targetMob;
-        const noticeCard = document.getElementById('modal-mobile-otp-notice-card');
-        if (noticeCard) {
-          noticeCard.innerHTML = '<div style="font-size:12px; color:#047857; font-weight:700;">📲 ' + window.escapeHtml(res.message || ('Mobile verification OTP dispatched for +91-' + targetMob)) + '</div>';
-          noticeCard.classList.remove('hidden');
-        }
-        showToast(res.message || 'Mobile OTP dispatched to your registered email!');
-      } else {
-        showToast((res && res.message) || 'Could not dispatch Mobile OTP. Check your number and try again.');
       }
       });
     }
 
 export async function verifyExistingUserEmailAndMobileOtp(mode) {
       if (!portalState.currentUser) return;
-      return rpWithActionLock(`verify_dual_otp_${mode}`, null, async () => {
+      return rpWithActionLock(`verify_email_otp_${mode || 'email'}`, null, async () => {
       const emailCode = (document.getElementById('modal-email-otp-input')?.value || '').trim();
-      const mobileCode = (document.getElementById('modal-mobile-otp-input')?.value || '').trim();
-      const emailAlready = isUserEmailAlreadyVerified(portalState.currentUser);
-      const mobileAlready = isUserMobileAlreadyVerified(portalState.currentUser);
-
-      if (mode === 'mobile') {
-        if (mobileCode.length !== 6) {
-          showToast('⚠️ Please enter the 6-digit Mobile OTP first.');
-          return;
-        }
-        const mRes = await apiCall('verifyMobileOtp', {
-          userId: portalState.currentUser.userId,
-          mobile: (document.getElementById('modal-edit-contact-mobile')?.value || portalState.currentUser.mobile || '').replace(/\D/g, ''),
-          otpCode: mobileCode
-        }, false, 0);
-        if (mRes && mRes.success === true && mRes.verified === true && !mRes.deduplicated && !mRes.inProgress) {
-          if (mRes.mobile) portalState.currentUser.mobile = mRes.mobile;
-          portalState.currentUser.mobileVerified = true;
-          markUserMobileVerified(portalState.currentUser.mobile, portalState.currentUser.userId);
-          if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
-          setBadgeVerifiedState(document.getElementById('modal-verify-mobile-badge'), true, '📱 Mobile');
-          const mobIn = document.getElementById('modal-mobile-otp-input');
-          if (mobIn) { mobIn.disabled = true; mobIn.value = ''; mobIn.placeholder = '✅ Mobile Verified'; }
-          syncUnverifiedEmailPortalLockUI(false);
-          showToast(mRes.message || '✅ Mobile number verified!');
-          if (isUserEmailAlreadyVerified(portalState.currentUser) && isUserMobileAlreadyVerified(portalState.currentUser)) {
-            closeExistingUserVerificationModal(true);
-          }
-        } else {
-          showToast((mRes && mRes.message) || '❌ Invalid or expired Mobile OTP.');
-        }
+      const payload = { userId: portalState.currentUser.userId, identifier: portalState.currentUser.email || portalState.currentUser.userId, deviceId: CLIENT_DEVICE_ID };
+      if (!/^\d{6}$/.test(emailCode)) {
+        showToast('⚠️ Please enter the 6-digit Email OTP sent to your inbox.');
         return;
       }
-
-      if (mode === 'both' && emailAlready && !mobileAlready) {
-        return verifyExistingUserEmailAndMobileOtp('mobile');
-      }
-
-      const payload = { userId: portalState.currentUser.userId, identifier: portalState.currentUser.email || portalState.currentUser.userId, deviceId: CLIENT_DEVICE_ID };
-      if (mode === 'email' || (mode === 'both' && !emailAlready)) {
-        if (!/^\d{6}$/.test(emailCode)) {
-          showToast('⚠️ Please enter the 6-digit Email OTP sent to your inbox.');
-          return;
-        }
-        payload.otpCode = emailCode;
-        payload.code = emailCode;
-      }
+      payload.otpCode = emailCode;
+      payload.code = emailCode;
 
       const res = await apiCall('verifyMfaOtp', payload, false, 0);
       if (res && res.success === true && res.verified === true && !res.deduplicated && !res.inProgress) {
-        if (payload.otpCode && res.emailVerified !== false) {
+        if (res.emailVerified !== false) {
           portalState.currentUser.emailVerified = true;
           markUserEmailVerified(portalState.currentUser.email, portalState.currentUser.userId);
         }
-        let mobileVerifyFailedMsg = '';
-        if (mode === 'both' && !mobileAlready && /^\d{6}$/.test(mobileCode)) {
-          const mRes = await apiCall('verifyMobileOtp', {
-            userId: portalState.currentUser.userId,
-            mobile: (document.getElementById('modal-edit-contact-mobile')?.value || portalState.currentUser.mobile || '').replace(/\D/g, ''),
-            otpCode: mobileCode
-          }, false, 0);
-          if (mRes && mRes.success === true && mRes.verified === true && !mRes.deduplicated && !mRes.inProgress) {
-            portalState.currentUser.mobileVerified = true;
-            markUserMobileVerified(portalState.currentUser.mobile, portalState.currentUser.userId);
-          } else {
-            mobileVerifyFailedMsg = (mRes && mRes.message) || '❌ Invalid or expired 6-digit Mobile OTP.';
-          }
-        }
         if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
         setBadgeVerifiedState(document.getElementById('modal-verify-email-badge'), isUserEmailAlreadyVerified(portalState.currentUser), '📧 Email');
-        setBadgeVerifiedState(document.getElementById('modal-verify-mobile-badge'), isUserMobileAlreadyVerified(portalState.currentUser), '📱 Mobile');
         syncUnverifiedEmailPortalLockUI(false);
-        if (mobileVerifyFailedMsg) {
-          showToast(`✅ Email verified, but mobile verification failed: ${mobileVerifyFailedMsg}`);
-        } else {
-          showToast(res.message || '✅ Verification successful!');
-        }
-        if (isUserEmailAlreadyVerified(portalState.currentUser) && (mode === 'email' || isUserMobileAlreadyVerified(portalState.currentUser))) {
+        showToast(res.message || '✅ Email verification successful!');
+        if (isUserEmailAlreadyVerified(portalState.currentUser)) {
           closeExistingUserVerificationModal(true);
         }
       } else {
@@ -1977,15 +1846,13 @@ export function syncVerifiedBadgesAcrossPortal(verifiedState) {
       setBadgeVerifiedState(document.getElementById('dash-email-verified-status-pill'), emailVer, '📧 Email');
       setBadgeVerifiedState(document.getElementById('dash-mobile-verified-status-pill'), mobileVer, '📱 Mobile');
 
-      const mobileMandatory = Boolean(window._rpMandatoryMobileVerification || (portalState.globalData && portalState.globalData.mandatoryMobileVerification));
-      const needsMobileVerify = mobileMandatory && !mobileVer;
       const profQuickVerifyBtn = document.getElementById('prof-existing-user-verify-box') || document.getElementById('prof-unverified-quick-action');
       if (profQuickVerifyBtn) {
-        profQuickVerifyBtn.style.display = (portalState.currentUser && (!emailVer || needsMobileVerify)) ? 'block' : 'none';
+        profQuickVerifyBtn.style.display = (portalState.currentUser && !emailVer) ? 'block' : 'none';
       }
       const dashVerifyBtn = document.getElementById('btn-dash-verify-existing-user');
       if (dashVerifyBtn) {
-        dashVerifyBtn.style.display = (portalState.currentUser && (!emailVer || needsMobileVerify)) ? 'inline-flex' : 'none';
+        dashVerifyBtn.style.display = (portalState.currentUser && !emailVer) ? 'inline-flex' : 'none';
       }
 
       const dashWelcomeBadge = document.getElementById('dash-user-verified-badge');
@@ -2276,12 +2143,10 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
           prewarm();
         }
       }, 1800);
-      const mobileMandatory = Boolean(window._rpMandatoryMobileVerification || (portalState.globalData && portalState.globalData.mandatoryMobileVerification));
-      const needsMobileBlock = mobileMandatory && !wasMobileVerified;
       // Defer non-critical demo seeding, audit & notification calls so Dashboard renders instantaneously (0ms wait)
       setTimeout(() => {
         try { ensurePortalDataArrays(); } catch (e) {}
-        try { syncUnverifiedEmailPortalLockUI(!wasEmailVerified || needsMobileBlock); } catch (e) {}
+        try { syncUnverifiedEmailPortalLockUI(!wasEmailVerified); } catch (e) {}
         try { renderUnsyncedTestRetryBanner(); } catch (e) {}
       }, 120);
       setTimeout(() => {
@@ -2290,7 +2155,7 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
       if (typeof window.retryFailedTestSubmissionsNow === 'function') {
         setTimeout(() => { try { window.retryFailedTestSubmissionsNow(true); } catch (e) {} }, 2200);
       }
-      if (!wasEmailVerified || needsMobileBlock) {
+      if (!wasEmailVerified) {
         showToast(`🔐 Welcome ${portalState.currentUser.name || 'Candidate'}! Please Verify Your Email ID From Profile Section.`);
       } else if (mustChangePwFlag) {
         showToast('🔑 Security Notice: You signed in with a temporary onboarding password. Please set your own password in Profile.');
@@ -2501,17 +2366,10 @@ export async function handleMfaVerifySubmit(e) {
       }
       const state = _pendingMfaLoginState;
       const needEmail = !state.emailVerified;
-      const needMobile = !state.mobileVerified && Boolean(state.mobileOtpRequired);
       const code = (document.getElementById('mfa-otp-input')?.value || '').trim();
-      const mobileOtpCode = (document.getElementById('mfa-mobile-otp-input')?.value || '').trim();
 
       if (needEmail && code.length < 6) {
         const msg = 'Please Enter The 6-Digit Email OTP.';
-        if (errEl) { errEl.innerText = msg; errEl.style.display = 'block'; } else { showToast(msg); }
-        return;
-      }
-      if (needMobile && mobileOtpCode.length < 6) {
-        const msg = 'Please Enter The 6-Digit Mobile OTP.';
         if (errEl) { errEl.innerText = msg; errEl.style.display = 'block'; } else { showToast(msg); }
         return;
       }
@@ -3388,7 +3246,6 @@ export function renderUserEngagementAnalyticsDashboard(showFeedbackToast = false
         }
       });
 
-      // Update live header pills and metric cards in #user-engagement-session-card
       const liveTimerPill = document.getElementById('user-live-session-timer-pill');
       const scorePill = document.getElementById('user-engagement-score-pill');
       const mTotalTime = document.getElementById('eng-metric-total-time');

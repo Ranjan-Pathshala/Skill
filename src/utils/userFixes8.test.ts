@@ -112,7 +112,7 @@ test('Point 6: Dashboard displays Total Number of Live Tests & Upcoming Live Tes
 
   assert.ok(dashHtml.includes('id="stat-total-live-tests"'), 'Dashboard must show Total Live Tests counter card');
   assert.ok(dashHtml.includes('id="stat-upcoming-live-tests"'), 'Dashboard must show Upcoming Live Tests counter card');
-  assert.ok(/id="dashboard-live-tests-strip"[^>]*display:\s*none/i.test(dashHtml), 'Dashboard live test cards strip must remain hidden');
+  assert.ok(!dashHtml.includes('dashboard-live-tests-strip'), 'Dead #dashboard-live-tests-strip must be completely deleted');
   assert.ok(dashJs.includes('stat-total-live-tests') && dashJs.includes('stat-upcoming-live-tests'), 'renderDashboardUI must sync Total & Upcoming Live Tests counts');
   assert.ok(mediaJs.includes('stat-total-live-tests') && mediaJs.includes('stat-upcoming-live-tests'), 'renderLiveTestsEverywhere must keep Total & Upcoming Live Tests counts synced');
 });
@@ -188,7 +188,7 @@ test('Follow-up Part 2: Dedicated Dashboard Live Tests section displays Total & 
   assert.equal(totalMatches.length, 1, 'stat-total-live-tests must appear exactly once in dashboard.html');
   assert.equal(upcomingMatches.length, 1, 'stat-upcoming-live-tests must appear exactly once in dashboard.html');
   assert.equal(liveNowMatches.length, 1, 'stat-live-now-tests must appear exactly once in dashboard.html');
-  assert.ok(/id="dashboard-live-tests-strip"[^>]*display:\s*none/i.test(dashHtml), 'Dashboard live test contest strip must remain hidden');
+  assert.ok(!dashHtml.includes('dashboard-live-tests-strip'), 'Dead #dashboard-live-tests-strip must be completely deleted');
   assert.ok(dashJs.includes('stat-live-now-tests') && mediaJs.includes('stat-live-now-tests'), 'Dashboard and Live Tests ticker must keep stat-live-now-tests synced');
 });
 

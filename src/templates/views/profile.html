@@ -26,7 +26,7 @@
     <!-- 4 Dedicated Profile Subtabs -->
     <div class="rp-prof-tabbar" id="profile-subtab-bar" role="tablist" aria-label="Profile Sections">
       <button type="button" class="rp-prof-tab-btn active" role="tab" aria-selected="true" data-profile-subtab="details" onclick="switchProfileSubtab('details', this)">
-        <i class="fa-solid fa-id-card"></i> <span>Profile &amp; Parents Details</span>
+        <i class="fa-solid fa-id-card"></i> <span>Profile &amp; Account Details</span>
       </button>
       <button type="button" class="rp-prof-tab-btn" role="tab" aria-selected="false" data-profile-subtab="enrolled" onclick="switchProfileSubtab('enrolled', this)">
         <i class="fa-solid fa-layer-group"></i> <span>Enrolled Batches</span>
@@ -39,9 +39,9 @@
       </button>
     </div>
 
-    <!-- Subtab 1: Profile & Parents Details -->
+    <!-- Subtab 1: Profile & Account Details -->
     <div id="profile-subtab-details" class="rp-prof-pane">
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 18px; align-items: stretch;">
+      <div style="display: grid; grid-template-columns: 1fr; gap: 18px; align-items: stretch;">
         <!-- Card 1: Account Identity, Verification & Password -->
         <div class="rp-prof-card">
           <div class="rp-prof-card-head">
@@ -120,46 +120,9 @@
             <i class="fa-solid fa-floppy-disk"></i> Save Profile &amp; Password Changes
           </button>
         </div>
-
-        <!-- Card 2: Parent / Guardian Details -->
-        <div class="rp-prof-card rp-prof-card--emerald">
-          <div class="rp-prof-card-head">
-            <div class="rp-prof-card-title-wrap">
-              <span class="rp-prof-card-icon"><i class="fa-solid fa-user-group"></i></span>
-              <div>
-                <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);">Parent / Guardian Details</h4>
-                <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Uses your own contact details by default unless you enter separate parent/guardian details below.</p>
-              </div>
-            </div>
-          </div>
-
-          <label style="display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); cursor: pointer; font-size: 12.5px; font-weight: 700; color: var(--secondary); margin: 0;">
-            <input type="checkbox" id="prof-parent-different-chk" onchange="toggleParentDetailsDifferentMode(this.checked)" style="width: 16px; height: 16px; accent-color: #059669; cursor: pointer; margin: 0; flex-shrink: 0;">
-            <span>Parent / Guardian details are different from my details</span>
-          </label>
-
-          <div id="prof-parent-fields-wrap" style="display: none; flex-direction: column; gap: 12px;">
-            <div class="form-group" style="margin: 0;">
-              <label>Parent / Guardian Name</label>
-              <input type="text" id="prof-parent-name" class="form-control" placeholder="Enter parent / guardian name" oninput="if(typeof window.updateParentDetailsSaveButtonState==='function') window.updateParentDetailsSaveButtonState();">
-            </div>
-            <div class="form-group" style="margin: 0;">
-              <label>Parent Mobile No. (10 Digits)</label>
-              <input type="text" id="prof-parent-mobile" class="form-control" maxlength="10" placeholder="Enter 10-digit parent mobile" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 10); if(typeof window.updateParentDetailsSaveButtonState==='function') window.updateParentDetailsSaveButtonState();">
-            </div>
-            <div class="form-group" style="margin: 0;">
-              <label>Parent Email ID</label>
-              <input type="email" id="prof-parent-email" class="form-control" placeholder="Enter parent email ID" oninput="this.value = this.value.toLowerCase(); if(typeof window.updateParentDetailsSaveButtonState==='function') window.updateParentDetailsSaveButtonState();">
-            </div>
-          </div>
-
-          <button type="button" id="prof-parent-save-btn" class="btn btn-success" style="display: none; width: 100%; margin-top: auto; border-radius: 12px; min-height: 42px; font-weight: 700;" disabled onclick="saveParentDetailsFromProfile()">
-            <i class="fa-solid fa-floppy-disk"></i> Save Parent / Guardian Details
-          </button>
-        </div>
       </div>
 
-      <!-- Card 3: Browser & Device Permissions -->
+      <!-- Card 2: Browser & Device Permissions -->
       <div class="rp-prof-card rp-prof-card--violet" style="margin-top: 18px;">
         <div class="rp-prof-card-head">
           <div class="rp-prof-card-title-wrap">

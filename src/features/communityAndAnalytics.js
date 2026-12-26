@@ -55,53 +55,6 @@ window.getStudentWeeklyProgressSnapshot = function() {
         };
     };
 
-window.openParentWeeklySummaryModal = function() {
-        const modal = document.getElementById('parent-weekly-summary-modal');
-        if (!modal) return;
-        try {
-            const prefs = JSON.parse(localStorage.getItem(PARENT_SUMMARY_PREFS_KEY) || '{}');
-            const resolved = typeof window.resolveUserParentDetails === 'function'
-                ? window.resolveUserParentDetails(window.currentUser)
-                : {
-                    parentName: prefs.guardianName || window.currentUser?.parentName || window.currentUser?.name || '',
-                    parentMobile: prefs.whatsapp || window.currentUser?.parentMobile || window.currentUser?.mobile || '',
-                    parentEmail: prefs.email || window.currentUser?.parentEmail || window.currentUser?.email || '',
-                    usedStudentFallback: !(prefs.guardianName || prefs.whatsapp || prefs.email || window.currentUser?.parentName || window.currentUser?.parentMobile || window.currentUser?.parentEmail)
-                };
-            const nameEl = document.getElementById('parent-guardian-name');
-            const phoneEl = document.getElementById('parent-summary-whatsapp-input') || document.getElementById('parent-guardian-whatsapp');
-            const emailEl = document.getElementById('parent-summary-email-input') || document.getElementById('parent-guardian-email');
-            const optInEl = document.getElementById('parent-summary-optin-chk') || document.getElementById('parent-weekly-optin-toggle');
-            const fallbackEl = document.getElementById('parent-summary-fallback-notice');
-
-            if (nameEl) nameEl.value = resolved.parentName || prefs.guardianName || '';
-            if (phoneEl) phoneEl.value = resolved.parentMobile || prefs.whatsapp || '';
-            if (emailEl) emailEl.value = resolved.parentEmail || prefs.email || '';
-            if (optInEl && typeof prefs.optIn === 'boolean') optInEl.checked = prefs.optIn;
-            if (fallbackEl) {
-                fallbackEl.style.display = resolved.usedStudentFallback ? 'block' : 'none';
-            }
-        } catch (e) {}
-
-        const snap = window.getStudentWeeklyProgressSnapshot();
-        const previewEl = document.getElementById('parent-weekly-report-preview-box') || document.getElementById('parent-summary-live-preview');
-        if (previewEl) {
-            const escSnap = (v) => (typeof window.escapeHtml === 'function'
-                ? window.escapeHtml(String(v ?? ''))
-                : String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
-            previewEl.innerHTML = `
-                <div><b>Student:</b> ${escSnap(snap.studentName)} (${escSnap(snap.batchName)})</div>
-                <div><b>Weekly Attendance:</b> ${escSnap(snap.attendance)} • <b>Tests Completed:</b> ${escSnap(snap.testsCompleted)}</div>
-                <div><b>Net Speed Growth:</b> <span style="color:#059669; font-weight:700;">${escSnap(snap.netSpeed)}</span> • <b>Accuracy:</b> ${escSnap(snap.accuracy)}</div>
-                <div><b>Current Batch Rank:</b> <span style="color:var(--primary); font-weight:700;">${escSnap(snap.batchRank)}</span></div>
-            `;
-        }
-        modal.classList.remove('hidden');
-        modal.style.display = 'flex';
-    };
-
-window.openParentGuardianWeeklySummaryModal = window.openParentWeeklySummaryModal;
-
 window.getUserEnrollmentValidityLabel = function(userObj) {
         if (!userObj) return 'Active Pass';
         const uid = String(userObj.UserID || userObj.userId || '').trim();
@@ -679,43 +632,6 @@ window.promptAdminQuickExtendUserValidity = function(userId, userName) {
         if (typeof showToast === 'function') showToast(`Selected ${userName || userId} in Enrollment Validity Manager.`);
     };
 
-function getSavedWeeklyReportTimeStr() {
-        try {
-            const inp = document.getElementById('admin-weekly-report-time-input');
-            const v = (inp && inp.value) ? inp.value : (localStorage.getItem('rp_admin_weekly_report_time') || '18:00');
-            return /^\d{2}:\d{2}$/.test(v) ? v : '18:00';
-        } catch (e) {
-            return '18:00';
-        }
-    }
-
-window.syncWeeklyAutoBadgesUI = function() {
-        const emChk = document.getElementById('admin-auto-weekly-report-all-chk');
-        const tgChk = document.getElementById('admin-auto-weekly-report-tg-chk');
-        const emTime = document.getElementById('admin-weekly-report-time-input');
-        const tgTime = document.getElementById('admin-weekly-report-tg-time-input');
-        const emBtn = document.getElementById('admin-weekly-email-toggle-btn');
-        const tgBtn = document.getElementById('admin-weekly-tg-toggle-btn');
-        const emBadge = document.getElementById('admin-weekly-report-auto-badge');
-        const tgBadge = document.getElementById('admin-weekly-tg-auto-badge');
-        const emOn = emChk ? Boolean(emChk.checked) : true;
-        const tgOn = tgChk ? Boolean(tgChk.checked) : true;
-        const emT = (emTime && /^\d{2}:\d{2}$/.test(emTime.value)) ? emTime.value : '18:00';
-        const tgT = (tgTime && /^\d{2}:\d{2}$/.test(tgTime.value)) ? tgTime.value : '18:15';
-        if (emBtn) emBtn.textContent = emOn ? 'Pause' : 'Restart';
-        if (tgBtn) tgBtn.textContent = tgOn ? 'Pause' : 'Restart';
-        if (emBadge) {
-          emBadge.textContent = emOn ? `EMAIL: ON (Sun ${emT})` : 'EMAIL: PAUSED';
-          emBadge.style.color = emOn ? '#059669' : '#64748b';
-          emBadge.style.background = emOn ? 'rgba(16,185,129,0.14)' : 'rgba(148,163,184,0.18)';
-        }
-        if (tgBadge) {
-          tgBadge.textContent = tgOn ? `TG: ON (Sun ${tgT})` : 'TG: PAUSED';
-          tgBadge.style.color = tgOn ? '#0284c7' : '#64748b';
-          tgBadge.style.background = tgOn ? 'rgba(2,132,199,0.14)' : 'rgba(148,163,184,0.18)';
-        }
-    };
-
 window.syncAdminDailyReportBadgesOnly = function() {
         try {
             const chEl = document.getElementById('admin-daily-report-channel-select');
@@ -784,100 +700,6 @@ window.toggleAdminDailyAutoChannel = async function(channel, forceVal) {
         clearTimeout(window._rpDailyPrefsSheetSyncTimer);
         window.saveAdminDailyReportPrefsLocal(true);
         await window.triggerAdminSetupDailyCategoryReportTrigger();
-    };
-
-window.saveAdminWeeklyAutoConfig = async function() {
-        const emChk = document.getElementById('admin-auto-weekly-report-all-chk');
-        const tgChk = document.getElementById('admin-auto-weekly-report-tg-chk');
-        const emTimeEl = document.getElementById('admin-weekly-report-time-input');
-        const tgTimeEl = document.getElementById('admin-weekly-report-tg-time-input');
-        const emailEnabled = emChk ? Boolean(emChk.checked) : true;
-        const telegramEnabled = tgChk ? Boolean(tgChk.checked) : true;
-        const emailTime = (emTimeEl && /^\d{2}:\d{2}$/.test(emTimeEl.value)) ? emTimeEl.value : '18:00';
-        const tgTime = (tgTimeEl && /^\d{2}:\d{2}$/.test(tgTimeEl.value)) ? tgTimeEl.value : '18:15';
-        const [hrStr, minStr] = emailTime.split(':');
-        const [tgHrStr, tgMinStr] = tgTime.split(':');
-        try {
-            localStorage.setItem('rp_admin_auto_weekly_report_all', emailEnabled ? 'true' : 'false');
-            localStorage.setItem('rp_admin_auto_weekly_report_tg', telegramEnabled ? 'true' : 'false');
-            localStorage.setItem('rp_admin_weekly_report_time', emailTime);
-            localStorage.setItem('rp_admin_weekly_report_tg_time', tgTime);
-        } catch (e) {}
-        window.syncWeeklyAutoBadgesUI();
-        try {
-            if (typeof apiCall === 'function') {
-                const res = await apiCall('sendWeeklyReportToAll', {
-                    autoScheduleOnly: true,
-                    autoSendEnabled: emailEnabled || telegramEnabled,
-                    emailAutoSendEnabled: emailEnabled,
-                    telegramAutoSendEnabled: telegramEnabled,
-                    weeklyTime: emailTime,
-                    weeklyEmailTime: emailTime,
-                    weeklyTelegramTime: tgTime,
-                    weeklyHour: parseInt(hrStr, 10),
-                    weeklyMinute: parseInt(minStr, 10),
-                    weeklyTelegramHour: parseInt(tgHrStr, 10),
-                    weeklyTelegramMinute: parseInt(tgMinStr, 10)
-                }, true);
-                if (res && res.success && typeof showToast === 'function') {
-                    showToast(res.message || `Weekly Auto-Send saved (Email: ${emailEnabled ? emailTime : 'Paused'} | TG: ${telegramEnabled ? tgTime : 'Paused'}).`, 'success');
-                    return;
-                }
-            }
-        } catch (e) {}
-        if (typeof showToast === 'function') {
-            showToast(`Weekly Auto-Send updated (Email: ${emailEnabled ? emailTime : 'Paused'} | TG: ${telegramEnabled ? tgTime : 'Paused'}).`);
-        }
-    };
-
-window.toggleAdminAutoWeeklyChannel = async function(channel, forceVal) {
-        const isTg = channel === 'telegram';
-        const chk = document.getElementById(isTg ? 'admin-auto-weekly-report-tg-chk' : 'admin-auto-weekly-report-all-chk');
-        const nextVal = typeof forceVal === 'boolean' ? forceVal : !(chk ? chk.checked : true);
-        if (chk) chk.checked = nextVal;
-        await window.saveAdminWeeklyAutoConfig();
-    };
-
-window.saveAdminWeeklyReportScheduleTime = async function(timeVal) {
-        const cleanTime = /^\d{2}:\d{2}$/.test(String(timeVal || '').trim()) ? String(timeVal).trim() : '18:00';
-        const emTimeEl = document.getElementById('admin-weekly-report-time-input');
-        if (emTimeEl) emTimeEl.value = cleanTime;
-        await window.saveAdminWeeklyAutoConfig();
-    };
-
-window.toggleAdminAutoWeeklyReportToAll = async function(enabled) {
-        const chk = document.getElementById('admin-auto-weekly-report-all-chk');
-        if (chk) chk.checked = Boolean(enabled);
-        await window.saveAdminWeeklyAutoConfig();
-    };
-
-window.triggerAdminSendWeeklyReportToAllNow = async function() {
-        const statusEl = document.getElementById('admin-weekly-report-status-msg');
-        const chSel = document.getElementById('admin-weekly-report-channel-select');
-        const deliveryChannel = chSel ? String(chSel.value || 'both').toLowerCase() : 'both';
-        const chLabel = deliveryChannel === 'email'
-            ? 'Email Only'
-            : (deliveryChannel === 'telegram' ? 'Telegram Only' : 'Email + Telegram');
-        if (statusEl) statusEl.innerHTML = `<span style="color:var(--primary); font-weight:800;"><i class="fas fa-spinner fa-spin"></i> Dispatching Weekly Progress Reports via ${escapeHtml(chLabel)}...</span>`;
-        try {
-            if (typeof apiCall === 'function') {
-                const timeStr = getSavedWeeklyReportTimeStr();
-                const res = await apiCall('sendWeeklyReportToAll', {
-                    period: 'weekly',
-                    deliveryChannel,
-                    autoSendEnabled: true,
-                    emailAutoSendEnabled: deliveryChannel !== 'telegram',
-                    telegramAutoSendEnabled: deliveryChannel !== 'email',
-                    weeklyTime: timeStr
-                });
-                const msg = (res && res.message) || `Weekly Progress Reports Dispatched Via ${chLabel}!`;
-                if (statusEl) statusEl.innerHTML = `<span style="color:${res && res.success === false ? '#dc2626' : '#059669'}; font-weight:800;">${res && res.success === false ? '⚠️' : '✅'} ${escapeHtml(msg)}</span>`;
-                if (typeof showToast === 'function') showToast(msg, res && res.success === false ? 'error' : 'success');
-                return;
-            }
-        } catch (e) {}
-        if (statusEl) statusEl.innerHTML = `<span style="color:#059669; font-weight:800;">✅ Weekly Progress Reports Queued Via ${escapeHtml(chLabel)}!</span>`;
-        if (typeof showToast === 'function') showToast(`📤 Weekly Progress Reports Dispatched Via ${chLabel}!`, 'success');
     };
 
 window.triggerAdminSendDailyCategoryReportNow = async function() {
@@ -1368,118 +1190,6 @@ window.exportAdminDailyAllTestResultPdf = function() {
         }
     };
 
-window.closeParentWeeklySummaryModal = function(_bypassUnsavedGuard = false) {
-        const modal = document.getElementById('parent-weekly-summary-modal');
-        if (!modal) return;
-        if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
-            const ok = window.confirmDiscardUnsavedChanges(modal, () => window.closeParentWeeklySummaryModal(true));
-            if (!ok) return;
-        }
-        modal.classList.add('hidden');
-        modal.style.display = 'none';
-    };
-
-window.saveParentWeeklySummaryPreferences = async function() {
-        return rpWithActionLock('parent_weekly_prefs_save', null, async () => {
-        const phoneEl = document.getElementById('parent-summary-whatsapp-input') || document.getElementById('parent-guardian-whatsapp');
-        const emailEl = document.getElementById('parent-summary-email-input') || document.getElementById('parent-guardian-email');
-        const optInEl = document.getElementById('parent-summary-optin-chk') || document.getElementById('parent-weekly-optin-toggle');
-        const prefs = {
-            guardianName: String(document.getElementById('parent-guardian-name')?.value || '').trim(),
-            whatsapp: String(phoneEl?.value || '').trim(),
-            email: String(emailEl?.value || '').trim(),
-            optIn: Boolean(optInEl?.checked)
-        };
-        try { localStorage.setItem(PARENT_SUMMARY_PREFS_KEY, JSON.stringify(prefs)); } catch (e) {}
-        if (typeof window.markPortalScopeClean === 'function') {
-            window.markPortalScopeClean('#parent-weekly-summary-modal', false);
-        }
-        if (window.currentUser) {
-            window.currentUser.parentName = prefs.guardianName || window.currentUser.name || '';
-            window.currentUser.parentMobile = prefs.whatsapp || window.currentUser.mobile || '';
-            window.currentUser.parentEmail = prefs.email || window.currentUser.email || '';
-            if (typeof window.persistPortalUser === 'function') window.persistPortalUser(window.currentUser);
-            if (typeof window.syncProfileParentDetailsInputs === 'function') window.syncProfileParentDetailsInputs();
-            if (typeof apiCall === 'function') {
-                try {
-                    await apiCall('saveParentDetails', {
-                        userId: window.currentUser.userId,
-                        parentName: prefs.guardianName,
-                        parentMobile: prefs.whatsapp,
-                        parentEmail: prefs.email,
-                        optIn: prefs.optIn
-                    }, true);
-                } catch (e) {}
-            }
-        }
-        const fallbackEl = document.getElementById('parent-summary-fallback-notice');
-        if (fallbackEl && (prefs.guardianName || prefs.whatsapp || prefs.email)) {
-            fallbackEl.style.display = 'none';
-        }
-        if (typeof showToast === 'function') showToast('Saved Parent / Guardian details & Weekly Progress Summary preferences!', 'success');
-        });
-    };
-
-window.openParentSummaryInWhatsApp = function() {
-        return rpWithActionLock('parent_wa_dispatch', null, async () => {
-        window.saveParentWeeklySummaryPreferences();
-        const phoneEl = document.getElementById('parent-summary-whatsapp-input') || document.getElementById('parent-guardian-whatsapp');
-        const phoneRaw = String(phoneEl?.value || '').replace(/[^0-9]/g, '');
-        const waDigits = phoneRaw.length === 10 ? `91${phoneRaw}` : phoneRaw;
-        const guardian = String(document.getElementById('parent-guardian-name')?.value || 'Parent/Guardian').trim();
-        const snap = window.getStudentWeeklyProgressSnapshot();
-        const msg = `*RP Skill | Ranjan Pathshala — Weekly Progress Report*\nDear ${guardian},\nHere is ${snap.studentName}'s weekly performance summary (${snap.batchName}):\n• Attendance: ${snap.attendance}\n• Skill & CBT Tests Completed: ${snap.testsCompleted}\n• Net Speed Growth: ${snap.netSpeed}\n• Average Accuracy: ${snap.accuracy}\n• Batch Rank: ${snap.batchRank}\n— Team Ranjan Pathshala`;
-
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(msg).catch(() => {});
-        }
-        const waUrl = `https://wa.me/${waDigits || ''}?text=${encodeURIComponent(msg)}`;
-        const previewEl = document.getElementById('parent-weekly-report-preview-box') || document.getElementById('parent-summary-live-preview');
-        if (previewEl) {
-            previewEl.innerHTML = `<div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold mb-1 flex items-center justify-between gap-2 flex-wrap"><span><i class="fa-brands fa-whatsapp"></i> Summary Ready ${phoneRaw ? `for +${escapeHtml(phoneRaw)}` : ''} (Copied to Clipboard)</span><a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener noreferrer" class="underline font-extrabold">Open wa.me Link</a></div><pre class="whitespace-pre-wrap text-[11px] font-sans">${escapeHtml(msg)}</pre>`;
-        }
-        try {
-            const a = document.createElement('a');
-            a.href = waUrl;
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            a.style.display = 'none';
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-        } catch (_navErr) {}
-        if (typeof showToast === 'function') showToast('Weekly Progress Summary opened in WhatsApp & copied to clipboard!', 'success');
-        });
-    };
-
-window.dispatchParentSummaryViaEmail = async function() {
-        return rpWithActionLock('parent_email_dispatch', null, async () => {
-        window.saveParentWeeklySummaryPreferences();
-        const emailEl = document.getElementById('parent-summary-email-input') || document.getElementById('parent-guardian-email');
-        const email = String(emailEl?.value || '').trim();
-        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-            if (typeof showToast === 'function') showToast('Please enter a valid parent/guardian email address.', 'error');
-            return;
-        }
-        const guardian = String(document.getElementById('parent-guardian-name')?.value || 'Parent/Guardian').trim();
-        const snap = window.getStudentWeeklyProgressSnapshot();
-        try {
-            if (typeof window.apiCall !== 'function') {
-                if (typeof showToast === 'function') showToast('Email service is unavailable right now. Please try again.', 'error');
-                return;
-            }
-            const res = await window.apiCall('sendBatchDigestEmail', { period: 'weekly', parentEmail: email, guardianName: guardian, summary: snap });
-            if (!res || res.success === false) {
-                if (typeof showToast === 'function') showToast((res && res.message) || 'Could not send weekly summary email. Please try again.', 'error');
-                return;
-            }
-            if (typeof showToast === 'function') showToast(`Weekly Progress Summary dispatched to ${email}!`, 'success');
-        } catch (e) {
-            if (typeof showToast === 'function') showToast('Could not send weekly summary email: ' + ((e && e.message) || 'Network error'), 'error');
-        }
-        });
-    };
-
 window.checkAndRenderSubscriptionExpiryAutomation = function(overrideDaysRemaining) {
         let daysLeft = typeof overrideDaysRemaining === 'number' ? overrideDaysRemaining : null;
         if (daysLeft === null) {
@@ -1557,9 +1267,6 @@ window.checkAndRenderSubscriptionExpiryAutomation = function(overrideDaysRemaini
                         </div>
                     </div>
                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                        <button type="button" onclick="openParentWeeklySummaryModal()" class="btn btn-sm" style="background: rgba(34,197,94,0.2); color: #86efac; border: 1px solid rgba(34,197,94,0.4); font-size: 11px; font-weight: 800;">
-                            <i class="fa-brands fa-whatsapp"></i> Parent Weekly Summary
-                        </button>
                         <button type="button" onclick="renewStudentBatchSubscriptionNow()" class="btn btn-sm" style="background: #10b981; color: #fff; font-weight: 800; font-size: 11px; border: none;">
                             <i class="fa-solid fa-rotate"></i> Renew Batch (+30d)
                         </button>
@@ -3027,25 +2734,15 @@ window.populateTelegramBatchDropdowns = function() {
     const batches = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : ['RP-Trail'];
 
     const batchSel = document.getElementById('suite-telegram-batch-select');
-    const waBatchSel = document.getElementById('suite-whatsapp-batch-select');
-    const waCfg = typeof window.getWhatsAppGroupConfig === 'function' ? window.getWhatsAppGroupConfig() : { batchGroups: [] };
-    const waGroups = Array.isArray(waCfg.batchGroups) ? waCfg.batchGroups : [];
     const allBatchNames = Array.from(new Set([
       ...batches,
-      ...batchChannels.map(c => c.batchName).filter(Boolean),
-      ...waGroups.map(g => g.batchName).filter(Boolean)
+      ...batchChannels.map(c => c.batchName).filter(Boolean)
     ]));
     if (batchSel) {
       const prev = batchSel.value || '';
       batchSel.innerHTML = `<option value="">-- Select Batch --</option>` +
         allBatchNames.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
       if ([...batchSel.options].some(o => o.value === prev)) batchSel.value = prev;
-    }
-    if (waBatchSel) {
-      const prevWa = waBatchSel.value || '';
-      waBatchSel.innerHTML = `<option value="">-- Select Batch --</option>` +
-        allBatchNames.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
-      if ([...waBatchSel.options].some(o => o.value === prevWa)) waBatchSel.value = prevWa;
     }
 
     const targetSel = document.getElementById('suite-telegram-broadcast-target');
@@ -3094,13 +2791,15 @@ window.renderSavedTelegramConfigSummary = function() {
 
     const autoEnabled = cfg ? (cfg.autoSendEnabled !== false) : true;
     const emailAutoEnabled = cfg ? (cfg.emailAutoSendEnabled !== false) : true;
+    const autoInviteNewUsers = cfg ? (cfg.autoInviteNewUsers !== false) : true;
+    const autoInviteBatchJoin = cfg ? (cfg.autoInviteBatchJoin !== false) : true;
     if (autoEl) autoEl.checked = autoEnabled;
+    const newUserChk = document.getElementById('suite-auto-invite-new-user-chk');
+    const batchJoinChk = document.getElementById('suite-auto-invite-batch-join-chk');
+    if (newUserChk) newUserChk.checked = autoInviteNewUsers;
+    if (batchJoinChk) batchJoinChk.checked = autoInviteBatchJoin;
     const emailAutoEl = document.getElementById('suite-email-auto-send-toggle');
     if (emailAutoEl) emailAutoEl.checked = emailAutoEnabled;
-    const tgStopBtn = document.getElementById('suite-telegram-auto-stop-btn');
-    if (tgStopBtn) tgStopBtn.textContent = autoEnabled ? 'Active' : 'Paused';
-    const emStopBtn = document.getElementById('suite-email-auto-stop-btn');
-    if (emStopBtn) emStopBtn.textContent = emailAutoEnabled ? 'Active' : 'Paused';
     if (badgeEl) {
       badgeEl.innerText = autoEnabled ? '⚡ Telegram Auto-Dispatch On' : '⏸️ Telegram Auto-Dispatch Paused';
       badgeEl.style.background = autoEnabled ? 'rgba(16,185,129,0.15)' : 'rgba(148,163,184,0.2)';
@@ -3487,6 +3186,12 @@ window.hydrateTelegramConfigFromServer = function(serverCfg) {
           ? Boolean(serverCfg.emailAutoSendEnabled)
           : (prev.emailAutoSendEnabled !== undefined ? Boolean(prev.emailAutoSendEnabled) : true),
         emailAutoTime: String(serverCfg.emailAutoTime ?? prev.emailAutoTime ?? '').trim(),
+        autoInviteNewUsers: serverCfg.autoInviteNewUsers !== undefined
+          ? Boolean(serverCfg.autoInviteNewUsers)
+          : (prev.autoInviteNewUsers !== undefined ? Boolean(prev.autoInviteNewUsers) : true),
+        autoInviteBatchJoin: serverCfg.autoInviteBatchJoin !== undefined
+          ? Boolean(serverCfg.autoInviteBatchJoin)
+          : (prev.autoInviteBatchJoin !== undefined ? Boolean(prev.autoInviteBatchJoin) : true),
         enabled: Boolean(serverCfg.enabled ?? (serverCfg.channelLink || serverCfg.chatId)),
         batchChannels: Array.isArray(serverCfg.batchChannels)
           ? serverCfg.batchChannels
@@ -3498,35 +3203,18 @@ window.hydrateTelegramConfigFromServer = function(serverCfg) {
       try {
         const tgToggle = document.getElementById('suite-telegram-auto-send-toggle');
         const emToggle = document.getElementById('suite-email-auto-send-toggle');
-        const tgTimeEl = document.getElementById('suite-telegram-auto-time-input');
-        const emTimeEl = document.getElementById('suite-email-auto-time-input');
-        const tgStopBtn = document.getElementById('suite-telegram-auto-stop-btn');
-        const emStopBtn = document.getElementById('suite-email-auto-stop-btn');
+        const newUserChk = document.getElementById('suite-auto-invite-new-user-chk');
+        const batchJoinChk = document.getElementById('suite-auto-invite-batch-join-chk');
         if (tgToggle) tgToggle.checked = Boolean(merged.autoSendEnabled);
         if (emToggle) emToggle.checked = Boolean(merged.emailAutoSendEnabled);
-        if (tgTimeEl) tgTimeEl.value = /^\d{2}:\d{2}$/.test(merged.telegramAutoTime) ? merged.telegramAutoTime : '';
-        if (emTimeEl) emTimeEl.value = /^\d{2}:\d{2}$/.test(merged.emailAutoTime) ? merged.emailAutoTime : '';
-        if (tgStopBtn) tgStopBtn.textContent = merged.autoSendEnabled ? 'Pause' : 'Restart';
-        if (emStopBtn) emStopBtn.textContent = merged.emailAutoSendEnabled ? 'Pause' : 'Restart';
+        if (newUserChk) newUserChk.checked = merged.autoInviteNewUsers !== false;
+        if (batchJoinChk) batchJoinChk.checked = merged.autoInviteBatchJoin !== false;
       } catch (_syncErr) {}
       if (portalState.adminData) {
         portalState.adminData.telegramConfig = { ...merged };
       }
       if (portalState.globalData) {
         portalState.globalData.telegramConfig = { ...merged };
-      }
-      if (serverCfg.whatsappCommonLink !== undefined || Array.isArray(serverCfg.whatsappBatchGroups)) {
-        const prevWa = typeof window.getWhatsAppGroupConfig === 'function' ? window.getWhatsAppGroupConfig() : {};
-        const nextWa = {
-          commonLink: String(serverCfg.whatsappCommonLink ?? prevWa.commonLink ?? '').trim(),
-          batchGroups: Array.isArray(serverCfg.whatsappBatchGroups) ? serverCfg.whatsappBatchGroups : (Array.isArray(prevWa.batchGroups) ? prevWa.batchGroups : []),
-          autoInviteNewUsers: serverCfg.autoInviteNewUsers !== undefined ? Boolean(serverCfg.autoInviteNewUsers) : (prevWa.autoInviteNewUsers !== false),
-          autoInviteBatchJoin: serverCfg.autoInviteBatchJoin !== undefined ? Boolean(serverCfg.autoInviteBatchJoin) : (prevWa.autoInviteBatchJoin !== false),
-          updatedAt: serverCfg.updatedAt || new Date().toISOString()
-        };
-        window._rpWhatsAppGroupConfig = nextWa;
-        try { localStorage.setItem('rp_whatsapp_group_config_v1', JSON.stringify(nextWa)); } catch (_e) {}
-        if (typeof window.renderSavedWhatsAppGroupConfigSummary === 'function') window.renderSavedWhatsAppGroupConfigSummary();
       }
       if (typeof window.renderSavedTelegramConfigSummary === 'function') {
         window.renderSavedTelegramConfigSummary();
@@ -3563,8 +3251,6 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
     const botTokenEl = document.getElementById('suite-telegram-bot-token');
     const autoSendEl = document.getElementById('suite-telegram-auto-send-toggle');
     const emailAutoEl = document.getElementById('suite-email-auto-send-toggle');
-    const tgAutoTimeEl = document.getElementById('suite-telegram-auto-time-input');
-    const emailAutoTimeEl = document.getElementById('suite-email-auto-time-input');
     const stEl = document.getElementById('suite-telegram-status');
 
     let prev = window._rpTelegramChannelConfig || {};
@@ -3579,12 +3265,10 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
     const botToken = ((botTokenEl || {}).value || '').trim();
     const autoSendEnabled = autoSendEl ? Boolean(autoSendEl.checked) : true;
     const emailAutoSendEnabled = emailAutoEl ? Boolean(emailAutoEl.checked) : true;
-    const telegramAutoTime = tgAutoTimeEl
-      ? (/^\d{2}:\d{2}$/.test(String(tgAutoTimeEl.value || '').trim()) ? String(tgAutoTimeEl.value).trim() : '')
-      : String(prev.telegramAutoTime || '');
-    const emailAutoTime = emailAutoTimeEl
-      ? (/^\d{2}:\d{2}$/.test(String(emailAutoTimeEl.value || '').trim()) ? String(emailAutoTimeEl.value).trim() : '')
-      : String(prev.emailAutoTime || '');
+    const newUserChk = document.getElementById('suite-auto-invite-new-user-chk');
+    const batchJoinChk = document.getElementById('suite-auto-invite-batch-join-chk');
+    const autoInviteNewUsers = newUserChk ? Boolean(newUserChk.checked) : (prev.autoInviteNewUsers !== false);
+    const autoInviteBatchJoin = batchJoinChk ? Boolean(batchJoinChk.checked) : (prev.autoInviteBatchJoin !== false);
 
     const isExplicitEdit = Boolean(window._isEditingTelegramConfig);
     const channelLink = silentToggle ? (prev.channelLink || '') : (isExplicitEdit ? typedLink : (typedLink || prev.channelLink || ''));
@@ -3606,18 +3290,12 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
       chatId,
       hasBotToken: Boolean(botToken || prevHasToken),
       autoSendEnabled,
-      telegramAutoTime,
       emailAutoSendEnabled,
-      emailAutoTime,
+      autoInviteNewUsers,
+      autoInviteBatchJoin,
       batchChannels: Array.isArray(prev.batchChannels) ? prev.batchChannels : [],
       updatedAt: new Date().toISOString()
     };
-    try {
-      const tgStopBtn = document.getElementById('suite-telegram-auto-stop-btn');
-      const emStopBtn = document.getElementById('suite-email-auto-stop-btn');
-      if (tgStopBtn) tgStopBtn.textContent = autoSendEnabled ? 'Pause' : 'Restart';
-      if (emStopBtn) emStopBtn.textContent = emailAutoSendEnabled ? 'Pause' : 'Restart';
-    } catch (_btnErr) {}
 
     if (stEl && !silentToggle) {
       stEl.innerHTML = '<span class="mini-spin"></span> Saving Telegram &amp; Email config to server...';
@@ -3634,7 +3312,9 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
           autoSendEnabled,
           telegramAutoTime,
           emailAutoSendEnabled,
-          emailAutoTime
+          emailAutoTime,
+          autoInviteNewUsers,
+          autoInviteBatchJoin
         }, true);
       }
 
@@ -3737,251 +3417,7 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
     } catch (e) {}
   };
 
-  const WA_GROUP_CONFIG_KEY = 'rp_whatsapp_group_config_v1';
   const COMMUNITY_INVITE_QUEUE_KEY = 'rp_community_invite_queue_v1';
-
-  window.getWhatsAppGroupConfig = function() {
-    let cfg = window._rpWhatsAppGroupConfig || null;
-    const srv = (portalState.adminData && (portalState.adminData.whatsappGroupConfig || portalState.adminData.telegramConfig))
-      || (portalState.globalData && (portalState.globalData.whatsappGroupConfig || portalState.globalData.telegramConfig))
-      || null;
-    if (!cfg) {
-      try { cfg = JSON.parse(localStorage.getItem(WA_GROUP_CONFIG_KEY) || 'null'); } catch (_e) { cfg = null; }
-    }
-    const base = {
-      commonLink: String((cfg && cfg.commonLink) || (srv && srv.whatsappCommonLink) || '').trim(),
-      batchGroups: Array.isArray(cfg && cfg.batchGroups) ? cfg.batchGroups
-        : (Array.isArray(srv && srv.whatsappBatchGroups) ? srv.whatsappBatchGroups : []),
-      autoInviteNewUsers: (cfg && cfg.autoInviteNewUsers !== undefined) ? Boolean(cfg.autoInviteNewUsers)
-        : ((srv && srv.autoInviteNewUsers !== undefined) ? Boolean(srv.autoInviteNewUsers) : true),
-      autoInviteBatchJoin: (cfg && cfg.autoInviteBatchJoin !== undefined) ? Boolean(cfg.autoInviteBatchJoin)
-        : ((srv && srv.autoInviteBatchJoin !== undefined) ? Boolean(srv.autoInviteBatchJoin) : true),
-      updatedAt: (cfg && cfg.updatedAt) || ''
-    };
-    window._rpWhatsAppGroupConfig = base;
-    return base;
-  };
-
-  function _persistWhatsAppGroupConfig(nextCfg, syncServer = true) {
-    const isSuper = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() === 'superadmin';
-    if (syncServer && !isSuper) {
-      if (typeof showToast === 'function') showToast('Only Superadmin can update WhatsApp community group settings.', true);
-      return;
-    }
-    window._rpWhatsAppGroupConfig = nextCfg;
-    try { localStorage.setItem(WA_GROUP_CONFIG_KEY, JSON.stringify(nextCfg)); } catch (_e) {}
-    if (portalState.adminData) portalState.adminData.whatsappGroupConfig = { ...nextCfg };
-    if (portalState.globalData) portalState.globalData.whatsappGroupConfig = { ...nextCfg };
-    if (syncServer && typeof apiCall === 'function') {
-      apiCall('saveTelegramWebhookConfig', {
-        whatsappCommonLink: nextCfg.commonLink,
-        whatsappBatchGroups: nextCfg.batchGroups,
-        autoInviteNewUsers: nextCfg.autoInviteNewUsers,
-        autoInviteBatchJoin: nextCfg.autoInviteBatchJoin
-      }, true).catch(() => {});
-    }
-    window.renderSavedWhatsAppGroupConfigSummary();
-    if (typeof window.renderStudentCommunityInviteBanner === 'function') {
-      window.renderStudentCommunityInviteBanner();
-    }
-  }
-
-  window.renderSavedWhatsAppGroupConfigSummary = function() {
-    const cfg = window.getWhatsAppGroupConfig();
-    const newUserChk = document.getElementById('suite-auto-invite-new-user-chk');
-    const batchJoinChk = document.getElementById('suite-auto-invite-batch-join-chk');
-    if (newUserChk) newUserChk.checked = cfg.autoInviteNewUsers !== false;
-    if (batchJoinChk) batchJoinChk.checked = cfg.autoInviteBatchJoin !== false;
-
-    const savedBox = document.getElementById('suite-whatsapp-saved-config-box');
-    if (savedBox) {
-      if (!cfg.commonLink) {
-        savedBox.innerHTML = `<div style="padding:8px 10px; border-radius:8px; border:1px dashed var(--border); font-size:11px; color:var(--text-muted); background:var(--bg);">No Common WhatsApp Group Link saved yet. Paste your official WhatsApp invite link above so new students receive it automatically.</div>`;
-      } else {
-        const sanitizedCommon = rpSanitizeUrl(String(cfg.commonLink || '').trim());
-        const safeLink = sanitizedCommon ? escapeHtml(sanitizedCommon) : '';
-        savedBox.innerHTML = `
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border-radius:9px; border:1px solid rgba(16,185,129,0.35); background:rgba(16,185,129,0.08); font-size:11.5px;">
-            <div style="flex:1; min-width:180px; word-break:break-all;">
-              <strong style="color:#059669;"><i class="fa-brands fa-whatsapp"></i> Common WhatsApp Group:</strong>
-              ${safeLink
-                ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color:#047857; font-weight:700; text-decoration:underline; margin-left:4px;">${safeLink}</a>`
-                : `<span style="color:#b45309; font-weight:700; margin-left:4px;">Invalid link blocked</span>`}
-            </div>
-            <button type="button" class="btn btn-danger btn-sm" style="padding:3px 9px; font-size:10.5px;" onclick="window.clearAdminWhatsAppCommonLink()">
-              <i class="fa-solid fa-trash-can"></i> Remove
-            </button>
-          </div>
-        `;
-      }
-    }
-
-    const batchListBox = document.getElementById('suite-whatsapp-batch-groups-list');
-    if (batchListBox) {
-      const groups = Array.isArray(cfg.batchGroups) ? cfg.batchGroups : [];
-      if (groups.length === 0) {
-        batchListBox.innerHTML = `<div style="padding:8px 10px; border-radius:8px; border:1px dashed var(--border); font-size:11px; color:var(--text-muted); background:var(--bg);">No batch-specific WhatsApp group links configured yet.</div>`;
-      } else {
-        batchListBox.innerHTML = groups.map((g) => {
-          const safeIdJs = String(g.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-          const safeBatch = escapeHtml(String(g.batchName || 'Batch'));
-          const sanitizedGroupUrl = rpSanitizeUrl(String(g.groupLink || '').trim());
-          const safeUrl = sanitizedGroupUrl ? escapeHtml(sanitizedGroupUrl) : '';
-          return `
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border-radius:9px; border:1px solid rgba(16,185,129,0.28); background:rgba(16,185,129,0.05); font-size:11.5px;">
-              <div style="flex:1; min-width:170px; line-height:1.45; word-break:break-all;">
-                <div style="font-weight:900; color:#047857;"><i class="fa-solid fa-layer-group"></i> ${safeBatch}</div>
-                ${safeUrl
-                  ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#059669; font-weight:700; text-decoration:underline;">${safeUrl}</a>`
-                  : `<span style="color:#b45309; font-weight:700;">Invalid link blocked</span>`}
-              </div>
-              <div style="display:flex; gap:5px; align-items:center;">
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:10.5px;" onclick="window.editAdminBatchWhatsAppGroup('${safeIdJs}')">
-                  <i class="fa-solid fa-pen-to-square"></i> Edit
-                </button>
-                <button type="button" class="btn btn-danger btn-sm" style="padding:3px 9px; font-size:10.5px;" onclick="window.deleteAdminBatchWhatsAppGroup('${safeIdJs}')">
-                  <i class="fa-solid fa-trash-can"></i> Delete
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('');
-      }
-    }
-  };
-
-  window.saveAdminWhatsAppGroupConfig = function(toggleOnly = false) {
-    const prev = window.getWhatsAppGroupConfig();
-    const linkEl = document.getElementById('suite-whatsapp-common-link');
-    const newUserChk = document.getElementById('suite-auto-invite-new-user-chk');
-    const batchJoinChk = document.getElementById('suite-auto-invite-batch-join-chk');
-    const stEl = document.getElementById('suite-whatsapp-group-status');
-
-    const typedLink = String(linkEl?.value || '').trim();
-    if (!toggleOnly && !typedLink) {
-      if (typeof showToast === 'function') showToast('⚠️ Please Enter A Valid WhatsApp Group Invite Link First.');
-      return;
-    }
-    if (!toggleOnly && typedLink && !/^https?:\/\//i.test(typedLink)) {
-      if (typeof showToast === 'function') showToast('⚠️ WhatsApp Invite Link Must Start With https://');
-      return;
-    }
-    const nextCfg = {
-      commonLink: toggleOnly ? prev.commonLink : typedLink,
-      batchGroups: Array.isArray(prev.batchGroups) ? prev.batchGroups : [],
-      autoInviteNewUsers: newUserChk ? Boolean(newUserChk.checked) : prev.autoInviteNewUsers !== false,
-      autoInviteBatchJoin: batchJoinChk ? Boolean(batchJoinChk.checked) : prev.autoInviteBatchJoin !== false,
-      updatedAt: new Date().toISOString()
-    };
-    _persistWhatsAppGroupConfig(nextCfg, true);
-    if (!toggleOnly && linkEl) linkEl.value = '';
-    if (stEl) {
-      stEl.innerHTML = toggleOnly
-        ? '✅ Auto-Invite Preferences Updated.'
-        : '✅ Common WhatsApp Group Invite Link Saved &amp; Ready For Auto-Dispatch.';
-    }
-    if (!toggleOnly && typeof showToast === 'function') {
-      showToast('💬 Common WhatsApp Group Invite Link Saved!');
-    }
-  };
-
-  window.clearAdminWhatsAppCommonLink = function() {
-    const prev = window.getWhatsAppGroupConfig();
-    _persistWhatsAppGroupConfig({ ...prev, commonLink: '', updatedAt: new Date().toISOString() }, true);
-    if (typeof showToast === 'function') showToast('🗑️ Common WhatsApp Group Link Removed.');
-  };
-
-  window.saveAdminBatchWhatsAppGroup = function() {
-    const editIdEl = document.getElementById('suite-whatsapp-batch-edit-id');
-    const batchSel = document.getElementById('suite-whatsapp-batch-select');
-    const linkEl = document.getElementById('suite-whatsapp-batch-link');
-    const stEl = document.getElementById('suite-whatsapp-group-status');
-
-    const editId = String(editIdEl?.value || '').trim();
-    const batchName = String(batchSel?.value || '').trim();
-    const groupLink = String(linkEl?.value || '').trim();
-
-    if (!batchName) {
-      if (typeof showToast === 'function') showToast('⚠️ Please Select A Batch First.');
-      return;
-    }
-    if (!groupLink || !/^https?:\/\//i.test(groupLink)) {
-      if (typeof showToast === 'function') showToast('⚠️ Please Enter A Valid Batch WhatsApp Group Link (https://chat.whatsapp.com/...).');
-      return;
-    }
-
-    const prev = window.getWhatsAppGroupConfig();
-    const list = Array.isArray(prev.batchGroups) ? prev.batchGroups.slice() : [];
-    const entry = {
-      id: editId || ('WAGRP-' + Date.now()),
-      batchName,
-      groupLink,
-      updatedAt: new Date().toISOString()
-    };
-    const idx = list.findIndex(g => (editId && String(g.id) === editId) || String(g.batchName || '').toLowerCase() === batchName.toLowerCase());
-    if (idx >= 0) list[idx] = entry;
-    else list.push(entry);
-
-    _persistWhatsAppGroupConfig({ ...prev, batchGroups: list, updatedAt: new Date().toISOString() }, true);
-    window.cancelEditAdminBatchWhatsAppGroup();
-    if (stEl) stEl.innerHTML = `✅ Saved WhatsApp Group Link For Batch <strong>${escapeHtml(batchName)}</strong>.`;
-    if (typeof showToast === 'function') showToast(`💬 Saved WhatsApp Group Link For ${batchName}!`);
-  };
-
-  window.editAdminBatchWhatsAppGroup = function(groupId) {
-    if (typeof window.switchAdminTab === 'function') {
-      window.switchAdminTab('scheduled-alerts');
-    }
-    const cfg = window.getWhatsAppGroupConfig();
-    const target = (cfg.batchGroups || []).find(g => String(g.id) === String(groupId));
-    if (!target) return;
-    window.populateTelegramBatchDropdowns();
-    const editIdEl = document.getElementById('suite-whatsapp-batch-edit-id');
-    const batchSel = document.getElementById('suite-whatsapp-batch-select');
-    const linkEl = document.getElementById('suite-whatsapp-batch-link');
-    const saveBtn = document.getElementById('suite-whatsapp-batch-save-btn');
-    const cancelBtn = document.getElementById('suite-whatsapp-batch-cancel-btn');
-    if (editIdEl) editIdEl.value = String(target.id || '');
-    if (batchSel) {
-      const bVal = String(target.batchName || '').trim();
-      if (bVal && !Array.from(batchSel.options).some(o => String(o.value).toLowerCase() === bVal.toLowerCase())) {
-        const opt = document.createElement('option');
-        opt.value = bVal;
-        opt.textContent = bVal;
-        batchSel.appendChild(opt);
-      }
-      const matched = Array.from(batchSel.options).find(o => String(o.value).toLowerCase() === bVal.toLowerCase());
-      batchSel.value = matched ? matched.value : bVal;
-    }
-    if (linkEl) {
-      linkEl.value = String(target.groupLink || '');
-      linkEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      linkEl.focus();
-    }
-    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Update Batch WhatsApp';
-    if (cancelBtn) cancelBtn.style.display = 'inline-flex';
-  };
-
-  window.cancelEditAdminBatchWhatsAppGroup = function() {
-    const editIdEl = document.getElementById('suite-whatsapp-batch-edit-id');
-    const batchSel = document.getElementById('suite-whatsapp-batch-select');
-    const linkEl = document.getElementById('suite-whatsapp-batch-link');
-    const saveBtn = document.getElementById('suite-whatsapp-batch-save-btn');
-    const cancelBtn = document.getElementById('suite-whatsapp-batch-cancel-btn');
-    if (editIdEl) editIdEl.value = '';
-    if (batchSel) batchSel.value = '';
-    if (linkEl) linkEl.value = '';
-    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Save Batch WhatsApp';
-    if (cancelBtn) cancelBtn.style.display = 'none';
-  };
-
-  window.deleteAdminBatchWhatsAppGroup = function(groupId) {
-    const prev = window.getWhatsAppGroupConfig();
-    const remaining = (prev.batchGroups || []).filter(g => String(g.id) !== String(groupId));
-    _persistWhatsAppGroupConfig({ ...prev, batchGroups: remaining, updatedAt: new Date().toISOString() }, true);
-    window.cancelEditAdminBatchWhatsAppGroup();
-    if (typeof showToast === 'function') showToast('🗑️ Batch WhatsApp Group Link Deleted.');
-  };
 
   function _readCommunityInviteQueue() {
     try {
@@ -4018,43 +3454,28 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
           tgCfg = {};
         }
       }
-      const waCfg = window.getWhatsAppGroupConfig();
 
-      if (reason === 'new_user' && waCfg.autoInviteNewUsers === false) return { dispatched: 0 };
-      if (reason === 'batch_added' && waCfg.autoInviteBatchJoin === false) return { dispatched: 0 };
+      if (reason === 'new_user' && tgCfg.autoInviteNewUsers === false) return { dispatched: 0 };
+      if (reason === 'batch_added' && tgCfg.autoInviteBatchJoin === false) return { dispatched: 0 };
 
       const invites = [];
       const nowIso = new Date().toISOString();
 
       // 1. Common Welcome Invites for New Users
-      if (reason === 'new_user') {
-        if (tgCfg.channelLink) {
-          invites.push({
-            key: `TG:COMMON`,
-            platform: 'telegram',
-            scope: 'Common Official Channel',
-            batchName: '',
-            link: String(tgCfg.channelLink).trim(),
-            reason: 'new_user',
-            createdAt: nowIso
-          });
-        }
-        if (waCfg.commonLink) {
-          invites.push({
-            key: `WA:COMMON`,
-            platform: 'whatsapp',
-            scope: 'Common Official WhatsApp Group',
-            batchName: '',
-            link: String(waCfg.commonLink).trim(),
-            reason: 'new_user',
-            createdAt: nowIso
-          });
-        }
+      if (reason === 'new_user' && tgCfg.channelLink) {
+        invites.push({
+          key: 'TG:COMMON',
+          platform: 'telegram',
+          scope: 'Common Official Channel',
+          batchName: '',
+          link: String(tgCfg.channelLink).trim(),
+          reason: 'new_user',
+          createdAt: nowIso
+        });
       }
 
       // 2. Batch-Specific Invites (for batch_added OR new_user enrolled into a batch)
       const tgBatches = Array.isArray(tgCfg.batchChannels) ? tgCfg.batchChannels : [];
-      const waBatches = Array.isArray(waCfg.batchGroups) ? waCfg.batchGroups : [];
       batches.forEach((bName) => {
         const bLc = bName.toLowerCase();
         const tgMatch = tgBatches.find(c => String(c.batchName || '').trim().toLowerCase() === bLc && String(c.channelLink || '').trim());
@@ -4065,18 +3486,6 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
             scope: `${bName} Batch Telegram`,
             batchName: bName,
             link: String(tgMatch.channelLink).trim(),
-            reason: 'batch_added',
-            createdAt: nowIso
-          });
-        }
-        const waMatch = waBatches.find(g => String(g.batchName || '').trim().toLowerCase() === bLc && String(g.groupLink || '').trim());
-        if (waMatch) {
-          invites.push({
-            key: `WA:BATCH:${bLc}`,
-            platform: 'whatsapp',
-            scope: `${bName} Batch WhatsApp Group`,
-            batchName: bName,
-            link: String(waMatch.groupLink).trim(),
             reason: 'batch_added',
             createdAt: nowIso
           });
@@ -4266,12 +3675,12 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
         tgCfg = {};
       }
     }
-    const waCfg = window.getWhatsAppGroupConfig();
 
     const activeMap = new Map();
     const seenUrls = new Set();
     const pushInvite = (inv) => {
       if (!inv || !inv.key || !inv.link) return;
+      if (inv.platform === 'whatsapp' || String(inv.key).toUpperCase().startsWith('WA:')) return;
       const normKey = _normCommunityInviteKey(inv.key);
       const normUrl = _normCommunityInviteUrl(inv.link);
       const normScope = _normCommunityInviteKey(inv.scope);
@@ -4295,28 +3704,18 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
     });
 
     // 2. Auto-reconcile Common links (if auto-invite enabled) + Student's active batch links
-    if (waCfg.autoInviteNewUsers !== false) {
-      if (tgCfg.channelLink) {
-        pushInvite({ key: 'TG:COMMON', platform: 'telegram', scope: 'Official Telegram Channel', batchName: '', link: String(tgCfg.channelLink).trim(), reason: 'new_user' });
-      }
-      if (waCfg.commonLink) {
-        pushInvite({ key: 'WA:COMMON', platform: 'whatsapp', scope: 'Official WhatsApp Group', batchName: '', link: String(waCfg.commonLink).trim(), reason: 'new_user' });
-      }
+    if (tgCfg.autoInviteNewUsers !== false && tgCfg.channelLink) {
+      pushInvite({ key: 'TG:COMMON', platform: 'telegram', scope: 'Official Telegram Channel', batchName: '', link: String(tgCfg.channelLink).trim(), reason: 'new_user' });
     }
-    if (waCfg.autoInviteBatchJoin !== false) {
+    if (tgCfg.autoInviteBatchJoin !== false) {
       const myBatches = String(cu.batch || cu.Batch || '').split(',').map(b => b.trim()).filter(Boolean);
       const tgBatches = Array.isArray(tgCfg.batchChannels) ? tgCfg.batchChannels : [];
-      const waBatches = Array.isArray(waCfg.batchGroups) ? waCfg.batchGroups : [];
       myBatches.forEach((bName) => {
         const bLc = bName.toLowerCase();
         if (bLc === 'rp-trail' || bLc === 'free tier') return;
         const tgMatch = tgBatches.find(c => String(c.batchName || '').trim().toLowerCase() === bLc && String(c.channelLink || '').trim());
         if (tgMatch) {
           pushInvite({ key: `TG:BATCH:${bLc}`, platform: 'telegram', scope: `${bName} · Batch Telegram`, batchName: bName, link: String(tgMatch.channelLink).trim(), reason: 'batch_added' });
-        }
-        const waMatch = waBatches.find(g => String(g.batchName || '').trim().toLowerCase() === bLc && String(g.groupLink || '').trim());
-        if (waMatch) {
-          pushInvite({ key: `WA:BATCH:${bLc}`, platform: 'whatsapp', scope: `${bName} · Batch WhatsApp`, batchName: bName, link: String(waMatch.groupLink).trim(), reason: 'batch_added' });
         }
       });
     }
@@ -4345,15 +3744,13 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
         </div>
         <div class="rp-community-invite-items">
           ${invites.map((inv) => {
-            const isTg = inv.platform === 'telegram';
             const safeUrl = typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(inv.link) : escapeHtml(inv.link);
             const _escInvJs = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
             const safeKeyJs = _escInvJs(inv.key);
             const safeLinkJs = _escInvJs(inv.link || '');
             const safeScopeJs = _escInvJs(inv.scope || '');
-            const accent = isTg ? '#0284c7' : '#059669';
-            const icon = isTg ? 'fa-brands fa-telegram' : 'fa-brands fa-whatsapp';
-            const btnLabel = isTg ? 'Join' : 'Join';
+            const accent = '#0284c7';
+            const icon = 'fa-brands fa-telegram';
             return `
               <div class="rp-community-invite-pill">
                 <span class="rp-community-invite-scope" title="${escapeHtml(inv.scope)}">
@@ -4361,7 +3758,7 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
                 </span>
                 <div class="rp-community-invite-btns">
                   <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:${accent}; border-color:${accent}; padding:3px 8px; font-size:10.5px; min-height:24px; font-weight:800; text-decoration:none; white-space:nowrap;">
-                    <i class="${icon}"></i> ${btnLabel}
+                    <i class="${icon}"></i> Join
                   </a>
                   <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px; font-size:10.5px; min-height:24px; font-weight:700;" title="Mark as Joined / Hide" onclick="window.dismissStudentCommunityInvite('${safeKeyJs}', '${safeLinkJs}', '${safeScopeJs}')">
                     <i class="fa-solid fa-check"></i> I Joined
@@ -4377,9 +3774,6 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
 
 onDomReady(function() {
     window.loadAdminTelegramChannelConfig();
-    if (typeof window.renderSavedWhatsAppGroupConfigSummary === 'function') {
-      window.renderSavedWhatsAppGroupConfigSummary();
-    }
   });
 
 (function initComprehensiveAntiScreenshotShield() {
@@ -5178,9 +4572,7 @@ window._activeAttendanceHeatmapMode = 'all';
 
 window.switchAttendanceHeatmapMode = function() {
     const attendanceCard = document.getElementById('student-attendance-matrix-card');
-    const heatmapCard = document.getElementById('d3-weekly-heatmap-card') || document.getElementById('dashboard-heatmap-card');
     if (attendanceCard) attendanceCard.style.display = 'block';
-    if (heatmapCard) heatmapCard.style.display = 'none';
     if (typeof window.renderStudentAttendanceMatrixView === 'function') {
       window.renderStudentAttendanceMatrixView();
     }
@@ -6803,10 +6195,6 @@ window.renderStudentAttendanceMatrixView = function () {
     const kpiEl = document.getElementById('student-attendance-kpi-strip');
     const calEl = document.getElementById('student-attendance-calendar-grid');
     if (!calEl) return;
-
-    // Hide legacy duplicate heatmap card whenever unified calendar renders
-    const legacyHeatmap = document.getElementById('d3-weekly-heatmap-card');
-    if (legacyHeatmap) legacyHeatmap.style.display = 'none';
 
     const now = new Date();
     const defaultYM = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;

@@ -25,6 +25,11 @@ import {
   looksLikeBilingualCbtCsv,
   parseBilingualCbtCsv,
 } from '../utils/cbtBilingualCsv.ts';
+import {
+  nextCbtLanguageMode,
+  getCbtLanguageButtonLabel,
+  formatCbtQuestionDisplay,
+} from '../utils/cbtBilingualHelper.ts';
 
 const renderCbtSectionsBar = (...args) => (typeof window.renderCbtSectionsBar === 'function' ? window.renderCbtSectionsBar(...args) : undefined);
 const renderCbtPalette = (...args) => (typeof window.renderCbtPalette === 'function' ? window.renderCbtPalette(...args) : undefined);
@@ -936,10 +941,11 @@ export function toggleSingleCbtQuestionLanguage() {
       if (!portalState.activeCbtTest) return;
       if (!window.cbtPerQuestionLangOverride) window.cbtPerQuestionLangOverride = {};
       const curOverride = window.cbtPerQuestionLangOverride[activeCbtQIndex] || activeCbtLang || 'EN';
-      const nextLang = curOverride === 'HI' ? 'EN' : 'HI';
+      const nextLang = nextCbtLanguageMode(curOverride);
       window.cbtPerQuestionLangOverride[activeCbtQIndex] = nextLang;
       renderCbtQuestion();
-      showToast(`🌐 Instant Language Switcher: Question #${activeCbtQIndex + 1} switched to ${nextLang === 'HI' ? 'Hindi (हिंदी)' : 'English'}`);
+      const modeDesc = nextLang === 'BOTH' ? 'Bilingual (EN + हिंदी)' : (nextLang === 'HI' ? 'Hindi (हिंदी)' : 'English');
+      showToast(`🌐 Instant Language Switcher: Question #${activeCbtQIndex + 1} switched to ${modeDesc}`);
     }
 
 export function toggleCbtStrictSectionalLockSimulation() {
@@ -1996,9 +2002,6 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
 
           const nowMs = Date.now();
           const liveDeltaSec = portalState.cbtCurrentQuestionEnteredAtMs > 0 ? Math.max(0, Math.round((nowMs - portalState.cbtCurrentQuestionEnteredAtMs) / 1000)) : 0;
-          const totalOnQ = (cbtQuestionTimeSpentSecMap[activeCbtQIndex] || 0) + liveDeltaSec;
-          const qTimeBadge = document.getElementById('cbt-q-time-spent-badge');
-          if (qTimeBadge) qTimeBadge.innerText = `Time on Q: ${totalOnQ}s`;
 
           if ((liveEndRemainingAtStartMs !== null && (nowPerf - cbtStartPerfMs) >= liveEndRemainingAtStartMs) || (window.activeScheduledLiveTestEndTime && Date.now() >= window.activeScheduledLiveTestEndTime)) {
             clearInterval(portalState.cbtTimerInterval);
@@ -2114,7 +2117,7 @@ export function renderCbtQuestion() {
         : activeCbtLang;
       const isTcsModeNow = window._rpActiveCbtInterfaceTheme === 'tcs';
       if (tcsLangLbl) {
-        tcsLangLbl.innerText = effectiveQLang === 'HI' ? 'हिंदी ⇄ EN' : 'EN ⇄ हिंदी';
+        tcsLangLbl.innerText = getCbtLanguageButtonLabel(effectiveQLang);
       }
 
       const normSec = String(q.section || '').trim().toLowerCase();
@@ -2138,19 +2141,22 @@ export function renderCbtQuestion() {
           timerPrefixEl.textContent = `PART-${String.fromCharCode(65 + (partIdx % 26))} Time Left`;
         }
       }
-      const qTimeBadge = document.getElementById('cbt-q-time-spent-badge');
-      if (qTimeBadge) qTimeBadge.innerText = `${spentSoFar}s`;
       if (conceptBadge && typeof window.classifyCbtQuestionSubTopic === 'function') {
         try {
           conceptBadge.innerHTML = `<i class="fa-solid fa-tag"></i> ${escapeHtml(String(window.classifyCbtQuestionSubTopic(q) || q.section || 'General'))}`;
         } catch (_cErr) {}
       }
-      const fullQText = String(effectiveQLang === 'HI' ? (q.qHi || q.qEn || q.q || '') : (q.qEn || q.q || '')).trim();
-      const explicitPassage = String(
-        effectiveQLang === 'HI'
-          ? (q.passageHi || q.passage || q.passageEn || q.comprehension || q.context || q.clozePassage || q.direction || q.directions || '')
-          : (q.passageEn || q.passage || q.comprehension || q.context || q.clozePassage || q.direction || q.directions || '')
-      ).trim();
+      const displayQ = formatCbtQuestionDisplay({
+        q: String(q.qEn || q.q || ''),
+        qHi: String(q.qHi || ''),
+        passage: String(q.passageEn || q.passage || q.comprehension || q.context || q.clozePassage || q.direction || q.directions || ''),
+        passageHi: String(q.passageHi || ''),
+        options: Array.isArray(q.optionsEn) ? q.optionsEn : (q.options || []),
+        optionsHi: Array.isArray(q.optionsHi) ? q.optionsHi : []
+      }, effectiveQLang);
+
+      const fullQText = displayQ.stemSecondary ? `${displayQ.stemPrimary}\n${displayQ.stemSecondary}` : displayQ.stemPrimary;
+      const explicitPassage = displayQ.passageSecondary ? `${displayQ.passagePrimary}\n${displayQ.passageSecondary}` : displayQ.passagePrimary;
 
       let passageBodyText = explicitPassage;
       let questionStemText = fullQText;
@@ -2245,20 +2251,20 @@ export function renderCbtQuestion() {
       if (posBadge) posBadge.innerText = portalState.activeCbtTest.positiveMarks !== undefined && portalState.activeCbtTest.positiveMarks !== null ? `+${portalState.activeCbtTest.positiveMarks}` : 'Rule Not Set';
       if (negBadge) negBadge.innerText = portalState.activeCbtTest.negativeMarks !== undefined && portalState.activeCbtTest.negativeMarks !== null ? `-${portalState.activeCbtTest.negativeMarks}` : 'Rule Not Set';
 
-      const rawOptions = effectiveQLang === 'HI' ? (q.optionsHi || q.optionsEn || q.options || []) : (q.optionsEn || q.options || []);
-      const options = Array.isArray(rawOptions) ? rawOptions : [];
+      const options = displayQ.options;
       const selectedOpt = cbtUserResponses[activeCbtQIndex];
 
       const optContainer = document.getElementById('cbt-options-list') || document.getElementById('cbt-options-container');
       if (optContainer) {
         optContainer.style.setProperty('font-size', activeCbtFontSize + 'px', 'important');
-        optContainer.innerHTML = options.map((optText, optIdx) => {
+        optContainer.innerHTML = options.map((optItem, optIdx) => {
           const isChecked = selectedOpt === optIdx;
-          const safeOptText = escapeHtml(String(optText ?? ''));
+          const safeOptPrimary = escapeHtml(String(optItem?.primary ?? ''));
+          const safeOptSecondary = optItem?.secondary ? escapeHtml(String(optItem.secondary)) : '';
           return `
             <label class="cbt-option-label" onclick="selectCbtOption(${optIdx})" style="display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; border: 1.5px solid ${isChecked ? 'var(--primary)' : 'var(--border)'}; background: ${isChecked ? 'rgba(79,70,229,0.08)' : 'var(--background)'}; cursor: pointer; font-weight: ${isChecked ? '700' : '500'}; font-size: ${activeCbtFontSize}px; line-height: 1.5; transition: all 0.15s;">
               <input type="radio" name="cbt_opt" ${isChecked ? 'checked' : ''} style="width: 17px; height: 17px; flex-shrink: 0; pointer-events: none;">
-              <span class="cbt-option-text" style="font-size: ${activeCbtFontSize}px;"><strong>(${String.fromCharCode(65 + optIdx)})</strong> ${safeOptText}</span>
+              <span class="cbt-option-text" style="font-size: ${activeCbtFontSize}px;"><strong>(${String.fromCharCode(65 + optIdx)})</strong> ${safeOptPrimary}${safeOptSecondary ? `<br><small style="color:var(--text-muted); font-weight:600;">${safeOptSecondary}</small>` : ''}</span>
             </label>
           `;
         }).join('');
@@ -2795,7 +2801,12 @@ export async function submitCbtExam(forceAutoSubmit = false) {
               cbtAnswerMap[qIdx] = qr.userChoice;
             }
           });
-          const sectionBreakdown = computeCbtSectionTimeAnalytics(cbtQuestionsReview, cbtAnswerMap, cbtSectionSecondsMap);
+          const negPerWrong = Math.max(0, Number(portalState.activeCbtTest?.negativeMarks ?? 0.25) || 0);
+          const sectionBreakdown = computeCbtSectionTimeAnalytics(cbtQuestionsReview, cbtAnswerMap, cbtSectionSecondsMap).map((sb) => {
+            const wrongCnt = Math.max(0, Number(sb.attempted || 0) - Number(sb.correct || 0));
+            const negLost = Number((wrongCnt * negPerWrong).toFixed(2));
+            return { ...sb, wrong: wrongCnt, negativeMarksLost: negLost };
+          });
           const allHistPool = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [];
           const peerPool = Array.isArray(portalState.globalData?.history) && portalState.globalData.history.length > 0
             ? portalState.globalData.history
@@ -2834,13 +2845,13 @@ export async function submitCbtExam(forceAutoSubmit = false) {
             secInsightParts.push(`Needs accuracy focus: <strong>${escapeHtml(weakestSec.section)}</strong> (${weakestSec.accuracyPct}%)`);
           }
           const secTableHtml = sectionBreakdown.length > 0 ? `
-            <div style="width:100%; max-width:720px; text-align:left; margin-top:6px; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--background);">
+            <div style="width:100%; max-width:780px; text-align:left; margin-top:6px; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--background);">
               <div style="padding:8px 12px; font-size:12px; font-weight:800; color:var(--secondary); border-bottom:1px solid var(--border);"><i class="fa-solid fa-stopwatch" style="color:var(--primary);"></i> Section-Wise Time Management &amp; Accuracy Analytics</div>
               <div style="overflow-x:auto;">
                 <table style="width:100%; border-collapse:collapse; font-size:11.5px;">
-                  <thead><tr style="background:var(--surface); border-bottom:1px solid var(--border);"><th style="padding:6px 10px;">Section</th><th style="padding:6px 10px;">Time Spent</th><th style="padding:6px 10px;">Avg / Q</th><th style="padding:6px 10px;">Attempted</th><th style="padding:6px 10px;">Correct</th><th style="padding:6px 10px;">Accuracy</th></tr></thead>
+                  <thead><tr style="background:var(--surface); border-bottom:1px solid var(--border);"><th style="padding:6px 10px;">Section</th><th style="padding:6px 10px;">Time Spent</th><th style="padding:6px 10px;">Avg / Q</th><th style="padding:6px 10px;">Attempted</th><th style="padding:6px 10px;">Correct</th><th style="padding:6px 10px;">Wrong</th><th style="padding:6px 10px;">Neg Marks Lost</th><th style="padding:6px 10px;">Accuracy</th></tr></thead>
                   <tbody>
-                    ${sectionBreakdown.map((sb) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 10px; font-weight:700;">${escapeHtml(sb.section)}</td><td class="mono-num" style="padding:6px 10px; color:var(--primary); font-weight:800; font-variant-numeric:tabular-nums;">${sb.timeMinutes} min (${sb.timeSeconds}s)</td><td class="mono-num" style="padding:6px 10px; font-variant-numeric:tabular-nums;">${sb.avgSecPerQuestion}s</td><td class="mono-num" style="padding:6px 10px; font-variant-numeric:tabular-nums;">${sb.attempted}/${sb.totalQuestions}</td><td class="mono-num" style="padding:6px 10px; color:#059669; font-weight:700; font-variant-numeric:tabular-nums;">${sb.correct}</td><td class="mono-num" style="padding:6px 10px; font-weight:800; font-variant-numeric:tabular-nums;">${sb.accuracyPct}%</td></tr>`).join('')}
+                    ${sectionBreakdown.map((sb) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 10px; font-weight:700;">${escapeHtml(sb.section)}</td><td class="mono-num" style="padding:6px 10px; color:var(--primary); font-weight:800; font-variant-numeric:tabular-nums;">${sb.timeMinutes} min (${sb.timeSeconds}s)</td><td class="mono-num" style="padding:6px 10px; font-variant-numeric:tabular-nums;">${sb.avgSecPerQuestion}s</td><td class="mono-num" style="padding:6px 10px; font-variant-numeric:tabular-nums;">${sb.attempted}/${sb.totalQuestions}</td><td class="mono-num" style="padding:6px 10px; color:#059669; font-weight:700; font-variant-numeric:tabular-nums;">${sb.correct}</td><td class="mono-num" style="padding:6px 10px; color:#dc2626; font-weight:700; font-variant-numeric:tabular-nums;">${sb.wrong}</td><td class="mono-num" style="padding:6px 10px; color:#b91c1c; font-weight:800; font-variant-numeric:tabular-nums;">-${sb.negativeMarksLost}</td><td class="mono-num" style="padding:6px 10px; font-weight:800; font-variant-numeric:tabular-nums;">${sb.accuracyPct}%</td></tr>`).join('')}
                   </tbody>
                 </table>
               </div>

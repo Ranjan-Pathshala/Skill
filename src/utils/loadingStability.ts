@@ -382,7 +382,6 @@ export const NON_LOCKING_FLOATING_OVERLAY_IDS = [
   'pwa-install-banner',
   'bg-sync-status-pill',
   'top-sync-progress-bar',
-  'floating-whatsapp-help-btn',
   'shorthand-outline-hover-tooltip',
 ] as const;
 

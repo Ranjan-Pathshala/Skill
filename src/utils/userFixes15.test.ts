@@ -624,7 +624,7 @@ test('Admin single-row pagination, responsive Maintenance grid, User role alerts
   assert.ok(authJs.includes("else if (roleLow === 'user' || roleLow === 'student' || roleLow === 'member' || !roleLow) roleKey = 'user';"));
   assert.ok(codeGs.includes("'ALERT_USER_ENABLED': ['user', 'enabled']"));
   assert.ok(codeGs.includes("if (!rk || rk === 'student' || rk === 'member') rk = 'user';"));
-  assert.ok(codeGs.includes('allowUserWeeklyEmail') && codeGs.includes('allowUserLiveTestEmail') && codeGs.includes('allowUserAcctEmail'));
+  assert.ok(codeGs.includes('allowUserLiveTestEmail') && codeGs.includes('allowUserAcctEmail'));
   assert.ok(codeGs.includes('roleAlertCfgSingle') && codeGs.includes('allowWelcomeEmailCsv'));
 
   // 4. 1-Click CBT Question / Answer Key Issue Report inside post-exam review cards (+ closes active CBT overlay cleanly)

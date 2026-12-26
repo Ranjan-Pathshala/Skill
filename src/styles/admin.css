@@ -53,28 +53,6 @@
       box-shadow: 0 2px 8px var(--shadow);
     }
 
-/* Subtle shadow and scale transition effect on KPI strip metrics in #admin-sub-analytics */
-    #admin-sub-analytics #admin-telemetry-kpi-strip {
-      padding: 6px 4px 10px 4px;
-    }
-
-#admin-sub-analytics #admin-telemetry-kpi-strip > .card {
-      position: relative;
-      cursor: pointer;
-      transform: none;
-      box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.14), 0 2px 6px -1px rgba(15, 23, 42, 0.08);
-      transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1), filter 0.22s ease !important;
-    }
-
-#admin-sub-analytics #admin-telemetry-kpi-strip > .card:hover,
-    #admin-sub-analytics #admin-telemetry-kpi-strip > .card:focus-visible {
-      transform: translateY(-2px) !important;
-      z-index: 10;
-      box-shadow: 0 16px 32px -8px rgba(15, 23, 42, 0.28), 0 8px 16px -4px rgba(37, 99, 235, 0.22) !important;
-      filter: brightness(1.03);
-      outline: none;
-    }
-
 /* Requirement #9 & #17: Enhanced PC / Desktop Grid Alignment for Admin Evaluation Tab, Steno Shala Dictation Room & Touch-Typing Studio */
     @media (min-width: 1024px) {
       #admin-sub-evaluation {
@@ -522,8 +500,6 @@ body.dark-mode #view-admin #admin-main-subtab-bar .subtab-btn,
 
 /* Module Semantic Accents */
   #admin-main-subtab-bar .subtab-btn[data-admin-subtab="content"] { --tab-accent: #4f46e5; --tab-accent-bg: rgba(79,70,229,0.12); --tab-grad: linear-gradient(135deg,#4f46e5,#2563eb); --tab-shadow: rgba(79,70,229,0.58); }
-
-#admin-main-subtab-bar .subtab-btn[data-admin-subtab="analytics"] { --tab-accent: #0284c7; --tab-accent-bg: rgba(2,132,199,0.12); --tab-grad: linear-gradient(135deg,#0284c7,#06b6d4); --tab-shadow: rgba(2,132,199,0.55); }
 
 #admin-main-subtab-bar .subtab-btn[data-admin-subtab="batch-discussion"] { --tab-accent: #7c3aed; --tab-accent-bg: rgba(124,58,237,0.12); --tab-grad: linear-gradient(135deg,#7c3aed,#a855f7); --tab-shadow: rgba(124,58,237,0.55); }
 

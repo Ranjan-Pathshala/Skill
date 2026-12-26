@@ -89,8 +89,6 @@ test('backend/Code.gs sheet safety invariants: zero clearContents, locked writes
     'runScheduledDailyCategoryDigestTrigger',
     'runScheduledDailyTelegramDigestTrigger',
     'runScheduledDailyEmailDigestTrigger',
-    'runScheduledWeeklyEmailReportTrigger',
-    'runScheduledWeeklyTelegramReportTrigger',
     'runMonthlyActivityLogsArchivalTrigger',
     'runScheduledCloudSpreadsheetBackupTrigger',
     'runScheduledTestHistoryArchivalTrigger',
@@ -479,7 +477,7 @@ test('Final 9-point pre-launch checklist invariants', () => {
   // 5 & 6. Landscape Touch-Typing Studio + Compact Dashboard Live Strip
   const examsCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/exams.css'), 'utf8');
   assert.ok(examsCss.includes('@media (orientation: landscape) and (max-height: 360px)'), 'exams.css must protect landscape typing boxes when on-screen keyboard shrinks height');
-  assert.ok(mediaSrc.includes("const dashStripEl = document.getElementById('dashboard-live-tests-strip');") && mediaSrc.includes("dashStripEl.style.display = 'none';"), 'Dashboard must hide Live Contests cards while keeping Live Tests tab intact');
+  assert.ok(!mediaSrc.includes('dashboard-live-tests-strip'), 'Dead #dashboard-live-tests-strip code must be completely deleted');
   assert.ok(mediaSrc.includes('renderDedicatedLiveTestsTab()'), 'Dedicated Live Tests tab must continue rendering live tests');
 
   // 7 & 8. Bounded Admin Materials Actions & Complete Hydrated Material Preview

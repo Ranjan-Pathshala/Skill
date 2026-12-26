@@ -30,6 +30,11 @@ import { buildProtectedMediaProxyUrl } from '../utils/mediaProxy.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
+import {
+  validateIndianPincode,
+  computeBookShippingBreakdown,
+  buildCourierPackingSlipHtml
+} from '../utils/bookShipping.ts';
 
 const BOOK_WISHLIST_STORAGE_KEY = 'rp_book_wishlist_v1';
 
@@ -1417,6 +1422,13 @@ function updateBookCheckoutTotalDisplay(book) {
     badgeEl.textContent = discountAmount > 0 ? `(MRP ₹${formatInr(basePrice)} · Saved ₹${formatInr(discountAmount)})` : '';
   }
 
+  const shipSummaryEl = document.getElementById('book-checkout-shipping-summary');
+  if (shipSummaryEl) {
+    const shipInfo = computeBookShippingBreakdown(netPrice, _selectedCheckoutFormat);
+    shipSummaryEl.textContent = shipInfo.summaryText;
+    shipSummaryEl.style.display = shipInfo.requiresPhysicalDelivery ? 'block' : 'none';
+  }
+
   const isFreeNow = Number(netPrice || 0) <= 0;
   if (utrGroup) utrGroup.style.display = isFreeNow ? 'none' : 'block';
   if (isFreeNow) {
@@ -1727,10 +1739,16 @@ export async function submitBookStoreOrder() {
     const addr = String(document.getElementById('book-ship-address')?.value || '').trim();
     shippingCity = String(document.getElementById('book-ship-city')?.value || '').trim();
     shippingState = String(document.getElementById('book-ship-state')?.value || '').trim();
-    shippingPincode = String(document.getElementById('book-ship-pincode')?.value || '').trim();
-    if (!shippingName || !shippingPhone || !addr || !shippingCity || !shippingState || !shippingPincode) {
-      return showToast('Please fill all Physical Delivery Address fields (including City and State).', 'error');
+    const rawPin = String(document.getElementById('book-ship-pincode')?.value || '').trim();
+    if (!shippingName || !shippingPhone || !addr || !shippingCity || !shippingState || !rawPin) {
+      return showToast('Please fill all Physical Delivery Address fields (including City, State & 6-digit PIN Code).', 'error');
     }
+    const pinCheck = validateIndianPincode(rawPin);
+    if (!pinCheck.valid) {
+      document.getElementById('book-ship-pincode')?.focus();
+      return showToast(pinCheck.reason, 'error');
+    }
+    shippingPincode = pinCheck.normalized;
     shippingAddress = `${addr}, ${shippingCity}, ${shippingState}`;
   }
 
@@ -2029,7 +2047,8 @@ export function filterAdminBookOrders() {
           <div style="display:flex; gap:4px; flex-wrap:wrap;">
             <button type="button" class="btn btn-success btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Approved')">Approve</button>
             ${isPhys ? `<button type="button" class="btn btn-primary btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Shipped')">Shipped</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Delivered')">Delivered</button>` : ''}
+            <button type="button" class="btn btn-outline btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Delivered')">Delivered</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="openCourierPackingSlipModal('${escapeHtml(oid)}')"><i class="fa-solid fa-print"></i> Packing Slip</button>` : ''}
             <button type="button" class="btn btn-danger btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Rejected')">Reject</button>
             ${refundSt.toLowerCase() === 'requested' ? `
               <button type="button" class="btn btn-sm" style="background:#f59e0b; color:#fff; border:none;" onclick="reviewAdminBookRefund('${escapeHtml(oid)}', 'Approved')">Approve Refund</button>
@@ -2040,6 +2059,35 @@ export function filterAdminBookOrders() {
   }).join('');
 }
 window.filterAdminBookOrders = filterAdminBookOrders;
+
+export function openCourierPackingSlipModal(orderId) {
+  const cleanId = String(orderId || '').trim();
+  const order = _adminBookOrdersList.find((o) => String(o.orderId || o.OrderID || '').trim() === cleanId);
+  if (!order) {
+    showToast('Book order not found for packing slip.', 'error');
+    return;
+  }
+  const modal = document.getElementById('rp-courier-packing-slip-modal');
+  const body = document.getElementById('rp-courier-packing-slip-body');
+  if (!modal || !body) {
+    showToast('Packing slip modal could not be initialized.', 'error');
+    return;
+  }
+  body.innerHTML = buildCourierPackingSlipHtml(order);
+  modal.style.display = 'flex';
+}
+window.openCourierPackingSlipModal = openCourierPackingSlipModal;
+
+export function closeCourierPackingSlipModal() {
+  const modal = document.getElementById('rp-courier-packing-slip-modal');
+  if (modal) modal.style.display = 'none';
+}
+window.closeCourierPackingSlipModal = closeCourierPackingSlipModal;
+
+export function printCourierPackingSlip() {
+  if (typeof window.print === 'function') window.print();
+}
+window.printCourierPackingSlip = printCourierPackingSlip;
 
 export async function saveAdminBookOrderTracking(orderId) {
   return rpWithActionLock(`book_track_${orderId}`, null, async () => {

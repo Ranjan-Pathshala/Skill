@@ -182,10 +182,9 @@ test('Profile, Enrolled Batches, Buy Plans, Fee History & Receipt Modal refactor
   assert.ok(profileHtml.includes('class="rp-perm-grid-2x2"'));
   assert.ok(profileHtml.includes('id="rp-perm-btn-notif"') && profileHtml.includes('id="rp-perm-btn-clip"'));
   assert.ok(commJs.includes('Enabled <i class="fa-solid fa-check"></i>') && commJs.includes("btn.classList.add('is-enabled')"));
-  assert.ok(profileHtml.includes('Uses your own contact details by default unless you enter separate parent/guardian details below.'));
   assert.ok(!profileHtml.includes('id="prof-parent-fallback-badge"') && !profileHtml.includes('id="prof-parent-same-tick-box"'));
-  assert.ok(profileHtml.includes('id="prof-parent-save-btn"') && profileHtml.includes('disabled onclick="saveParentDetailsFromProfile()"'));
-  assert.ok(dashJs.includes('window.updateParentDetailsSaveButtonState = updateParentDetailsSaveButtonState'));
+  assert.ok(!profileHtml.includes('id="prof-parent-save-btn"') && !profileHtml.includes('saveParentDetailsFromProfile'));
+  assert.ok(!dashJs.includes('updateParentDetailsSaveButtonState'));
 
   // Part 2: Enrolled Batches & Floating Sync Pill
   assert.ok(feesJs.includes('window.openEnrolledBatchWorkspace = function'));

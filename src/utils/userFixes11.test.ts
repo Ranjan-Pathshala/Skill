@@ -38,9 +38,9 @@ test('Fix 2: Help Desk / Feedback page copy, icons, attachment support, contact 
     'Subtitle must use natural sentence case'
   );
   assert.ok(
-    feedbackHtml.includes('Prefer WhatsApp or Email; call only for urgent issues.') &&
+    feedbackHtml.includes('Prefer Email or In-App Ticket; call only for urgent issues.') &&
     !feedbackHtml.includes('Avoid Calls.'),
-    'Contact note must advise Prefer WhatsApp or Email; call only for urgent issues.'
+    'Contact note must advise Prefer Email or In-App Ticket; call only for urgent issues.'
   );
   assert.ok(feedbackHtml.includes('id="fb-attachment-input"'), 'Feedback form must include optional file/screenshot attachment input');
 

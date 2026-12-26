@@ -133,7 +133,7 @@ test('AuditFix 7: Marking a weak outline as Fixed saves timestamps and syncs imm
 
   assert.ok(weakJs.includes('item.masteredAtMs = item.mastered ? nowMs : 0;') && weakJs.includes('item.updatedAtMs = nowMs;'), 'toggleWeakOutlineMastered must stamp masteredAtMs & updatedAtMs');
   assert.ok(weakJs.includes('window.saveWeakOutlinesVault(vault, { immediate: true });'), 'Toggling Fixed must trigger immediate cloud flush');
-  assert.ok(modalsHtml.includes('id="pitman-inspector-master-toggle-btn"'), 'Weak outline inspector modal must have direct Mark as Fixed toggle button');
+  assert.ok(!modalsHtml.includes('id="pitman-inspector-master-toggle-btn"') && !modalsHtml.includes('id="weak-outlines-vault-modal"'), 'Removed Pitman inspector modal must stay deleted');
   assert.ok(apiJs.includes('masteredAtMs:'), 'Cloud weak vault merge must reconcile mastered state via timestamps');
   assert.ok(codeGs.includes('MasteredAtMs') && codeGs.includes('UpdatedAtMs'), 'Apps Script USER_WEAK_VAULT sheet must persist MasteredAtMs and UpdatedAtMs columns');
 });

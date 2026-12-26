@@ -109,8 +109,6 @@ test('Items 9 & 10: Admin Scheduled Alerts subtab consolidates all alert schedul
     'suite-telegram-auto-send-toggle',
     'admin-daily-report-tg-chk',
     'admin-daily-report-email-chk',
-    'admin-auto-weekly-report-all-chk',
-    'admin-auto-weekly-report-tg-chk',
     'admin-live-rank-tg-chk',
     'admin-live-rank-email-chk',
     'auto-status-liveTestReminders',

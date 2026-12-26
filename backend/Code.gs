@@ -269,7 +269,14 @@ function runWithScriptLockAndDb_(lockTimeoutMs, fn) {
     if (!alreadyLocked) {
       localLock = LockService.getScriptLock();
       if (!localLock.tryLock(lockTimeoutMs || 25000)) {
-        return { skipped: true, reason: 'Could not acquire script lock before timeout.' };
+        return {
+          success: false,
+          busy: true,
+          retryAfterMs: 2500,
+          skipped: true,
+          reason: 'Could not acquire script lock before timeout.',
+          message: 'Server busy saving concurrent sheet edits — retrying automatically in 2–3 seconds.'
+        };
       }
       DbConnectionManager.setWriteLocked(true);
     }
@@ -356,8 +363,6 @@ var WRITE_ACTIONS = {
   'submitOutlineRequest': true,
   'applyEnrollmentValidity': true,
   'updateOwnContactBeforeVerify': true,
-  'sendMobileVerificationOtp': true,
-  'verifyMobileOtp': true,
   'resolveOutlineRequest': true,
   'replyWordOutlineRequest': true,
   'revokeUnpaidStaffBatches': true,
@@ -366,7 +371,6 @@ var WRITE_ACTIONS = {
   'deleteShorthandPad': true,
   'saveShorthandPadAnnotation': true,
   'saveBatchValidityMap': true,
-  'saveParentDetails': true,
   'saveFeeConfig': true,
   'submitStudentFeePayment': true,
   'verifyFeePayment': true,
@@ -387,7 +391,6 @@ var WRITE_ACTIONS = {
   'saveLiveRankAutoConfig': true,
   'saveExamDraft': true,
   'clearExamDraft': true,
-  'saveMandatoryMobileVerificationSetting': true,
   'saveBook': true,
   'saveBookCoupons': true,
   'deleteBook': true,
@@ -401,7 +404,16 @@ var WRITE_ACTIONS = {
   'saveLiveClasses': true,
   'recordLiveClassJoin': true,
   'saveStaffSecuritySettings': true,
-  'sendPlanExpiryRemindersNow': true
+  'sendPlanExpiryRemindersNow': true,
+  'staffCheckInOut': true,
+  'resolveOverdueStaffShift': true,
+  'saveAdminSuitePrefs': true,
+  'saveSharedHoliday': true,
+  'deleteSharedHoliday': true,
+  'pushServerTrashItem': true,
+  'restoreServerTrashItem': true,
+  'emptyServerTrashBin': true,
+  'saveSharedQuickReplies': true
 };
 
 var _rpPostLockTasks = [];
@@ -487,11 +499,9 @@ function dispatchPortalAction(action, payload) {
       'signup': true,
       'logout': true,
       'verifyMfaOtp': true,
-      'verifyMobileOtp': true,
       'forgetPassword': true,
       'updateProfile': true,
-      'sendMfaOtp': true,
-      'sendMobileVerificationOtp': true
+      'sendMfaOtp': true
     };
     var reqDedupId = String((payload && payload._requestId) || '').trim();
     var dedupCacheKey = (reqDedupId && WRITE_ACTIONS[action] && !NO_DEDUP_ACTIONS[action])
@@ -529,7 +539,12 @@ function dispatchPortalAction(action, payload) {
       lock = LockService.getScriptLock();
       var lockTimeoutMs = (action === 'saveTestHistory') ? 18000 : 12000;
       if (!lock.tryLock(lockTimeoutMs)) {
-        return { success: false, message: 'Server Busy Now... Please Try Again Shortly.' };
+        return {
+          success: false,
+          busy: true,
+          retryAfterMs: 2500,
+          message: 'Server busy saving concurrent sheet edits — retrying automatically in 2–3 seconds.'
+        };
       }
       DbConnectionManager.setWriteLocked(true);
     }
@@ -555,7 +570,6 @@ function dispatchPortalAction(action, payload) {
       'getMaterials': true,
       'verifySession': true,
       'verifySessionToken': true,
-      'getMandatoryMobileVerificationSetting': true,
       'getBooks': true,
       'getBookCoupons': true,
       'validateBookCoupon': true,
@@ -584,7 +598,6 @@ function dispatchPortalAction(action, payload) {
       'createSpreadsheetBackup': true,
       'setupDailyDigestTrigger': true,
       'sendDailyCategoryTestReport': true,
-      'sendWeeklyReportToAll': true,
       'archiveOldTestHistoryRows': true,
       'saveFeeInstallmentRecord': true,
       'getFeeInstallmentLedger': true,
@@ -620,7 +633,6 @@ function dispatchPortalAction(action, payload) {
       'configureSystemAutomationTriggers': true,
       'publishLiveTestRankList': true,
       'saveLiveRankAutoConfig': true,
-      'saveMandatoryMobileVerificationSetting': true,
       'reviewShorthandPad': true,
       'deleteShorthandPad': true,
       'resolveOutlineRequest': true,
@@ -646,7 +658,8 @@ function dispatchPortalAction(action, payload) {
       'restoreServerTrashItem': true,
       'emptyServerTrashBin': true,
       'getSharedQuickReplies': true,
-      'saveSharedQuickReplies': true
+      'saveSharedQuickReplies': true,
+      'resolveOverdueStaffShift': true
     };
     var SUPERADMIN_ONLY_ACTIONS = {
       'createSpreadsheetBackup': true,
@@ -655,7 +668,6 @@ function dispatchPortalAction(action, payload) {
       'saveTelegramWebhookConfig': true,
       'configureSystemAutomationTriggers': true,
       'saveContentAutoDeletePolicy': true,
-      'saveMandatoryMobileVerificationSetting': true,
       'saveStaffSecuritySettings': true,
       'archiveOldTestHistoryRows': true,
       'archiveOldActivityLogs': true,
@@ -671,7 +683,8 @@ function dispatchPortalAction(action, payload) {
       'saveEvaluationRules': true,
       'saveBookCoupons': true,
       'manageSubtab': true,
-      'revokeUnpaidStaffBatches': true
+      'revokeUnpaidStaffBatches': true,
+      'resolveOverdueStaffShift': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
       'updateProfile': true,
@@ -688,9 +701,6 @@ function dispatchPortalAction(action, payload) {
       'getFeedbackHistory': true,
       'uploadShorthandPad': true,
       'updateOwnContactBeforeVerify': true,
-      'sendMobileVerificationOtp': true,
-      'verifyMobileOtp': true,
-      'saveParentDetails': true,
       'submitStudentFeePayment': true,
       'validateFeeCoupon': true,
       'getFeeLedger': true,
@@ -849,12 +859,6 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'clearExamDraft':
         response = handleClearExamDraft(payload);
-        break;
-      case 'getMandatoryMobileVerificationSetting':
-        response = handleGetMandatoryMobileVerificationSetting(payload);
-        break;
-      case 'saveMandatoryMobileVerificationSetting':
-        response = handleSaveMandatoryMobileVerificationSetting(payload);
         break;
       case 'signup':
         response = handleSignup(payload);
@@ -1060,9 +1064,6 @@ function dispatchPortalAction(action, payload) {
       case 'setupDailyDigestTrigger':
         response = handleSetupDailyDigestTrigger(payload);
         break;
-      case 'sendWeeklyReportToAll':
-        response = handleSendWeeklyReportToAll(payload);
-        break;
       case 'archiveOldTestHistoryRows':
         response = handleArchiveOldTestHistoryRows(payload);
         break;
@@ -1128,12 +1129,6 @@ function dispatchPortalAction(action, payload) {
       case 'updateOwnContactBeforeVerify':
         response = handleUpdateOwnContactBeforeVerify(payload);
         break;
-      case 'sendMobileVerificationOtp':
-        response = handleSendMobileVerificationOtp(payload);
-        break;
-      case 'verifyMobileOtp':
-        response = handleVerifyMobileOtp(payload);
-        break;
       case 'sendBulkVerificationReminders':
         response = handleSendBulkVerificationReminders(payload);
         break;
@@ -1157,9 +1152,6 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'saveBatchValidityMap':
         response = handleSaveBatchValidityMap(payload);
-        break;
-      case 'saveParentDetails':
-        response = handleSaveParentDetails(payload);
         break;
       case 'saveFeeConfig':
         response = handleSaveFeeConfig(payload);
@@ -1290,6 +1282,9 @@ function dispatchPortalAction(action, payload) {
       case 'getStaffAttendanceLogs':
         response = handleGetStaffAttendanceLogs(payload);
         break;
+      case 'resolveOverdueStaffShift':
+        response = handleResolveOverdueStaffShift(payload);
+        break;
       case 'getSharedHolidays':
         response = handleGetSharedHolidays(payload);
         break;
@@ -1394,49 +1389,6 @@ function isPrimarySuperadminEmail(email) {
 }
 
 var BACKEND_SCHEMA_VERSION = '2026.12.25-free-v1';
-
-function isMandatoryMobileVerificationEnabled() {
-  try {
-    var settings = getSheetData('SETTINGS');
-    for (var i = 0; i < settings.length; i++) {
-      var k = String(settings[i].Key || '').toUpperCase().trim();
-      if (k === 'MANDATORY_MOBILE_VERIFICATION') {
-        var v = String(settings[i].Value || '').toLowerCase().trim();
-        return v === 'true' || v === 'yes' || v === '1' || v === 'on';
-      }
-    }
-  } catch (e) {}
-  return false;
-}
-
-function handleGetMandatoryMobileVerificationSetting(payload) {
-  return {
-    success: true,
-    enabled: isMandatoryMobileVerificationEnabled(),
-    whatsappConfigured: false,
-    backendSchemaVersion: BACKEND_SCHEMA_VERSION
-  };
-}
-
-function handleSaveMandatoryMobileVerificationSetting(payload) {
-  var enabled = payload && (payload.enabled === true || String(payload.enabled).toLowerCase() === 'true' || String(payload.enabled) === '1' || String(payload.enabled).toLowerCase() === 'yes');
-  upsertSettingScalar('MANDATORY_MOBILE_VERIFICATION', enabled ? 'true' : 'false');
-  upsertSettingScalar('REQUIRE_WHATSAPP_OTP_ON_SIGNUP', enabled ? 'true' : 'false');
-  try {
-    PropertiesService.getScriptProperties().setProperty('REQUIRE_WHATSAPP_OTP_ON_SIGNUP', enabled ? 'true' : 'false');
-  } catch (_pe) {}
-  handleLogActivity({
-    userId: payload._verifiedUserId || 'ADMIN',
-    userName: payload.actorName || 'Admin/Superadmin',
-    activityType: 'MOBILE_VERIFY_TOGGLE',
-    details: 'Mandatory Mobile Verification turned ' + (enabled ? 'ON' : 'OFF')
-  });
-  return {
-    success: true,
-    enabled: enabled,
-    message: 'Mandatory Mobile Verification is now ' + (enabled ? 'ENABLED' : 'DISABLED') + ' across Login, Sign-Up, and Profile.'
-  };
-}
 
 function mapMaterialTypeToSpecialCourseModule_(rawType) {
   var t = String(rawType || '').toLowerCase().replace(/[-_\s]/g, '').trim();
@@ -2118,13 +2070,14 @@ function parseTelegramConfigSettings(settingsData) {
         k === 'TELEGRAM_AUTO_SEND' || k === 'TELEGRAM_AUTO_TIME' ||
         k === 'EMAIL_AUTO_SEND_ENABLED' || k === 'EMAIL_AUTO_TIME' ||
         k === 'TELEGRAM_AUTO_PING_HOMEWORK' ||
-        k === 'TELEGRAM_AUTO_PING_LIVETESTS' || k === 'TELEGRAM_UPDATED_AT') {
+        k === 'TELEGRAM_AUTO_PING_LIVETESTS' || k === 'TELEGRAM_AUTO_INVITE_NEW_USERS' ||
+        k === 'TELEGRAM_AUTO_INVITE_BATCH_JOIN' || k === 'TELEGRAM_UPDATED_AT') {
       kv[k] = v;
     } else if (k === 'TELEGRAM_WEBHOOK_CONFIG_JSON' && v && v !== '-') {
       legacyCfg = parseReadableSheetData(v, {}) || {};
     }
   }
-  var hasScalar = kv.hasOwnProperty('TELEGRAM_CHANNEL_LINK') || kv.hasOwnProperty('TELEGRAM_CHAT_ID') || kv.hasOwnProperty('TELEGRAM_ENABLED') || kv.hasOwnProperty('TELEGRAM_AUTO_TIME') || kv.hasOwnProperty('EMAIL_AUTO_SEND_ENABLED') || kv.hasOwnProperty('EMAIL_AUTO_TIME');
+  var hasScalar = kv.hasOwnProperty('TELEGRAM_CHANNEL_LINK') || kv.hasOwnProperty('TELEGRAM_CHAT_ID') || kv.hasOwnProperty('TELEGRAM_ENABLED') || kv.hasOwnProperty('TELEGRAM_AUTO_TIME') || kv.hasOwnProperty('EMAIL_AUTO_SEND_ENABLED') || kv.hasOwnProperty('EMAIL_AUTO_TIME') || kv.hasOwnProperty('TELEGRAM_AUTO_INVITE_NEW_USERS') || kv.hasOwnProperty('TELEGRAM_AUTO_INVITE_BATCH_JOIN');
   var rawCfg = legacyCfg || {};
   var secureTok = getSecureTelegramBotToken();
   if (!secureTok && rawCfg && rawCfg.botToken) {
@@ -2163,6 +2116,8 @@ function parseTelegramConfigSettings(settingsData) {
     emailAutoTime: extractHhMmFromSheetValue_(kv.EMAIL_AUTO_TIME) || extractHhMmFromSheetValue_(rawCfg.emailAutoTime) || '',
     autoPingHomework: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_PING_HOMEWORK, true) : (rawCfg.autoPingHomework !== undefined ? Boolean(rawCfg.autoPingHomework) : true),
     autoPingLiveTests: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_PING_LIVETESTS, true) : (rawCfg.autoPingLiveTests !== undefined ? Boolean(rawCfg.autoPingLiveTests) : true),
+    autoInviteNewUsers: kv.hasOwnProperty('TELEGRAM_AUTO_INVITE_NEW_USERS') ? toBoolScalar(kv.TELEGRAM_AUTO_INVITE_NEW_USERS, true) : (rawCfg.autoInviteNewUsers !== undefined ? Boolean(rawCfg.autoInviteNewUsers) : true),
+    autoInviteBatchJoin: kv.hasOwnProperty('TELEGRAM_AUTO_INVITE_BATCH_JOIN') ? toBoolScalar(kv.TELEGRAM_AUTO_INVITE_BATCH_JOIN, true) : (rawCfg.autoInviteBatchJoin !== undefined ? Boolean(rawCfg.autoInviteBatchJoin) : true),
     updatedAt: hasScalar ? cleanScalar(kv.TELEGRAM_UPDATED_AT) : String(rawCfg.updatedAt || '')
   };
 }
@@ -2431,7 +2386,6 @@ function appendApprovedManualZeroFeeInvoiceServer(opts) {
       'UserID': uid,
       'StudentName': sanitizeInput(studentName || uid),
       'Batch': sanitizeInput(normTarget),
-      'Branch': 'Admin Allocation',
       'AmountPaid': 0,
       'PaymentMode': 'Manual Assignment (₹0 Invoice)',
       'ValidityUntil': validityUntil,
@@ -2744,7 +2698,7 @@ var SHEET_SCHEMAS = {
     'IsCbtExam', 'LiveTestID', 'ProctoringScore', 'ProctoringViolations', 'LineSkipCount', 'UserTimeNetSpeed', 'ArchivedAt'
   ],
   'FEE_LEDGER': [
-    'ReceiptNo', 'UserID', 'StudentName', 'Batch', 'Branch',
+    'ReceiptNo', 'UserID', 'StudentName', 'Batch',
     'AmountPaid', 'PaymentMode', 'ValidityUntil', 'IssuedBy', 'Timestamp',
     'FeeType', 'PlanName', 'ValidityDays', 'UTR', 'Status', 'Remarks', 'ReviewedBy', 'ReviewedAt',
     'CouponCode', 'DiscountAmount', 'TotalPlanFee', 'InstallmentLabel', 'RemainingBalance',
@@ -5884,7 +5838,7 @@ function handleSignup(payload) {
   var createdDate = new Date().toISOString();
   var defaultPerms = isSuperAdmin ? 'ALL' : '-';
   var passwordHash = hashPasswordWithSalt(password);
-  var mandatoryMobileVer = isMandatoryMobileVerificationEnabled();
+  var mandatoryMobileVer = false;
 
   // Stage the pending signup record in CacheService with salted password hash only (never plaintext) until OTP verification.
   var signupOtpCode = generateSecureSixDigitOtp_();
@@ -6148,10 +6102,8 @@ function handleLogin(payload, isInternalTrustedCall) {
       var validityCheck = enforceBatchValidityAutoFreeTierForRow(user, rowIndex, userSheet, userPrefs);
       var effectiveBatch = normalizeUserBatchesWithFreeTier(validityCheck.batch || user.Batch || 'RP-Trail');
 
-      var mandatoryMobileVer = isMandatoryMobileVerificationEnabled();
-      var requiresBulkMobileVer = Boolean(mandatoryMobileVer && userPrefs && (userPrefs.requiresContactVerification === true || userPrefs.onboardedViaCsv === true) && userPrefs.mobileVerified !== true);
       var isEmailVerified = Boolean((userPrefs && userPrefs.emailVerified === true) || roleVal === 'superadmin');
-      var isMobileVerified = Boolean(!mandatoryMobileVer || (userPrefs && userPrefs.mobileVerified === true) || roleVal === 'superadmin' || !requiresBulkMobileVer);
+      var isMobileVerified = true;
       var otpMailSent = false;
       var loginCache = DbConnectionManager.getCache();
       if (loginCache) {
@@ -6966,11 +6918,7 @@ function handleUpdateProfile(payload) {
       }
 
       existingPrefs.emailVerified = true;
-      if (newMobileDigits !== prevMobileDigits && isMandatoryMobileVerificationEnabled()) {
-        existingPrefs.mobileVerified = false;
-      } else {
-        existingPrefs.mobileVerified = Boolean(existingPrefs.mobileVerified);
-      }
+      existingPrefs.mobileVerified = Boolean(existingPrefs.mobileVerified);
       if (existingPrefs.adminVisiblePassword) delete existingPrefs.adminVisiblePassword;
       if (payload.parentName !== undefined) existingPrefs.parentName = sanitizeInput(String(payload.parentName || '').trim());
       if (payload.parentMobile !== undefined) existingPrefs.parentMobile = String(payload.parentMobile || '').replace(/[^0-9]/g, '').slice(-10);
@@ -7569,7 +7517,6 @@ function handleGetDashboardData(payload) {
     evaluationRulesMap: evalRulesRes.rulesMap || {},
     history: lightRecentHistory,
     userHistory: userHistory,
-    mandatoryMobileVerification: isMandatoryMobileVerificationEnabled(),
     examDrafts: effectiveOwnUid ? (handleGetExamDraft({ _verifiedUserId: effectiveOwnUid }).drafts || []) : [],
     dailyGoal: dailyGoalForUser,
     autoWeeklyReportAll: autoWeeklyReportAll,
@@ -7811,6 +7758,7 @@ function handleGetPublicStats(payload) {
 
   var publicStatsResp = {
     success: true,
+    backendSchemaVersion: BACKEND_SCHEMA_VERSION,
     adminContacts: adminContacts,
     maintenance: maintenance,
     banner: banner,
@@ -10275,7 +10223,7 @@ function handleGetAdminData(payload) {
       : (roleVal === 'superadmin'
           ? 'ALL'
           : (roleVal === 'admin'
-              ? 'content,analytics,batch-discussion,livetests,users,attendance-matrix,outline-replies,logs,subtabs,evaluation,banner,leaderboard,feedback-admin,enterprise-ops'
+              ? 'content,batch-discussion,livetests,users,attendance-matrix,outline-replies,logs,subtabs,evaluation,banner,leaderboard,feedback-admin,enterprise-ops'
               : ''));
     var isVer = Boolean((prefs && prefs.emailVerified === true) || String(safeUser.EmailVerified || '').toLowerCase() === 'yes' || roleVal === 'superadmin');
     var isMobVer = Boolean(roleVal === 'superadmin' || (prefs && prefs.mobileVerified === true) || String(safeUser.MobileVerified || '').toLowerCase() === 'yes');
@@ -10733,8 +10681,24 @@ function handleGetAdminData(payload) {
   var canSeeFeesSlice = isFullUnrestrictedAdmin || Boolean(callerPermSet['fees']);
   var canSeeLogsSlice = isFullUnrestrictedAdmin || Boolean(callerPermSet['logs']);
   var canSeeUsersPii = isFullUnrestrictedAdmin || Boolean(callerPermSet['users']) || Boolean(callerPermSet['fees']) || Boolean(callerPermSet['books']);
+  var canSeeFeedbackSlice = isFullUnrestrictedAdmin || Boolean(callerPermSet['feedback-admin']) || Boolean(callerPermSet['outline-replies']);
+  var canSeeMaterialsSlice = isFullUnrestrictedAdmin || Boolean(callerPermSet['content']) || Boolean(callerPermSet['livetests']) || Boolean(callerPermSet['banner']);
+  var canSeeLiveTestsSlice = isFullUnrestrictedAdmin || Boolean(callerPermSet['livetests']) || Boolean(callerPermSet['leaderboard']);
+  var canSeeEvalSlice = isFullUnrestrictedAdmin || Boolean(callerPermSet['evaluation']) || Boolean(callerPermSet['content']) || Boolean(callerPermSet['livetests']);
+  var canSeeBannerSlice = isFullUnrestrictedAdmin || Boolean(callerPermSet['banner']);
+  var canSeeAlertsSlice = isFullUnrestrictedAdmin || Boolean(callerPermSet['scheduled-alerts']) || Boolean(callerPermSet['enterprise-ops']);
+  var canSeeAttSlice = isFullUnrestrictedAdmin || Boolean(callerPermSet['attendance-matrix']) || Boolean(callerPermSet['users']);
+  var canSeeMonitorsSlice = isFullUnrestrictedAdmin || Boolean(callerPermSet['users']) || Boolean(callerPermSet['enterprise-ops']);
   if (!canSeeFeesSlice) feeLedger = [];
   if (!canSeeLogsSlice) { logs = []; totalLogsCount = 0; }
+  if (!canSeeFeedbackSlice) feedback = [];
+  if (!canSeeMaterialsSlice) { pagedMaterials = []; totalMaterialsCount = 0; materialsHasMore = false; }
+  if (!canSeeLiveTestsSlice) scheduledLiveTests = [];
+  if (!canSeeEvalSlice) evaluationRulesMap = {};
+  if (!canSeeBannerSlice) { banner = {}; dashboardCustomBanner = {}; dateSpecificBanners = []; }
+  if (!canSeeAlertsSlice) telegramConfig = {};
+  if (!canSeeAttSlice) attendanceActivityMap = {};
+  if (!canSeeMonitorsSlice) batchMonitors = {};
   if (!canSeeUsersPii) {
     pagedUsers = pagedUsers.map(function(pu) {
       if (String(pu.UserID || '').trim().toLowerCase() === callerAdminIdLow) return pu;
@@ -12346,8 +12310,6 @@ function handleSendCommunityJoinInvites(payload) {
     return (
       host === 't.me' || host.endsWith('.t.me') ||
       host === 'telegram.me' || host === 'telegram.dog' ||
-      host === 'chat.whatsapp.com' || host === 'wa.me' ||
-      host === 'whatsapp.com' || host.endsWith('.whatsapp.com') ||
       host === 'youtube.com' || host === 'www.youtube.com' || host === 'youtu.be'
     );
   };
@@ -12391,7 +12353,7 @@ function handleSendCommunityJoinInvites(payload) {
         '<div style="font-family:Arial,sans-serif;max-width:580px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;color:#0f172a;">' +
           invGreet.htmlBanner +
           '<h2 style="margin:0 0 10px 0;color:#1d4ed8;">RP Skill &amp; Ranjan Pathshala — Official Community Invites</h2>' +
-          '<p style="margin:0 0 12px 0;font-size:13.5px;color:#334155;">Here are your official Telegram / WhatsApp group links for live test updates, batch announcements, and daily dictation notices:</p>' +
+          '<p style="margin:0 0 12px 0;font-size:13.5px;color:#334155;">Here are your official Telegram channel links for live test updates, batch announcements, and daily dictation notices:</p>' +
           '<ul style="padding-left:18px;font-size:13.5px;">' + listItemsHtml + '</ul>' +
           '<p style="margin:14px 0 0 0;font-size:12px;color:#64748b;">Regards,<br><strong>RP Skill &amp; Ranjan Pathshala Portal</strong></p>' +
         '</div>';
@@ -14069,7 +14031,7 @@ function handleVerifyMfaOtp(payload) {
   var code = String(payload.code || payload.otpCode || '').trim();
   var mobileOtpCode = String(payload.mobileOtpCode || '').trim();
   var identifier = String(payload.identifier || payload.email || '').toLowerCase().trim();
-  var mandatoryMobileVer = isMandatoryMobileVerificationEnabled();
+  var mandatoryMobileVer = false;
 
   if (!code && !mobileOtpCode) {
     return { success: false, verified: false, message: 'Please enter the 6-digit verification OTP code.' };
@@ -18024,297 +17986,6 @@ function handleSetupDailyDigestTrigger(payload) {
   }
 }
 
-function runScheduledWeeklyEmailReportTrigger() {
-  return runWithScriptLockAndDb_(25000, function() {
-    var settings = getSheetData('SETTINGS') || [];
-    var autoOn = true;
-    for (var i = 0; i < settings.length; i++) {
-      if (String(settings[i].Key || '').toUpperCase().trim() === 'AUTO_WEEKLY_REPORT_TO_ALL') {
-        var sv = String(settings[i].Value || '').toLowerCase().trim();
-        if (sv === 'false' || sv === 'no' || sv === '0') autoOn = false;
-        break;
-      }
-    }
-    if (!autoOn) return { skipped: true, reason: 'Weekly Email auto report paused.' };
-    return handleSendWeeklyReportToAll({ period: 'weekly', autoSendEnabled: true, emailAutoSendEnabled: true, telegramAutoSendEnabled: false, actorId: 'SYSTEM_TRIGGER', actorName: 'Weekly Email Auto Report Trigger' });
-  });
-}
-
-function runScheduledWeeklyTelegramReportTrigger() {
-  return runWithScriptLockAndDb_(25000, function() {
-    var settings = getSheetData('SETTINGS') || [];
-    var tgOn = true;
-    for (var i = 0; i < settings.length; i++) {
-      if (String(settings[i].Key || '').toUpperCase().trim() === 'AUTO_WEEKLY_REPORT_TELEGRAM') {
-        var sv = String(settings[i].Value || '').toLowerCase().trim();
-        if (sv === 'false' || sv === 'no' || sv === '0') tgOn = false;
-        break;
-      }
-    }
-    if (!tgOn) return { skipped: true, reason: 'Weekly Telegram auto report paused.' };
-    return handleSendWeeklyReportToAll({ period: 'weekly', autoSendEnabled: true, emailAutoSendEnabled: false, telegramAutoSendEnabled: true, actorId: 'SYSTEM_TRIGGER', actorName: 'Weekly Telegram Auto Report Trigger' });
-  });
-}
-
-function runScheduledWeeklyProgressReportTrigger() {
-  return runScheduledWeeklyEmailReportTrigger();
-}
-
-function handleSendWeeklyReportToAll(payload) {
-  try {
-    payload = payload || {};
-    if (String(payload._verifiedRole || '').toLowerCase().trim() === 'admin' && resolveCallerAdminScopeFromPayload_(payload).isRestricted) {
-      return { success: false, unauthorized: true, message: 'Forbidden: Only an Unrestricted Admin or Superadmin can send global weekly reports to all students.' };
-    }
-    if (payload.autoScheduleOnly) {
-      var emailEnabled = (payload.emailAutoSendEnabled !== undefined)
-        ? Boolean(payload.emailAutoSendEnabled)
-        : (payload.autoSendEnabled !== undefined ? Boolean(payload.autoSendEnabled) : true);
-      var tgEnabled = (payload.telegramAutoSendEnabled !== undefined)
-        ? Boolean(payload.telegramAutoSendEnabled)
-        : true;
-
-      var parseWkSlot = function(timeVal, optH, optM, defH, defM) {
-        var str = (timeVal && /^\d{2}:\d{2}$/.test(String(timeVal).trim())) ? String(timeVal).trim() : '';
-        var p = str ? str.split(':') : [];
-        var h = (optH !== undefined && !isNaN(parseInt(optH, 10))) ? Math.max(0, Math.min(23, parseInt(optH, 10))) : (p[0] !== undefined ? parseInt(p[0], 10) : defH);
-        var m = (optM !== undefined && !isNaN(parseInt(optM, 10))) ? Math.max(0, Math.min(59, parseInt(optM, 10))) : (p[1] !== undefined ? parseInt(p[1], 10) : defM);
-        return { hour: h, minute: m, label: String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') };
-      };
-
-      var emailSlot = parseWkSlot(payload.weeklyEmailTime || payload.weeklyTime, payload.weeklyHour, payload.weeklyMinute, 18, 0);
-      var tgSlot = parseWkSlot(payload.weeklyTelegramTime, payload.weeklyTelegramHour, payload.weeklyTelegramMinute, 18, 15);
-
-      upsertSettingsScalarMap({
-        'AUTO_WEEKLY_REPORT_TO_ALL': emailEnabled ? 'true' : 'false',
-        'AUTO_WEEKLY_REPORT_TIME': emailSlot.label,
-        'AUTO_WEEKLY_REPORT_TELEGRAM': tgEnabled ? 'true' : 'false',
-        'AUTO_WEEKLY_REPORT_TG_TIME': tgSlot.label
-      });
-
-      var exWkTriggers = ScriptApp.getProjectTriggers();
-      for (var wi = 0; wi < exWkTriggers.length; wi++) {
-        var fnName = exWkTriggers[wi].getHandlerFunction();
-        if (fnName === 'runScheduledWeeklyProgressReportTrigger' || fnName === 'runScheduledWeeklyEmailReportTrigger' || fnName === 'runScheduledWeeklyTelegramReportTrigger') {
-          ScriptApp.deleteTrigger(exWkTriggers[wi]);
-        }
-      }
-      if (emailEnabled) {
-        ScriptApp.newTrigger('runScheduledWeeklyEmailReportTrigger')
-          .timeBased()
-          .onWeekDay(ScriptApp.WeekDay.SUNDAY)
-          .atHour(emailSlot.hour)
-          .nearMinute(emailSlot.minute)
-          .create();
-      }
-      if (tgEnabled) {
-        ScriptApp.newTrigger('runScheduledWeeklyTelegramReportTrigger')
-          .timeBased()
-          .onWeekDay(ScriptApp.WeekDay.SUNDAY)
-          .atHour(tgSlot.hour)
-          .nearMinute(tgSlot.minute)
-          .create();
-      }
-      return {
-        success: true,
-        emailAutoSendEnabled: emailEnabled,
-        telegramAutoSendEnabled: tgEnabled,
-        weeklyTime: emailSlot.label,
-        weeklyEmailTime: emailSlot.label,
-        weeklyTelegramTime: tgSlot.label,
-        message: 'Weekly Auto-Send updated — Sunday Email: ' + (emailEnabled ? emailSlot.label : 'Paused') + ' | Telegram: ' + (tgEnabled ? tgSlot.label : 'Paused') + '.'
-      };
-    }
-
-    var reqChan = String(payload.deliveryChannel || '').toLowerCase().trim();
-    var doEmailDispatch = (reqChan === 'email' || reqChan === 'both')
-      ? true
-      : (reqChan === 'telegram' ? false : (payload.emailAutoSendEnabled !== false));
-    var doTelegramDispatch = (reqChan === 'telegram' || reqChan === 'both')
-      ? true
-      : (reqChan === 'email' ? false : (payload.telegramAutoSendEnabled !== false));
-
-    var users = getSheetData('USERS');
-    var history = getSheetData('TEST_HISTORY');
-    var tz = DbConnectionManager.getTimeZone();
-    var todayStr = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
-    var cutoffMs = Date.now() - (7 * 86400000);
-
-    var sentCount = 0;
-    var stoppedEarlyReason = '';
-
-    if (doEmailDispatch) {
-      var _parseWeeklyAttemptMs_ = function(h) {
-        if (!h) return NaN;
-        var candidates = [h.Timestamp, h.Date, h.TypingDate];
-        for (var ci = 0; ci < candidates.length; ci++) {
-          var raw = candidates[ci];
-          if (!raw) continue;
-          if (raw instanceof Date && !isNaN(raw.getTime())) return raw.getTime();
-          var s = String(raw).trim();
-          if (!s || s === '-') continue;
-          var direct = new Date(s).getTime();
-          if (!isNaN(direct)) return direct;
-          var dm = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
-          if (dm) {
-            var yr = dm[3].length === 2 ? Number('20' + dm[3]) : Number(dm[3]);
-            var dObj = new Date(yr, Number(dm[2]) - 1, Number(dm[1]), 12, 0, 0);
-            if (!isNaN(dObj.getTime())) return dObj.getTime();
-          }
-        }
-        return NaN;
-      };
-
-      var weeklyAttempts = history.filter(function(h) {
-        var ts = _parseWeeklyAttemptMs_(h);
-        return !isNaN(ts) && ts >= cutoffMs;
-      });
-
-      var statsByUser = {};
-      for (var i = 0; i < weeklyAttempts.length; i++) {
-        var att = weeklyAttempts[i];
-        var uidLow = String(att.UserID || '').trim().toLowerCase();
-        var attEmailLow = String(att.Email || att.UserEmail || '').trim().toLowerCase();
-        var bucketKey = uidLow || attEmailLow;
-        if (!bucketKey) continue;
-        if (!statsByUser[bucketKey]) {
-          statsByUser[bucketKey] = { tests: 0, bestWpm: 0, sumAcc: 0, accCount: 0, daysSet: {}, attempts: [] };
-        }
-        statsByUser[bucketKey].tests++;
-        var wpm = parseFloat(att.NetSpeed || 0) || 0;
-        var acc = parseFloat(att.AccuracyPercentage || 0) || 0;
-        var isCbtW = Boolean(att.isCbtExam === true || String(att.IsCbtExam || '').toLowerCase() === 'yes' || String(att.SpeedUnit || '').toLowerCase() === 'marks');
-        var marksW = parseFloat(att.MarksObtained !== undefined && att.MarksObtained !== '' && att.MarksObtained !== '-' ? att.MarksObtained : (att.CorrectWords || 0)) || 0;
-        var totMarksW = parseFloat(att.TotalMarks !== undefined && att.TotalMarks !== '' && att.TotalMarks !== '-' ? att.TotalMarks : 100) || 100;
-        if (wpm > statsByUser[bucketKey].bestWpm) statsByUser[bucketKey].bestWpm = wpm;
-        if (acc > 0) {
-          statsByUser[bucketKey].sumAcc += acc;
-          statsByUser[bucketKey].accCount++;
-        }
-        var dKey = String(att.Date || att.TypingDate || att.Timestamp || '').slice(0, 10);
-        if (dKey) statsByUser[bucketKey].daysSet[dKey] = true;
-        statsByUser[bucketKey].attempts.push({
-          date: dKey || '-',
-          examName: String(att.ExamName || 'Test').trim(),
-          isCbt: isCbtW,
-          wpm: Math.round(wpm * 10) / 10,
-          accuracy: Math.round(acc * 10) / 10,
-          marks: Math.round(marksW * 100) / 100,
-          totalMarks: Math.round(totMarksW * 100) / 100,
-          status: String(att.Status || 'EVALUATED').toUpperCase()
-        });
-      }
-
-      var roleAlertCfgWk = parseRoleAlertConfigSettings_(getSheetData('SETTINGS') || []);
-      var allowUserWeeklyEmail = isRoleAlertAllowed_(roleAlertCfgWk, 'user', 'weeklyReportEmail');
-      var runStartMs = Date.now();
-      for (var u = 0; u < users.length; u++) {
-        if ((Date.now() - runStartMs) > 230000) {
-          stoppedEarlyReason = 'Paused safely before server execution time limit';
-          break;
-        }
-        if (!reserveEmailQuotaBuffer_(15).ok) {
-          stoppedEarlyReason = 'Paused safely to preserve 15 daily OTP/reset emails';
-          break;
-        }
-        var usr = users[u];
-        var status = String(usr.Status || 'active').toLowerCase();
-        var email = String(usr.Email || '').trim().toLowerCase();
-        if (status === 'blocked' || !email || email.indexOf('@') === -1) continue;
-        var wkRole = isPrimarySuperadminEmail(email) ? 'superadmin' : String(usr.Role || 'user').toLowerCase().trim();
-        if (wkRole !== 'superadmin' && wkRole !== 'admin' && wkRole !== 'monitor' && wkRole !== 'batch_monitor') {
-          if (!allowUserWeeklyEmail) continue;
-        } else if (!isRoleAlertAllowed_(roleAlertCfgWk, wkRole, 'dailyReportEmail')) {
-          continue;
-        }
-
-        var uidKey = String(usr.UserID || '').trim().toLowerCase();
-        var st = statsByUser[uidKey] || statsByUser[email] || { tests: 0, bestWpm: 0, sumAcc: 0, accCount: 0, daysSet: {}, attempts: [] };
-        var presentDays = Object.keys(st.daysSet).length;
-        var avgAcc = st.accCount > 0 ? (st.sumAcc / st.accCount).toFixed(1) : '0.0';
-        var batchName = String(usr.Batch || 'RP-Trail');
-        var studentName = String(usr.Name || 'Student');
-
-        var safeBatchName = escapeTelegramHtml(batchName);
-        var safeStudentName = escapeTelegramHtml(studentName);
-        var attemptsDetailTableHtml = '';
-        if (st.attempts && st.attempts.length > 0) {
-          var attRowsHtml = st.attempts.map(function(a, idx) {
-            var resCol = a.isCbt
-              ? (a.marks + ' / ' + a.totalMarks + ' Marks')
-              : (a.wpm + ' WPM · ' + a.accuracy + '%');
-            return '<tr>' +
-              '<td style="padding:6px 8px;border:1px solid #e2e8f0;text-align:center;font-weight:700;">' + (idx + 1) + '</td>' +
-              '<td style="padding:6px 8px;border:1px solid #e2e8f0;white-space:nowrap;">' + escapeTelegramHtml(a.date) + '</td>' +
-              '<td style="padding:6px 8px;border:1px solid #e2e8f0;">' + escapeTelegramHtml(a.examName) + '</td>' +
-              '<td style="padding:6px 8px;border:1px solid #e2e8f0;font-weight:700;color:#1d4ed8;">' + escapeTelegramHtml(resCol) + '</td>' +
-              '<td style="padding:6px 8px;border:1px solid #e2e8f0;font-weight:700;color:' + (a.status.indexOf('PASS') !== -1 ? '#059669' : '#b45309') + ';">' + escapeTelegramHtml(a.status) + '</td>' +
-            '</tr>';
-          }).join('');
-          attemptsDetailTableHtml = '<h3 style="margin:14px 0 6px;font-size:13.5px;color:#1e3a8a;">All Tests Attempted This Week (' + st.attempts.length + ')</h3>' +
-            '<table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:10px;">' +
-            '<thead><tr style="background:#f1f5f9;color:#475569;text-align:left;"><th style="padding:6px 8px;border:1px solid #e2e8f0;">#</th><th style="padding:6px 8px;border:1px solid #e2e8f0;">Date</th><th style="padding:6px 8px;border:1px solid #e2e8f0;">Test</th><th style="padding:6px 8px;border:1px solid #e2e8f0;">Result</th><th style="padding:6px 8px;border:1px solid #e2e8f0;">Status</th></tr></thead>' +
-            '<tbody>' + attRowsHtml + '</tbody></table>';
-        } else {
-          attemptsDetailTableHtml = '<p style="font-size:12px;color:#b45309;margin:8px 0;">No tests were attempted during the past 7 days.</p>';
-        }
-        var subj = '📈 Weekly Progress Summary — ' + studentName + ' (' + batchName + ') | RP Skill';
-        var htmlMsg = '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:660px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">' +
-          '<div style="background:linear-gradient(135deg,#059669,#0284c7);color:#fff;padding:16px 20px;">' +
-          '<h2 style="margin:0;font-size:17px;">RP Skill | Ranjan Pathshala — Weekly Progress Report</h2>' +
-          '<p style="margin:4px 0 0 0;font-size:12px;opacity:0.9;">Week Ending: ' + todayStr + ' • Batch: ' + safeBatchName + '</p>' +
-          '</div>' +
-          '<div style="padding:18px 20px;background:#fff;color:#0f172a;font-size:13.5px;line-height:1.7;">' +
-          '<p>Dear Parent / Guardian &amp; <strong>' + safeStudentName + '</strong>,</p>' +
-          '<p>Here is the automated 7-day skill &amp; CBT performance summary including all tests attempted this week:</p>' +
-          '<table style="width:100%;border-collapse:collapse;margin:10px 0 12px;font-size:13px;">' +
-          '<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Weekly Attendance</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:700;color:#0f766e;">' + presentDays + ' / 7 Days</td></tr>' +
-          '<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Tests Completed This Week</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:700;color:#1d4ed8;">' + st.tests + '</td></tr>' +
-          '<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Peak Net Speed</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:700;color:#2563eb;">' + Math.round(st.bestWpm) + ' WPM</td></tr>' +
-          '<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Average Accuracy</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:700;color:#059669;">' + avgAcc + '%</td></tr>' +
-          '</table>' +
-          attemptsDetailTableHtml +
-          '<p style="font-size:12px;color:#64748b;margin-top:14px;">— Automated Weekly Reporting Cell, RP Skill | Ranjan Pathshala</p>' +
-          '</div></div>';
-
-        if (sendPortalEmailNotification(email, subj, 'RP Skill Weekly Progress Report for ' + studentName, htmlMsg)) {
-          sentCount++;
-        }
-      }
-    }
-
-    var digestDeliveryChan = (doEmailDispatch && doTelegramDispatch) ? 'both' : (doTelegramDispatch ? 'telegram' : 'email');
-    if (doEmailDispatch || doTelegramDispatch) {
-      sendAutomatedBatchProgressDigestEmail('weekly', 'ALL', {
-        deliveryChannel: digestDeliveryChan,
-        forceEmail: doEmailDispatch,
-        forceTelegram: doTelegramDispatch,
-        actorId: (payload && payload.actorId) || 'ADMIN',
-        actorName: (payload && payload.actorName) || 'Weekly Progress Dispatch'
-      });
-    }
-
-    var chanSummaryLabel = digestDeliveryChan === 'both'
-      ? ('Student/Parent Emails: ' + sentCount + ' • Telegram PDF: Sent')
-      : (digestDeliveryChan === 'telegram'
-          ? 'Telegram PDF Only: Sent'
-          : ('Email Only — Student/Parent Emails: ' + sentCount));
-
-    return {
-      success: true,
-      deliveryChannel: digestDeliveryChan,
-      sentCount: sentCount,
-      stoppedEarlyReason: stoppedEarlyReason || undefined,
-      message: 'Weekly Report Dispatched (' + chanSummaryLabel + ')' + (stoppedEarlyReason ? (' (' + stoppedEarlyReason + ')') : '')
-    };
-  } catch (err) {
-    return {
-      success: false,
-      message: 'Failed to send weekly reports: ' + err.toString()
-    };
-  }
-}
-
 // =========================================================================
 // V.2: ENTERPRISE UPGRADE HANDLERS (ARCHIVAL, FEE LEDGER, AUDIT DIFFS, CSV ONBOARDING, TELEGRAM WEBHOOK)
 // =========================================================================
@@ -18929,7 +18600,6 @@ function handleSaveFeeInstallmentRecord(payload) {
       }
     }
   }
-  var branch = sanitizeInput(payload.branch || 'Online Portal');
   var installmentNo = sanitizeInput(String(payload.installmentNo || '1st Installment'));
   var amountPaid = Number(payload.amountPaid || 0) || 0;
   var dueAmount = Number(payload.dueAmount !== undefined ? payload.dueAmount : (payload.balanceDue || 0)) || 0;
@@ -18981,7 +18651,6 @@ function handleSaveFeeInstallmentRecord(payload) {
     'UserID': userId,
     'StudentName': studentName,
     'Batch': batch,
-    'Branch': branch,
     'AmountPaid': amountPaid,
     'PaymentMode': paymentMode,
     'ValidityUntil': validityUntil,
@@ -19276,6 +18945,8 @@ function handleSaveTelegramWebhookConfig(payload) {
       enabled: payload.enabled !== undefined ? Boolean(payload.enabled) : hasAnyTarget,
       autoPingHomework: payload.autoPingHomework !== undefined ? Boolean(payload.autoPingHomework) : existingCfg.autoPingHomework,
       autoPingLiveTests: payload.autoPingLiveTests !== undefined ? Boolean(payload.autoPingLiveTests) : existingCfg.autoPingLiveTests,
+      autoInviteNewUsers: payload.autoInviteNewUsers !== undefined ? Boolean(payload.autoInviteNewUsers) : (existingCfg.autoInviteNewUsers !== undefined ? Boolean(existingCfg.autoInviteNewUsers) : true),
+      autoInviteBatchJoin: payload.autoInviteBatchJoin !== undefined ? Boolean(payload.autoInviteBatchJoin) : (existingCfg.autoInviteBatchJoin !== undefined ? Boolean(existingCfg.autoInviteBatchJoin) : true),
       updatedAt: new Date().toISOString()
     };
   }
@@ -19290,6 +18961,8 @@ function handleSaveTelegramWebhookConfig(payload) {
     'TELEGRAM_ENABLED': cfg.enabled ? 'Yes' : 'No',
     'TELEGRAM_AUTO_PING_HOMEWORK': cfg.autoPingHomework ? 'Yes' : 'No',
     'TELEGRAM_AUTO_PING_LIVETESTS': cfg.autoPingLiveTests ? 'Yes' : 'No',
+    'TELEGRAM_AUTO_INVITE_NEW_USERS': (cfg.autoInviteNewUsers !== false) ? 'Yes' : 'No',
+    'TELEGRAM_AUTO_INVITE_BATCH_JOIN': (cfg.autoInviteBatchJoin !== false) ? 'Yes' : 'No',
     'TELEGRAM_UPDATED_AT': cfg.updatedAt
   });
   removeSettingsKey('TELEGRAM_WEBHOOK_CONFIG_JSON');
@@ -21234,121 +20907,6 @@ function handleUpdateOwnContactBeforeVerify(payload) {
   };
 }
 
-function handleSendMobileVerificationOtp(payload) {
-  var actorId = String(payload._verifiedUserId || payload.userId || '').trim();
-  var mobileInput = String(payload.mobile || '').replace(/[^0-9]/g, '').slice(-10);
-  if (!actorId) return { success: false, message: 'User session required.' };
-
-  var userSheet = getOrCreateSheet('USERS');
-  var uHeaders = ensureSheetHeadersCached(userSheet, 'USERS');
-  var uidColIdx = uHeaders.indexOf('UserID') !== -1 ? uHeaders.indexOf('UserID') : 0;
-  var nameColIdx = uHeaders.indexOf('Name') !== -1 ? uHeaders.indexOf('Name') : 1;
-  var emailColIdx = uHeaders.indexOf('Email') !== -1 ? uHeaders.indexOf('Email') : 2;
-  var mobColIdx = uHeaders.indexOf('Mobile') !== -1 ? uHeaders.indexOf('Mobile') : 3;
-  var data = userSheet.getDataRange().getValues();
-  var userRow = null;
-  var rowIdx = -1;
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][uidColIdx] || '').trim() === actorId) {
-      userRow = data[i];
-      rowIdx = i + 1;
-      break;
-    }
-  }
-  if (!userRow) return { success: false, message: 'Account not found.' };
-
-  var existingMobile = String(userRow[mobColIdx] || '').replace(/[^0-9]/g, '').slice(-10);
-  var targetMobile = mobileInput.length === 10 ? mobileInput : existingMobile;
-  if (targetMobile.length !== 10) {
-    return { success: false, message: 'Please enter a valid 10-digit Mobile Number first.' };
-  }
-  if (mobileInput.length === 10 && mobileInput !== existingMobile) {
-    userSheet.getRange(rowIdx, mobColIdx + 1).setValue(mobileInput);
-    invalidateSheetCache('USERS');
-  }
-
-  var cache = DbConnectionManager.getCache();
-  var mobCooldownKey = 'OTP_COOLDOWN_MOB_' + actorId;
-  if (cache && cache.get(mobCooldownKey)) {
-    return { success: false, message: 'Please wait 45 seconds before requesting another Mobile Verification OTP.' };
-  }
-  var otp = generateSecureSixDigitOtp_();
-  if (cache) {
-    cache.put('MOB_OTP_' + actorId, otp, 600);
-    cache.put(mobCooldownKey, '1', 45);
-  }
-
-  var userEmail = String(userRow[emailColIdx] || '').toLowerCase().trim();
-  sendPortalEmailNotification(
-    userEmail,
-    'Mobile Number Verification OTP (+91-' + targetMobile + ') — RP Skill | Ranjan Pathshala',
-    'Hello ' + String(userRow[nameColIdx] || 'Student') + ',\n\nYou requested Mobile Number verification for +91-' + targetMobile + '.\n\nYour 6-digit Mobile Verification OTP is: ' + otp + '\n\nEnter this OTP in the Mobile Verification box on the portal to confirm +91-' + targetMobile + '.\n\nValid for 10 minutes.\nRP Skill | Ranjan Pathshala'
-  );
-
-  var maskedMobOut = maskMobileForDisplay_(targetMobile);
-  var maskedEmailOut = maskEmailForDisplay_(userEmail);
-  return {
-    success: true,
-    channel: 'email_fallback',
-    mobile: maskedMobOut,
-    message: '6-digit Mobile Verification OTP for ' + maskedMobOut + ' has been sent to your registered email (' + maskedEmailOut + ').'
-  };
-}
-
-function handleVerifyMobileOtp(payload) {
-  var actorId = String(payload._verifiedUserId || payload.userId || '').trim();
-  var code = String(payload.otpCode || payload.code || '').trim();
-  var mobileInput = String(payload.mobile || '').replace(/[^0-9]/g, '').slice(-10);
-  if (!actorId || !/^\d{6}$/.test(code)) {
-    return { success: false, verified: false, message: 'Please enter a valid 6-digit Mobile OTP.' };
-  }
-  var cache = DbConnectionManager.getCache();
-  var mobFailKey = 'OTP_FAIL_MOB_' + actorId;
-  var expected = cache ? cache.get('MOB_OTP_' + actorId) : null;
-  if (!expected || String(expected).trim() !== code) {
-    if (cache) {
-      var mTries = (parseInt(cache.get(mobFailKey) || '0', 10) || 0) + 1;
-      if (mTries >= 5) {
-        cache.removeAll(['MOB_OTP_' + actorId, mobFailKey]);
-        return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh code.' };
-      }
-      cache.put(mobFailKey, String(mTries), 600);
-    }
-    return { success: false, verified: false, message: 'Invalid or expired Mobile OTP. Please request a fresh code.' };
-  }
-
-  var userSheet = getOrCreateSheet('USERS', true);
-  var users = getSheetData('USERS');
-  for (var i = 0; i < users.length; i++) {
-    if (String(users[i].UserID || '').trim() === actorId) {
-      var prefs = readUserSettingsFromRow(users[i], false);
-      prefs.mobileVerified = true;
-      prefs.mobileVerifiedAt = new Date().toISOString();
-      if (prefs.emailVerified) {
-        prefs.requiresContactVerification = false;
-      }
-      if (mobileInput.length === 10) {
-        setRowNamedColumns(userSheet, 'USERS', i + 2, { 'Mobile': mobileInput });
-        users[i].Mobile = mobileInput;
-      }
-      syncUserReadableColumns(userSheet, i + 2, users[i], prefs);
-      invalidateSheetCache('USERS');
-      if (cache) {
-        cache.removeAll(['MOB_OTP_' + actorId, mobFailKey, 'SESS_META_' + actorId]);
-      }
-      return {
-        success: true,
-        verified: true,
-        mobileVerified: true,
-        emailVerified: Boolean(prefs.emailVerified),
-        mobile: mobileInput.length === 10 ? mobileInput : String(users[i].Mobile || ''),
-        message: 'Mobile Number verified successfully!'
-      };
-    }
-  }
-  return { success: false, verified: false, message: 'User record not found.' };
-}
-
 function handleSendBulkVerificationReminders(payload) {
   payload = payload || {};
   if (String(payload._verifiedRole || '').toLowerCase().trim() === 'admin' && resolveCallerAdminScopeFromPayload_(payload).isRestricted) {
@@ -21631,47 +21189,6 @@ function handleUploadFileToDrive(payload) {
     imageUrl: res.imageUrl,
     message: 'File uploaded to secure cloud storage!'
   };
-}
-
-function handleSaveParentDetails(payload) {
-  payload = payload || {};
-  var actorId = String(payload._verifiedUserId || '').trim();
-  if (!actorId) return { success: false, message: 'User session required to save Parent/Guardian details.' };
-
-  var parentName = sanitizeInput(String(payload.parentName || '').trim());
-  var parentMobile = String(payload.parentMobile || '').replace(/[^0-9]/g, '').slice(-10);
-  var parentEmail = String(payload.parentEmail || '').toLowerCase().trim();
-  if (parentMobile && parentMobile.length !== 10) {
-    return { success: false, message: 'Parent Mobile Number must be 10 digits (or leave blank to use your own details).' };
-  }
-
-  var userSheet = getOrCreateSheet('USERS');
-  var users = getSheetData('USERS');
-  for (var i = 0; i < users.length; i++) {
-    if (String(users[i].UserID || '').trim() === actorId) {
-      var prefs = readUserSettingsFromRow(users[i], false);
-      prefs.parentName = parentName;
-      prefs.parentMobile = parentMobile;
-      prefs.parentEmail = parentEmail;
-      if (payload.weeklyOptIn !== undefined) prefs.parentWeeklyOptIn = Boolean(payload.weeklyOptIn);
-      var uName = String(users[i].Name || '');
-      var uEmail = String(users[i].Email || '');
-      var uMob = (users[i].Mobile && String(users[i].Mobile) !== '-') ? String(users[i].Mobile) : '';
-      syncUserReadableColumns(userSheet, i + 2, users[i], prefs);
-      invalidateSheetCache('USERS');
-      return {
-        success: true,
-        parentName: parentName || uName,
-        parentMobile: parentMobile || uMob,
-        parentEmail: parentEmail || uEmail,
-        parentIsFallback: !(parentName || parentMobile || parentEmail),
-        message: (parentName || parentMobile || parentEmail)
-          ? 'Parent / Guardian details saved successfully!'
-          : 'Parent details cleared — defaulting to your own Student details.'
-      };
-    }
-  }
-  return { success: false, message: 'User account not found.' };
 }
 
 function handleGetBatchLeaderboard(payload) {
@@ -23440,7 +22957,6 @@ function handleSubmitStudentFeePayment(payload) {
     'UserID': userId,
     'StudentName': studentName,
     'Batch': targetBatch,
-    'Branch': staffAutoApprove ? 'Admin Allocation' : 'Online Portal',
     'AmountPaid': amountPaid,
     'PaymentMode': paymentMode,
     'ValidityUntil': validityLabel,
@@ -27566,9 +27082,9 @@ function handleSubmitBookOrder(payload) {
     var addrParts = shippingAddr.split(',');
     city = String(addrParts[addrParts.length - 1] || '').trim();
   }
-  var pincode = String(payload.pincode || payload.shippingPincode || '').replace(/\D/g, '').slice(0, 10);
-  if (needsShipping && (!shippingAddr || pincode.length < 5)) {
-    return { success: false, message: 'Complete shipping address and valid pincode are required for physical book delivery.' };
+  var pincode = String(payload.pincode || payload.shippingPincode || '').replace(/\D/g, '').slice(0, 6);
+  if (needsShipping && (!shippingAddr || !/^[1-9][0-9]{5}$/.test(pincode))) {
+    return { success: false, message: 'Complete shipping address and a valid 6-digit Indian PIN code (not starting with 0) are required for physical book delivery.' };
   }
 
   var users = getSheetData('USERS') || [];
@@ -28637,22 +28153,39 @@ function handleStaffCheckInOut(payload) {
   var uid = String(payload._verifiedUserId || '').trim();
   var roleLow = String(payload._verifiedRole || 'staff').toLowerCase().trim();
   var staffName = uid;
+  var assignedWorkMode = '';
   try {
     var users = getSheetData('USERS') || [];
     for (var ui = 0; ui < users.length; ui++) {
       var rowUid = String(users[ui].UserID || users[ui].userId || '').trim();
       if (rowUid.toLowerCase() === uid.toLowerCase()) {
         staffName = String(users[ui].Name || users[ui].name || uid).trim();
+        var uPrefs = readUserSettingsFromRow(users[ui], false) || {};
+        assignedWorkMode = normalizeStaffWorkModeServer_(uPrefs.workMode || users[ui].WorkMode || '');
+        if (!uPrefs.workMode && !users[ui].WorkMode) assignedWorkMode = '';
         break;
       }
     }
   } catch (_uErr) {}
 
   var actionType = String(payload.shiftAction || payload.type || 'checkin').toLowerCase().trim();
-  var workMode = normalizeStaffWorkModeServer_(payload.workMode || 'Office');
+  var workMode = normalizeStaffWorkModeServer_(payload.workMode || assignedWorkMode || 'Office');
   var shiftTag = String(payload.shiftTag || 'General Shift').trim().slice(0, 60);
   var deskTag = String(payload.deskTag || '').trim().slice(0, 60);
   var notes = String(payload.notes || payload.workSummary || '').trim().slice(0, 220);
+
+  if (actionType !== 'checkout' && assignedWorkMode && assignedWorkMode !== 'Hybrid' && workMode !== assignedWorkMode) {
+    return {
+      success: false,
+      message: 'Your appointed duty work mode is "' + assignedWorkMode + '". Please check in under "' + assignedWorkMode + '" (or ask Superadmin to enable Hybrid).'
+    };
+  }
+  if (actionType !== 'checkout' && workMode === 'Office' && !deskTag) {
+    return {
+      success: false,
+      message: 'Please enter your Office Desk / Room Tag (e.g. Desk-2 or Cabin-A) before In-Office check-in.'
+    };
+  }
 
   var now = new Date();
   var nowIso = now.toISOString();
@@ -28661,6 +28194,9 @@ function handleStaffCheckInOut(payload) {
   var data = sh.getDataRange().getValues();
 
   if (actionType === 'checkout') {
+    if (!notes || notes.length < 3) {
+      return { success: false, message: 'Please enter a brief Daily Work Summary / Output before checking out.' };
+    }
     for (var r = data.length - 1; r >= 1; r--) {
       var rowUid2 = String(data[r][2] || '').trim().toLowerCase();
       var rowStatus = String(data[r][10] || '').trim().toUpperCase();
@@ -28717,6 +28253,45 @@ function handleStaffCheckInOut(payload) {
     checkInAt: nowIso,
     message: 'Checked in as ' + workMode + ' (' + shiftTag + ').'
   };
+}
+
+function handleResolveOverdueStaffShift(payload) {
+  payload = payload || {};
+  var roleLow = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (roleLow !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can resolve overdue staff shifts.' };
+  }
+  var logId = String(payload.logId || '').trim();
+  if (!logId) return { success: false, message: 'Shift LogID is required.' };
+  var sh = getOrCreateStaffAttendanceSheet_();
+  var data = sh.getDataRange().getValues();
+  var nowIso = new Date().toISOString();
+  var actorId = String(payload._verifiedUserId || 'SUPERADMIN').trim();
+  var customDur = Math.max(0, Math.min(720, parseInt(payload.durationMinutes || 480, 10) || 480));
+  var noteReason = sanitizeInput(String(payload.notes || ('Overdue >12h shift resolved by Superadmin (' + actorId + ')')).trim().slice(0, 220));
+  for (var r = data.length - 1; r >= 1; r--) {
+    if (String(data[r][0] || '').trim() === logId) {
+      var curStatus = String(data[r][10] || '').trim().toUpperCase();
+      if (curStatus !== 'CHECKED_IN') {
+        return { success: false, message: 'Shift ' + logId + ' is already closed (' + curStatus + ').' };
+      }
+      var existingNote = String(data[r][11] || '').trim();
+      var mergedNote = existingNote ? (existingNote + ' | ' + noteReason) : noteReason;
+      sh.getRange(r + 1, 9).setValue(nowIso);
+      sh.getRange(r + 1, 10).setValue(customDur);
+      sh.getRange(r + 1, 11).setValue('RESOLVED');
+      sh.getRange(r + 1, 12).setValue(mergedNote.slice(0, 240));
+      return {
+        success: true,
+        logId: logId,
+        status: 'RESOLVED',
+        durationMinutes: customDur,
+        checkOutAt: nowIso,
+        message: 'Overdue shift ' + logId + ' resolved (' + customDur + ' min).'
+      };
+    }
+  }
+  return { success: false, message: 'Staff shift log not found: ' + logId };
 }
 
 function handleGetStaffAttendanceLogs(payload) {
@@ -28972,7 +28547,6 @@ var ADMIN_ACTION_REQUIRED_PERMS_ = {
   sendTelegramBatchWebhookAlert: ['scheduled-alerts', 'enterprise-ops'],
   sendTelegramAlert: ['scheduled-alerts'],
   sendDailyCategoryTestReport: ['scheduled-alerts'],
-  sendWeeklyReportToAll: ['scheduled-alerts'],
   sendBulkVerificationReminders: ['scheduled-alerts', 'users'],
   sendCommunityJoinInvites: ['scheduled-alerts', 'users'],
   sendPlanExpiryRemindersNow: ['scheduled-alerts', 'fees'],
@@ -28988,7 +28562,8 @@ var ADMIN_ACTION_REQUIRED_PERMS_ = {
   pushServerTrashItem: ['power-suite'],
   restoreServerTrashItem: ['power-suite'],
   emptyServerTrashBin: ['power-suite'],
-  saveSharedQuickReplies: ['outline-replies', 'feedback-admin']
+  saveSharedQuickReplies: ['outline-replies', 'feedback-admin'],
+  getFreeHostHealthAndQuota: ['power-suite', 'enterprise-ops', 'logs', 'scheduled-alerts']
 };
 
 function parseAdminPermissionSubtabsServer_(rawPerms) {

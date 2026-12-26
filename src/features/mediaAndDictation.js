@@ -3134,8 +3134,6 @@ export function recordUserLiveTestAttempt(liveTestObj, recordPayload) {
         invalidateMemoizedJsonStorage(storageKey);
       } catch (e) {}
       try {
-        const dashStrip = document.getElementById('dashboard-live-tests-strip');
-        if (dashStrip) delete dashStrip.dataset.rpRenderSig;
         const tabGrid = document.getElementById('dedicated-livetests-grid');
         if (tabGrid) delete tabGrid.dataset.rpRenderSig;
         renderLiveTestsEverywhere();
@@ -3432,8 +3430,6 @@ function _prewarmUnhydratedLiveTestMaterials(items) {
             }
             const tabGrid = document.getElementById('dedicated-livetests-grid');
             if (tabGrid) delete tabGrid.dataset.rpRenderSig;
-            const dashStrip = document.getElementById('dashboard-live-tests-strip');
-            if (dashStrip) delete dashStrip.dataset.rpRenderSig;
             if (portalState.activeTab === 'livetests') renderDedicatedLiveTestsTab();
             renderLiveTestsEverywhere();
           })
@@ -3465,8 +3461,6 @@ export async function refreshLiveTestsFromServer(btnEl = null) {
         }
         const tabGrid = document.getElementById('dedicated-livetests-grid');
         if (tabGrid) delete tabGrid.dataset.rpRenderSig;
-        const dashStrip = document.getElementById('dashboard-live-tests-strip');
-        if (dashStrip) delete dashStrip.dataset.rpRenderSig;
         if (typeof renderLiveTestsEverywhere === 'function') renderLiveTestsEverywhere();
         if (typeof renderDedicatedLiveTestsTab === 'function') renderDedicatedLiveTestsTab();
         if (typeof showToast === 'function') showToast('🔄 Live Tests & Contests updated.');
@@ -3890,12 +3884,6 @@ export function renderLiveTestsEverywhere() {
           const el = document.getElementById(id);
           if (el && el.textContent !== '0') el.textContent = '0';
         });
-        const dashStripEl = document.getElementById('dashboard-live-tests-strip');
-        if (dashStripEl && (dashStripEl.style.display !== 'none' || dashStripEl.innerHTML !== '')) {
-          dashStripEl.dataset.rpRenderSig = 'EMPTY';
-          dashStripEl.innerHTML = '';
-          dashStripEl.style.display = 'none';
-        }
         const floatToast = document.getElementById('global-live-test-reminder-toast');
         if (floatToast && floatToast.style.display !== 'none') {
           floatToast.style.display = 'none';
@@ -3992,16 +3980,6 @@ export function renderLiveTestsEverywhere() {
       const dashLiveNowLtEl = document.getElementById('stat-live-now-tests');
       if (dashLiveNowLtEl && dashLiveNowLtEl.textContent !== String(liveNowItems.length)) {
         dashLiveNowLtEl.textContent = String(liveNowItems.length);
-      }
-
-      // Keep Dashboard live-test cards strip hidden (Section 02 Overview Bar + dedicated Live Tests tab handle live tests without duplicates)
-      const dashStripEl = document.getElementById('dashboard-live-tests-strip');
-      if (dashStripEl) {
-        if (dashStripEl.dataset.rpRenderSig !== 'EMPTY' || dashStripEl.innerHTML !== '') {
-          dashStripEl.dataset.rpRenderSig = 'EMPTY';
-          dashStripEl.innerHTML = '';
-        }
-        dashStripEl.style.display = 'none';
       }
 
       if (portalState.activeTab === 'livetests') {
@@ -4108,13 +4086,11 @@ export function renderLiveTestsEverywhere() {
               renderLiveTestsEverywhere();
             }
           } else {
-            const dashRoot = document.getElementById('dashboard-live-tests-strip');
             const remBanner = document.getElementById('dashboard-live-test-reminder-banner');
             const remToast = document.getElementById('global-live-test-reminder-toast');
-            const r1 = dashRoot ? _updateLiveTestCountdownsInPlace(dashRoot, tickNow) : { phaseChanged: false, count: 0 };
             const r2 = remBanner ? _updateLiveTestCountdownsInPlace(remBanner, tickNow) : { phaseChanged: false, count: 0 };
             const r3 = remToast ? _updateLiveTestCountdownsInPlace(remToast, tickNow) : { phaseChanged: false, count: 0 };
-            if (r1.phaseChanged || r2.phaseChanged || r3.phaseChanged || (_ltTickCounter % 5 === 0)) {
+            if (r2.phaseChanged || r3.phaseChanged || (_ltTickCounter % 5 === 0)) {
               if (portalState.activeTab === 'dashboard') {
                 try { renderLiveTestsEverywhere(); } catch (e) {}
               } else {
@@ -4402,32 +4378,22 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
   };
 
   const alertsSig = urgentAlerts.map(a => `${a.lt.id}:${a.phase}:${a.lt.title}:${_isLiveTestMaterialHydratedForCard(a.lt) ? 1 : 0}:${window.isPortalDataLoading ? 1 : 0}`).join('||');
-  const dashStripEl = document.getElementById('dashboard-live-tests-strip');
-  const dashStripAlreadyShowing = Boolean(dashStripEl && dashStripEl.style.display !== 'none' && dashStripEl.innerHTML.trim() !== '');
   if (dashBanner) {
     // Show at most ONE top reminder on Dashboard (never stack duplicate/multiple live test banners above the hero)
-    if (dashStripAlreadyShowing && portalState.activeTab === 'dashboard') {
-      if (dashBanner.dataset.rpRenderSig !== 'EMPTY') {
-        dashBanner.dataset.rpRenderSig = 'EMPTY';
-        dashBanner.style.display = 'none';
-        dashBanner.innerHTML = '';
-      }
+    const topAlert = urgentAlerts[0];
+    const extraCount = Math.max(0, urgentAlerts.length - 1);
+    const topSig = `${topAlert.lt.id}:${topAlert.phase}:${topAlert.lt.title}:${extraCount}`;
+    dashBanner.style.display = 'flex';
+    dashBanner.style.flexDirection = 'column';
+    dashBanner.style.gap = '6px';
+    if (dashBanner.dataset.rpRenderSig === topSig) {
+      _updateLiveTestCountdownsInPlace(dashBanner, nowMs);
     } else {
-      const topAlert = urgentAlerts[0];
-      const extraCount = Math.max(0, urgentAlerts.length - 1);
-      const topSig = `${topAlert.lt.id}:${topAlert.phase}:${topAlert.lt.title}:${extraCount}`;
-      dashBanner.style.display = 'flex';
-      dashBanner.style.flexDirection = 'column';
-      dashBanner.style.gap = '6px';
-      if (dashBanner.dataset.rpRenderSig === topSig) {
-        _updateLiveTestCountdownsInPlace(dashBanner, nowMs);
-      } else {
-        dashBanner.dataset.rpRenderSig = topSig;
-        const moreNote = extraCount > 0
-          ? `<button type="button" class="btn btn-secondary btn-sm" style="align-self:flex-start; font-size:11px; padding:3px 10px; min-height:26px;" onclick="navigateTo('livetests', true, true)">+${extraCount} more live test reminder${extraCount > 1 ? 's' : ''} — View All</button>`
-          : '';
-        dashBanner.innerHTML = buildAlertCardHtml(topAlert, true) + moreNote;
-      }
+      dashBanner.dataset.rpRenderSig = topSig;
+      const moreNote = extraCount > 0
+        ? `<button type="button" class="btn btn-secondary btn-sm" style="align-self:flex-start; font-size:11px; padding:3px 10px; min-height:26px;" onclick="navigateTo('livetests', true, true)">+${extraCount} more live test reminder${extraCount > 1 ? 's' : ''} — View All</button>`
+        : '';
+      dashBanner.innerHTML = buildAlertCardHtml(topAlert, true) + moreNote;
     }
   }
 
@@ -14244,7 +14210,9 @@ export function classifyAndConvertVoiceMediaUrl(rawInputUrl) {
         finalUrl = clean;
         cloudProviderLabel = 'Recorded Audio';
       } else if (/^https?:\/\//i.test(clean)) {
-        finalUrl = buildProtectedMediaProxyUrl(clean, 'audio');
+        const isStaticOrProxyOff = typeof window !== 'undefined' && window.__RP_MEDIA_PROXY_AVAILABLE__ === false;
+        const isDirectAudioStream = /\.(mp3|m4a|ogg|wav|aac|flac|opus)(\?.*)?$/i.test(clean);
+        finalUrl = (isStaticOrProxyOff || isDirectAudioStream) ? getUniversalUrl(clean, 'audio') : buildProtectedMediaProxyUrl(clean, 'audio');
       }
 
       return {
@@ -17955,6 +17923,22 @@ window.startSscTrialWarmupAudio = function() {
         };
         updateStage();
         try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = new AudioCtx();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, ctx.currentTime);
+            gain.gain.setValueAtTime(0.06, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.35);
+          }
+        } catch (_toneErr) {}
+        try {
           if ('speechSynthesis' in window) {
             window.speechSynthesis.cancel();
             const sampleUtt = new SpeechSynthesisUtterance(
@@ -17973,7 +17957,7 @@ window.startSscTrialWarmupAudio = function() {
             st.trialRunning = false;
             try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (_cErr) {}
             if (stageEl) {
-              stageEl.textContent = 'Stage: Main Dictation Live';
+              stageEl.textContent = 'Stage: Main Dictation Live → Reading Time Next';
               stageEl.style.color = '#059669';
             }
             if (typeof window.toggleStenoshalaDictationPlayPause === 'function') {

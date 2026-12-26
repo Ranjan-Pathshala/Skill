@@ -21,7 +21,7 @@ import {
 const rootDir = path.resolve(import.meta.dirname, '..', '..');
 const readText = (rel: string) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
 
-test('Code.gs keeps verifyMobileOtp in SELF_SCOPED_USER_ACTIONS, removes legacy WhatsApp OTP aliases, and guards global admin actions in SUPERADMIN_ONLY_ACTIONS', () => {
+test('Code.gs removes verifyMobileOtp and legacy WhatsApp OTP aliases, and guards global admin actions in SUPERADMIN_ONLY_ACTIONS', () => {
   const codeGs = readText('backend/Code.gs');
   assert.doesNotThrow(() => new Function(codeGs), 'backend/Code.gs must parse cleanly');
 
@@ -35,8 +35,7 @@ test('Code.gs keeps verifyMobileOtp in SELF_SCOPED_USER_ACTIONS, removes legacy 
   const superMap = extractMap('SUPERADMIN_ONLY_ACTIONS');
   const selfMap = extractMap('SELF_SCOPED_USER_ACTIONS');
 
-  assert.ok(!pubMap.includes("'verifyMobileOtp'"), 'verifyMobileOtp must not be in PUBLIC_OR_AUTH_ACTIONS');
-  assert.ok(selfMap.includes("'verifyMobileOtp'"), 'verifyMobileOtp must be in SELF_SCOPED_USER_ACTIONS');
+  assert.ok(!pubMap.includes("'verifyMobileOtp'") && !selfMap.includes("'verifyMobileOtp'"), 'removed verifyMobileOtp must not remain in auth/self maps');
   assert.ok(!pubMap.includes("'sendWhatsAppOtp'") && !selfMap.includes("'verifyWhatsAppOtp'"), 'legacy WhatsApp OTP aliases must be removed');
 
   for (const act of [
