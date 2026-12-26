@@ -100,18 +100,18 @@
             </div>
           </div>
 
-          <!-- Inline Dual Email + Free WhatsApp 2FA Verification Step -->
+          <!-- Inline Email OTP Verification Step -->
           <div id="profile-update-otp-box" style="display: none; background: rgba(37,99,235,0.06); border: 1px dashed var(--primary); border-radius: 12px; padding: 12px;">
             <div style="font-size: 12px; font-weight: 800; color: var(--primary); margin-bottom: 4px;">
-              <i class="fa-solid fa-shield-halved"></i> Dual 2FA Required: Email OTP &amp; WhatsApp OTP
+              <i class="fa-solid fa-shield-halved"></i> Verification Required: Email OTP
             </div>
             <div id="profile-update-otp-desc" style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 8px; line-height: 1.4;">
-              Enter both the 6-digit Email OTP and 6-digit WhatsApp Mobile OTP to confirm your profile update:
+              Enter the 6-digit verification OTP sent to your registered email to confirm your profile update:
             </div>
             <div id="profile-update-otp-hint" style="display: none; font-size: 11.5px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.12); padding: 6px 8px; border-radius: 6px; margin-bottom: 8px;"></div>
             <div id="profile-update-wa-box" class="wa-free-otp-card" style="display: none; margin-bottom: 8px; padding: 8px;"></div>
-            <input type="text" id="prof-update-otp-input" class="form-control" maxlength="6" placeholder="1. Enter 6-Digit Email OTP" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="text-align: center; font-weight: 800; letter-spacing: 3px; margin-bottom: 8px;">
-            <input type="text" id="prof-update-wa-otp-input" class="form-control" maxlength="6" placeholder="2. Enter 6-Digit WhatsApp OTP" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="text-align: center; font-weight: 800; letter-spacing: 3px; margin-bottom: 8px; border-color: #10b981;">
+            <input type="text" id="prof-update-otp-input" class="form-control" maxlength="6" placeholder="Enter 6-Digit Email OTP" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="text-align: center; font-weight: 800; letter-spacing: 3px; margin-bottom: 8px;">
+            <input type="text" id="prof-update-wa-otp-input" class="form-control" maxlength="6" placeholder="2. Enter 6-Digit Mobile OTP (via Email)" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="display: none; text-align: center; font-weight: 800; letter-spacing: 3px; margin-bottom: 8px; border-color: #10b981;">
             <div style="display: flex; gap: 8px;">
               <button type="button" class="btn btn-primary btn-sm" style="flex: 1;" onclick="confirmProfileUpdateWithOtp()"><i class="fa-solid fa-check-double"></i> Verify &amp; Update</button>
               <button type="button" class="btn btn-secondary btn-sm" onclick="cancelProfileUpdateOtpStep()">Cancel</button>

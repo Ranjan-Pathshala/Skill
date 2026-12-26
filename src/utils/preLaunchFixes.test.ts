@@ -338,7 +338,8 @@ test('Live-launch security: empty session rejection, uniform failed-login respon
   assert.ok(codeGs.includes("var forgetCooldownKey = 'OTP_COOLDOWN_FORGET_'"), 'handleForgetPassword must enforce OTP resend cooldown');
   assert.ok(codeGs.includes("var mfaCooldownKey = 'OTP_COOLDOWN_MFA_'"), 'handleSendMfaOtp must enforce OTP resend cooldown');
   assert.ok(codeGs.includes('maskEmailForDisplay_(u.Email)'), 'handleSendMfaOtp must mask email addresses in responses');
-  assert.ok(codeGs.includes('maskMobileForDisplay_(u.Mobile)'), 'handleSendMfaOtp must mask mobile numbers in responses');
+  assert.ok(codeGs.includes('maskMobileForDisplay_(targetMobile)'), 'handleSendMobileVerificationOtp must mask mobile numbers in responses');
+  assert.ok(!codeGs.includes('if (waWebhookEnabled)'), 'Dead waWebhookEnabled branch must be removed from backend/Code.gs');
 
   // 4. HTML email templates escape user-controlled fields
   assert.ok(codeGs.includes("'<div><strong>Full Name:</strong> ' + escapeTelegramHtml(name)"), 'Signup/profile HTML emails must escape name');

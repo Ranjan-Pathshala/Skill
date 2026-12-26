@@ -7,19 +7,13 @@ const ROOT = process.cwd();
 const read = (rel: string): string => fs.readFileSync(path.resolve(ROOT, rel), 'utf8');
 
 describe('GitHub Pages hosting & anti-freeze hardening', () => {
-  it('service worker precaches boot scripts, bounds fetches with AbortController, and has no inline handlers', () => {
-    const sw = read('public/sw.js');
-    assert.match(sw, /'\.\/boot-theme\.js'/);
-    assert.match(sw, /'\.\/boot-recovery\.js'/);
-    assert.match(sw, /const NAVIGATE_NETWORK_TIMEOUT_MS = 1800;/);
-    assert.match(sw, /ct\.includes\('text\/html'\)/);
-    assert.match(sw, /function fetchWithTimeout\(/);
-    assert.match(sw, /new AbortController\(\)/);
-    assert.match(sw, /clearTimeout\(timer\)/);
-    assert.match(sw, /BOOT_SCRIPT_RE/);
-    assert.doesNotMatch(sw, /\bonclick\s*=/i, 'SW offline fallback HTML must not use inline onclick handlers');
-    assert.match(sw, /fetchWithTimeout\(req,\s*\{\s*cache:\s*'no-store'\s*\},\s*FETCH_ASSET_TIMEOUT_MS\)/);
-    assert.match(sw, /fetchWithTimeout\(req,\s*undefined,\s*FETCH_ASSET_TIMEOUT_MS\)/);
+  it('online-only hosting removes offline service worker and cleans legacy caches via unregister + build-id check', () => {
+    assert.equal(fs.existsSync(path.resolve(ROOT, 'public/sw.js')), false);
+    const viteCfg = read('vite.config.ts');
+    const apiAndCore = read('src/features/apiAndCore.js');
+    assert.match(viteCfg, /rp-build-id/);
+    assert.match(apiAndCore, /getRegistrations/);
+    assert.match(apiAndCore, /unregister/);
   });
 
   it('manifest.json uses relative ./ paths for GitHub Pages subpath hosting', () => {
@@ -67,7 +61,7 @@ describe('GitHub Pages hosting & anti-freeze hardening', () => {
     assert.match(mountShell, /effectiveShellHtml\.replaceAll\(/);
   });
 
-  it('all /api/* calls in feature modules remain guarded against static hosts with timeouts', () => {
+  it('all remaining /api/* calls in feature modules are guarded against static hosts and dead Express routes are removed', () => {
     const apiAndCore = read('src/features/apiAndCore.js');
     const weakVault = read('src/features/weakVaultAndPlanner.js');
     const media = read('src/features/mediaAndDictation.js');
@@ -75,9 +69,9 @@ describe('GitHub Pages hosting & anti-freeze hardening', () => {
 
     assert.match(apiAndCore, /if\s*\(isKnownStaticHost\(\)\)/);
     assert.match(apiAndCore, /window\._rpGasProxyUnavailable\s*\|\|\s*isKnownStaticHost\(\)/);
-    assert.match(weakVault, /!window\._rpGasProxyUnavailable\s*&&\s*!isKnownStaticHost\(\)/);
-    assert.match(media, /window\._rpGasProxyUnavailable\s*\|\|\s*\(typeof window\.isKnownStaticHost === 'function'\s*&&\s*window\.isKnownStaticHost\(\)\)/);
-    assert.match(admin, /window\._rpGasProxyUnavailable\s*\|\|\s*\(typeof window\.isKnownStaticHost === 'function'\s*&&\s*window\.isKnownStaticHost\(\)\)/);
+    assert.doesNotMatch(weakVault, /\/api\/weekly-error-trend/);
+    assert.doesNotMatch(media, /\/api\/live-test-reminders|\/api\/proctoring-heartbeat/);
+    assert.doesNotMatch(admin, /\/api\/proctoring-heartbeat/);
   });
 
   it('backend caches Drive vault folder IDs, deduplicates Drive upload helpers, blocks dangerous MIME types, and batches test-submit preloads', () => {
@@ -99,8 +93,7 @@ describe('GitHub Pages hosting & anti-freeze hardening', () => {
     const coreModals = read('src/templates/modals/core-modals.html');
     const cbtHtml = read('src/templates/views/cbttest.html');
 
-    assert.match(admin, /stopAdminProctoringAutoPoll\(\);/);
-    assert.match(admin, /if \(document\.hidden \|\| portalState\.activeTab !== 'admin'\) return;/);
+    assert.doesNotMatch(admin, /stopAdminProctoringAutoPoll|refreshAdminLiveProctoringMonitor/);
     assert.match(admin, /const targetPools = new Set\(\);/);
     assert.doesNotMatch(admin, /\['pdf', 'audio', 'typingtest', 'cbttest', 'pitman', 'word', 'video'\]\.forEach/);
     assert.doesNotMatch(admin, /const editPools = \[/);
@@ -124,7 +117,7 @@ describe('GitHub Pages hosting & anti-freeze hardening', () => {
     assert.match(mainTs, /k\.endsWith\('-shell'\)/);
 
     const apiAndCore = read('src/features/apiAndCore.js');
-    assert.match(apiAndCore, /rp_sw_last_reload_at/);
+    assert.match(apiAndCore, /rp-build-id/);
     assert.match(apiAndCore, /const isBrowserOffline = typeof navigator !== 'undefined' && navigator\.onLine === false;/);
     assert.match(apiAndCore, /hasVisibleView/);
 

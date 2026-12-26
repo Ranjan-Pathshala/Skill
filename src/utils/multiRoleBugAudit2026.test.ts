@@ -43,15 +43,19 @@ test('Code.gs protects restricted admin boundaries and forwards verified identit
   );
 });
 
-test('Code.gs hardens WhatsApp OTP, Drive proxy batch checks, and live-test start window', () => {
+test('Code.gs hardens Mobile OTP cooldown, Drive proxy batch checks, and live-test start window', () => {
   const codeGs = readText('backend/Code.gs');
   assert.ok(
-    codeGs.includes("OTP_COOLDOWN_WA_"),
-    'WhatsApp OTP must enforce a cooldown'
+    codeGs.includes("OTP_COOLDOWN_MOB_"),
+    'Mobile OTP must enforce a cooldown'
   );
   assert.ok(
-    codeGs.includes("Authentication required to verify WhatsApp OTP."),
-    'verifyWhatsAppOtp must require verified session'
+    codeGs.includes("var SELF_SCOPED_USER_ACTIONS") && codeGs.includes("'verifyMobileOtp': true"),
+    'verifyMobileOtp must be scoped to verified session'
+  );
+  assert.ok(
+    !codeGs.includes("handleSendWhatsAppOtp") && !codeGs.includes("handleVerifyWhatsAppOtp"),
+    'legacy WhatsApp OTP alias handlers must be removed'
   );
   assert.ok(
     codeGs.includes('isTargetBatchAllowedForFile_'),
@@ -110,7 +114,8 @@ test('Frontend fixes for CBT review, sendBeacon queue, monitors, pad retry, and 
   assert.ok(!admin.includes("document.getElementById('adm-upload-url').value = window.__lastMergedAdminWavUrl"), 'merged WAV blob URL must not be pushed into saved URL field');
 
   const suite = readText('src/utils/adminSuite2026.js');
-  assert.ok(suite.includes('rp_admin_sandbox_backup_v1'), 'demo sandbox must persist backup across reloads or auto-reset');
+  assert.ok(!suite.includes('asToggleDemoSandbox'), 'dead demo sandbox handler must be removed');
+  assert.ok(!suite.includes('asFilterProctor'), 'dead proctor gallery filter must be removed');
 
   const enh = readText('src/utils/studentEnhancements2026.js');
   assert.ok(enh.includes('activeOrLatest ? String(activeOrLatest.id'), 'Speed Graph button must pass active or latest live test ID');

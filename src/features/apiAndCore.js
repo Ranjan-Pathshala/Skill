@@ -200,8 +200,7 @@ export const READ_ONLY_ACTIONS = {
   'validateFeeCoupon': true,
   'logActivity': true,
   'verifySessionToken': true,
-  'getFranchiseBranches': true,
-  'getWhatsAppGatewayConfig': true,
+  'getFreeHostHealthAndQuota': true,
   'getAdminLiveTestRanks': true,
   'getShorthandPads': true,
   'getShorthandPadAnnotations': true,
@@ -215,7 +214,11 @@ export const READ_ONLY_ACTIONS = {
   'getWeeklyErrorTrend': true,
   'getLiveTestReminders': true,
   'getStudentWishlist': true,
-  'getMandatoryMobileVerificationSetting': true
+  'getMandatoryMobileVerificationSetting': true,
+  'getStaffAttendanceLogs': true,
+  'getSharedHolidays': true,
+  'getServerTrashBin': true,
+  'getSharedQuickReplies': true
 };
 
 export const NON_CACHEABLE_READ_ACTIONS = {
@@ -233,10 +236,8 @@ export const AUTH_NON_RETRY_ACTIONS = {
   'login': true,
   'verifyMfaOtp': true,
   'verifyMobileOtp': true,
-  'verifyWhatsAppOtp': true,
   'sendMfaOtp': true,
   'sendMobileVerificationOtp': true,
-  'sendWhatsAppOtp': true,
   'forgetPassword': true,
   'updateProfile': true
 };
@@ -261,10 +262,14 @@ export const SWR_READ_ACTIONS = {
   getLiveClasses: true,
   getAdminSuitePrefs: true,
   getStaffSecuritySettings: true,
-  getWhatsAppGatewayConfig: true,
+  getFreeHostHealthAndQuota: true,
   getSystemAutomationStatus: true,
   getActivityArchivalStatus: true,
-  getGranularAuditDiffs: true
+  getGranularAuditDiffs: true,
+  getStaffAttendanceLogs: true,
+  getSharedHolidays: true,
+  getServerTrashBin: true,
+  getSharedQuickReplies: true
 };
 
 export const QUEUEABLE_WRITE_ACTIONS = {
@@ -893,88 +898,40 @@ if (typeof window !== 'undefined') {
 
 export function registerPwaServiceWorker() {
       syncPwaInstallButtonVisibility();
-      const isAppsScriptHost = (typeof google !== 'undefined' && google && google.script && google.script.run);
-      if (window.__RP_PREVIEW_PROXY__ || isAppsScriptHost) return;
-      if (!('serviceWorker' in navigator)) return;
-
-      let _swReloading = false;
-      let _lastSwUpdateCheckAt = Date.now();
-      const triggerSafeUpdateReload = () => {
-        if (_swReloading) return;
-        try {
-          const lastSwReloadAt = Number(sessionStorage.getItem('rp_sw_last_reload_at') || 0);
-          if (lastSwReloadAt > 0 && (Date.now() - lastSwReloadAt) < 15000) return;
-        } catch (_stErr) {}
-        if (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning()) {
-          window.__rpPendingSwUpdateReload = true;
-          if (typeof showToast === 'function') {
-            showToast('🔄 A new app update is ready and will apply automatically after your active exam.');
-          }
-          return;
-        }
-        // Never forcibly reload an authenticated user's active tab on background SW promotion
-        if (portalState.currentUser && portalState.currentUser.userId) {
-          window.__rpPendingSwUpdateReload = true;
-          if (!window.__rpSwUpdateToastShown) {
-            window.__rpSwUpdateToastShown = true;
-            if (typeof showToast === 'function') {
-              showToast('🔄 An updated version is ready — it will apply the next time you refresh.');
-            }
-          }
-          return;
-        }
-        _swReloading = true;
-        try { sessionStorage.setItem('rp_sw_last_reload_at', String(Date.now())); } catch (_stErr) {}
-        setTimeout(() => window.location.reload(), 650);
-      };
-
-      if (!window.__rpSwControllerChangeBound) {
-        window.__rpSwControllerChangeBound = true;
-        const hadControllerAtBoot = Boolean(navigator.serviceWorker.controller);
-        navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (hadControllerAtBoot || window.__rpSwUpdateRequested) {
-            triggerSafeUpdateReload();
-          }
-        });
+      if (typeof window === 'undefined') return;
+      // Strictly online-only mode (GitHub Pages + Apps Script): unregister any legacy service worker and clear stale caches
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+        navigator.serviceWorker.getRegistrations()
+          .then((regs) => Promise.all(regs.map((r) => r.unregister().catch(() => false))))
+          .catch(() => {});
       }
-
-      // Register v7 scope-relative Service Worker (caches shell/assets & automatically promotes new builds cleanly)
-      navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
-        .then((reg) => {
-          if (!reg) return;
-          const activateWaitingWorker = (worker) => {
-            if (!worker) return;
-            window.__rpSwUpdateRequested = true;
-            try { worker.postMessage({ type: 'SKIP_WAITING' }); } catch (_e) {}
-          };
-          if (reg.waiting && navigator.serviceWorker.controller) {
-            activateWaitingWorker(reg.waiting);
-          }
-          reg.addEventListener('updatefound', () => {
-            const nw = reg.installing;
-            if (!nw) return;
-            nw.addEventListener('statechange', () => {
-              if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-                activateWaitingWorker(nw);
-              }
-            });
+      if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+        caches.keys()
+          .then((keys) => Promise.all(keys.filter((k) => /^rp-skill-/i.test(k)).map((k) => caches.delete(k).catch(() => false))))
+          .catch(() => {});
+      }
+      // Lightweight online version check using meta[name="rp-build-id"] so users always get fresh deployments
+      if (!window.__rpOnlineBuildCheckBound && typeof document !== 'undefined' && !window.__RP_PREVIEW_PROXY__) {
+        window.__rpOnlineBuildCheckBound = true;
+        const activeBuildId = document.querySelector('meta[name="rp-build-id"]')?.getAttribute('content') || '';
+        if (activeBuildId) {
+          let lastBuildCheckAt = Date.now();
+          document.addEventListener('visibilitychange', () => {
+            if (document.hidden || (Date.now() - lastBuildCheckAt) < 300000) return;
+            lastBuildCheckAt = Date.now();
+            fetch(`./index.html?v=${Date.now()}`, { cache: 'no-store' })
+              .then((r) => (r.ok ? r.text() : ''))
+              .then((html) => {
+                const m = html && html.match(/name="rp-build-id"\s+content="([^"]+)"/);
+                if (m && m[1] && m[1] !== activeBuildId && typeof showToast === 'function' && !window.__rpNewBuildNotified) {
+                  window.__rpNewBuildNotified = true;
+                  showToast('🔄 A newer version of RP Skill Portal is live — refresh when convenient.');
+                }
+              })
+              .catch(() => {});
           });
-          if (typeof reg.update === 'function') reg.update().catch(() => {});
-          if (!window.__rpSwVisibilityCheckBound) {
-            window.__rpSwVisibilityCheckBound = true;
-            document.addEventListener('visibilitychange', () => {
-              if (!document.hidden && (Date.now() - _lastSwUpdateCheckAt) > 180000) {
-                _lastSwUpdateCheckAt = Date.now();
-                reg.update().catch(() => {});
-              }
-            });
-            window.addEventListener('online', () => {
-              _lastSwUpdateCheckAt = Date.now();
-              reg.update().catch(() => {});
-            });
-          }
-        })
-        .catch(() => {});
+        }
+      }
     }
 
 const _inFlightMaterialHydrations = new Map();
@@ -3626,7 +3583,7 @@ export async function initApp() {
       }
       window.allEvaluationRules = portalState.allEvaluationRules;
 
-      if (portalState.currentUser && (portalState.currentUser.token || portalState.currentUser.userId)) {
+      if (portalState.currentUser && hasActivePortalSession(portalState.currentUser)) {
         setupAuthenticatedUI();
         const availableTabs = Array.from(document.querySelectorAll('.app-view[id^="view-"]')).map(v => v.id.replace(/^view-/, ''));
         const roleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
@@ -3682,6 +3639,10 @@ export async function initApp() {
           }, 1800);
         }
       } else {
+        if (portalState.currentUser && !hasActivePortalSession(portalState.currentUser)) {
+          portalState.currentUser = null;
+          try { clearPortalUserStorage(); } catch (_csErr) {}
+        }
         const notifBtn = document.getElementById('header-notification-bell-btn');
         const notifDrawer = document.getElementById('notification-center-drawer');
         if (notifBtn) notifBtn.style.display = 'none';
@@ -4067,10 +4028,7 @@ export function cleanupAllAuthAndSessionResources() {
           window.speechSynthesis.cancel();
         }
       } catch (e) {}
-      // 6b. Stop admin proctoring auto-poll, live lobby countdown, dictation ticker, and pyramid drill intervals
-      if (typeof window.stopAdminProctoringAutoPoll === 'function') {
-        try { window.stopAdminProctoringAutoPoll(); } catch (_pErr) {}
-      }
+      // 6b. Stop live lobby countdown, dictation ticker, and pyramid drill intervals
       if (window._liveLobbyIntervalId) {
         clearInterval(window._liveLobbyIntervalId);
         window._liveLobbyIntervalId = null;
@@ -4529,6 +4487,7 @@ export function ensureSessionVerifyLoopRunning() {
       window._sessionVerifyIntervalId = setInterval(() => {
         if (portalState.currentUser && portalState.currentUser.userId && !document.hidden) {
           verifyUserSession(false);
+          if (typeof checkStaticSessionRenewalReminder === 'function') checkStaticSessionRenewalReminder();
         }
       }, 45000);
     }
@@ -4978,7 +4937,6 @@ const NON_CATALOG_INVALIDATING_WRITES = {
   saveWeeklyErrorTrend: true,
   sendScorecardPdf: true,
   sendMfaOtp: true,
-  sendWhatsAppOtp: true,
   sendMobileVerificationOtp: true,
   forgetPassword: true,
   saveStudentWishlist: true,
@@ -5267,16 +5225,17 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               window._rpGasProxyUnavailable = true;
               window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
             }
+            const hasCookieSessionMarker = Boolean(!requestSessionToken && portalState.currentUser && portalState.currentUser._cookieSession === true);
             const isLocalOrHostedOrigin = Boolean(
               !isFileProtocol &&
               !isStaticDeploy &&
               window.location &&
               /^https?:$/i.test(window.location.protocol) &&
               !window._rpGasProxyUnavailable &&
-              (!isInEmbeddedIframe || window._rpGasProxyReady === true)
+              (!isInEmbeddedIframe || window._rpGasProxyReady === true || hasCookieSessionMarker)
             );
             // Always prefer same-origin /api/gas-proxy on verified Node/Express origins; use direct cookie-free Google Apps Script on GitHub Pages, static hosts, or cookie-restricted embedded iframes
-            const preferProxy = isLocalOrHostedOrigin || !standaloneUrl;
+            const preferProxy = isLocalOrHostedOrigin || hasCookieSessionMarker || !standaloneUrl;
             const primaryEndpoint = preferProxy ? '/api/gas-proxy' : standaloneUrl;
 
             if (primaryEndpoint === '/api/gas-proxy' && isFileProtocol) {
@@ -5552,7 +5511,8 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               }
               // If /api/gas-proxy failed (e.g. blocked iframe cookie CORS redirect or unavailable route), fall back directly to cookie-free Google Apps Script
               const isProxyAbortOrTimeout = Boolean(fetchErr && fetchErr.name === 'AbortError');
-              if (!parsedJson && primaryEndpoint === '/api/gas-proxy' && standaloneUrl && !isUserCancelAbort && !controller._rpTimedOut) {
+              const isCookieSessionWithoutClientTokenCatch = Boolean(!requestSessionToken && portalState.currentUser && portalState.currentUser._cookieSession);
+              if (!parsedJson && primaryEndpoint === '/api/gas-proxy' && standaloneUrl && !isUserCancelAbort && !controller._rpTimedOut && !isCookieSessionWithoutClientTokenCatch) {
                 if (shouldMarkGasProxyUnavailable({ isStaticHost: isStaticDeploy, isAbortOrTimeout: isProxyAbortOrTimeout })) {
                   window._rpGasProxyUnavailable = true;
                   window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
@@ -5632,10 +5592,15 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
             const activeTokNow = (portalState.currentUser && (portalState.currentUser.sessionToken || portalState.currentUser.token)) ? String(portalState.currentUser.sessionToken || portalState.currentUser.token) : '';
             const isHardSecurityLock = Boolean(result.blocked || result.lockedAcrossDevices || result.differentDevice);
             const pastLoginGrace = !window._lastSuccessfulLoginAt || (Date.now() - window._lastSuccessfulLoginAt) > 8000;
+            const isMissingSessionAuthError = Boolean(
+              !requestSessionToken &&
+              result.unauthorized === true &&
+              portalState.currentUser &&
+              portalState.currentUser.userId
+            );
             const shouldForceLogout = Boolean(
               portalState.currentUser &&
-              requestSessionToken &&
-              activeTokNow === requestSessionToken &&
+              (requestSessionToken ? (activeTokNow === requestSessionToken) : isMissingSessionAuthError) &&
               !AUTH_NON_RETRY_ACTIONS[action] &&
               action !== 'logActivity' &&
               (isHardSecurityLock || pastLoginGrace)
@@ -5685,6 +5650,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
             setTimeout(() => flushPendingCloudWrites(), 1200);
           }
           if (result && result.success) {
+            hideBackendHealthRetryBanner();
             try { portalHooks.emit('afterApiSuccess', action, payload, result); } catch (_hk) {}
           }
           return result;
@@ -5744,6 +5710,9 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               ? 'Server request timed out. Please try again.'
               : ((err && err.message) ? ('Unable to reach server: ' + err.message) : 'Unable to reach server. Please check your internet connection and try again.');
             return { success: false, networkError: true, message: detail };
+          }
+          if (!willRetry && !controller._rpCancelledByNav && typeof window !== 'undefined' && typeof window.showBackendHealthRetryBanner === 'function') {
+            window.showBackendHealthRetryBanner(controller._rpTimedOut ? 'timeout' : 'rate_limit');
           }
           return { success: false, networkError: true, timedOut: Boolean(controller._rpTimedOut), message: controller._rpTimedOut ? 'Connection timed out — working in fast cached mode.' : 'Working in fast local/cached mode.' };
         } finally {
@@ -8351,7 +8320,7 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'deleteInstituteBatch', 'saveBatchValidityMap',
     'updateUserBatch', 'bulkUpdateUserBatches', 'bulkPromoteBatchUsers', 'updateUserRoleStatus', 'updateMemberAccessScope', 'bulkOnboardStudentsCsv', 'applyEnrollmentValidity', 'lockUserDevices',
     'updateMaintenanceSettings', 'updateBannerSettings', 'updateDashboardCustomBanner', 'updateDateSpecificBanners',
-    'saveSettings', 'saveStaffSecuritySettings', 'saveWhatsAppGatewayConfig', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'saveMandatoryMobileVerificationSetting',
+    'saveSettings', 'saveStaffSecuritySettings', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'saveMandatoryMobileVerificationSetting', 'revokeUnpaidStaffBatches',
     'saveLiveClasses',
     'saveBook', 'saveAdminBook', 'saveBookCoupons', 'saveAdminBookCoupon', 'saveBookBundleEmiConfig', 'deleteBook', 'submitBookOrder', 'updateBookOrderStatus', 'saveBookOrderTracking', 'requestBookRefund', 'submitBookRefundRequest', 'reviewBookRefund', 'saveBookReview',
     'saveFeeConfig', 'saveFeeInstallmentRecord', 'submitStudentFeePayment', 'verifyFeePayment',
@@ -8372,7 +8341,7 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'deleteInstituteBatch', 'saveBatchValidityMap',
     'updateUserBatch', 'bulkUpdateUserBatches', 'bulkPromoteBatchUsers', 'updateUserRoleStatus', 'updateMemberAccessScope', 'bulkOnboardStudentsCsv', 'applyEnrollmentValidity', 'lockUserDevices',
     'updateMaintenanceSettings', 'updateBannerSettings', 'updateDashboardCustomBanner', 'updateDateSpecificBanners',
-    'saveSettings', 'saveStaffSecuritySettings', 'saveWhatsAppGatewayConfig', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'saveMandatoryMobileVerificationSetting',
+    'saveSettings', 'saveStaffSecuritySettings', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'saveMandatoryMobileVerificationSetting', 'revokeUnpaidStaffBatches',
     'saveFeeConfig', 'saveFeeInstallmentRecord', 'submitStudentFeePayment', 'verifyFeePayment',
     'adminReplyFeedback', 'resolveOutlineRequest', 'replyWordOutlineRequest', 'reviewShorthandPad'
   ]);
@@ -8433,4 +8402,116 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
       }
     } catch (_swrUiErr) {}
   });
+}
+
+export const EXPECTED_BACKEND_SCHEMA_VERSION = '2026.12.25-free-v1';
+let _rpHealthBannerDismissedAt = 0;
+
+export function hideBackendHealthRetryBanner() {
+  if (typeof document === 'undefined') return;
+  const el = document.getElementById('rp-gas-health-banner');
+  if (el) el.style.display = 'none';
+}
+
+export function showBackendHealthRetryBanner(reason = 'timeout') {
+  if (typeof document === 'undefined') return;
+  if (Date.now() - _rpHealthBannerDismissedAt < 45000) return;
+  let el = document.getElementById('rp-gas-health-banner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'rp-gas-health-banner';
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed; bottom:14px; left:50%; transform:translateX(-50%); z-index:9998; max-width:min(94vw,540px); width:max-content; padding:10px 14px; border-radius:12px; background:#0f172a; color:#f8fafc; box-shadow:0 10px 28px rgba(15,23,42,0.32); display:flex; flex-wrap:wrap; align-items:center; gap:10px; font-size:12.5px; font-weight:600; border:1px solid rgba(251,191,36,0.45);';
+    el.innerHTML = `
+      <span id="rp-gas-health-banner-text"></span>
+      <button type="button" id="rp-gas-health-retry-btn" style="padding:4px 10px; border-radius:8px; border:none; background:#f59e0b; color:#0f172a; font-weight:800; font-size:11.5px; cursor:pointer;">Retry Sync</button>
+      <button type="button" id="rp-gas-health-dismiss-btn" aria-label="Dismiss" style="padding:2px 6px; border:none; background:transparent; color:#cbd5e1; font-size:15px; cursor:pointer; line-height:1;">&times;</button>
+    `;
+    document.body.appendChild(el);
+    el.querySelector('#rp-gas-health-retry-btn')?.addEventListener('click', () => {
+      el.style.display = 'none';
+      _rpHealthBannerDismissedAt = 0;
+      if (typeof syncPortalDataInBackground === 'function') syncPortalDataInBackground(true);
+    });
+    el.querySelector('#rp-gas-health-dismiss-btn')?.addEventListener('click', () => {
+      el.style.display = 'none';
+      _rpHealthBannerDismissedAt = Date.now();
+    });
+  }
+  const msgEl = el.querySelector('#rp-gas-health-banner-text');
+  if (msgEl) {
+    msgEl.textContent = reason === 'timeout'
+      ? 'Cloud backend is waking up or slow — showing cached data.'
+      : 'Temporary rate limit or network pause — showing cached data.';
+  }
+  el.style.display = 'flex';
+}
+
+const STATIC_SESSION_RENEW_WARN_MS = 23 * 60 * 60 * 1000;
+let _rpRenewBannerDismissedAt = 0;
+
+export function hideStaticSessionRenewalBanner() {
+  if (typeof document === 'undefined') return;
+  const el = document.getElementById('rp-session-renew-banner');
+  if (el) el.style.display = 'none';
+}
+
+export function checkStaticSessionRenewalReminder(forceShow = false) {
+  if (typeof document === 'undefined' || !portalState.currentUser || !portalState.currentUser.userId) {
+    hideStaticSessionRenewalBanner();
+    return false;
+  }
+  const isStatic = typeof isKnownStaticHost === 'function' && isKnownStaticHost();
+  if (!isStatic && !forceShow) return false;
+  let loginTs = Number(window._lastSuccessfulLoginAt || 0);
+  if (!loginTs) {
+    try { loginTs = Number(sessionStorage.getItem('rp_static_login_ts_v1') || 0); } catch (_e) {}
+  }
+  if (!forceShow && (!loginTs || (Date.now() - loginTs) < STATIC_SESSION_RENEW_WARN_MS)) {
+    return false;
+  }
+  if (!forceShow && (Date.now() - _rpRenewBannerDismissedAt) < 15 * 60 * 1000) {
+    return false;
+  }
+  let el = document.getElementById('rp-session-renew-banner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'rp-session-renew-banner';
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:9999; max-width:min(94vw,560px); width:max-content; padding:9px 14px; border-radius:12px; background:#0f172a; color:#f8fafc; box-shadow:0 10px 28px rgba(15,23,42,0.34); display:flex; flex-wrap:wrap; align-items:center; gap:9px; font-size:12px; font-weight:600; border:1px solid rgba(56,189,248,0.5);';
+    el.innerHTML = `
+      <span><i class="fa-solid fa-clock-rotate-left" style="color:#38bdf8;"></i> Session has been open ~24h — verify now to prevent interruption.</span>
+      <button type="button" id="rp-session-renew-verify-btn" style="padding:4px 10px; border-radius:7px; border:none; background:#38bdf8; color:#0f172a; font-weight:800; font-size:11px; cursor:pointer;">Verify Now</button>
+      <button type="button" id="rp-session-renew-signin-btn" style="padding:4px 10px; border-radius:7px; border:1px solid rgba(248,250,252,0.3); background:transparent; color:#f8fafc; font-weight:700; font-size:11px; cursor:pointer;">Sign In Again</button>
+      <button type="button" id="rp-session-renew-dismiss-btn" aria-label="Dismiss" style="padding:2px 6px; border:none; background:transparent; color:#cbd5e1; font-size:15px; cursor:pointer; line-height:1;">&times;</button>
+    `;
+    document.body.appendChild(el);
+    el.querySelector('#rp-session-renew-verify-btn')?.addEventListener('click', async () => {
+      try {
+        await verifyUserSession(true);
+        sessionStorage.setItem('rp_static_login_ts_v1', String(Date.now()));
+        window._lastSuccessfulLoginAt = Date.now();
+        hideStaticSessionRenewalBanner();
+        if (typeof showToast === 'function') showToast('✅ Session verified and still active.');
+      } catch (_vErr) {}
+    });
+    el.querySelector('#rp-session-renew-signin-btn')?.addEventListener('click', () => {
+      hideStaticSessionRenewalBanner();
+      forceSingleDeviceLogout('Please sign in again to start a fresh 24-hour session.', false, false);
+    });
+    el.querySelector('#rp-session-renew-dismiss-btn')?.addEventListener('click', () => {
+      el.style.display = 'none';
+      _rpRenewBannerDismissedAt = Date.now();
+    });
+  }
+  el.style.display = 'flex';
+  return true;
+}
+
+if (typeof window !== 'undefined') {
+  window.EXPECTED_BACKEND_SCHEMA_VERSION = EXPECTED_BACKEND_SCHEMA_VERSION;
+  window.showBackendHealthRetryBanner = showBackendHealthRetryBanner;
+  window.hideBackendHealthRetryBanner = hideBackendHealthRetryBanner;
+  window.checkStaticSessionRenewalReminder = checkStaticSessionRenewalReminder;
+  window.hideStaticSessionRenewalBanner = hideStaticSessionRenewalBanner;
 }

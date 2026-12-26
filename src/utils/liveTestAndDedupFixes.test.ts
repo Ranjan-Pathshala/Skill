@@ -157,7 +157,6 @@ test('Turn 3 Deep Audit: student & staff Live Test fixes across backend, CBT, Ty
 
 test('Turn 4: gapless combined audio handoff, speed/WPM preservation across tracks, and GitHub Pages boot safety', () => {
   const indexHtml = fs.readFileSync('index.html', 'utf8');
-  const swJs = fs.readFileSync('public/sw.js', 'utf8');
 
   // 1. Prebuffered track map is populated AND reused in switchDictationMergedTrack
   assert.ok(
@@ -210,11 +209,7 @@ test('Turn 4: gapless combined audio handoff, speed/WPM preservation across trac
     indexHtml.includes('rp-boot-recover-btn'),
     'index.html must include early entry-chunk error auto-recovery alongside recovery box'
   );
-  assert.ok(
-    swJs.includes("ct.includes('text/html')") &&
-    swJs.includes('NAVIGATE_NETWORK_TIMEOUT_MS = 1800'),
-    'public/sw.js must refuse to cache HTML fallback responses as JS/CSS static assets'
-  );
+  assert.equal(fs.existsSync('public/sw.js'), false, 'offline public/sw.js must be removed for online-only hosting');
 });
 test('Turn 5: combined audio all-track preload, YouTube warm-iframe transition, Pause/Play crash-proofing, and Live Tests fixes', () => {
   const enhJs = fs.readFileSync('src/utils/studentEnhancements2026.js', 'utf8');

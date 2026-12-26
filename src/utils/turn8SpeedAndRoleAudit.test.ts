@@ -12,7 +12,7 @@ test('Turn 8: server proxy enables user-scoped SWR cache for read-only admin end
   const userCacheBlock = server.slice(userCacheStart, userCacheEnd);
 
   for (const action of [
-    'getWhatsAppGatewayConfig',
+    'getFreeHostHealthAndQuota',
     'getFeeInstallmentLedger',
     'getGranularAuditDiffs',
     'getActivityArchivalStatus',
@@ -23,7 +23,8 @@ test('Turn 8: server proxy enables user-scoped SWR cache for read-only admin end
   const nonCachedStart = server.indexOf('const isReadOnlyNonCached =');
   const nonCachedEnd = server.indexOf('if (isReadOnlyNonCached)', nonCachedStart);
   const nonCachedBlock = server.slice(nonCachedStart, nonCachedEnd);
-  assert.ok(!nonCachedBlock.includes("'getWhatsAppGatewayConfig'"));
+  assert.ok(!nonCachedBlock.includes("'getFreeHostHealthAndQuota'"));
+  assert.ok(!userCacheBlock.includes('getWhatsAppGatewayConfig:'));
   assert.ok(!nonCachedBlock.includes("'getFeeInstallmentLedger'"));
   assert.ok(!nonCachedBlock.includes("'getGranularAuditDiffs'"));
   assert.ok(!nonCachedBlock.includes("'getActivityArchivalStatus'"));
@@ -37,7 +38,7 @@ test('Turn 8: adminPanel removes stray Enterprise Ops calls, makes staff securit
   const entEnd = admin.indexOf('window.renderAdminSharingAlertsPanel = function()', entStart);
   const entBlock = admin.slice(entStart, entEnd);
   assert.ok(entBlock.includes('window.loadAdminStaffSecurityStatus(false)'));
-  assert.ok(entBlock.includes("document.getElementById('admin-whatsapp-webhook-url')"));
+  assert.ok(!entBlock.includes('admin-whatsapp-webhook-url'));
   assert.ok(entBlock.includes("document.getElementById('admin-telegram-bot-token')"));
 
   const secStart = admin.indexOf('window.loadAdminStaffSecurityStatus = async function');
@@ -51,11 +52,8 @@ test('Turn 8: adminPanel removes stray Enterprise Ops calls, makes staff securit
   const toggleBlock = admin.slice(toggleStart, toggleEnd);
   assert.ok(toggleBlock.includes("_requireSuperadminAction('change Staff 2FA enforcement')"));
 
-  const waStart = admin.indexOf('window.loadAdminWhatsAppGatewayConfig = async function');
-  const waEnd = admin.indexOf('window.saveAdminWhatsAppGatewayConfig = async function', waStart);
-  const waBlock = admin.slice(waStart, waEnd);
-  assert.ok(waBlock.includes('Promise.all(['));
-  assert.ok(waBlock.includes('Status unavailable:'));
+  assert.ok(!admin.includes('window.loadAdminWhatsAppGatewayConfig'));
+  assert.ok(!admin.includes('window.saveAdminWhatsAppGatewayConfig'));
 
   const deskStart = admin.indexOf('window.renderAdminOutlineRepliesDesk = async function');
   const deskEnd = admin.indexOf('const total = cachedAdminOutlineRequests.length;', deskStart);

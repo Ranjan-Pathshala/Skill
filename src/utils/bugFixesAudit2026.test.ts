@@ -50,27 +50,10 @@ function extractBraceBlock(source: string, signature: string): string {
   throw new Error(`Unclosed brace block for: ${signature}`);
 }
 
-test('server.ts isBatchAllowedByServerPerms handles rp-trial alias and MAT_BLOCKED on empty batches', () => {
+test('server.ts removes dead Express reminder and weekly-error-trend helpers', () => {
   const serverTs = readWorkspaceFile('server.ts');
-  const helperStart = serverTs.indexOf('const isBatchAllowedByServerPerms =');
-  const helperEnd = serverTs.indexOf('const verifySessionWithGas =', helperStart);
-  assert.ok(helperStart > -1 && helperEnd > helperStart);
-
-  const cleanJsFn = serverTs
-    .slice(helperStart, helperEnd)
-    .replace(/:\s*string(\[\])?(\s*\|\s*'ALL')?/g, '')
-    .replace(/:\s*boolean/g, '')
-    .replace(/const isBatchAllowedByServerPerms =/, 'return');
-  const isBatchAllowedByServerPerms = new Function(cleanJsFn)();
-
-  assert.equal(isBatchAllowedByServerPerms('MAT_BATCHES=RP-Trail', 'rp-trial'), true);
-  assert.equal(isBatchAllowedByServerPerms('MAT_BLOCKED=VIP_Batch', ''), false);
-  assert.equal(isBatchAllowedByServerPerms('MAT_BLOCKED=VIP_Batch', '-'), false);
-  assert.equal(isBatchAllowedByServerPerms('MAT_BLOCKED=VIP_Batch', 'SSC_Steno'), true);
-  assert.equal(isBatchAllowedByServerPerms('MAT_BLOCKED=VIP_Batch', 'VIP_Batch'), false);
-
-  assert.ok(serverTs.includes('Boolean(trendObj.isStaffOrMonitor)'));
-  assert.ok(serverTs.includes('Boolean(cached.isStaffOrMonitor)'));
+  assert.equal(serverTs.includes('/api/live-test-reminders'), false);
+  assert.equal(serverTs.includes('/api/weekly-error-trend'), false);
 });
 
 test('weakVaultAndPlanner.js: getWeakOutlinesVault is read-only & evaluateVoiceReadbackAgainstMaster supports Unicode + escapes HTML', () => {
@@ -142,11 +125,11 @@ test('HTML templates: core-modals has power-suite & admin.html aligns feedback c
   assert.ok(adminHtml.includes('value="Exam / Evaluation Rule Query"'));
 });
 
-test('backend/Code.gs: masks WhatsApp webhookUrl, scopes monitor roster & restricted admin mutations/streams', () => {
+test('backend/Code.gs: removes WhatsApp webhook config handler, scopes monitor roster & restricted admin mutations/streams', () => {
   const codeGs = readWorkspaceFile('backend/Code.gs');
 
-  const waFn = extractBraceBlock(codeGs, 'function handleGetWhatsAppGatewayConfig(payload)');
-  assert.ok(waFn.includes("callerRoleLow === 'superadmin'") && waFn.includes("webhookUrl: isSuper ? (url || '') : ''"));
+  assert.equal(codeGs.includes('function handleGetWhatsAppGatewayConfig(payload)'), false, 'handleGetWhatsAppGatewayConfig must be removed');
+  assert.equal(codeGs.includes('function handleSaveWhatsAppGatewayConfig(payload)'), false, 'handleSaveWhatsAppGatewayConfig must be removed');
 
   const msgFn = extractBraceBlock(codeGs, 'function handleGetBatchGroupMessages(payload)');
   assert.equal(msgFn.includes("roleLower === 'instructor'"), false, 'Instructor should not get unfiltered private monitor access');

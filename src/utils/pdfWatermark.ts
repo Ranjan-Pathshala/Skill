@@ -284,7 +284,7 @@ async function renderWatermarkedPdfViaPdfJs(
 
   let pdfJsDoc: { numPages: number; getPage: (n: number) => Promise<unknown>; destroy?: () => Promise<void> } | null = null;
   try {
-    pdfJsDoc = await pdfjsLib.getDocument({ data: rawBytes.slice(), isEvalSupported: false }).promise;
+    pdfJsDoc = await pdfjsLib.getDocument({ data: rawBytes, isEvalSupported: false }).promise;
     const numPages = pdfJsDoc.numPages || 0;
     const maxPages = options.maxPdfJsFallbackPages ?? 200;
     if (numPages <= 0 || numPages > maxPages) return null;
@@ -656,7 +656,8 @@ export async function stampTopWatermarkOnPdfBytes(
             });
           }
 
-          if (totalPages >= 20 && i > 0 && i % 15 === 0) {
+          const yieldEvery = totalPages >= 100 ? 8 : 15;
+          if (totalPages >= 20 && i > 0 && i % yieldEvery === 0) {
             options.onProgress?.(
               `Stamping top watermark (${i + 1}/${totalPages} pages)...`,
               Math.min(96, 88 + Math.round(((i + 1) / totalPages) * 8)),

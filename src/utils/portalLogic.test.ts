@@ -199,6 +199,14 @@ test('permissions normalize batch lists, enforce batch scoping, and evaluate mai
 
   assert.equal(
     evaluateMemberBatchAccess({ userRole: 'admin', materialBatch: 'VIP-Only' }),
+    false,
+  );
+  assert.equal(
+    evaluateMemberBatchAccess({ userRole: 'admin', userBatches: 'VIP-Only', materialBatch: 'VIP-Only' }),
+    true,
+  );
+  assert.equal(
+    evaluateMemberBatchAccess({ userRole: 'superadmin', materialBatch: 'VIP-Only' }),
     true,
   );
   assert.equal(
@@ -893,8 +901,8 @@ test('Special Courses (7 modules) and Multi-Course / Multi-Batch access work for
     'ALL',
   );
 
-  // Admin & Superadmin always have module access
-  assert.equal(isMaterialModuleAllowedForUser({ role: 'admin', studentTabPermissions: 'audio' }, 'pdf'), true);
+  // Staff (admin) follows studentTabPermissions like normal users; Superadmin always has module access
+  assert.equal(isMaterialModuleAllowedForUser({ role: 'admin', studentTabPermissions: 'audio' }, 'pdf'), false);
   assert.equal(isMaterialModuleAllowedForUser({ role: 'superadmin', studentTabPermissions: 'audio' }, 'cbttest'), true);
 });
 
@@ -1171,6 +1179,16 @@ test('evaluateTestReattemptPermission enforces 1-attempt rule on Free/ALL tests 
   assert.equal(
     evaluateTestReattemptPermission({
       userObj: adminUser,
+      userAssignedBatches: ['RP-Trail'],
+      material: { TargetBatch: 'ALL' },
+      moduleType: 'cbttest',
+      hasAttempted: true,
+    }).allowed,
+    false,
+  );
+  assert.equal(
+    evaluateTestReattemptPermission({
+      userObj: { userId: 'SUP-1', role: 'superadmin', batch: 'RP-Trail' },
       userAssignedBatches: ['RP-Trail'],
       material: { TargetBatch: 'ALL' },
       moduleType: 'cbttest',

@@ -34,7 +34,7 @@ export interface MemberBatchAccessInput {
 
 export function evaluateMemberBatchAccess(input: MemberBatchAccessInput): boolean {
   const role = String(input.userRole || '').toLowerCase();
-  if (role === 'admin' || role === 'superadmin') return true;
+  if (role === 'superadmin') return true;
 
   const targetBatches = normalizeBatchList(input.materialBatch);
   // Public / All-batch content
@@ -500,7 +500,7 @@ export function resolveAllowedStudentPortalTabs(
   if (!userObj) return allList;
 
   const roleStr = String(userObj.role ?? userObj.Role ?? 'user').toLowerCase().trim();
-  if (roleStr === 'superadmin' || roleStr === 'admin') return allList;
+  if (roleStr === 'superadmin') return allList;
 
   const rawPerms = computeEffectiveTabsForUserFromFeeConfig(userObj);
 
@@ -1183,7 +1183,7 @@ export function isMaterialModuleAllowedForUser(
 ): boolean {
   if (!userObj) return true;
   const roleStr = String(userObj.role ?? userObj.Role ?? 'user').toLowerCase().trim();
-  if (roleStr === 'superadmin' || roleStr === 'admin') return true;
+  if (roleStr === 'superadmin') return true;
 
   const rawNorm = String(materialTypeOrTab || '').toLowerCase().replace(/[-_\s]/g, '').trim();
   if (rawNorm === 'learningtyping' || rawNorm === 'weakvault' || rawNorm === 'cbtrevision') {
@@ -1289,8 +1289,9 @@ export function isMemberAllowedForMaterialBatch(
 ): boolean {
   if (!userObj) return false;
   const role = String(userObj.role ?? userObj.Role ?? '').toLowerCase().trim();
-  if (role === 'superadmin' || role === 'admin') return true;
-  if (role !== 'member') return false;
+  if (role === 'superadmin') return true;
+  const isStaffOrStudent = role === 'member' || role === 'admin' || role === 'monitor' || role === 'user';
+  if (!isStaffOrStudent) return false;
 
   const targetBatches = normalizeBatchList(targetBatchesRaw);
   if (
@@ -1328,8 +1329,11 @@ export function isMemberAllowedForMaterialBatch(
   const joinDateStr = String(userObj.memberJoinDate ?? userObj.MemberJoinDate ?? '').trim();
   const joinMs = joinDateStr ? Date.parse(`${joinDateStr}T00:00:00`) : NaN;
 
-  if (!scope || scope === 'ALL_PAST_CURRENT_UPCOMING' || parseBooleanFlag(userObj.isMemberAllAccess ?? userObj.IsMemberAllAccess)) {
+  if (role === 'member' && (!scope || scope === 'ALL_PAST_CURRENT_UPCOMING' || parseBooleanFlag(userObj.isMemberAllAccess ?? userObj.IsMemberAllAccess))) {
     return true;
+  }
+  if (role !== 'member') {
+    return false;
   }
 
   const lookupCreatedMs = (batchName: string): number => {
@@ -1533,7 +1537,7 @@ export function evaluateTestReattemptPermission(
 ): { allowed: boolean; reason: string } {
   const userObj = input?.userObj || null;
   const roleStr = String(userObj?.role ?? userObj?.Role ?? 'user').toLowerCase().trim();
-  if (roleStr === 'admin' || roleStr === 'superadmin') {
+  if (roleStr === 'superadmin') {
     return { allowed: true, reason: '' };
   }
 

@@ -534,7 +534,6 @@ const API_ACTION_CLEAN_SELECTORS: Record<string, string[]> = {
   replyFeedback: ['#admin-sub-feedback-admin'],
   submitAdminOutlineReply: ['#admin-sub-outline-replies'],
   saveLiveClasses: ['#admin-live-classes-panel'],
-  saveWhatsAppGatewayConfig: ['#admin-enterprise-webhook-panel'],
   saveAdminTelegramChannelConfig: ['#admin-enterprise-webhook-panel'],
   saveAdminBatchTelegramChannel: ['#admin-enterprise-webhook-panel'],
   configureSystemAutomationTriggers: ['#admin-banner-automation-card'],

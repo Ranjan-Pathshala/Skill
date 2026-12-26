@@ -256,7 +256,6 @@ test('All 7 catalog tabs support search clear button, / shortcut, mobile Filters
 test('GitHub Pages anti-blank-screen guards and Turn 9 UX improvements are wired (skipping #2, #12, #13)', () => {
   const indexHtml = read('index.html');
   const mainTs = read('src/main.ts');
-  const swJs = read('public/sw.js');
   const helperJs = read('src/utils/catalogUxHelpers.js');
   const dashHtml = read('src/templates/views/dashboard.html');
   const vcHtml = read('src/templates/views/videocourse.html');
@@ -270,7 +269,7 @@ test('GitHub Pages anti-blank-screen guards and Turn 9 UX improvements are wired
   assert.ok(indexHtml.includes('rp-boot-recovery-box') && indexHtml.includes('rp-boot-recover-btn'));
   assert.ok(mainTs.includes('vite:preloadError') && mainTs.includes('rp_preload_reload_once'));
   assert.ok(mainTs.includes("./utils/catalogUxHelpers.js"));
-  assert.ok(swJs.includes('NAVIGATE_NETWORK_TIMEOUT_MS = 1800'));
+  assert.equal(fs.existsSync(path.join(process.cwd(), 'public/sw.js')), false);
 
   // Implemented UX helpers & UI hooks (#1, #3, #4, #5, #6, #7, #8, #9, #10, #11, #14, #15)
   assert.ok(helperJs.includes('rp_unattempted_only_v1') && helperJs.includes('toggleUnattemptedOnlyFilter'));

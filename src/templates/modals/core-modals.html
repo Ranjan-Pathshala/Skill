@@ -498,28 +498,42 @@
       <details id="superadmin-admin-subtabs-perm-box" class="rp-perm-accordion" open>
         <summary><i class="fa-solid fa-shield-halved" style="color: var(--primary);"></i> 2. Admin Panel Subtab Access (All 17 Admin Subtabs)</summary>
         <div class="rp-perm-accordion-body">
+        <div style="margin-bottom: 10px; padding: 8px 10px; background: rgba(37,99,235,0.06); border: 1px solid rgba(37,99,235,0.2); border-radius: 9px;">
+          <div style="font-size: 11px; font-weight: 800; color: var(--primary); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.35px;">
+            <i class="fa-solid fa-briefcase"></i> 1-Click Job Presets (Task-Only Staff)
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+            <button type="button" class="btn btn-sm btn-secondary admin-job-preset-btn" data-preset="content-uploader" style="padding: 3px 9px; font-size: 11px; font-weight: 700;" onclick="window.applyAdminJobPreset && window.applyAdminJobPreset('content-uploader')">Content Uploader</button>
+            <button type="button" class="btn btn-sm btn-secondary admin-job-preset-btn" data-preset="outline-doubt" style="padding: 3px 9px; font-size: 11px; font-weight: 700;" onclick="window.applyAdminJobPreset && window.applyAdminJobPreset('outline-doubt')">Outline &amp; Doubt Checker</button>
+            <button type="button" class="btn btn-sm btn-secondary admin-job-preset-btn" data-preset="book-store" style="padding: 3px 9px; font-size: 11px; font-weight: 700;" onclick="window.applyAdminJobPreset && window.applyAdminJobPreset('book-store')">Book Store &amp; Dispatch</button>
+            <button type="button" class="btn btn-sm btn-secondary admin-job-preset-btn" data-preset="fee-verifier" style="padding: 3px 9px; font-size: 11px; font-weight: 700;" onclick="window.applyAdminJobPreset && window.applyAdminJobPreset('fee-verifier')">Fee Verifier</button>
+            <button type="button" class="btn btn-sm btn-secondary admin-job-preset-btn" data-preset="live-test-mgr" style="padding: 3px 9px; font-size: 11px; font-weight: 700;" onclick="window.applyAdminJobPreset && window.applyAdminJobPreset('live-test-mgr')">Live Test Manager</button>
+            <button type="button" class="btn btn-sm btn-secondary admin-job-preset-btn" data-preset="attendance-hall" style="padding: 3px 9px; font-size: 11px; font-weight: 700;" onclick="window.applyAdminJobPreset && window.applyAdminJobPreset('attendance-hall')">Attendance / Offline Hall Staff</button>
+          </div>
+          <div style="font-size: 10.5px; color: var(--text-muted); margin-top: 5px;">Click a preset to select only the tabs required for that job, or customize below. No tabs are checked by default for safety.</div>
+        </div>
         <div style="display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
           <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-perm-chk').forEach(c => { if (!c.disabled) c.checked = true; })">Select All 17 Admin Subtabs</button>
           <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-perm-chk').forEach(c => { if (!c.disabled) c.checked = false; })">Clear All Admin Subtabs</button>
         </div>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px;">
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="content" checked> Content Uploaded</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="batch-discussion" checked> Batch Discussion Board</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="livetests" checked> Live Scheduled Tests</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="books" checked> Book Store</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="content"> Content Uploaded</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="batch-discussion"> Batch Discussion Board</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="livetests"> Live Scheduled Tests</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="books"> Book Store</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="users"> User &amp; Tab Permissions</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="fees" checked> Batch &amp; Member Fees</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="attendance-matrix" checked> Attendance &amp; Streak Matrix</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="outline-replies" checked> Asked Outline Replies Desk</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="fees"> Batch &amp; Member Fees</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="attendance-matrix"> Attendance &amp; Streak Matrix</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="outline-replies"> Asked Outline Replies Desk</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="logs"> Security &amp; Audit Logs</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="subtabs" checked> Subtab Manager</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="evaluation" checked> Evaluation Rules</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="banner" checked> Banner &amp; Dashboard Promo</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="leaderboard" checked> Leaderboard</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="feedback-admin" checked> Feedbacks</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="scheduled-alerts" checked> Alerts, Email &amp; Telegram</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="enterprise-ops" checked> Online Ops &amp; Live Classes</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="power-suite" checked> Power Suite</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="subtabs"> Subtab Manager</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="evaluation"> Evaluation Rules</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="banner"> Banner &amp; Dashboard Promo</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="leaderboard"> Leaderboard</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="feedback-admin"> Feedbacks</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="scheduled-alerts"> Alerts, Email &amp; Telegram</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="enterprise-ops"> Online Ops &amp; Live Classes</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer; min-width:0;"><input type="checkbox" class="admin-perm-chk" value="power-suite"> Power Suite</label>
         </div>
         </div>
       </details>
@@ -893,3 +907,41 @@
       </div>
     </div>
   </div>
+
+  <!-- Personal My Shift Check-In / Check-Out Modal (accessible to ANY appointed staff member) -->
+  <div id="staff-my-shift-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="staff-my-shift-title" style="display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 9998; align-items: center; justify-content: center; padding: 16px;">
+    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 16px; width: 100%; max-width: 460px; padding: 18px; box-shadow: 0 20px 50px rgba(0,0,0,0.28);">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
+        <div>
+          <h3 id="staff-my-shift-title" style="margin: 0; font-size: 16px; font-weight: 900; color: var(--secondary);"><i class="fa-solid fa-clock" style="color: #059669;"></i> My Duty Shift</h3>
+          <div style="font-size: 11.5px; color: var(--text-muted);">Log your Online, Offline, or Hybrid work shift directly in Google Sheets.</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="window.closeMyStaffShiftModal && window.closeMyStaffShiftModal()" aria-label="Close My Shift modal">&times;</button>
+      </div>
+      <div id="my-shift-active-banner" style="display: none; padding: 9px 11px; border-radius: 9px; font-size: 12px; font-weight: 700; margin-bottom: 10px;"></div>
+      <div style="display: grid; gap: 9px; margin-bottom: 12px;">
+        <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary);">Work Mode
+          <select id="my-shift-mode" class="form-control" style="margin: 4px 0 0; min-height: 36px; font-size: 12.5px;">
+            <option value="Online">Online (Remote)</option>
+            <option value="Offline">Offline (Center)</option>
+            <option value="Both">Both (Hybrid)</option>
+          </select>
+        </label>
+        <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary);">Appointed Job / Shift Tag
+          <input type="text" id="my-shift-tag" class="form-control" placeholder="Auto-filled from your assigned work" style="margin: 4px 0 0; min-height: 36px; font-size: 12.5px;">
+        </label>
+        <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary);">Optional Note
+          <input type="text" id="my-shift-notes" class="form-control" placeholder="Task completed or center hall note" style="margin: 4px 0 0; min-height: 36px; font-size: 12.5px;">
+        </label>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button type="button" id="btn-my-shift-checkin" class="btn btn-primary btn-sm" style="flex: 1; background: #059669; border-color: #059669; font-weight: 800;" onclick="submitStaffShiftAction('checkin', 'my')">
+          <i class="fa-solid fa-right-to-bracket"></i> Check In
+        </button>
+        <button type="button" id="btn-my-shift-checkout" class="btn btn-danger btn-sm" style="flex: 1; font-weight: 800;" onclick="submitStaffShiftAction('checkout', 'my')">
+          <i class="fa-solid fa-right-from-bracket"></i> Check Out
+        </button>
+      </div>
+    </div>
+  </div>
+

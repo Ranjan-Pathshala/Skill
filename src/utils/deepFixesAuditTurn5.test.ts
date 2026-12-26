@@ -46,9 +46,11 @@ describe('Turn 5 deep multi-role bug fixes & speed optimizations', () => {
     assert.equal(isUserBatchMonitor(monitor, null, 'Batch-A'), true);
     assert.equal(isUserBatchMonitor(monitor, null, 'Batch-B'), false);
 
-    // Admin must bypass studentTabPermissions just like superadmin
+    // Admin follows studentTabPermissions like normal users; superadmin retains full bypass
     const allTabs = ['dashboard', 'audio', 'pdf', 'words', 'cbttest', 'typingtest', 'books'];
-    assert.deepEqual(resolveAllowedStudentPortalTabs(admin, allTabs), allTabs);
+    const adminTabs = resolveAllowedStudentPortalTabs(admin, allTabs);
+    assert.ok(adminTabs.includes('dashboard') && adminTabs.includes('audio'));
+    assert.ok(!adminTabs.includes('pdf') && !adminTabs.includes('cbttest') && !adminTabs.includes('typingtest'));
     assert.deepEqual(resolveAllowedStudentPortalTabs(superadmin, allTabs), allTabs);
     assert.ok(resolveAllowedStudentPortalTabs(member, allTabs).includes('dashboard'));
     assert.ok(resolveAllowedStudentPortalTabs(student, allTabs).includes('dashboard'));

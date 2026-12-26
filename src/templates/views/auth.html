@@ -149,13 +149,13 @@
               <input type="tel" id="forget-mobile" class="form-control" placeholder="Enter 10-Digit Mobile No." maxlength="14" required data-rp-input="input-digits-10">
             </div>
 
-            <!-- Step 2: Dual Email OTP + Free WhatsApp Mobile OTP Verification & New Password Box -->
+            <!-- Step 2: Email OTP Verification & New Password Box -->
             <div id="forget-otp-step-box" style="display: none; background: rgba(124,58,237,0.06); border: 1.5px dashed #7c3aed; border-radius: 12px; padding: 14px; margin-bottom: 14px;">
               <div style="font-size: 12.5px; font-weight: 800; color: #7c3aed; margin-bottom: 4px;">
-                <i class="fa-solid fa-shield-halved"></i> Step 2: Verify Email OTP &amp; Free WhatsApp Mobile OTP
+                <i class="fa-solid fa-shield-halved"></i> Step 2: Verify Email OTP &amp; Set New Password
               </div>
               <div id="forget-otp-status-note" style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 8px; line-height: 1.45;">
-                Enter both the 6-digit Email OTP and 6-digit Free WhatsApp Mobile OTP along with your new password:
+                Enter the 6-digit verification OTP sent to your registered email along with your new password:
               </div>
               <div id="forget-otp-fallback-hint" style="display: none; margin-bottom: 8px; padding: 8px; border-radius: 8px; background: rgba(245,158,11,0.14); border: 1px dashed #f59e0b; font-size: 11.5px;"></div>
               <div id="forget-wa-otp-free-box" class="wa-free-otp-card" style="display: none; margin-bottom: 10px;"></div>
@@ -163,41 +163,40 @@
                 <label>1. 6-Digit Email 2FA OTP <span class="required-star">*</span></label>
                 <input type="text" id="forget-otp-input" class="form-control" placeholder="Enter 6-Digit Email OTP" maxlength="6" data-rp-input="input-digits-6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px;">
               </div>
-              <div class="form-group" style="margin-bottom: 10px;">
-                <label>2. 6-Digit Free WhatsApp Mobile OTP <span class="required-star">*</span></label>
-                <input type="text" id="forget-wa-otp-input" class="form-control" placeholder="Enter 6-Digit WhatsApp OTP" maxlength="6" data-rp-input="input-digits-6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px; border-color: #10b981;">
+              <div id="forget-wa-otp-group" class="form-group" style="display: none; margin-bottom: 10px;">
+                <label>2. Mobile Verification OTP <span style="color: var(--text-muted); font-weight: 600;">(Sent via Email)</span></label>
+                <input type="text" id="forget-wa-otp-input" class="form-control" placeholder="Mobile Verification OTP" maxlength="6" data-rp-input="input-digits-6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px; border-color: #10b981;">
               </div>
               <div class="form-group" style="margin-bottom: 6px;">
-                <label>Set New Password <span class="required-star">*</span> <small style="color: var(--text-muted); font-weight: 600;">(Updates after Dual OTP verification)</small></label>
+                <label>Set New Password <span class="required-star">*</span> <small style="color: var(--text-muted); font-weight: 600;">(Updates after OTP verification)</small></label>
                 <div class="password-wrapper">
                   <input type="password" id="forget-new-password" name="rp_recovery_new_pass" class="form-control" placeholder="Enter New Password (min 8 chars)" minlength="8" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true">
                   <i class="fa-solid fa-eye password-toggle" data-rp-click="toggle-password-visibility" data-rp-arg="forget-new-password"></i>
                 </div>
               </div>
-              <div id="forget-recovered-pass-display" style="display: none; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #ecfdf5; border: 1px solid #10b981; color: #065f46; font-size: 12.5px; font-weight: 800; text-align: center;"></div>
             </div>
 
             <button type="submit" id="btn-forget-submit" class="btn btn-primary rp-auth-cta-forget" style="width: 100%; margin-bottom: 10px;"><i class="fa-solid fa-paper-plane"></i> Send Recovery OTP</button>
             <button type="button" class="btn btn-secondary" style="width: 100%;" data-rp-click="reset-forget-and-login"><i class="fa-solid fa-arrow-left"></i> Back To Login</button>
           </form>
 
-          <!-- Multi-Factor Authentication (2FA / MFA) Step: Dual Email OTP + 100% Free WhatsApp Mobile OTP Verification -->
+          <!-- Multi-Factor Authentication (2FA / MFA) Step: Free Email OTP Verification -->
           <form id="form-mfa-verify" novalidate style="display: none;" data-rp-submit="submit-mfa">
             <div style="background: rgba(37,99,235,0.08); border: 1px solid rgba(37,99,235,0.25); border-radius: 10px; padding: 12px; margin-bottom: 12px;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
                 <div style="font-weight: 800; font-size: 13.5px; color: var(--primary);">
-                  <i class="fa-solid fa-shield-halved"></i> <span id="mfa-header-title">Email &amp; Free WhatsApp 2FA Verification</span>
+                  <i class="fa-solid fa-shield-halved"></i> <span id="mfa-header-title">Email 2FA Verification</span>
                 </div>
                 <span id="mfa-reason-pill" style="font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(245,158,11,0.16); color: #b45309;">
-                  DUAL 2FA VERIFICATION
+                  2FA VERIFICATION
                 </span>
               </div>
               <p id="mfa-prompt-desc" style="font-size: 12px; color: var(--text-muted); margin: 0 0 8px 0; line-height: 1.45;">
-                Verify your Email ID and Mobile Number (100% Free via WhatsApp OTP) to unlock your account and earn Verified badges on both.
+                Verify your account using the 6-digit OTP sent free of cost to your registered Email ID.
               </p>
               <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">
                 <span id="mfa-status-pill-email" class="verified-pill-badge is-unverified">📧 Email: Pending</span>
-                <span id="mfa-status-pill-mobile" class="verified-pill-badge is-unverified">📱 Mobile (WhatsApp): Pending</span>
+                <span id="mfa-status-pill-mobile" class="verified-pill-badge is-unverified">📱 Mobile: Pending</span>
               </div>
               <div id="mfa-fallback-code-hint" style="display: none; margin-top: 6px; padding: 7px 10px; border-radius: 8px; background: rgba(16,185,129,0.12); border: 1px dashed rgba(16,185,129,0.45); font-size: 11.5px; color: #065f46; font-weight: 700;"></div>
               <div id="mfa-whatsapp-free-banner" class="wa-free-otp-card" style="display: none; margin-top: 8px;"></div>
@@ -210,18 +209,18 @@
             </div>
             <div class="form-group" id="mfa-mobile-otp-group" style="margin-bottom: 10px;">
               <label style="display: flex; justify-content: space-between; align-items: center;">
-                <span>📲 2. 6-Digit Free WhatsApp Mobile OTP <span class="required-star">*</span></span>
-                <span style="font-size: 10px; font-weight: 800; color: #059669;">100% FREE</span>
+                <span>📱 2. 6-Digit Mobile Verification OTP <span class="required-star">*</span></span>
+                <span style="font-size: 10px; font-weight: 800; color: #059669;">VIA EMAIL</span>
               </label>
-              <input type="text" id="mfa-wa-otp-input" class="form-control" placeholder="Enter 6-Digit WhatsApp OTP" maxlength="6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px; border-color: #10b981;" data-rp-input="input-digits-6">
+              <input type="text" id="mfa-wa-otp-input" class="form-control" placeholder="Enter 6-Digit Mobile OTP" maxlength="6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px; border-color: #10b981;" data-rp-input="input-digits-6">
             </div>
             <div id="mfa-error" style="display: none; font-size: 11.5px; color: #dc2626; font-weight: 700; margin: 0 0 10px 0; padding: 6px 10px; border-radius: 6px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3);"></div>
-            <button type="submit" id="btn-mfa-verify-submit" class="btn btn-primary" style="width: 100%; margin-bottom: 8px; background: linear-gradient(135deg, #2563eb 0%, #16a34a 100%);"><i class="fa-solid fa-check-double"></i> Verify Email &amp; Mobile (WhatsApp) &amp; Continue</button>
+            <button type="submit" id="btn-mfa-verify-submit" class="btn btn-primary" style="width: 100%; margin-bottom: 8px; background: linear-gradient(135deg, #2563eb 0%, #16a34a 100%);"><i class="fa-solid fa-check-double"></i> Verify OTP &amp; Continue</button>
             <button type="button" id="btn-mfa-continue-dashboard" class="btn btn-secondary btn-sm" style="display: none; width: 100%; margin-bottom: 8px; border-color: rgba(245,158,11,0.45); color: #b45309; font-weight: 800;" data-rp-click="skip-mfa-to-dashboard">
               <i class="fa-solid fa-arrow-right"></i> Continue to Dashboard &amp; Verify From Dashboard Banner
             </button>
             <div style="display: flex; gap: 8px;">
-              <button type="button" class="btn btn-secondary btn-sm" style="flex: 1;" data-rp-click="resend-mfa-otp"><i class="fa-solid fa-paper-plane"></i> Resend Email + WhatsApp OTP</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="flex: 1;" data-rp-click="resend-mfa-otp"><i class="fa-solid fa-paper-plane"></i> Resend Verification OTP</button>
               <button type="button" class="btn btn-secondary btn-sm" style="flex: 1;" data-rp-click="switch-auth-tab" data-rp-arg="login">Back to Login</button>
             </div>
           </form>

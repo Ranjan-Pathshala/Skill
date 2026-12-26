@@ -9,22 +9,18 @@ export default defineConfig(() => {
     plugins: [
       tailwindcss(),
       {
-        name: 'stamp-sw-cache-version',
+        name: 'stamp-online-build-id',
         apply: 'build',
         closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(import.meta.dirname, 'dist');
-          const distSwPath = path.resolve(distDir, 'sw.js');
-          if (fs.existsSync(distSwPath)) {
+          if (error) return;
+          const distIndex = path.resolve(import.meta.dirname, 'dist', 'index.html');
+          if (fs.existsSync(distIndex)) {
             const buildStamp = Date.now().toString(36);
-            const rawSw = fs.readFileSync(distSwPath, 'utf8');
-            const stampedSw = rawSw.replace(
-              /const CACHE_VERSION\s*=\s*'rp-skill-v\d+-[^']*';/,
-              `const CACHE_VERSION = 'rp-skill-v12-${buildStamp}';`
-            );
-            fs.writeFileSync(distSwPath, stampedSw, 'utf8');
+            const rawHtml = fs.readFileSync(distIndex, 'utf8');
+            const stamped = rawHtml.includes('name="rp-build-id"')
+              ? rawHtml.replace(/content="[^"]*"(\s*\/?>)/, `content="${buildStamp}"$1`)
+              : rawHtml.replace('</head>', `<meta name="rp-build-id" content="${buildStamp}">\n</head>`);
+            fs.writeFileSync(distIndex, stamped, 'utf8');
           }
         },
       },

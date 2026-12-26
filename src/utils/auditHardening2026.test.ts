@@ -21,7 +21,7 @@ import {
 const rootDir = path.resolve(import.meta.dirname, '..', '..');
 const readText = (rel: string) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
 
-test('Code.gs moves verifyWhatsAppOtp to SELF_SCOPED_USER_ACTIONS and global admin actions to SUPERADMIN_ONLY_ACTIONS', () => {
+test('Code.gs keeps verifyMobileOtp in SELF_SCOPED_USER_ACTIONS, removes legacy WhatsApp OTP aliases, and guards global admin actions in SUPERADMIN_ONLY_ACTIONS', () => {
   const codeGs = readText('backend/Code.gs');
   assert.doesNotThrow(() => new Function(codeGs), 'backend/Code.gs must parse cleanly');
 
@@ -35,8 +35,9 @@ test('Code.gs moves verifyWhatsAppOtp to SELF_SCOPED_USER_ACTIONS and global adm
   const superMap = extractMap('SUPERADMIN_ONLY_ACTIONS');
   const selfMap = extractMap('SELF_SCOPED_USER_ACTIONS');
 
-  assert.ok(!pubMap.includes("'verifyWhatsAppOtp'"), 'verifyWhatsAppOtp must not be in PUBLIC_OR_AUTH_ACTIONS');
-  assert.ok(selfMap.includes("'verifyWhatsAppOtp'"), 'verifyWhatsAppOtp must be in SELF_SCOPED_USER_ACTIONS');
+  assert.ok(!pubMap.includes("'verifyMobileOtp'"), 'verifyMobileOtp must not be in PUBLIC_OR_AUTH_ACTIONS');
+  assert.ok(selfMap.includes("'verifyMobileOtp'"), 'verifyMobileOtp must be in SELF_SCOPED_USER_ACTIONS');
+  assert.ok(!pubMap.includes("'sendWhatsAppOtp'") && !selfMap.includes("'verifyWhatsAppOtp'"), 'legacy WhatsApp OTP aliases must be removed');
 
   for (const act of [
     'updateUserRoleStatus',
@@ -45,10 +46,11 @@ test('Code.gs moves verifyWhatsAppOtp to SELF_SCOPED_USER_ACTIONS and global adm
     'saveBookCoupons',
     'saveBookBundleEmiConfig',
     'manageSubtab',
-    'testAlertWebhook',
+    'revokeUnpaidStaffBatches',
   ]) {
     assert.ok(superMap.includes(`'${act}'`), `${act} must be in SUPERADMIN_ONLY_ACTIONS`);
   }
+  assert.ok(!superMap.includes("'testAlertWebhook'"), 'testAlertWebhook must be removed from SUPERADMIN_ONLY_ACTIONS');
 
   assert.ok(codeGs.includes('function generateSecureSixDigitOtp_()'), 'Must define stronger OTP helper');
   assert.ok(!/var (signupOtpCode|loginVerifyOtp|generatedOtp|waOtpCode|otp) = String\(Math\.floor/.test(codeGs), 'Must not use bare Math.random() for OTP generation');
@@ -57,14 +59,13 @@ test('Code.gs moves verifyWhatsAppOtp to SELF_SCOPED_USER_ACTIONS and global adm
   assert.ok(codeGs.includes('duplicateRef: true'), 'Paid book orders must deduplicate payment references/UTRs');
 });
 
-test('server.ts hardens media proxy, watermark PDF auth/ownership, and proctoring batch derivation', () => {
+test('server.ts hardens media proxy and removes dead watermark/proctoring/reminder routes', () => {
   const serverTs = readText('server.ts');
   assert.ok(!serverTs.includes("secFetchSite === 'same-site'"), 'Must not trust same-site Sec-Fetch-Site header');
   assert.ok(serverTs.includes('parseSignedPortalSid'), 'Session cookie must carry signed user metadata');
-  assert.ok(serverTs.includes('resolveWatermarkCaller'), 'Watermark routes must resolve verified caller');
-  assert.ok(serverTs.includes('apiWatermarkLimiter'), 'POST /api/watermark-pdf must use stricter rate limiter');
-  assert.ok(serverTs.includes('batch: sanitizeShortText(sessionCheck.batch'), 'Proctoring heartbeat must derive batch from verified session');
-  assert.ok(serverTs.includes("sessionCheck.role === 'admin' && !isBatchAllowedByServerPerms(sessionCheck.adminPermissions, targetBatch)"), 'Reminder dispatch must enforce restricted-admin batch check');
+  assert.ok(!serverTs.includes('/api/watermark-pdf'), 'Dead server watermark route must be removed');
+  assert.ok(!serverTs.includes('/api/proctoring-heartbeat'), 'Dead proctoring heartbeat route must be removed');
+  assert.ok(!serverTs.includes('/api/live-test-reminders'), 'Dead Express live-test reminder route must be removed');
 });
 
 test('permissions.ts handles multi-plan batches, renamed member plans, fail-closed scopes, and non-exam screenshots', () => {
@@ -157,8 +158,7 @@ test('Round-2 multi-role audit: anti-enumeration, monitor PII stripping, Member 
   // Member entitled batches included in batch chat & live-test reminders
   assert.ok(codeGs.includes('var matCtxMsg = resolveCallerContextForMaterials_({ _verifiedUserId: reqUserId, _verifiedRole: verifiedRole });'));
   assert.ok(codeGs.includes('isMemberAllAccess: isMemberActiveSess'));
-  assert.ok(serverTs.includes('const isAllAccessMember = Boolean(sessionCheck.isMemberAllAccess);'));
-  assert.ok(serverTs.includes('if (otherRec && otherRec.isStaffOrMonitor) otherRec.overallTopWords = undefined;'));
+  assert.ok(!serverTs.includes('/api/weekly-error-trend'));
 
   // Real mobile theme toggle ID & primary button touch targets
   assert.ok(polishCss.includes('#nav-public-theme-toggle-btn'));
@@ -194,7 +194,7 @@ test('Round-3: first-class Batch Monitor role helper, htmlSafe, CSP without unsa
   assert.ok(!serverTs.includes("'unsafe-eval'"), 'CSP must not include unsafe-eval');
   assert.ok(serverTs.includes('worker-src') && serverTs.includes('https://cdn.jsdelivr.net'), 'worker-src must include jsDelivr PDF fallback mirror');
   assert.ok(serverTs.includes('rp_portal_tok') && serverTs.includes('aes-256-gcm'), 'Server must support encrypted HttpOnly token cookie');
-  assert.ok(serverTs.includes('persistLiveTestReminders') && serverTs.includes('live-test-reminders.json'), 'Reminders must persist across restarts');
+  assert.ok(!serverTs.includes('live-test-reminders.json'), 'Dead Express reminder store must be removed');
   assert.ok(pdfWm.includes('isEvalSupported: false') && mediaJs.includes('isEvalSupported: false'), 'PDF.js must disable eval');
 
   // Backend & frontend sync of canonical Batch Monitor metadata

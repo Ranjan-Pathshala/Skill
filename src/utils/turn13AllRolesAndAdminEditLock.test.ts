@@ -376,5 +376,5 @@ test('Code-level security and UI lock invariants hold across backend/Code.gs, fr
   assert.ok(/isPersonallyBoughtActiveBatch/.test(typingJs), 'typingAndEvaluation.js must allow personally bought batches for admins');
   assert.ok(/isBatchAllowedForRestrictedAdmin/.test(mediaJs), 'mediaAndDictation.js must enforce restricted admin scope');
   assert.ok(/adminScopeList/.test(communityJs), 'communityAndAnalytics.js must merge admin scope list');
-  assert.ok(/callerBatchesLow/.test(serverTs), 'server.ts must allow admin personal batches in reminders');
+  assert.ok(!serverTs.includes('/api/live-test-reminders'), 'Dead Express reminders route must be removed');
 });

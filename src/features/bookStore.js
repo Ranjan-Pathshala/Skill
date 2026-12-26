@@ -1948,9 +1948,27 @@ export function filterAdminBookOrders() {
   if (!ordersTbody) return;
   const q = String(document.getElementById('admin-book-orders-search')?.value || '').trim().toLowerCase();
   const statusFilter = String(document.getElementById('admin-book-orders-status-filter')?.value || 'all').toLowerCase();
+  const usersList = Array.isArray(portalState.adminData?.users) ? portalState.adminData.users : [];
+  const resolveOrderStaffRole = (ord) => {
+    const directRole = String(ord.userRole || ord.UserRole || ord.role || ord.Role || '').toLowerCase().trim();
+    if (directRole === 'admin' || directRole === 'monitor' || directRole === 'superadmin') return directRole;
+    const oUid = String(ord.userId || ord.UserID || '').trim().toLowerCase();
+    const oEmail = String(ord.userEmail || ord.UserEmail || '').trim().toLowerCase();
+    const match = usersList.find((u) => {
+      const uid = String(u.UserID || u.userId || '').trim().toLowerCase();
+      const em = String(u.Email || u.email || '').trim().toLowerCase();
+      return (oUid && uid && uid === oUid) || (oEmail && em && em === oEmail);
+    });
+    const mRole = String(match?.Role || match?.role || '').toLowerCase().trim();
+    return (mRole === 'admin' || mRole === 'monitor' || mRole === 'superadmin') ? mRole : '';
+  };
   const filtered = _adminBookOrdersList.filter((o) => {
     const st = String(o.status || o.Status || 'Pending').trim().toLowerCase();
-    if (statusFilter !== 'all' && st !== statusFilter) return false;
+    if (statusFilter === 'staff') {
+      if (!resolveOrderStaffRole(o)) return false;
+    } else if (statusFilter !== 'all' && st !== statusFilter) {
+      return false;
+    }
     if (q) {
       const hay = `${o.orderId || o.OrderID || ''} ${o.userName || o.UserName || ''} ${o.userEmail || o.UserEmail || ''} ${o.bookTitle || o.BookTitle || ''} ${o.paymentRef || o.PaymentRef || ''} ${o.couponCode || o.CouponCode || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -1979,11 +1997,15 @@ export function filterAdminBookOrders() {
     const refundSt = String(o.refundStatus || o.RefundStatus || '').trim();
     const refundReason = String(o.refundReason || o.RefundReason || '').trim();
     const isPhys = fmt === 'physical' || fmt === 'combo';
+    const staffRole = resolveOrderStaffRole(o);
+    const staffBadge = staffRole
+      ? ` <span style="display:inline-block; margin-left:4px; padding:1px 6px; border-radius:4px; font-size:9.5px; font-weight:800; letter-spacing:0.3px; background:rgba(124,58,237,0.14); color:#6d28d9;">STAFF · ${escapeHtml(staffRole.toUpperCase())}</span>`
+      : '';
     return `
       <tr>
         <td class="mono-num" style="font-size:11.5px; font-weight:700;">${escapeHtml(oid)}</td>
         <td>
-          <strong>${escapeHtml(o.userName || o.UserName || '')}</strong>
+          <strong>${escapeHtml(o.userName || o.UserName || '')}</strong>${staffBadge}
           <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(o.userEmail || o.UserEmail || '')}</div>
         </td>
         <td>

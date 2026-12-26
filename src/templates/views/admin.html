@@ -9,6 +9,9 @@
       <span id="admin-live-sync-pill" style="display: none; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(37,99,235,0.12); color: var(--primary);">
         <i class="fa-solid fa-arrows-rotate fa-spin"></i> <span id="admin-live-sync-pill-text">Syncing latest data…</span>
       </span>
+      <button type="button" id="admin-my-shift-launch-btn" class="btn btn-secondary btn-sm" style="min-height: 28px; padding: 3px 10px; font-size: 11.5px; font-weight: 800; border-color: rgba(16,185,129,0.45); color: #047857;" onclick="window.openMyStaffShiftModal && window.openMyStaffShiftModal()" title="Check In / Check Out your duty shift">
+        <i class="fa-solid fa-clock"></i> My Shift
+      </button>
       <button type="button" id="admin-cmd-palette-launch-btn" class="btn btn-secondary btn-sm" style="min-height: 28px; padding: 3px 10px; font-size: 11.5px; font-weight: 800;" onclick="window.openAdminCommandPalette && window.openAdminCommandPalette()" title="Open Admin Command Palette (Ctrl+K)">
         <i class="fa-solid fa-magnifying-glass"></i> Ctrl+K
       </button>
@@ -25,6 +28,16 @@
         <i class="fa-solid fa-rotate-right"></i> Retry Sync
       </button>
       <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 9px; font-size: 11.5px;" onclick="const b=document.getElementById('admin-data-error-banner');if(b)b.style.display='none';" aria-label="Dismiss alert">&times;</button>
+    </div>
+  </div>
+
+  <div id="admin-schema-mismatch-banner" role="alert" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.45); border-left: 4px solid #d97706; padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 12.5px; color: var(--secondary);">
+    <span id="admin-schema-mismatch-text" style="font-weight: 700;"><i class="fa-solid fa-code-branch" style="color: #d97706; margin-right: 6px;"></i>Apps Script backend version mismatch detected. Redeploy <code>backend/Code.gs</code> as a new Web App version to enable all features.</span>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 10px; font-size: 11.5px; font-weight: 800;" onclick="checkDeployedBackendUrl()">
+        <i class="fa-solid fa-plug-circle-check"></i> Check Backend
+      </button>
+      <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 9px; font-size: 11.5px;" onclick="const b=document.getElementById('admin-schema-mismatch-banner');if(b)b.style.display='none';" aria-label="Dismiss version alert">&times;</button>
     </div>
   </div>
 
@@ -582,13 +595,13 @@
           <div id="admin-role-alerts-status-msg" style="font-size: 11.5px; color: var(--text-muted); margin-top: 9px;"></div>
         </div>
 
-        <!-- 7. Official Telegram, WhatsApp & OTP Gateway Channel Setup (Unified inside Alerts, Email & Telegram) -->
+        <!-- 7. Official Telegram Channels, WhatsApp Groups & OTP Policy -->
         <div id="admin-enterprise-webhook-panel" style="grid-column: 1 / -1; background: var(--background); border: 1px solid var(--border); border-top: 3px solid #0f766e; border-radius: 12px; padding: 15px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
             <div>
-              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #0f766e;">7. Channel Credentials, Bot Tokens &amp; Gateways</div>
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #0f766e;">7. Official Channels &amp; OTP Policy</div>
               <h5 style="margin: 2px 0 0 0; font-size: 14.5px; font-weight: 900; color: var(--secondary);">
-                <i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Official Telegram Channels, WhatsApp Groups &amp; OTP Webhook Setup
+                <i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Official Telegram Channels, WhatsApp Groups &amp; Free Email OTP
               </h5>
             </div>
           </div>
@@ -688,36 +701,26 @@
               <div id="suite-whatsapp-group-status" style="font-size: 11px; color: #059669; font-weight: 700; margin-top: 6px;"></div>
             </div>
 
-            <!-- WhatsApp OTP Gateway Webhook -->
+            <!-- Mobile Verification & Free Email OTP Policy -->
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 11px;">
               <div style="font-size: 12.5px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">
-                <i class="fa-brands fa-whatsapp" style="color: #059669;"></i> WhatsApp OTP Gateway Webhook (Sign-Up &amp; Mobile Verification)
+                <i class="fa-solid fa-envelope-circle-check" style="color: #059669;"></i> Mobile Verification &amp; OTP Policy (Free Email OTP)
               </div>
               <p style="font-size: 11.5px; color: var(--text-muted); margin: 0 0 8px 0; line-height: 1.45;">
-                WhatsApp delivery requires an external HTTP webhook gateway. Paste any WhatsApp webhook endpoint receiving <code>{"phone","message","otp"}</code>.
+                All verification codes are sent free of cost to the user's registered email address via Apps Script.
               </p>
-              <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; align-items: center;">
-                <input type="url" id="admin-whatsapp-webhook-url" class="form-control" style="flex: 1; min-width: min(100%, 200px); font-size: 12px;" placeholder="https://your-whatsapp-gateway.example/send-otp">
-                <button type="button" class="btn btn-secondary btn-sm" style="white-space: nowrap;" onclick="window.testAdminWebhookConnection && window.testAdminWebhookConnection()">
-                  <i class="fa-solid fa-plug"></i> Test Webhook
-                </button>
-                <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; white-space: nowrap;" onclick="saveAdminWhatsAppGatewayConfig()">
-                  <i class="fa-solid fa-floppy-disk"></i> Save Gateway
-                </button>
-              </div>
               <div style="margin: 10px 0 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(37,99,235,0.28); background: rgba(37,99,235,0.06);">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
                   <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
                     <input type="checkbox" id="admin-mandatory-mobile-verify-chk" onchange="toggleMandatoryMobileVerificationSetting(this.checked)" style="width: 16px; height: 16px; accent-color: #2563eb;">
-                    <span><i class="fa-solid fa-mobile-screen-button" style="color: #2563eb;"></i> Mandatory Mobile Verification (OTP) for Users</span>
+                    <span><i class="fa-solid fa-mobile-screen-button" style="color: #2563eb;"></i> Mandatory Mobile Verification (OTP via Email) for Users</span>
                   </label>
                   <span id="admin-mandatory-mobile-verify-badge" style="font-size: 10.5px; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: rgba(100,116,139,0.14); color: #475569;">OFF (Optional)</span>
                 </div>
                 <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px; line-height: 1.4;">
-                  Keep <strong>OFF</strong> while WhatsApp/SMS OTP is not configured so users can sign up, login, and update profiles smoothly without mobile OTP blocks. Turn <strong>ON</strong> anytime once your OTP gateway is ready.
+                  Keep <strong>OFF</strong> for single-step Email OTP verification. Turn <strong>ON</strong> to require a separate mobile verification OTP (sent to the user's registered email).
                 </div>
               </div>
-              <div id="admin-whatsapp-gateway-status" style="font-size: 11px; color: var(--text-muted); margin-top: 5px; font-weight: 600;"></div>
             </div>
           </div>
         </div>
@@ -1464,6 +1467,9 @@
           </p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-outline btn-sm" style="border-color:#d97706; color:#b45309; font-weight:700;" onclick="auditStaffBatchCompliance()" title="Verify that no Admin or Monitor holds a paid batch without an approved payment">
+            <i class="fa-solid fa-user-shield"></i> Audit Staff Batches
+          </button>
           <button type="button" class="btn btn-outline btn-sm" style="border-color:#4f46e5; color:#4f46e5; font-weight:700;" onclick="toggleBulkStudentPromotionWizard()" title="One-click batch-to-batch student promotion">
             <i class="fa-solid fa-wand-magic-sparkles"></i> Bulk Promote Batch
           </button>
@@ -1472,6 +1478,7 @@
           </button>
         </div>
       </div>
+      <div id="admin-staff-batch-audit-result" style="display: none; margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.35); font-size: 12px;"></div>
 
       <!-- Bulk Student Promotion Wizard Drawer -->
       <div id="admin-bulk-promotion-wizard-card" style="display: none; margin-bottom: 14px; padding: 14px; border-radius: 12px; background: rgba(79,70,229,0.06); border: 1.5px solid rgba(79,70,229,0.32);">
@@ -1535,6 +1542,14 @@
             <option value="active">Active</option>
             <option value="blocked">Blocked</option>
             <option value="unverified">Unverified Contact</option>
+          </select>
+          <select id="admin-filter-user-work-mode" class="form-control" onchange="currentAdminUserPage = 1; renderAdminUsers()" style="flex: 1 1 135px; min-width: 120px; max-width: 170px; min-height: 34px; font-size: 12px; margin: 0;">
+            <option value="ALL">All Modes</option>
+            <option value="Online">Online Mode</option>
+            <option value="Offline">Offline Mode</option>
+            <option value="Both">Both Modes</option>
+            <option value="STAFF_FREE_ONLY">Staff · Free Only</option>
+            <option value="STAFF_PAID">Staff · Paid Batch</option>
           </select>
           <select id="admin-users-page-size" class="form-control" onchange="currentAdminUserPage = 1; renderAdminUsers()" title="Rows per page or Show All" style="flex: 0 1 120px; min-width: 108px; min-height: 34px; font-size: 12px; font-weight: 700; margin: 0;">
             <option value="30" selected>30 / Page</option>
@@ -1931,6 +1946,28 @@
         </div>
       </div>
 
+      <div id="admin-free-host-quota-bar" style="margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(16,185,129,0.07); border: 1px solid rgba(16,185,129,0.28); font-size: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
+        <span id="admin-free-host-quota-summary" style="font-weight: 700; color: var(--secondary);"><i class="fa-solid fa-gauge-high" style="color: #059669;"></i> Free Hosting Monitor: Loading real Sheet counts...</span>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+          <span id="admin-backend-version-badge" style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 6px; background: rgba(100,116,139,0.12); color: #475569;">Backend: checking…</span>
+          <button type="button" class="btn btn-outline btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 26px;" onclick="checkDeployedBackendUrl()" title="Ping active Apps Script backend URL and check latency & schema version without DevTools">
+            <i class="fa-solid fa-plug-circle-check"></i> Check Backend URL
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 26px;" onclick="refreshFreeHostQuotaBar(true)" title="Fetch live MailApp email quota, Sheet cell %, weekly backup trigger status & backend version">
+            <i class="fa-solid fa-rotate"></i> Live Quota
+          </button>
+        </div>
+        <div id="admin-daily-email-quota-meter" style="display: none; width: 100%; padding-top: 6px; border-top: 1px dashed rgba(16,185,129,0.28);">
+          <div style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; margin-bottom: 4px; color: var(--secondary);">
+            <span id="admin-daily-email-quota-label">Daily Email Quota</span>
+            <span id="admin-daily-email-quota-pct">—</span>
+          </div>
+          <div style="height: 7px; border-radius: 999px; background: rgba(15,23,42,0.08); overflow: hidden;">
+            <div id="admin-daily-email-quota-fill" style="height: 100%; width: 0%; background: #059669; transition: width 0.25s;"></div>
+          </div>
+        </div>
+        <div id="admin-backend-url-check-result" style="display: none; width: 100%; font-size: 11px; padding-top: 6px; border-top: 1px dashed rgba(16,185,129,0.3); color: var(--secondary);"></div>
+      </div>
       <div id="admin-staff-accountability-summary" style="display: none; margin-bottom: 12px; padding: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); border-left: 4px solid #2563eb;"></div>
 
       <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
@@ -2523,24 +2560,6 @@
 
   <!-- 5B. Admin Live Scheduled Tests & Rank Viewer Tab (Audio, Pitman Book, Typing Test, CBT Exam) -->
   <div id="admin-sub-livetests" class="admin-tab-body" style="display: none;">
-    <!-- Real-Time Live Exam Proctoring Monitor Widget -->
-    <div id="admin-live-proctoring-monitor-card" class="card" style="max-width: 1020px; margin: 0 auto 14px auto; padding: 14px 18px; border-left: 4px solid #dc2626;">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-        <div>
-          <h4 style="margin:0; font-size:15px; font-weight:800; color:var(--secondary); display:flex; align-items:center; gap:8px;">
-            <i class="fa-solid fa-radar" style="color:#dc2626;"></i> Live Exam Proctoring Monitor
-            <span id="admin-proctor-live-count-badge" class="mono-num" style="font-size:11.5px; font-weight:900; padding:2px 9px; border-radius:999px; background:rgba(220,38,38,0.12); color:#dc2626;">0 Active Now</span>
-          </h4>
-          <p style="margin:2px 0 0 0; font-size:11.5px; color:var(--text-muted);">Tracks live candidates currently inside active tests, batch distribution, and tab-switch warnings in real time.</p>
-        </div>
-        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="refreshAdminLiveProctoringMonitor()"><i class="fa-solid fa-rotate"></i> Refresh Live Count</button>
-          <button type="button" id="admin-proctor-autopoll-btn" class="btn btn-outline btn-sm" onclick="toggleAdminProctoringAutoPoll()"><i class="fa-solid fa-play"></i> Auto-Poll (8s)</button>
-        </div>
-      </div>
-      <div id="admin-proctor-live-details" style="margin-top:10px; font-size:12px; color:var(--text-muted);">Click "Refresh Live Count" or enable Auto-Poll during a scheduled live test to monitor active candidates.</div>
-    </div>
-
     <div class="card" style="max-width: 1020px; margin: 0 auto 16px auto; padding: 16px 18px;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
         <div>
@@ -3584,6 +3603,7 @@
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn active" data-sub="onboarding" onclick="switchAdminInnerSubtab('enterprise', 'onboarding')">🎓 1. Bulk CSV Onboarding</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="security" onclick="switchAdminInnerSubtab('enterprise', 'security')">🛡️ 2. Sharing Alerts &amp; Sessions</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="live-classes" onclick="switchAdminInnerSubtab('enterprise', 'live-classes')">🎥 3. Live Class Hub</button>
+          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="staff-shifts" onclick="switchAdminInnerSubtab('enterprise', 'staff-shifts')">🕒 4. Staff Shifts</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="all" onclick="switchAdminInnerSubtab('enterprise', 'all')">🌐 Show All</button>
         </div>
         <div class="card" style="border-top: 4px solid #0d9488; padding: 18px;">
@@ -3593,8 +3613,12 @@
                 <i class="fa-solid fa-globe" style="color: #0d9488;"></i> Online Operations &amp; Security Command Center
               </h4>
               <p style="margin: 4px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
-                Onboard Google Form / offer students via CSV, detect &amp; resolve suspicious account-sharing sessions, and publish batch-scoped Live Online Doubt &amp; Class links.
+                Onboard Google Form / offer students via CSV, detect &amp; resolve suspicious account-sharing sessions, publish Live Class links, and log Online/Offline staff shifts.
               </p>
+            </div>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="switchAdminTab('scheduled-alerts')"><i class="fa-solid fa-bell"></i> Alerts &amp; Telegram</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="switchAdminTab('power-suite')"><i class="fa-solid fa-wand-magic-sparkles"></i> Power Suite</button>
             </div>
           </div>
 
@@ -3728,6 +3752,48 @@
               </div>
               <div id="admin-live-classes-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto;">
                 <div style="font-size: 12px; color: var(--text-muted); padding: 10px; text-align: center;">No live classes scheduled yet.</div>
+              </div>
+            </div>
+
+            <!-- 4. Staff Shift Check-In / Check-Out Log (Online / Offline / Both) -->
+            <div id="admin-staff-shifts-panel" style="display: none; background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+                <div>
+                  <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
+                    <i class="fa-solid fa-clock" style="color: #2563eb;"></i> 4. Staff Shift Check-In / Check-Out Log
+                  </div>
+                  <div style="font-size: 11px; color: var(--text-muted);">Tracks Online / Offline / Both duty shifts in Google Sheets (<code>STAFF_ATTENDANCE</code>).</div>
+                </div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                  <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="window.exportStaffAttendanceCsv && window.exportStaffAttendanceCsv()">
+                    <i class="fa-solid fa-file-csv"></i> Export CSV
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="loadStaffAttendanceLogs(true)">
+                    <i class="fa-solid fa-rotate"></i> Refresh
+                  </button>
+                </div>
+              </div>
+              <div id="staff-shift-active-banner" style="display: none; padding: 8px 10px; border-radius: 8px; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); font-size: 12px; font-weight: 700; color: #047857; margin-bottom: 10px;"></div>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 10px;">
+                <select id="staff-shift-mode" class="form-control" style="margin: 0; min-height: 34px; font-size: 12px;">
+                  <option value="Online">Online (Remote)</option>
+                  <option value="Offline">Offline (Center)</option>
+                  <option value="Both">Both (Hybrid)</option>
+                </select>
+                <input type="text" id="staff-shift-tag" class="form-control" placeholder="Shift / Job tag (auto-filled from assigned work)" style="margin: 0; min-height: 34px; font-size: 12px;">
+                <input type="text" id="staff-shift-notes" class="form-control" placeholder="Optional note" style="margin: 0; min-height: 34px; font-size: 12px;">
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
+                <button type="button" id="btn-staff-checkin" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="submitStaffShiftAction('checkin')">
+                  <i class="fa-solid fa-right-to-bracket"></i> Check In
+                </button>
+                <button type="button" id="btn-staff-checkout" class="btn btn-danger btn-sm" onclick="submitStaffShiftAction('checkout')">
+                  <i class="fa-solid fa-right-from-bracket"></i> Check Out
+                </button>
+              </div>
+              <div id="staff-shift-monthly-summary" style="display: none; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 8px;"></div>
+              <div id="staff-shift-logs-container" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface);">
+                <div style="font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center;">Click Refresh to load staff shifts.</div>
               </div>
             </div>
           </div>
@@ -3972,6 +4038,7 @@
             <option value="shipped">Shipped</option>
             <option value="delivered">Delivered</option>
             <option value="rejected">Rejected</option>
+            <option value="staff">Staff Orders Only</option>
           </select>
         </div>
       </div>

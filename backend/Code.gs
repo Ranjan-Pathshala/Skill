@@ -320,7 +320,6 @@ var WRITE_ACTIONS = {
   'logout': true,
   'forgetPassword': true,
   'verifyMfaOtp': true,
-  'verifyWhatsAppOtp': true,
   'updateProfile': true,
   'uploadMaterial': true,
   'deleteMaterial': true,
@@ -361,7 +360,7 @@ var WRITE_ACTIONS = {
   'verifyMobileOtp': true,
   'resolveOutlineRequest': true,
   'replyWordOutlineRequest': true,
-  'saveWhatsAppGatewayConfig': true,
+  'revokeUnpaidStaffBatches': true,
   'uploadShorthandPad': true,
   'reviewShorthandPad': true,
   'deleteShorthandPad': true,
@@ -489,12 +488,10 @@ function dispatchPortalAction(action, payload) {
       'logout': true,
       'verifyMfaOtp': true,
       'verifyMobileOtp': true,
-      'verifyWhatsAppOtp': true,
       'forgetPassword': true,
       'updateProfile': true,
       'sendMfaOtp': true,
-      'sendMobileVerificationOtp': true,
-      'sendWhatsAppOtp': true
+      'sendMobileVerificationOtp': true
     };
     var reqDedupId = String((payload && payload._requestId) || '').trim();
     var dedupCacheKey = (reqDedupId && WRITE_ACTIONS[action] && !NO_DEDUP_ACTIONS[action])
@@ -551,7 +548,6 @@ function dispatchPortalAction(action, payload) {
       'forgetPassword': true,
       'sendMfaOtp': true,
       'verifyMfaOtp': true,
-      'sendWhatsAppOtp': true,
       'getPublicStats': true,
       'getHelpContacts': true,
       'getEvaluationRules': true,
@@ -599,7 +595,6 @@ function dispatchPortalAction(action, payload) {
       'bulkOnboardStudentsCsv': true,
       'sendTelegramBatchWebhookAlert': true,
       'sendTelegramAlert': true,
-      'testAlertWebhook': true,
       'saveTelegramWebhookConfig': true,
       'saveSettings': true,
       'lockUserDevices': true,
@@ -614,8 +609,8 @@ function dispatchPortalAction(action, payload) {
       'uploadImageToDrive': true,
       'uploadFileToDrive': true,
       'saveBatchValidityMap': true,
-      'saveWhatsAppGatewayConfig': true,
-      'getWhatsAppGatewayConfig': true,
+      'getFreeHostHealthAndQuota': true,
+      'revokeUnpaidStaffBatches': true,
       'archiveOldActivityLogs': true,
       'getActivityArchivalStatus': true,
       'setupMonthlyActivityArchivalTrigger': true,
@@ -644,14 +639,22 @@ function dispatchPortalAction(action, payload) {
       'saveLiveClasses': true,
       'getStaffSecuritySettings': true,
       'getLiveTestReminders': true,
-      'sendPlanExpiryRemindersNow': true
+      'sendPlanExpiryRemindersNow': true,
+      'getSharedHolidays': true,
+      'saveSharedHoliday': true,
+      'deleteSharedHoliday': true,
+      'getServerTrashBin': true,
+      'pushServerTrashItem': true,
+      'restoreServerTrashItem': true,
+      'emptyServerTrashBin': true,
+      'getSharedQuickReplies': true,
+      'saveSharedQuickReplies': true
     };
     var SUPERADMIN_ONLY_ACTIONS = {
       'createSpreadsheetBackup': true,
       'saveSettings': true,
       'updateMaintenanceSettings': true,
       'saveTelegramWebhookConfig': true,
-      'saveWhatsAppGatewayConfig': true,
       'configureSystemAutomationTriggers': true,
       'saveContentAutoDeletePolicy': true,
       'saveMandatoryMobileVerificationSetting': true,
@@ -671,7 +674,7 @@ function dispatchPortalAction(action, payload) {
       'saveBookCoupons': true,
       'saveBookBundleEmiConfig': true,
       'manageSubtab': true,
-      'testAlertWebhook': true
+      'revokeUnpaidStaffBatches': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
       'updateProfile': true,
@@ -690,7 +693,6 @@ function dispatchPortalAction(action, payload) {
       'updateOwnContactBeforeVerify': true,
       'sendMobileVerificationOtp': true,
       'verifyMobileOtp': true,
-      'verifyWhatsAppOtp': true,
       'saveParentDetails': true,
       'submitStudentFeePayment': true,
       'validateFeeCoupon': true,
@@ -747,6 +749,7 @@ function dispatchPortalAction(action, payload) {
           valid: false,
           sessionInvalid: true,
           unauthorized: true,
+          reason: 'MISSING_SESSION',
           message: 'Authentication Required. Please Sign In To Access This Feature.'
         };
       }
@@ -798,6 +801,40 @@ function dispatchPortalAction(action, payload) {
           unauthorized: true,
           message: 'Forbidden: Administrator Authorization Is Required For This Operation.'
         };
+      }
+      if (requiresAdmin && verifiedRole === 'admin') {
+        var callerPermStr = String(lockCheck.adminPermissions || '').trim();
+        if (!callerPermStr) {
+          try {
+            preloadCachedSheetsBatch_(['USERS']);
+            var permUsers = getSheetData('USERS') || [];
+            for (var pIdx = 0; pIdx < permUsers.length; pIdx++) {
+              if (String(permUsers[pIdx].UserID || '').trim().toLowerCase() === checkUid.toLowerCase()) {
+                callerPermStr = String(permUsers[pIdx].AdminPermissions || 'ALL').trim() || 'ALL';
+                break;
+              }
+            }
+          } catch (_permErr) {
+            callerPermStr = 'ALL';
+          }
+        }
+        payload._verifiedAdminPerms = callerPermStr;
+        var jobCheck = checkAdminActionPermission_(action, verifiedRole, callerPermStr);
+        if (!jobCheck.allowed) {
+          handleLogActivity({
+            userId: checkUid,
+            userName: String(payload.requesterName || checkUid),
+            activityType: 'SECURITY_VIOLATION',
+            details: 'Blocked restricted admin [' + checkUid + '] from out-of-scope action [' + action + ']. Required: ' + jobCheck.required.join(', ') + '.'
+          });
+          return {
+            success: false,
+            unauthorized: true,
+            message: 'Forbidden: This action requires appointed staff permission (' + jobCheck.required.join(' or ') + ').'
+          };
+        }
+      } else if (isVerifiedSuperadmin) {
+        payload._verifiedAdminPerms = 'ALL';
       }
 
       // Prevent horizontal privilege escalation (IDOR) on self-scoped user actions
@@ -929,11 +966,11 @@ function dispatchPortalAction(action, payload) {
       case 'replyWordOutlineRequest':
         response = handleResolveOutlineRequest(payload);
         break;
-      case 'saveWhatsAppGatewayConfig':
-        response = handleSaveWhatsAppGatewayConfig(payload);
+      case 'getFreeHostHealthAndQuota':
+        response = handleGetFreeHostHealthAndQuota(payload);
         break;
-      case 'getWhatsAppGatewayConfig':
-        response = handleGetWhatsAppGatewayConfig(payload);
+      case 'revokeUnpaidStaffBatches':
+        response = handleRevokeUnpaidStaffBatches(payload);
         break;
       case 'manageSubtab':
         response = handleManageSubtab(payload);
@@ -1011,12 +1048,6 @@ function dispatchPortalAction(action, payload) {
       case 'verifyMfaOtp':
         response = handleVerifyMfaOtp(payload);
         break;
-      case 'sendWhatsAppOtp':
-        response = handleSendWhatsAppOtp(payload);
-        break;
-      case 'verifyWhatsAppOtp':
-        response = handleVerifyWhatsAppOtp(payload);
-        break;
       case 'syncUserCloudState':
         response = handleSyncUserCloudState(payload);
         break;
@@ -1063,9 +1094,6 @@ function dispatchPortalAction(action, payload) {
           targetBatch: payload.targetBatch || payload.targetScope || 'COMMON',
           text: payload.text || payload.messageText || payload.message || ''
         });
-        break;
-      case 'testAlertWebhook':
-        response = handleTestAlertWebhook(payload);
         break;
       case 'sendScorecardPdf':
         response = handleSendScorecardPdf(payload);
@@ -1265,6 +1293,39 @@ function dispatchPortalAction(action, payload) {
       case 'getBookBundleEmiConfig':
         response = handleGetBookBundleEmiConfig();
         break;
+      case 'staffCheckInOut':
+        response = handleStaffCheckInOut(payload);
+        break;
+      case 'getStaffAttendanceLogs':
+        response = handleGetStaffAttendanceLogs(payload);
+        break;
+      case 'getSharedHolidays':
+        response = handleGetSharedHolidays(payload);
+        break;
+      case 'saveSharedHoliday':
+        response = handleSaveSharedHoliday(payload);
+        break;
+      case 'deleteSharedHoliday':
+        response = handleDeleteSharedHoliday(payload);
+        break;
+      case 'getServerTrashBin':
+        response = handleGetServerTrashBin(payload);
+        break;
+      case 'pushServerTrashItem':
+        response = handlePushServerTrashItem(payload);
+        break;
+      case 'restoreServerTrashItem':
+        response = handleRestoreServerTrashItem(payload);
+        break;
+      case 'emptyServerTrashBin':
+        response = handleEmptyServerTrashBin(payload);
+        break;
+      case 'getSharedQuickReplies':
+        response = handleGetSharedQuickReplies(payload);
+        break;
+      case 'saveSharedQuickReplies':
+        response = handleSaveSharedQuickReplies(payload);
+        break;
       default:
         response = { success: false, message: 'Invalid Server Action.' };
     }
@@ -1341,29 +1402,7 @@ function isPrimarySuperadminEmail(email) {
   return Boolean(clean && clean === getPrimarySuperadminEmail());
 }
 
-function getWhatsAppGatewayWebhookUrl() {
-  try {
-    var propUrl = PropertiesService.getScriptProperties().getProperty('FREE_WHATSAPP_WEBHOOK_URL');
-    if (propUrl && String(propUrl).trim().indexOf('http') === 0) {
-      return String(propUrl).trim();
-    }
-  } catch (e) {}
-  try {
-    var settings = getSheetData('SETTINGS');
-    for (var i = 0; i < settings.length; i++) {
-      var k = String(settings[i].Key || '').toUpperCase().trim();
-      if (k === 'WHATSAPP_GATEWAY_WEBHOOK_URL' || k === 'FREE_WHATSAPP_WEBHOOK_URL') {
-        var val = String(settings[i].Value || '').trim();
-        if (val && val.indexOf('http') === 0) return val;
-      }
-    }
-  } catch (e2) {}
-  return '';
-}
-
-function isWhatsAppWebhookConfigured() {
-  return Boolean(getWhatsAppGatewayWebhookUrl());
-}
+var BACKEND_SCHEMA_VERSION = '2026.12.25-free-v1';
 
 function isMandatoryMobileVerificationEnabled() {
   try {
@@ -1383,7 +1422,8 @@ function handleGetMandatoryMobileVerificationSetting(payload) {
   return {
     success: true,
     enabled: isMandatoryMobileVerificationEnabled(),
-    whatsappConfigured: isWhatsAppWebhookConfigured()
+    whatsappConfigured: false,
+    backendSchemaVersion: BACKEND_SCHEMA_VERSION
   };
 }
 
@@ -1860,40 +1900,6 @@ function handleClearExamDraft(payload) {
   return { success: true };
 }
 
-function isStrictWhatsAppOtpRequiredOnSignup() {
-  if (!isMandatoryMobileVerificationEnabled()) return false;
-  try {
-    var propStrict = PropertiesService.getScriptProperties().getProperty('REQUIRE_WHATSAPP_OTP_ON_SIGNUP');
-    if (String(propStrict || '').toLowerCase() === 'true') return true;
-  } catch (e) {}
-  try {
-    var settings = getSheetData('SETTINGS');
-    for (var i = 0; i < settings.length; i++) {
-      if (String(settings[i].Key || '').toUpperCase().trim() === 'REQUIRE_WHATSAPP_OTP_ON_SIGNUP') {
-        return String(settings[i].Value || '').toLowerCase().trim() === 'true';
-      }
-    }
-  } catch (e2) {}
-  return false;
-}
-
-function handleGetWhatsAppGatewayConfig(payload) {
-  var url = getWhatsAppGatewayWebhookUrl();
-  var strictReq = isStrictWhatsAppOtpRequiredOnSignup();
-  var mandatoryMobile = isMandatoryMobileVerificationEnabled();
-  var callerRoleLow = String((payload && payload._verifiedRole) || '').toLowerCase().trim();
-  var isSuper = (callerRoleLow === 'superadmin');
-  return {
-    success: true,
-    configured: Boolean(url),
-    webhookUrl: isSuper ? (url || '') : '',
-    webhookUrlMasked: url ? (url.slice(0, 28) + (url.length > 28 ? '...' : '')) : '',
-    requireOnSignup: strictReq,
-    requireWhatsAppOnSignup: strictReq,
-    mandatoryMobileVerification: mandatoryMobile
-  };
-}
-
 function isSafeExternalFetchUrl(rawUrl) {
   var u = String(rawUrl || '').trim();
   if (!u || !/^https?:\/\//i.test(u)) return false;
@@ -1934,49 +1940,6 @@ function isSafeExternalFetchUrl(rawUrl) {
   return true;
 }
 
-function handleSaveWhatsAppGatewayConfig(payload) {
-  var webhookUrl = String(payload.webhookUrl || '').trim();
-  var requireOnSignup = payload.requireWhatsAppOnSignup !== undefined
-    ? Boolean(payload.requireWhatsAppOnSignup)
-    : Boolean(payload.requireOnSignup);
-  var hasMandatoryFlag = payload.mandatoryMobileVerification !== undefined;
-  var mandatoryMobileFlag = hasMandatoryFlag ? Boolean(payload.mandatoryMobileVerification) : null;
-  if (webhookUrl && !isSafeExternalFetchUrl(webhookUrl)) {
-    return { success: false, message: 'WhatsApp Gateway Webhook URL must be a valid public https:// or http:// endpoint.' };
-  }
-  try {
-    if (webhookUrl) {
-      PropertiesService.getScriptProperties().setProperty('FREE_WHATSAPP_WEBHOOK_URL', webhookUrl);
-    } else {
-      PropertiesService.getScriptProperties().deleteProperty('FREE_WHATSAPP_WEBHOOK_URL');
-    }
-    PropertiesService.getScriptProperties().setProperty('REQUIRE_WHATSAPP_OTP_ON_SIGNUP', requireOnSignup ? 'true' : 'false');
-    if (hasMandatoryFlag) {
-      PropertiesService.getScriptProperties().setProperty('MANDATORY_MOBILE_VERIFICATION', mandatoryMobileFlag ? 'true' : 'false');
-    }
-  } catch (e) {}
-  try {
-    var waSettingsMap = {
-      'WHATSAPP_GATEWAY_WEBHOOK_URL': webhookUrl || '-',
-      'REQUIRE_WHATSAPP_OTP_ON_SIGNUP': requireOnSignup ? 'true' : 'false'
-    };
-    if (hasMandatoryFlag) {
-      waSettingsMap['MANDATORY_MOBILE_VERIFICATION'] = mandatoryMobileFlag ? 'true' : 'false';
-    }
-    upsertSettingsScalarMap(waSettingsMap);
-  } catch (e2) {}
-  return {
-    success: true,
-    configured: Boolean(webhookUrl),
-    webhookUrl: webhookUrl,
-    requireOnSignup: requireOnSignup,
-    requireWhatsAppOnSignup: requireOnSignup,
-    mandatoryMobileVerification: hasMandatoryFlag ? mandatoryMobileFlag : isMandatoryMobileVerificationEnabled(),
-    message: webhookUrl
-      ? 'WhatsApp OTP Gateway Webhook saved! Live WhatsApp OTP delivery is now active.'
-      : 'WhatsApp Gateway cleared. Sign-up will verify via Email OTP and mark mobile numbers as Pending Verification.'
-  };
-}
 
 function isHashedPassword(storedPassword) {
   return String(storedPassword || '').indexOf('sha256$') === 0;
@@ -4219,7 +4182,7 @@ function writeUserCloudStateRow(userId, cloudObj) {
       emailVerified: true, mobileVerified: true, adminVisiblePassword: true, parentName: true,
       parentMobile: true, parentEmail: true, enrollmentValidUntil: true, membershipPlan: true,
       membershipValidUntil: true, memberAccessScope: true, memberIncludedBatches: true,
-      memberIncludeUpcoming: true, memberJoinDate: true, feeStatus: true, allowedPortalTabs: true,
+      memberIncludeUpcoming: true, memberJoinDate: true, feeStatus: true, workMode: true, workShift: true, allowedPortalTabs: true,
       theme: true, heatmapEnabled: true, heatmapOn: true, mfaPin: true, allDevicesLocked: true,
       activeDeviceId: true, activeSessionToken: true,
       previousBatch: true, autoSwitchedToFreeTier: true, lastLoginAt: true,
@@ -5931,11 +5894,9 @@ function handleSignup(payload) {
   var defaultPerms = isSuperAdmin ? 'ALL' : '-';
   var passwordHash = hashPasswordWithSalt(password);
   var mandatoryMobileVer = isMandatoryMobileVerificationEnabled();
-  var waWebhookEnabled = mandatoryMobileVer && isWhatsAppWebhookConfigured();
 
   // Stage the pending signup record in CacheService with salted password hash only (never plaintext) until OTP verification.
   var signupOtpCode = generateSecureSixDigitOtp_();
-  var signupWaOtpCode = waWebhookEnabled ? generateSecureSixDigitOtp_() : '';
   var policyAcceptedAt = payload.policyAcceptedAt ? String(payload.policyAcceptedAt).trim() : (payload.termsAccepted ? createdDate : '');
   var pendingRecord = {
     userId: userId,
@@ -5949,7 +5910,6 @@ function handleSignup(payload) {
     defaultPerms: defaultPerms,
     batch: 'RP-Trail',
     otpCode: signupOtpCode,
-    waOtpCode: signupWaOtpCode,
     termsAcceptedAt: policyAcceptedAt,
     refundPolicyAcceptedAt: policyAcceptedAt
   };
@@ -5961,31 +5921,7 @@ function handleSignup(payload) {
     signupCacheBatch['PENDING_SIGNUP_' + userId] = pendingJson;
     signupCacheBatch['PENDING_SIGNUP_EMAIL_' + email] = pendingJson;
     signupCacheBatch['MFA_OTP_' + userId] = signupOtpCode;
-    if (signupWaOtpCode) {
-      signupCacheBatch['WA_OTP_' + userId] = signupWaOtpCode;
-    }
     cache.putAll(signupCacheBatch, 600);
-  }
-  var strictWaRequired = isStrictWhatsAppOtpRequiredOnSignup();
-  if (strictWaRequired && !waWebhookEnabled) {
-    return {
-      success: false,
-      whatsappGatewayConfigured: false,
-      whatsappOtpRequired: true,
-      message: 'WhatsApp OTP verification is mandatory for Sign-Up, but the WhatsApp Gateway Webhook URL is not configured on the server yet. Please ask Admin to configure the WhatsApp Gateway in Admin → Enterprise Ops.'
-    };
-  }
-  var waSignupInfo = waWebhookEnabled
-    ? sendFreeWhatsAppOtpMessage(mobile, name, signupWaOtpCode, 'New Account Mobile Verification')
-    : { webhookDispatched: false };
-  if (waWebhookEnabled && !waSignupInfo.webhookDispatched && strictWaRequired) {
-    return {
-      success: false,
-      whatsappGatewayConfigured: true,
-      whatsappOtpRequired: true,
-      whatsappDispatched: false,
-      message: 'WhatsApp OTP could not be delivered by the configured gateway webhook. Please verify the WhatsApp Gateway URL or retry in a moment.'
-    };
   }
 
   var emailSent = sendPortalEmailNotification(
@@ -6036,15 +5972,13 @@ function handleSignup(payload) {
     name: name,
     emailVerified: false,
     mobileVerified: false,
-    whatsappGatewayConfigured: waWebhookEnabled,
-    whatsappOtpRequired: Boolean(waWebhookEnabled && waSignupInfo.webhookDispatched),
-    whatsappDispatched: Boolean(waSignupInfo.webhookDispatched),
+    whatsappGatewayConfigured: false,
+    whatsappOtpRequired: false,
+    whatsappDispatched: false,
     emailSent: emailSent,
     message: !emailSent
       ? ('Account staged for ' + email + ', but the mail service could not deliver the OTP email right now. Please try Resend OTP.')
-      : ((waWebhookEnabled && waSignupInfo.webhookDispatched)
-          ? ('6-digit Email OTP sent to ' + email + ' & WhatsApp OTP sent to +91-' + mobile + '. Enter both codes to activate your account.')
-          : ('6-digit Email OTP sent to ' + email + '. (WhatsApp OTP Gateway is not configured on the server yet, so your mobile number will remain Pending Verification until Admin connects a WhatsApp gateway.)')),
+      : ('6-digit Email OTP sent to ' + email + '. Enter the code to activate your account.'),
     newUser: { userId: userId, name: name, email: email, mobile: mobile, role: role, createdDate: createdDate, preferences: { emailVerified: false, mobileVerified: false, mfaEnabled: true } }
   };
 }
@@ -6226,10 +6160,9 @@ function handleLogin(payload, isInternalTrustedCall) {
       var effectiveBatch = normalizeUserBatchesWithFreeTier(validityCheck.batch || user.Batch || 'RP-Trail');
 
       var mandatoryMobileVer = isMandatoryMobileVerificationEnabled();
-      var waWebhookEnabled = mandatoryMobileVer && isWhatsAppWebhookConfigured();
       var requiresBulkMobileVer = Boolean(mandatoryMobileVer && userPrefs && (userPrefs.requiresContactVerification === true || userPrefs.onboardedViaCsv === true) && userPrefs.mobileVerified !== true);
       var isEmailVerified = Boolean((userPrefs && userPrefs.emailVerified === true) || roleVal === 'superadmin');
-      var isMobileVerified = Boolean(!mandatoryMobileVer || (userPrefs && userPrefs.mobileVerified === true) || roleVal === 'superadmin' || (!waWebhookEnabled && !requiresBulkMobileVer));
+      var isMobileVerified = Boolean(!mandatoryMobileVer || (userPrefs && userPrefs.mobileVerified === true) || roleVal === 'superadmin' || !requiresBulkMobileVer);
       var otpMailSent = false;
       var loginCache = DbConnectionManager.getCache();
       if (loginCache) {
@@ -6323,13 +6256,6 @@ function handleLogin(payload, isInternalTrustedCall) {
             '</div>'
           );
         }
-        if (!isMobileVerified && waWebhookEnabled && user.Mobile && String(user.Mobile).replace(/\D/g, '').length >= 10) {
-          var loginWaVerifyOtp = generateSecureSixDigitOtp_();
-          if (loginCache) {
-            loginCache.put('WA_OTP_' + user.UserID, loginWaVerifyOtp, 600);
-          }
-          sendFreeWhatsAppOtpMessage(user.Mobile, user.Name, loginWaVerifyOtp, 'Existing User Mobile Verification');
-        }
       }
 
       if (!isSilentVerify) {
@@ -6389,7 +6315,7 @@ function handleLogin(payload, isInternalTrustedCall) {
         sessionToken: staffNeeds2faNow ? '' : sessionToken,
         emailVerified: isEmailVerified,
         mobileVerified: isMobileVerified,
-        whatsappOtpRequired: (waWebhookEnabled || requiresBulkMobileVer) && !isMobileVerified,
+        whatsappOtpRequired: requiresBulkMobileVer && !isMobileVerified,
         verificationRequired: (!isEmailVerified || !isMobileVerified || staffNeeds2faNow),
         staff2faRequired: staffNeeds2faNow,
         emailVerificationRequired: (!isEmailVerified || staffNeeds2faNow),
@@ -6419,8 +6345,8 @@ function handleLogin(payload, isInternalTrustedCall) {
           mustChangePassword: Boolean(userPrefs && userPrefs.mustChangePassword === true),
           emailVerified: isEmailVerified,
           mobileVerified: isMobileVerified,
-          token: sessionToken,
-          sessionToken: sessionToken,
+          token: staffNeeds2faNow ? '' : sessionToken,
+          sessionToken: staffNeeds2faNow ? '' : sessionToken,
           adminPermissions: adminPerms,
           preferences: (function(p) {
             var cp = {};
@@ -6779,26 +6705,23 @@ function handleForgetPassword(payload) {
       var userRoleForEmail = String(user.Role || 'user').toLowerCase().trim();
       var cache = DbConnectionManager.getCache();
 
-      // Step 1: Send 6-Digit Email OTP + 6-Digit Free WhatsApp Mobile OTP before resetting password
+      // Step 1: Send 6-Digit Email OTP before resetting password
       if (step === 'sendOtp' && !otpCodeInput) {
         var forgetCooldownKey = 'OTP_COOLDOWN_FORGET_' + user.UserID;
         if (cache && cache.get(forgetCooldownKey)) {
           return { success: false, rateLimited: true, message: 'Please wait 45 seconds before requesting another password reset OTP.' };
         }
         var generatedOtp = generateSecureSixDigitOtp_();
-        var generatedWaOtp = generateSecureSixDigitOtp_();
         if (cache) {
           var forgetCacheBatch = {};
           forgetCacheBatch['FORGET_OTP_' + user.UserID] = generatedOtp;
           forgetCacheBatch['MFA_OTP_' + user.UserID] = generatedOtp;
-          forgetCacheBatch['FORGET_WA_OTP_' + user.UserID] = generatedWaOtp;
-          forgetCacheBatch['WA_OTP_' + user.UserID] = generatedWaOtp;
           cache.putAll(forgetCacheBatch, 600);
           try { cache.put(forgetCooldownKey, '1', 45); } catch (_fcErr) {}
         }
         var otpEmailSent = sendPortalEmailNotification(
           email,
-          'Password Reset Email & WhatsApp 2FA OTP - RP Skill | Ranjan Pathshala',
+          'Password Reset Email 2FA OTP - RP Skill | Ranjan Pathshala',
           'Hello ' + userName + ',\n\n' +
           'We received a Password Reset request for your RP Skill | Ranjan Pathshala account.\n\n' +
           '--- EMAIL 2FA VERIFICATION CODE ---\n' +
@@ -6816,51 +6739,31 @@ function handleForgetPassword(payload) {
           userName,
           userRoleForEmail
         );
-        var waResetWebhookEnabled = isWhatsAppWebhookConfigured();
-        if (waResetWebhookEnabled) {
-          sendFreeWhatsAppOtpMessage(normInputMobile, userName, generatedWaOtp, 'Password Reset Verification');
-        }
         return {
           success: true,
           otpSent: true,
           mfaRequired: true,
           emailSent: otpEmailSent,
-          whatsappOtpRequired: waResetWebhookEnabled,
+          whatsappOtpRequired: false,
           userId: user.UserID,
           email: email,
-          message: waResetWebhookEnabled
-            ? ('6-digit Email OTP sent to ' + email + ' and WhatsApp OTP sent to +91-' + normInputMobile + '. Check your inbox and WhatsApp.')
-            : ('6-digit Password Reset OTP has been sent to ' + email + '. Please check your email inbox to reset your password.')
+          message: '6-digit Password Reset OTP has been sent to ' + email + '. Please check your email inbox to reset your password.'
         };
       }
 
-      // Step 2: Strictly verify 6-Digit Email OTP (and WhatsApp OTP when webhook is configured) before updating password
-      var mobileOtpInput = String(payload.mobileOtpCode || '').trim();
-      var waResetEnforced = isWhatsAppWebhookConfigured();
+      // Step 2: Strictly verify 6-Digit Email OTP before updating password
       var forgetFailKey = 'OTP_FAIL_FORGET_' + user.UserID;
       var cachedForgetOtp = cache ? (cache.get('FORGET_OTP_' + user.UserID) || cache.get('MFA_OTP_' + user.UserID)) : null;
-      var cachedForgetWaOtp = cache ? (cache.get('FORGET_WA_OTP_' + user.UserID) || cache.get('WA_OTP_' + user.UserID)) : null;
       if (!/^\d{6}$/.test(otpCodeInput) || !cachedForgetOtp || String(cachedForgetOtp).trim() !== otpCodeInput) {
         if (cache) {
           var fTries = (parseInt(cache.get(forgetFailKey) || '0', 10) || 0) + 1;
           if (fTries >= 5) {
-            cache.removeAll(['FORGET_OTP_' + user.UserID, 'MFA_OTP_' + user.UserID, 'FORGET_WA_OTP_' + user.UserID, 'WA_OTP_' + user.UserID, forgetFailKey]);
+            cache.removeAll(['FORGET_OTP_' + user.UserID, 'MFA_OTP_' + user.UserID, forgetFailKey]);
             return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
           }
           cache.put(forgetFailKey, String(fTries), 600);
         }
         return { success: false, verified: false, message: 'Invalid or expired 6-digit Email OTP. Password was NOT updated.' };
-      }
-      if (waResetEnforced && (!/^\d{6}$/.test(mobileOtpInput) || !cachedForgetWaOtp || String(cachedForgetWaOtp).trim() !== mobileOtpInput)) {
-        if (cache) {
-          var fwTries = (parseInt(cache.get(forgetFailKey) || '0', 10) || 0) + 1;
-          if (fwTries >= 5) {
-            cache.removeAll(['FORGET_OTP_' + user.UserID, 'MFA_OTP_' + user.UserID, 'FORGET_WA_OTP_' + user.UserID, 'WA_OTP_' + user.UserID, forgetFailKey]);
-            return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
-          }
-          cache.put(forgetFailKey, String(fwTries), 600);
-        }
-        return { success: false, verified: false, message: 'Invalid or expired 6-digit WhatsApp Mobile OTP. Please verify your mobile OTP.' };
       }
 
       if (!isValidPassword(newPassword)) {
@@ -6868,7 +6771,7 @@ function handleForgetPassword(payload) {
       }
 
       if (cache) {
-        cache.removeAll(['FORGET_OTP_' + user.UserID, 'MFA_OTP_' + user.UserID, 'FORGET_WA_OTP_' + user.UserID, 'WA_OTP_' + user.UserID, forgetFailKey, 'ACTIVE_SESS_' + user.UserID, 'SESS_META_' + user.UserID]);
+        cache.removeAll(['FORGET_OTP_' + user.UserID, 'MFA_OTP_' + user.UserID, 'WA_OTP_' + user.UserID, forgetFailKey, 'ACTIVE_SESS_' + user.UserID, 'SESS_META_' + user.UserID]);
       }
 
       var hashedNewPass = hashPasswordWithSalt(newPassword);
@@ -6986,8 +6889,7 @@ function handleUpdateProfile(payload) {
       var currentPass = String(users[i].Password || '');
       var cache = DbConnectionManager.getCache();
 
-      // Step 1: Send 6-Digit Email OTP (and WhatsApp OTP only when Mandatory Mobile Verification is enabled & configured)
-      var waProfWebhookEnabled = isMandatoryMobileVerificationEnabled() && isWhatsAppWebhookConfigured();
+      // Step 1: Send 6-Digit Email OTP before updating profile
       if (step === 'sendOtp' || step === 'requestOtp') {
         var profCooldownKey = 'OTP_COOLDOWN_PROFILE_' + userId;
         if (cache && cache.get(profCooldownKey)) {
@@ -6997,15 +6899,10 @@ function handleUpdateProfile(payload) {
           return { success: false, message: 'New password must be at least 8 characters long.' };
         }
         var profileOtp = generateSecureSixDigitOtp_();
-        var profileWaOtp = waProfWebhookEnabled ? generateSecureSixDigitOtp_() : '';
         if (cache) {
           cache.put(profCooldownKey, '1', 45);
           cache.put('PROFILE_OTP_' + userId, profileOtp, 600);
           cache.put('MFA_OTP_' + userId, profileOtp, 600);
-          if (profileWaOtp) {
-            cache.put('PROFILE_WA_OTP_' + userId, profileWaOtp, 600);
-            cache.put('WA_OTP_' + userId, profileWaOtp, 600);
-          }
         }
         var otpSent = sendPortalEmailNotification(
           email,
@@ -7023,19 +6920,14 @@ function handleUpdateProfile(payload) {
             '</div>' +
           '</div>'
         );
-        if (waProfWebhookEnabled && profileWaOtp) {
-          sendFreeWhatsAppOtpMessage(mobile, name, profileWaOtp, 'Profile Update Mobile Verification');
-        }
         return {
           success: true,
           otpSent: true,
           otpRequired: true,
           mfaRequired: true,
           emailSent: otpSent,
-          whatsappOtpRequired: waProfWebhookEnabled,
-          message: waProfWebhookEnabled
-            ? ('6-digit Email OTP sent to ' + email + ' and WhatsApp OTP sent to +91-' + mobile + '.')
-            : ('6-digit Email OTP sent to ' + email + '. Please check your inbox and enter the code to save your profile.')
+          whatsappOtpRequired: false,
+          message: '6-digit Email OTP sent to ' + email + '. Please check your inbox and enter the code to save your profile.'
         };
       }
 
@@ -7043,35 +6935,22 @@ function handleUpdateProfile(payload) {
         return { success: false, otpRequired: true, message: 'New password must be at least 8 characters long.' };
       }
 
-      // Step 2: Strictly verify 6-digit Email OTP (and WhatsApp OTP if webhook configured) before saving profile modifications
-      var mobileOtpInput = String(payload.mobileOtpCode || '').trim();
+      // Step 2: Strictly verify 6-digit Email OTP before saving profile modifications
       var profFailKey = 'OTP_FAIL_PROFILE_' + userId;
       var cachedProfOtp = cache ? (cache.get('PROFILE_OTP_' + userId) || cache.get('MFA_OTP_' + userId)) : null;
-      var cachedProfWaOtp = cache ? (cache.get('PROFILE_WA_OTP_' + userId) || cache.get('WA_OTP_' + userId)) : null;
       if (!/^\d{6}$/.test(otpCodeInput) || !cachedProfOtp || String(cachedProfOtp).trim() !== otpCodeInput) {
         if (cache) {
           var pTries = (parseInt(cache.get(profFailKey) || '0', 10) || 0) + 1;
           if (pTries >= 5) {
-            cache.removeAll(['PROFILE_OTP_' + userId, 'MFA_OTP_' + userId, 'PROFILE_WA_OTP_' + userId, 'WA_OTP_' + userId, profFailKey]);
+            cache.removeAll(['PROFILE_OTP_' + userId, 'MFA_OTP_' + userId, profFailKey]);
             return { success: false, verified: false, otpRequired: true, message: 'Too many wrong OTP attempts. Code expired — please request a new OTP.' };
           }
           cache.put(profFailKey, String(pTries), 600);
         }
         return { success: false, verified: false, otpRequired: true, message: 'Invalid or expired 6-digit Email OTP. Profile changes were NOT saved.' };
       }
-      if (waProfWebhookEnabled && (!/^\d{6}$/.test(mobileOtpInput) || !cachedProfWaOtp || String(cachedProfWaOtp).trim() !== mobileOtpInput)) {
-        if (cache) {
-          var pwTries = (parseInt(cache.get(profFailKey) || '0', 10) || 0) + 1;
-          if (pwTries >= 5) {
-            cache.removeAll(['PROFILE_OTP_' + userId, 'MFA_OTP_' + userId, 'PROFILE_WA_OTP_' + userId, 'WA_OTP_' + userId, profFailKey]);
-            return { success: false, verified: false, otpRequired: true, message: 'Too many wrong OTP attempts. Code expired — please request a new OTP.' };
-          }
-          cache.put(profFailKey, String(pwTries), 600);
-        }
-        return { success: false, verified: false, otpRequired: true, message: 'Invalid or expired 6-digit WhatsApp Mobile OTP. Profile changes were NOT saved.' };
-      }
       if (cache) {
-        cache.removeAll(['PROFILE_OTP_' + userId, 'MFA_OTP_' + userId, 'PROFILE_WA_OTP_' + userId, 'WA_OTP_' + userId, profFailKey, 'SESS_META_' + userId]);
+        cache.removeAll(['PROFILE_OTP_' + userId, 'MFA_OTP_' + userId, profFailKey, 'SESS_META_' + userId]);
       }
 
       var rowIndex = i + 2;
@@ -7098,9 +6977,7 @@ function handleUpdateProfile(payload) {
       }
 
       existingPrefs.emailVerified = true;
-      if (waProfWebhookEnabled && mobileOtpInput && cachedProfWaOtp && String(cachedProfWaOtp).trim() === mobileOtpInput) {
-        existingPrefs.mobileVerified = true;
-      } else if (newMobileDigits !== prevMobileDigits && isMandatoryMobileVerificationEnabled()) {
+      if (newMobileDigits !== prevMobileDigits && isMandatoryMobileVerificationEnabled()) {
         existingPrefs.mobileVerified = false;
       } else {
         existingPrefs.mobileVerified = Boolean(existingPrefs.mobileVerified);
@@ -7821,23 +7698,6 @@ function _isEligibleTrackedStudentRow_(uRow) {
   var uidLow = String(uRow.UserID || uRow.userId || '').toLowerCase().trim();
   if (uidLow === 'guest' || uidLow === 'system' || uidLow === 'system_trigger') return false;
   return true;
-}
-
-function countEligibleTrackedStudents_(usersList) {
-  if (!Array.isArray(usersList)) return 0;
-  var seen = {};
-  var count = 0;
-  for (var i = 0; i < usersList.length; i++) {
-    var uRow = usersList[i];
-    if (!_isEligibleTrackedStudentRow_(uRow)) continue;
-    var uidLow = String(uRow.UserID || uRow.userId || '').toLowerCase().trim();
-    var emailLow = String(uRow.Email || uRow.email || '').toLowerCase().trim();
-    var dedupKey = uidLow || emailLow || ('row_' + i);
-    if (seen[dedupKey]) continue;
-    seen[dedupKey] = true;
-    count++;
-  }
-  return count;
 }
 
 function computePortalActiveAndTotalUsersSummary_(usersList) {
@@ -10270,7 +10130,13 @@ function handleSendPlanExpiryRemindersNow(payload) {
     dueList.push({ uid: uid, email: email, name: u.Name || uid, planLabel: planLabel, validCand: validCand, daysLeft: daysLeft, whenText: whenText, dedupKey: dedupKey });
   }
 
+  var quotaSkipped = 0;
   for (var d = 0; d < dueList.length && d < 120; d++) {
+    var expQ = reserveEmailQuotaBuffer_(15);
+    if (!expQ.ok) {
+      quotaSkipped = dueList.length - d;
+      break;
+    }
     var item = dueList[d];
     try {
       var ok = sendPortalEmailNotification(
@@ -10296,7 +10162,8 @@ function handleSendPlanExpiryRemindersNow(payload) {
     eligibleCount: dueList.length,
     sentCount: sentCount,
     skippedCount: skippedCount,
-    message: 'Processed ' + dueList.length + ' expiring plan(s) (7/3/1/0-day windows): ' + sentCount + ' sent, ' + skippedCount + ' already reminded today.'
+    quotaSkipped: quotaSkipped,
+    message: 'Processed ' + dueList.length + ' expiring plan(s) (7/3/1/0-day windows): ' + sentCount + ' sent, ' + skippedCount + ' already reminded today' + (quotaSkipped > 0 ? (', ' + quotaSkipped + ' deferred to preserve 15 daily OTP emails.') : '.')
   };
 }
 
@@ -10318,7 +10185,9 @@ function handleGetAdminData(payload) {
       }
     }
   }
-  var isDefaultAdminSnap = !callerAdminScope.isRestricted && (callerAdminRole === 'superadmin' || callerAdminRole === 'admin') && !payload.forceFresh &&
+  var callerPermSet = parseAdminPermissionSubtabsServer_(callerRawAdminPerms);
+  var isFullUnrestrictedAdmin = (callerAdminRole === 'superadmin') || (!callerAdminScope.isRestricted && String(callerRawAdminPerms).toUpperCase() === 'ALL');
+  var isDefaultAdminSnap = isFullUnrestrictedAdmin && !payload.forceFresh &&
     !payload.startDate && !payload.endDate &&
     !(parseInt(payload.daysWindow || 0, 10) > 0) &&
     (payload.logsCursor === undefined || payload.logsCursor === null || payload.logsCursor === '') &&
@@ -10447,6 +10316,10 @@ function handleGetAdminData(payload) {
     safeUser.OnboardedViaCsv = Boolean(prefs && prefs.onboardedViaCsv === true);
     safeUser.AllDevicesLocked = Boolean((prefs && prefs.allDevicesLocked === true) || String(safeUser.Status || '').toLowerCase() === 'locked');
     safeUser.ActiveDeviceId = (prefs && prefs.activeDeviceId) ? String(prefs.activeDeviceId) : '';
+    safeUser.WorkMode = (prefs && prefs.workMode) ? String(prefs.workMode) : String(safeUser.WorkMode || '');
+    safeUser.workMode = safeUser.WorkMode;
+    safeUser.WorkShift = (prefs && prefs.workShift) ? String(prefs.workShift) : String(safeUser.WorkShift || '');
+    safeUser.workShift = safeUser.WorkShift;
     return safeUser;
   });
 
@@ -10868,6 +10741,27 @@ function handleGetAdminData(payload) {
   var pagedMaterials = materialsLimit > 0 ? allMaterials.slice(materialsOffset, materialsOffset + materialsLimit) : allMaterials;
   var materialsHasMore = materialsLimit > 0 ? (materialsOffset + pagedMaterials.length) < totalMaterialsCount : false;
 
+  var canSeeFeesSlice = isFullUnrestrictedAdmin || Boolean(callerPermSet['fees']);
+  var canSeeLogsSlice = isFullUnrestrictedAdmin || Boolean(callerPermSet['logs']);
+  var canSeeUsersPii = isFullUnrestrictedAdmin || Boolean(callerPermSet['users']) || Boolean(callerPermSet['fees']) || Boolean(callerPermSet['books']);
+  if (!canSeeFeesSlice) feeLedger = [];
+  if (!canSeeLogsSlice) { logs = []; totalLogsCount = 0; }
+  if (!canSeeUsersPii) {
+    pagedUsers = pagedUsers.map(function(pu) {
+      if (String(pu.UserID || '').trim().toLowerCase() === callerAdminIdLow) return pu;
+      var stripped = {};
+      for (var sk in pu) {
+        if (!pu.hasOwnProperty(sk)) continue;
+        if (sk === 'Email' || sk === 'Mobile' || sk === 'ParentEmail' || sk === 'ParentMobile' || sk === 'Address' || sk === 'PinCode' || sk === 'City' || sk === 'State') {
+          stripped[sk] = '';
+        } else {
+          stripped[sk] = pu[sk];
+        }
+      }
+      return stripped;
+    });
+  }
+
   var adminResultObj = {
     success: true,
     callerAdminPermissions: callerRawAdminPerms,
@@ -11059,6 +10953,13 @@ function handleAdminUpdateUserDetails(payload) {
   if (payload.memberAccessScope !== undefined) prefs.memberAccessScope = String(payload.memberAccessScope || '').trim();
   if (payload.memberIncludedBatches !== undefined) prefs.memberIncludedBatches = payload.memberIncludedBatches;
   if (payload.memberIncludeUpcoming !== undefined) prefs.memberIncludeUpcoming = Boolean(payload.memberIncludeUpcoming);
+  if (payload.workMode !== undefined) {
+    var wmVal = String(payload.workMode || '').trim();
+    prefs.workMode = (wmVal === 'Online' || wmVal === 'Offline' || wmVal === 'Both') ? wmVal : '';
+  }
+  if (payload.workShift !== undefined) {
+    prefs.workShift = sanitizeInput(String(payload.workShift || '').trim().slice(0, 60));
+  }
   syncUserReadableColumns(userSheet, rowIndex, {
     UserID: targetUserId,
     Name: newName,
@@ -11100,6 +11001,10 @@ function handleAdminUpdateUserDetails(payload) {
       ParentEmail: String(prefs.parentEmail || '').trim() || newEmail,
       EmailVerified: Boolean(prefs.emailVerified),
       MobileVerified: Boolean(prefs.mobileVerified),
+      WorkMode: String(prefs.workMode || '').trim(),
+      workMode: String(prefs.workMode || '').trim(),
+      WorkShift: String(prefs.workShift || '').trim(),
+      workShift: String(prefs.workShift || '').trim(),
       PasswordIsHashed: newPassword ? true : isHashedPassword(targetUser.Password),
       PasswordStatus: 'Your Preferred Password'
     }
@@ -14069,219 +13974,10 @@ function handleGetDailyGoalProgress(payload) {
   return { success: true, goal: null };
 }
 
-/**
- * 100% Free-of-Cost WhatsApp OTP Dispatch Helper
- */
-function sendFreeWhatsAppOtpMessage(mobileNumber, recipientName, otpCode, purposeLabel) {
-  var cleanDigits = String(mobileNumber || '').replace(/\D/g, '').slice(-10);
-  var fullPhone = cleanDigits.length === 10 ? ('91' + cleanDigits) : cleanDigits;
-  var purpose = purposeLabel || 'Mobile Number Verification';
-  var waText = '✅ *RP Skill | Ranjan Pathshala — WhatsApp OTP Verification*\n\n'
-    + '👤 Name: ' + (recipientName || 'Student') + '\n'
-    + '📱 Mobile: +91-' + cleanDigits + '\n'
-    + '🔐 Purpose: ' + purpose + '\n'
-    + '🔢 *Your 6-Digit WhatsApp OTP:* *' + otpCode + '*\n\n'
-    + '_(Valid for 10 minutes — Do not share this code with anyone)_';
-  var webhookDispatched = false;
-  var gatewayError = '';
-
-  try {
-    var freeWebhook = String(getWhatsAppGatewayWebhookUrl() || '').trim();
-    var authToken = '';
-    try {
-      authToken = String(PropertiesService.getScriptProperties().getProperty('WHATSAPP_GATEWAY_AUTH_TOKEN') || '').trim();
-    } catch (tokErr) {}
-
-    if (freeWebhook && isSafeExternalFetchUrl(freeWebhook)) {
-      var resp;
-      if (freeWebhook.indexOf('{phone}') !== -1 || freeWebhook.indexOf('{text}') !== -1 || freeWebhook.indexOf('{otp}') !== -1) {
-        // Supports GET-based free WhatsApp gateways (e.g. CallMeBot / TextMeBot / custom query URL)
-        var resolvedUrl = freeWebhook
-          .replace(/\{phone\}/gi, encodeURIComponent(fullPhone))
-          .replace(/\{mobile\}/gi, encodeURIComponent(cleanDigits))
-          .replace(/\{otp\}/gi, encodeURIComponent(otpCode))
-          .replace(/\{text\}/gi, encodeURIComponent(waText));
-        resp = UrlFetchApp.fetch(resolvedUrl, { method: 'get', muteHttpExceptions: true });
-      } else if (freeWebhook.indexOf('graph.facebook.com') !== -1) {
-        // Supports official Meta WhatsApp Cloud API endpoint
-        var headers = {};
-        if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
-        resp = UrlFetchApp.fetch(freeWebhook, {
-          method: 'post',
-          contentType: 'application/json',
-          headers: headers,
-          payload: JSON.stringify({
-            messaging_product: 'whatsapp',
-            to: fullPhone,
-            type: 'text',
-            text: { body: waText }
-          }),
-          muteHttpExceptions: true
-        });
-      } else {
-        var postOpts = {
-          method: 'post',
-          contentType: 'application/json',
-          payload: JSON.stringify({
-            phone: fullPhone,
-            mobile: cleanDigits,
-            to: fullPhone,
-            message: waText,
-            text: waText,
-            otp: otpCode,
-            recipientName: recipientName || 'Student'
-          }),
-          muteHttpExceptions: true
-        };
-        if (authToken) postOpts.headers = { 'Authorization': 'Bearer ' + authToken };
-        resp = UrlFetchApp.fetch(freeWebhook, postOpts);
-      }
-      var code = resp ? resp.getResponseCode() : 0;
-      webhookDispatched = code >= 200 && code < 300;
-      if (!webhookDispatched) {
-        gatewayError = 'HTTP ' + code;
-      }
-    } else {
-      gatewayError = 'Webhook URL not configured';
-    }
-  } catch (err) {
-    gatewayError = String(err || 'Gateway dispatch error');
-  }
-
-  // Never echo the raw OTP back to the client response
-  return {
-    freeMode: true,
-    mobile: cleanDigits,
-    webhookDispatched: webhookDispatched,
-    gatewayError: gatewayError
-  };
-}
-
-function handleSendWhatsAppOtp(payload) {
-  var userId = String(payload.userId || '').trim();
-  var email = String(payload.email || '').toLowerCase().trim();
-  var mobileReq = String(payload.mobile || '').replace(/\D/g, '').slice(-10);
-  var cache = DbConnectionManager.getCache();
-  var users = getSheetData('USERS');
-  for (var i = 0; i < users.length; i++) {
-    var u = users[i];
-    if (
-      (userId && String(u.UserID) === userId) ||
-      (email && String(u.Email || '').toLowerCase().trim() === email) ||
-      (mobileReq && String(u.Mobile || '').replace(/\D/g, '').slice(-10) === mobileReq)
-    ) {
-      var waCooldownKey = 'OTP_COOLDOWN_WA_' + u.UserID;
-      if (cache && cache.get(waCooldownKey)) {
-        return { success: false, message: 'Please wait 45 seconds before requesting another WhatsApp OTP.' };
-      }
-      var verifiedWaSenderUid = String(payload._verifiedUserId || '').trim();
-      var isVerifiedOwnerWa = Boolean(verifiedWaSenderUid && verifiedWaSenderUid === String(u.UserID));
-      var registeredMob = String(u.Mobile || '').replace(/\D/g, '').slice(-10);
-      var targetMob = (isVerifiedOwnerWa && mobileReq)
-        ? mobileReq
-        : registeredMob;
-      if (!targetMob || targetMob.length < 10) {
-        return isVerifiedOwnerWa
-          ? { success: false, message: 'No registered mobile number found on this account.' }
-          : { success: true, freeOfCost: true, message: 'If an account matches those details, a 6-digit verification OTP has been dispatched.' };
-      }
-      var waOtpCode = generateSecureSixDigitOtp_();
-      if (cache) {
-        cache.put('WA_OTP_' + u.UserID, waOtpCode, 600);
-        cache.put('MOB_OTP_' + u.UserID, waOtpCode, 600);
-        cache.put(waCooldownKey, '1', 45);
-      }
-      var waInfo = isWhatsAppWebhookConfigured()
-        ? sendFreeWhatsAppOtpMessage(targetMob, u.Name, waOtpCode, payload.purpose || 'WhatsApp Mobile Verification')
-        : { webhookDispatched: false, gatewayError: 'Webhook URL not configured' };
-
-      var channel = waInfo.webhookDispatched ? 'whatsapp' : 'email_fallback';
-      if (!waInfo.webhookDispatched && u.Email && String(u.Email).indexOf('@') !== -1) {
-        sendPortalEmailNotification(
-          u.Email,
-          'Mobile / WhatsApp Verification OTP (' + maskMobileForDisplay_(targetMob) + ') — RP Skill | Ranjan Pathshala',
-          'Hello ' + String(u.Name || 'Student') + ',\n\nYour 6-digit Mobile / WhatsApp Verification OTP for ' + maskMobileForDisplay_(targetMob) + ' is: ' + waOtpCode + '\n\n(Sent via registered email fallback because WhatsApp Gateway webhook is not configured or unreachable.)\n\nValid for 10 minutes.\nRP Skill | Ranjan Pathshala'
-        );
-      }
-      if (!isVerifiedOwnerWa) {
-        return {
-          success: true,
-          freeOfCost: true,
-          message: 'If an account matches those details, a 6-digit verification OTP has been dispatched.'
-        };
-      }
-      var maskedMobDisplay = maskMobileForDisplay_(targetMob);
-      var maskedEmailDisplay = maskEmailForDisplay_(u.Email);
-      return {
-        success: true,
-        freeOfCost: true,
-        channel: channel,
-        mobile: maskedMobDisplay,
-        whatsappDispatched: Boolean(waInfo.webhookDispatched),
-        message: waInfo.webhookDispatched
-          ? ('6-digit WhatsApp OTP dispatched to ' + maskedMobDisplay + '. Please check your WhatsApp messages.')
-          : ('6-digit Mobile Verification OTP for ' + maskedMobDisplay + ' has been sent to your registered email (' + maskedEmailDisplay + '). Configure a WhatsApp Webhook URL in Admin → Enterprise Ops for direct WhatsApp delivery.')
-      };
-    }
-  }
-  return {
-    success: true,
-    freeOfCost: true,
-    message: 'If an account matches those details, a 6-digit verification OTP has been dispatched.'
-  };
-}
-
-function handleVerifyWhatsAppOtp(payload) {
-  var userId = String(payload._verifiedUserId || '').trim();
-  if (!userId) {
-    return { success: false, unauthorized: true, verified: false, message: 'Authentication required to verify WhatsApp OTP.' };
-  }
-  var mobileOtpInput = String(payload.mobileOtpCode || payload.otpCode || '').trim();
-  if (!/^\d{6}$/.test(mobileOtpInput)) {
-    return { success: false, verified: false, message: 'A valid 6-digit WhatsApp OTP is required.' };
-  }
-  var cache = DbConnectionManager.getCache();
-  var failKey = 'OTP_FAIL_WA_' + userId;
-  var cachedWaOtp = cache ? (cache.get('WA_OTP_' + userId) || cache.get('MOB_OTP_' + userId)) : null;
-  if (!cachedWaOtp || String(cachedWaOtp).trim() !== mobileOtpInput) {
-    if (cache) {
-      var tries = (parseInt(cache.get(failKey) || '0', 10) || 0) + 1;
-      if (tries >= 5) {
-        cache.removeAll(['WA_OTP_' + userId, 'MOB_OTP_' + userId, failKey]);
-        return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
-      }
-      cache.put(failKey, String(tries), 600);
-    }
-    return { success: false, verified: false, message: 'Invalid or expired 6-digit WhatsApp OTP.' };
-  }
-  if (cache) cache.removeAll(['WA_OTP_' + userId, 'MOB_OTP_' + userId, failKey, 'SESS_META_' + userId]);
-
-  var users = getSheetData('USERS');
-  var userSheet = getOrCreateSheet('USERS', true);
-  for (var i = 0; i < users.length; i++) {
-    if (String(users[i].UserID) === userId) {
-      var prefs = readUserSettingsFromRow(users[i], false);
-      prefs.mobileVerified = true;
-      prefs.mobileVerifiedAt = new Date().toISOString();
-      syncUserReadableColumns(userSheet, i + 2, users[i], prefs);
-      invalidateSheetCache('USERS');
-      return {
-        success: true,
-        verified: true,
-        mobileVerified: true,
-        emailVerified: Boolean(prefs.emailVerified === true),
-        message: 'Mobile number verified via WhatsApp OTP!'
-      };
-    }
-  }
-  return { success: false, verified: false, message: 'User not found.' };
-}
-
 function handleSendMfaOtp(payload) {
   var userId = String(payload.userId || '').trim();
   var email = String(payload.email || payload.identifier || '').toLowerCase().trim();
   var cache = DbConnectionManager.getCache();
-  var waWebhookEnabled = isWhatsAppWebhookConfigured();
 
   // Check if there is a staged pending signup awaiting OTP verification
   if (cache) {
@@ -14294,15 +13990,12 @@ function handleSendMfaOtp(payload) {
           return { success: false, rateLimited: true, message: 'Please wait 45 seconds before requesting another verification OTP.' };
         }
         var newOtp = generateSecureSixDigitOtp_();
-        var newWaOtp = waWebhookEnabled ? generateSecureSixDigitOtp_() : '';
         pending.otpCode = newOtp;
-        pending.waOtpCode = newWaOtp;
         var updatedJson = JSON.stringify(pending);
         var pendBatch = {};
         pendBatch['PENDING_SIGNUP_' + pending.userId] = updatedJson;
         pendBatch['PENDING_SIGNUP_EMAIL_' + pending.email] = updatedJson;
         pendBatch['MFA_OTP_' + pending.userId] = newOtp;
-        if (newWaOtp) pendBatch['WA_OTP_' + pending.userId] = newWaOtp;
         cache.putAll(pendBatch, 600);
         try { cache.put(pendCooldownKey, '1', 45); } catch (_pcErr) {}
         var sentPending = sendPortalEmailNotification(
@@ -14317,16 +14010,11 @@ function handleSendMfaOtp(payload) {
             '</div>' +
           '</div>'
         );
-        if (waWebhookEnabled && newWaOtp) {
-          sendFreeWhatsAppOtpMessage(pending.mobile, pending.name, newWaOtp, 'Registration Mobile Verification');
-        }
         return {
           success: true,
           emailSent: sentPending,
-          whatsappOtpRequired: waWebhookEnabled,
-          message: waWebhookEnabled
-            ? ('Fresh 6-digit Email OTP (' + maskEmailForDisplay_(pending.email) + ') & WhatsApp OTP (+91-' + maskMobileForDisplay_(pending.mobile) + ') dispatched!')
-            : ('Fresh 6-digit verification OTP sent to ' + maskEmailForDisplay_(pending.email) + '. Please check your inbox.')
+          whatsappOtpRequired: false,
+          message: 'Fresh 6-digit verification OTP sent to ' + maskEmailForDisplay_(pending.email) + '. Please check your inbox.'
         };
       } catch (e) {}
     }
@@ -14341,11 +14029,9 @@ function handleSendMfaOtp(payload) {
         return { success: false, rateLimited: true, message: 'Please wait 45 seconds before requesting another verification OTP.' };
       }
       var otpCode = generateSecureSixDigitOtp_();
-      var waOtpCode = waWebhookEnabled ? generateSecureSixDigitOtp_() : '';
       if (cache) {
         var mfaBatch = {};
         mfaBatch['MFA_OTP_' + u.UserID] = otpCode;
-        if (waOtpCode) mfaBatch['WA_OTP_' + u.UserID] = waOtpCode;
         cache.putAll(mfaBatch, 600);
         try { cache.put(mfaCooldownKey, '1', 45); } catch (_mcErr) {}
       }
@@ -14361,18 +14047,13 @@ function handleSendMfaOtp(payload) {
           '</div>' +
         '</div>'
       );
-      if (waWebhookEnabled && waOtpCode) {
-        sendFreeWhatsAppOtpMessage(u.Mobile, u.Name, waOtpCode, 'Account Mobile Verification');
-      }
       var isVerifiedMfaCaller = Boolean(payload && payload._verifiedUserId && String(payload._verifiedUserId) === String(u.UserID));
       return {
         success: true,
         emailSent: sent,
-        whatsappOtpRequired: waWebhookEnabled,
+        whatsappOtpRequired: false,
         message: isVerifiedMfaCaller
-          ? (waWebhookEnabled
-              ? ('6-digit Email OTP (' + maskEmailForDisplay_(u.Email) + ') & WhatsApp OTP (+91-' + maskMobileForDisplay_(u.Mobile) + ') dispatched!')
-              : ('6-digit verification OTP sent to ' + maskEmailForDisplay_(u.Email) + '. Please check your email inbox.'))
+          ? ('6-digit verification OTP sent to ' + maskEmailForDisplay_(u.Email) + '. Please check your email inbox.')
           : 'If an account matches those details, a 6-digit verification OTP has been dispatched.'
       };
     }
@@ -14386,7 +14067,7 @@ function handleSendMfaOtp(payload) {
   return {
     success: true,
     emailSent: false,
-    whatsappOtpRequired: waWebhookEnabled,
+    whatsappOtpRequired: false,
     message: 'If an account matches those details, a 6-digit verification OTP has been dispatched.'
   };
 }
@@ -14397,7 +14078,6 @@ function handleVerifyMfaOtp(payload) {
   var mobileOtpCode = String(payload.mobileOtpCode || '').trim();
   var identifier = String(payload.identifier || payload.email || '').toLowerCase().trim();
   var mandatoryMobileVer = isMandatoryMobileVerificationEnabled();
-  var waWebhookEnabled = mandatoryMobileVer && isWhatsAppWebhookConfigured();
 
   if (!code && !mobileOtpCode) {
     return { success: false, verified: false, message: 'Please enter the 6-digit verification OTP code.' };
@@ -14417,7 +14097,6 @@ function handleVerifyMfaOtp(payload) {
         var pending = JSON.parse(pendingRaw);
         var pendFailKey = 'OTP_FAIL_MFA_' + pending.userId;
         var expectedOtp = String(cache.get('MFA_OTP_' + pending.userId) || pending.otpCode || '').trim();
-        var expectedWaOtp = waWebhookEnabled ? String(cache.get('WA_OTP_' + pending.userId) || pending.waOtpCode || '').trim() : '';
         if (!code || !expectedOtp || code !== expectedOtp) {
           var pTries = (parseInt(cache.get(pendFailKey) || '0', 10) || 0) + 1;
           if (pTries >= 5) {
@@ -14426,15 +14105,6 @@ function handleVerifyMfaOtp(payload) {
           }
           cache.put(pendFailKey, String(pTries), 600);
           return { success: false, verified: false, message: 'Invalid or expired 6-digit Email OTP. Please check your inbox.' };
-        }
-        if (waWebhookEnabled && expectedWaOtp && (!mobileOtpCode || mobileOtpCode !== expectedWaOtp)) {
-          var pwTries = (parseInt(cache.get(pendFailKey) || '0', 10) || 0) + 1;
-          if (pwTries >= 5) {
-            cache.removeAll(['MFA_OTP_' + pending.userId, 'WA_OTP_' + pending.userId, pendFailKey]);
-            return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
-          }
-          cache.put(pendFailKey, String(pwTries), 600);
-          return { success: false, verified: false, message: 'Invalid or missing 6-digit WhatsApp Mobile OTP.' };
         }
         // OTP verified! Now commit the new user row to the USERS Google Sheet with salted SHA-256 password hash
         var sheet = getOrCreateSheet('USERS');
@@ -14448,10 +14118,9 @@ function handleVerifyMfaOtp(payload) {
         }
         if (!alreadyCommitted) {
           var storedHash = pending.passwordHash || hashPasswordWithSalt(pending.password || '');
-          var waVerifiedNow = Boolean(!mandatoryMobileVer || (waWebhookEnabled && expectedWaOtp && mobileOtpCode && mobileOtpCode === expectedWaOtp));
           var verifiedPrefsObj = {
             emailVerified: true,
-            mobileVerified: waVerifiedNow,
+            mobileVerified: !mandatoryMobileVer,
             mfaEnabled: false,
             verifiedAt: new Date().toISOString()
           };
@@ -14557,18 +14226,10 @@ function handleVerifyMfaOtp(payload) {
       if (!emailAlreadyVerified && !code) {
         return { success: false, verified: false, message: 'Please enter the 6-digit Email OTP sent to your registered email.' };
       }
-      var mandatoryMobileVer = (typeof isMandatoryMobileVerificationEnabled === 'function') ? Boolean(isMandatoryMobileVerificationEnabled()) : false;
-      var waWebhookEnabled = (typeof isWhatsAppWebhookConfigured === 'function') ? Boolean(isWhatsAppWebhookConfigured()) : false;
-      if (mandatoryMobileVer && waWebhookEnabled && !(prefs && prefs.mobileVerified === true) && !mobileOtpCode) {
-        return { success: false, verified: false, message: 'Please enter the 6-digit WhatsApp Mobile OTP sent to your registered mobile number.' };
-      }
-
       var emailMatched = Boolean(code && cachedOtp && timingSafeEqualStr_(String(cachedOtp).trim(), code));
       var mobileMatched = Boolean(mobileOtpCode && cachedWaOtp && timingSafeEqualStr_(String(cachedWaOtp).trim(), mobileOtpCode));
       var emailOk = emailAlreadyVerified ? (!code || emailMatched) : emailMatched;
-      var mobileOk = (mandatoryMobileVer && waWebhookEnabled && !(prefs && prefs.mobileVerified === true))
-        ? mobileMatched
-        : (mobileOtpCode ? mobileMatched : true);
+      var mobileOk = mobileOtpCode ? mobileMatched : true;
 
       if (emailOk && mobileOk && (emailMatched || mobileMatched)) {
         if (cache) {
@@ -14609,7 +14270,7 @@ function handleVerifyMfaOtp(payload) {
         }
         cache.put(mfaFailKey, String(uTries), 600);
       }
-      return { success: false, verified: false, message: !emailOk ? 'Invalid or expired 6-digit Email OTP.' : 'Invalid or expired 6-digit WhatsApp Mobile OTP.' };
+      return { success: false, verified: false, message: !emailOk ? 'Invalid or expired 6-digit Email OTP.' : 'Invalid or expired 6-digit Mobile Verification OTP.' };
     }
   }
   return { success: false, verified: false, message: 'User record or pending registration not found.' };
@@ -18058,6 +17719,7 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
     var adminEmailsSent = 0;
     if (sendEmailEnabled) {
       for (var ae = 0; ae < adminEmailList.length; ae++) {
+        if (!reserveEmailQuotaBuffer_(15).ok) break;
         try {
           if (adminPdfBlob) {
             var aEm = adminEmailList[ae];
@@ -18114,6 +17776,7 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
     if (sendEmailEnabled) {
       var monitorEmailKeys = Object.keys(monitorScopeByEmail);
       for (var me = 0; me < monitorEmailKeys.length; me++) {
+        if (!reserveEmailQuotaBuffer_(15).ok) break;
         var monEm = monitorEmailKeys[me];
         var monInfo = monitorScopeByEmail[monEm];
         var allowedLowerList = Object.keys(monInfo.batchesLower);
@@ -18559,12 +18222,10 @@ function handleSendWeeklyReportToAll(payload) {
           stoppedEarlyReason = 'Paused safely before server execution time limit';
           break;
         }
-        try {
-          if (MailApp.getRemainingDailyQuota() <= 5) {
-            stoppedEarlyReason = 'Paused safely to preserve remaining daily email quota';
-            break;
-          }
-        } catch (_qErr) {}
+        if (!reserveEmailQuotaBuffer_(15).ok) {
+          stoppedEarlyReason = 'Paused safely to preserve 15 daily OTP/reset emails';
+          break;
+        }
         var usr = users[u];
         var status = String(usr.Status || 'active').toLowerCase();
         var email = String(usr.Email || '').trim().toLowerCase();
@@ -18664,7 +18325,7 @@ function handleSendWeeklyReportToAll(payload) {
 }
 
 // =========================================================================
-// V.2: ENTERPRISE UPGRADE HANDLERS (ARCHIVAL, FEE LEDGER, AUDIT DIFFS, CSV ONBOARDING, TELEGRAM WEBHOOK, FRANCHISE BRANCHES)
+// V.2: ENTERPRISE UPGRADE HANDLERS (ARCHIVAL, FEE LEDGER, AUDIT DIFFS, CSV ONBOARDING, TELEGRAM WEBHOOK)
 // =========================================================================
 
 // 1. Automated Monthly Sheet Archival & Sharding for TEST_HISTORY (>90 days) — Batch Atomic Write
@@ -21615,34 +21276,32 @@ function handleSendMobileVerificationOtp(payload) {
     invalidateSheetCache('USERS');
   }
 
-  var otp = generateSecureSixDigitOtp_();
   var cache = DbConnectionManager.getCache();
+  var mobCooldownKey = 'OTP_COOLDOWN_MOB_' + actorId;
+  if (cache && cache.get(mobCooldownKey)) {
+    return { success: false, message: 'Please wait 45 seconds before requesting another Mobile Verification OTP.' };
+  }
+  var otp = generateSecureSixDigitOtp_();
   if (cache) {
     cache.put('MOB_OTP_' + actorId, otp, 600);
     cache.put('WA_OTP_' + actorId, otp, 600);
+    cache.put(mobCooldownKey, '1', 45);
   }
 
-  var channel = 'email_fallback';
-  if (isWhatsAppWebhookConfigured()) {
-    var waSent = sendFreeWhatsAppOtpMessage(targetMobile, String(userRow[nameColIdx] || 'Student'), otp, 'Mobile Number Verification');
-    if (waSent && waSent.webhookDispatched === true) channel = 'whatsapp';
-  }
-  if (channel !== 'whatsapp') {
-    var userEmail = String(userRow[emailColIdx] || '').toLowerCase().trim();
-    sendPortalEmailNotification(
-      userEmail,
-      'Mobile Number Verification OTP (+91-' + targetMobile + ') — RP Skill | Ranjan Pathshala',
-      'Hello ' + String(userRow[nameColIdx] || 'Student') + ',\n\nYou requested Mobile Number verification for +91-' + targetMobile + '.\n\nYour 6-digit Mobile Verification OTP is: ' + otp + '\n\nEnter this OTP in the Mobile Verification box on the portal to confirm +91-' + targetMobile + '.\n\nValid for 10 minutes.\nRP Skill | Ranjan Pathshala'
-    );
-  }
+  var userEmail = String(userRow[emailColIdx] || '').toLowerCase().trim();
+  sendPortalEmailNotification(
+    userEmail,
+    'Mobile Number Verification OTP (+91-' + targetMobile + ') — RP Skill | Ranjan Pathshala',
+    'Hello ' + String(userRow[nameColIdx] || 'Student') + ',\n\nYou requested Mobile Number verification for +91-' + targetMobile + '.\n\nYour 6-digit Mobile Verification OTP is: ' + otp + '\n\nEnter this OTP in the Mobile Verification box on the portal to confirm +91-' + targetMobile + '.\n\nValid for 10 minutes.\nRP Skill | Ranjan Pathshala'
+  );
 
+  var maskedMobOut = maskMobileForDisplay_(targetMobile);
+  var maskedEmailOut = maskEmailForDisplay_(userEmail);
   return {
     success: true,
-    channel: channel,
-    mobile: targetMobile,
-    message: channel === 'whatsapp'
-      ? ('6-digit Mobile OTP sent via WhatsApp to +91-' + targetMobile + '.')
-      : ('6-digit Mobile Verification OTP for +91-' + targetMobile + ' has been sent to your registered email (' + String(userRow[emailColIdx] || '') + ') because WhatsApp gateway is not configured or unreachable.')
+    channel: 'email_fallback',
+    mobile: maskedMobOut,
+    message: '6-digit Mobile Verification OTP for ' + maskedMobOut + ' has been sent to your registered email (' + maskedEmailOut + ').'
   };
 }
 
@@ -21718,6 +21377,7 @@ function handleSendBulkVerificationReminders(payload) {
     if (prefs.emailVerified === true && prefs.mobileVerified === true) continue;
     pendingCount++;
     if (allowUserAcctEmail && sentCount < 45 && u.Email && String(u.Email).indexOf('@') !== -1) {
+      if (!reserveEmailQuotaBuffer_(15).ok) break;
       var missingList = [];
       if (prefs.emailVerified !== true) missingList.push('Email ID');
       if (prefs.mobileVerified !== true) missingList.push('Mobile Number');
@@ -23840,25 +23500,6 @@ function handleSubmitStudentFeePayment(payload) {
     if (autoCpUpdated) writeFeeConfigTabular_(feeCfg);
   }
   var gatewayAutoActivated = false;
-  var verifiedGatewayRes = null;
-  if (!staffAutoApprove && paymentMode === 'Razorpay Instant Gateway' && payload.gatewayAutoApprove === true && payload.internalApprovalToken) {
-    try {
-      var expectedInternalSecret = String(PropertiesService.getScriptProperties().getProperty('RAZORPAY_INTERNAL_APPROVAL_SECRET') || '').trim();
-      if (expectedInternalSecret && timingSafeEqualStr_(String(payload.internalApprovalToken).trim(), expectedInternalSecret)) {
-        verifiedGatewayRes = handleVerifyFeePayment({
-          receiptNo: receiptNo,
-          decision: 'approve',
-          actorName: 'Razorpay Verified Gateway',
-          remarks: 'Auto-activated after cryptographic payment signature verification',
-          _verifiedRole: 'superadmin'
-        });
-        if (verifiedGatewayRes && verifiedGatewayRes.success === true) {
-          gatewayAutoActivated = true;
-          invoiceStatus = 'Approved';
-        }
-      }
-    } catch (_gwAutoErr) {}
-  }
 
   handleLogActivity({
     userId: userId,
@@ -25352,10 +24993,6 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
     } catch (e9) {}
   }
 
-  // 10. Legacy Franchise Branches setting cleanup
-  if (settingsLookup['FRANCHISE_BRANCHES_JSON']) {
-    try { removeSettingsKey('FRANCHISE_BRANCHES_JSON'); } catch (e10) {}
-  }
 
   // 11. Shorthand Pad Annotations -> SHORTHAND_ANNOTATIONS sheet
   if (settingsLookup['SHORTHAND_PAD_ANNOTATIONS_JSON']) {
@@ -28904,59 +28541,621 @@ function processAsyncNotificationQueue() {
   return { processed: processed, failed: failed, remaining: remainingCount };
 }
 
-function handleTestAlertWebhook(payload) {
+function handleGetFreeHostHealthAndQuota(payload) {
   payload = payload || {};
-  var whRole = String(payload._verifiedRole || '').toLowerCase().trim();
-  if (whRole !== 'superadmin') {
-    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can send test webhook pings.' };
+  var roleLow = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (roleLow !== 'admin' && roleLow !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Administrator access required.' };
   }
-  var rawUrl = String(payload.webhookUrl || payload.url || '').trim();
-  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
-    return { success: false, message: 'Webhook URL must start with https:// or http://' };
-  }
-  var hostMatch = rawUrl.match(/^https?:\/\/([^\/:?#]+)/i);
-  var host = hostMatch && hostMatch[1] ? String(hostMatch[1]).toLowerCase().replace(/^\[|\]$/g, '') : '';
-  if (!host) {
-    return { success: false, message: 'Invalid webhook host.' };
-  }
-  // Block loopback, link-local, IPv6 private/mapped, and private network ranges
-  if (
-    host === 'localhost' ||
-    host === '::1' ||
-    host === '::' ||
-    host === '0.0.0.0' ||
-    /^127\./.test(host) ||
-    /^10\./.test(host) ||
-    /^169\.254\./.test(host) ||
-    /^192\.168\./.test(host) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-    /^f[cd][0-9a-f]{2}:/.test(host) ||
-    /^fe[89ab][0-9a-f]:/.test(host) ||
-    /^::ffff:(127\.|10\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ||
-    /\.local$|\.internal$/i.test(host)
-  ) {
-    return { success: false, message: 'Private or loopback webhook URLs are not permitted.' };
-  }
+  var mailQuota = -1;
+  try { mailQuota = MailApp.getRemainingDailyQuota(); } catch (_mqErr) {}
+  var triggers = [];
+  var weeklyBackupActive = false;
+  var monthlyArchiveActive = false;
   try {
-    var resp = UrlFetchApp.fetch(rawUrl, {
-      method: 'post',
-      contentType: 'application/json',
-      payload: JSON.stringify({
-        event: 'RP_SKILL_WEBHOOK_PING',
-        message: 'Test connectivity ping from RP Skill Admin Control Center.',
-        timestamp: new Date().toISOString()
-      }),
-      muteHttpExceptions: true,
-      followRedirects: false
-    });
-    var code = resp ? resp.getResponseCode() : 0;
-    if (code >= 200 && code < 400) {
-      return { success: true, statusCode: code, message: 'Webhook endpoint responded cleanly (HTTP ' + code + ').' };
+    triggers = ScriptApp.getProjectTriggers() || [];
+    for (var ti = 0; ti < triggers.length; ti++) {
+      var fn = String(triggers[ti].getHandlerFunction() || '');
+      if (fn === 'runScheduledCloudSpreadsheetBackupTrigger') weeklyBackupActive = true;
+      if (fn === 'runMonthlyActivityLogsArchivalTrigger' || fn === 'runScheduledTestHistoryArchivalTrigger') monthlyArchiveActive = true;
     }
-    return { success: false, statusCode: code, message: 'Webhook endpoint returned HTTP ' + code + '.' };
-  } catch (err) {
-    return { success: false, message: 'Unable to reach webhook URL: ' + String(err && err.message ? err.message : err).slice(0, 140) };
+  } catch (_trErr) {}
+  var totalRows = 0;
+  var totalCells = 0;
+  var sheetCounts = {};
+  try {
+    var ss = DbConnectionManager.getSpreadsheet();
+    var sheets = ss.getSheets() || [];
+    for (var si = 0; si < sheets.length; si++) {
+      var sh = sheets[si];
+      var sName = String(sh.getName() || '');
+      var rCount = sh.getLastRow() || 0;
+      totalRows += rCount;
+      totalCells += (sh.getMaxRows() || 0) * (sh.getMaxColumns() || 0);
+      if (sName === 'ACTIVITY_LOGS' || sName === 'TEST_HISTORY' || sName === 'USERS' || sName === 'MATERIALS' || sName === 'BOOK_ORDERS') {
+        sheetCounts[sName] = Math.max(0, rCount - 1);
+      }
+    }
+  } catch (_ssErr) {}
+  var maxCells = 10000000;
+  var emailDailyLimitHint = mailQuota > 100 ? 1500 : 100;
+  return {
+    success: true,
+    backendSchemaVersion: BACKEND_SCHEMA_VERSION,
+    mailRemainingQuota: mailQuota,
+    emailDailyLimitHint: emailDailyLimitHint,
+    activeTriggersCount: triggers.length,
+    weeklyBackupTriggerActive: weeklyBackupActive,
+    monthlyArchiveTriggerActive: monthlyArchiveActive,
+    totalSheetRows: totalRows,
+    totalSheetCells: totalCells,
+    maxCells: maxCells,
+    cellUsagePct: Math.min(100, Math.round((totalCells / maxCells) * 1000) / 10),
+    sheetCounts: sheetCounts,
+    serverTime: new Date().toISOString(),
+    checkedAt: new Date().toISOString()
+  };
+}
+
+function getOrCreateStaffAttendanceSheet_() {
+  var ss = DbConnectionManager.getSpreadsheet();
+  var sh = ss.getSheetByName('STAFF_ATTENDANCE');
+  var headers = ['LogID', 'Date', 'UserID', 'Name', 'Role', 'WorkMode', 'ShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Notes'];
+  if (!sh) {
+    sh = ss.insertSheet('STAFF_ATTENDANCE');
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    try { sh.setFrozenRows(1); } catch (_frErr) {}
+  } else if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
   }
+  return sh;
+}
+
+function isVerifiedStaffActor_(payload) {
+  var roleLow = String((payload && payload._verifiedRole) || '').toLowerCase().trim();
+  if (roleLow === 'superadmin' || roleLow === 'admin' || roleLow === 'monitor' || roleLow === 'batch_monitor') return true;
+  var uid = String((payload && payload._verifiedUserId) || '').toLowerCase().trim();
+  if (!uid) return false;
+  try {
+    var monMap = getBatchMonitorsMap() || {};
+    var keys = Object.keys(monMap);
+    for (var k = 0; k < keys.length; k++) {
+      var arr = normalizeBatchMonitorsEntry(monMap[keys[k]]);
+      for (var j = 0; j < arr.length; j++) {
+        if (String(arr[j].userId || arr[j] || '').toLowerCase().trim() === uid) return true;
+      }
+    }
+  } catch (_mErr) {}
+  return false;
+}
+
+function handleStaffCheckInOut(payload) {
+  payload = payload || {};
+  if (!isVerifiedStaffActor_(payload)) {
+    return { success: false, unauthorized: true, message: 'Forbidden: Staff access required to log shifts.' };
+  }
+  var uid = String(payload._verifiedUserId || '').trim();
+  var roleLow = String(payload._verifiedRole || 'staff').toLowerCase().trim();
+  var staffName = uid;
+  try {
+    var users = getSheetData('USERS') || [];
+    for (var ui = 0; ui < users.length; ui++) {
+      var rowUid = String(users[ui].UserID || users[ui].userId || '').trim();
+      if (rowUid.toLowerCase() === uid.toLowerCase()) {
+        staffName = String(users[ui].Name || users[ui].name || uid).trim();
+        break;
+      }
+    }
+  } catch (_uErr) {}
+
+  var actionType = String(payload.shiftAction || payload.type || 'checkin').toLowerCase().trim();
+  var workModeRaw = String(payload.workMode || 'Online').trim();
+  var workMode = /offline/i.test(workModeRaw) ? 'Offline' : (/both/i.test(workModeRaw) ? 'Both' : 'Online');
+  var shiftTag = String(payload.shiftTag || payload.centerTag || 'General Shift').trim().slice(0, 60);
+  var notes = String(payload.notes || '').trim().slice(0, 180);
+
+  var now = new Date();
+  var nowIso = now.toISOString();
+  var today = Utilities.formatDate(now, 'Asia/Kolkata', 'yyyy-MM-dd');
+  var sh = getOrCreateStaffAttendanceSheet_();
+  var data = sh.getDataRange().getValues();
+
+  if (actionType === 'checkout') {
+    for (var r = data.length - 1; r >= 1; r--) {
+      var rowUid2 = String(data[r][2] || '').trim().toLowerCase();
+      var rowStatus = String(data[r][10] || '').trim().toUpperCase();
+      if (rowUid2 === uid.toLowerCase() && rowStatus === 'CHECKED_IN') {
+        var checkInMs = new Date(data[r][7]).getTime();
+        var durMin = isNaN(checkInMs) ? 0 : Math.max(1, Math.round((now.getTime() - checkInMs) / 60000));
+        sh.getRange(r + 1, 9).setValue(nowIso);
+        sh.getRange(r + 1, 10).setValue(durMin);
+        sh.getRange(r + 1, 11).setValue('COMPLETED');
+        if (notes) sh.getRange(r + 1, 12).setValue(notes);
+        return {
+          success: true,
+          status: 'COMPLETED',
+          durationMinutes: durMin,
+          checkOutAt: nowIso,
+          message: 'Checked out (' + durMin + ' min shift recorded).'
+        };
+      }
+    }
+    return { success: false, message: 'No active check-in found. Please check in first.' };
+  }
+
+  for (var r2 = data.length - 1; r2 >= 1; r2--) {
+    var rowUid3 = String(data[r2][2] || '').trim().toLowerCase();
+    var rowStatus3 = String(data[r2][10] || '').trim().toUpperCase();
+    if (rowUid3 === uid.toLowerCase() && rowStatus3 === 'CHECKED_IN') {
+      return { success: false, message: 'You are already checked in. Please check out before starting a new shift.' };
+    }
+  }
+
+  var logId = 'SA-' + Date.now();
+  appendMappedSheetRow(sh, {
+    LogID: logId,
+    Date: today,
+    UserID: uid,
+    Name: staffName,
+    Role: roleLow,
+    WorkMode: workMode,
+    ShiftTag: shiftTag,
+    CheckInAt: nowIso,
+    CheckOutAt: '',
+    DurationMinutes: 0,
+    Status: 'CHECKED_IN',
+    Notes: notes
+  });
+  return {
+    success: true,
+    logId: logId,
+    status: 'CHECKED_IN',
+    workMode: workMode,
+    shiftTag: shiftTag,
+    checkInAt: nowIso,
+    message: 'Checked in as ' + workMode + ' (' + shiftTag + ').'
+  };
+}
+
+function handleGetStaffAttendanceLogs(payload) {
+  payload = payload || {};
+  if (!isVerifiedStaffActor_(payload)) {
+    return { success: false, unauthorized: true, message: 'Forbidden: Staff access required.' };
+  }
+  var roleLow = String(payload._verifiedRole || '').toLowerCase().trim();
+  var uid = String(payload._verifiedUserId || '').trim().toLowerCase();
+  var isManager = (roleLow === 'admin' || roleLow === 'superadmin');
+  var limit = Math.min(200, Math.max(10, Number(payload.limit || 80)));
+
+  var nowMs = Date.now();
+  var monthPrefix = Utilities.formatDate(new Date(nowMs), 'Asia/Kolkata', 'yyyy-MM');
+  var summaryMap = {};
+  var sh = getOrCreateStaffAttendanceSheet_();
+  var data = sh.getDataRange().getValues();
+  var logs = [];
+  var myActiveShift = null;
+
+  for (var r = data.length - 1; r >= 1; r--) {
+    var rowUid = String(data[r][2] || '').trim();
+    if (!isManager && rowUid.toLowerCase() !== uid) continue;
+    var rowDate = String(data[r][1] || '');
+    var rowStatus = String(data[r][10] || 'COMPLETED');
+    var checkInRaw = String(data[r][7] || '');
+    var checkInMs = checkInRaw ? new Date(checkInRaw).getTime() : NaN;
+    var elapsedMin = (!isNaN(checkInMs) && rowStatus === 'CHECKED_IN') ? Math.max(0, Math.round((nowMs - checkInMs) / 60000)) : 0;
+    var isOverdue = (rowStatus === 'CHECKED_IN' && elapsedMin > 720);
+    var workModeStr = String(data[r][5] || 'Online');
+    var durMin = Number(data[r][9] || 0);
+    var entry = {
+      logId: String(data[r][0] || ''),
+      date: rowDate,
+      userId: rowUid,
+      name: String(data[r][3] || ''),
+      role: String(data[r][4] || ''),
+      workMode: workModeStr,
+      shiftTag: String(data[r][6] || ''),
+      checkInAt: checkInRaw,
+      checkOutAt: String(data[r][8] || ''),
+      durationMinutes: durMin,
+      elapsedMinutes: elapsedMin,
+      isOverdue: isOverdue,
+      status: rowStatus,
+      notes: String(data[r][11] || '')
+    };
+    if (!myActiveShift && rowUid.toLowerCase() === uid && rowStatus === 'CHECKED_IN') {
+      myActiveShift = entry;
+    }
+    if (isManager && rowDate.indexOf(monthPrefix) === 0) {
+      var sKey = rowUid.toLowerCase() || entry.name.toLowerCase();
+      if (!summaryMap[sKey]) {
+        summaryMap[sKey] = {
+          userId: rowUid,
+          name: entry.name || rowUid,
+          totalMinutes: 0,
+          onlineMinutes: 0,
+          offlineMinutes: 0,
+          bothMinutes: 0,
+          shiftsCount: 0,
+          overdueCount: 0
+        };
+      }
+      var sumObj = summaryMap[sKey];
+      sumObj.shiftsCount++;
+      if (isOverdue) sumObj.overdueCount++;
+      if (rowStatus === 'COMPLETED' && durMin > 0) {
+        sumObj.totalMinutes += durMin;
+        var wmLow = workModeStr.toLowerCase();
+        if (wmLow === 'offline') sumObj.offlineMinutes += durMin;
+        else if (wmLow === 'both') sumObj.bothMinutes += durMin;
+        else sumObj.onlineMinutes += durMin;
+      }
+    }
+    if (logs.length < limit) logs.push(entry);
+  }
+  var monthlySummary = [];
+  for (var smk in summaryMap) {
+    if (Object.prototype.hasOwnProperty.call(summaryMap, smk)) monthlySummary.push(summaryMap[smk]);
+  }
+  monthlySummary.sort(function(a, b) { return b.totalMinutes - a.totalMinutes; });
+  return { success: true, logs: logs, myActiveShift: myActiveShift, isManager: isManager, month: monthPrefix, monthlySummary: monthlySummary };
+}
+
+function readSettingsJsonArray_(keyName) {
+  var rows = getSheetData('SETTINGS') || [];
+  var target = String(keyName || '').toUpperCase().trim();
+  for (var i = 0; i < rows.length; i++) {
+    var k = String(rows[i].Key || rows[i].key || '').toUpperCase().trim();
+    if (k === target) {
+      try {
+        var parsed = JSON.parse(String(rows[i].Value || rows[i].value || '[]'));
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_pErr) {
+        return [];
+      }
+    }
+  }
+  return [];
+}
+
+function handleGetSharedHolidays(payload) {
+  var holidays = readSettingsJsonArray_('RP_SHARED_HOLIDAYS_V1');
+  return { success: true, holidays: holidays };
+}
+
+function handleSaveSharedHoliday(payload) {
+  payload = payload || {};
+  var roleLow = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (roleLow !== 'admin' && roleLow !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Administrator access required.' };
+  }
+  var date = String(payload.date || '').trim().slice(0, 10);
+  var name = String(payload.name || '').trim().slice(0, 100);
+  var batch = String(payload.batch || 'ALL').trim().slice(0, 60);
+  if (!date || !name) return { success: false, message: 'Date and holiday name are required.' };
+  var list = readSettingsJsonArray_('RP_SHARED_HOLIDAYS_V1');
+  var item = {
+    id: String(payload.id || ('HOL-' + Date.now())),
+    date: date,
+    name: name,
+    batch: batch,
+    addedBy: String(payload._verifiedUserId || 'Admin'),
+    updatedAt: new Date().toISOString()
+  };
+  list = list.filter(function(h) { return String(h.id) !== item.id; });
+  list.push(item);
+  list.sort(function(a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
+  if (list.length > 150) list = list.slice(0, 150);
+  upsertSettingsJsonKey('RP_SHARED_HOLIDAYS_V1', list);
+  return { success: true, holiday: item, holidays: list };
+}
+
+function handleDeleteSharedHoliday(payload) {
+  payload = payload || {};
+  var roleLow = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (roleLow !== 'admin' && roleLow !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Administrator access required.' };
+  }
+  var id = String(payload.id || '').trim();
+  if (!id) return { success: false, message: 'Holiday ID required.' };
+  var list = readSettingsJsonArray_('RP_SHARED_HOLIDAYS_V1').filter(function(h) { return String(h.id) !== id; });
+  upsertSettingsJsonKey('RP_SHARED_HOLIDAYS_V1', list);
+  return { success: true, holidays: list };
+}
+
+function purgeExpiredServerTrash_(list) {
+  var cutoff = Date.now() - (30 * 86400000);
+  return (Array.isArray(list) ? list : []).filter(function(item) {
+    var ms = new Date(item && item.deletedAt ? item.deletedAt : 0).getTime();
+    return isNaN(ms) || ms >= cutoff;
+  }).slice(0, 50);
+}
+
+function handleGetServerTrashBin(payload) {
+  var list = purgeExpiredServerTrash_(readSettingsJsonArray_('RP_SHARED_TRASH_V1'));
+  return { success: true, items: list };
+}
+
+function handlePushServerTrashItem(payload) {
+  payload = payload || {};
+  var roleLow = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (roleLow !== 'admin' && roleLow !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Administrator access required.' };
+  }
+  var rawItem = payload.item || payload;
+  var item = {
+    id: String(rawItem.id || ('TR-' + Date.now() + '-' + Math.floor(Math.random() * 900 + 100))),
+    type: String(rawItem.type || 'Record').slice(0, 40),
+    label: String(rawItem.label || 'Unnamed item').slice(0, 140),
+    deletedAt: new Date().toISOString(),
+    deletedBy: String(payload._verifiedUserId || 'Admin'),
+    data: rawItem.data || null
+  };
+  var list = purgeExpiredServerTrash_(readSettingsJsonArray_('RP_SHARED_TRASH_V1'));
+  list.unshift(item);
+  var trimmed = list.slice(0, 50);
+  if (JSON.stringify(trimmed).length > 44000) trimmed = trimmed.slice(0, 20);
+  upsertSettingsJsonKey('RP_SHARED_TRASH_V1', trimmed);
+  return { success: true, items: trimmed };
+}
+
+function handleRestoreServerTrashItem(payload) {
+  payload = payload || {};
+  var roleLow = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (roleLow !== 'admin' && roleLow !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Administrator access required.' };
+  }
+  var id = String(payload.id || '').trim();
+  var list = purgeExpiredServerTrash_(readSettingsJsonArray_('RP_SHARED_TRASH_V1'));
+  var found = null;
+  var next = [];
+  for (var i = 0; i < list.length; i++) {
+    if (String(list[i].id) === id) { found = list[i]; } else { next.push(list[i]); }
+  }
+  if (!found) return { success: false, message: 'Trash item not found.' };
+  upsertSettingsJsonKey('RP_SHARED_TRASH_V1', next);
+  return { success: true, restored: found, items: next };
+}
+
+function handleEmptyServerTrashBin(payload) {
+  payload = payload || {};
+  var roleLow = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (roleLow !== 'admin' && roleLow !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Administrator access required.' };
+  }
+  upsertSettingsJsonKey('RP_SHARED_TRASH_V1', []);
+  return { success: true, items: [] };
+}
+
+var ADMIN_ACTION_REQUIRED_PERMS_ = {
+  uploadMaterial: ['content', 'livetests', 'banner'],
+  updateMaterial: ['content', 'livetests'],
+  bulkUpdateMaterials: ['content'],
+  uploadAudioToDrive: ['content', 'livetests', 'books', 'outline-replies'],
+  uploadImageToDrive: ['content', 'livetests', 'books', 'outline-replies', 'banner', 'feedback-admin'],
+  uploadFileToDrive: ['content', 'livetests', 'books', 'outline-replies'],
+  adminReplyFeedback: ['feedback-admin'],
+  resolveOutlineRequest: ['outline-replies', 'feedback-admin'],
+  replyWordOutlineRequest: ['outline-replies', 'feedback-admin'],
+  reviewShorthandPad: ['outline-replies', 'content', 'evaluation'],
+  deleteShorthandPad: ['outline-replies', 'content'],
+  updateMemberAccessScope: ['users'],
+  updateUserBatch: ['users', 'fees'],
+  bulkUpdateUserBatches: ['users', 'fees'],
+  bulkPromoteBatchUsers: ['users'],
+  appointBatchMonitor: ['users', 'enterprise-ops'],
+  lockUserDevices: ['users', 'logs'],
+  adminUpdateUserDetails: ['users'],
+  applyEnrollmentValidity: ['users', 'fees'],
+  bulkOnboardStudentsCsv: ['users', 'enterprise-ops'],
+  updateBannerSettings: ['banner'],
+  updateDashboardCustomBanner: ['banner'],
+  updateDateSpecificBanners: ['banner'],
+  saveScheduledLiveTests: ['livetests'],
+  getAdminLiveTestRanks: ['livetests', 'leaderboard'],
+  publishLiveTestRankList: ['livetests', 'leaderboard'],
+  saveLiveRankAutoConfig: ['livetests', 'leaderboard'],
+  dispatchLiveTestAutoReminder: ['livetests', 'scheduled-alerts'],
+  getLiveTestReminders: ['livetests', 'scheduled-alerts'],
+  saveInstituteBatches: ['subtabs', 'users', 'fees'],
+  renameInstituteBatch: ['subtabs', 'users'],
+  toggleBatchEnrollment: ['subtabs', 'users', 'fees'],
+  saveBatchValidityMap: ['fees', 'users'],
+  saveFeeInstallmentRecord: ['fees'],
+  getFeeInstallmentLedger: ['fees'],
+  saveFeeConfig: ['fees'],
+  verifyFeePayment: ['fees'],
+  getGranularAuditDiffs: ['logs'],
+  sendTelegramBatchWebhookAlert: ['scheduled-alerts', 'enterprise-ops'],
+  sendTelegramAlert: ['scheduled-alerts'],
+  sendDailyCategoryTestReport: ['scheduled-alerts'],
+  sendWeeklyReportToAll: ['scheduled-alerts'],
+  sendBulkVerificationReminders: ['scheduled-alerts', 'users'],
+  sendCommunityJoinInvites: ['scheduled-alerts', 'users'],
+  sendPlanExpiryRemindersNow: ['scheduled-alerts', 'fees'],
+  getSystemAutomationStatus: ['scheduled-alerts', 'enterprise-ops'],
+  saveBook: ['books'],
+  updateBookOrderStatus: ['books'],
+  saveBookOrderTracking: ['books'],
+  reviewBookRefund: ['books', 'fees'],
+  saveLiveClasses: ['enterprise-ops', 'livetests'],
+  getStaffSecuritySettings: ['logs', 'users'],
+  saveSharedHoliday: ['power-suite', 'attendance-matrix'],
+  deleteSharedHoliday: ['power-suite', 'attendance-matrix'],
+  pushServerTrashItem: ['power-suite'],
+  restoreServerTrashItem: ['power-suite'],
+  emptyServerTrashBin: ['power-suite'],
+  saveSharedQuickReplies: ['outline-replies', 'feedback-admin']
+};
+
+function parseAdminPermissionSubtabsServer_(rawPerms) {
+  var map = {};
+  var str = String(rawPerms || '').trim();
+  if (!str || str.toUpperCase() === 'ALL') return { __ALL__: true };
+  var parts = str.split(/[,;|]+/);
+  for (var i = 0; i < parts.length; i++) {
+    var k = String(parts[i] || '').trim().toLowerCase();
+    if (k) map[k] = true;
+  }
+  return map;
+}
+
+function checkAdminActionPermission_(action, verifiedRole, rawAdminPerms) {
+  var roleLow = String(verifiedRole || '').toLowerCase().trim();
+  if (roleLow === 'superadmin') return { allowed: true, required: [] };
+  if (roleLow !== 'admin') return { allowed: false, required: ['admin'] };
+  var required = ADMIN_ACTION_REQUIRED_PERMS_[String(action || '').trim()];
+  if (!required || !required.length) return { allowed: true, required: [] };
+  var permSet = parseAdminPermissionSubtabsServer_(rawAdminPerms);
+  if (permSet.__ALL__) return { allowed: true, required: required };
+  for (var i = 0; i < required.length; i++) {
+    if (permSet[String(required[i]).toLowerCase()]) {
+      return { allowed: true, required: required };
+    }
+  }
+  return { allowed: false, required: required };
+}
+
+function reserveEmailQuotaBuffer_(minReserve) {
+  var reserve = (typeof minReserve === 'number' && minReserve >= 0) ? minReserve : 15;
+  try {
+    var remaining = MailApp.getRemainingDailyQuota();
+    return { ok: remaining >= reserve, remaining: remaining, reserve: reserve };
+  } catch (_qErr) {
+    return { ok: true, remaining: -1, reserve: reserve };
+  }
+}
+
+function handleGetSharedQuickReplies(payload) {
+  payload = payload || {};
+  if (!isVerifiedStaffActor_(payload)) {
+    return { success: false, unauthorized: true, message: 'Forbidden: Staff access required.' };
+  }
+  var list = readSettingsJsonArray_('RP_SHARED_QUICK_REPLIES_V1');
+  var roleLow = String(payload._verifiedRole || '').toLowerCase().trim();
+  var canEdit = (roleLow === 'superadmin') || checkAdminActionPermission_('saveSharedQuickReplies', roleLow, payload._verifiedAdminPerms || '').allowed;
+  return { success: true, replies: list, canEdit: canEdit };
+}
+
+function handleSaveSharedQuickReplies(payload) {
+  payload = payload || {};
+  var roleLow = String(payload._verifiedRole || '').toLowerCase().trim();
+  var permCheck = checkAdminActionPermission_('saveSharedQuickReplies', roleLow, payload._verifiedAdminPerms || '');
+  if (!permCheck.allowed) {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Outline/Feedback staff or Superadmin can edit Quick Replies.' };
+  }
+  var raw = Array.isArray(payload.replies) ? payload.replies : [];
+  var clean = [];
+  for (var i = 0; i < raw.length && clean.length < 60; i++) {
+    var r = raw[i];
+    if (!r || typeof r !== 'object') continue;
+    var title = String(r.title || '').trim().slice(0, 80);
+    var body = String(r.body || '').trim().slice(0, 800);
+    if (!title || !body) continue;
+    clean.push({
+      id: String(r.id || ('CR-' + Date.now() + '-' + i)).slice(0, 40),
+      title: title,
+      category: String(r.category || 'General').trim().slice(0, 32),
+      body: body
+    });
+  }
+  upsertSettingsJsonKey('RP_SHARED_QUICK_REPLIES_V1', clean);
+  return { success: true, replies: clean };
+}
+
+function handleRevokeUnpaidStaffBatches(payload) {
+  payload = payload || {};
+  var roleLow = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (roleLow !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can revoke unpaid staff batches.' };
+  }
+  var ss = DbConnectionManager.getSpreadsheet();
+  var userSheet = ss.getSheetByName('USERS');
+  if (!userSheet) return { success: false, message: 'USERS sheet not found.' };
+
+  var approvedUserIds = {};
+  try {
+    var feeRows = getSheetData('FEE_LEDGER') || getSheetData('FEE_PAYMENTS') || [];
+    for (var fi = 0; fi < feeRows.length; fi++) {
+      var stLow = String(feeRows[fi].Status || feeRows[fi].status || '').toLowerCase();
+      if (stLow.indexOf('approv') !== -1) {
+        var fUid = String(feeRows[fi].UserID || feeRows[fi].userId || '').toLowerCase().trim();
+        if (fUid) approvedUserIds[fUid] = true;
+      }
+    }
+  } catch (_feErr) {}
+
+  var monMap = {};
+  try { monMap = getBatchMonitorsMap() || {}; } catch (_mmErr) {}
+  var isMonitorUser = function(uidStr) {
+    var low = String(uidStr || '').toLowerCase().trim();
+    if (!low) return false;
+    var keys = Object.keys(monMap);
+    for (var k = 0; k < keys.length; k++) {
+      var arr = normalizeBatchMonitorsEntry(monMap[keys[k]]);
+      for (var j = 0; j < arr.length; j++) {
+        if (String(arr[j].userId || arr[j] || '').toLowerCase().trim() === low) return true;
+      }
+    }
+    return false;
+  };
+
+  var data = userSheet.getDataRange().getValues();
+  if (data.length < 2) return { success: true, checkedCount: 0, revokedCount: 0, revokedUsers: [] };
+  var headers = data[0].map(function(h) { return String(h || '').trim(); });
+  var idCol = headers.indexOf('UserID');
+  var nameCol = headers.indexOf('Name');
+  var roleCol = headers.indexOf('Role');
+  var batchCol = headers.indexOf('Batch');
+  var prefsCol = headers.indexOf('Preferences');
+  if (idCol === -1 || roleCol === -1 || batchCol === -1) {
+    return { success: false, message: 'USERS sheet missing required columns.' };
+  }
+
+  var checkedCount = 0;
+  var revokedUsers = [];
+  for (var r = 1; r < data.length; r++) {
+    var row = data[r];
+    var uid = String(row[idCol] || '').trim();
+    var rLow = String(row[roleCol] || '').toLowerCase().trim();
+    if (!uid || rLow === 'superadmin') continue;
+    var isMon = isMonitorUser(uid);
+    if (rLow !== 'admin' && !isMon) continue;
+    checkedCount++;
+    var curBatch = String(row[batchCol] || 'RP-Trail').trim();
+    var parts = curBatch.split(/[,;|]/).map(function(x) { return x.trim(); }).filter(Boolean);
+    var paidParts = parts.filter(function(b) {
+      var bl = b.toLowerCase();
+      return bl && bl !== 'rp-trail' && bl !== 'rp-trial' && bl !== 'free' && bl !== 'all';
+    });
+    if (paidParts.length === 0) continue;
+    if (approvedUserIds[uid.toLowerCase()]) continue;
+
+    userSheet.getRange(r + 1, batchCol + 1).setValue('RP-Trail');
+    if (prefsCol !== -1) {
+      var pObj = {};
+      try { pObj = JSON.parse(String(row[prefsCol] || '{}')) || {}; } catch (_pe) { pObj = {}; }
+      pObj.previousBatch = curBatch;
+      pObj.revokedUnpaidStaffBatchAt = new Date().toISOString();
+      userSheet.getRange(r + 1, prefsCol + 1).setValue(JSON.stringify(pObj));
+    }
+    revokedUsers.push({ userId: uid, name: nameCol !== -1 ? String(row[nameCol] || uid) : uid, previousBatch: curBatch });
+    handleLogActivity({
+      userId: String(payload._verifiedUserId || 'SUPERADMIN'),
+      userName: String(payload.actorName || 'Superadmin'),
+      activityType: 'STAFF_UNPAID_BATCH_REVOKED',
+      details: 'Reset unpaid staff account ' + uid + ' (' + (rLow === 'admin' ? 'Admin' : 'Monitor') + ') from [' + curBatch + '] back to RP-Trail'
+    });
+  }
+  if (revokedUsers.length > 0) invalidateSheetCache('USERS');
+  return {
+    success: true,
+    checkedCount: checkedCount,
+    revokedCount: revokedUsers.length,
+    revokedUsers: revokedUsers,
+    message: revokedUsers.length === 0
+      ? 'All staff accounts are compliant — no unpaid paid batches found.'
+      : ('Revoked unpaid paid batches from ' + revokedUsers.length + ' staff account(s) and reset to RP-Trail.')
+  };
 }
 
 function installAsyncQueueTrigger() {
@@ -29030,37 +29229,14 @@ function handleGetStudentFxPrefs(payload) {
 }
 
 var RP_ADMIN_SUITE_ALLOWED_KEYS_ = {
-  rp_admin_suite_v1_alert_logs: true,
-  rp_admin_suite_v1_user_opt_outs: true,
-  rp_admin_suite_v1_maintenance_windows: true,
-  rp_admin_suite_v1_approval_queue: true,
-  rp_admin_suite_v1_material_versions: true,
   rp_admin_suite_v1_attendance_overrides: true,
   rp_admin_suite_v1_low_stock_rule: true,
-  rp_admin_suite_v1_courier_tracking: true,
-  rp_admin_suite_v1_refund_sla: true,
-  rp_admin_suite_v1_ticket_sla: true,
   rp_admin_suite_v1_canned_replies: true,
-  rp_admin_suite_v1_exec_snapshot_cfg: true,
   rp_admin_suite_v1_trash_bin: true,
-  rp_admin_suite_v1_email_quota: true,
-  rp_admin_suite_v1_role_templates: true,
-  rp_admin_suite_v1_batch_transfers: true,
   rp_admin_suite_v1_coupon_tracker: true,
-  rp_admin_suite_v1_seat_waitlist: true,
-  rp_admin_suite_v1_csv_import_log: true,
-  rp_admin_suite_v1_admin_sessions: true,
-  rp_admin_suite_v1_ab_banners: true,
   rp_admin_suite_v1_media_link_audit: true,
-  rp_admin_suite_v1_drip_rules: true,
-  rp_admin_suite_v1_fee_cadence: true,
-  rp_admin_suite_v1_two_person_approvals: true,
   rp_admin_suite_v1_audit_diffs: true,
-  rp_admin_suite_v1_proctor_decisions: true,
-  rp_admin_suite_v1_archive_policy: true,
-  rp_admin_suite_v1_i18n_copy: true,
   rp_admin_suite_v1_holiday_calendar: true,
-  rp_admin_suite_v1_sandbox_mode: true,
   rp_manual_zero_invoices_v1: true,
   rp_coupon_usage_counts_v1: true,
   rp_admin_upload_perms_map_v1: true

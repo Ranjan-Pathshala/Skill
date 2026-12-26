@@ -197,14 +197,9 @@ test('All 6 explicit user exceptions remain active in code', () => {
   assert.match(gs, /verifyFeePayment/);
 });
 
-test('Server payment gateway & webhook routes enforce timingSafeEqual HMAC verification and Code.gs parses cleanly', () => {
+test('Paid Razorpay gateway & webhook routes are removed for free hosting and Code.gs parses cleanly', () => {
   const serverCode = readText('server.ts');
-  assert.match(serverCode, /app\.get\('\/api\/payment-gateway\/config'/);
-  assert.match(serverCode, /app\.post\('\/api\/payment-gateway\/create-order'/);
-  assert.match(serverCode, /app\.post\('\/api\/payment-gateway\/verify'/);
-  assert.match(serverCode, /app\.post\('\/api\/payment-webhook'/);
-  assert.match(serverCode, /express\.raw\(\{\s*type:\s*'application\/json'/);
-  assert.match(serverCode, /crypto\.timingSafeEqual/);
+  assert.doesNotMatch(serverCode, /\/api\/payment-gateway\/|\/api\/payment-webhook/);
 
   const gsCode = readText('backend/Code.gs');
   assert.doesNotThrow(() => new Function(gsCode));

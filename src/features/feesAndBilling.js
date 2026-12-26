@@ -14,51 +14,6 @@ import { applyStudentPortalTabPermissions, closeAllDeviceNavMenu, navigateTo } f
 import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, rpWithActionLock, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
 import { computeGstInvoiceBreakdown } from '../utils/enterpriseHelpers.ts';
 import { formatInr, sanitizePdfText } from '../utils/portalStats.ts';
-import { ensureRazorpay } from '../utils/lazyScripts.ts';
-
-let _rpGatewayConfigCache = null;
-let _rpGatewayConfigPromise = null;
-
-async function fetchPaymentGatewayConfig(forceRefresh = false) {
-  if (typeof window === 'undefined' || !window.location || window.location.protocol === 'file:') {
-    return { enabled: false, provider: 'razorpay', keyId: '', webhookConfigured: false };
-  }
-  const now = Date.now();
-  if (!forceRefresh && _rpGatewayConfigCache && (now - _rpGatewayConfigCache.fetchedAt) < 60000) {
-    return _rpGatewayConfigCache.data;
-  }
-  if (_rpGatewayConfigPromise && !forceRefresh) return _rpGatewayConfigPromise;
-  _rpGatewayConfigPromise = (async () => {
-    try {
-      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;
-      const resp = await fetch('/api/payment-gateway/config', {
-        method: 'GET',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        ...(ctrl ? { signal: ctrl.signal } : {}),
-      });
-      if (timer) clearTimeout(timer);
-      if (!resp.ok) throw new Error('Gateway config unavailable');
-      const json = await resp.json();
-      const data = {
-        enabled: Boolean(json && json.enabled && json.keyId),
-        provider: String((json && json.provider) || 'razorpay'),
-        keyId: String((json && json.keyId) || ''),
-        webhookConfigured: Boolean(json && json.webhookConfigured),
-      };
-      _rpGatewayConfigCache = { fetchedAt: Date.now(), data };
-      return data;
-    } catch {
-      const fallback = { enabled: false, provider: 'razorpay', keyId: '', webhookConfigured: false };
-      _rpGatewayConfigCache = { fetchedAt: Date.now(), data: fallback };
-      return fallback;
-    } finally {
-      _rpGatewayConfigPromise = null;
-    }
-  })();
-  return _rpGatewayConfigPromise;
-}
 
 function getBatchAdmissionStateClient(batchName) {
   const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
@@ -3156,33 +3111,7 @@ export function recomputeCheckoutPayableAndQr() {
         ? 'No UPI payment or UTR is needed because the total payable fee is ₹0. Once Admin approves your request, your access will activate and a ₹0 Official Fee Receipt will unlock in Fee Payment History.'
         : 'Duplicate UTRs are automatically blocked. After Admin approves your UTR, your access will activate automatically and a printable PDF receipt will unlock in Fee Payment History.';
     }
-    const gwWrap = document.getElementById('student-fee-gateway-actions-wrap');
-    if (gwWrap) {
-      const existingGwBtn = document.getElementById('student-fee-razorpay-btn');
-      if (isZeroFeeNow) {
-        if (existingGwBtn) existingGwBtn.remove();
-      } else {
-        fetchPaymentGatewayConfig().then((gwCfg) => {
-          const wrapNow = document.getElementById('student-fee-gateway-actions-wrap');
-          if (!wrapNow || !_selectedStudentFeePlan || Number(_selectedStudentFeePlan.amount || 0) <= 0) return;
-          const curBtn = document.getElementById('student-fee-razorpay-btn');
-          if (gwCfg && gwCfg.enabled) {
-            if (!curBtn) {
-              const gwBtn = document.createElement('button');
-              gwBtn.type = 'button';
-              gwBtn.id = 'student-fee-razorpay-btn';
-              gwBtn.className = 'btn btn-primary';
-              gwBtn.style.cssText = 'background:linear-gradient(135deg,#0284c7,#2563eb); border:none;';
-              gwBtn.innerHTML = `<i class="fa-solid fa-bolt"></i> Pay Online Instantly (Card / UPI / NetBanking)`;
-              gwBtn.onclick = () => { window.payStudentFeeViaRazorpay(); };
-              wrapNow.insertBefore(gwBtn, wrapNow.firstChild);
-            }
-          } else if (curBtn) {
-            curBtn.remove();
-          }
-        }).catch(() => {});
-      }
-    }
+    // Free-hosting mode: Manual UPI / QR + UTR approval is used exclusively (paid Razorpay gateway removed).
 
     if (summaryEl) {
       summaryEl.innerHTML = `
@@ -3697,188 +3626,6 @@ window.submitStudentFeeUtrPayment = async function () {
           : '<i class="fa-solid fa-paper-plane"></i> Submit UTR for Admin Approval';
       }
     }
-    });
-  };
-
-window.payStudentFeeViaRazorpay = async function () {
-    return rpWithActionLock('student_fee_razorpay', 'student-fee-razorpay-btn', async () => {
-      if (!_selectedStudentFeePlan || !portalState.currentUser) return;
-      const errBox = document.getElementById('student-fee-checkout-error');
-      const showCheckoutErr = (msg) => {
-        if (errBox) {
-          errBox.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i> ${escapeHtml(msg)}`;
-          errBox.style.display = 'block';
-        }
-        safeNotify(msg);
-      };
-      if (errBox) errBox.style.display = 'none';
-
-      const existingPendingSubmit = typeof window.getPendingFeeRequestForTarget === 'function'
-        ? window.getPendingFeeRequestForTarget(_selectedStudentFeePlan.feeType, _selectedStudentFeePlan.batchName, _selectedStudentFeePlan.mainPlanName || _selectedStudentFeePlan.planName)
-        : null;
-      if (existingPendingSubmit) {
-        showCheckoutErr(`A Pending Request Already Exists For "${_selectedStudentFeePlan.planName || _selectedStudentFeePlan.batchName}". You Cannot Apply Again Until Admin Reviews It.`);
-        return;
-      }
-
-      const amountInr = Number(_selectedStudentFeePlan.amount || 0);
-      if (amountInr <= 0) {
-        showCheckoutErr('Use the ₹0 Free Enrollment button for ₹0 plans.');
-        return;
-      }
-
-      let shipName = '';
-      let shipPhone = '';
-      let shipAddress = '';
-      let shipCity = '';
-      let shipPincode = '';
-      if (_selectedStudentFeePlan.hasPhysicalBundledBook) {
-        shipName = String(document.getElementById('student-fee-ship-name')?.value || '').trim();
-        shipPhone = String(document.getElementById('student-fee-ship-phone')?.value || '').trim();
-        shipAddress = String(document.getElementById('student-fee-ship-address')?.value || '').trim();
-        shipCity = String(document.getElementById('student-fee-ship-city')?.value || '').trim();
-        shipPincode = String(document.getElementById('student-fee-ship-pincode')?.value || '').replace(/\D/g, '').slice(0, 10);
-        if (!shipName || !shipAddress || !shipCity || shipPincode.length < 5) {
-          showCheckoutErr('Please enter your complete delivery Name, Address, City, and Pincode for the included Physical Book.');
-          return;
-        }
-      }
-
-      const feePolicyChk = document.getElementById('student-fee-policy-consent-chk');
-      if (feePolicyChk && !feePolicyChk.checked) {
-        showCheckoutErr('Please accept the Digital Batch & Cancellation / Refund Policy before paying.');
-        feePolicyChk.focus();
-        return;
-      }
-      const policyAcceptedAt = new Date().toISOString();
-      const remarks = String(document.getElementById('student-fee-remarks-input')?.value || '').trim();
-
-      const gwBtn = document.getElementById('student-fee-razorpay-btn');
-      if (gwBtn) { gwBtn.disabled = true; gwBtn.innerHTML = '<span class="mini-spin"></span> Opening Checkout...'; }
-      try {
-        const sdkLoaded = await ensureRazorpay();
-        if (!sdkLoaded || typeof window.Razorpay !== 'function') {
-          showCheckoutErr('Could not load online payment checkout. Please use Manual UPI QR + UTR checking below.');
-          return;
-        }
-        const tok = String(portalState.currentUser.sessionToken || portalState.currentUser.token || '');
-        const orderRes = await fetch('/api/payment-gateway/create-order', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-rp-user-id': String(portalState.currentUser.userId || ''),
-            'x-rp-session-token': tok,
-          },
-          body: JSON.stringify({
-            amountInr,
-            feeType: _selectedStudentFeePlan.feeType,
-            planName: _selectedStudentFeePlan.planName,
-            batchName: _selectedStudentFeePlan.batchName,
-          }),
-        });
-        const orderJson = await orderRes.json().catch(() => ({}));
-        if (!orderRes.ok || !orderJson.success || !orderJson.order) {
-          showCheckoutErr((orderJson && orderJson.message) || 'Could not initialize payment order. Use Manual UPI QR + UTR below.');
-          return;
-        }
-
-        const baseFeePayload = {
-          userId: portalState.currentUser.userId,
-          feeType: _selectedStudentFeePlan.feeType,
-          batchName: _selectedStudentFeePlan.batchName,
-          mainPlanName: _selectedStudentFeePlan.mainPlanName || _selectedStudentFeePlan.planName,
-          billingCycle: _selectedStudentFeePlan.billingCycle || '',
-          planName: _selectedStudentFeePlan.planName,
-          validityDays: _selectedStudentFeePlan.validityDays,
-          amountPaid: amountInr,
-          totalPlanFee: _selectedStudentFeePlan.originalAmount,
-          couponCode: _selectedStudentFeePlan.couponCode || '',
-          discountAmount: _selectedStudentFeePlan.discountAmount || 0,
-          installmentLabel: _selectedStudentFeePlan.installmentLabel || 'Full Payment',
-          remarks,
-          isZeroFeeRequest: false,
-          autoApprove: false,
-          isSelfEnrollmentRequest: true,
-          termsAccepted: true,
-          policyAcceptedAt,
-          includedBooks: _selectedStudentFeePlan.includedBooks || [],
-          shippingName: shipName,
-          shippingPhone: shipPhone,
-          shippingAddress: shipAddress,
-          city: shipCity,
-          pincode: shipPincode,
-        };
-
-        const rzp = new window.Razorpay({
-          key: orderJson.keyId,
-          amount: orderJson.order.amount,
-          currency: orderJson.order.currency || 'INR',
-          name: 'RP Skill & Ranjan Pathshala',
-          description: String(_selectedStudentFeePlan.planName || _selectedStudentFeePlan.batchName || 'Online Batch Fee').slice(0, 120),
-          order_id: orderJson.order.id,
-          prefill: {
-            name: String(portalState.currentUser.name || ''),
-            email: String(portalState.currentUser.email || ''),
-            contact: String(portalState.currentUser.mobile || ''),
-          },
-          theme: { color: '#2563eb' },
-          handler: async (rzpResp) => {
-            try {
-              const verifyRes = await fetch('/api/payment-gateway/verify', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'x-rp-user-id': String(portalState.currentUser.userId || ''),
-                  'x-rp-session-token': tok,
-                },
-                body: JSON.stringify({
-                  razorpay_order_id: rzpResp.razorpay_order_id,
-                  razorpay_payment_id: rzpResp.razorpay_payment_id,
-                  razorpay_signature: rzpResp.razorpay_signature,
-                  feePayload: baseFeePayload,
-                }),
-              });
-              const vJson = await verifyRes.json().catch(() => ({}));
-              if (verifyRes.ok && vJson.success) {
-                if (_selectedStudentFeePlan.couponCode) {
-                  recordCouponRedemptionUsage(_selectedStudentFeePlan.couponCode);
-                }
-                _recordLocalPendingFeeRequest(portalState.currentUser.userId, {
-                  ReceiptNo: vJson.receiptNo || ('REQ-' + Date.now().toString().slice(-5)),
-                  UserID: portalState.currentUser.userId,
-                  FeeType: _selectedStudentFeePlan.feeType === 'member' ? 'Member Fee' : 'Batch Fee',
-                  Batch: _selectedStudentFeePlan.batchName,
-                  PlanName: _selectedStudentFeePlan.planName,
-                  AmountPaid: amountInr,
-                  UTR: rzpResp.razorpay_payment_id,
-                });
-                safeNotify(vJson.message || '✅ Payment Verified! Receipt recorded in Fee Payment History.');
-                const panel = document.getElementById(_selectedStudentFeePlan.panelId || 'buy-plans-upi-checkout-panel');
-                if (panel) panel.style.display = 'none';
-                if (typeof window.switchBuyPlansSubtab === 'function' && document.getElementById('buy-plans-history-mount')) {
-                  window.switchBuyPlansSubtab('history');
-                } else {
-                  await window.renderProfileFeesSection(true);
-                }
-              } else {
-                showCheckoutErr((vJson && vJson.message) || 'Could not record verified payment. Contact support with Payment ID: ' + (rzpResp.razorpay_payment_id || ''));
-              }
-            } catch {
-              showCheckoutErr('Network error while confirming payment. Keep your Payment ID: ' + (rzpResp.razorpay_payment_id || ''));
-            }
-          },
-        });
-        rzp.open();
-      } catch {
-        showCheckoutErr('Payment gateway could not open right now. Please use Manual UPI QR + UTR checking below.');
-      } finally {
-        if (gwBtn) {
-          gwBtn.disabled = false;
-          gwBtn.innerHTML = '<i class="fa-solid fa-bolt"></i> Pay Online Instantly (Card / UPI / NetBanking)';
-        }
-      }
     });
   };
 
@@ -5147,11 +4894,38 @@ export function renderAdminLedgerRowsOnly() {
       return;
     }
 
-    const totalPages = Math.max(1, Math.ceil(ledger.length / ADMIN_FEE_LEDGER_PER_PAGE));
+    const usersList = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [];
+    const resolveFeeStaffRole = (rec) => {
+      const directRole = String(rec.UserRole || rec.userRole || rec.Role || rec.role || '').toLowerCase().trim();
+      if (directRole === 'admin' || directRole === 'monitor' || directRole === 'superadmin') return directRole;
+      const rUid = String(rec.UserID || rec.userId || '').trim().toLowerCase();
+      const rEmail = String(rec.Email || rec.email || rec.UserEmail || '').trim().toLowerCase();
+      const matched = usersList.find((u) => {
+        const uid = String(u.UserID || u.userId || '').trim().toLowerCase();
+        const em = String(u.Email || u.email || '').trim().toLowerCase();
+        return (rUid && uid && uid === rUid) || (rEmail && em && em === rEmail);
+      });
+      const mRole = String(matched?.Role || matched?.role || '').toLowerCase().trim();
+      return (mRole === 'admin' || mRole === 'monitor' || mRole === 'superadmin') ? mRole : '';
+    };
+    const staffOnlyChk = Boolean(document.getElementById('admin-fee-ledger-staff-only-chk')?.checked);
+    const filteredLedger = staffOnlyChk ? ledger.filter((r) => Boolean(resolveFeeStaffRole(r))) : ledger;
+
+    if (filteredLedger.length === 0) {
+      _adminFeeLedgerPage = 1;
+      if (pagBar) pagBar.style.display = 'none';
+      if (prevBtn) prevBtn.disabled = true;
+      if (nextBtn) nextBtn.disabled = true;
+      if (pageInd) pageInd.textContent = 'Page 1 of 1 (0 records)';
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:16px; color:var(--text-muted); font-size:12.5px;">${staffOnlyChk ? 'No staff batch/plan purchases found in the fee ledger.' : 'Fee ledger is empty. Student UPI submissions and verified payments will appear here automatically.'}</td></tr>`;
+      return;
+    }
+
+    const totalPages = Math.max(1, Math.ceil(filteredLedger.length / ADMIN_FEE_LEDGER_PER_PAGE));
     if (_adminFeeLedgerPage > totalPages) _adminFeeLedgerPage = totalPages;
     if (_adminFeeLedgerPage < 1) _adminFeeLedgerPage = 1;
     const startIdx = (_adminFeeLedgerPage - 1) * ADMIN_FEE_LEDGER_PER_PAGE;
-    const pageRows = ledger.slice(startIdx, startIdx + ADMIN_FEE_LEDGER_PER_PAGE);
+    const pageRows = filteredLedger.slice(startIdx, startIdx + ADMIN_FEE_LEDGER_PER_PAGE);
 
     if (pagBar) pagBar.style.display = 'flex';
     if (prevBtn) prevBtn.disabled = _adminFeeLedgerPage <= 1;
@@ -5159,7 +4933,7 @@ export function renderAdminLedgerRowsOnly() {
     if (pageInd) {
       const fromNum = startIdx + 1;
       const toNum = startIdx + pageRows.length;
-      pageInd.textContent = `Page ${_adminFeeLedgerPage} of ${totalPages} (${fromNum}–${toNum} of ${ledger.length} records)`;
+      pageInd.textContent = `Page ${_adminFeeLedgerPage} of ${totalPages} (${fromNum}–${toNum} of ${filteredLedger.length} records)`;
     }
 
     tbody.innerHTML = pageRows.map((r) => {
@@ -5182,10 +4956,14 @@ export function renderAdminLedgerRowsOnly() {
       const metaParts = [];
       if (instLabel && instLabel !== '-') metaParts.push(escapeHtml(instLabel));
       if (hasCoupon) metaParts.push(`Coupon: ${escapeHtml(couponCode)}`);
+      const staffRole = resolveFeeStaffRole(r);
+      const staffBadge = staffRole
+        ? ` <span style="display:inline-block; margin-left:4px; padding:1px 6px; border-radius:4px; font-size:9.5px; font-weight:800; letter-spacing:0.3px; background:rgba(124,58,237,0.14); color:#6d28d9;">STAFF · ${escapeHtml(staffRole.toUpperCase())}</span>`
+        : '';
       return `
         <tr>
           <td class="mono-num" style="font-weight:700; white-space:nowrap;">${escapeHtml(receiptNo)}</td>
-          <td><strong>${escapeHtml(stName)}</strong> <span class="mono-num" style="font-size:11px; color:var(--text-muted);">(${escapeHtml(r.UserID || '-')})</span></td>
+          <td><strong>${escapeHtml(stName)}</strong>${staffBadge} <span class="mono-num" style="font-size:11px; color:var(--text-muted);">(${escapeHtml(r.UserID || '-')})</span></td>
           <td>
             <div>${escapeHtml(planCol)}</div>
             ${metaParts.length ? `<div style="font-size:10.5px; color:var(--text-muted);">${metaParts.join(' · ')}</div>` : ''}
@@ -5204,6 +4982,9 @@ export function renderAdminLedgerRowsOnly() {
       `;
     }).join('');
   }
+if (typeof window !== 'undefined') {
+  window.renderAdminLedgerRowsOnly = renderAdminLedgerRowsOnly;
+}
 
 window.streamAdminFeeLedgerOneByOne = async function () {
     const streamed = [];
@@ -5516,7 +5297,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
             <p style="margin:3px 0 0 0; font-size:12.5px; color:var(--text-muted);">Manage published Member &amp; Batch fee plans, billing cycles, UPI/QR settings, promo coupons, and student payment approvals.</p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <span id="adm-payment-gateway-status-badge" style="font-size:11px; font-weight:800; padding:4px 9px; border-radius:8px; background:var(--background); border:1px solid var(--border); color:var(--text-muted); white-space:nowrap;">Checking gateway...</span>
+            <span style="font-size:11px; font-weight:800; padding:4px 9px; border-radius:8px; background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.35); color:#047857; white-space:nowrap;">📲 Manual UPI / QR (Free)</span>
             <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap;" onclick="window.renderAdminFeesManager(true)"><i class="fa-solid fa-arrows-rotate"></i> Refresh Fee Data</button>
           </div>
         </div>
@@ -5632,7 +5413,12 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
         <div id="admin-fee-sec-ledger" class="card" style="margin:0;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
             <h4 style="margin:0; font-size:15px; color:var(--secondary);"><i class="fa-solid fa-receipt"></i> Complete Fee Ledger</h4>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="window.streamAdminFeeLedgerOneByOne()"><i class="fa-solid fa-arrows-rotate"></i> Refresh Ledger</button>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; color:#6d28d9; cursor:pointer; margin:0;">
+                <input type="checkbox" id="admin-fee-ledger-staff-only-chk" onchange="window.renderAdminLedgerRowsOnly && window.renderAdminLedgerRowsOnly()"> Staff Only
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.streamAdminFeeLedgerOneByOne()"><i class="fa-solid fa-arrows-rotate"></i> Refresh Ledger</button>
+            </div>
           </div>
           <div class="table-responsive">
             <table class="data-table">
@@ -5664,21 +5450,6 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
     renderAdminLedgerRowsOnly();
     window.renderStaticStreamDoneFooter('admin-fee-ledger-tbody', ledger.length, 'fee record', window.streamAdminFeeLedgerOneByOne);
     window.switchAdminFeeSectionTab(activeFeeTab);
-    fetchPaymentGatewayConfig().then((gwCfg) => {
-      const badge = document.getElementById('adm-payment-gateway-status-badge');
-      if (!badge) return;
-      if (gwCfg && gwCfg.enabled) {
-        badge.textContent = gwCfg.webhookConfigured
-          ? '⚡ Razorpay Gateway & Webhook Active'
-          : '⚡ Razorpay Gateway Active (Manual UPI Also On)';
-        badge.style.color = '#047857';
-        badge.style.borderColor = 'rgba(16,185,129,0.4)';
-        badge.style.background = 'rgba(16,185,129,0.1)';
-      } else {
-        badge.textContent = '📲 Manual UPI Checking Active (Gateway Optional)';
-        badge.style.color = 'var(--text-muted)';
-      }
-    }).catch(() => {});
   };
 
 window.saveAdminFeeConfiguration = async function () {

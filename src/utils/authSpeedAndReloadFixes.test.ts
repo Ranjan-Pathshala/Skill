@@ -80,7 +80,6 @@ test('server.ts scopes session cache eviction to affected user and only invalida
   assert.ok(serverTs.includes("const cleanUid = String(userIdHint || '').toLowerCase().trim();"));
   assert.ok(serverTs.includes('const uidPrefix = `${cleanUid}::`;'));
   assert.ok(serverTs.includes('if (mutationSucceeded) {'));
-  assert.ok(serverTs.includes('expiresAt: Date.now() + 45000'));
   assert.ok(serverTs.includes('}, 150);\n    if (typeof bootWarmTimer.unref'));
 });
 
@@ -93,8 +92,8 @@ test('client avoids tab reloads on switch-back, deduplicates focus/visibility ch
   const media = read('src/features/mediaAndDictation.js');
   const weakVault = read('src/features/weakVaultAndPlanner.js');
 
-  // No forced reload for authenticated active users on background SW update
-  assert.ok(apiCore.includes('if (portalState.currentUser && portalState.currentUser.userId) {\n          window.__rpPendingSwUpdateReload = true;'));
+  // Online-only mode unregisters legacy service workers instead of background SW update reloads
+  assert.ok(apiCore.includes('getRegistrations') && apiCore.includes('unregister'));
   // Cooldowns & deduplicated visibilitychange + focus handlers
   assert.ok(apiCore.includes('(nowMs - _lastRemoteSessionVerifyAtMs) < 60000'));
   assert.ok(apiCore.includes('_tabLastHiddenAtMs') && apiCore.includes('_tabLastVisibleAtMs'));
@@ -107,17 +106,15 @@ test('client avoids tab reloads on switch-back, deduplicates focus/visibility ch
   assert.ok(authNav.includes('}, 1800);'));
   assert.ok(dash.includes('new Promise((resolve) => setTimeout(resolve, 2500))'));
 
-  // Admin cooldowns & cookie-session / 403 handling
+  // Admin cooldowns
   assert.ok(admin.includes('_lastAutomationStatusFetchAtMs'));
-  assert.ok(admin.includes('(!u.sessionToken && !u._cookieSession)'));
-  assert.ok(admin.includes("badge.textContent = 'Admin Only';"));
+  assert.ok(!admin.includes('refreshAdminLiveProctoringMonitor'));
 
-  // Same-origin credentials on authenticated API fetches + cached weekly trend
-  assert.ok(media.includes("fetch('/api/live-test-reminders', {\n                method: 'POST',\n                credentials: 'same-origin',"));
+  // Dead Express reminder/weekly-trend routes removed; uses Apps Script directly
+  assert.ok(!media.includes("fetch('/api/live-test-reminders'"));
   assert.ok(media.includes('(now - _shorthandPadsLastLoadedAt) < 60000'));
-  assert.ok(weakVault.includes("fetch('/api/weekly-error-trend', {\n                    method: 'POST',\n                    credentials: 'same-origin',"));
+  assert.ok(!weakVault.includes("fetch('/api/weekly-error-trend'"));
   assert.ok(!weakVault.includes('includeOverall=true&refresh=1'));
-  assert.ok(weakVault.includes("fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}&includeOverall=true`, {\n                method: 'GET',\n                credentials: 'same-origin',"));
 });
 
 test('non-active portal tabs and admin subtabs preload silently in background with guards and cache reuse', () => {
@@ -171,12 +168,9 @@ test('blank-section and cookie-session rendering regressions are prevented acros
   const media = read('src/features/mediaAndDictation.js');
   const typing = read('src/features/typingAndEvaluation.js');
 
-  // HttpOnly cookie-session users can sync/fetch weekly trend & send proctoring heartbeats
-  assert.ok(weakVault.includes('const hasCookieSession = Boolean(cu._cookieSession);'));
-  assert.ok(weakVault.includes("if (!uid || (!sessionToken && !hasCookieSession) || uid.toUpperCase() === 'GUEST') return;"));
-  assert.ok(weakVault.includes("...(sessionToken ? { 'x-rp-session-token': sessionToken } : {})"));
-  assert.ok(media.includes("if (!u || !u.userId || u.userId === 'GUEST' || (!u.sessionToken && !u._cookieSession) || !lt) return;"));
-  assert.ok(media.includes("...(u.sessionToken ? { 'x-rp-session-token': String(u.sessionToken) } : {})"));
+  // Dead Express proctoring heartbeat & weekly-error-trend fetches removed
+  assert.ok(!weakVault.includes('/api/weekly-error-trend'));
+  assert.ok(!media.includes('/api/proctoring-heartbeat'));
 
   // Empty snapshots never mark all material tabs loaded; words refresh imports helpers; liveClasses re-renders card
   assert.ok(apiCore.includes('if (Array.isArray(dashRes.materials) && dashRes.materials.length > 0 && typeof window.markAllMaterialTabsLoadedFromSnapshot === \'function\')'));

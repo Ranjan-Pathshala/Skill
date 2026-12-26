@@ -93,12 +93,7 @@ test('round-2 deep bug fixes: DRM keydown fast-path, pre-submit Escape cleanup, 
     'auth showcase resize listener should skip work when #view-auth is hidden'
   );
 
-  const sw = readText('public/sw.js');
-  assert.ok(sw.includes('if (navTimeoutId !== null) clearTimeout(navTimeoutId);'), 'sw.js should clear navigation timeout after race resolves');
-  assert.ok(
-    sw.includes('isTrustedCdn\n          ? await cache.match(req)') || /isTrustedCdn\s*\?\s*await cache\.match\(req\)/.test(sw),
-    'sw.js must not use ignoreSearch: true for trusted CDN URLs (prevents Google Fonts CSS collision)'
-  );
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), 'public/sw.js')), false, 'offline sw.js must be removed for online-only hosting');
 
   const server = readText('server.ts');
   assert.ok(

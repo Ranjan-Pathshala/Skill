@@ -1209,7 +1209,7 @@ img { max-width: 100%; height: auto; }
       border: 1px solid #fde68a !important;
     }
 
-/* Free WhatsApp OTP Gateway Card */
+/* Mobile Verification OTP Notice Card (Free Email OTP) */
     .wa-free-otp-card {
       background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
       border: 1.5px solid #34d399;

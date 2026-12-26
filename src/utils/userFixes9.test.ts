@@ -170,7 +170,8 @@ test('UserFix 9: Active and tracked student counts exclude non-students/blocked/
   const commJs = read('src/features/communityAndAnalytics.js');
   const codeGs = read('backend/Code.gs');
   assert.ok(commJs.includes('eligibleStudents') && commJs.includes('totalActiveStudents') && commJs.includes('allStudentStats.slice('), 'Attendance Matrix must filter to deduplicated eligible students and compute KPIs over all students');
-  assert.ok(codeGs.includes('function _isEligibleTrackedStudentRow_(') && codeGs.includes('function countEligibleTrackedStudents_('), 'Code.gs must share unified eligible-student filter across stats, admin, Telegram, and Email');
+  assert.ok(codeGs.includes('function _isEligibleTrackedStudentRow_(') && codeGs.includes('function computePortalActiveAndTotalUsersSummary_('), 'Code.gs must share unified eligible-student filter across stats, admin, Telegram, and Email');
+  assert.ok(!codeGs.includes('function countEligibleTrackedStudents_('), 'Dead unused countEligibleTrackedStudents_ helper must remain removed');
   assert.ok(codeGs.includes('eligibleReportStudents'), 'Daily category Telegram & Email batch digests must use deduplicated eligible student list');
 });
 

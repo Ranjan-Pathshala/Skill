@@ -791,27 +791,6 @@ window.syncWeeklyErrorTrendToBackend = function(vaultList, immediate = false) {
                     entries: payloadEntries
                 }, true).catch(() => {});
             }
-            if (window.location && /^https?:$/i.test(window.location.protocol) && !window._rpGasProxyUnavailable && !isKnownStaticHost()) {
-                const wtCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-                const wtTimer = wtCtrl ? setTimeout(() => { try { wtCtrl.abort(); } catch (_e) {} }, 8000) : null;
-                fetch('/api/weekly-error-trend', {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'x-rp-user-id': uid,
-                        ...(sessionToken ? { 'x-rp-session-token': sessionToken } : {})
-                    },
-                    body: JSON.stringify({
-                        userId: uid,
-                        authUserId: uid,
-                        ...(sessionToken ? { authSessionToken: sessionToken } : {}),
-                        isStaffOrMonitor: isStaffOrMon,
-                        entries: payloadEntries
-                    }),
-                    ...(wtCtrl ? { signal: wtCtrl.signal } : {})
-                }).finally(() => { if (wtTimer) clearTimeout(wtTimer); }).catch(() => {});
-            }
         };
 
         if (_weeklyTrendSyncTimer) clearTimeout(_weeklyTrendSyncTimer);
@@ -893,56 +872,17 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
             return Boolean(data && data.success && (data.weeklyErrorTrend || Array.isArray(incomingOverall)));
         };
 
-        const fetchExpressFallback = () => {
-            if (!window.location || !/^https?:$/i.test(window.location.protocol) || window._rpGasProxyUnavailable || isKnownStaticHost()) {
-                return Promise.resolve(false);
-            }
-            const wtGetCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const wtGetTimer = wtGetCtrl ? setTimeout(() => { try { wtGetCtrl.abort(); } catch (_e) {} }, 8000) : null;
-            return fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}&includeOverall=true`, {
-                method: 'GET',
-                credentials: 'same-origin',
-                headers: {
-                    'x-rp-user-id': uid,
-                    ...(sessionToken ? { 'x-rp-session-token': sessionToken } : {})
-                },
-                ...(wtGetCtrl ? { signal: wtGetCtrl.signal } : {})
-            })
-                .then(r => {
-                    if (r && (r.status === 404 || r.status === 405)) {
-                        window._rpGasProxyUnavailable = true;
-                        window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-                        try {
-                            const origin = String(window.location?.origin || '').trim();
-                            if (origin) {
-                                sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
-                                localStorage.setItem('rp_gas_proxy_unavail_v1', JSON.stringify({ origin, exp: Date.now() + 24 * 60 * 60 * 1000 }));
-                            }
-                        } catch (_sErr) {}
-                        return null;
-                    }
-                    return r && r.ok ? r.json() : null;
-                })
-                .then(resData => applyTrendData(resData))
-                .finally(() => { if (wtGetTimer) clearTimeout(wtGetTimer); })
-                .catch(() => false);
-        };
-
         const done = () => {
             _weeklyTrendFetchInFlight = false;
         };
 
         if (typeof apiCall === 'function') {
             apiCall('getWeeklyErrorTrend', { userId: uid, includeOverall: true, _bypassCache: true }, true)
-                .then(data => {
-                    applyTrendData(data);
-                    if (data && data.success) return true;
-                    return fetchExpressFallback();
-                })
-                .catch(() => fetchExpressFallback())
+                .then(data => applyTrendData(data))
+                .catch(() => false)
                 .finally(done);
         } else {
-            fetchExpressFallback().finally(done);
+            done();
         }
     } catch (e) {
         _weeklyTrendFetchInFlight = false;

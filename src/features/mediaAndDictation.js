@@ -23,6 +23,7 @@ import { canAdminViewMaterialScope, getRestrictedAdminBatchScope, isBatchAllowed
 import { ensurePdfJs, ensurePdfLib } from '../utils/lazyScripts.ts';
 import { normalizeUniversalSourceUrl } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
+import { compressImageFileToDataUrl } from '../utils/imageCompress.ts';
 import { isStrictAudioDictationReport } from '../utils/evaluationEngine.ts';
 import { buildAllowedDictationWpmOptions, clampDictationWpmForSource } from '../utils/performanceHelpers.ts';
 import { invalidateMemoizedJsonStorage, isLiveTestCardPassageLoading, readMemoizedJsonStorage, resolveLiveTestCardButtonState } from '../utils/loadingStability.ts';
@@ -3531,16 +3532,8 @@ export function renderDedicatedLiveTestsTab() {
           if (targets.length === 0 || targets.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public', 'rp-trail'].includes(t) || myBatchSet.has(t))) {
             return false;
           }
-          const rawAdminPerms = getEffectiveAdminRawPermissionsString(portalState.currentUser);
-          const admViewAllowed = canAdminViewMaterialScope(rawAdminPerms, {
-            role: 'admin',
-            accessLevel: 'user',
-            targetBatch: lt.targetBatch || 'ALL'
-          }).allowed;
-          if (!admViewAllowed) return true;
-          const admScope = getRestrictedAdminBatchScope(portalState.currentUser);
-          if (admScope.isRestricted && !isBatchAllowedForRestrictedAdmin(admScope, tb)) return true;
-          return false;
+          // Staff/Admins are treated as normal users for student Live Tests: no paid batch access until purchased.
+          return true;
         }
         if (targets.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public'].includes(t) || myBatchSet.has(t))) {
           return false;
@@ -4292,43 +4285,7 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
           window._rpReminderDispatchChain = next;
           return next;
         };
-        if (isAdmin && !window._rpGasProxyUnavailable && typeof window.isKnownStaticHost === 'function' && !window.isKnownStaticHost()) {
-          runQueuedReminder(async () => {
-            const remCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const remTimer = remCtrl ? setTimeout(() => { try { remCtrl.abort(); } catch (_e) {} }, 12000) : null;
-            try {
-              const resp = await fetch('/api/live-test-reminders', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                  'Content-Type': 'application/json',
-                  ...(uid ? { 'x-rp-user-id': uid } : {}),
-                  ...(sessionToken ? { 'x-rp-session-token': sessionToken } : {})
-                },
-                body: JSON.stringify({
-                  liveTestId: lt.id,
-                  title: lt.title,
-                  category: lt.category,
-                  targetBatch: lt.targetBatch || 'ALL',
-                  minutesBefore: remMins,
-                  statusMode: phase,
-                  startTime: startLabel,
-                  authUserId: uid,
-                  authSessionToken: sessionToken,
-                  dispatchTelegram: isAdmin
-                }),
-                ...(remCtrl ? { signal: remCtrl.signal } : {})
-              });
-              if (!resp || !resp.ok) {
-                _RP_SERVER_DISPATCHED_REMINDERS.delete(serverKey);
-              }
-            } catch (_remFetchErr) {
-              _RP_SERVER_DISPATCHED_REMINDERS.delete(serverKey);
-            } finally {
-              if (remTimer) clearTimeout(remTimer);
-            }
-          });
-        } else if (isAdmin && typeof apiCall === 'function') {
+        if (isAdmin && typeof apiCall === 'function') {
           runQueuedReminder(async () => {
             try {
               const remRes = await apiCall('dispatchLiveTestAutoReminder', {
@@ -4573,9 +4530,6 @@ function resolveLiveTestEvaluationRuleKey(lt) {
 export function clearStuckLiveTestState() {
       window.activeScheduledLiveTestObj = null;
       window.activeScheduledLiveTestEndTime = null;
-      if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
-        try { window.stopLiveExamProctoringHeartbeat('ended'); } catch (_hbErr) {}
-      }
     }
 
 if (typeof window !== 'undefined') {
@@ -4595,11 +4549,11 @@ export async function launchScheduledLiveTest(liveTestId) {
           showToast('Scheduled Live Test not found.');
           return;
         }
-        const isLauncherAdmin = portalState.currentUser && ['admin', 'superadmin'].includes(String(portalState.currentUser.role || '').toLowerCase());
         const launcherRoleLow = String(portalState.currentUser?.role || '').toLowerCase().trim();
+        const isLauncherSuperadmin = launcherRoleLow === 'superadmin';
         const tbLaunch = String(lt.targetBatch || 'ALL').trim();
         const tbLaunchNorm = tbLaunch.toLowerCase().replace(/[\s-]+/g, '_');
-        if (!isLauncherAdmin && tbLaunch && !['all', 'all_batches', 'all_india', 'everyone', 'open', 'public'].includes(tbLaunchNorm)) {
+        if (!isLauncherSuperadmin && tbLaunch && !['all', 'all_batches', 'all_india', 'everyone', 'open', 'public', 'rp_trail', 'rp_trial', 'free_tier', 'free_batch', 'free'].includes(tbLaunchNorm)) {
           const myBatchLaunch = portalState.currentUser && typeof getUserAssignedBatch === 'function'
             ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
             : 'RP-Trail';
@@ -4614,7 +4568,16 @@ export async function launchScheduledLiveTest(liveTestId) {
           const hasDirectLaunchAccess = targetsLaunch.some(t => ['all', 'all_batches', 'all_india', 'all india', 'all-india', 'everyone', 'open', 'public'].includes(t) || mySetLaunch.has(t));
           const hasMemberLaunchAccess = launcherRoleLow === 'member' && isMemberAllowedForMaterialBatch(portalState.currentUser, targetsLaunch, portalState.globalData?.batchCreatedAtMap || null);
           if (!hasDirectLaunchAccess && !hasMemberLaunchAccess) {
-            showToast(`🔒 Locked: This Live Test is restricted to Batch: ${tbLaunch}.`);
+            const isStaffBuyer = launcherRoleLow === 'admin' || (typeof getUserMonitorBatchesList === 'function' && getUserMonitorBatchesList(portalState.currentUser?.userId).length > 0);
+            const lockMsg = isStaffBuyer
+              ? `🔒 Staff accounts are treated as normal users — buy batch "${tbLaunch}" to attempt this Live Test. Open Buy Plans / UPI now?`
+              : `🔒 Locked: Buy Batch "${tbLaunch}" to attempt this Live Test.`;
+            if (isStaffBuyer && typeof window.rpConfirmAsync === 'function') {
+              const goBuy = await window.rpConfirmAsync(lockMsg, 'Buy Batch Required');
+              if (goBuy && typeof navigateTo === 'function') navigateTo('buy-plans');
+            } else {
+              showToast(lockMsg);
+            }
             return;
           }
         }
@@ -4863,9 +4826,6 @@ export async function launchScheduledLiveTest(liveTestId) {
 
         window.activeScheduledLiveTestObj = { ...lt, category: ltCat, type: ltCat, _resolvedEvalRuleKey: resolvedRuleKey, _clonedRule: clonedRule, _originTab: originTabBeforeLive };
         window.activeScheduledLiveTestEndTime = eMs;
-        if (typeof window.startLiveExamProctoringHeartbeat === 'function') {
-          window.startLiveExamProctoringHeartbeat(window.activeScheduledLiveTestObj);
-        }
         const matsPool = allKnownMats();
 
         const missingMatMsg = (label) => lt.materialId
@@ -5141,9 +5101,6 @@ export async function launchCombinedLiveTestStage(stageIdx) {
         _combinedTotalStages: total
       };
       window.activeScheduledLiveTestEndTime = eMs;
-      if (typeof window.startLiveExamProctoringHeartbeat === 'function') {
-        window.startLiveExamProctoringHeartbeat(window.activeScheduledLiveTestObj);
-      }
 
       const sliceStagePassage = (text, wordFrom, wordTo) => {
         const clean = String(text || '').trim();
@@ -9802,9 +9759,6 @@ export function cancelStenoTest(forceSkipPrompt = false) {
         if (typeof window.stopLiveReadAloudChecker === 'function') {
           window.stopLiveReadAloudChecker(false);
         }
-        if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
-          window.stopLiveExamProctoringHeartbeat('ended');
-        }
         const wasLiveTest = Boolean(window.activeScheduledLiveTestObj);
         const liveOriginTab = window.activeScheduledLiveTestObj?._originTab || '';
         window.isCountUpTimerMode = false;
@@ -10109,59 +10063,6 @@ export function initImageDragAndPan() {
         });
       }
     }
-
-let _rpProctorHbTimer = null;
-let _rpProctorHbCtx = null;
-
-function _sendLiveExamProctorBeat(statusVal = 'active') {
-  try {
-    if (window._rpGasProxyUnavailable || (typeof window.isKnownStaticHost === 'function' && window.isKnownStaticHost())) return;
-    const u = portalState.currentUser;
-    const lt = _rpProctorHbCtx || window.activeScheduledLiveTestObj;
-    if (!u || !u.userId || u.userId === 'GUEST' || (!u.sessionToken && !u._cookieSession) || !lt) return;
-    const pCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const pTimer = pCtrl ? setTimeout(() => { try { pCtrl.abort(); } catch (_e) {} }, 8000) : null;
-    fetch('/api/proctoring-heartbeat', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-rp-user-id': String(u.userId),
-        ...(u.sessionToken ? { 'x-rp-session-token': String(u.sessionToken) } : {})
-      },
-      body: JSON.stringify({
-        userId: u.userId,
-        userName: u.name || u.userId,
-        batch: u.batch || 'RP-Trail',
-        liveTestId: String(lt.id || lt.title || 'LIVE_TEST'),
-        liveTestTitle: String(lt.title || 'Live Exam'),
-        examType: String(lt.category || 'Exam'),
-        tabSwitches: Number(window._rpExamTabSwitchCount || 0),
-        status: statusVal
-      }),
-      ...(pCtrl ? { signal: pCtrl.signal } : {})
-    }).finally(() => { if (pTimer) clearTimeout(pTimer); }).catch(() => {});
-  } catch (_e) {}
-}
-
-export function startLiveExamProctoringHeartbeat(ltObj) {
-  if (_rpProctorHbTimer) { clearInterval(_rpProctorHbTimer); _rpProctorHbTimer = null; }
-  _rpProctorHbCtx = ltObj || window.activeScheduledLiveTestObj || null;
-  if (!_rpProctorHbCtx) return;
-  _sendLiveExamProctorBeat('active');
-  _rpProctorHbTimer = setInterval(() => _sendLiveExamProctorBeat('active'), 15000);
-}
-
-export function stopLiveExamProctoringHeartbeat(statusVal = 'ended') {
-  if (_rpProctorHbTimer) { clearInterval(_rpProctorHbTimer); _rpProctorHbTimer = null; }
-  _sendLiveExamProctorBeat(statusVal);
-  _rpProctorHbCtx = null;
-}
-
-if (typeof window !== 'undefined') {
-  window.startLiveExamProctoringHeartbeat = startLiveExamProctoringHeartbeat;
-  window.stopLiveExamProctoringHeartbeat = stopLiveExamProctoringHeartbeat;
-}
 
 export let customImageRotationDeg = 0;
 export let customImageFitMode = 'page'; // 'page' | 'width' | 'manual'
@@ -14340,9 +14241,6 @@ export function classifyAndConvertVoiceMediaUrl(rawInputUrl) {
       } else if (clean.includes('github.com') || clean.includes('raw.githubusercontent.com')) {
         finalUrl = buildProtectedMediaProxyUrl(clean, 'audio');
         cloudProviderLabel = 'Audio';
-      } else if (clean.includes('supabase.co') || clean.includes('supabase.in')) {
-        finalUrl = buildProtectedMediaProxyUrl(clean, 'audio');
-        cloudProviderLabel = 'Audio';
       } else if (clean.startsWith('blob:') || clean.startsWith('data:')) {
         finalUrl = clean;
         cloudProviderLabel = 'Recorded Audio';
@@ -16930,7 +16828,7 @@ export function startTtsDictationSpeech(options = {}) {
         return;
       }
 
-      // Mode 3: Uploaded Cloud Audio / Video URL (YouTube, Google Drive, GitHub, Supabase, MP4/MP3 -> Audio)
+      // Mode 3: Uploaded Cloud Audio / Video URL (YouTube, Google Drive, GitHub, MP4/MP3 -> Audio)
       if (voiceMode === 'cloud_url' && !forceSpeechSynthesis) {
         const urlInp = document.getElementById('synth-cloud-media-url-input');
         const hasCloudMediaUrl = Boolean(
@@ -19986,50 +19884,12 @@ window.seekActiveMediaPlayerToInput = function(inputId) {
 const _rpActiveDriveUploads = new Set();
 
 async function _compressImageForFastDriveUpload(fileObj) {
-    if (!fileObj || !/^image\/(jpeg|jpg|png|webp)$/i.test(String(fileObj.type || ''))) {
-      return null;
-    }
-    if (fileObj.size <= 650 * 1024) return null;
-    try {
-      const objUrl = URL.createObjectURL(fileObj);
-      try {
-        const img = await new Promise((resolve, reject) => {
-          const el = new Image();
-          el.onload = () => resolve(el);
-          el.onerror = () => reject(new Error('Image decode failed'));
-          el.src = objUrl;
-        });
-        const maxDim = 1920;
-        let w = img.naturalWidth || img.width || 1280;
-        let h = img.naturalHeight || img.height || 720;
-        if (w > maxDim || h > maxDim) {
-          const ratio = Math.min(maxDim / w, maxDim / h);
-          w = Math.max(1, Math.round(w * ratio));
-          h = Math.max(1, Math.round(h * ratio));
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-        const isPng = /png/i.test(fileObj.type || '');
-        if (!isPng) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, w, h);
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        const outMime = isPng ? 'image/webp' : 'image/jpeg';
-        const dataUrl = canvas.toDataURL(outMime, 0.84);
-        if (dataUrl && dataUrl.startsWith('data:image/') && dataUrl.length < fileObj.size * 1.25) {
-          return { dataUrl, mimeType: outMime };
-        }
-      } finally {
-        URL.revokeObjectURL(objUrl);
-      }
-    } catch (_cmpErr) {
-      return null;
-    }
-    return null;
+    const res = await compressImageFileToDataUrl(fileObj, {
+      maxDimension: 1920,
+      quality: 0.84,
+      minBytesToCompress: 650 * 1024
+    });
+    return res ? { dataUrl: res.dataUrl, mimeType: res.mimeType } : null;
   }
 
 window.uploadSelectedAudioToDriveVault = async function (customBlob, customFileName) {

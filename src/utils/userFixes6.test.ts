@@ -140,7 +140,6 @@ test('Fix 6: All Email, Telegram, WhatsApp, and Alert settings are consolidated 
     'suite-telegram-bot-token',
     'suite-telegram-batch-select',
     'suite-whatsapp-common-link',
-    'admin-whatsapp-webhook-url',
     'admin-mandatory-mobile-verify-chk',
     'suite-email-auto-send-toggle',
     'suite-telegram-auto-send-toggle'
@@ -190,8 +189,11 @@ test('Fix 8: Security hardening & backend Apps Script syntax validation', () => 
   // Must parse cleanly as classic JS for Google Apps Script
   assert.doesNotThrow(() => new Function(codeGs), 'backend/Code.gs must parse with zero syntax errors');
 
-  // SSRF guards on Pitman image fetch and WhatsApp OTP gateway dispatch
-  assert.ok(codeGs.includes('if (freeWebhook && isSafeExternalFetchUrl(freeWebhook))'), 'WhatsApp OTP dispatch must enforce SSRF URL validation at runtime');
+  // External WhatsApp OTP webhook & dead stubs completely removed for free hosting; Pitman image fetch retains SSRF guard
+  assert.ok(!codeGs.includes('getWhatsAppGatewayWebhookUrl'), 'Removed external WhatsApp OTP webhook helper must not remain');
+  assert.ok(!codeGs.includes('sendFreeWhatsAppOtpMessage'), 'Dead sendFreeWhatsAppOtpMessage stub must be removed');
+  assert.ok(!codeGs.includes('isStrictWhatsAppOtpRequiredOnSignup'), 'Dead isStrictWhatsAppOtpRequiredOnSignup helper must be removed');
+  assert.ok(!codeGs.includes('waWebhookEnabled'), 'Dead waWebhookEnabled branches must be removed');
   assert.ok(codeGs.includes('if (normUrl && isSafeExternalFetchUrl(normUrl))'), 'Pitman image fetch for email/PDF must enforce SSRF URL validation');
 
   // Non-admin callers cannot supply arbitrary target email fallback in sendScorecardPdf

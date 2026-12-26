@@ -84,8 +84,8 @@ test('Post-login anti-freeze, Cloud Sync optimization, and 400 MB PDF fast-path 
     'Weekly error trend fallback diffing must run asynchronously across yielding slices'
   );
 
-  // 3. Large PDF >80MB anti-freeze download & smooth submission wiring
-  assert.ok(typingJs.includes('MAX_IN_PAGE_WATERMARK_PDF_BYTES = 80 * 1024 * 1024'), 'Huge PDFs >80 MB must skip blocking in-RAM pdf-lib re-encoding');
+  // 3. Large PDF up to 400 MB browser-only watermarking & smooth submission wiring
+  assert.ok(typingJs.includes('MAX_IN_PAGE_WATERMARK_PDF_BYTES = 400 * 1024 * 1024'), 'Browser-only PDF watermarking must support up to 400 MB');
   assert.ok(typingJs.includes('finishTestSubmissionProgressOverlay'), 'Steno/Typing submission must await strict 1..100 completion');
   assert.ok(cbtJs.includes('finishTestSubmissionProgressOverlay'), 'CBT exam submission must await strict 1..100 completion');
   assert.ok(themeCss.includes('@keyframes rpViewEnter') && themeCss.includes('prefers-reduced-motion'), 'theme-polish.css must include GPU animations and reduced-motion rules');
@@ -140,7 +140,7 @@ test('Live Test result matching, submission durability, Google Sheets parity, an
   // Point 13 & 14: Google Sheets persistence parity + static-host guard + active sidebar contrast
   assert.ok(codeGs.includes("upsertSettingsScalarMap({ 'RP_LIVE_TEST_REMINDERS_V1':"));
   assert.ok(codeGs.includes("function _upsertUserPrefRowInSheet_") && codeGs.includes("'WEEKLY_ERROR_TREND'"));
-  assert.ok(weakJs.includes("!isKnownStaticHost()"));
+  assert.ok(!weakJs.includes('/api/weekly-error-trend'));
   assert.ok(themeCss.includes('#menu-authenticated-tabs-list .nav-tab-btn.active') && !themeCss.includes('background: rgba(37, 99, 235, 0.14);'));
 });
 

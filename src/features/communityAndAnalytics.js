@@ -2232,9 +2232,6 @@ window.__enterpriseSuiteState = {
     editorFontSize: 16,
     editorLineHeight: 1.7,
     // E. Admin, Security & Cloud Backend
-    webcamProctorActive: false,
-    webcamStream: null,
-    webcamSnapshots: [],
     feeLedgerItems: [],
     auditDiffLogs: []
   };
@@ -3200,36 +3197,6 @@ window.testAdminTelegramBotConnection = async function() {
     }
   };
 
-window.testAdminWebhookConnection = async function() {
-    if (String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() !== 'superadmin') {
-      if (typeof showToast === 'function') showToast('Only Superadmin can test alert webhooks.', true);
-      return;
-    }
-    const urlEl = document.getElementById('suite-whatsapp-webhook-url') || document.getElementById('suite-whatsapp-common-link');
-    const stEl = document.getElementById('suite-whatsapp-group-status');
-    const urlVal = (urlEl?.value || '').trim();
-    if (!urlVal) {
-      if (typeof showToast === 'function') showToast('Enter a WhatsApp / Webhook link first before testing.', 'warning');
-      return;
-    }
-    if (!/^https?:\/\//i.test(urlVal)) {
-      if (typeof showToast === 'function') showToast('Webhook / Link URL must start with https:// or http://', true);
-      return;
-    }
-    if (stEl) { stEl.style.color = 'var(--primary)'; stEl.textContent = 'Checking webhook URL reachability…'; }
-    try {
-      const res = await apiCall('testAlertWebhook', { webhookUrl: urlVal }, true);
-      if (res && res.success) {
-        if (stEl) { stEl.style.color = '#059669'; stEl.textContent = res.message || 'Webhook test responded successfully.'; }
-        if (typeof showToast === 'function') showToast('Webhook test succeeded.');
-      } else {
-        if (stEl) { stEl.style.color = '#d97706'; stEl.textContent = (res && res.message) || 'Link format is valid. Server webhook test returned no confirmation.'; }
-      }
-    } catch (_e) {
-      if (stEl) { stEl.style.color = '#d97706'; stEl.textContent = 'Link format is valid. Configure server webhook handler to verify delivery.'; }
-    }
-  };
-
 window.editAdminTelegramChannelConfig = function() {
     window._isEditingTelegramConfig = true;
     if (typeof window.switchAdminTab === 'function') {
@@ -4120,7 +4087,7 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
       });
       _saveCommunityInviteQueue(queue);
 
-      // Best-effort backend dispatch (email / WhatsApp gateway / Telegram invite delivery)
+      // Best-effort backend dispatch (email / Telegram invite delivery)
       if (typeof apiCall === 'function') {
         apiCall('sendCommunityJoinInvites', {
           reason,

@@ -172,22 +172,8 @@ test('Superadmin RBAC routing, signup hardening, onboarding UUID passwords, lead
   const lbBody = extractGasFunction(codeGs, 'function handleGetBatchLeaderboard(payload)');
   assert.ok(lbBody.includes("callerRole === 'superadmin'") && lbBody.includes('ELAPSED_IMPOSSIBLE'), 'handleGetBatchLeaderboard must recognize superadmin and filter integrity-flagged submissions');
 
-  // 5. Server.ts runtime check of isBatchAllowedByServerPerms + endpoint hardening checks
-  const helperStart = serverTs.indexOf('const isBatchAllowedByServerPerms =');
-  const helperEnd = serverTs.indexOf('const verifySessionWithGas =', helperStart);
-  assert.ok(helperStart > -1 && helperEnd > helperStart, 'isBatchAllowedByServerPerms must exist in server.ts');
-  const cleanJsFn = serverTs
-    .slice(helperStart, helperEnd)
-    .replace(/:\s*string(\[\])?(\s*\|\s*'ALL')?/g, '')
-    .replace(/:\s*boolean/g, '')
-    .replace(/const isBatchAllowedByServerPerms =/, 'return');
-  const isBatchAllowedByServerPerms = new Function(cleanJsFn)();
-
-  assert.equal(isBatchAllowedByServerPerms('MAT_BATCHES=SSC_Steno;MAT_BLOCKED=VIP_Batch', 'SSC_Steno'), true);
-  assert.equal(isBatchAllowedByServerPerms('MAT_BATCHES=SSC_Steno;MAT_BLOCKED=VIP_Batch', 'VIP_Batch'), false);
-  assert.equal(isBatchAllowedByServerPerms('MAT_BATCHES=SSC_Steno', 'Other_Batch'), false);
-
-  assert.ok(serverTs.includes('Math.max(prev?.tabSwitches ?? 0, incomingSwitches)'), 'Proctoring heartbeat must keep tabSwitches monotonically non-decreasing');
-  assert.ok(serverTs.includes("if (!isVerifiedAdmin) {\n        res.status(403)"), 'POST /api/live-test-reminders must reject non-admin callers with HTTP 403');
-  assert.ok(!serverTs.includes('body.isStaffOrMonitor === true'), 'POST /api/weekly-error-trend must never trust client-supplied isStaffOrMonitor flag');
+  // 5. Dead Express proctoring/reminder/trend routes removed (uses Apps Script backend directly)
+  assert.equal(serverTs.includes('/api/proctoring-heartbeat'), false);
+  assert.equal(serverTs.includes('/api/live-test-reminders'), false);
+  assert.equal(serverTs.includes('/api/weekly-error-trend'), false);
 });

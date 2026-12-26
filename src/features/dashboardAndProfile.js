@@ -11,13 +11,14 @@ import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermiss
 import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
 import { DEFAULT_LOGO_URL, SITE_NAME, _inFlightDashboardSyncPromise, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, closeAllOpenPortalModalsOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialPayloadHydrated, isMaterialPublishedAndVisible, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, rpWithActionLock, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
-import { initLearningTypingTutor, renderVideoCourseView, seedRichDemoDataIfNeeded } from './videoAndTutor.js';
+import { ensurePortalDataArrays, initLearningTypingTutor, renderVideoCourseView } from './videoAndTutor.js';
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
 import { buildAlphabetBar, checkMaterialAccessPermissions, getUniversalUrl, initTypingTestWizard, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { renderCbtTestCatalog } from './cbtArena.js';
 import { classifyExternalPortalLinkLabel, classifyUniversalResourceUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { resolveAuthoritativeFooterStats, resolveHomeworkDateSelection } from '../utils/portalStats.ts';
 import { ensureChartJs, ensureD3 } from '../utils/lazyScripts.ts';
+import { compressImageFileToDataUrl } from '../utils/imageCompress.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryNode } from '../utils/cardErrorBoundary.ts';
 import { buildCompactSwrMaterialsPayload, buildCompactTypeMaterialsSignature, shouldShowCatalogLoadingState } from '../utils/loadingStability.ts';
@@ -573,10 +574,15 @@ export async function saveProfileChanges() {
         if (hintEl) {
           hintEl.innerHTML = `<i class="fa-solid fa-envelope-circle-check"></i> 6-Digit Email 2FA OTP dispatched to <strong>${window.escapeHtml(targetOtpEmail)}</strong>. Check your inbox.`;
         }
+        const waOtpInputEl = document.getElementById('prof-update-wa-otp-input');
+        if (waOtpInputEl) {
+          waOtpInputEl.style.display = window._profileUpdateRequiresWaOtp ? 'block' : 'none';
+          if (!window._profileUpdateRequiresWaOtp) waOtpInputEl.value = '';
+        }
         if (waFreeBox) {
           if (window._profileUpdateRequiresWaOtp) {
             waFreeBox.style.display = 'block';
-            waFreeBox.innerHTML = `<div style="font-size:12px; color:#047857; font-weight:700;">📲 6-Digit WhatsApp OTP dispatched to +91-${window.escapeHtml(mobile)}.</div>`;
+            waFreeBox.innerHTML = `<div style="font-size:12px; color:#047857; font-weight:700;">📧 6-Digit Mobile Verification OTP for +91-${window.escapeHtml(mobile)} sent to your registered email.</div>`;
           } else {
             waFreeBox.style.display = 'none';
           }
@@ -605,7 +611,7 @@ export async function confirmProfileUpdateWithOtp() {
         return;
       }
       if (window._profileUpdateRequiresWaOtp && (!enteredWaOtp || enteredWaOtp.length < 6)) {
-        showToast('⚠️ Please enter the 6-digit WhatsApp Mobile OTP to confirm your profile update.');
+        showToast('⚠️ Please enter the 6-digit Mobile Verification OTP (sent to your email) to confirm your profile update.');
         if (waOtpIn) waOtpIn.focus();
         return;
       }
@@ -1098,7 +1104,7 @@ export function printOrDownloadOfficialCertificate() {
     }
 
 export function renderDashboardUI() {
-      seedRichDemoDataIfNeeded();
+      ensurePortalDataArrays();
       if (portalState.currentUser && typeof prefetchCoreMaterialTabsIdle === 'function') {
         prefetchCoreMaterialTabsIdle();
       }
@@ -5313,8 +5319,19 @@ export async function handleFeedbackAttachmentChange(inputEl) {
           statusEl.style.color = 'var(--primary)';
         }
         let dataUrl = '';
+        let displayBytes = fileObj.size;
         if (mimeType.startsWith('image/') && fileObj.size > 250 * 1024) {
-          dataUrl = await _compressFeedbackAttachmentImage(fileObj);
+          const compressed = await compressImageFileToDataUrl(fileObj, {
+            maxDimension: 1440,
+            quality: 0.8,
+            minBytesToCompress: 250 * 1024
+          });
+          if (compressed && compressed.dataUrl) {
+            dataUrl = compressed.dataUrl;
+            displayBytes = compressed.compressedBytes;
+          } else {
+            dataUrl = await _compressFeedbackAttachmentImage(fileObj);
+          }
         }
         if (!dataUrl) {
           dataUrl = await readFileAsDataUrlSafe(fileObj);
@@ -5324,8 +5341,10 @@ export async function handleFeedbackAttachmentChange(inputEl) {
           dataUrl
         };
         if (statusEl) {
-          const kb = Math.max(1, Math.round(fileObj.size / 1024));
-          statusEl.textContent = `Attached: ${fileObj.name} (${kb} KB)`;
+          const origKb = Math.max(1, Math.round(fileObj.size / 1024));
+          const kb = Math.max(1, Math.round(displayBytes / 1024));
+          const savedNote = displayBytes < fileObj.size * 0.9 ? ` (compressed from ${origKb} KB)` : '';
+          statusEl.textContent = `Attached: ${fileObj.name} (${kb} KB)${savedNote}`;
           statusEl.style.color = 'var(--secondary)';
         }
         if (clearBtn) clearBtn.style.display = 'inline-flex';
@@ -5950,10 +5969,15 @@ export function switchAdminInnerSubtab(sectionKey, subKey, _bypassUnsavedGuard =
         const pOnboard = document.getElementById('admin-enterprise-onboarding-panel');
         const pSecurity = document.getElementById('admin-online-security-panel');
         const pLiveClasses = document.getElementById('admin-live-classes-panel');
+        const pStaffShifts = document.getElementById('admin-staff-shifts-panel');
         const isAll = effectiveMode === 'all';
         if (pOnboard) pOnboard.style.display = (isAll || effectiveMode === 'onboarding') ? '' : 'none';
         if (pSecurity) pSecurity.style.display = (isAll || effectiveMode === 'security') ? '' : 'none';
         if (pLiveClasses) pLiveClasses.style.display = (isAll || effectiveMode === 'live-classes') ? '' : 'none';
+        if (pStaffShifts) pStaffShifts.style.display = (isAll || effectiveMode === 'staff-shifts') ? '' : 'none';
+        if ((isAll || effectiveMode === 'staff-shifts') && typeof window.loadStaffAttendanceLogs === 'function') {
+          try { window.loadStaffAttendanceLogs(false); } catch (_sErr) {}
+        }
         if (typeof window.renderAdminEnterpriseOpsSubtab === 'function' && portalState.currentUser && portalState.activeTab === 'admin') {
           try { window.renderAdminEnterpriseOpsSubtab(); } catch (_e) {}
         }

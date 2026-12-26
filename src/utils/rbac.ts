@@ -42,7 +42,6 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'saveSettings',
   'updateMaintenanceSettings',
   'saveTelegramWebhookConfig',
-  'saveWhatsAppGatewayConfig',
   'configureSystemAutomationTriggers',
   'saveContentAutoDeletePolicy',
   'saveMandatoryMobileVerificationSetting',
@@ -61,7 +60,7 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'saveBookCoupons',
   'saveEvaluationRules',
   'saveStaffSecuritySettings',
-  'testAlertWebhook',
+  'revokeUnpaidStaffBatches',
 ]);
 
 /**
@@ -105,7 +104,7 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'uploadImageToDrive',
   'uploadFileToDrive',
   'saveBatchValidityMap',
-  'getWhatsAppGatewayConfig',
+  'getFreeHostHealthAndQuota',
   'getActivityArchivalStatus',
   'dispatchLiveTestAutoReminder',
   'getSystemAutomationStatus',
@@ -125,6 +124,15 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'getStaffSecuritySettings',
   'sendCommunityJoinInvites',
   'sendPlanExpiryRemindersNow',
+  'getSharedHolidays',
+  'saveSharedHoliday',
+  'deleteSharedHoliday',
+  'getServerTrashBin',
+  'pushServerTrashItem',
+  'restoreServerTrashItem',
+  'emptyServerTrashBin',
+  'getSharedQuickReplies',
+  'saveSharedQuickReplies',
 ]);
 
 export const ALL_PORTAL_ROUTE_TABS: ReadonlySet<string> = new Set([

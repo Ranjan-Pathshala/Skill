@@ -20,7 +20,7 @@ test('Material upload keeps user inputs on failure, auth error, or exception', (
 
 test('Auth cookie sync covers MFA/OTP/signup/admin and injects cookie token before cache hashing', () => {
   const serverTs = read('server.ts');
-  for (const act of ['verifyMfaOtp', 'verifyEmailOtp', 'verifyMobileOtp', 'verifyWhatsAppOtp', 'signup', 'getAdminData']) {
+  for (const act of ['verifyMfaOtp', 'verifyEmailOtp', 'verifyMobileOtp', 'signup', 'getAdminData']) {
     assert.ok(serverTs.includes(`action === '${act}'`), `syncPortalSessionCookieFromGas must handle ${act}`);
   }
   const injectIdx = serverTs.indexOf('targetPayload.authSessionToken = cookieTok.sessionToken;');

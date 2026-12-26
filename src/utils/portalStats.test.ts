@@ -524,7 +524,7 @@ test('Pre-launch full audit, UX isolation, security & performance invariants', (
   assert.ok(configTs.includes("https://script.google.com/macros/s/") && configTs.includes('resolveStandaloneBackendUrl'), 'src/core/config.ts must export DEFAULT_APPS_SCRIPT_URL and resolveStandaloneBackendUrl for GitHub Pages deployments');
   assert.ok(configTs.includes("host.endsWith('.github.io')") && configTs.includes("host.endsWith('.pages.dev')"), 'isKnownStaticHost must recognize GitHub Pages and static CDN hosts');
   assert.ok(serverSrc.includes("app.head('/api/media-proxy', apiMediaLimiter"), 'HEAD /api/media-proxy must be rate-limited');
-  assert.ok(serverSrc.includes('verifySessionWithGas') && serverSrc.includes('LIVE_PROCTORING_SESSIONS'), 'Proctoring heartbeat routes must authenticate caller sessions');
+  assert.ok(!serverSrc.includes('LIVE_PROCTORING_SESSIONS') && !serverSrc.includes('/api/proctoring-heartbeat'), 'Dead proctoring heartbeat routes must be removed');
   assert.ok(gasSrc.includes('trim().length >= 8'), 'backend/Code.gs isValidPassword must enforce at least 8 characters');
 
   // 5. Validation, error states, double-submit guards & lazy PDF imports
@@ -546,8 +546,8 @@ test('Pre-launch full audit, UX isolation, security & performance invariants', (
   // 6. Static host (/api/* bypass) & GitHub Pages compatibility guards
   const mediaSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
   assert.ok(mountShellTs.includes("isKnownStaticHost()") && mountShellTs.includes('./logo.png'), 'mountShell.ts must avoid 404 /api/media-proxy calls for #app-logo on static hosts');
-  assert.ok(mediaSrc.includes('_rpGasProxyUnavailable') && mediaSrc.includes('canTryCloudRelay'), 'mediaAndDictation.js must guard proctoring /api/ calls and enable Apps Script PDF relay fallback on static hosts');
-  assert.ok(adminJs.includes("Cloud Mode"), 'adminPanel.js proctoring monitor must gracefully report Cloud Mode on static hosts');
+  assert.ok(!mediaSrc.includes('/api/proctoring-heartbeat') && mediaSrc.includes('canTryCloudRelay'), 'mediaAndDictation.js must omit dead proctoring /api/ calls and keep Apps Script PDF relay fallback on static hosts');
+  assert.ok(!adminJs.includes('refreshAdminLiveProctoringMonitor'), 'Dead proctoring monitor must be removed from adminPanel.js');
   assert.ok(!authNav.includes('/api/download/'), 'authAndNavigation.js must not reference nonexistent /api/download routes');
   assert.ok(apiCore.includes("DEFAULT_LOGO_CDN_URL"), 'apiAndCore.js must provide CDN logo fallback on static hosts');
 });
@@ -578,7 +578,6 @@ test('Tab-navigation cancellation, fast open timeouts & installed PWA reliabilit
   const bookJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/bookStore.js'), 'utf8');
   const adminJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/adminPanel.js'), 'utf8');
   const dashJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/dashboardAndProfile.js'), 'utf8');
-  const swJs = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
   const manifestJson = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'public/manifest.json'), 'utf8'));
 
   // 1. Navigation epoch & pending async action cancellation on tab switch
@@ -593,12 +592,10 @@ test('Tab-navigation cancellation, fast open timeouts & installed PWA reliabilit
   assert.ok(adminJs.includes('timedPreviewFetch') && adminJs.includes('startTabEpoch'), 'previewAdminMaterialItem must guard against tab switches and timeout remote fetches');
   assert.ok(dashJs.includes('_inFlightDashboardSyncPromise'), 'loadMaterials must coalesce with active dashboard sync before firing redundant stream loops');
 
-  // 2. Installed PWA detection, manifest launch_handler, and v7 Service Worker asset precaching & navigate timeout fallback
+  // 2. Installed PWA detection, manifest launch_handler, and online-only SW cleanup
   assert.ok(apiCore.includes('(display-mode: minimal-ui)') && apiCore.includes('isPwaAlreadyInstalledOnDevice'), 'apiAndCore.js must detect all PWA display modes and already-installed state');
-  assert.ok(apiCore.includes("updateViaCache: 'none'"), 'Service Worker registration must use updateViaCache: none');
-  assert.ok(/const CACHE_VERSION = 'rp-skill-v(?:[89]|\d{2,})-2026'/.test(swJs), 'public/sw.js must be at least rp-skill-v8-2026');
-  assert.ok(swJs.includes('precacheAssetsFromIndexHtml') && swJs.includes('NAVIGATE_NETWORK_TIMEOUT_MS'), 'public/sw.js must precache Vite bundle assets and enforce fast navigate fallback timeout');
-  assert.ok(swJs.includes('toCleanResponse'), 'public/sw.js must strip redirected flag cleanly on standalone PWA navigation');
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), 'public/sw.js')), false, 'offline sw.js must be removed for online-only hosting');
+  assert.ok(apiCore.includes('getRegistrations') && apiCore.includes('unregister'), 'apiAndCore.js must unregister any legacy service worker');
   assert.ok(Array.isArray(manifestJson.launch_handler?.client_mode), 'manifest.json must configure launch_handler.client_mode for reliable app launch');
 });
 
@@ -609,14 +606,12 @@ test('Pre-launch readiness: PWA auto-updates, on-demand material hydration, clea
   const videoJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/videoAndTutor.js'), 'utf8');
   const cbtJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/cbtArena.js'), 'utf8');
   const dashJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/dashboardAndProfile.js'), 'utf8');
-  const swJs = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
   const viteCfg = fs.readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8');
 
-  // 1. Auto-update Service Worker infrastructure + build cache version stamping
-  assert.ok(swJs.includes('SKIP_WAITING') && swJs.includes("cache: 'no-store'"), 'public/sw.js must support SKIP_WAITING and no-store CDN cache bypass');
-  assert.ok(viteCfg.includes('dist/sw.js') || viteCfg.includes("'sw.js'") || viteCfg.includes('sw.js'), 'vite.config.ts must stamp unique per-build CACHE_VERSION into dist/sw.js');
-  assert.ok(apiCore.includes('applyPendingSwUpdateIfReady') && apiCore.includes('controllerchange'), 'apiAndCore.js must handle exam-safe automatic SW update activation');
-  assert.ok(mediaJs.includes('applyPendingSwUpdateIfReady') && cbtJs.includes('applyPendingSwUpdateIfReady'), 'Exiting an active exam must apply deferred PWA updates');
+  // 1. Online-only build ID stamping & exam-safe update handling
+  assert.ok(viteCfg.includes('rp-build-id'), 'vite.config.ts must stamp unique per-build rp-build-id into dist/index.html');
+  assert.ok(apiCore.includes('rp-build-id') && apiCore.includes('unregister'), 'apiAndCore.js must check rp-build-id online and unregister legacy SW');
+  assert.ok(mediaJs.includes('applyPendingSwUpdateIfReady') && cbtJs.includes('applyPendingSwUpdateIfReady'), 'Exiting an active exam must apply deferred updates');
 
   // 2. Material readiness, syncing badges & single-flight on-demand hydration
   assert.ok(apiCore.includes('resolveOrHydrateMaterialRecord') && apiCore.includes('isMaterialPayloadHydrated') && apiCore.includes('acquireMaterialOpenLock'), 'apiAndCore.js must provide single-flight material hydration and click locks');
@@ -651,7 +646,6 @@ test('Live Test hydration, no-tab-jump, Step 1 word-range removal, and fast-load
   const typingJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/typingAndEvaluation.js'), 'utf8');
   const cbtJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/cbtArena.js'), 'utf8');
   const videoJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/videoAndTutor.js'), 'utf8');
-  const swJs = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
   const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
 
   // 1. Deferred payload tokens & rule hydration + real background refresh hooks
@@ -677,9 +671,8 @@ test('Live Test hydration, no-tab-jump, Step 1 word-range removal, and fast-load
   assert.ok(mediaJs.includes('const isLiveExamRender = Boolean(window.activeScheduledLiveTestObj);'), 'Step 1 dictation studio must detect Live Test mode');
   assert.ok(mediaJs.includes("${isLiveExamRender ? '' : `") && !mediaJs.includes('Word Range Configured by Admin'), 'Live Test Step 1 must omit the Word Range card completely');
 
-  // 5. Video Course attached PDF hydration + 0ms SW precache hit + logo preload
+  // 5. Video Course attached PDF hydration + logo preload
   assert.ok(videoJs.includes('preferAttachedPdf: true') && mediaJs.includes('preferAttachedPdf'), 'Video Course attached PDF clicks must prefer AttachedPdfUrl during hydration');
-  assert.ok(swJs.includes('await caches.match(req)'), 'sw.js static asset handler must hit precached SHELL_CACHE icons immediately');
   assert.ok(indexHtml.includes('rel="preload" as="image" href="./logo.png"'), 'index.html must preload ./logo.png');
 });
 
@@ -697,7 +690,7 @@ test('Deep production hardening: strict postMessage origins, sanitized cover URL
   assert.ok(serverTs.includes('zlib.brotliCompress') && serverTs.includes('compressBrotliAsync') && serverTs.includes('brInFlight'), 'server.ts must serve async Brotli compression with in-flight dedupe for JSON and static assets');
   assert.ok(serverTs.includes("app.all('/api/*'"), 'server.ts must return 404 JSON for unknown /api/* routes');
   assert.ok(!serverTs.includes('req.query?.authSessionToken'), 'server.ts must not accept session tokens in URL query parameters');
-  assert.ok(serverTs.includes("const isSw = cleanPath === '/sw.js'"), 'server.ts compressed static handler must preserve no-store cache headers for sw.js');
+  assert.ok(!serverTs.includes("const isSw = cleanPath === '/sw.js'"), 'server.ts should no longer carry dead sw.js cache branches');
 
   // 2. Client security & reliability
   assert.ok(!bookJs.includes('rpSanitizeUrl(s, { allowDrive: true }) || s'), 'resolveBookCoverUrl must never fall back to unsanitized URLs');

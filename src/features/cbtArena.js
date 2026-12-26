@@ -1173,9 +1173,6 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
           const liveOrigin = window.activeScheduledLiveTestObj._originTab || window.lastOriginTabBeforeTest || 'livetests';
           window.activeScheduledLiveTestObj = null;
           window.activeScheduledLiveTestEndTime = null;
-          if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
-            try { window.stopLiveExamProctoringHeartbeat('ended'); } catch (_hbErr) {}
-          }
           if (portalState.activeTab !== liveOrigin && typeof navigateTo === 'function') {
             navigateTo(liveOrigin, false, false);
           }
@@ -2663,9 +2660,6 @@ export async function submitCbtExam(forceAutoSubmit = false) {
       window.isCbtExamActive = false;
       window.activeScheduledLiveTestEndTime = null;
       window.activeScheduledLiveTestObj = null;
-      if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
-        window.stopLiveExamProctoringHeartbeat('submitted');
-      }
       if (typeof window.stopExamProctoringMonitor === 'function') {
         try { window.stopExamProctoringMonitor(); } catch (_p) {}
       }

@@ -124,11 +124,11 @@ test('Turn 7 online-only upgrades are wired cleanly without excluded features', 
   assert.ok(feedbackHtml.includes('id="help-online-faq-search"'));
   assert.ok(feedbackHtml.includes('id="help-online-faq-list"'));
 
-  // Server-verified Razorpay auto-activation uses constant-time internal secret (never client flag)
-  assert.ok(envEx.includes('RAZORPAY_INTERNAL_APPROVAL_SECRET='));
-  assert.ok(serverTs.includes('delete feePayload.internalApprovalToken'));
+  // Paid Razorpay Express routes and .env secrets removed for free hosting; Code.gs retains safe timing comparison helper
+  assert.ok(!serverTs.includes('/api/payment-gateway/'));
+  assert.ok(!envEx.includes('RAZORPAY_INTERNAL_APPROVAL_SECRET='));
+  assert.ok(!envEx.includes('VITE_WATERMARK_SERVER_URL='));
   assert.ok(codeGs.includes('timingSafeEqualStr_'));
-  assert.ok(codeGs.includes('RAZORPAY_INTERNAL_APPROVAL_SECRET'));
 
   // Excluded features #1 (DPDP data download/delete) and #2 (Public Certificate Verify) must NOT exist
   assert.equal(/downloadMyData|requestAccountDeletion|grievanceOfficer/i.test(adminHtml + dashHtml + feedbackHtml + codeGs), false);

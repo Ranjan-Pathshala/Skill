@@ -13,7 +13,7 @@ test('1. Complete Fee Ledger paginates 30 records per page and Fee & Batch table
   assert.ok(feesJs.includes('window.paginateAdminFeeLedger'));
   assert.ok(feesJs.includes('id="admin-fee-ledger-pagination-bar"'));
   assert.ok(feesJs.includes('id="admin-fee-ledger-prev-btn"') && feesJs.includes('id="admin-fee-ledger-next-btn"'));
-  assert.ok(feesJs.includes('ledger.slice(startIdx, startIdx + ADMIN_FEE_LEDGER_PER_PAGE)'));
+  assert.ok(feesJs.includes('filteredLedger.slice(startIdx, startIdx + ADMIN_FEE_LEDGER_PER_PAGE)'));
 
   assert.ok(polishCss.includes('#admin-sub-fees .table-responsive > table th:first-child'));
   assert.ok(polishCss.includes('#admin-fees-manager-mount .table-responsive > table td:first-child'));

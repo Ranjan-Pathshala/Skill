@@ -1924,7 +1924,7 @@ export function renderKeystrokeLatencyHeatmap() {
       });
     }
 
-export function seedRichDemoDataIfNeeded() {
+export function ensurePortalDataArrays() {
       if (!Array.isArray(portalState.materialsData)) portalState.materialsData = [];
       if (!Array.isArray(portalState.subtabsData)) portalState.subtabsData = [];
       if (!Array.isArray(portalState.allTestHistoryList)) portalState.allTestHistoryList = [];

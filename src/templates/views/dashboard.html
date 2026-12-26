@@ -1,20 +1,20 @@
 <section id="view-dashboard" class="app-view" style="display: none;">
-      <!-- Requirement #1: Mandatory In-Portal Dual Email + Free WhatsApp Mobile Verification Hub for Existing & New Accounts -->
+      <!-- Mandatory In-Portal Email & Mobile Verification Hub (Free Email OTP) -->
       <div id="unverified-email-lock-banner" class="rp-verify-lock-banner" style="display: none; margin-bottom: 18px; padding: 18px 20px; border-radius: 14px; border: 2px solid #f59e0b; box-shadow: 0 10px 26px rgba(245, 158, 11, 0.16);">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px;">
           <div style="flex: 1; min-width: min(100%, 260px);">
             <div style="display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: rgba(220, 38, 38, 0.14); color: var(--danger); font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">
-              <i class="fa-solid fa-shield-halved"></i> Existing User Verification Hub • Email &amp; Free WhatsApp Mobile OTP
+              <i class="fa-solid fa-shield-halved"></i> Account Verification Hub • Free Email OTP
             </div>
             <h3 style="margin: 0 0 6px 0; font-size: 17px; font-weight: 800; color: var(--secondary);">
               Verify Your Email (<span id="unverified-lock-user-email" style="color: var(--primary);">user@email.com</span>) &amp; Mobile (<span id="unverified-lock-user-mobile" style="color: var(--success);">10-digit Mobile</span>)
             </h3>
             <p style="margin: 0 0 8px 0; font-size: 12.5px; color: var(--text-muted); line-height: 1.55;">
-              Existing &amp; new users can verify both their Email ID and Mobile Number (100% Free of Cost via WhatsApp OTP) below to earn Verified badges on both and unlock all portal tabs.
+              Verify your Email ID and Mobile Number below (codes are sent free of cost to your registered email) to earn Verified badges and unlock all portal tabs.
             </p>
             <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
               <span id="banner-email-verify-pill" class="verified-pill-badge is-unverified">📧 Email: Unverified</span>
-              <span id="banner-mobile-verify-pill" class="verified-pill-badge is-unverified">📱 Mobile (WhatsApp): Unverified</span>
+              <span id="banner-mobile-verify-pill" class="verified-pill-badge is-unverified">📱 Mobile: Unverified</span>
             </div>
             <div id="unverified-email-otp-hint" style="display: none; margin-top: 8px; padding: 7px 12px; border-radius: 8px; background: rgba(16, 185, 129, 0.14); border: 1px dashed #10b981; color: var(--success); font-size: 12px; font-weight: 800;"></div>
             <div id="unverified-wa-otp-card" class="wa-free-otp-card" style="display: none; margin-top: 8px;"></div>
@@ -22,14 +22,14 @@
           <div style="background: var(--surface, #ffffff); border: 1px solid var(--border, #cbd5e1); border-radius: 12px; padding: 12px 14px; min-width: min(100%, 270px); max-width: 420px; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
               <label style="font-size: 11.5px; font-weight: 800; color: var(--secondary, #0f172a); margin: 0;">
-                <i class="fa-solid fa-key" style="color: #2563eb;"></i> Dual Verification OTPs:
+                <i class="fa-solid fa-key" style="color: #2563eb;"></i> Verification OTPs:
               </label>
               <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 26px;" onclick="sendInPortalEmailVerificationOtp()">
-                <i class="fa-solid fa-paper-plane"></i> Send Email + Free WhatsApp OTP
+                <i class="fa-solid fa-paper-plane"></i> Send Verification OTP
               </button>
             </div>
             <input type="text" id="inportal-email-verify-otp-input" class="form-control" maxlength="6" placeholder="📧 6-Digit Email OTP" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="letter-spacing: 3px; font-weight: 900; text-align: center; font-size: 14px; padding: 6px 10px;">
-            <input type="text" id="inportal-wa-verify-otp-input" class="form-control" maxlength="6" placeholder="📲 6-Digit Free WhatsApp OTP" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="letter-spacing: 3px; font-weight: 900; text-align: center; font-size: 14px; padding: 6px 10px; border-color: #10b981;">
+            <input type="text" id="inportal-wa-verify-otp-input" class="form-control" maxlength="6" placeholder="📱 6-Digit Mobile OTP (via Email)" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="display: none; letter-spacing: 3px; font-weight: 900; text-align: center; font-size: 14px; padding: 6px 10px; border-color: #10b981;">
             <div style="display: flex; gap: 6px; flex-wrap: wrap;">
               <button type="button" class="btn btn-primary btn-sm" style="flex: 1 1 140px; padding: 8px 12px; font-weight: 800; background: linear-gradient(135deg, #2563eb 0%, #16a34a 100%);" onclick="verifyInPortalEmailOtpNow()">
                 <i class="fa-solid fa-check-double"></i> Verify &amp; Unlock

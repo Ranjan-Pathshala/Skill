@@ -7,6 +7,7 @@
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { onDomReady } from '../core/domReady.ts';
+import { isKnownStaticHost, resolveStandaloneBackendUrl } from '../core/config.ts';
 import { ADMIN_LEADERBOARD_PER_PAGE, ADMIN_USERS_PER_PAGE, DEFAULT_LOGO_URL, apiCall, forceSingleDeviceLogout, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, normalizeSubtabRecord, normalizeUserRecord, populateEvalCategoryDropdown, rpWithActionLock, saveFastPortalCache, showToast, singleSessionChannel } from './apiAndCore.js';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, evaluateMaintenanceWindowClient, getMaintenanceConfig, getWorkingTabsUnderMaintenance, isTabUnderMaintenance, isUserEmailAlreadyVerified, isUserMobileAlreadyVerified, pushPortalNotification, saveMaintenanceConfigToStorage, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
@@ -19,6 +20,7 @@ import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage, sanitizeFastCacheValue, sanitizeMaterialForStorage } from '../utils/loadingStability.ts';
 import { readFileAsDataUrlSafe, readFileAsTextSafe } from '../utils/fileReadHelpers.ts';
+import { compressImageFileToDataUrl } from '../utils/imageCompress.ts';
 import { resolveMonitoredBatchesForUser } from '../utils/batchMonitorRole.ts';
 import {
   CANNED_SUPPORT_REPLIES,
@@ -203,6 +205,9 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
   if (!portalState.currentUser || (__adminRole !== 'admin' && __adminRole !== 'superadmin')) {
     return { success: false, skipped: true };
   }
+  if (typeof window.hasActivePortalSession === 'function' && !window.hasActivePortalSession(portalState.currentUser)) {
+    return { success: false, skipped: true, sessionInvalid: true, message: 'Session expired. Please sign in again.' };
+  }
   const forceFresh = Boolean(options && options.forceFresh === true);
   const isSilentCheck = silentOrForce === true && !forceFresh;
   // Seed immediately from fast local cache and already-loaded globalData so Admin paints in 0ms
@@ -256,6 +261,7 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
         _lastAdminDataLoadedAt = Date.now();
         _hasLoadedAdminDataOnce = true;
         window._rpAdminDataLoadedOnce = true;
+        try { setTimeout(() => refreshFreeHostQuotaBar(false), 150); } catch (_qAutoErr) {}
         const prevAdminData = (portalState.adminData && typeof portalState.adminData === 'object') ? portalState.adminData : {};
         const existingLocalLogs = Array.isArray(prevAdminData.logs) ? prevAdminData.logs : [];
         // Preserve already-hydrated lazy subtab slices (e.g., books, bookOrders) when refreshing core Admin data
@@ -1135,8 +1141,8 @@ export function triggerAdminRenderer(subTab) {
     if (typeof window.renderSavedWhatsAppGroupConfigSummary === 'function') {
       try { window.renderSavedWhatsAppGroupConfigSummary(); } catch (_e) {}
     }
-    if (typeof window.loadAdminWhatsAppGatewayConfig === 'function') {
-      try { window.loadAdminWhatsAppGatewayConfig(); } catch (_e) {}
+    if (typeof window.syncMandatoryMobileVerificationUI === 'function' && portalState.globalData?.mandatoryMobileVerification !== undefined) {
+      try { window.syncMandatoryMobileVerificationUI(Boolean(portalState.globalData.mandatoryMobileVerification)); } catch (_e) {}
     }
     if (typeof window.syncWeeklyAutoBadgesUI === 'function') {
       try { window.syncWeeklyAutoBadgesUI(); } catch (_e) {}
@@ -6029,6 +6035,9 @@ export function renderAdminUsers() {
       const activeRoleLow = activeRole !== 'ALL' ? activeRole.toLowerCase() : '';
       const activeStatusLow = activeStatus !== 'ALL' && activeStatus !== 'unverified' ? activeStatus.toLowerCase() : '';
 
+      const modeFilterSelect = document.getElementById('admin-filter-user-work-mode');
+      const activeMode = modeFilterSelect ? modeFilterSelect.value : 'ALL';
+
       const users = allUsersRaw.filter(u => {
         if (search) {
           const name = String(u.Name ?? '').toLowerCase();
@@ -6040,11 +6049,23 @@ export function renderAdminUsers() {
             return false;
           }
         }
-        if (activeRoleLow && String(u.Role || u.role || '').toLowerCase() !== activeRoleLow) return false;
+        const rowRoleLow = String(u.Role || u.role || '').toLowerCase();
+        if (activeRoleLow && rowRoleLow !== activeRoleLow) return false;
         if (activeStatus === 'unverified') {
           if (safeEmailVer(u) && safeMobVer(u)) return false;
         } else if (activeStatusLow && String(u.Status ?? 'active').toLowerCase() !== activeStatusLow) {
           return false;
+        }
+        if (activeMode && activeMode !== 'ALL') {
+          const uMode = String(u.WorkMode || u.workMode || '').trim();
+          const isStaffUser = rowRoleLow === 'admin' || (typeof getUserMonitorBatchesList === 'function' && getUserMonitorBatchesList(u.UserID).length > 0);
+          const hasPaidBatch = getCachedUserBatches(u).some(b => {
+            const bl = String(b || '').trim().toLowerCase();
+            return bl && bl !== 'rp-trail' && bl !== 'rp-trial' && bl !== 'free' && bl !== 'all';
+          });
+          if (activeMode === 'STAFF_FREE_ONLY' && (!isStaffUser || hasPaidBatch)) return false;
+          if (activeMode === 'STAFF_PAID' && (!isStaffUser || !hasPaidBatch)) return false;
+          if (['Online', 'Offline', 'Both'].includes(activeMode) && uMode !== activeMode) return false;
         }
         if (activeBatch === 'MONITORS_ONLY') {
           if (!(typeof getUserMonitorBatchesList === 'function' && getUserMonitorBatchesList(u.UserID).length > 0)) return false;
@@ -6166,6 +6187,32 @@ export function renderAdminUsers() {
                 <strong style="color:var(--secondary); font-size:13px;">${safeEscape(uName)}</strong>
                 ${monitorBatchesForUser.length > 0 ? `<span style="background:rgba(245,158,11,0.16); color:#b45309; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">🎖️ Monitor</span>` : ''}
                 ${hasAllAccess ? `<span style="background:rgba(16,185,129,0.15); color:#047857; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">★ All-Access</span>` : ''}
+                ${(() => {
+                  const wmRaw = String(u.WorkMode || u.workMode || '').trim();
+                  const wsRaw = String(u.WorkShift || u.workShift || '').trim();
+                  const parts = [];
+                  if (wmRaw) {
+                    const wmLow = wmRaw.toLowerCase();
+                    const wmBg = wmLow === 'online' ? 'rgba(2,132,199,0.12)' : (wmLow === 'offline' ? 'rgba(100,116,139,0.15)' : 'rgba(124,58,237,0.12)');
+                    const wmCol = wmLow === 'online' ? '#0284c7' : (wmLow === 'offline' ? '#475569' : '#7c3aed');
+                    parts.push(`<span style="background:${wmBg}; color:${wmCol}; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">${safeEscape(wmRaw)}</span>`);
+                  }
+                  if (wsRaw) {
+                    parts.push(`<span style="background:rgba(15,23,42,0.08); color:var(--text-muted); padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700;" title="Staff Shift / Center">${safeEscape(wsRaw)}</span>`);
+                  }
+                  return parts.join(' ');
+                })()}
+                ${(() => {
+                  const isStaffRow = uRole === 'admin' || monitorBatchesForUser.length > 0;
+                  if (!isStaffRow) return '';
+                  const hasPaidBatch = userBatchesList.some(b => {
+                    const bl = String(b || '').trim().toLowerCase();
+                    return bl && bl !== 'rp-trail' && bl !== 'rp-trial' && bl !== 'free' && bl !== 'all';
+                  });
+                  return hasPaidBatch
+                    ? `<span style="background:rgba(16,185,129,0.14); color:#047857; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">Staff · Paid Batch</span>`
+                    : `<span style="background:rgba(245,158,11,0.15); color:#b45309; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">Staff · RP-Trial Only</span>`;
+                })()}
                 ${feeStatusLabel ? `<span style="background:rgba(79,70,229,0.1); color:#4f46e5; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700;">${safeEscape(feeStatusLabel)}</span>` : ''}
               </div>
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:3px;">
@@ -6681,6 +6728,15 @@ export function openAdminEditUserModal(userId, focusPassword) {
         if (mv) {
           try { mv.checked = Boolean(u.MobileVerified === true || u.mobileVerified === true || (typeof isUserMobileAlreadyVerified === 'function' && isUserMobileAlreadyVerified(u))); } catch (e) { mv.checked = false; }
         }
+        const wmSel = document.getElementById('admin-edit-user-work-mode');
+        if (wmSel) {
+          const curWm = String(u.WorkMode || u.workMode || '').trim();
+          wmSel.value = ['Online', 'Offline', 'Both'].includes(curWm) ? curWm : '';
+        }
+        const wsInp = document.getElementById('admin-edit-user-work-shift');
+        if (wsInp) {
+          wsInp.value = String(u.WorkShift || u.workShift || '').trim();
+        }
         modal.style.display = 'flex';
         setTimeout(() => {
           if (focusPassword && passInput) passInput.focus();
@@ -6729,6 +6785,9 @@ export async function saveAdminEditedUserDetails() {
         const emailVerified = Boolean(document.getElementById('admin-edit-user-email-ver')?.checked);
         const mobileVerified = Boolean(document.getElementById('admin-edit-user-mobile-ver')?.checked);
 
+        const workMode = String(document.getElementById('admin-edit-user-work-mode')?.value || '').trim();
+        const workShift = String(document.getElementById('admin-edit-user-work-shift')?.value || '').trim().slice(0, 60);
+
         if (!userId) return showToast('Missing User ID — please re-open the modal.');
         if (!name || name.length < 2) return showToast('Please enter a valid Full Name (at least 2 characters).');
         if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showToast('Please enter a valid Email ID.');
@@ -6748,7 +6807,9 @@ export async function saveAdminEditedUserDetails() {
           parentEmail: parentEmail || email,
           newPassword: newPassword || undefined,
           emailVerified,
-          mobileVerified
+          mobileVerified,
+          workMode,
+          workShift
         });
         if (res && res.success) {
           if (newPassword) {
@@ -6771,6 +6832,10 @@ export async function saveAdminEditedUserDetails() {
                 emailVerified: emailVerified,
                 MobileVerified: mobileVerified,
                 mobileVerified: mobileVerified,
+                WorkMode: workMode,
+                workMode: workMode,
+                WorkShift: workShift,
+                workShift: workShift,
                 PasswordIsHashed: true
               };
             }
@@ -6830,7 +6895,7 @@ export function handleUserRoleSelectChange(userId, newRole, status, userName, ex
         return;
       }
       if (newRole === 'admin' && isSuperAdmin) {
-        openSuperadminPermissionsModal(userId, userName, newRole, status, existingPerms || 'ALL', existingStudentPerms || 'ALL');
+        openSuperadminPermissionsModal(userId, userName, newRole, status, existingPerms || '', existingStudentPerms || 'ALL');
       } else {
         updateUserRole(userId, newRole, status, newRole === 'superadmin' ? 'ALL' : '', existingStudentPerms || 'ALL');
       }
@@ -7877,6 +7942,7 @@ export function renderAdminLogs() {
         violationEl.innerText = String(vCount);
       }
       renderAdminStaffAccountabilitySummary();
+      refreshFreeHostQuotaBar();
       if (!tbody) return;
       tbody.innerHTML = '';
       
@@ -8095,125 +8161,476 @@ export async function executeBulkStudentPromotionWizard() {
     }
 window.executeBulkStudentPromotionWizard = executeBulkStudentPromotionWizard;
 
-let _adminProctorPollTimer = null;
-
-export function stopAdminProctoringAutoPoll() {
-      if (_adminProctorPollTimer) {
-        clearInterval(_adminProctorPollTimer);
-        _adminProctorPollTimer = null;
-      }
-      const btn = document.getElementById('admin-proctor-autopoll-btn');
-      if (btn) btn.innerHTML = '<i class="fa-solid fa-play"></i> Auto-Poll (8s)';
+export function auditStaffBatchCompliance() {
+  const box = document.getElementById('admin-staff-batch-audit-result');
+  const allUsers = Array.isArray(portalState.adminData?.users) ? portalState.adminData.users : [];
+  const feeLedger = Array.isArray(portalState.adminData?.feeLedger) ? portalState.adminData.feeLedger : (Array.isArray(portalState.globalData?.feeRecords) ? portalState.globalData.feeRecords : []);
+  const approvedFeeUserIds = new Set(
+    feeLedger
+      .filter((r) => String(r?.Status || r?.status || '').toLowerCase().includes('approv'))
+      .map((r) => String(r?.UserID || r?.userId || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const flagged = [];
+  let totalStaff = 0;
+  allUsers.forEach((u) => {
+    const rLow = String(u?.Role || u?.role || '').toLowerCase().trim();
+    const uid = String(u?.UserID || u?.userId || '').trim();
+    const isMon = typeof getUserMonitorBatchesList === 'function' && getUserMonitorBatchesList(uid).length > 0;
+    if (rLow !== 'admin' && !isMon) return;
+    totalStaff += 1;
+    const batches = typeof getUserAssignedBatchesList === 'function'
+      ? getUserAssignedBatchesList(uid, u?.Batch || u?.batch)
+      : [String(u?.Batch || u?.batch || 'RP-Trail')];
+    const paidBatches = batches.filter((b) => {
+      const bl = String(b || '').trim().toLowerCase();
+      return bl && bl !== 'rp-trail' && bl !== 'rp-trial' && bl !== 'free' && bl !== 'all';
+    });
+    if (paidBatches.length > 0 && !approvedFeeUserIds.has(uid.toLowerCase())) {
+      flagged.push({ uid, name: u?.Name || uid, role: rLow === 'admin' ? 'Admin' : 'Monitor', paidBatches });
     }
-if (typeof window !== 'undefined') {
-      window.stopAdminProctoringAutoPoll = stopAdminProctoringAutoPoll;
-    }
-
-export async function refreshAdminLiveProctoringMonitor() {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      if (portalState.activeTab !== 'admin') {
-        stopAdminProctoringAutoPoll();
-        return;
-      }
-      const badge = document.getElementById('admin-proctor-live-count-badge');
-      const details = document.getElementById('admin-proctor-live-details');
-      if (!badge || !details) return;
-      try {
-        if (window._rpGasProxyUnavailable || (typeof window.isKnownStaticHost === 'function' && window.isKnownStaticHost())) {
-          stopAdminProctoringAutoPoll();
-          badge.textContent = 'Cloud Mode';
-          badge.style.background = 'rgba(100,116,139,0.12)';
-          badge.style.color = '#64748b';
-          details.innerHTML = `<span style="color:var(--text-muted);">Live proctoring telemetry is unavailable in standard cloud mode.</span>`;
-          return;
-        }
-        const u = portalState.currentUser;
-        if (!u || !u.userId || (!u.sessionToken && !u._cookieSession)) return;
-        const hbCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const hbTimer = hbCtrl ? setTimeout(() => { try { hbCtrl.abort(); } catch (_e) {} }, 8000) : null;
-        const hbHeaders = { 'x-rp-user-id': String(u.userId) };
-        if (u.sessionToken) hbHeaders['x-rp-session-token'] = String(u.sessionToken);
-        let resp;
-        try {
-          resp = await fetch('/api/proctoring-heartbeat', {
-            credentials: 'same-origin',
-            headers: hbHeaders,
-            ...(hbCtrl ? { signal: hbCtrl.signal } : {})
-          });
-        } finally {
-          if (hbTimer) clearTimeout(hbTimer);
-        }
-        if (!resp || !resp.ok) {
-          if (resp && (resp.status === 404 || resp.status === 405)) {
-            window._rpGasProxyUnavailable = true;
-            window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-            try {
-              const origin = String(window.location?.origin || '').trim();
-              if (origin) {
-                sessionStorage.setItem('rp_gas_proxy_unavail_v1', origin);
-                localStorage.setItem('rp_gas_proxy_unavail_v1', JSON.stringify({ origin, exp: Date.now() + 24 * 60 * 60 * 1000 }));
-              }
-            } catch (_sErr) {}
-            stopAdminProctoringAutoPoll();
-            badge.textContent = 'Cloud Mode';
-            badge.style.background = 'rgba(100,116,139,0.12)';
-            badge.style.color = '#64748b';
-            details.innerHTML = `<span style="color:var(--text-muted);">Live proctoring telemetry is unavailable in standard cloud mode.</span>`;
-            return;
-          }
-          if (resp && resp.status === 403) {
-            stopAdminProctoringAutoPoll();
-            badge.textContent = 'Admin Only';
-            return;
-          }
-          badge.textContent = 'Auth Required';
-          return;
-        }
-        const data = await resp.json();
-        const total = Number(data?.totalActive || 0);
-        badge.textContent = `${total} Active Now`;
-        badge.style.background = total > 0 ? 'rgba(16,185,129,0.16)' : 'rgba(100,116,139,0.12)';
-        badge.style.color = total > 0 ? '#059669' : '#64748b';
-        const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
-        if (candidates.length === 0) {
-          details.innerHTML = `<span style="color:var(--text-muted);">No students are currently inside a live exam right now. Last checked: ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>`;
-          return;
-        }
-        details.innerHTML = `
-          <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-            ${Object.values(data.byTest || {}).map((t) => `<span style="padding:3px 9px; border-radius:7px; background:rgba(37,99,235,0.1); color:var(--primary); font-weight:800; font-size:11.5px;">${escapeHtml(t.title || 'Live Exam')}: ${t.count} active</span>`).join('')}
+  });
+  if (box) {
+    box.style.display = 'block';
+    if (flagged.length === 0) {
+      box.style.background = 'rgba(16,185,129,0.08)';
+      box.style.borderColor = 'rgba(16,185,129,0.35)';
+      box.innerHTML = `<strong style="color:#047857;"><i class="fa-solid fa-circle-check"></i> All Clear:</strong> Checked ${totalStaff} staff account${totalStaff === 1 ? '' : 's'} — no Admin/Monitor holds an unpaid paid batch.`;
+    } else {
+      box.style.background = 'rgba(245,158,11,0.1)';
+      box.style.borderColor = 'rgba(245,158,11,0.45)';
+      const isSa = String(portalState.currentUser?.role || '').toLowerCase().trim() === 'superadmin';
+      box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+          <strong style="color:#b45309;"><i class="fa-solid fa-triangle-exclamation"></i> ${flagged.length} staff account${flagged.length === 1 ? '' : 's'} hold paid batch(es) without an approved fee record:</strong>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="const m=document.getElementById('admin-filter-user-work-mode'); if(m){m.value='STAFF_PAID'; currentAdminUserPage=1; renderAdminUsers();}">Filter These Staff</button>
+            ${isSa ? `<button type="button" class="btn btn-sm" style="background:#dc2626; color:#fff; border:none; font-weight:700;" onclick="revokeUnpaidStaffBatchesNow()">Revoke Unpaid Batches</button>` : ''}
           </div>
-          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px;">
-            ${candidates.map((c) => `
-              <div style="padding:8px 10px; border-radius:8px; border:1px solid ${Number(c.tabSwitches || 0) > 0 ? 'rgba(220,38,38,0.45)' : 'var(--border)'}; background:var(--background); font-size:11.5px;">
-                <div style="font-weight:800; color:var(--secondary);">${escapeHtml(c.userName || c.userId)} <span style="font-weight:600; color:var(--text-muted);">(${escapeHtml(c.batch || 'RP-Trail')})</span></div>
-                <div style="color:var(--text-muted); margin-top:2px;">Exam: ${escapeHtml(c.liveTestTitle || 'Live Exam')}</div>
-                <div style="margin-top:2px; font-weight:800; color:${Number(c.tabSwitches || 0) > 0 ? '#dc2626' : '#059669'};">Tab Switches: ${Number(c.tabSwitches || 0)} · Active ${Number(c.secondsSinceSeen || 0)}s ago</div>
-              </div>`).join('')}
-          </div>`;
-      } catch (_e) {
-        details.innerHTML = `<span style="color:var(--text-muted);">Live proctoring telemetry is ready when the portal server is online.</span>`;
-      }
+        </div>
+        <div style="display:flex; flex-direction:column; gap:3px;">
+          ${flagged.map((f) => `<span>• <strong>${escapeHtml(f.name)}</strong> (${escapeHtml(f.role)}, ${escapeHtml(f.uid)}) — ${escapeHtml(f.paidBatches.join(', '))}</span>`).join('')}
+        </div>`;
     }
-window.refreshAdminLiveProctoringMonitor = refreshAdminLiveProctoringMonitor;
+  }
+  if (typeof showToast === 'function') {
+    showToast(flagged.length === 0
+      ? `✅ Staff batch audit clean (${totalStaff} checked).`
+      : `⚠️ Found ${flagged.length} staff with paid batch(es) & no approved fee record.`);
+  }
+}
 
-export function toggleAdminProctoringAutoPoll() {
-      const btn = document.getElementById('admin-proctor-autopoll-btn');
-      if (_adminProctorPollTimer) {
-        stopAdminProctoringAutoPoll();
-        return;
+export async function revokeUnpaidStaffBatchesNow() {
+  if (!_requireSuperadminAction('revoke unpaid staff batches')) return;
+  const ok = typeof window.rpConfirmAsync === 'function'
+    ? await window.rpConfirmAsync('Reset all Admin/Monitor accounts holding paid batches without an approved fee record back to the free RP-Trail batch?', 'Revoke Unpaid Staff Batches')
+    : true;
+  if (!ok) return;
+  const res = await apiCall('revokeUnpaidStaffBatches', {}, false);
+  if (res && res.success) {
+    if (typeof showToast === 'function') showToast(`✅ ${res.message || 'Done'}`);
+    if (typeof loadAdminData === 'function') await loadAdminData(true);
+    auditStaffBatchCompliance();
+  } else if (typeof showToast === 'function') {
+    showToast(`⚠️ ${res?.message || 'Could not revoke unpaid staff batches.'}`);
+  }
+}
+
+let _lastFreeHostQuotaFetchAt = 0;
+export function refreshFreeHostQuotaBar(forceLive = false) {
+  const el = document.getElementById('admin-free-host-quota-summary');
+  const verBadge = document.getElementById('admin-backend-version-badge');
+  if (!el) return;
+  const usersCount = Array.isArray(portalState.adminData?.users) ? portalState.adminData.users.length : 0;
+  const logsCount = Array.isArray(portalState.adminData?.logs) ? portalState.adminData.logs.length : 0;
+  const historyCount = Array.isArray(portalState.adminData?.testHistory) ? portalState.adminData.testHistory.length : 0;
+  const matsCount = Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials.length : 0;
+  el.innerHTML = `<i class="fa-solid fa-gauge-high" style="color:#059669;"></i> Free Hosting Sheet Load: <strong>${usersCount}</strong> users · <strong>${matsCount}</strong> materials · <strong>${logsCount}</strong> active logs · <strong>${historyCount}</strong> test records`;
+
+  const shouldFetchLive = forceLive || (Date.now() - _lastFreeHostQuotaFetchAt > 60000);
+  if (!shouldFetchLive || typeof apiCall !== 'function') return;
+  const roleLow = String(portalState.currentUser?.role || '').toLowerCase().trim();
+  if (roleLow !== 'admin' && roleLow !== 'superadmin') return;
+  _lastFreeHostQuotaFetchAt = Date.now();
+  apiCall('getFreeHostHealthAndQuota', {}, true).then((res) => {
+    const mismatchBanner = document.getElementById('admin-schema-mismatch-banner');
+    const mismatchText = document.getElementById('admin-schema-mismatch-text');
+    const meterWrap = document.getElementById('admin-daily-email-quota-meter');
+    const meterLabel = document.getElementById('admin-daily-email-quota-label');
+    const meterPct = document.getElementById('admin-daily-email-quota-pct');
+    const meterFill = document.getElementById('admin-daily-email-quota-fill');
+
+    if (!res || !res.success) {
+      if (verBadge) {
+        verBadge.textContent = 'Redeploy Code.gs needed';
+        verBadge.style.background = 'rgba(245,158,11,0.18)';
+        verBadge.style.color = '#b45309';
       }
-      refreshAdminLiveProctoringMonitor();
-      if (window._rpGasProxyUnavailable || (typeof window.isKnownStaticHost === 'function' && window.isKnownStaticHost())) {
-        return;
+      if (mismatchBanner) mismatchBanner.style.display = 'flex';
+      if (mismatchText) {
+        mismatchText.innerHTML = `<i class="fa-solid fa-code-branch" style="color: #d97706; margin-right: 6px;"></i>Apps Script backend needs redeploying as a new Web App version to match this portal.`;
       }
-      _adminProctorPollTimer = setInterval(() => {
-        if (document.hidden || portalState.activeTab !== 'admin') return;
-        refreshAdminLiveProctoringMonitor();
-      }, 8000);
-      if (btn) btn.innerHTML = '<i class="fa-solid fa-stop" style="color:#dc2626;"></i> Stop Live Poll';
+      return;
     }
-window.toggleAdminProctoringAutoPoll = toggleAdminProctoringAutoPoll;
+    const mailRem = typeof res.mailRemainingQuota === 'number' && res.mailRemainingQuota >= 0 ? res.mailRemainingQuota : null;
+    const mailLim = Number(res.emailDailyLimitHint) || (mailRem !== null && mailRem > 100 ? 1500 : 100);
+    const mailStr = mailRem !== null ? ` · Email Quota: <strong>${mailRem}</strong>/~${mailLim} left` : '';
+    const cellStr = typeof res.cellUsagePct === 'number' ? ` · Sheet Cells: <strong>${res.cellUsagePct}%</strong>` : '';
+    const bkpStr = res.weeklyBackupTriggerActive
+      ? ' · <span style="color:#047857;">Backup ✓</span>'
+      : ' · <span style="color:#b45309;">Backup Trigger Off</span>';
+    el.innerHTML = `<i class="fa-solid fa-gauge-high" style="color:#059669;"></i> <strong>${usersCount}</strong> users · <strong>${matsCount}</strong> mats · <strong>${logsCount}</strong> logs · <strong>${historyCount}</strong> tests${mailStr}${cellStr}${bkpStr}`;
+
+    if (meterWrap && meterFill && meterLabel && meterPct && mailRem !== null) {
+      const pctLeft = Math.min(100, Math.max(0, Math.round((mailRem / Math.max(1, mailLim)) * 100)));
+      const qColor = pctLeft <= 15 ? '#dc2626' : (pctLeft <= 35 ? '#d97706' : '#059669');
+      meterWrap.style.display = 'block';
+      meterLabel.textContent = `Daily Email Quota: ${mailRem.toLocaleString('en-IN')} / ~${mailLim.toLocaleString('en-IN')} remaining (${mailLim >= 1000 ? 'Workspace tier' : 'Free Gmail tier'})`;
+      meterPct.textContent = `${pctLeft}% left`;
+      meterPct.style.color = qColor;
+      meterFill.style.width = `${pctLeft}%`;
+      meterFill.style.background = qColor;
+    }
+
+    const expectedVer = window.EXPECTED_BACKEND_SCHEMA_VERSION || '';
+    const actualVer = String(res.backendSchemaVersion || '');
+    const matched = Boolean(expectedVer && actualVer && actualVer === expectedVer);
+    if (verBadge) {
+      verBadge.textContent = matched ? `Backend: Up to date (${actualVer})` : `Redeploy Code.gs (${actualVer || 'old'})`;
+      verBadge.style.background = matched ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.18)';
+      verBadge.style.color = matched ? '#047857' : '#b45309';
+    }
+    if (mismatchBanner) {
+      mismatchBanner.style.display = (!matched && expectedVer) ? 'flex' : 'none';
+      if (!matched && mismatchText) {
+        mismatchText.innerHTML = `<i class="fa-solid fa-code-branch" style="color: #d97706; margin-right: 6px;"></i>Backend version mismatch: deployed <code>${escapeHtml(actualVer || 'old')}</code>, expected <code>${escapeHtml(expectedVer)}</code>. Redeploy <code>backend/Code.gs</code> as a new Web App version.`;
+      }
+    }
+  }).catch(() => {});
+}
+
+const ADMIN_JOB_PRESETS = {
+  'content-uploader': {
+    label: 'Content Uploader',
+    subtabs: ['content'],
+    uploadTypes: ['pdf', 'word', 'audio', 'pitman', 'typingtest', 'learningtyping', 'videocourse', 'cbttest', 'video', 'homework', 'announcement']
+  },
+  'outline-doubt': {
+    label: 'Outline & Doubt Checker',
+    subtabs: ['outline-replies', 'feedback-admin'],
+    uploadTypes: []
+  },
+  'book-store': {
+    label: 'Book Store & Dispatch',
+    subtabs: ['books'],
+    uploadTypes: []
+  },
+  'fee-verifier': {
+    label: 'Fee Verifier',
+    subtabs: ['fees'],
+    uploadTypes: []
+  },
+  'live-test-mgr': {
+    label: 'Live Test Manager',
+    subtabs: ['livetests', 'evaluation'],
+    uploadTypes: ['audio', 'typingtest', 'cbttest']
+  },
+  'attendance-hall': {
+    label: 'Attendance / Offline Hall Staff',
+    subtabs: ['attendance-matrix'],
+    uploadTypes: []
+  }
+};
+
+export function applyAdminJobPreset(presetKey) {
+  const preset = ADMIN_JOB_PRESETS[String(presetKey || '').trim()];
+  if (!preset) return;
+  const subSet = new Set(preset.subtabs.map((s) => s.toLowerCase()));
+  document.querySelectorAll('#superadmin-permissions-modal .admin-perm-chk').forEach((chk) => {
+    if (!chk.disabled) chk.checked = subSet.has(String(chk.value || '').trim().toLowerCase());
+  });
+  const typeSet = new Set((preset.uploadTypes || []).map((t) => normalizeUploadMaterialTypeKey(t)));
+  document.querySelectorAll('#superadmin-permissions-modal .admin-upload-type-chk').forEach((chk) => {
+    if (!chk.disabled) chk.checked = typeSet.has(normalizeUploadMaterialTypeKey(chk.value));
+  });
+  document.querySelectorAll('#superadmin-permissions-modal .admin-job-preset-btn').forEach((btn) => {
+    const active = btn.getAttribute('data-preset') === presetKey;
+    btn.style.background = active ? 'var(--primary)' : '';
+    btn.style.color = active ? '#fff' : '';
+    btn.style.borderColor = active ? 'var(--primary)' : '';
+  });
+  if (typeof showToast === 'function') {
+    showToast(`Applied "${preset.label}" preset (${preset.subtabs.length} admin tab${preset.subtabs.length === 1 ? '' : 's'}). Review & save.`);
+  }
+}
+
+function resolveCurrentStaffJobTag() {
+  const u = portalState?.currentUser;
+  if (!u) return 'General Shift';
+  const roleLow = String(u.role || u.Role || '').toLowerCase().trim();
+  if (roleLow === 'superadmin') return 'Superadmin (Owner)';
+  if (roleLow === 'monitor' || roleLow === 'batch_monitor') return 'Batch Monitor';
+  const rawPerms = String(u.adminPermissions || u.AdminPermissions || '').trim();
+  if (!rawPerms || rawPerms.toUpperCase() === 'ALL') return 'Full Operations Admin';
+  const permSet = new Set(rawPerms.split(/[,;|]+/).map((s) => s.trim().toLowerCase()).filter(Boolean));
+  for (const preset of Object.values(ADMIN_JOB_PRESETS)) {
+    if (preset.subtabs.length === permSet.size && preset.subtabs.every((s) => permSet.has(s))) {
+      return preset.label;
+    }
+  }
+  return Array.from(permSet).slice(0, 2).join(' + ') || 'Staff Duty';
+}
+
+function formatShiftMinutes(mins) {
+  const m = Math.max(0, Math.round(Number(mins) || 0));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem ? `${h}h ${rem}m` : `${h}h`;
+}
+
+let _staffShiftsLoadedAt = 0;
+let _lastStaffShiftLogs = [];
+
+export async function openMyStaffShiftModal() {
+  const modal = document.getElementById('staff-my-shift-modal');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  const tagEl = document.getElementById('my-shift-tag');
+  if (tagEl && !tagEl.value.trim()) tagEl.value = resolveCurrentStaffJobTag();
+  await loadStaffAttendanceLogs(true);
+}
+
+export function closeMyStaffShiftModal() {
+  const modal = document.getElementById('staff-my-shift-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+export async function loadStaffAttendanceLogs(force = false) {
+  const box = document.getElementById('staff-shift-logs-container');
+  const summaryBox = document.getElementById('staff-shift-monthly-summary');
+  const activeBanner = document.getElementById('staff-shift-active-banner');
+  const myBanner = document.getElementById('my-shift-active-banner');
+  const btnIn = document.getElementById('btn-staff-checkin');
+  const btnOut = document.getElementById('btn-staff-checkout');
+  const myBtnIn = document.getElementById('btn-my-shift-checkin');
+  const myBtnOut = document.getElementById('btn-my-shift-checkout');
+  const panelTagEl = document.getElementById('staff-shift-tag');
+  const myTagEl = document.getElementById('my-shift-tag');
+  const defaultJobTag = resolveCurrentStaffJobTag();
+  if (panelTagEl && !panelTagEl.value.trim()) panelTagEl.value = defaultJobTag;
+  if (myTagEl && !myTagEl.value.trim()) myTagEl.value = defaultJobTag;
+
+  if (typeof apiCall !== 'function') return;
+  if (!force && box && Date.now() - _staffShiftsLoadedAt < 25000 && box.dataset.loaded === '1') return;
+  _staffShiftsLoadedAt = Date.now();
+  if (box) box.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:10px; text-align:center;"><i class="fa-solid fa-spinner fa-spin"></i> Loading shift log…</div>`;
+  try {
+    const res = await apiCall('getStaffAttendanceLogs', { limit: 60 }, true);
+    if (!res || !res.success) {
+      if (box) box.innerHTML = `<div style="font-size:12px; color:#b45309; padding:10px; text-align:center;">${escapeHtml(res?.message || 'Unable to load staff shifts (redeploy Code.gs if needed).')}</div>`;
+      return;
+    }
+    if (box) box.dataset.loaded = '1';
+    const act = res.myActiveShift;
+    const isActOverdue = Boolean(act && (act.isOverdue || (act.elapsedMinutes && act.elapsedMinutes > 720)));
+    const activeMsg = act
+      ? `Active Shift: ${act.workMode} (${act.shiftTag || defaultJobTag}) since ${new Date(act.checkInAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}${isActOverdue ? ' — Over 12h (forgot check-out?)' : ''}`
+      : '';
+    [activeBanner, myBanner].forEach((b) => {
+      if (!b) return;
+      if (act) {
+        b.style.display = 'block';
+        b.style.background = isActOverdue ? 'rgba(245,158,11,0.14)' : 'rgba(16,185,129,0.12)';
+        b.style.border = isActOverdue ? '1px solid rgba(245,158,11,0.45)' : '1px solid rgba(16,185,129,0.35)';
+        b.style.color = isActOverdue ? '#b45309' : '#047857';
+        b.textContent = activeMsg;
+      } else {
+        b.style.display = 'none';
+      }
+    });
+    if (btnIn) btnIn.disabled = Boolean(act);
+    if (btnOut) btnOut.disabled = !act;
+    if (myBtnIn) myBtnIn.disabled = Boolean(act);
+    if (myBtnOut) myBtnOut.disabled = !act;
+
+    const logs = Array.isArray(res.logs) ? res.logs : [];
+    _lastStaffShiftLogs = logs;
+
+    if (summaryBox) {
+      const summary = Array.isArray(res.monthlySummary) ? res.monthlySummary : [];
+      if (summary.length > 0 && res.isManager) {
+        summaryBox.style.display = 'block';
+        summaryBox.innerHTML = `<div style="font-size:11px; font-weight:800; color:var(--secondary); margin-bottom:6px;"><i class="fa-solid fa-calendar-check" style="color:#2563eb;"></i> Monthly Hours Summary (${escapeHtml(res.month || 'Current Month')})</div>
+        <div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:11px;">
+          <thead><tr style="text-align:left; border-bottom:1px solid var(--border); color:var(--text-muted);">
+            <th style="padding:4px 6px;">Staff</th><th style="padding:4px 6px; text-align:right;">Online</th><th style="padding:4px 6px; text-align:right;">Offline</th><th style="padding:4px 6px; text-align:right;">Both</th><th style="padding:4px 6px; text-align:right;">Total</th><th style="padding:4px 6px; text-align:right;">Shifts</th>
+          </tr></thead>
+          <tbody>${summary.map((s) => `<tr style="border-bottom:1px solid var(--border);">
+            <td style="padding:4px 6px; font-weight:700;">${escapeHtml(s.name || s.userId)}${s.overdueCount ? ` <span style="color:#b45309; font-size:10px;" title="Open shift older than 12h">⚠ ${s.overdueCount}</span>` : ''}</td>
+            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.onlineMinutes)}</td>
+            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.offlineMinutes)}</td>
+            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.bothMinutes)}</td>
+            <td style="padding:4px 6px; text-align:right; font-weight:800; color:#047857;">${formatShiftMinutes(s.totalMinutes)}</td>
+            <td style="padding:4px 6px; text-align:right;">${Number(s.shiftsCount || 0)}</td>
+          </tr>`).join('')}</tbody>
+        </table></div>`;
+      } else {
+        summaryBox.style.display = 'none';
+      }
+    }
+
+    if (!box) return;
+    if (logs.length === 0) {
+      box.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:12px; text-align:center;">No staff shifts logged yet. Use Check In to record your shift.</div>`;
+      return;
+    }
+    box.innerHTML = `<table style="width:100%; border-collapse:collapse; font-size:11.5px;">
+      <thead><tr style="background:var(--background); text-align:left; border-bottom:1px solid var(--border);">
+        <th style="padding:6px 8px;">Staff</th><th style="padding:6px 8px;">Mode</th><th style="padding:6px 8px;">Job / Shift</th><th style="padding:6px 8px;">In / Out</th><th style="padding:6px 8px;">Dur</th>
+      </tr></thead>
+      <tbody>${logs.map((l) => {
+        const inTime = l.checkInAt ? new Date(l.checkInAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
+        const overdueFlag = Boolean(l.isOverdue || (l.status === 'CHECKED_IN' && l.elapsedMinutes > 720));
+        const outTime = l.checkOutAt
+          ? new Date(l.checkOutAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+          : overdueFlag
+            ? '<span style="color:#b45309; font-weight:800;">&gt;12h (forgot check-out?)</span>'
+            : '<span style="color:#059669; font-weight:800;">Active</span>';
+        return `<tr style="border-bottom:1px solid var(--border);${overdueFlag ? ' background:rgba(245,158,11,0.06);' : ''}">
+          <td style="padding:6px 8px;"><strong>${escapeHtml(l.name || l.userId)}</strong><br><small style="color:var(--text-muted);">${escapeHtml(l.date)}</small></td>
+          <td style="padding:6px 8px; font-weight:700;">${escapeHtml(l.workMode || 'Online')}</td>
+          <td style="padding:6px 8px;">${escapeHtml(l.shiftTag || '—')}</td>
+          <td style="padding:6px 8px;">${inTime} → ${outTime}</td>
+          <td style="padding:6px 8px;">${l.durationMinutes ? formatShiftMinutes(l.durationMinutes) : '—'}</td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table>`;
+  } catch (_err) {
+    if (box) box.innerHTML = `<div style="font-size:12px; color:#dc2626; padding:10px; text-align:center;">Network error loading staff shifts.</div>`;
+  }
+}
+
+export function exportStaffAttendanceCsv() {
+  if (!_lastStaffShiftLogs.length) {
+    if (typeof showToast === 'function') showToast('Load staff shift logs first before exporting.');
+    return;
+  }
+  const safeCell = (v) => {
+    const s = String(v ?? '');
+    const neutralized = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+    return `"${neutralized.replace(/"/g, '""')}"`;
+  };
+  const header = ['Date', 'UserID', 'Name', 'Role', 'WorkMode', 'JobOrShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Overdue', 'Notes'];
+  const rows = [header.join(',')];
+  _lastStaffShiftLogs.forEach((l) => {
+    rows.push([
+      l.date, l.userId, l.name, l.role, l.workMode, l.shiftTag,
+      l.checkInAt, l.checkOutAt, l.durationMinutes, l.status, l.isOverdue ? 'YES' : 'NO', l.notes
+    ].map(safeCell).join(','));
+  });
+  const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `staff-shifts-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function submitStaffShiftAction(shiftAction = 'checkin', source = 'panel') {
+  const prefix = source === 'my' ? 'my-shift' : 'staff-shift';
+  const workMode = document.getElementById(`${prefix}-mode`)?.value || 'Online';
+  const shiftTag = (document.getElementById(`${prefix}-tag`)?.value || resolveCurrentStaffJobTag()).trim();
+  const notes = (document.getElementById(`${prefix}-notes`)?.value || '').trim();
+  try {
+    const res = await apiCall('staffCheckInOut', { shiftAction, workMode, shiftTag, notes }, true);
+    if (res && res.success) {
+      if (typeof showToast === 'function') showToast(res.message || 'Shift updated.');
+      const notesEl = document.getElementById(`${prefix}-notes`);
+      if (notesEl) notesEl.value = '';
+      await loadStaffAttendanceLogs(true);
+    } else {
+      if (typeof showToast === 'function') showToast(res?.message || 'Could not update shift.');
+    }
+  } catch (_err) {
+    if (typeof showToast === 'function') showToast('Network error saving shift.');
+  }
+}
+
+export async function checkDeployedBackendUrl() {
+  const out = document.getElementById('admin-backend-url-check-result');
+  const verBadge = document.getElementById('admin-backend-version-badge');
+  const activeUrl = typeof resolveStandaloneBackendUrl === 'function' ? resolveStandaloneBackendUrl() : '';
+  const maskedUrl = activeUrl
+    ? activeUrl.replace(/(\/s\/[A-Za-z0-9_-]{8})[A-Za-z0-9_-]+([A-Za-z0-9_-]{6}\/exec)/, '$1…$2')
+    : 'Not configured';
+  const originStr = typeof location !== 'undefined' ? location.origin : '';
+  const isStatic = typeof isKnownStaticHost === 'function' && isKnownStaticHost();
+  const modeLabel = isStatic
+    ? 'Static / GitHub Pages (Direct Apps Script)'
+    : 'Preview Proxy (/api/gas-proxy → Apps Script)';
+  if (out) {
+    out.style.display = 'block';
+    out.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Checking <strong>${escapeHtml(maskedUrl)}</strong> &amp; GitHub Pages readiness…`;
+  }
+  const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  let manifestOk = false;
+  let manifestNote = 'missing';
+  try {
+    const mRes = await fetch('./manifest.json', { cache: 'no-store' });
+    if (mRes && mRes.ok) {
+      manifestOk = true;
+      manifestNote = 'OK (200)';
+    } else {
+      manifestNote = `HTTP ${mRes?.status || 'err'}`;
+    }
+  } catch (_mErr) {
+    manifestNote = 'unreachable';
+  }
+  try {
+    const res = await apiCall('getMandatoryMobileVerificationSetting', { forceFresh: true }, true);
+    const ms = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0);
+    const expectedVer = window.EXPECTED_BACKEND_SCHEMA_VERSION || '';
+    const actualVer = String(res?.backendSchemaVersion || '');
+    const matched = Boolean(expectedVer && actualVer && actualVer === expectedVer);
+    if (verBadge) {
+      verBadge.textContent = matched ? `Backend: Up to date (${actualVer})` : `Redeploy Code.gs (${actualVer || 'old'})`;
+      verBadge.style.background = matched ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.18)';
+      verBadge.style.color = matched ? '#047857' : '#b45309';
+    }
+    const mismatchBanner = document.getElementById('admin-schema-mismatch-banner');
+    if (mismatchBanner) mismatchBanner.style.display = (!matched && expectedVer) ? 'flex' : 'none';
+    const readyLine = ` · Origin: <code>${escapeHtml(originStr || 'n/a')}</code> · manifest.json: <strong style="color:${manifestOk ? '#047857' : '#b45309'};">${escapeHtml(manifestNote)}</strong>`;
+    if (out) {
+      if (res && res.success) {
+        out.innerHTML = `<span style="color:${matched ? '#047857' : '#b45309'}; font-weight:700;">${matched ? '✅ Connected & Matched' : '⚠️ Connected — Redeploy Code.gs'}</span> · <strong>${ms} ms</strong> · Mode: ${escapeHtml(modeLabel)} · URL: <code>${escapeHtml(maskedUrl)}</code> · Schema: <strong>${escapeHtml(actualVer || 'unversioned')}</strong> (expected <code>${escapeHtml(expectedVer)}</code>)${readyLine}`;
+      } else {
+        out.innerHTML = `<span style="color:#dc2626; font-weight:700;">❌ Backend Error (${ms} ms):</span> ${escapeHtml(res?.message || 'Unexpected response')} · URL: <code>${escapeHtml(maskedUrl)}</code>${readyLine}`;
+      }
+    }
+  } catch (err) {
+    const ms = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0);
+    if (out) {
+      out.innerHTML = `<span style="color:#dc2626; font-weight:700;">❌ Connection Failed (${ms} ms):</span> ${escapeHtml(err?.message || 'Network or CORS error')} · Check that Apps Script is deployed as "Anyone" Web App. URL: <code>${escapeHtml(maskedUrl)}</code> · Origin: <code>${escapeHtml(originStr || 'n/a')}</code> · manifest.json: ${escapeHtml(manifestNote)}`;
+    }
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.auditStaffBatchCompliance = auditStaffBatchCompliance;
+  window.revokeUnpaidStaffBatchesNow = revokeUnpaidStaffBatchesNow;
+  window.refreshFreeHostQuotaBar = refreshFreeHostQuotaBar;
+  window.checkDeployedBackendUrl = checkDeployedBackendUrl;
+  window.loadStaffAttendanceLogs = loadStaffAttendanceLogs;
+  window.submitStaffShiftAction = submitStaffShiftAction;
+  window.openMyStaffShiftModal = openMyStaffShiftModal;
+  window.closeMyStaffShiftModal = closeMyStaffShiftModal;
+  window.exportStaffAttendanceCsv = exportStaffAttendanceCsv;
+  window.applyAdminJobPreset = applyAdminJobPreset;
+}
 
 function _resolveFeedbackTicketStudentBatch(ticket) {
   if (!ticket || typeof ticket !== 'object') return '';
@@ -14099,10 +14516,14 @@ window.renderAdminEnterpriseOpsSubtab = function() {
     if (typeof window.loadAdminLiveClasses === 'function') {
       window.loadAdminLiveClasses(false);
     }
-    if (document.getElementById('admin-whatsapp-webhook-url') || document.getElementById('admin-whatsapp-gateway-status')) {
-      if (typeof window.loadAdminWhatsAppGatewayConfig === 'function') {
-        window.loadAdminWhatsAppGatewayConfig();
-      }
+    if (document.getElementById('admin-mandatory-mobile-verify-chk')) {
+      apiCall('getMandatoryMobileVerificationSetting', {}, true)
+        .then((mRes) => {
+          if (mRes && mRes.success && typeof window.syncMandatoryMobileVerificationUI === 'function') {
+            window.syncMandatoryMobileVerificationUI(Boolean(mRes.enabled));
+          }
+        })
+        .catch(() => {});
     }
     if (document.getElementById('admin-telegram-bot-token') || document.getElementById('admin-telegram-config-summary')) {
       if (typeof window.loadAdminTelegramChannelConfig === 'function') {
@@ -14435,75 +14856,7 @@ window.toggleMandatoryMobileVerificationSetting = async function(enabled) {
     }
   };
 
-let _lastWaGatewayFetchedAtMs = 0;
-
-window.loadAdminWhatsAppGatewayConfig = async function(forceFresh = false) {
-    const roleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
-    if (!portalState.currentUser || !portalState.currentUser.userId || (roleLow !== 'admin' && roleLow !== 'superadmin')) {
-      return;
-    }
-    const urlEl = document.getElementById('admin-whatsapp-webhook-url');
-    const stEl = document.getElementById('admin-whatsapp-gateway-status');
-    const hasUiTarget = Boolean(urlEl || stEl);
-    if (!hasUiTarget && !forceFresh) return;
-    if (!forceFresh && _lastWaGatewayFetchedAtMs > 0 && (Date.now() - _lastWaGatewayFetchedAtMs) < 45000) {
-      return;
-    }
-    const [mRes, res] = await Promise.all([
-      apiCall('getMandatoryMobileVerificationSetting', {}, true).catch(() => null),
-      hasUiTarget ? apiCall('getWhatsAppGatewayConfig', {}, true).catch(() => null) : Promise.resolve(null)
-    ]);
-    if (mRes && mRes.success) {
-      window.syncMandatoryMobileVerificationUI(Boolean(mRes.enabled));
-    } else if (portalState.globalData && portalState.globalData.mandatoryMobileVerification !== undefined) {
-      window.syncMandatoryMobileVerificationUI(Boolean(portalState.globalData.mandatoryMobileVerification));
-    }
-    if (!hasUiTarget) return;
-    if (!res || !res.success) {
-      if (stEl) {
-        stEl.innerHTML = `<span style="color:#d97706; font-weight:700;">Status unavailable:</span> Could not load WhatsApp gateway configuration right now.`;
-      }
-      return;
-    }
-    _lastWaGatewayFetchedAtMs = Date.now();
-    const resolvedWebhook = res.webhookUrl || res.webhookUrlMasked || '';
-    if (urlEl && resolvedWebhook) urlEl.value = resolvedWebhook;
-    const isStrict = Boolean(res.requireWhatsAppOnSignup || res.requireOnSignup || res.mandatoryMobileVerification);
-    if (res.mandatoryMobileVerification !== undefined) {
-      window.syncMandatoryMobileVerificationUI(Boolean(res.mandatoryMobileVerification));
-    }
-    if (stEl) {
-      stEl.innerHTML = res.configured
-        ? `<span style="color:#059669; font-weight:700;">Active:</span> WhatsApp OTP Webhook is configured.${isStrict ? ' Mandatory mobile OTP verification is ON.' : ' Optional mode (Email OTP completes signup if WhatsApp is off).'}`
-        : `<span style="color:#b45309; font-weight:700;">Not configured yet:</span> Paste your WhatsApp webhook URL above to start delivering real WhatsApp OTPs during registration.`;
-    }
-  };
-
-window.saveAdminWhatsAppGatewayConfig = async function() {
-    if (!_requireSuperadminAction('update WhatsApp OTP gateway settings')) return;
-    const urlEl = document.getElementById('admin-whatsapp-webhook-url');
-    const mandatoryChk = document.getElementById('admin-mandatory-mobile-verify-chk');
-    const stEl = document.getElementById('admin-whatsapp-gateway-status');
-    const webhookUrl = (urlEl ? urlEl.value : '').trim();
-    const requireWhatsAppOnSignup = Boolean(mandatoryChk && mandatoryChk.checked);
-    if (stEl) stEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Saving WhatsApp Gateway settings...`;
-    const res = await apiCall('saveWhatsAppGatewayConfig', {
-      webhookUrl,
-      requireWhatsAppOnSignup,
-      requireOnSignup: requireWhatsAppOnSignup
-    }, true);
-    if (res && res.success) {
-      if (stEl) {
-        stEl.innerHTML = res.configured
-          ? `<span style="color:#059669; font-weight:700;">Saved &amp; Active:</span> ${window.escapeHtml(res.message || 'WhatsApp Gateway configured.')}`
-          : `<span style="color:#b45309; font-weight:700;">Saved (Gateway Cleared):</span> Signups will use Email OTP only until a webhook URL is saved.`;
-      }
-      if (typeof showToast === 'function') showToast(res.message || 'WhatsApp OTP Gateway settings saved!');
-    } else {
-      if (stEl) stEl.innerHTML = `<span style="color:#dc2626; font-weight:700;">Error:</span> ${window.escapeHtml((res && res.message) || 'Could not save WhatsApp settings.')}`;
-      if (typeof showToast === 'function') showToast((res && res.message) || 'Failed to save WhatsApp settings.');
-    }
-  };
+// Paid WhatsApp/SMS OTP webhook configuration code removed for free-hosting (Email OTP via Apps Script is active).
 
 
 'use strict';
@@ -14865,18 +15218,30 @@ window.handleOutlineReplyImageFileUpload = function (reqId, inputEl) {
       if (typeof showToast === 'function') showToast('Outline image must be under 2 MB.', true);
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
+    const applyPreview = (dataUrl, sizeNote) => {
       const urlInput = document.getElementById(`adm-reply-img-${reqId}`);
       if (urlInput) urlInput.value = dataUrl;
       const prev = document.getElementById(`adm-reply-img-preview-${reqId}`);
       if (prev) {
         prev.style.display = 'block';
-        prev.innerHTML = `<img src="${escapeHtml(dataUrl)}" alt="Outline preview" style="max-height:84px; border-radius:8px; border:1px solid var(--border); background:#fff; padding:3px;"> <span style="font-size:11px; color:#059669; font-weight:700; margin-left:6px;"><i class="fa-solid fa-check"></i> ${escapeHtml(file.name)}</span>`;
+        prev.innerHTML = `<img src="${escapeHtml(dataUrl)}" alt="Outline preview" style="max-height:84px; border-radius:8px; border:1px solid var(--border); background:#fff; padding:3px;"> <span style="font-size:11px; color:#059669; font-weight:700; margin-left:6px;"><i class="fa-solid fa-check"></i> ${escapeHtml(file.name)}${sizeNote ? ` (${escapeHtml(sizeNote)})` : ''}</span>`;
       }
     };
-    reader.readAsDataURL(file);
+    compressImageFileToDataUrl(file, { maxDimension: 1200, quality: 0.8, minBytesToCompress: 220 * 1024 })
+      .then((cmp) => {
+        if (cmp && cmp.dataUrl) {
+          applyPreview(cmp.dataUrl, `${Math.max(1, Math.round(cmp.compressedBytes / 1024))} KB`);
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => applyPreview(String(reader.result || ''), '');
+        reader.readAsDataURL(file);
+      })
+      .catch(() => {
+        const reader = new FileReader();
+        reader.onload = () => applyPreview(String(reader.result || ''), '');
+        reader.readAsDataURL(file);
+      });
   };
 
 window.submitAdminOutlineReplyToSheet = async function (reqId, wordText) {

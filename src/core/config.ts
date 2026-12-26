@@ -74,43 +74,6 @@ export function resolveStandaloneBackendUrl(): string {
   return DEFAULT_APPS_SCRIPT_URL;
 }
 
-/**
- * Resolves an optional external Node + Ghostscript watermark server base URL
- * (e.g. https://rp-watermark-xxx.run.app) for static hosts like GitHub Pages.
- * Returns '' when using same-origin /api/watermark-pdf.
- */
-export function resolveWatermarkServerUrl(): string {
-  const cleanBase = (raw: unknown): string => {
-    const s = String(raw || '').trim().replace(/\/+$/, '');
-    if (!s || !/^https?:\/\//i.test(s)) return '';
-    try {
-      const parsed = new URL(s);
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
-      return parsed.origin + parsed.pathname.replace(/\/+$/, '');
-    } catch {
-      return '';
-    }
-  };
-  const envUrl =
-    typeof import.meta !== 'undefined' &&
-    (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-      ?.VITE_WATERMARK_SERVER_URL;
-  const fromEnv = cleanBase(envUrl);
-  if (fromEnv) return fromEnv;
-  if (typeof window !== 'undefined') {
-    const fromWin = cleanBase((window as unknown as { __RP_WATERMARK_SERVER_URL__?: string }).__RP_WATERMARK_SERVER_URL__);
-    if (fromWin) return fromWin;
-  }
-  if (typeof document !== 'undefined') {
-    const metaUrl = document
-      .querySelector('meta[name="rp-watermark-server-url"]')
-      ?.getAttribute('content');
-    const fromMeta = cleanBase(metaUrl);
-    if (fromMeta) return fromMeta;
-  }
-  return '';
-}
-
 export const ALL_STUDENT_PORTAL_TABS = [
   'dashboard',
   'livetests',

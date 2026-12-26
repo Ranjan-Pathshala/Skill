@@ -110,7 +110,7 @@ test('Backend & Frontend fixes for eval rules caching, liveTestId unredaction, l
   assert.match(mediaJs, /STREAM_REF:\|CBT_SHEET:/);
   assert.match(mediaJs, /didHydrate \? 15000 : (1000|12000)/);
   assert.match(mediaJs, /parseFloat\(String\(wpmLabel\)\)/);
-  assert.match(mediaJs, /if \(isAdmin && !window\._rpGasProxyUnavailable[\s\S]*?fetch\('\/api\/live-test-reminders'/);
+  assert.doesNotMatch(mediaJs, /\/api\/live-test-reminders/);
   assert.match(apiJs, /function _detachMediaUsingBlobUrl\(targetUrl\)/);
   assert.match(apiJs, /setTimeout\(revokeAll,\s*150\)/);
 });

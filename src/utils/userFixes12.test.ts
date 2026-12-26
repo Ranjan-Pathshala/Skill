@@ -49,18 +49,12 @@ test('Leak & performance fixes: DOM observer disconnects cleanly, logout clears 
   );
   assert.ok(
     apiJs.includes('window.stopAllPortalAudioAndMediaPlayback()') &&
-    apiJs.includes('window.stopAdminProctoringAutoPoll()') &&
+    !apiJs.includes('stopAdminProctoringAutoPoll') &&
     apiJs.includes('window.clearHelpFeedbackClientCaches()'),
-    'Logout cleanup must stop portal audio/media, proctoring auto-poll, and help/feedback caches'
+    'Logout cleanup must stop portal audio/media and help/feedback caches with dead proctoring auto-poll removed'
   );
-  assert.ok(
-    authJs.includes("previousTab === 'admin' && nextTab !== 'admin' && typeof window.stopAdminProctoringAutoPoll === 'function'"),
-    'Navigating away from Admin tab must stop proctoring auto-poll'
-  );
-  assert.ok(
-    adminJs.includes('export function stopAdminProctoringAutoPoll()'),
-    'adminPanel.js must export stopAdminProctoringAutoPoll'
-  );
+  assert.ok(!authJs.includes('stopAdminProctoringAutoPoll'), 'Dead proctoring auto-poll call must be removed from authAndNavigation.js');
+  assert.ok(!adminJs.includes('stopAdminProctoringAutoPoll'), 'Dead proctoring auto-poll must be removed from adminPanel.js');
   assert.ok(
     mediaJs.includes("if (rawList.length === 0 && !window._rpLiveTestSecondTicker && portalState.activeTab !== 'livetests')"),
     'renderLiveTestsEverywhere must bail fast when no live tests exist'

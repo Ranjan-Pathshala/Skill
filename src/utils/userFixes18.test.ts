@@ -49,7 +49,7 @@ test('server.ts validates complete payloads and attaches inactivity stall timers
   assert.match(serverSrc, /armTeeStallTimer/);
   assert.match(serverSrc, /armBgStallTimer/);
   assert.match(serverSrc, /armWarmStallTimer/);
-  assert.match(serverSrc, /resetStallTimer\(rs\)/);
+  assert.doesNotMatch(serverSrc, /\/api\/watermark-pdf/);
 });
 
 test('mediaAndDictation.js prevents 200-OK range OOM, handles prep 202 polling, and recovers cleanly on page failure', () => {

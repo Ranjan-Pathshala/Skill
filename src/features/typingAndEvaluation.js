@@ -6,7 +6,6 @@
 
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
-import { resolveWatermarkServerUrl } from '../core/config.ts';
 import { buildComparisonHeatmapHtml, countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI, renderDashboardUI, streamRenderCardsToContainer, updateTypingWizardStepPills } from './dashboardAndProfile.js';
 import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, acquireMaterialOpenLock, apiCall, filterRecordsForCurrentUser, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialPublishedAndVisible, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, releaseMaterialOpenLock, renderGlobalWatermark, resolveOrHydrateMaterialRecord, saveFastPortalCache, showToast } from './apiAndCore.js';
 import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
@@ -779,7 +778,18 @@ export function onTypingPassageSelected() {
 
       const passagePerms = checkMaterialAccessPermissions(portalState.selectedTypingPassage.AccessLevel, portalState.selectedTypingPassage);
       if (!passagePerms.canView) {
-        showToast(`Access Denied: Restricted to ${passagePerms.requiredRoleLabel}.`);
+        const curRoleLow = String(portalState.currentUser?.role || '').toLowerCase().trim();
+        const isStaffLocked = curRoleLow === 'admin' || (typeof window.getUserMonitorBatchesList === 'function' && window.getUserMonitorBatchesList(portalState.currentUser?.userId).length > 0);
+        if (isStaffLocked && typeof window.rpConfirmAsync === 'function') {
+          window.rpConfirmAsync(
+            `Staff accounts use the free RP-Trail batch by default. ${passagePerms.requiredRoleLabel}. Open Buy Plans / UPI now?`,
+            'Buy Batch Required'
+          ).then((goBuy) => {
+            if (goBuy && typeof navigateTo === 'function') navigateTo('buy-plans');
+          });
+        } else {
+          showToast(`Access Denied: Restricted to ${passagePerms.requiredRoleLabel}.`);
+        }
         const step5El = document.getElementById('typing-step-5');
         if (step5El) step5El.style.display = 'none';
         return;
@@ -3610,6 +3620,18 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
         };
       }
 
+      const isAdminTabContext = String(portalState.activeTab || '').toLowerCase() === 'admin';
+      if (!isAdminTabContext) {
+        return {
+          canView: false,
+          canDownload: false,
+          requiredRoleLabel: isBatchRestricted && !isFreeTrailMat
+            ? `Buy Batch to Access: ${rawTargetBatch}`
+            : 'Restricted Material (Buy Batch or Admin Tab)',
+          targetBatch: batchTag
+        };
+      }
+
       const effAdminPerms = typeof getEffectiveAdminRawPermissionsString === 'function'
         ? getEffectiveAdminRawPermissionsString(portalState.currentUser)
         : (portalState.currentUser?.adminPermissions || portalState.currentUser?.AdminPermissions || 'ALL');
@@ -4647,258 +4669,6 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         : '';
       const directNative = isHttp ? buildDirectNativeDownloadUrl(rawUrl, inferredKind) : { url: '', sameTabAttachment: false };
 
-      const tryServerWatermarkPdfDownload = async (fileNameHint, knownSizeBytes = 0, fallbackBytes = null) => {
-        const externalWmBase = resolveWatermarkServerUrl();
-        const isExternalWm = Boolean(externalWmBase);
-        const wmEndpoint = `${externalWmBase}/api/watermark-pdf`;
-        const wmCreds = isExternalWm ? 'omit' : 'same-origin';
-        const curUser = portalState?.currentUser || null;
-        const wmAuthHeaders = (!isExternalWm && curUser && (curUser.userId || curUser.UserID) && (curUser.sessionToken || curUser.token))
-          ? {
-              'x-rp-user-id': String(curUser.userId || curUser.UserID).trim(),
-              'x-rp-session-token': String(curUser.sessionToken || curUser.token).trim()
-            }
-          : {};
-        if (!isExternalWm && window.__RP_MEDIA_PROXY_AVAILABLE__ === false) return { ok: false, reason: 'static-host' };
-        const rawWmStr = String(getWatermarkText({ omitMobile: true }) || 'RP Skill Portal').trim() || 'RP Skill Portal';
-        const asciiWmHeader = rawWmStr.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) || 'RP Skill Portal';
-        const asciiNameHeader = String(fileNameHint || 'document.pdf').replace(/[^\x20-\x7E]/g, '_').slice(0, 120) || 'document.pdf';
-        const sizeLabel = knownSizeBytes > 0 ? ` (${formatSizeMb(knownSizeBytes)})` : '';
-        pushHud(`Applying server watermark to large PDF${sizeLabel}...`, 68, 'securing', fileNameHint);
-
-        const isStaticHost404 = async (resp) => {
-          if (!resp || (resp.status !== 404 && resp.status !== 405)) return false;
-          const ct = String(resp.headers.get('content-type') || '').toLowerCase();
-          return ct.includes('text/html');
-        };
-
-        const readWatermarkedResp = async (resp) => {
-          const wmCt = String(resp.headers.get('content-type') || '').toLowerCase();
-          if (!resp.ok || !wmCt.includes('pdf')) return null;
-          const wmTotal = Number(resp.headers.get('content-length') || 0);
-          if (wmTotal > 0 && wmTotal <= MAX_PDF_IN_MEMORY_BYTES && resp.body) {
-            const r = await _readResponseBytesWithProgress(resp, (rec, tot) => {
-              const p = tot > 0 ? Math.max(72, Math.min(98, 72 + Math.round((rec / tot) * 26))) : 88;
-              pushHud(`Downloading watermarked PDF ${Math.round((rec / Math.max(1, tot)) * 100)}% · ${formatSizeMb(rec)} / ${formatSizeMb(tot)}`, p, 'securing', fileNameHint);
-            }, MAX_PDF_IN_MEMORY_BYTES);
-            if (r && r.bytes && r.bytes.byteLength > 0) {
-              return new Blob([r.bytes], { type: 'application/pdf' });
-            }
-          }
-          const blob = await resp.blob();
-          return (blob && blob.size > 0) ? blob : null;
-        };
-
-        const runFetchWithRetry = async (url, init) => {
-          for (let attempt = 0; attempt < 2; attempt++) {
-            const wmCtrl = new AbortController();
-            const wmTimer = setTimeout(() => { try { wmCtrl.abort(); } catch (_a) {} }, 510000);
-            try {
-              const resp = await fetch(url, { ...init, credentials: wmCreds, signal: wmCtrl.signal });
-              if ((resp.status === 429 || resp.status === 502 || resp.status === 503) && attempt === 0) {
-                try { await resp.body?.cancel(); } catch (_c) {}
-                pushHud('Watermark engine busy — retrying shortly...', 70, 'securing', fileNameHint);
-                await new Promise(r => setTimeout(r, 2500));
-                continue;
-              }
-              return { resp, status: resp.status };
-            } finally {
-              clearTimeout(wmTimer);
-            }
-          }
-          return { resp: null, status: 0 };
-        };
-
-        let lastStatus = 0;
-        let lastErrDetail = '';
-        let wmDriveId = driveId;
-        let wmSourceUrl = isHttp ? rawUrl : '';
-        if (!wmSourceUrl && typeof rawUrl === 'string' && rawUrl.startsWith('/api/media-proxy')) {
-          try {
-            const parsedProxy = new URL(rawUrl, window.location.origin);
-            wmDriveId = parsedProxy.searchParams.get('driveId') || wmDriveId;
-            wmSourceUrl = parsedProxy.searchParams.get('url') || '';
-          } catch (_proxyParseErr) {}
-        }
-        if (wmDriveId || wmSourceUrl) {
-          const wmQs = new URLSearchParams({
-            ...(wmDriveId ? { driveId: wmDriveId } : { url: wmSourceUrl }),
-            kind: 'pdf',
-            watermark: rawWmStr,
-            filename: fileNameHint
-          });
-          // Primary path for 35-400 MB PDFs: async prepare job + tiny JSON status polling + native Range-streaming download (0 MB browser RAM, zero Cloud Run timeout!)
-          try {
-            const prepQs = new URLSearchParams(wmQs);
-            prepQs.set('prepare', '1');
-            const prepCtrl = new AbortController();
-            const prepTimer = setTimeout(() => { try { prepCtrl.abort(); } catch (_a) {} }, 20000);
-            let prepResp = null;
-            try {
-              prepResp = await fetch(`${wmEndpoint}?${prepQs.toString()}`, {
-                method: 'GET',
-                credentials: wmCreds,
-                headers: {
-                  'X-RP-Watermark': asciiWmHeader,
-                  'X-RP-Filename': asciiNameHeader,
-                  ...wmAuthHeaders
-                },
-                signal: prepCtrl.signal
-              });
-            } finally {
-              clearTimeout(prepTimer);
-            }
-            if (prepResp && await isStaticHost404(prepResp)) {
-              if (!isExternalWm) window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-              return { ok: false, reason: 'static-host' };
-            }
-            const prepCt = String(prepResp?.headers?.get('content-type') || '').toLowerCase();
-            if (prepResp && (prepResp.status === 200 || prepResp.status === 202) && prepCt.includes('application/json')) {
-              const prepJson = await prepResp.json();
-              if (prepJson && prepJson.status === 'ready' && prepJson.token) {
-                const tokenUrl = `${wmEndpoint}?token=${encodeURIComponent(prepJson.token)}&filename=${encodeURIComponent(fileNameHint)}`;
-                _triggerNativeStreamingDownload(tokenUrl, fileNameHint, true);
-                pushHud(`Watermarked PDF download started (${formatSizeMb(Number(prepJson.size) || knownSizeBytes)})`, 100, 'done', fileNameHint);
-                return { ok: true, size: Number(prepJson.size) || knownSizeBytes };
-              }
-              if (prepJson && prepJson.jobId) {
-                const deadlineMs = Date.now() + 10 * 60 * 1000;
-                while (Date.now() < deadlineMs) {
-                  await new Promise(r => setTimeout(r, 1200));
-                  const stCtrl = new AbortController();
-                  const stTimer = setTimeout(() => { try { stCtrl.abort(); } catch (_a) {} }, 15000);
-                  try {
-                    const stResp = await fetch(`${wmEndpoint}?status=1&jobId=${encodeURIComponent(prepJson.jobId)}`, {
-                      method: 'GET',
-                      credentials: wmCreds,
-                      headers: { ...wmAuthHeaders },
-                      cache: 'no-store',
-                      signal: stCtrl.signal
-                    });
-                    if (!stResp.ok) {
-                      lastStatus = stResp.status;
-                      if (stResp.status === 404) {
-                        lastErrDetail = 'Watermark job expired on server';
-                        break;
-                      }
-                      continue;
-                    }
-                    const stJson = await stResp.json();
-                    if (stJson.status === 'ready' && stJson.token) {
-                      const tokenUrl = `${wmEndpoint}?token=${encodeURIComponent(stJson.token)}&filename=${encodeURIComponent(fileNameHint)}`;
-                      _triggerNativeStreamingDownload(tokenUrl, fileNameHint, true);
-                      pushHud(`Watermarked PDF download started (${formatSizeMb(Number(stJson.size) || knownSizeBytes)})`, 100, 'done', fileNameHint);
-                      return { ok: true, size: Number(stJson.size) || knownSizeBytes };
-                    }
-                    if (stJson.status === 'error') {
-                      lastErrDetail = String(stJson.error || 'Server watermark failed');
-                      break;
-                    }
-                    if (stJson.status === 'downloading') {
-                      const rec = Number(stJson.receivedBytes || 0);
-                      const tot = Number(stJson.totalBytes || knownSizeBytes || 0);
-                      const dlPct = tot > 0 ? Math.min(82, 68 + Math.round((rec / tot) * 14)) : 74;
-                      pushHud(
-                        tot > 0 ? `Fetching PDF for watermark (${formatSizeMb(rec)} / ${formatSizeMb(tot)})...` : `Fetching PDF for watermark (${formatSizeMb(rec)})...`,
-                        dlPct,
-                        'securing',
-                        fileNameHint
-                      );
-                    } else if (stJson.status === 'watermarking') {
-                      pushHud('Stamping top watermark on all pages...', 88, 'securing', fileNameHint);
-                    } else {
-                      pushHud(String(stJson.stage || 'Preparing watermark job...'), 70, 'securing', fileNameHint);
-                    }
-                  } catch (_pollErr) {
-                    // transient poll glitch — keep polling until deadline
-                  } finally {
-                    clearTimeout(stTimer);
-                  }
-                }
-              }
-            }
-          } catch (prepErr) {
-            console.warn('[watermark-pdf] async prepare error:', prepErr instanceof Error ? prepErr.message : String(prepErr));
-            if (!lastErrDetail) lastErrDetail = String(prepErr instanceof Error ? prepErr.message : '');
-          }
-          // Fallback: direct GET stream (only if async prepare was unavailable)
-          if (!lastErrDetail) {
-            try {
-              const getRes = await runFetchWithRetry(`${wmEndpoint}?${wmQs.toString()}`, {
-                method: 'GET',
-                headers: {
-                  'X-RP-Watermark': asciiWmHeader,
-                  'X-RP-Filename': asciiNameHeader,
-                  ...wmAuthHeaders
-                }
-              });
-              lastStatus = getRes.status || lastStatus;
-              if (getRes.resp && await isStaticHost404(getRes.resp)) {
-                if (!isExternalWm) window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-                return { ok: false, reason: 'static-host' };
-              }
-              if (getRes.resp) {
-                const wmBlob = await readWatermarkedResp(getRes.resp);
-                if (wmBlob) {
-                  _triggerBrowserBlobDownload(wmBlob, fileNameHint);
-                  pushHud(`Watermarked large PDF saved (${formatSizeMb(wmBlob.size)})`, 100, 'done', fileNameHint);
-                  return { ok: true, size: wmBlob.size };
-                }
-                try {
-                  const errJson = await getRes.resp.clone().json();
-                  if (errJson && errJson.error) lastErrDetail = String(errJson.error);
-                } catch (_ej) {}
-              }
-            } catch (getWmErr) {
-              console.warn('[watermark-pdf] direct GET error:', getWmErr instanceof Error ? getWmErr.message : String(getWmErr));
-              if (!lastErrDetail) lastErrDetail = String(getWmErr instanceof Error ? getWmErr.message : '');
-            }
-          }
-        }
-
-        // Cloud Run HTTP/1 caps POST request bodies at ~32 MB; use POST only for payloads <= 30 MB
-        const MAX_POST_WM_BYTES = 30 * 1024 * 1024;
-        if (fallbackBytes && fallbackBytes.byteLength > 0 && fallbackBytes.byteLength <= MAX_POST_WM_BYTES) {
-          try {
-            pushHud(`Applying server watermark${sizeLabel}...`, 74, 'securing', fileNameHint);
-            const postRes = await runFetchWithRetry(wmEndpoint, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/pdf',
-                'X-RP-Watermark': asciiWmHeader,
-                'X-RP-Filename': asciiNameHeader,
-                ...wmAuthHeaders
-              },
-              body: new Blob([fallbackBytes], { type: 'application/pdf' })
-            });
-            lastStatus = postRes.status || lastStatus;
-            if (postRes.resp && await isStaticHost404(postRes.resp)) {
-              if (!isExternalWm) window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-              return { ok: false, reason: 'static-host' };
-            }
-            if (postRes.resp) {
-              const wmBlob = await readWatermarkedResp(postRes.resp);
-              if (wmBlob) {
-                _triggerBrowserBlobDownload(wmBlob, fileNameHint);
-                pushHud(`Watermarked PDF saved (${formatSizeMb(wmBlob.size)})`, 100, 'done', fileNameHint);
-                return { ok: true, size: wmBlob.size };
-              }
-              try {
-                const errJson = await postRes.resp.clone().json();
-                if (errJson && errJson.error) lastErrDetail = String(errJson.error);
-              } catch (_ej) {}
-            }
-          } catch (_postWmErr) {}
-        }
-
-        const failReason = lastErrDetail || (lastStatus ? `http-${lastStatus}` : 'server-error');
-        if (typeof showToast === 'function') {
-          showToast(`Watermark could not be applied (${failReason}). Saving original PDF.`);
-        }
-        return { ok: false, reason: failReason };
-      };
-
-
       // 3a. Video files (MP4/WebM/Drive/GitHub/Gov, up to 400 MB+): immediately stream via browser's native disk download manager (0 RAM, survives tab switching)
       if (!downloadedBytes && isHttp && inferredKind === 'video') {
         stopProgressTrickle();
@@ -4931,16 +4701,14 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             if (!isHtmlOrJson) {
               const isPdfResp = inferredKind === 'pdf' || ct.includes('application/pdf');
               const activeByteCap = isPdfResp ? MAX_PDF_IN_MEMORY_BYTES : MAX_MEDIA_STREAM_BYTES;
-              const STREAM_IMMEDIATE_PDF_BYTES = 80 * 1024 * 1024;
+              const STREAM_IMMEDIATE_PDF_BYTES = 400 * 1024 * 1024;
               if (cLen > activeByteCap || (isPdfResp && cLen > STREAM_IMMEDIATE_PDF_BYTES)) {
                 stopProgressTrickle();
                 try { await resp.body?.cancel(); } catch (_c) {}
                 if (isPdfResp) {
-                  const wmRes = await tryServerWatermarkPdfDownload(safeFileNameWithExt, cLen, null);
-                  if (wmRes.ok) return;
-                  pushHud(`Watermark unavailable — saving original PDF...`, 92, 'warning', safeFileNameWithExt);
+                  pushHud(`PDF exceeds 400 MB browser watermark limit — saving original...`, 92, 'warning', safeFileNameWithExt);
                   _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
-                  pushHud(`Saved unwatermarked PDF (${formatSizeMb(cLen)}) — retry watermark in a moment`, 100, 'done', safeFileNameWithExt);
+                  pushHud(`Saved unwatermarked PDF (${formatSizeMb(cLen)}) — exceeds 400 MB browser limit`, 100, 'done', safeFileNameWithExt);
                   return;
                 }
                 _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
@@ -4967,10 +4735,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
               if (readRes.overflowed) {
                 knownTooLargeForMemory = true;
                 if (isPdfResp) {
-                  const wmRes = await tryServerWatermarkPdfDownload(safeFileNameWithExt, 0, null);
-                  if (wmRes.ok) return;
                   _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
-                  pushHud(`Saved unwatermarked large PDF (${wmRes.reason === 'static-host' ? 'watermark unavailable' : 'server busy'})`, 100, 'done', safeFileNameWithExt);
+                  pushHud(`Saved unwatermarked large PDF (exceeds 400 MB browser limit)`, 100, 'done', safeFileNameWithExt);
                   return;
                 }
                 _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
@@ -5026,10 +4792,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                   stopProgressTrickle();
                   try { await directResp.body?.cancel(); } catch (_c) {}
                   if (isPdfCors) {
-                    const wmRes = await tryServerWatermarkPdfDownload(safeFileNameWithExt, cLen, null);
-                    if (wmRes.ok) return 'STREAMED';
                     _triggerNativeStreamingDownload(candUrl, safeFileNameWithExt, false);
-                    pushHud(`Saved unwatermarked PDF (${formatSizeMb(cLen)}) — watermark server unavailable`, 100, 'done', safeFileNameWithExt);
+                    pushHud(`Saved unwatermarked PDF (${formatSizeMb(cLen)}) — exceeds 400 MB browser limit`, 100, 'done', safeFileNameWithExt);
                     return 'STREAMED';
                   }
                   _triggerNativeStreamingDownload(candUrl, safeFileNameWithExt, false);
@@ -5049,10 +4813,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                 }, activeByteCap);
                 if (readRes.overflowed) {
                   if (isPdfCors) {
-                    const wmRes = await tryServerWatermarkPdfDownload(safeFileNameWithExt, 0, null);
-                    if (wmRes.ok) return 'STREAMED';
                     _triggerNativeStreamingDownload(candUrl, safeFileNameWithExt, false);
-                    pushHud('Saved unwatermarked large PDF — watermark server unavailable', 100, 'done', safeFileNameWithExt);
+                    pushHud('Saved unwatermarked large PDF — exceeds 400 MB browser limit', 100, 'done', safeFileNameWithExt);
                     return 'STREAMED';
                   }
                   _triggerNativeStreamingDownload(candUrl, safeFileNameWithExt, false);
@@ -5108,11 +4870,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           } else if (proxyRes && proxyRes.tooLargeForRelay) {
             const declaredTotal = Number(proxyRes.sizeBytes || 0);
             const isPdfLarge = inferredKind === 'pdf' || String(proxyRes.mimeType || '').toLowerCase().includes('pdf');
-            if (isPdfLarge && declaredTotal > 80 * 1024 * 1024 && resolveWatermarkServerUrl()) {
-              const extWmRes = await tryServerWatermarkPdfDownload(safeFileNameWithExt, declaredTotal, null);
-              if (extWmRes.ok) return;
-              knownTooLargeForMemory = true;
-            } else if (isPdfLarge && proxyRes.supportsRangeChunks && declaredTotal > 0 && declaredTotal <= MAX_PDF_IN_MEMORY_BYTES) {
+            if (isPdfLarge && proxyRes.supportsRangeChunks && declaredTotal > 0 && declaredTotal <= MAX_PDF_IN_MEMORY_BYTES) {
               pushHud(`Preparing watermarked download (${formatSizeMb(declaredTotal)})...`, 16, 'loading');
               const chunked = await _downloadLargePdfViaGasRangeChunks(declaredTotal, proxyRes.chunkSizeBytes);
               if (chunked && chunked.bytes && _isValidDownloadedPayload(chunked.bytes, chunked.mimeType)) {
@@ -5167,33 +4925,45 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         const rawWatermarkStr = String(getWatermarkText(isActualPdfBytes ? { omitMobile: true } : { maskMobile: false }) || 'RP Skill Portal');
 
         if (isActualPdfBytes) {
-          const MAX_IN_PAGE_WATERMARK_PDF_BYTES = 80 * 1024 * 1024;
+          const MAX_IN_PAGE_WATERMARK_PDF_BYTES = 400 * 1024 * 1024;
           if (downloadedBytes.byteLength > MAX_IN_PAGE_WATERMARK_PDF_BYTES) {
-            const wmRes = await tryServerWatermarkPdfDownload(finalFileName, downloadedBytes.byteLength, downloadedBytes);
-            if (wmRes.ok) return;
             pushHud(`Finalizing large PDF (${formatSizeMb(downloadedBytes.byteLength)})...`, 96, 'loading', finalFileName);
             _triggerBrowserBlobDownload(new Blob([downloadedBytes], { type: 'application/pdf' }), finalFileName);
-            pushHud(`Large PDF saved (${formatSizeMb(downloadedBytes.byteLength)}) — saved original`, 100, 'done', finalFileName);
+            pushHud(`Large PDF saved (${formatSizeMb(downloadedBytes.byteLength)}) — exceeds 400 MB browser watermark limit`, 100, 'done', finalFileName);
             return;
           }
           if (pdfLibWarmPromise) await pdfLibWarmPromise;
           else await ensurePdfLib();
-          pushHud(`Applying top watermark (${formatSizeMb(downloadedBytes.byteLength)})...`, 88, 'securing', finalFileName);
-          const wmResult = await stampTopWatermarkOnPdfBytes(downloadedBytes, rawWatermarkStr, {
-            includeDiagonal: false,
-            onProgress: (stage, pct) => pushHud(stage, pct, 'securing', finalFileName)
-          });
+          const isVeryHugePdf = downloadedBytes.byteLength > 150 * 1024 * 1024;
+          const isHugePdf = downloadedBytes.byteLength > 80 * 1024 * 1024;
+          if (isVeryHugePdf && typeof showToast === 'function') {
+            showToast(`⚠️ Large PDF (${formatSizeMb(downloadedBytes.byteLength)}): Desktop/laptop browser RAM is recommended while watermarking. Keep this tab open.`);
+          }
+          pushHud(
+            isHugePdf
+              ? `Watermarking large PDF in browser (${formatSizeMb(downloadedBytes.byteLength)}) — desktop RAM recommended, keep tab open...`
+              : `Applying top watermark (${formatSizeMb(downloadedBytes.byteLength)})...`,
+            88,
+            'securing',
+            finalFileName
+          );
+          let wmResult = null;
+          try {
+            wmResult = await stampTopWatermarkOnPdfBytes(downloadedBytes, rawWatermarkStr, {
+              includeDiagonal: false,
+              onProgress: (stage, pct) => pushHud(stage, pct, 'securing', finalFileName)
+            });
+          } catch (_browserWmErr) {
+            wmResult = null;
+          }
           if (wmResult && wmResult.watermarked && wmResult.pageCount > 0 && wmResult.bytes && wmResult.bytes.byteLength > 0) {
             _triggerBrowserBlobDownload(new Blob([wmResult.bytes], { type: 'application/pdf' }), finalFileName);
             pushHud(`Watermarked PDF saved (${wmResult.pageCount} page${wmResult.pageCount === 1 ? '' : 's'})`, 100, 'done', finalFileName);
             return;
           }
-          // If client-side pdf-lib could not watermark (e.g. encrypted/XFA/complex PDF <=80 MB), fall back to server Ghostscript!
-          const gsFallbackRes = await tryServerWatermarkPdfDownload(finalFileName, downloadedBytes.byteLength, downloadedBytes);
-          if (gsFallbackRes.ok) return;
           const outPdfBytes = (wmResult && wmResult.bytes && wmResult.bytes.byteLength > 0) ? wmResult.bytes : downloadedBytes;
           _triggerBrowserBlobDownload(new Blob([outPdfBytes], { type: 'application/pdf' }), finalFileName);
-          pushHud(`PDF saved (${formatSizeMb(outPdfBytes.byteLength)}) — watermark unavailable`, 100, 'done', finalFileName);
+          pushHud(`PDF saved (${formatSizeMb(outPdfBytes.byteLength)}) — browser could not watermark (locked PDF or low RAM)`, 100, 'done', finalFileName);
           return;
         }
 
@@ -5295,10 +5065,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           if (headCheck.ok && !headCt.includes('text/html') && !headCt.includes('application/json')) {
             const isPdfHead = inferredKind === 'pdf' || headCt.includes('application/pdf');
             if (isPdfHead) {
-              const wmRes = await tryServerWatermarkPdfDownload(safeFileNameWithExt, Number(headCheck.headers.get('content-length') || 0), null);
-              if (wmRes.ok) return;
               _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
-              pushHud('Saved unwatermarked PDF — watermark server unavailable', 100, 'done', safeFileNameWithExt);
+              pushHud('Verified PDF download started', 100, 'done', safeFileNameWithExt);
               return;
             }
             _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
@@ -5310,11 +5078,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         }
       }
 
-      // 8b. Static-host / Large-file (>25 MB, up to 400 MB) external watermark server handoff, then direct native streaming fallback
-      if (isHttp && inferredKind === 'pdf' && resolveWatermarkServerUrl()) {
-        const extWmRes = await tryServerWatermarkPdfDownload(safeFileNameWithExt, 0, null);
-        if (extWmRes.ok) return;
-      }
+      // 8b. Direct native streaming fallback (browser-only free hosting)
       if (isHttp && directNative.url) {
         _triggerNativeStreamingDownload(directNative.url, safeFileNameWithExt, directNative.sameTabAttachment);
         pushHud('Download started in browser download manager...', 100, 'done', safeFileNameWithExt);
@@ -6849,9 +6613,6 @@ export async function submitStenoTest(event) {
 
   if (activeLiveTestObj && typeof window.recordUserLiveTestAttempt === 'function') {
     window.recordUserLiveTestAttempt(activeLiveTestObj, payload);
-  }
-  if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
-    window.stopLiveExamProctoringHeartbeat('submitted');
   }
   window.isCountUpTimerMode = false;
   window._rpTypingScrollbarOnlyActive = false;

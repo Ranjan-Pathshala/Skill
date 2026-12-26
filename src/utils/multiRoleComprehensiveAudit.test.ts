@@ -46,19 +46,18 @@ test('canUserPerformAction enforces boundaries across guest, user, monitor, memb
   assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'saveBookCoupons'), false);
   assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'saveBookBundleEmiConfig'), false);
   assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'saveStaffSecuritySettings'), false);
-  assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'testAlertWebhook'), false);
+  assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'revokeUnpaidStaffBatches'), false);
+  assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'getFreeHostHealthAndQuota'), true);
+  assert.equal(canUserPerformAction({ userId: 'SA1', role: 'superadmin' }, 'revokeUnpaidStaffBatches'), true);
   assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'bulkPromoteBatchUsers'), true);
   assert.equal(canUserPerformAction({ userId: 'SA1', role: 'superadmin' }, 'saveEvaluationRules'), true);
   assert.equal(canUserPerformAction({ userId: 'SA1', role: 'superadmin' }, 'manageSubtab'), true);
   assert.equal(canUserPerformAction({ userId: 'SA1', role: 'superadmin' }, 'saveStaffSecuritySettings'), true);
 });
 
-test('server.ts normalizes rp-trial to rp-trail for regular users in live-test reminders', () => {
+test('server.ts removes dead Express live-test reminders route', () => {
   const serverTs = read('server.ts');
-  assert.ok(
-    serverTs.includes("const matchesUserBatch = isGlobalReminder || targetParts.some((b) => callerBatchesLow.includes(b === 'rp-trial' ? 'rp-trail' : b));"),
-    'Non-admin live-test reminder matching must normalize rp-trial to rp-trail'
-  );
+  assert.equal(serverTs.includes('/api/live-test-reminders'), false);
 });
 
 test('restricted admin batch isolation covers analytics, leaderboard, discussions, and batch manager', () => {
@@ -89,7 +88,6 @@ test('superadmin-only client handlers guard before mutating local state or calli
     "reset maintenance mode settings",
     "configure system automation triggers",
     "change mandatory mobile verification settings",
-    "update WhatsApp OTP gateway settings",
     "run cloud database backups",
     "archive old test history rows",
     "archive old activity logs",
@@ -111,7 +109,7 @@ test('superadmin-only client handlers guard before mutating local state or calli
   assert.ok(delRuleIdx >= 0 && guardIdx > delRuleIdx && guardIdx < mutateIdx, 'deleteEvaluationRuleByKey must check superadmin before mutating local rules');
 
   // communityAndAnalytics.js guards
-  assert.ok(comm.includes("Only Superadmin can test alert webhooks."));
+  assert.ok(!comm.includes("testAdminWebhookConnection"));
   assert.ok(comm.includes("Only Superadmin can remove the common Telegram channel."));
   assert.ok(comm.includes("Only Superadmin can update batch Telegram channels."));
   assert.ok(comm.includes("Only Superadmin can delete batch Telegram channels."));
