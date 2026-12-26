@@ -13,7 +13,6 @@ const KEYS = {
   cannedReplies: `${LS_PREFIX}canned_replies`,
   trashBin: `${LS_PREFIX}trash_bin`,
   mediaLinkAudit: `${LS_PREFIX}media_link_audit`,
-  auditDiffs: `${LS_PREFIX}audit_diffs`,
   holidayCalendar: `${LS_PREFIX}holiday_calendar`
 };
 
@@ -57,19 +56,7 @@ function scheduleAdminSuiteCloudSync() {
   _suiteCloudSyncTimer = setTimeout(() => {
     try {
       const prefs = collectSuiteCloudSnapshot();
-      const pruneKeys = [KEYS.auditDiffs].filter(Boolean);
-      let serialized = JSON.stringify(prefs);
-      for (const pk of pruneKeys) {
-        if (serialized.length <= 45000) break;
-        if (Array.isArray(prefs[pk]) && prefs[pk].length > 0) {
-          prefs[pk] = prefs[pk].slice(0, Math.min(prefs[pk].length, 25));
-          serialized = JSON.stringify(prefs);
-          while (serialized.length > 45000 && prefs[pk].length > 0) {
-            prefs[pk] = prefs[pk].slice(0, Math.floor(prefs[pk].length / 2));
-            serialized = JSON.stringify(prefs);
-          }
-        }
-      }
+      const serialized = JSON.stringify(prefs);
       if (serialized.length <= 45000) {
         window.apiCall('saveAdminSuitePrefs', { prefs }, true).catch(() => {});
       }
@@ -1375,24 +1362,8 @@ window.asExportMediaAuditCsv = function () {
 };
 
 // ===========================================================================
-// AUTOMATION & GOVERNANCE+ SUITE — 11 NEW ADMIN TOOLS
-// (#1, #2, #3, #4, #5, #7, #8, #9, #10, #11, #12 — excludes #6 Referral Tracker)
+// AUTOMATION & GOVERNANCE+ SUITE — HOLIDAY CALENDAR & ATTENDANCE SYNC
 // ===========================================================================
-
-function recordAuditDiff(entity, field, beforeVal, afterVal) {
-  const list = readJson(KEYS.auditDiffs, []);
-  const actor = String(window.portalState?.currentUser?.name || window.portalState?.currentUser?.email || 'Admin');
-  list.unshift({
-    id: `DF-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
-    ts: new Date().toISOString(),
-    actor,
-    entity: String(entity || 'Record'),
-    field: String(field || 'value'),
-    before: String(beforeVal ?? '—'),
-    after: String(afterVal ?? '—')
-  });
-  writeJson(KEYS.auditDiffs, list.slice(0, 150));
-}
 
 window.asAddHoliday = function () {
   const date = document.getElementById('as-hol-date')?.value || '';
@@ -1404,7 +1375,6 @@ window.asAddHoliday = function () {
   list.push(newHol);
   list.sort((a, b) => a.date.localeCompare(b.date));
   writeJson(KEYS.holidayCalendar, list);
-  recordAuditDiff('Holiday Calendar', date, 'None', `${name} (${batch})`);
   if (typeof window.apiCall === 'function') {
     window.apiCall('saveSharedHoliday', newHol, true).catch(() => {});
   }
@@ -1433,7 +1403,6 @@ window.asSyncHolidaysToAttendance = function () {
     }
   });
   writeJson(KEYS.attendanceOverrides, overrides);
-  recordAuditDiff('Holiday Sync', 'Attendance Overrides', 'Out of sync', `+${added} synced`);
   toast(`Synced ${added} new holiday(s) into Attendance Overrides.`);
   window.renderAdminPowerSuite('helpdesk-safety');
 };

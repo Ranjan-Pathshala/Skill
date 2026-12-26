@@ -79,13 +79,6 @@ window.getUserEnrollmentValidityLabel = function(userObj) {
             const map = JSON.parse(localStorage.getItem('rp_admin_user_validity_map_v1') || '{}');
             if (uid && map[uid]) return String(map[uid]).replace(/RP-Trail/g, 'RP-Trial');
         } catch (e) {}
-        if (userObj.UserPreferencesJson && userObj.UserPreferencesJson !== '-') {
-            try {
-                const p = JSON.parse(String(userObj.UserPreferencesJson));
-                const d = p && (p.enrollmentValidUntil || p.validityUntil);
-                if (d) return d < todayIso ? `Expired (${d}) → RP-Trial` : `Valid till ${d}`;
-            } catch (e) {}
-        }
         return 'Active Pass';
     };
 
@@ -1951,8 +1944,7 @@ window.__enterpriseSuiteState = {
     editorFontSize: 16,
     editorLineHeight: 1.7,
     // E. Admin, Security & Cloud Backend
-    feeLedgerItems: [],
-    auditDiffLogs: []
+    feeLedgerItems: []
   };
 
 let _rpWordLookupSig = '';

@@ -204,7 +204,6 @@ export const READ_ONLY_ACTIONS = {
   'getShorthandPads': true,
   'getShorthandPadAnnotations': true,
   'getFeeInstallmentLedger': true,
-  'getGranularAuditDiffs': true,
   'getBooks': true,
   'getBookCoupons': true,
   'validateBookCoupon': true,
@@ -259,7 +258,6 @@ export const SWR_READ_ACTIONS = {
   getFreeHostHealthAndQuota: true,
   getSystemAutomationStatus: true,
   getActivityArchivalStatus: true,
-  getGranularAuditDiffs: true,
   getStaffAttendanceLogs: true,
   getSharedHolidays: true,
   getServerTrashBin: true,
@@ -8378,7 +8376,7 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
   });
 }
 
-export const EXPECTED_BACKEND_SCHEMA_VERSION = '2026.12.26-ops-v1';
+export const EXPECTED_BACKEND_SCHEMA_VERSION = '2026.12.26-schema-clean-v1';
 let _rpHealthBannerDismissedAt = 0;
 
 export function hideBackendHealthRetryBanner() {

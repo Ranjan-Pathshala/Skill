@@ -87,7 +87,6 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'getFeeInstallmentLedger',
   'saveFeeConfig',
   'verifyFeePayment',
-  'getGranularAuditDiffs',
   'bulkOnboardStudentsCsv',
   'sendTelegramBatchWebhookAlert',
   'sendTelegramAlert',

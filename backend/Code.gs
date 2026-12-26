@@ -47,10 +47,13 @@ function setupAndRepairAllSheets() {
     }
     var report = initSheets(true);
     try {
+      report.cleaned = cleanupExtraSheetsAndLegacyColumns_(ss);
+    } catch (_clErr) {}
+    try {
       var cache = DbConnectionManager.getCache();
       if (cache) {
         var ssKey = DbConnectionManager.getSpreadsheetCacheTag();
-        cache.put('RP_SHEETS_INIT_V47_' + ssKey, '1', 21600);
+        cache.put('RP_SHEETS_INIT_V48_' + ssKey, '1', 21600);
         cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V3_' + ssKey);
         cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_ADM_V3_' + ssKey);
         cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V3_' + ssKey);
@@ -607,7 +610,6 @@ function dispatchPortalAction(action, payload) {
       'getFeeInstallmentLedger': true,
       'saveFeeConfig': true,
       'verifyFeePayment': true,
-      'getGranularAuditDiffs': true,
       'bulkOnboardStudentsCsv': true,
       'sendTelegramBatchWebhookAlert': true,
       'sendTelegramAlert': true,
@@ -1086,9 +1088,6 @@ function dispatchPortalAction(action, payload) {
       case 'getFeeInstallmentLedger':
         response = handleGetFeeInstallmentLedger(payload);
         break;
-      case 'getGranularAuditDiffs':
-        response = handleGetGranularAuditDiffs(payload);
-        break;
       case 'bulkOnboardStudentsCsv':
         response = handleBulkOnboardStudentsCsv(payload);
         break;
@@ -1428,7 +1427,7 @@ function isPrimarySuperadminEmail(email) {
   return Boolean(clean && clean === getPrimarySuperadminEmail());
 }
 
-var BACKEND_SCHEMA_VERSION = '2026.12.26-ops-v1';
+var BACKEND_SCHEMA_VERSION = '2026.12.26-schema-clean-v1';
 
 function mapMaterialTypeToSpecialCourseModule_(rawType) {
   var t = String(rawType || '').toLowerCase().replace(/[-_\s]/g, '').trim();
@@ -2557,7 +2556,7 @@ function formatDriveUrl(url) {
 function initSheetsOnce() {
   var cache = DbConnectionManager.getCache();
   var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
-  var initCacheKey = 'RP_SHEETS_INIT_V47_' + ssTag;
+  var initCacheKey = 'RP_SHEETS_INIT_V48_' + ssTag;
   if (cache && cache.get(initCacheKey) === '1') {
     // Fast cache hit: schema was verified within the last 6 hours; skip eager ss.getSheets() RPC
     // (DbConnectionManager.getSheet lazily loads sheets only if a cache-miss sheet read occurs)
@@ -2582,6 +2581,9 @@ function initSheetsOnce() {
     try {
       migrateLegacyJsonToTabularSheetsOnce_(false);
     } catch (migErr) {}
+    try {
+      cleanupExtraSheetsAndLegacyColumns_(DbConnectionManager.getSpreadsheet());
+    } catch (_cleanupErr) {}
     if (cache && initReport && initReport.allReady) {
       cache.put(initCacheKey, '1', 21600);
     }
@@ -2744,7 +2746,7 @@ var SHEET_SCHEMAS = {
     'CouponCode', 'DiscountAmount', 'TotalPlanFee', 'InstallmentLabel', 'RemainingBalance',
     'IncludedBooks', 'ShippingAddress', 'City', 'Pincode'
   ],
-  'AUDIT_DIFF_LOGS': ['AuditID', 'ActorID', 'ActorName', 'TargetType', 'TargetKey', 'BeforeJson', 'AfterJson', 'Summary', 'Timestamp'],
+  'STAFF_ATTENDANCE': ['LogID', 'Date', 'UserID', 'Name', 'Role', 'WorkMode', 'ShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Notes', 'DeskTag'],
   'SHORTHAND_PADS': ['PadID', 'UserID', 'UserName', 'Batch', 'MaterialID', 'MaterialTitle', 'DiagnosisTag', 'Notes', 'ImageDataOrUrl', 'SubmittedAt', 'ReviewStatus', 'ReviewedBy', 'ReviewerRole', 'ReviewerRemarks', 'ReviewedAt'],
   'TELEGRAM_CHANNELS': ['ChannelID', 'BatchName', 'ChannelLabel', 'ChannelLink', 'ChatID', 'Enabled', 'UpdatedAt'],
   'CBT_QUESTIONS': ['MaterialID', 'QuestionNo', 'Section', 'SubTopic', 'QuestionEn', 'QuestionHi', 'OptionA_En', 'OptionB_En', 'OptionC_En', 'OptionD_En', 'OptionA_Hi', 'OptionB_Hi', 'OptionC_Hi', 'OptionD_Hi', 'CorrectIndex', 'Explanation', 'ShortcutTrick'],
@@ -3858,18 +3860,6 @@ function readUserCloudStateRow(userId) {
           var bs = parseInt(rows[i].BestStreak, 10);
           if (!isNaN(bs) && bs > 0) out.bestStreak = bs;
         }
-        // Backward-compat fallback if legacy row hasn't migrated yet
-        if (rows[i].WeakOutlines && rows[i].WeakOutlines !== '-') out.weakOutlinesVault = parseReadableSheetData(rows[i].WeakOutlines, []);
-        if (rows[i].SavedMcqs && rows[i].SavedMcqs !== '-') out.cbtBookmarkedMcqs = parseReadableSheetData(rows[i].SavedMcqs, []);
-        if (rows[i].StudyPlanner && rows[i].StudyPlanner !== '-') out.weeklyStudyPlanner = parseReadableSheetData(rows[i].StudyPlanner, {});
-        if (rows[i].ExtraCloudState && rows[i].ExtraCloudState !== '-') {
-          var extra = parseReadableSheetData(rows[i].ExtraCloudState, {});
-          if (extra && typeof extra === 'object' && !Array.isArray(extra)) {
-            for (var k in extra) {
-              if (extra.hasOwnProperty(k)) out[k] = extra[k];
-            }
-          }
-        }
         break;
       }
     }
@@ -4261,12 +4251,6 @@ function writeUserCloudStateRow(userId, cloudObj) {
       'UpdatedAt': nowIso
     };
     if (targetRowIdx >= 2) {
-      // Clear legacy blob columns if they still exist on older sheets
-      var headers = ensureSheetHeadersCached(sheet, 'USER_CLOUD_STATE');
-      if (headers.indexOf('WeakOutlines') !== -1) summaryCols['WeakOutlines'] = '-';
-      if (headers.indexOf('SavedMcqs') !== -1) summaryCols['SavedMcqs'] = '-';
-      if (headers.indexOf('StudyPlanner') !== -1) summaryCols['StudyPlanner'] = '-';
-      if (headers.indexOf('ExtraCloudState') !== -1) summaryCols['ExtraCloudState'] = '-';
       setRowNamedColumns(sheet, 'USER_CLOUD_STATE', targetRowIdx, summaryCols);
     } else {
       appendMappedSheetRow(sheet, 'USER_CLOUD_STATE', summaryCols);
@@ -4278,15 +4262,7 @@ function writeUserCloudStateRow(userId, cloudObj) {
 
 function readUserSettingsFromRow(userObj, includeCloudState) {
   var u = userObj || {};
-  var legacy = {};
-  if (u.UserPreferencesJson && u.UserPreferencesJson !== '-') {
-    legacy = parseReadableSheetData(u.UserPreferencesJson, {});
-    if (!legacy || typeof legacy !== 'object' || Array.isArray(legacy)) legacy = {};
-  }
   var prefs = {};
-  for (var lk in legacy) {
-    if (legacy.hasOwnProperty(lk)) prefs[lk] = legacy[lk];
-  }
   function isYesVal(v) {
     var s = String(v || '').toLowerCase().trim();
     return s === 'yes' || s === 'true' || s === '1';
@@ -4430,9 +4406,7 @@ function appendUserRowClean(userSheet, userObj, prefsObj) {
   for (var c = 0; c < headers.length; c++) {
     var h = String(headers[c] || '').trim();
     if (!h) continue;
-    if (h === 'UserPreferencesJson') {
-      cleanMap[h] = '-';
-    } else if (userObj[h] !== undefined) {
+    if (userObj[h] !== undefined) {
       cleanMap[h] = userObj[h];
     } else {
       cleanMap[h] = '-';
@@ -4586,6 +4560,79 @@ function initSheets(forceFormatAll) {
   return { allReady: allReady, created: createdCount, repaired: repairedCount, total: totalCount };
 }
 
+var OBSOLETE_EXTRA_SHEETS_ = ['AUDIT_DIFF_LOGS'];
+var OBSOLETE_LEGACY_COLUMNS_BY_SHEET_ = {
+  'USERS': ['UserPreferencesJson'],
+  'MATERIALS': ['ExtraMetaJson', 'ExtraMetaJSON'],
+  'USER_CLOUD_STATE': ['WeakOutlines', 'SavedMcqs', 'StudyPlanner', 'ExtraCloudState', 'StudyPlannerJson', 'WeakWordsJson', 'CbtSavedJson', 'CbtMistakesJson', 'OtherPrefsJson']
+};
+
+function cleanupExtraSheetsAndLegacyColumns_(ss) {
+  var report = { deletedSheets: [], deletedColumns: [] };
+  if (!ss) return report;
+  // 1. Remove obsolete/unused sheets (plus empty default Sheet1 when real sheets exist)
+  try {
+    var allSheets = ss.getSheets() || [];
+    for (var i = 0; i < OBSOLETE_EXTRA_SHEETS_.length; i++) {
+      var obsName = OBSOLETE_EXTRA_SHEETS_[i];
+      var obsSh = ss.getSheetByName(obsName);
+      if (obsSh && allSheets.length > 1) {
+        try {
+          ss.deleteSheet(obsSh);
+          report.deletedSheets.push(obsName);
+          DbConnectionManager.markDirty(obsName);
+          invalidateSheetCache(obsName);
+          allSheets = ss.getSheets() || allSheets;
+        } catch (_delShErr) {}
+      }
+    }
+    var sheet1 = ss.getSheetByName('Sheet1');
+    if (sheet1 && allSheets.length > 1) {
+      var lastRow = sheet1.getLastRow();
+      var isEmptySheet1 = lastRow === 0;
+      if (!isEmptySheet1 && lastRow === 1) {
+        var r1 = sheet1.getRange(1, 1, 1, Math.max(1, sheet1.getLastColumn())).getValues()[0];
+        isEmptySheet1 = r1.every(function(v) { return String(v || '').trim() === ''; });
+      }
+      if (isEmptySheet1) {
+        try {
+          ss.deleteSheet(sheet1);
+          report.deletedSheets.push('Sheet1');
+        } catch (_s1Err) {}
+      }
+    }
+  } catch (_shCleanErr) {}
+
+  // 2. Remove obsolete legacy columns right-to-left (case-insensitive) without shifting active columns
+  for (var shName in OBSOLETE_LEGACY_COLUMNS_BY_SHEET_) {
+    if (!OBSOLETE_LEGACY_COLUMNS_BY_SHEET_.hasOwnProperty(shName)) continue;
+    var sh = ss.getSheetByName(shName);
+    if (!sh) continue;
+    var lastCol = sh.getLastColumn();
+    if (lastCol <= 1) continue;
+    var dropList = OBSOLETE_LEGACY_COLUMNS_BY_SHEET_[shName].map(function(c) { return String(c).toLowerCase(); });
+    var hdrRow = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+    var colsToDelete = [];
+    for (var c = 0; c < hdrRow.length; c++) {
+      var hClean = String(hdrRow[c] || '').trim();
+      if (hClean && dropList.indexOf(hClean.toLowerCase()) !== -1) {
+        colsToDelete.push({ col1: c + 1, name: hClean });
+      }
+    }
+    if (colsToDelete.length > 0 && colsToDelete.length < lastCol) {
+      for (var d = colsToDelete.length - 1; d >= 0; d--) {
+        try {
+          sh.deleteColumn(colsToDelete[d].col1);
+          report.deletedColumns.push({ sheet: shName, column: colsToDelete[d].name });
+        } catch (_dcErr) {}
+      }
+      DbConnectionManager.markDirty(shName);
+      invalidateSheetCache(shName);
+    }
+  }
+  return report;
+}
+
 var CACHEABLE_SHEETS = {
   'USERS': true,
   'USER_CLOUD_STATE': true,
@@ -4624,7 +4671,7 @@ var CACHEABLE_SHEETS = {
   'CBT_REVIEW_LOG': true,
   'ACTIVITY_LOGS': true,
   'ACTIVITY_LOGS_ARCHIVE': true,
-  'AUDIT_DIFF_LOGS': true,
+  'STAFF_ATTENDANCE': true,
   'TELEGRAM_CHANNELS': true,
   'BOOKS': true,
   'BOOK_ORDERS': true,
@@ -9009,7 +9056,6 @@ function handleBulkUpdateMaterials(payload) {
     var typeCol = hdrsLow.indexOf('type');
     var batchCol = hdrsLow.indexOf('targetbatch') !== -1 ? hdrsLow.indexOf('targetbatch') : hdrsLow.indexOf('batch');
     var accessCol = hdrsLow.indexOf('accesslevel');
-    var metaCol = hdrsLow.indexOf('extrametajson');
     var sheetChanged = false;
 
     for (var i = 1; i < data.length; i++) {
@@ -9055,24 +9101,9 @@ function handleBulkUpdateMaterials(payload) {
           rowUpdates['Subtab'] = defaultDash(newSubtabClean);
           patchObj.Subtab = newSubtabClean;
         }
-        var rowMeta = (metaCol >= 0 && metaCol < data[i].length)
-          ? parseReadableSheetData(data[i][metaCol], {})
-          : {};
-        var metaChanged = false;
-        if (hasBatch) {
-          rowMeta.TargetBatch = computedBatch;
-          metaChanged = true;
-        }
         if (hasDownload) {
-          rowMeta.PdfDownloadable = newDlSpecClean;
           rowUpdates['PdfDownloadable'] = defaultDash(newDlSpecClean);
           patchObj.PdfDownloadable = newDlSpecClean;
-          metaChanged = true;
-        }
-        if (metaChanged) {
-          var metaStr = JSON.stringify(rowMeta);
-          rowUpdates['ExtraMetaJson'] = metaStr;
-          patchObj.ExtraMetaJson = metaStr;
         }
       }
       if (Object.keys(rowUpdates).length > 0) {
@@ -9250,7 +9281,6 @@ function handlePurgeExpiredMaterials(payload) {
     var idxId = mHdr.indexOf('ID') !== -1 ? mHdr.indexOf('ID') : 0;
     var idxType = mHdr.indexOf('Type') !== -1 ? mHdr.indexOf('Type') : 1;
     var idxCreated = mHdr.indexOf('UploadedDate') !== -1 ? mHdr.indexOf('UploadedDate') : (mHdr.indexOf('CreatedAt') !== -1 ? mHdr.indexOf('CreatedAt') : 9);
-    var idxMeta = mHdr.indexOf('ExtraMetaJson') !== -1 ? mHdr.indexOf('ExtraMetaJson') : mHdr.indexOf('ExtraMetaJSON');
     var idxExpireCol = mHdr.indexOf('ExpireAt');
     var idxAutoDelDaysCol = mHdr.indexOf('AutoDeleteDays');
     var idxAutoDelAtCol = mHdr.indexOf('AutoDeleteAt');
@@ -9259,18 +9289,14 @@ function handlePurgeExpiredMaterials(payload) {
       var rowId = String(mData[i][idxId] || '').trim();
       var rowType = String(mData[i][idxType] || '').toLowerCase().trim();
       var createdStr = String(mData[i][idxCreated] || '').trim();
-      var rawMeta = (idxMeta !== -1 && idxMeta < mData[i].length) ? String(mData[i][idxMeta] || '').trim() : '';
-      var meta = (rawMeta && rawMeta !== '-') ? parseReadableSheetData(rawMeta, {}) : {};
       var shouldDelete = false;
-      var autoDelColVal = idxAutoDelAtCol !== -1 ? String(mData[i][idxAutoDelAtCol] || '').trim() : '';
-      var autoDelStr = (autoDelColVal && autoDelColVal !== '-') ? autoDelColVal : String(meta.AutoDeleteAt || '').trim();
+      var autoDelStr = idxAutoDelAtCol !== -1 ? String(mData[i][idxAutoDelAtCol] || '').trim() : '';
       if (autoDelStr && autoDelStr !== '-') {
         var autoDelMs = new Date(autoDelStr).getTime();
         if (!isNaN(autoDelMs) && nowMs >= autoDelMs) shouldDelete = true;
       }
       if (!shouldDelete && includeExpired) {
-        var expColVal = idxExpireCol !== -1 ? String(mData[i][idxExpireCol] || '').trim() : '';
-        var expStr = (expColVal && expColVal !== '-') ? expColVal : String(meta.ExpireAt || '').trim();
+        var expStr = idxExpireCol !== -1 ? String(mData[i][idxExpireCol] || '').trim() : '';
         if (expStr && expStr !== '-') {
           var expMs = new Date(expStr).getTime();
           if (!isNaN(expMs) && nowMs >= expMs) shouldDelete = true;
@@ -9278,7 +9304,7 @@ function handlePurgeExpiredMaterials(payload) {
       }
       if (!shouldDelete && createdStr && createdStr !== '-') {
         var rowAutoDaysRaw = idxAutoDelDaysCol !== -1 ? String(mData[i][idxAutoDelDaysCol] || '').trim() : '';
-        var rowAutoDays = parseInt((rowAutoDaysRaw && rowAutoDaysRaw !== '-') ? rowAutoDaysRaw : (meta.AutoDeleteDays || ''), 10) || 0;
+        var rowAutoDays = (rowAutoDaysRaw && rowAutoDaysRaw !== '-') ? (parseInt(rowAutoDaysRaw, 10) || 0) : 0;
         var createdMs = new Date(createdStr).getTime();
         if (!isNaN(createdMs)) {
           if (rowAutoDays > 0 && (nowMs - createdMs) >= (rowAutoDays * 24 * 60 * 60 * 1000)) {
@@ -18739,42 +18765,7 @@ function handleGetFeeInstallmentLedger(payload) {
   return { success: true, ledger: rows };
 }
 
-// 3. Role-Based Granular Audit Log Diff Viewer
-
-function handleGetGranularAuditDiffs(payload) {
-  payload = payload || {};
-  var callerRole = String(payload._verifiedRole || '').toLowerCase().trim();
-  var rows = getSheetData('AUDIT_DIFF_LOGS') || [];
-  if (callerRole !== 'superadmin') {
-    var usersAll = getSheetData('USERS') || [];
-    var uRoleById = {};
-    var uBatchById = {};
-    for (var ui = 0; ui < usersAll.length; ui++) {
-      var ur = usersAll[ui];
-      var uIdLow = String(ur.UserID || '').trim().toLowerCase();
-      if (!uIdLow) continue;
-      uRoleById[uIdLow] = isPrimarySuperadminEmail(ur.Email) ? 'superadmin' : String(ur.Role || 'user').toLowerCase().trim();
-      uBatchById[uIdLow] = String(ur.Batch || 'RP-Trail').trim();
-    }
-    var diffAdminScope = callerRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : { isRestricted: false };
-    rows = rows.filter(function(r) {
-      var actorIdLow = String(r.ActorID || r.UserID || '').trim().toLowerCase();
-      var targetIdLow = String(r.TargetID || r.TargetUserID || '').trim().toLowerCase();
-      var actionLow = String(r.Action || r.ActivityType || '').toLowerCase();
-      if (uRoleById[actorIdLow] === 'superadmin' || uRoleById[targetIdLow] === 'superadmin') return false;
-      if (actionLow.indexOf('settings') !== -1 || actionLow.indexOf('backup') !== -1 || actionLow.indexOf('maintenance') !== -1) return false;
-      if (diffAdminScope.isRestricted) {
-        if (uRoleById[actorIdLow] === 'admin' && actorIdLow !== String(payload._verifiedUserId || '').trim().toLowerCase()) return false;
-        var targetBatch = String(r.Batch || uBatchById[targetIdLow] || uBatchById[actorIdLow] || '').trim();
-        if (!targetBatch || !isBatchAllowedForRestrictedAdminServer_(diffAdminScope, targetBatch)) return false;
-      }
-      return true;
-    });
-  }
-  return { success: true, diffs: rows };
-}
-
-// 4. Bulk Student CSV Onboarding & Automated Welcome Credentials + Email/Mobile Verification Flow
+// 3. Bulk Student CSV Onboarding & Automated Welcome Credentials + Email/Mobile Verification Flow
 function handleBulkOnboardStudentsCsv(payload) {
   var students = Array.isArray(payload.students) ? payload.students : [];
   if (students.length === 0) {
@@ -25686,32 +25677,7 @@ function handleGetWeeklyErrorTrend(payload) {
         }
       } catch (_wvAggErr) {}
 
-      // Source C: USER_CLOUD_STATE.WeakOutlines & USERS.UserPreferencesJson weakOutlinesVault arrays
-      try {
-        var cloudRowsAll = getSheetData('USER_CLOUD_STATE') || [];
-        for (var cri = 0; cri < cloudRowsAll.length; cri++) {
-          var cr = cloudRowsAll[cri];
-          if (!cr) continue;
-          var crUidLow = String(cr.UserID || '').toLowerCase().trim();
-          if (isExcludedStaffKey(crUidLow)) continue;
-          var crWeakRaw = cr.WeakOutlines;
-          if (!crWeakRaw || crWeakRaw === '-') continue;
-          var crWeakList = parseReadableSheetData(crWeakRaw, []);
-          if (!Array.isArray(crWeakList)) continue;
-          for (var cwi = 0; cwi < crWeakList.length; cwi++) {
-            var cw = crWeakList[cwi];
-            if (!cw || typeof cw !== 'object' || cw.mastered === true) continue;
-            var cwWord = String(cw.word || cw.Word || '').trim();
-            if (!cwWord || cwWord === '-') continue;
-            var cwCnt = parseInt(cw.wrongCount || cw.count || cw.weeklyCount || 1, 10) || 1;
-            var cwSrcs = Array.isArray(cw.sourceTypes) ? cw.sourceTypes : (cw.sourceType ? [cw.sourceType] : ['audio']);
-            var cwSeenMs = parseModernTimeMs(cw.lastMissedAtMs, parseModernTimeMs(cw.lastMissedAt, 0));
-            absorbStudentWord(crUidLow, cwWord, cwCnt, cwSrcs, cwSeenMs >= sevenDaysAgoMs, cwSeenMs);
-          }
-        }
-      } catch (_csAggErr) {}
-
-      // Source D: TEST_HISTORY student transcripts (if student weak vault rows haven't been synced yet)
+      // Source C: TEST_HISTORY student transcripts (if student weak vault rows haven't been synced yet)
       try {
         var allHistForTrend = getSheetData('TEST_HISTORY') || [];
         var scannedHistCount = 0;
@@ -28197,18 +28163,10 @@ function handleGetFreeHostHealthAndQuota(payload) {
 }
 
 function getOrCreateStaffAttendanceSheet_() {
-  var ss = DbConnectionManager.getSpreadsheet();
-  var sh = ss.getSheetByName('STAFF_ATTENDANCE');
-  var headers = ['LogID', 'Date', 'UserID', 'Name', 'Role', 'WorkMode', 'ShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Notes', 'DeskTag'];
-  if (!sh) {
-    sh = ss.insertSheet('STAFF_ATTENDANCE');
-    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+  var sh = getOrCreateSheet('STAFF_ATTENDANCE');
+  if (sh) {
+    ensureSheetHeadersCached(sh, 'STAFF_ATTENDANCE');
     try { sh.setFrozenRows(1); } catch (_frErr) {}
-  } else if (sh.getLastRow() === 0) {
-    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
-  } else if (sh.getLastColumn() < headers.length) {
-    var col13 = String(sh.getRange(1, 13).getValue() || '').trim();
-    if (!col13) sh.getRange(1, 13).setValue('DeskTag');
   }
   return sh;
 }
@@ -28309,6 +28267,8 @@ function handleStaffCheckInOut(payload) {
           var durMin = isNaN(checkInMs) ? 0 : Math.max(1, Math.round((now.getTime() - checkInMs) / 60000));
           var finalNote = notes || String(data[r][11] || '');
           sh.getRange(r + 1, 9, 1, 4).setValues([[nowIso, durMin, 'COMPLETED', finalNote]]);
+          DbConnectionManager.markDirty('STAFF_ATTENDANCE');
+          invalidateSheetCache('STAFF_ATTENDANCE');
           return {
             success: true,
             status: 'COMPLETED',
@@ -28345,6 +28305,7 @@ function handleStaffCheckInOut(payload) {
       Notes: notes,
       DeskTag: deskTag
     });
+    invalidateSheetCache('STAFF_ATTENDANCE');
     return {
       success: true,
       logId: logId,
@@ -28386,6 +28347,8 @@ function handleResolveOverdueStaffShift(payload) {
       sh.getRange(r + 1, 10).setValue(customDur);
       sh.getRange(r + 1, 11).setValue('RESOLVED');
       sh.getRange(r + 1, 12).setValue(mergedNote.slice(0, 240));
+      DbConnectionManager.markDirty('STAFF_ATTENDANCE');
+      invalidateSheetCache('STAFF_ATTENDANCE');
       return {
         success: true,
         logId: logId,
@@ -28648,7 +28611,6 @@ var ADMIN_ACTION_REQUIRED_PERMS_ = {
   getFeeInstallmentLedger: ['fees'],
   saveFeeConfig: ['fees'],
   verifyFeePayment: ['fees'],
-  getGranularAuditDiffs: ['logs'],
   sendTelegramBatchWebhookAlert: ['scheduled-alerts', 'enterprise-ops'],
   sendTelegramAlert: ['scheduled-alerts'],
   sendDailyCategoryTestReport: ['scheduled-alerts'],
@@ -28949,7 +28911,6 @@ var RP_ADMIN_SUITE_ALLOWED_KEYS_ = {
   rp_admin_suite_v1_trash_bin: true,
   rp_admin_suite_v1_coupon_tracker: true,
   rp_admin_suite_v1_media_link_audit: true,
-  rp_admin_suite_v1_audit_diffs: true,
   rp_admin_suite_v1_holiday_calendar: true,
   rp_manual_zero_invoices_v1: true,
   rp_coupon_usage_counts_v1: true,
@@ -29500,7 +29461,7 @@ function handleCheckMediaLinksHealth(payload) {
   var brokenCount = 0;
   for (var i = 0; i < materials.length && results.length < limit; i++) {
     var m = materials[i];
-    var rawUrl = String(m.ContentUrl || m.Url || m.AudioUrl || m.PdfUrl || '').trim();
+    var rawUrl = String(m.ContentOrUrl || m.AttachedPdfUrl || '').trim();
     if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) continue;
     var statusCode = 0;
     var ok = false;

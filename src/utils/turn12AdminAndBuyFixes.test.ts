@@ -59,7 +59,8 @@ test('Backend Code.gs: enforces superadmin-only delete, auto-delete strip, bulkU
   const bulkSnippet = code.slice(bulkIdx, bulkIdx + 9000);
   assert.match(bulkSnippet, /checkServerAdminUploadScope/, 'handleBulkUpdateMaterials must verify upload scope');
   assert.match(bulkSnippet, /MATERIAL_BULK_UPDATE/, 'handleBulkUpdateMaterials must audit log updates');
-  assert.match(bulkSnippet, /ExtraMetaJson/, 'handleBulkUpdateMaterials must preserve ExtraMetaJson');
+  assert.match(bulkSnippet, /PdfDownloadable/, 'handleBulkUpdateMaterials must update dedicated PdfDownloadable column');
+  assert.doesNotMatch(bulkSnippet, /ExtraMetaJson/, 'handleBulkUpdateMaterials must not write obsolete ExtraMetaJson column');
 
   // handleGetAdminData returns unfiltered catalogBatches alongside scoped instituteBatches
   const admDataIdx = code.indexOf('function handleGetAdminData(');

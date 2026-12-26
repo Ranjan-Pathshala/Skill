@@ -2144,7 +2144,6 @@ const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = 
   getLiveClasses: { ttlMs: 60000, swrMs: 900000 },
   getFreeHostHealthAndQuota: { ttlMs: 60000, swrMs: 300000 },
   getFeeInstallmentLedger: { ttlMs: 60000, swrMs: 900000 },
-  getGranularAuditDiffs: { ttlMs: 60000, swrMs: 900000 },
   getActivityArchivalStatus: { ttlMs: 90000, swrMs: 900000 },
   getLiveTests: { ttlMs: 90000, swrMs: 900000 },
   getStaffAttendanceLogs: { ttlMs: 30000, swrMs: 120000 },

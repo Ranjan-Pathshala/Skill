@@ -14,7 +14,6 @@ test('Turn 8: server proxy enables user-scoped SWR cache for read-only admin end
   for (const action of [
     'getFreeHostHealthAndQuota',
     'getFeeInstallmentLedger',
-    'getGranularAuditDiffs',
     'getActivityArchivalStatus',
   ]) {
     assert.ok(userCacheBlock.includes(`${action}:`), `Expected ${action} in GAS_USER_CACHE_TTL_MS`);
@@ -26,7 +25,6 @@ test('Turn 8: server proxy enables user-scoped SWR cache for read-only admin end
   assert.ok(!nonCachedBlock.includes("'getFreeHostHealthAndQuota'"));
   assert.ok(!userCacheBlock.includes('getWhatsAppGatewayConfig:'));
   assert.ok(!nonCachedBlock.includes("'getFeeInstallmentLedger'"));
-  assert.ok(!nonCachedBlock.includes("'getGranularAuditDiffs'"));
   assert.ok(!nonCachedBlock.includes("'getActivityArchivalStatus'"));
   assert.ok(server.includes("key.includes('::getFeeInstallmentLedger::')"));
 });

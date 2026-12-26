@@ -144,12 +144,10 @@ test('Restricted Admin scope enforcement, secret stripping & runtime permission 
   const delMatBody = extractGasFunction(codeGs, 'function handleDeleteMaterial(payload)');
   const updMatBody = extractGasFunction(codeGs, 'function handleUpdateMaterial(payload)');
   const applyValBody = extractGasFunction(codeGs, 'function handleApplyEnrollmentValidity(payload)');
-  const auditDiffsBody = extractGasFunction(codeGs, 'function handleGetGranularAuditDiffs(payload)');
 
   assert.ok(delMatBody.includes('superadmin_only') && delMatBody.includes('checkServerAdminUploadScope'), 'handleDeleteMaterial must block superadmin_only assets and enforce upload scope');
   assert.ok(updMatBody.includes('checkServerAdminUploadScope'), 'handleUpdateMaterial must enforce upload scope on existing material');
   assert.ok(applyValBody.includes('ALL_STUDENTS') && applyValBody.includes('isBatchAllowedForRestrictedAdminServer_'), 'handleApplyEnrollmentValidity must restrict bulk ALL_STUDENTS and out-of-scope batches');
-  assert.ok(auditDiffsBody.includes('superadmin'), 'handleGetGranularAuditDiffs must filter superadmin & system setting diffs from non-superadmin callers');
 });
 
 test('Superadmin RBAC routing, signup hardening, onboarding UUID passwords, leaderboard & server.ts protections', () => {

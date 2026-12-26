@@ -76,7 +76,6 @@ describe('Deep Bug Fixes Regression Suite', () => {
     assert.ok(adminMapMatch, 'ADMIN_ONLY_ACTIONS must exist');
     assert.equal(adminMapMatch[1].includes("'getBookOrders'"), false, 'getBookOrders must not be duplicated in ADMIN_ONLY_ACTIONS');
     assert.ok(gsSrc.includes('handleGetFeeInstallmentLedger(payload)'));
-    assert.ok(gsSrc.includes('handleGetGranularAuditDiffs(payload)'));
     assert.equal(gsSrc.includes('handleGetFranchiseBranches()'), false);
     assert.ok(gsSrc.includes('handleGetFeeConfig()'));
   });
