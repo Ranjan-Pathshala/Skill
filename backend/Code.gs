@@ -28283,69 +28283,81 @@ function handleStaffCheckInOut(payload) {
   var now = new Date();
   var nowIso = now.toISOString();
   var today = Utilities.formatDate(now, 'Asia/Kolkata', 'yyyy-MM-dd');
-  var sh = getOrCreateStaffAttendanceSheet_();
-  var data = sh.getDataRange().getValues();
+  var scriptLock = LockService.getScriptLock();
+  var gotLock = false;
+  try {
+    gotLock = scriptLock.tryLock(10000);
+  } catch (_lkErr) {
+    gotLock = false;
+  }
+  if (!gotLock) {
+    return { success: false, message: 'Server busy recording another shift action. Please tap again in a second.' };
+  }
+  try {
+    var sh = getOrCreateStaffAttendanceSheet_();
+    var data = sh.getDataRange().getValues();
 
-  if (actionType === 'checkout') {
-    if (!notes || notes.length < 3) {
-      return { success: false, message: 'Please enter a brief Daily Work Summary / Output before checking out.' };
+    if (actionType === 'checkout') {
+      if (!notes || notes.length < 3) {
+        return { success: false, message: 'Please enter a brief Daily Work Summary / Output before checking out.' };
+      }
+      for (var r = data.length - 1; r >= 1; r--) {
+        var rowUid2 = String(data[r][2] || '').trim().toLowerCase();
+        var rowStatus = String(data[r][10] || '').trim().toUpperCase();
+        if (rowUid2 === uid.toLowerCase() && rowStatus === 'CHECKED_IN') {
+          var checkInMs = new Date(data[r][7]).getTime();
+          var durMin = isNaN(checkInMs) ? 0 : Math.max(1, Math.round((now.getTime() - checkInMs) / 60000));
+          var finalNote = notes || String(data[r][11] || '');
+          sh.getRange(r + 1, 9, 1, 4).setValues([[nowIso, durMin, 'COMPLETED', finalNote]]);
+          return {
+            success: true,
+            status: 'COMPLETED',
+            durationMinutes: durMin,
+            checkOutAt: nowIso,
+            message: 'Checked out (' + durMin + ' min shift recorded).'
+          };
+        }
+      }
+      return { success: false, message: 'No active check-in found. Please check in first.' };
     }
-    for (var r = data.length - 1; r >= 1; r--) {
-      var rowUid2 = String(data[r][2] || '').trim().toLowerCase();
-      var rowStatus = String(data[r][10] || '').trim().toUpperCase();
-      if (rowUid2 === uid.toLowerCase() && rowStatus === 'CHECKED_IN') {
-        var checkInMs = new Date(data[r][7]).getTime();
-        var durMin = isNaN(checkInMs) ? 0 : Math.max(1, Math.round((now.getTime() - checkInMs) / 60000));
-        sh.getRange(r + 1, 9).setValue(nowIso);
-        sh.getRange(r + 1, 10).setValue(durMin);
-        sh.getRange(r + 1, 11).setValue('COMPLETED');
-        if (notes) sh.getRange(r + 1, 12).setValue(notes);
-        return {
-          success: true,
-          status: 'COMPLETED',
-          durationMinutes: durMin,
-          checkOutAt: nowIso,
-          message: 'Checked out (' + durMin + ' min shift recorded).'
-        };
+
+    for (var r2 = data.length - 1; r2 >= 1; r2--) {
+      var rowUid3 = String(data[r2][2] || '').trim().toLowerCase();
+      var rowStatus3 = String(data[r2][10] || '').trim().toUpperCase();
+      if (rowUid3 === uid.toLowerCase() && rowStatus3 === 'CHECKED_IN') {
+        return { success: false, message: 'You are already checked in. Please check out before starting a new shift.' };
       }
     }
-    return { success: false, message: 'No active check-in found. Please check in first.' };
-  }
 
-  for (var r2 = data.length - 1; r2 >= 1; r2--) {
-    var rowUid3 = String(data[r2][2] || '').trim().toLowerCase();
-    var rowStatus3 = String(data[r2][10] || '').trim().toUpperCase();
-    if (rowUid3 === uid.toLowerCase() && rowStatus3 === 'CHECKED_IN') {
-      return { success: false, message: 'You are already checked in. Please check out before starting a new shift.' };
-    }
+    var logId = 'SA-' + Date.now();
+    appendMappedSheetRow(sh, 'STAFF_ATTENDANCE', {
+      LogID: logId,
+      Date: today,
+      UserID: uid,
+      Name: staffName,
+      Role: roleLow,
+      WorkMode: workMode,
+      ShiftTag: shiftTag,
+      CheckInAt: nowIso,
+      CheckOutAt: '',
+      DurationMinutes: 0,
+      Status: 'CHECKED_IN',
+      Notes: notes,
+      DeskTag: deskTag
+    });
+    return {
+      success: true,
+      logId: logId,
+      status: 'CHECKED_IN',
+      workMode: workMode,
+      shiftTag: shiftTag,
+      deskTag: deskTag,
+      checkInAt: nowIso,
+      message: 'Checked in as ' + workMode + ' (' + shiftTag + ').'
+    };
+  } finally {
+    try { if (gotLock) scriptLock.releaseLock(); } catch (_relErr) {}
   }
-
-  var logId = 'SA-' + Date.now();
-  appendMappedSheetRow(sh, 'STAFF_ATTENDANCE', {
-    LogID: logId,
-    Date: today,
-    UserID: uid,
-    Name: staffName,
-    Role: roleLow,
-    WorkMode: workMode,
-    ShiftTag: shiftTag,
-    CheckInAt: nowIso,
-    CheckOutAt: '',
-    DurationMinutes: 0,
-    Status: 'CHECKED_IN',
-    Notes: notes,
-    DeskTag: deskTag
-  });
-  return {
-    success: true,
-    logId: logId,
-    status: 'CHECKED_IN',
-    workMode: workMode,
-    shiftTag: shiftTag,
-    deskTag: deskTag,
-    checkInAt: nowIso,
-    message: 'Checked in as ' + workMode + ' (' + shiftTag + ').'
-  };
 }
 
 function handleResolveOverdueStaffShift(payload) {
@@ -28800,8 +28812,13 @@ function handleRevokeUnpaidStaffBatches(payload) {
 
   var checkedCount = 0;
   var revokedUsers = [];
+  var batchColVals = data.length > 1 ? new Array(data.length - 1) : [];
+  var prefsColVals = (prefsCol !== -1 && data.length > 1) ? new Array(data.length - 1) : null;
+  var revokeIso = new Date().toISOString();
   for (var r = 1; r < data.length; r++) {
     var row = data[r];
+    batchColVals[r - 1] = [row[batchCol]];
+    if (prefsColVals) prefsColVals[r - 1] = [row[prefsCol]];
     var uid = String(row[idCol] || '').trim();
     var rLow = String(row[roleCol] || '').toLowerCase().trim();
     if (!uid || rLow === 'superadmin') continue;
@@ -28817,23 +28834,33 @@ function handleRevokeUnpaidStaffBatches(payload) {
     if (paidParts.length === 0) continue;
     if (approvedUserIds[uid.toLowerCase()]) continue;
 
-    userSheet.getRange(r + 1, batchCol + 1).setValue('RP-Trail');
-    if (prefsCol !== -1) {
+    batchColVals[r - 1] = ['RP-Trail'];
+    if (prefsColVals) {
       var pObj = {};
       try { pObj = JSON.parse(String(row[prefsCol] || '{}')) || {}; } catch (_pe) { pObj = {}; }
       pObj.previousBatch = curBatch;
-      pObj.revokedUnpaidStaffBatchAt = new Date().toISOString();
-      userSheet.getRange(r + 1, prefsCol + 1).setValue(JSON.stringify(pObj));
+      pObj.revokedUnpaidStaffBatchAt = revokeIso;
+      prefsColVals[r - 1] = [JSON.stringify(pObj)];
     }
-    revokedUsers.push({ userId: uid, name: nameCol !== -1 ? String(row[nameCol] || uid) : uid, previousBatch: curBatch });
+    revokedUsers.push({ userId: uid, name: nameCol !== -1 ? String(row[nameCol] || uid) : uid, previousBatch: curBatch, role: rLow === 'admin' ? 'Admin' : 'Monitor' });
+  }
+  if (revokedUsers.length > 0) {
+    if (batchColVals.length > 0) {
+      userSheet.getRange(2, batchCol + 1, batchColVals.length, 1).setValues(batchColVals);
+    }
+    if (prefsColVals && prefsColVals.length > 0) {
+      userSheet.getRange(2, prefsCol + 1, prefsColVals.length, 1).setValues(prefsColVals);
+    }
+    invalidateSheetCache('USERS');
+    var summaryList = revokedUsers.slice(0, 20).map(function(u) { return u.userId + ' (' + u.role + ': ' + u.previousBatch + ')'; }).join(', ');
+    if (revokedUsers.length > 20) summaryList += ' +' + (revokedUsers.length - 20) + ' more';
     handleLogActivity({
       userId: String(payload._verifiedUserId || 'SUPERADMIN'),
       userName: String(payload.actorName || 'Superadmin'),
       activityType: 'STAFF_UNPAID_BATCH_REVOKED',
-      details: 'Reset unpaid staff account ' + uid + ' (' + (rLow === 'admin' ? 'Admin' : 'Monitor') + ') from [' + curBatch + '] back to RP-Trail'
+      details: 'Reset ' + revokedUsers.length + ' unpaid staff account(s) back to RP-Trail: ' + summaryList
     });
   }
-  if (revokedUsers.length > 0) invalidateSheetCache('USERS');
   return {
     success: true,
     checkedCount: checkedCount,
@@ -29398,23 +29425,25 @@ function runScheduledPeriodicReportsTrigger() {
 // ============================================================================
 function handleGetSheetHealthStats(payload) {
   var ss = DbConnectionManager.getSpreadsheet();
-  var sheetNames = ['USERS', 'TEST_HISTORY', 'TEST_HISTORY_ARCHIVE', 'ACTIVITY_LOGS', 'ACTIVITY_LOGS_ARCHIVE', 'FEE_LEDGER', 'BOOK_ORDERS', 'CBT_REVIEW_LOG', 'AUDIT_DIFF_LOGS', 'EMAIL_QUEUE', 'SHORTHAND_PADS'];
+  var allSheets = ss.getSheets();
   var tables = [];
   var totalCellsUsed = 0;
-  for (var i = 0; i < sheetNames.length; i++) {
-    var name = sheetNames[i];
-    var sh = ss.getSheetByName(name);
-    var rows = sh ? Math.max(0, sh.getLastRow() - 1) : 0;
-    var cols = sh ? sh.getLastColumn() : 0;
+  for (var i = 0; i < allSheets.length; i++) {
+    var sh = allSheets[i];
+    var name = sh.getName();
+    var rows = Math.max(0, sh.getLastRow() - 1);
+    var cols = Math.max(0, sh.getLastColumn());
     var cells = rows * cols;
     totalCellsUsed += cells;
     tables.push({ name: name, rows: rows, cols: cols, cells: cells });
   }
+  tables.sort(function(a, b) { return b.cells - a.cells; });
   var mailQuota = 0;
   try { mailQuota = MailApp.getRemainingDailyQuota(); } catch (_mq) { mailQuota = -1; }
   return {
     success: true,
     backendSchemaVersion: BACKEND_SCHEMA_VERSION,
+    totalSheets: allSheets.length,
     totalCellsUsed: totalCellsUsed,
     sheetCellLimit: 10000000,
     cellUsagePct: Math.round((totalCellsUsed / 10000000) * 10000) / 100,
@@ -29439,12 +29468,20 @@ function handleCheckMediaLinksHealth(payload) {
     var note = '';
     try {
       var resp = UrlFetchApp.fetch(rawUrl, {
-        method: 'get',
+        method: 'head',
         muteHttpExceptions: true,
-        followRedirects: true,
-        headers: { Range: 'bytes=0-0' }
+        followRedirects: true
       });
       statusCode = resp.getResponseCode();
+      if (statusCode === 405 || statusCode === 501) {
+        resp = UrlFetchApp.fetch(rawUrl, {
+          method: 'get',
+          muteHttpExceptions: true,
+          followRedirects: true,
+          headers: { Range: 'bytes=0-0' }
+        });
+        statusCode = resp.getResponseCode();
+      }
       ok = (statusCode >= 200 && statusCode < 400);
       if (statusCode === 401 || statusCode === 403) note = 'Access denied / private sharing';
       else if (statusCode === 404) note = 'Link not found (404)';

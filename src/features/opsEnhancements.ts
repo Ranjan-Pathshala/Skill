@@ -184,16 +184,18 @@ export async function loadSheetHealthMonitorUI(): Promise<void> {
     )
     .join('');
 
+  const totalSheetsCount = Number(res.totalSheets || tables.length || 0);
   out.innerHTML = `
     <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:8px;">
       <span>Schema Sync: <strong style="color:${mismatch ? '#dc2626' : '#059669'};">${mismatch ? `MISMATCH (GAS ${escapeHtml(backendVer)} vs FE ${escapeHtml(EXPECTED_BACKEND_SCHEMA_VERSION)})` : `SYNCED (${escapeHtml(backendVer)})`}</strong></span>
+      &middot; <span>Sheets: <strong>${totalSheetsCount}</strong></span>
       &middot; <span>Cells Used: <strong style="color:${pctColor};">${Number(res.totalCellsUsed || 0).toLocaleString('en-IN')} / 10,000,000 (${pct}%)</strong></span>
       &middot; <span>Email Quota Left: <strong>${Number(res.remainingDailyEmailQuota ?? -1)}</strong></span>
     </div>
     ${mismatch ? `<div style="margin-bottom:8px; padding:7px 10px; border-radius:8px; background:rgba(220,38,38,0.1); border:1px solid rgba(220,38,38,0.3); color:#b91c1c; font-weight:700;">⚠️ Deploy the latest backend/Code.gs Web App version in Google Apps Script so all new actions work properly.</div>` : ''}
-    <div style="overflow-x:auto; border:1px solid var(--border); border-radius:8px; background:var(--surface);">
+    <div style="max-height:280px; overflow:auto; border:1px solid var(--border); border-radius:8px; background:var(--surface);">
       <table style="width:100%; border-collapse:collapse; font-size:11.5px;">
-        <thead><tr style="background:var(--background); text-align:left;">
+        <thead><tr style="background:var(--background); text-align:left; position:sticky; top:0; z-index:1;">
           <th style="padding:5px 8px;">Sheet</th>
           <th style="padding:5px 8px; text-align:right;">Rows</th>
           <th style="padding:5px 8px; text-align:right;">Cols</th>

@@ -4090,7 +4090,7 @@ export function renderLiveTestsEverywhere() {
             const remToast = document.getElementById('global-live-test-reminder-toast');
             const r2 = remBanner ? _updateLiveTestCountdownsInPlace(remBanner, tickNow) : { phaseChanged: false, count: 0 };
             const r3 = remToast ? _updateLiveTestCountdownsInPlace(remToast, tickNow) : { phaseChanged: false, count: 0 };
-            if (r2.phaseChanged || r3.phaseChanged || (_ltTickCounter % 5 === 0)) {
+            if (r2.phaseChanged || r3.phaseChanged || (_ltTickCounter % 15 === 0)) {
               if (portalState.activeTab === 'dashboard') {
                 try { renderLiveTestsEverywhere(); } catch (e) {}
               } else {

@@ -198,7 +198,6 @@ export const READ_ONLY_ACTIONS = {
   'getLiveTests': true,
   'getBatchLeaderboard': true,
   'validateFeeCoupon': true,
-  'logActivity': true,
   'verifySessionToken': true,
   'getFreeHostHealthAndQuota': true,
   'getAdminLiveTestRanks': true,
