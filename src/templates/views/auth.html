@@ -158,14 +158,9 @@
                 Enter the 6-digit verification OTP sent to your registered email along with your new password:
               </div>
               <div id="forget-otp-fallback-hint" style="display: none; margin-bottom: 8px; padding: 8px; border-radius: 8px; background: rgba(245,158,11,0.14); border: 1px dashed #f59e0b; font-size: 11.5px;"></div>
-              <div id="forget-wa-otp-free-box" class="wa-free-otp-card" style="display: none; margin-bottom: 10px;"></div>
               <div class="form-group" style="margin-bottom: 10px;">
                 <label>1. 6-Digit Email 2FA OTP <span class="required-star">*</span></label>
                 <input type="text" id="forget-otp-input" class="form-control" placeholder="Enter 6-Digit Email OTP" maxlength="6" data-rp-input="input-digits-6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px;">
-              </div>
-              <div id="forget-wa-otp-group" class="form-group" style="display: none; margin-bottom: 10px;">
-                <label>2. Mobile Verification OTP <span style="color: var(--text-muted); font-weight: 600;">(Sent via Email)</span></label>
-                <input type="text" id="forget-wa-otp-input" class="form-control" placeholder="Mobile Verification OTP" maxlength="6" data-rp-input="input-digits-6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px; border-color: #10b981;">
               </div>
               <div class="form-group" style="margin-bottom: 6px;">
                 <label>Set New Password <span class="required-star">*</span> <small style="color: var(--text-muted); font-weight: 600;">(Updates after OTP verification)</small></label>
@@ -199,7 +194,6 @@
                 <span id="mfa-status-pill-mobile" class="verified-pill-badge is-unverified">📱 Mobile: Pending</span>
               </div>
               <div id="mfa-fallback-code-hint" style="display: none; margin-top: 6px; padding: 7px 10px; border-radius: 8px; background: rgba(16,185,129,0.12); border: 1px dashed rgba(16,185,129,0.45); font-size: 11.5px; color: #065f46; font-weight: 700;"></div>
-              <div id="mfa-whatsapp-free-banner" class="wa-free-otp-card" style="display: none; margin-top: 8px;"></div>
             </div>
             <div class="form-group" id="mfa-email-otp-group" style="margin-bottom: 10px;">
               <label style="display: flex; justify-content: space-between; align-items: center;">
@@ -207,12 +201,12 @@
               </label>
               <input type="text" id="mfa-otp-input" class="form-control" placeholder="Enter 6-Digit Email OTP" maxlength="6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px;" data-rp-input="input-digits-6">
             </div>
-            <div class="form-group" id="mfa-mobile-otp-group" style="margin-bottom: 10px;">
+            <div class="form-group" id="mfa-mobile-otp-group" style="display: none; margin-bottom: 10px;">
               <label style="display: flex; justify-content: space-between; align-items: center;">
                 <span>📱 2. 6-Digit Mobile Verification OTP <span class="required-star">*</span></span>
                 <span style="font-size: 10px; font-weight: 800; color: #059669;">VIA EMAIL</span>
               </label>
-              <input type="text" id="mfa-wa-otp-input" class="form-control" placeholder="Enter 6-Digit Mobile OTP" maxlength="6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px; border-color: #10b981;" data-rp-input="input-digits-6">
+              <input type="text" id="mfa-mobile-otp-input" class="form-control" placeholder="Enter 6-Digit Mobile OTP" maxlength="6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px; border-color: #10b981;" data-rp-input="input-digits-6">
             </div>
             <div id="mfa-error" style="display: none; font-size: 11.5px; color: #dc2626; font-weight: 700; margin: 0 0 10px 0; padding: 6px 10px; border-radius: 6px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3);"></div>
             <button type="submit" id="btn-mfa-verify-submit" class="btn btn-primary" style="width: 100%; margin-bottom: 8px; background: linear-gradient(135deg, #2563eb 0%, #16a34a 100%);"><i class="fa-solid fa-check-double"></i> Verify OTP &amp; Continue</button>

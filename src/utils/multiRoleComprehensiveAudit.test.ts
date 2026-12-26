@@ -44,7 +44,6 @@ test('canUserPerformAction enforces boundaries across guest, user, monitor, memb
   assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'saveEvaluationRules'), false);
   assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'manageSubtab'), false);
   assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'saveBookCoupons'), false);
-  assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'saveBookBundleEmiConfig'), false);
   assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'saveStaffSecuritySettings'), false);
   assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'revokeUnpaidStaffBatches'), false);
   assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'getFreeHostHealthAndQuota'), true);
@@ -99,8 +98,6 @@ test('superadmin-only client handlers guard before mutating local state or calli
   // bookStore.js guards
   assert.ok(bookStore.includes("Only Superadmin can create or edit book coupons."));
   assert.ok(bookStore.includes("Only Superadmin can delete book coupons."));
-  assert.ok(bookStore.includes("Only Superadmin can update Bundle Comparison & EMI settings."));
-  assert.ok(bookStore.includes("Only Superadmin can reset Bundle Comparison & EMI settings."));
 
   // mediaAndDictation.js guard placed BEFORE delete portalState.allEvaluationRules[key]
   const delRuleIdx = media.indexOf('export async function deleteEvaluationRuleByKey(');

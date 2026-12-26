@@ -136,42 +136,42 @@
         </div>
     </div>
 
-    <!-- 4. Parent / Guardian Weekly WhatsApp & Email Progress Summary Modal -->
+    <!-- 4. Weekly Progress Summary & Share Modal (Email Dispatch + Click-to-Open WhatsApp Share) -->
     <div id="parent-weekly-summary-modal" class="hidden" style="display: none; position: fixed; inset: 0; z-index: 9999; background: rgba(15,23,42,0.78); backdrop-filter: blur(4px); align-items: center; justify-content: center; padding: 16px;">
         <div style="background: var(--surface); border-radius: 18px; max-width: 680px; width: 100%; max-height: 88vh; display: flex; flex-direction: column; border: 1px solid var(--border); box-shadow: 0 24px 48px rgba(0,0,0,0.35); overflow: hidden;">
             <div class="rp-modal-pinned-header" style="padding: 16px 20px; background: linear-gradient(135deg, #059669, #0284c7); color: #fff; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap;">
                 <div style="flex: 1 1 auto; min-width: 0;">
-                    <h3 style="margin: 0; font-size: 16.5px; font-weight: 900; line-height: 1.25;"><i class="fa-brands fa-whatsapp"></i> Parent / Guardian Weekly Progress Summary Dispatch</h3>
-                    <p style="margin: 3px 0 0 0; font-size: 11.5px; opacity: 0.92;">Opt-in weekly report showing Attendance, Tests Completed, Net Speed Growth &amp; Batch Rank</p>
+                    <h3 style="margin: 0; font-size: 16.5px; font-weight: 900; line-height: 1.25;"><i class="fa-solid fa-chart-line"></i> Weekly Progress Summary &amp; Share</h3>
+                    <p style="margin: 3px 0 0 0; font-size: 11.5px; opacity: 0.92;">Send weekly Attendance, Tests Completed, Net WPM &amp; Batch Rank via Email or open manually in WhatsApp</p>
                 </div>
                 <button type="button" onclick="closeParentWeeklySummaryModal()" aria-label="Close" title="Close" style="width: 34px; height: 34px; flex-shrink: 0; margin-left: auto; border-radius: 8px; background: rgba(255,255,255,0.22); border: none; color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div style="padding: 18px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;">
                 <div id="parent-summary-fallback-notice" style="display: none; padding: 8px 12px; border-radius: 9px; background: rgba(37,99,235,0.08); border: 1px solid rgba(37,99,235,0.28); font-size: 11.5px; color: var(--secondary);">
-                    <i class="fa-solid fa-circle-info" style="color: var(--primary);"></i> Parent details are not added yet, so your own <strong>Student details</strong> are pre-filled automatically. Edit below and click <strong>Save Guardian Contact</strong> to add separate Parent details.
+                    <i class="fa-solid fa-circle-info" style="color: var(--primary);"></i> Guardian details are optional. Your own <strong>Student details</strong> are pre-filled automatically. Edit below if needed and click <strong>Save Contact</strong>.
                 </div>
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px;">
                     <div>
-                        <label style="font-size: 11px; font-weight: 800; color: var(--secondary); display: block; margin-bottom: 4px;">Parent / Guardian Name:</label>
-                        <input type="text" id="parent-guardian-name" placeholder="Parent / Guardian Name" style="margin: 0; padding: 7px 10px; font-size: 12.5px; width: 100%;">
+                        <label style="font-size: 11px; font-weight: 800; color: var(--secondary); display: block; margin-bottom: 4px;">Recipient / Guardian Name:</label>
+                        <input type="text" id="parent-guardian-name" placeholder="Student or Parent Name" style="margin: 0; padding: 7px 10px; font-size: 12.5px; width: 100%;">
                     </div>
                     <div>
-                        <label style="font-size: 11px; font-weight: 800; color: var(--secondary); display: block; margin-bottom: 4px;">Parent / Guardian WhatsApp Number:</label>
+                        <label style="font-size: 11px; font-weight: 800; color: var(--secondary); display: block; margin-bottom: 4px;">Mobile No. (for wa.me Share):</label>
                         <input type="tel" id="parent-summary-whatsapp-input" placeholder="+91 9876543210" style="margin: 0; padding: 7px 10px; font-size: 12.5px; width: 100%;">
                     </div>
                     <div>
-                        <label style="font-size: 11px; font-weight: 800; color: var(--secondary); display: block; margin-bottom: 4px;">Parent / Guardian Email Address:</label>
-                        <input type="email" id="parent-summary-email-input" placeholder="parent@example.com" style="margin: 0; padding: 7px 10px; font-size: 12.5px; width: 100%;">
+                        <label style="font-size: 11px; font-weight: 800; color: var(--secondary); display: block; margin-bottom: 4px;">Email Address:</label>
+                        <input type="email" id="parent-summary-email-input" placeholder="recipient@example.com" style="margin: 0; padding: 7px 10px; font-size: 12.5px; width: 100%;">
                     </div>
                 </div>
                 <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: var(--secondary); cursor: pointer;">
                     <input type="checkbox" id="parent-summary-optin-chk" checked style="width: 16px; height: 16px; accent-color: #059669;">
-                    <span>Enable Automated Weekly Sunday 8:00 PM Progress Summary (WhatsApp &amp; Email)</span>
+                    <span>Include me in Weekly Sunday Email Summary Dispatch</span>
                 </label>
                 <div id="parent-weekly-report-preview-box" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px; font-size: 12.5px; line-height: 1.55; color: var(--secondary); white-space: pre-wrap; font-family: monospace;"></div>
                 <div style="display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--border);">
-                    <button type="button" class="btn btn-secondary btn-sm" onclick="saveParentWeeklySummaryPreferences()"><i class="fa-solid fa-floppy-disk"></i> Save Guardian Contact</button>
-                    <button type="button" class="btn btn-success btn-sm" onclick="dispatchParentSummaryViaWhatsApp()"><i class="fa-brands fa-whatsapp"></i> Send via WhatsApp Now</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="saveParentWeeklySummaryPreferences()"><i class="fa-solid fa-floppy-disk"></i> Save Contact</button>
+                    <button type="button" class="btn btn-success btn-sm" onclick="openParentSummaryInWhatsApp()"><i class="fa-brands fa-whatsapp"></i> Open in WhatsApp (wa.me)</button>
                     <button type="button" class="btn btn-primary btn-sm" onclick="dispatchParentSummaryViaEmail()"><i class="fa-solid fa-envelope"></i> Send via Email Now</button>
                 </div>
             </div>
@@ -262,16 +262,16 @@
         </label>
         <label for="admin-edit-user-work-mode" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; margin: 0; margin-left: auto;">
           <span style="color: var(--text-muted); white-space: nowrap;">Mode:</span>
-          <select id="admin-edit-user-work-mode" class="form-control" style="padding: 4px 8px; font-size: 12px; min-height: 28px; width: auto; min-width: 128px; margin: 0;">
+          <select id="admin-edit-user-work-mode" class="form-control" style="padding: 4px 8px; font-size: 12px; min-height: 28px; width: auto; min-width: 145px; margin: 0;">
             <option value="">Unspecified</option>
-            <option value="Online">Online</option>
-            <option value="Offline">Offline</option>
-            <option value="Both">Both (Online &amp; Offline)</option>
+            <option value="Office">Office (In-Office)</option>
+            <option value="WFH">Home (WFH)</option>
+            <option value="Hybrid">Hybrid (Office + Home)</option>
           </select>
         </label>
         <label for="admin-edit-user-work-shift" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; margin: 0;">
-          <span style="color: var(--text-muted); white-space: nowrap;">Shift / Center:</span>
-          <input type="text" id="admin-edit-user-work-shift" class="form-control" maxlength="60" placeholder="Optional (e.g. Morning · Main)" style="padding: 4px 8px; font-size: 12px; min-height: 28px; width: 175px; margin: 0;">
+          <span style="color: var(--text-muted); white-space: nowrap;">Shift / Desk:</span>
+          <input type="text" id="admin-edit-user-work-shift" class="form-control" maxlength="60" placeholder="Optional (e.g. Morning · Desk-2)" style="padding: 4px 8px; font-size: 12px; min-height: 28px; width: 175px; margin: 0;">
         </label>
       </div>
       <div style="padding: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px;">

@@ -24,6 +24,7 @@ import { aggregateMinuteTelemetryCheckpoints, computeCompletionRateSummary, comp
 import { hasPdfMagic, stampTopWatermarkOnImageBytes, stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 import { createSmoothSubmissionProgressController } from '../utils/submissionProgress.ts';
 import { getCachedMaterialBytes, putCachedMaterialBytes } from '../utils/materialCache.ts';
+import { HINDI_SELFCHECK_SAMPLES, applyTypingExamDisciplineOverrides, checkHindiFontGlyphReadiness, computeKdphAndDestTarget } from '../utils/examDiagnostics2026.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -968,6 +969,32 @@ window.validateTypingManualTargetLimit = function(inp) {
       }
     };
 
+window.updateHindiFontSelfCheckSample = function() {
+      const sel = document.getElementById('typing-hindi-selfcheck-layout');
+      const sampleEl = document.getElementById('typing-hindi-selfcheck-sample');
+      const statusEl = document.getElementById('typing-hindi-selfcheck-status');
+      const inp = document.getElementById('typing-hindi-selfcheck-input');
+      const mode = sel && sel.value === 'krutidev' ? 'krutidev' : 'mangal';
+      const spec = HINDI_SELFCHECK_SAMPLES[mode];
+      if (sampleEl && spec) sampleEl.textContent = `Sample: ${spec.sample}`;
+      if (inp) inp.value = '';
+      if (statusEl && spec) {
+        statusEl.style.color = 'var(--text-muted)';
+        statusEl.textContent = spec.altHint;
+      }
+    };
+
+window.runHindiFontSelfCheck = function() {
+      const sel = document.getElementById('typing-hindi-selfcheck-layout');
+      const inp = document.getElementById('typing-hindi-selfcheck-input');
+      const statusEl = document.getElementById('typing-hindi-selfcheck-status');
+      if (!inp || !statusEl) return;
+      const mode = sel && sel.value === 'krutidev' ? 'krutidev' : 'mangal';
+      const res = checkHindiFontGlyphReadiness(inp.value, mode);
+      statusEl.style.color = res.ready ? '#059669' : '#b45309';
+      statusEl.textContent = `${res.ready ? '✓' : '⚠'} ${res.statusLabel} — ${res.hint}`;
+    };
+
 window.fullMasterPassageText = '';
 
 window.showingCompletePassageOverride = false;
@@ -1126,14 +1153,21 @@ export function startConfiguredTypingExam() {
     if (manualInp) manualInp.value = '';
   }
 
-  window.currentExamRules = effectiveRules;
-  window.isBackspaceAllowed = (effectiveRules.backspaceMode !== 'off');
-  window.isCopyPasteBlocked = effectiveRules.copyPasteRestricted !== false;
+  const strictLockChecked = Boolean(document.getElementById('typing-strict-exam-lock-chk')?.checked);
+  const strictPunctChecked = Boolean(document.getElementById('typing-strict-punct-chk')?.checked);
+  const disciplinedRules = applyTypingExamDisciplineOverrides(effectiveRules, {
+    strictExamLock: strictLockChecked,
+    strictPunctuation: strictPunctChecked,
+  });
+
+  window.currentExamRules = disciplinedRules;
+  window.isBackspaceAllowed = (disciplinedRules.backspaceMode !== 'off');
+  window.isCopyPasteBlocked = disciplinedRules.copyPasteRestricted !== false;
 
   if (typeof window.requestExamNativeFullscreen === 'function') {
     window.requestExamNativeFullscreen(true);
   }
-  startTypingExam(passageToLaunch, '', effectiveRules);
+  startTypingExam(passageToLaunch, '', disciplinedRules);
 }
 
 export function normalizeTypingSplitLayoutMode(rawLayout) {
@@ -1692,7 +1726,9 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
                         onkeydown="handleTestKeyDown(event)" 
                         onpaste="handleTestPaste(event)" 
                         oncopy="handleTestCopy(event)" 
-                        oncut="handleTestCut(event)"></textarea>
+                        oncut="handleTestCut(event)"
+                        oncontextmenu="${rules.strictExamLockApplied ? 'return false;' : ''}"
+                        title="${rules.strictExamLockApplied ? 'Strict Exam Lock Mode active' : ''}"></textarea>
             </div>
           </div>
         `;
@@ -1931,7 +1967,7 @@ export function updateLiveTypingStatusBar(statusText = 'Typing...') {
 
       const wEl = document.getElementById('live-stat-words');
       if (wEl) wEl.innerText = `${Math.round(words)}`;
-      const allowLiveWpm = !(rules.showLiveWpm === false || rules.hideLiveWpm === true || rules.liveWpmMode === 'off' || Boolean(window.activeScheduledLiveTestObj));
+      const allowLiveWpm = !(rules.strictExamLockApplied || rules.showLiveWpm === false || rules.hideLiveWpm === true || rules.liveWpmMode === 'off' || Boolean(window.activeScheduledLiveTestObj));
       const wpmWrapEl = document.getElementById('live-stat-wpm-wrap');
       if (wpmWrapEl) wpmWrapEl.style.display = allowLiveWpm ? 'inline-flex' : 'none';
       const sEl = document.getElementById('live-stat-strokes');
@@ -8990,6 +9026,14 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Typed Volume</span><strong class="mono-num rp-sc-stat-v">${totalWordsUser}w · ${totalStrokesUser} Chars</strong></div>
               <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Accurate Chars (Strokes)</span><strong class="mono-num rp-sc-stat-v" style="color: #10b981;">${correctStrokesUser} / ${totalStrokesUser}</strong></div>
               <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluation Scope</span><strong class="rp-sc-stat-v">${compShouldExcludeUnreached ? 'Up to Last Reached' : (compHasExplicitWordLimit ? 'Target Limit' : 'Full Passage')}</strong></div>
+              ${(() => {
+                const effMinsForKdph = userMins > 0 ? userMins : (parseDurationMinutes(timeDuration) || 15);
+                const destStats = computeKdphAndDestTarget(totalStrokesUser, effMinsForKdph, 2000);
+                return `
+                  <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Keystrokes Rate (KDPH)</span><strong class="mono-num rp-sc-stat-v" style="color: var(--primary); font-variant-numeric: tabular-nums;">${destStats.kdph.toLocaleString()} KDPH</strong></div>
+                  <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">SSC DEST 2000 Target</span><strong class="mono-num rp-sc-stat-v" style="color: ${destStats.passesTarget ? '#059669' : '#b45309'}; font-variant-numeric: tabular-nums;">${destStats.keyDepressions.toLocaleString()} / 2,000 (${destStats.progressPct}%)</strong></div>
+                `;
+              })()}
             </div>
             <div class="rp-sc-scoring-formula-box">
               <strong style="color: var(--primary);">Scoring Formula:</strong>

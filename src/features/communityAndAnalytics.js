@@ -1420,11 +1420,12 @@ window.saveParentWeeklySummaryPreferences = async function() {
         });
     };
 
-window.dispatchParentSummaryViaWhatsApp = function() {
+window.openParentSummaryInWhatsApp = function() {
         return rpWithActionLock('parent_wa_dispatch', null, async () => {
         window.saveParentWeeklySummaryPreferences();
         const phoneEl = document.getElementById('parent-summary-whatsapp-input') || document.getElementById('parent-guardian-whatsapp');
         const phoneRaw = String(phoneEl?.value || '').replace(/[^0-9]/g, '');
+        const waDigits = phoneRaw.length === 10 ? `91${phoneRaw}` : phoneRaw;
         const guardian = String(document.getElementById('parent-guardian-name')?.value || 'Parent/Guardian').trim();
         const snap = window.getStudentWeeklyProgressSnapshot();
         const msg = `*RP Skill | Ranjan Pathshala — Weekly Progress Report*\nDear ${guardian},\nHere is ${snap.studentName}'s weekly performance summary (${snap.batchName}):\n• Attendance: ${snap.attendance}\n• Skill & CBT Tests Completed: ${snap.testsCompleted}\n• Net Speed Growth: ${snap.netSpeed}\n• Average Accuracy: ${snap.accuracy}\n• Batch Rank: ${snap.batchRank}\n— Team Ranjan Pathshala`;
@@ -1432,11 +1433,22 @@ window.dispatchParentSummaryViaWhatsApp = function() {
         if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(msg).catch(() => {});
         }
+        const waUrl = `https://wa.me/${waDigits || ''}?text=${encodeURIComponent(msg)}`;
         const previewEl = document.getElementById('parent-weekly-report-preview-box') || document.getElementById('parent-summary-live-preview');
         if (previewEl) {
-            previewEl.innerHTML = `<div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold mb-1"><i class="fa-brands fa-whatsapp"></i> WhatsApp Summary Ready ${phoneRaw ? `for +${escapeHtml(phoneRaw)}` : ''} (Copied to Clipboard):</div><pre class="whitespace-pre-wrap text-[11px] font-sans">${escapeHtml(msg)}</pre>`;
+            previewEl.innerHTML = `<div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold mb-1 flex items-center justify-between gap-2 flex-wrap"><span><i class="fa-brands fa-whatsapp"></i> Summary Ready ${phoneRaw ? `for +${escapeHtml(phoneRaw)}` : ''} (Copied to Clipboard)</span><a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener noreferrer" class="underline font-extrabold">Open wa.me Link</a></div><pre class="whitespace-pre-wrap text-[11px] font-sans">${escapeHtml(msg)}</pre>`;
         }
-        if (typeof showToast === 'function') showToast('Weekly Progress Report formatted for WhatsApp & copied to clipboard!', 'success');
+        try {
+            const a = document.createElement('a');
+            a.href = waUrl;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        } catch (_navErr) {}
+        if (typeof showToast === 'function') showToast('Weekly Progress Summary opened in WhatsApp & copied to clipboard!', 'success');
         });
     };
 

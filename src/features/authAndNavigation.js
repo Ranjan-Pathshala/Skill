@@ -1377,28 +1377,27 @@ export function openMfaVerificationScreen(stateObj) {
       const reasonPill = document.getElementById('mfa-reason-pill');
       const msgEl = document.getElementById('mfa-prompt-msg') || document.getElementById('mfa-prompt-desc');
       const fallbackHint = document.getElementById('mfa-fallback-code-hint');
-      const waBanner = document.getElementById('mfa-whatsapp-free-banner');
       const submitBtn = document.getElementById('btn-mfa-verify-submit');
       const skipBtn = document.getElementById('btn-mfa-continue-dashboard');
       const emailPill = document.getElementById('mfa-status-pill-email');
       const mobilePill = document.getElementById('mfa-status-pill-mobile');
       const otpIn = document.getElementById('mfa-otp-input');
-      const waOtpIn = document.getElementById('mfa-wa-otp-input');
+      const mobileOtpIn = document.getElementById('mfa-mobile-otp-input');
 
       const emailDone = Boolean(stateObj.emailVerified);
       const mobileDone = Boolean(stateObj.mobileVerified);
       setBadgeVerifiedState(emailPill, emailDone, '📧 Email');
       setBadgeVerifiedState(mobilePill, mobileDone, '📱 Mobile');
 
-      const waGroup = document.getElementById('mfa-mobile-otp-group');
-      const waRequired = Boolean(stateObj.whatsappOtpRequired);
+      const mobileGroup = document.getElementById('mfa-mobile-otp-group');
+      const mobileOtpRequired = Boolean(stateObj.mobileOtpRequired);
 
       if (titleEl) {
         titleEl.innerText = isStaff2fa
           ? 'Staff 2FA Security Check: 6-Digit Email OTP'
           : (isSignup
-              ? (waRequired ? 'Sign-Up Verification: Email & Mobile OTP' : 'Sign-Up Verification: 6-Digit Email OTP')
-              : (waRequired ? 'Account Verification: Email & Mobile OTP' : 'Account Verification: 6-Digit Email OTP'));
+              ? (mobileOtpRequired ? 'Sign-Up Verification: Email & Mobile OTP' : 'Sign-Up Verification: 6-Digit Email OTP')
+              : (mobileOtpRequired ? 'Account Verification: Email & Mobile OTP' : 'Account Verification: 6-Digit Email OTP'));
       }
       if (reasonPill) {
         reasonPill.innerText = isStaff2fa
@@ -1406,7 +1405,7 @@ export function openMfaVerificationScreen(stateObj) {
           : (isSignup ? 'COMPULSORY SIGN-UP VERIFICATION' : 'ACCOUNT VERIFICATION');
       }
       if (msgEl) {
-        msgEl.innerText = stateObj.promptMessage || (waRequired
+        msgEl.innerText = stateObj.promptMessage || (mobileOtpRequired
           ? `Enter the 6-digit Email OTP and Mobile Verification OTP sent to ${stateObj.email || stateObj.identifier}.`
           : `Enter the 6-digit Email OTP sent to ${stateObj.email || stateObj.identifier} to activate your account.`);
       }
@@ -1414,7 +1413,7 @@ export function openMfaVerificationScreen(stateObj) {
         submitBtn.innerHTML = isStaff2fa
           ? '<i class="fa-solid fa-shield-halved"></i> Verify Staff 2FA Code &amp; Log In'
           : (isSignup
-              ? (waRequired
+              ? (mobileOtpRequired
                   ? '<i class="fa-solid fa-check-double"></i> Verify OTPs &amp; Complete Sign Up'
                   : '<i class="fa-solid fa-check-double"></i> Verify Email OTP &amp; Complete Sign Up')
               : '<i class="fa-solid fa-shield-halved"></i> Verify OTP &amp; Log In');
@@ -1428,13 +1427,13 @@ export function openMfaVerificationScreen(stateObj) {
         otpIn.disabled = emailDone;
         otpIn.placeholder = emailDone ? '✅ Email Already Verified' : 'Enter 6-Digit Email OTP';
       }
-      if (waGroup) {
-        waGroup.style.display = (!mobileDone && waRequired) ? 'block' : 'none';
+      if (mobileGroup) {
+        mobileGroup.style.display = (!mobileDone && mobileOtpRequired) ? 'block' : 'none';
       }
-      if (waOtpIn) {
-        waOtpIn.value = '';
-        waOtpIn.disabled = mobileDone || !waRequired;
-        waOtpIn.placeholder = mobileDone ? '✅ Mobile Verified' : 'Enter 6-Digit Mobile OTP';
+      if (mobileOtpIn) {
+        mobileOtpIn.value = '';
+        mobileOtpIn.disabled = mobileDone || !mobileOtpRequired;
+        mobileOtpIn.placeholder = mobileDone ? '✅ Mobile Verified' : 'Enter 6-Digit Mobile OTP';
       }
 
       if (fallbackHint) {
@@ -1443,16 +1442,6 @@ export function openMfaVerificationScreen(stateObj) {
           fallbackHint.innerHTML = `📧 A 6-digit verification OTP has been emailed to <strong>${window.escapeHtml(stateObj.email || stateObj.identifier)}</strong>. Check your inbox (and Spam/Promotions folder).`;
         } else {
           fallbackHint.style.display = 'none';
-        }
-      }
-
-      if (waBanner) {
-        if (!mobileDone && waRequired) {
-          waBanner.style.display = 'block';
-          waBanner.innerHTML = `<div style="font-size:12px; color:#047857; font-weight:700;">📧 A 6-digit Mobile Verification OTP for <strong>+91-${escapeHtml(stateObj.mobile || '')}</strong> has been sent to your registered email.</div>`;
-        } else {
-          waBanner.style.display = 'none';
-          waBanner.innerHTML = '';
         }
       }
 
@@ -1513,7 +1502,7 @@ export async function openExistingUserVerificationModal() {
       }
 
       if (!emailVerified && portalState.currentUser.email && portalState.currentUser.email.includes('@')) {
-        await sendExistingUserEmailAndWaOtp();
+        await sendExistingUserVerificationOtp();
       }
     }
 
@@ -1564,24 +1553,23 @@ export function closeExistingUserVerificationModal(_bypassUnsavedGuard = false) 
       modal.classList.add('hidden');
     }
 
-export async function sendExistingUserEmailAndWaOtp() {
+export async function sendExistingUserVerificationOtp() {
       if (!portalState.currentUser) return;
       return rpWithActionLock('send_existing_dual_otp', null, async () => {
       const res = await apiCall('sendMfaOtp', { userId: portalState.currentUser.userId, email: portalState.currentUser.email, mobile: portalState.currentUser.mobile, identifier: portalState.currentUser.email || portalState.currentUser.userId });
       if (res && res.success) {
-        window._existingModalWaRequired = Boolean(res.whatsappOtpRequired);
         const emailHintBox = document.getElementById('modal-email-otp-hint-box');
         if (emailHintBox && !isUserEmailAlreadyVerified(portalState.currentUser)) {
           emailHintBox.innerHTML = '📧 A 6-digit verification OTP has been sent to <strong>' + window.escapeHtml(portalState.currentUser.email || '') + '</strong>. Check your inbox.';
           emailHintBox.classList.remove('hidden');
         }
-        const waCard = document.getElementById('modal-wa-otp-free-card');
-        if (waCard) {
-          if (res.whatsappOtpRequired && !isUserMobileAlreadyVerified(portalState.currentUser)) {
-            waCard.innerHTML = '<div style="font-size:12px; color:#047857; font-weight:700;">📲 Mobile OTP dispatched to +91-' + window.escapeHtml(portalState.currentUser.mobile || '') + '.</div>';
-            waCard.classList.remove('hidden');
+        const noticeCard = document.getElementById('modal-mobile-otp-notice-card');
+        if (noticeCard) {
+          if (res.mobileOtpRequired && !isUserMobileAlreadyVerified(portalState.currentUser)) {
+            noticeCard.innerHTML = '<div style="font-size:12px; color:#047857; font-weight:700;">📲 Mobile OTP dispatched to your registered email for +91-' + window.escapeHtml(portalState.currentUser.mobile || '') + '.</div>';
+            noticeCard.classList.remove('hidden');
           } else {
-            waCard.classList.add('hidden');
+            noticeCard.classList.add('hidden');
           }
         }
         showToast(res.message || 'Verification OTP sent to your registered email!');
@@ -1589,9 +1577,9 @@ export async function sendExistingUserEmailAndWaOtp() {
       });
     }
 
-export async function sendExistingUserWhatsAppOtpOnly() {
+export async function sendExistingUserMobileOtpOnly() {
       if (!portalState.currentUser) return;
-      return rpWithActionLock('send_existing_wa_otp', null, async () => {
+      return rpWithActionLock('send_existing_mobile_otp', null, async () => {
       const typedMob = (document.getElementById('modal-edit-contact-mobile')?.value || '').replace(/\D/g, '');
       const targetMob = typedMob.length === 10 ? typedMob : String(portalState.currentUser.mobile || '').replace(/\D/g, '');
       if (targetMob.length !== 10) {
@@ -1609,19 +1597,19 @@ export async function sendExistingUserWhatsAppOtpOnly() {
         if (typeof window.persistPortalUser === 'function') window.persistPortalUser(portalState.currentUser);
         const mobNumEl = document.getElementById('modal-verify-mobile-num');
         if (mobNumEl) mobNumEl.textContent = targetMob;
-        const waCard = document.getElementById('modal-wa-otp-free-card');
-        if (waCard) {
-          waCard.innerHTML = '<div style="font-size:12px; color:#047857; font-weight:700;">📲 ' + window.escapeHtml(res.message || ('Mobile verification OTP dispatched for +91-' + targetMob)) + '</div>';
-          waCard.classList.remove('hidden');
+        const noticeCard = document.getElementById('modal-mobile-otp-notice-card');
+        if (noticeCard) {
+          noticeCard.innerHTML = '<div style="font-size:12px; color:#047857; font-weight:700;">📲 ' + window.escapeHtml(res.message || ('Mobile verification OTP dispatched for +91-' + targetMob)) + '</div>';
+          noticeCard.classList.remove('hidden');
         }
-        showToast(res.message || 'Mobile OTP dispatched!');
+        showToast(res.message || 'Mobile OTP dispatched to your registered email!');
       } else {
         showToast((res && res.message) || 'Could not dispatch Mobile OTP. Check your number and try again.');
       }
       });
     }
 
-export async function verifyExistingUserDualOtp(mode) {
+export async function verifyExistingUserEmailAndMobileOtp(mode) {
       if (!portalState.currentUser) return;
       return rpWithActionLock(`verify_dual_otp_${mode}`, null, async () => {
       const emailCode = (document.getElementById('modal-email-otp-input')?.value || '').trim();
@@ -1659,7 +1647,7 @@ export async function verifyExistingUserDualOtp(mode) {
       }
 
       if (mode === 'both' && emailAlready && !mobileAlready) {
-        return verifyExistingUserDualOtp('mobile');
+        return verifyExistingUserEmailAndMobileOtp('mobile');
       }
 
       const payload = { userId: portalState.currentUser.userId, identifier: portalState.currentUser.email || portalState.currentUser.userId, deviceId: CLIENT_DEVICE_ID };
@@ -1799,7 +1787,7 @@ export async function handleSignupSubmit() {
             termBanner.style.display = 'none';
           }
 
-          const waRequired = Boolean(res.whatsappOtpRequired);
+          const mobileOtpRequired = Boolean(res.mobileOtpRequired);
           const stagedUserObj = res.newUser || {
             userId: res.userId || ('USR-' + Date.now()),
             name,
@@ -1823,10 +1811,9 @@ export async function handleSignupSubmit() {
               password: '',
               emailVerified: false,
               mobileVerified: false,
-              whatsappOtpRequired: waRequired,
-              whatsappGatewayConfigured: Boolean(res.whatsappGatewayConfigured),
+              mobileOtpRequired: mobileOtpRequired,
               pendingUser: stagedUserObj,
-              promptMessage: waRequired
+              promptMessage: mobileOtpRequired
                 ? `Compulsory Sign-Up Verification: Please enter the 6-digit Email OTP and Mobile Verification OTP sent to ${email}.`
                 : (res.emailSent === false
                     ? `Sign-Up Verification: Account created for ${email}. Please check your inbox or tap Resend OTP below to receive your 6-digit verification code.`
@@ -1836,7 +1823,7 @@ export async function handleSignupSubmit() {
             console.warn('[RP Skill signup] MFA screen open warning:', _mfaOpenErr);
             switchAuthTab('mfa');
           }
-          const cleanSuccessMsg = waRequired
+          const cleanSuccessMsg = mobileOtpRequired
             ? `✅ Verification OTPs sent to ${email}! Enter both codes to complete sign-up.`
             : `✅ 6-Digit Verification OTP sent to ${email}! Check your inbox to activate your account.`;
           showToast(cleanSuccessMsg);
@@ -1986,9 +1973,9 @@ export function syncVerifiedBadgesAcrossPortal(verifiedState) {
       }
 
       setBadgeVerifiedState(document.getElementById('prof-email-verified-badge'), emailVer, 'Email');
-      setBadgeVerifiedState(document.getElementById('prof-mobile-verified-badge'), mobileVer, 'WhatsApp Mobile');
+      setBadgeVerifiedState(document.getElementById('prof-mobile-verified-badge'), mobileVer, 'Mobile');
       setBadgeVerifiedState(document.getElementById('dash-email-verified-status-pill'), emailVer, '📧 Email');
-      setBadgeVerifiedState(document.getElementById('dash-mobile-verified-status-pill'), mobileVer, '📱 Mobile (WhatsApp)');
+      setBadgeVerifiedState(document.getElementById('dash-mobile-verified-status-pill'), mobileVer, '📱 Mobile');
 
       const mobileMandatory = Boolean(window._rpMandatoryMobileVerification || (portalState.globalData && portalState.globalData.mandatoryMobileVerification));
       const needsMobileVerify = mobileMandatory && !mobileVer;
@@ -2004,7 +1991,7 @@ export function syncVerifiedBadgesAcrossPortal(verifiedState) {
       const dashWelcomeBadge = document.getElementById('dash-user-verified-badge');
       if (dashWelcomeBadge) {
         dashWelcomeBadge.style.display = emailVer ? 'inline-flex' : 'none';
-        dashWelcomeBadge.innerHTML = bothVer ? '✅ Email &amp; WhatsApp Verified' : '✅ Email Verified';
+        dashWelcomeBadge.innerHTML = bothVer ? '✅ Email &amp; Mobile Verified' : '✅ Email Verified';
       }
     }
 
@@ -2020,7 +2007,7 @@ export function syncUnverifiedEmailPortalLockUI(scrollIntoViewIfLocked = false) 
       syncVerifiedBadgesAcrossPortal(emailVer);
 
       setBadgeVerifiedState(document.getElementById('banner-email-verify-status-pill') || document.getElementById('banner-email-verify-pill'), emailVer, '📧 Email');
-      setBadgeVerifiedState(document.getElementById('banner-mobile-verify-status-pill') || document.getElementById('banner-mobile-verify-pill'), mobileVer, '📱 Mobile (WhatsApp)');
+      setBadgeVerifiedState(document.getElementById('banner-mobile-verify-status-pill') || document.getElementById('banner-mobile-verify-pill'), mobileVer, '📱 Mobile');
 
       // Dim non-dashboard nav buttons while email is unverified
       document.querySelectorAll('.nav-tab-btn').forEach(btn => {
@@ -2076,22 +2063,6 @@ export async function sendInPortalEmailVerificationOtp(silentAuto = false) {
         hintBox.style.display = 'block';
         hintBox.innerHTML = `📧 6-Digit Email OTP dispatched to <strong>${window.escapeHtml(targetEmail)}</strong>. Please check your inbox.`;
       }
-
-      window._inPortalWaOtpRequired = Boolean(res && res.whatsappOtpRequired);
-      const waOtpEl = document.getElementById('inportal-wa-verify-otp-input');
-      if (waOtpEl) {
-        waOtpEl.style.display = window._inPortalWaOtpRequired ? 'block' : 'none';
-        if (!window._inPortalWaOtpRequired) waOtpEl.value = '';
-      }
-      const waBox = document.getElementById('unverified-wa-free-link-box') || document.getElementById('unverified-wa-otp-card');
-      if (waBox) {
-        if (res && res.whatsappOtpRequired) {
-          waBox.style.display = 'block';
-          waBox.innerHTML = `<div style="font-size:12px; color:#047857; font-weight:700;">📧 6-Digit Mobile Verification OTP for +91-${window.escapeHtml(targetMobile)} sent to your registered email.</div>`;
-        } else {
-          waBox.style.display = 'none';
-        }
-      }
       if (!silentAuto) {
         showToast((res && res.message) ? res.message : `📧 6-Digit Verification OTP Sent To ${targetEmail}!`);
       }
@@ -2102,19 +2073,11 @@ export async function verifyInPortalEmailOtpNow() {
       if (!portalState.currentUser) return;
       return rpWithActionLock('inportal_verify_otp', null, async () => {
       const emailVer = isUserEmailAlreadyVerified(portalState.currentUser);
-      const mobileVer = isUserMobileAlreadyVerified(portalState.currentUser);
-      const waRequired = Boolean(window._inPortalWaOtpRequired);
       const emailCode = (document.getElementById('inportal-email-verify-otp-input')?.value || '').trim();
-      const mobileCode = (document.getElementById('inportal-wa-verify-otp-input')?.value || '').trim();
 
       if (!emailVer && emailCode.length !== 6) {
         showToast('⚠️ Please Enter The 6-Digit Email OTP.');
         document.getElementById('inportal-email-verify-otp-input')?.focus();
-        return;
-      }
-      if (!mobileVer && waRequired && mobileCode.length !== 6 && emailVer) {
-        showToast('⚠️ Please Enter The 6-Digit Mobile OTP.');
-        document.getElementById('inportal-wa-verify-otp-input')?.focus();
         return;
       }
 
@@ -2123,7 +2086,6 @@ export async function verifyInPortalEmailOtpNow() {
         identifier: portalState.currentUser.email || portalState.currentUser.userId,
         code: emailCode,
         otpCode: emailCode,
-        mobileOtpCode: mobileCode,
         deviceId: CLIENT_DEVICE_ID
       }, false, 0);
 
@@ -2132,7 +2094,7 @@ export async function verifyInPortalEmailOtpNow() {
           markUserEmailVerified(portalState.currentUser.email, portalState.currentUser.userId);
           portalState.currentUser.emailVerified = true;
         }
-        if (mobileCode.length === 6 || res.mobileVerified || !waRequired) {
+        if (res.mobileVerified) {
           markUserMobileVerified(portalState.currentUser.mobile, portalState.currentUser.userId);
           portalState.currentUser.mobileVerified = true;
         }
@@ -2147,12 +2109,10 @@ export async function verifyInPortalEmailOtpNow() {
         if (typeof window.persistPortalUser === 'function') window.persistPortalUser(safePersistUser);
 
         const eIn = document.getElementById('inportal-email-verify-otp-input');
-        const mIn = document.getElementById('inportal-wa-verify-otp-input');
         if (eIn) eIn.value = '';
-        if (mIn) mIn.value = '';
         syncUnverifiedEmailPortalLockUI(false);
-        logPortalAction('DUAL_VERIFIED_IN_PORTAL', `Verified Email/Account for ${portalState.currentUser.email}`);
-        showToast('✅ Verification Complete! Verified Badges Awarded.');
+        logPortalAction('EMAIL_VERIFIED_IN_PORTAL', `Verified Email for ${portalState.currentUser.email}`);
+        showToast('✅ Verification Complete! Verified Badge Awarded.');
       } else {
         showToast((res && res.message) || '❌ Invalid Or Expired 6-Digit OTP.');
       }
@@ -2422,7 +2382,7 @@ export async function handleLoginSubmit() {
           const candidateUser = baseUser;
 
           const roleLower = String(candidateUser.role || 'user').toLowerCase();
-          const waRequired = Boolean(res.whatsappOtpRequired);
+          const mobileOtpRequired = Boolean(res.mobileOtpRequired);
           const staff2faRequired = Boolean(res.staff2faRequired === true);
           const serverExplicitlyRequiresMfa = Boolean(
             staff2faRequired || (
@@ -2430,7 +2390,7 @@ export async function handleLoginSubmit() {
                 res.mfaRequired === true ||
                 res.verificationRequired === true ||
                 res.emailVerificationRequired === true ||
-                (waRequired && res.mobileVerificationRequired === true)
+                (mobileOtpRequired && res.mobileVerificationRequired === true)
               )
             )
           );
@@ -2448,7 +2408,7 @@ export async function handleLoginSubmit() {
             roleLower === 'superadmin' ||
             res.mobileVerified === true ||
             (res.user && res.user.mobileVerified === true && !res.mobileVerificationRequired) ||
-            (res.mobileVerified !== false && !waRequired && !res.mobileVerificationRequired && isUserMobileAlreadyVerified(candidateUser));
+            (res.mobileVerified !== false && !mobileOtpRequired && !res.mobileVerificationRequired && isUserMobileAlreadyVerified(candidateUser));
 
           if (!staff2faRequired && emailAlreadyVerified) markUserEmailVerified(candidateUser.email, candidateUser.userId);
           if (!staff2faRequired && mobileAlreadyVerified) markUserMobileVerified(candidateUser.mobile, candidateUser.userId);
@@ -2467,11 +2427,11 @@ export async function handleLoginSubmit() {
               password: '',
               emailVerified: staff2faRequired ? false : emailAlreadyVerified,
               mobileVerified: staff2faRequired ? true : mobileAlreadyVerified,
-              whatsappOtpRequired: staff2faRequired ? false : waRequired,
+              mobileOtpRequired: staff2faRequired ? false : mobileOtpRequired,
               pendingUser: candidateUser,
               promptMessage: staff2faRequired
                 ? `Staff 2FA is enabled. Enter the 6-digit security OTP sent to ${userEmail} to complete your ${roleLower.toUpperCase()} login.`
-                : ((!emailAlreadyVerified && !mobileAlreadyVerified && waRequired)
+                : ((!emailAlreadyVerified && !mobileAlreadyVerified && mobileOtpRequired)
                     ? `Account Verification: Enter the 6-digit Email OTP and Mobile Verification OTP sent to ${userEmail}.`
                     : `Your Email ID (${userEmail}) is not verified yet! Please check your inbox and enter the 6-digit Email OTP below.`)
             });
@@ -2541,9 +2501,9 @@ export async function handleMfaVerifySubmit(e) {
       }
       const state = _pendingMfaLoginState;
       const needEmail = !state.emailVerified;
-      const needMobile = !state.mobileVerified && Boolean(state.whatsappOtpRequired);
+      const needMobile = !state.mobileVerified && Boolean(state.mobileOtpRequired);
       const code = (document.getElementById('mfa-otp-input')?.value || '').trim();
-      const mobileOtpCode = (document.getElementById('mfa-wa-otp-input')?.value || '').trim();
+      const mobileOtpCode = (document.getElementById('mfa-mobile-otp-input')?.value || '').trim();
 
       if (needEmail && code.length < 6) {
         const msg = 'Please Enter The 6-Digit Email OTP.';
@@ -2673,33 +2633,24 @@ export async function resendMfaOtpCode() {
         fallbackHint.innerHTML = `<i class="fa-solid fa-envelope-circle-check"></i> Fresh 6-digit Email OTP dispatched to <strong>${window.escapeHtml(_pendingMfaLoginState.email || _pendingMfaLoginState.identifier)}</strong>. Please check your inbox.`;
       }
       if (res) {
-        _pendingMfaLoginState.whatsappOtpRequired = Boolean(res.whatsappOtpRequired);
+        _pendingMfaLoginState.mobileOtpRequired = Boolean(res.mobileOtpRequired);
       }
       showToast((res && res.message) ? res.message : 'New 6-Digit Verification OTP Sent To Your Email!');
     }
 
 export let _forgetPasswordOtpStepActive = false;
 
-export let _forgetPasswordRequiresWaOtp = false;
-
 export function resetForgetPasswordFlow() {
       _forgetPasswordOtpStepActive = false;
-      _forgetPasswordRequiresWaOtp = false;
       const otpBox = document.getElementById('forget-otp-step-box');
       const otpInput = document.getElementById('forget-otp-input');
-      const waOtpInput = document.getElementById('forget-wa-otp-input');
-      const waOtpGroup = document.getElementById('forget-wa-otp-group');
       const newPassInput = document.getElementById('forget-new-password');
       const hintEl = document.getElementById('forget-otp-fallback-hint');
-      const waFreeBox = document.getElementById('forget-wa-otp-free-box');
       const submitBtn = document.getElementById('btn-forget-submit');
       if (otpBox) otpBox.style.display = 'none';
       if (otpInput) otpInput.value = '';
-      if (waOtpInput) waOtpInput.value = '';
-      if (waOtpGroup) waOtpGroup.style.display = 'none';
       if (newPassInput) newPassInput.value = '';
       if (hintEl) hintEl.style.display = 'none';
-      if (waFreeBox) waFreeBox.style.display = 'none';
       if (submitBtn) {
         submitBtn.innerHTML = '<i class="fa-solid fa-envelope-circle-check"></i> Send 2FA Verification OTP';
       }
@@ -2720,13 +2671,11 @@ export async function handleForgetPasswordSubmit() {
 
       const otpBox = document.getElementById('forget-otp-step-box');
       const otpInput = document.getElementById('forget-otp-input');
-      const waOtpInput = document.getElementById('forget-wa-otp-input');
       const newPassInput = document.getElementById('forget-new-password');
       const hintEl = document.getElementById('forget-otp-fallback-hint');
-      const waFreeBox = document.getElementById('forget-wa-otp-free-box');
       const submitBtn = document.getElementById('btn-forget-submit');
 
-      // Step 1: Send 6-Digit Email OTP (and Mobile Verification OTP via Email if enabled)
+      // Step 1: Send 6-Digit Email OTP
       if (!_forgetPasswordOtpStepActive) {
         portalState._forgetPasswordInProgress = true;
         const origHtml = submitBtn ? submitBtn.innerHTML : '';
@@ -2738,25 +2687,10 @@ export async function handleForgetPasswordSubmit() {
           const res = await apiCall('forgetPassword', { email, mobile, step: 'sendOtp' }, false, 0);
           if (res && res.success) {
             _forgetPasswordOtpStepActive = true;
-            _forgetPasswordRequiresWaOtp = Boolean(res.whatsappOtpRequired);
             if (otpBox) otpBox.style.display = 'block';
             if (hintEl) {
               hintEl.style.display = 'block';
               hintEl.innerHTML = `<i class="fa-solid fa-envelope-circle-check"></i> 6-Digit Password Reset OTP dispatched to <strong>${window.escapeHtml(email)}</strong>. Please check your inbox.`;
-            }
-            if (waFreeBox) {
-              if (_forgetPasswordRequiresWaOtp) {
-                waFreeBox.style.display = 'block';
-                waFreeBox.innerHTML = `<div style="font-size:12px; color:#047857; font-weight:700;">📧 6-Digit Mobile Verification OTP for +91-${window.escapeHtml(mobile)} sent to your registered email.</div>`;
-              } else {
-                waFreeBox.style.display = 'none';
-              }
-            }
-            const waOtpGroup = document.getElementById('forget-wa-otp-group');
-            if (waOtpGroup) waOtpGroup.style.display = _forgetPasswordRequiresWaOtp ? 'block' : 'none';
-            if (waOtpInput) {
-              waOtpInput.placeholder = _forgetPasswordRequiresWaOtp ? '6-Digit Mobile OTP' : 'Mobile Verification OTP';
-              if (!_forgetPasswordRequiresWaOtp) waOtpInput.value = '';
             }
             if (submitBtn) {
               submitBtn.innerHTML = '<i class="fa-solid fa-check-double"></i> Verify OTP &amp; Update Password';
@@ -2779,18 +2713,12 @@ export async function handleForgetPasswordSubmit() {
         return;
       }
 
-      // Step 2: Verify Email OTP (and Mobile OTP if required) and Update Password
+      // Step 2: Verify Email OTP and Update Password
       const enteredOtp = (otpInput ? otpInput.value : '').trim();
-      const enteredWaOtp = (waOtpInput ? waOtpInput.value : '').trim();
       const newPassword = (newPassInput ? newPassInput.value : '').trim();
       if (!enteredOtp || enteredOtp.length < 6) {
         showToast('⚠️ Please Enter The 6-Digit Email OTP.');
         if (otpInput) otpInput.focus();
-        return;
-      }
-      if (_forgetPasswordRequiresWaOtp && (!enteredWaOtp || enteredWaOtp.length < 6)) {
-        showToast('⚠️ Please Enter The 6-Digit Mobile OTP.');
-        if (waOtpInput) waOtpInput.focus();
         return;
       }
       if (!newPassword || newPassword.length < 8) {
@@ -2811,15 +2739,14 @@ export async function handleForgetPasswordSubmit() {
           mobile,
           step: 'verifyOtp',
           otpCode: enteredOtp,
-          mobileOtpCode: enteredWaOtp,
           newPassword: newPassword
         }, false, 0);
 
         if (res && res.success === true && res.verified === true && !res.deduplicated && !res.inProgress) {
           markUserEmailVerified(email, '');
           markUserMobileVerified(mobile, '');
-          showToast(res.message || `✅ Email & Mobile OTP Verified! Your Password Has Been Updated.`);
-          logPortalAction('PASSWORD_RECOVERY_VERIFIED', `Password reset verified via Dual Email + WhatsApp 2FA for ${email}`);
+          showToast(res.message || `✅ Email OTP Verified! Your Password Has Been Updated.`);
+          logPortalAction('PASSWORD_RECOVERY_VERIFIED', `Password reset verified via Email 2FA for ${email}`);
           document.getElementById('form-forget')?.reset();
           resetForgetPasswordFlow();
           switchAuthTab('login');

@@ -81,6 +81,22 @@
                 </button>
               </div>
               <div id="typingtest-hindi-keymap-overlay" style="display: none; margin-top: 10px;"></div>
+              <div id="typing-hindi-selfcheck-box" style="margin-top: 10px; padding: 9px 11px; border-radius: 8px; background: var(--surface); border: 1px solid rgba(124,58,237,0.22); display: flex; flex-direction: column; gap: 7px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">
+                    <i class="fa-solid fa-spell-check" style="color: #7c3aed;"></i> Hindi Font &amp; IME Self-Check
+                  </span>
+                  <select id="typing-hindi-selfcheck-layout" onchange="window.updateHindiFontSelfCheckSample && window.updateHindiFontSelfCheckSample()" style="margin: 0; padding: 3px 8px; font-size: 11px; font-weight: 700; min-height: 28px; width: auto; border-radius: 6px; border: 1px solid var(--border); background: var(--background);">
+                    <option value="mangal">Mangal (Inscript / Remington)</option>
+                    <option value="krutidev">KrutiDev 010 (Legacy ASCII)</option>
+                  </select>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <span id="typing-hindi-selfcheck-sample" style="font-size: 12px; font-weight: 800; color: #5b21b6; background: rgba(124,58,237,0.08); padding: 4px 8px; border-radius: 6px;">Sample: भारत का संविधान</span>
+                  <input type="text" id="typing-hindi-selfcheck-input" class="form-control" oninput="window.runHindiFontSelfCheck && window.runHindiFontSelfCheck()" placeholder="Type sample words here before launch..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex: 1; min-width: 170px; margin: 0; min-height: 30px; padding: 4px 8px; font-size: 12.5px;">
+                </div>
+                <div id="typing-hindi-selfcheck-status" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Test your keyboard layout above to verify Hindi glyph rendering before starting.</div>
+              </div>
             </div>
           </div>
         </div>
@@ -148,6 +164,20 @@
               <span id="typing-manual-limit-max-hint" style="font-size: 10.5px; font-weight: 700; color: var(--primary);">Leave blank for rule default</span>
             </label>
             <input type="number" id="typing-manual-target-limit" class="form-control" min="10" step="1" placeholder="e.g., 1750 strokes or 350 words (optional)" onblur="window.validateTypingManualTargetLimit && window.validateTypingManualTargetLimit(this)" style="min-height: 36px; font-weight: 700; font-size: 12.5px;">
+          </div>
+
+          <div id="typing-strict-options-box" style="margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 7px;">
+            <div style="font-size: 11.5px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 6px;">
+              <i class="fa-solid fa-shield-halved" style="color: #dc2626;"></i> Official Exam Simulation Controls
+            </div>
+            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+              <input type="checkbox" id="typing-strict-exam-lock-chk" style="margin-top: 2px; width: 15px; height: 15px; accent-color: #dc2626;">
+              <span>Strict Exam Lock Mode <small style="display:block; font-weight: 600; color: var(--text-muted);">Hides live highlight &amp; live WPM, blocks right-click, copy/paste &amp; F-keys like SSC/Court centre terminals</small></span>
+            </label>
+            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+              <input type="checkbox" id="typing-strict-punct-chk" style="margin-top: 2px; width: 15px; height: 15px; accent-color: #2563eb;">
+              <span>Strict Punctuation Mode (High Court) <small style="display:block; font-weight: 600; color: var(--text-muted);">Checks every comma, semicolon, hyphen, apostrophe &amp; full stop strictly against master text</small></span>
+            </label>
           </div>
 
           <button id="typing-launch-exam-btn" type="button" class="btn btn-primary" style="width: 100%; margin-top: 14px; padding: 12px 18px; font-size: 14px; font-weight: 800; box-shadow: 0 6px 16px rgba(37,99,235,0.3);" onclick="startConfiguredTypingExam()">

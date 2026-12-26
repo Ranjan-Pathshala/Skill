@@ -18,6 +18,13 @@ import { getPunctRuleModeLabel } from '../utils/evaluationEngine.ts';
 import { computeBatchAndAllIndiaPercentile, computeCbtSectionTimeAnalytics } from '../utils/enterpriseHelpers.ts';
 import { readFileAsTextSafe } from '../utils/fileReadHelpers.ts';
 import { isKnownStaticHost } from '../core/config.ts';
+import {
+  CBT_PRE_EXAM_BLUEPRINTS,
+  generateBilingualCbtCsvTemplate,
+  getCbtPreExamBlueprint,
+  looksLikeBilingualCbtCsv,
+  parseBilingualCbtCsv,
+} from '../utils/cbtBilingualCsv.ts';
 
 const renderCbtSectionsBar = (...args) => (typeof window.renderCbtSectionsBar === 'function' ? window.renderCbtSectionsBar(...args) : undefined);
 const renderCbtPalette = (...args) => (typeof window.renderCbtPalette === 'function' ? window.renderCbtPalette(...args) : undefined);
@@ -2817,17 +2824,27 @@ export async function submitCbtExam(forceAutoSubmit = false) {
           });
           const distinctPeerCount = new Set(peerCbtRows.map(r => String(r.userId || '').toLowerCase()).filter(Boolean)).size;
           const percentileInfo = computeBatchAndAllIndiaPercentile(peerCbtRows, String(myUidStr), String(myBatchStr));
+          const weakestSec = sectionBreakdown.reduce((w, s) => (!w || (s.attempted > 0 && s.accuracyPct < w.accuracyPct)) ? s : w, null);
+          const slowestSec = sectionBreakdown.reduce((w, s) => (!w || s.avgSecPerQuestion > w.avgSecPerQuestion) ? s : w, null);
+          const secInsightParts = [];
+          if (slowestSec && slowestSec.avgSecPerQuestion > 0) {
+            secInsightParts.push(`Slowest pace: <strong>${escapeHtml(slowestSec.section)}</strong> (${slowestSec.avgSecPerQuestion}s/Q)`);
+          }
+          if (weakestSec && weakestSec.attempted > 0) {
+            secInsightParts.push(`Needs accuracy focus: <strong>${escapeHtml(weakestSec.section)}</strong> (${weakestSec.accuracyPct}%)`);
+          }
           const secTableHtml = sectionBreakdown.length > 0 ? `
-            <div style="width:100%; max-width:680px; text-align:left; margin-top:6px; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--background);">
+            <div style="width:100%; max-width:720px; text-align:left; margin-top:6px; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--background);">
               <div style="padding:8px 12px; font-size:12px; font-weight:800; color:var(--secondary); border-bottom:1px solid var(--border);"><i class="fa-solid fa-stopwatch" style="color:var(--primary);"></i> Section-Wise Time Management &amp; Accuracy Analytics</div>
               <div style="overflow-x:auto;">
                 <table style="width:100%; border-collapse:collapse; font-size:11.5px;">
-                  <thead><tr style="background:var(--surface); border-bottom:1px solid var(--border);"><th style="padding:6px 10px;">Section</th><th style="padding:6px 10px;">Time Spent</th><th style="padding:6px 10px;">Attempted</th><th style="padding:6px 10px;">Correct</th><th style="padding:6px 10px;">Accuracy</th></tr></thead>
+                  <thead><tr style="background:var(--surface); border-bottom:1px solid var(--border);"><th style="padding:6px 10px;">Section</th><th style="padding:6px 10px;">Time Spent</th><th style="padding:6px 10px;">Avg / Q</th><th style="padding:6px 10px;">Attempted</th><th style="padding:6px 10px;">Correct</th><th style="padding:6px 10px;">Accuracy</th></tr></thead>
                   <tbody>
-                    ${sectionBreakdown.map((sb) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 10px; font-weight:700;">${escapeHtml(sb.section)}</td><td class="mono-num" style="padding:6px 10px; color:var(--primary); font-weight:800;">${sb.timeMinutes} min (${sb.timeSeconds}s)</td><td class="mono-num" style="padding:6px 10px;">${sb.attempted}/${sb.totalQuestions}</td><td class="mono-num" style="padding:6px 10px; color:#059669; font-weight:700;">${sb.correct}</td><td class="mono-num" style="padding:6px 10px; font-weight:800;">${sb.accuracyPct}%</td></tr>`).join('')}
+                    ${sectionBreakdown.map((sb) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 10px; font-weight:700;">${escapeHtml(sb.section)}</td><td class="mono-num" style="padding:6px 10px; color:var(--primary); font-weight:800; font-variant-numeric:tabular-nums;">${sb.timeMinutes} min (${sb.timeSeconds}s)</td><td class="mono-num" style="padding:6px 10px; font-variant-numeric:tabular-nums;">${sb.avgSecPerQuestion}s</td><td class="mono-num" style="padding:6px 10px; font-variant-numeric:tabular-nums;">${sb.attempted}/${sb.totalQuestions}</td><td class="mono-num" style="padding:6px 10px; color:#059669; font-weight:700; font-variant-numeric:tabular-nums;">${sb.correct}</td><td class="mono-num" style="padding:6px 10px; font-weight:800; font-variant-numeric:tabular-nums;">${sb.accuracyPct}%</td></tr>`).join('')}
                   </tbody>
                 </table>
               </div>
+              ${secInsightParts.length > 0 ? `<div style="padding:7px 12px; font-size:11px; color:var(--text-muted); border-top:1px solid var(--border); background:var(--surface);">${secInsightParts.join(' · ')}</div>` : ''}
             </div>` : '';
           const hasPeerBenchmarks = distinctPeerCount > 1;
           const percentileHtml = hasPeerBenchmarks ? `
@@ -3136,24 +3153,88 @@ export function exitCbtExam(preserveDraft = false) {
       }
     }
 
+export function downloadBilingualCbtCsvTemplate(presetKeyArg) {
+      const selEl = document.getElementById('bulk-cbt-blueprint-select');
+      const chosenKey = String(presetKeyArg || (selEl ? selEl.value : '') || 'sample').trim();
+      const csvContent = generateBilingualCbtCsvTemplate(chosenKey);
+      const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `rp_cbt_bilingual_template_${chosenKey || 'sample'}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (_) {}
+      }, 250);
+      showToast('Downloaded bilingual EN/HI CBT CSV template! Edit in Excel or Sheets and upload here.');
+    }
+
+export function applyCbtPreExamBlueprintToUploadForm(presetKeyArg) {
+      const selEl = document.getElementById('bulk-cbt-blueprint-select');
+      const key = String(presetKeyArg || (selEl ? selEl.value : '') || '').trim();
+      const bp = getCbtPreExamBlueprint(key);
+      if (!bp) {
+        showToast('Select a CBT Pre-Exam Blueprint first.');
+        return;
+      }
+      const secInput = document.getElementById('bulk-cbt-default-section');
+      if (secInput && bp.sections.length > 0 && !secInput.value.trim()) {
+        secInput.value = bp.sections[0].name;
+      }
+      const pasteEl = document.getElementById('bulk-cbt-raw-paste-input');
+      if (pasteEl && !pasteEl.value.trim()) {
+        pasteEl.value = generateBilingualCbtCsvTemplate(bp.key);
+      }
+      const titleInput = document.getElementById('adm-upload-title');
+      if (titleInput && !titleInput.value.trim()) {
+        titleInput.value = bp.defaultTitle;
+      }
+      const durInput = document.getElementById('adm-upload-time-limit');
+      if (durInput && !durInput.value.trim()) {
+        durInput.value = String(bp.durationMinutes);
+      }
+      const statusEl = document.getElementById('bulk-cbt-parse-status');
+      if (statusEl) {
+        const secNames = bp.sections.map((s) => `${s.name} (${s.questionCount})`).join(' · ');
+        statusEl.innerText = `Blueprint loaded: ${secNames}`;
+      }
+      showToast(`Applied ${bp.label} starter CSV & CBT Upload defaults!`);
+    }
+
 export function openBulkCbtQuestionImporterModal() {
       let modal = document.getElementById('bulk-cbt-importer-modal');
       if (!modal) {
+        const bpOptionsHtml = Object.values(CBT_PRE_EXAM_BLUEPRINTS)
+          .map((bp) => `<option value="${escapeHtml(bp.key)}">${escapeHtml(bp.label)}</option>`)
+          .join('');
         modal = document.createElement('div');
         modal.id = 'bulk-cbt-importer-modal';
         modal.className = 'modal-backdrop';
         modal.style.cssText = 'z-index: 9400; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15,23,42,0.82);';
         modal.innerHTML = `
-          <div class="modal-content" style="max-width: 780px; width: 100%; border-radius: 16px; padding: 20px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0,0,0,0.4);">
+          <div class="modal-content" style="max-width: 820px; width: 100%; max-height: 92dvh; overflow-y: auto; border-radius: 16px; padding: 20px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0,0,0,0.4);">
             <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px;">
               <div>
-                <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-file-import" style="color: #7c3aed;"></i> Bulk CBT Question Importer (Word / CSV / Raw MCQ Paste Parser)</h4>
-                <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Paste raw numbered MCQs (English/Hindi) or upload a CSV/JSON file to auto-generate a CBT Mock Test in seconds.</p>
+                <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-file-import" style="color: #7c3aed;"></i> Bulk CBT Question Importer (Bilingual CSV / JSON / Raw MCQ)</h4>
+                <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Upload a bilingual EN+HI CSV (Question_EN, Question_HI, OptA..D EN/HI, Answer), JSON array, or paste numbered MCQs.</p>
               </div>
               <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('bulk-cbt-importer-modal').style.display='none'">✕</button>
             </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; padding: 9px 11px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);">
+              <select id="bulk-cbt-blueprint-select" class="form-control" style="flex: 1; min-width: 210px; margin: 0; font-size: 12px; font-weight: 700;">
+                <option value="sample">Sample Bilingual CSV (Standard + Split L/R)</option>
+                ${bpOptionsHtml}
+              </select>
+              <button type="button" class="btn btn-secondary btn-sm" style="white-space: nowrap; font-weight: 700;" onclick="applyCbtPreExamBlueprintToUploadForm()">
+                <i class="fa-solid fa-layer-group" style="color: #2563eb;"></i> Load Section Blueprint
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" style="white-space: nowrap; font-weight: 700;" onclick="downloadBilingualCbtCsvTemplate()">
+                <i class="fa-solid fa-download" style="color: #059669;"></i> Download Bilingual CSV Template
+              </button>
+            </div>
             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;">
-              <input type="text" id="bulk-cbt-default-section" class="form-control" value="" placeholder="Section Name (optional)" style="flex: 1; min-width: 180px; margin: 0;">
+              <input type="text" id="bulk-cbt-default-section" class="form-control" value="" placeholder="Default Section Name (if CSV column blank)" style="flex: 1; min-width: 180px; margin: 0;">
               <select id="bulk-cbt-default-layout" class="form-control" style="width: auto; min-width: 185px; margin: 0; font-size: 12px; font-weight: 700;" title="Default Layout for imported questions (can be overridden per question using Layout: split)">
                 <option value="standard" selected>Layout: Standard (Stacked)</option>
                 <option value="split">Layout: Split L/R (Passage Left / Options Right)</option>
@@ -3163,9 +3244,9 @@ export function openBulkCbtQuestionImporterModal() {
                 <input type="file" accept=".csv,.json,.txt" style="display: none;" onchange="handleBulkCbtFileUpload(event)">
               </label>
             </div>
-            <textarea id="bulk-cbt-raw-paste-input" class="form-control" rows="9" style="font-family: monospace; font-size: 12px;" placeholder="Paste numbered MCQs or upload CSV/JSON here (optional: Passage: ... and Layout: split per question)..."></textarea>
+            <textarea id="bulk-cbt-raw-paste-input" class="form-control" rows="9" style="font-family: monospace; font-size: 12px;" placeholder="Paste CSV (with Section,Question_EN,Question_HI,OptA_EN...), JSON array, or numbered MCQs here..."></textarea>
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px;">
-              <span id="bulk-cbt-parse-status" style="font-size: 12px; font-weight: 800; color: var(--primary);">Ready to parse MCQs</span>
+              <span id="bulk-cbt-parse-status" style="font-size: 12px; font-weight: 800; color: var(--primary);">Ready to parse Bilingual CSV, JSON, or numbered MCQs</span>
               <div style="display: flex; gap: 8px;">
                 <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('bulk-cbt-importer-modal').style.display='none'">Cancel</button>
                 <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed; font-weight: 800;" onclick="parseAndApplyBulkCbtQuestions()"><i class="fa-solid fa-check-double"></i> Parse &amp; Fill CBT Questions JSON</button>
@@ -3180,7 +3261,7 @@ export function openBulkCbtQuestionImporterModal() {
     }
 
 export function loadSampleBulkMcqFormat() {
-      showToast('Paste your own numbered MCQs or upload a CSV / JSON file directly.');
+      showToast('Download the Bilingual CSV Template or paste numbered MCQs / JSON directly.');
     }
 
 export async function handleBulkCbtFileUpload(event) {
@@ -3204,17 +3285,31 @@ export function parseAndApplyBulkCbtQuestions() {
       const defaultSection = (document.getElementById('bulk-cbt-default-section')?.value || '').trim() || 'General';
       const defaultSplit = (document.getElementById('bulk-cbt-default-layout')?.value || 'standard') === 'split';
       if (!raw) {
-        showToast('⚠️ Please paste raw MCQs or upload a CSV/JSON file first.');
+        showToast('⚠️ Please paste CSV / JSON / numbered MCQs or upload a file first.');
         return;
       }
 
       let parsedQuestions = [];
-      if (raw.startsWith('[')) {
-        try {
-          parsedQuestions = JSON.parse(raw);
-        } catch (e) {}
+      let sourceKind = 'MCQs';
+
+      // 1. JSON array or object payload
+      if (raw.startsWith('[') || raw.startsWith('{')) {
+        const parsedJson = parseCbtQuestionsPayload(raw);
+        if (Array.isArray(parsedJson?.questions) && parsedJson.questions.length > 0) {
+          parsedQuestions = parsedJson.questions;
+          sourceKind = 'JSON';
+        }
       }
 
+      // 2. Bilingual CSV (RFC-4180 CSV with Question_EN / Question_HI columns)
+      if (parsedQuestions.length === 0 && looksLikeBilingualCbtCsv(raw)) {
+        parsedQuestions = parseBilingualCbtCsv(raw, defaultSection, defaultSplit);
+        if (parsedQuestions.length > 0) {
+          sourceKind = 'Bilingual CSV';
+        }
+      }
+
+      // 3. Fallback numbered plain-text Q&A blocks
       if (parsedQuestions.length === 0) {
         const blocks = raw.split(/\n\s*(?=(?:Q\.?\s*)?\d+[\.\)\:])/i).map(b => b.trim()).filter(Boolean);
         blocks.forEach((blk) => {
@@ -3270,7 +3365,7 @@ export function parseAndApplyBulkCbtQuestions() {
       }
 
       if (parsedQuestions.length === 0) {
-        showToast('⚠️ Could not detect questions. Check numbered Q1/A/B/C/D/Ans format or upload a valid CSV/JSON file.');
+        showToast('⚠️ Could not detect questions. Check Bilingual CSV headers, JSON, or numbered Q1/A/B/C/D/Ans format.');
         return;
       }
 
@@ -3280,11 +3375,14 @@ export function parseAndApplyBulkCbtQuestions() {
         if (typeof autoCalculateWordsAndStrokes === 'function') autoCalculateWordsAndStrokes();
       }
       const statusEl = document.getElementById('bulk-cbt-parse-status');
-      if (statusEl) statusEl.innerText = `✅ Successfully parsed ${parsedQuestions.length} MCQ(s)!`;
+      if (statusEl) statusEl.innerText = `✅ Imported ${parsedQuestions.length} ${sourceKind} question(s)!`;
       const modal = document.getElementById('bulk-cbt-importer-modal');
       if (modal) modal.style.display = 'none';
-      showToast(`✅ Imported ${parsedQuestions.length} CBT MCQ(s) into the upload form!`);
+      showToast(`✅ Imported ${parsedQuestions.length} CBT question(s) from ${sourceKind}!`);
     }
+
+window.downloadBilingualCbtCsvTemplate = downloadBilingualCbtCsvTemplate;
+window.applyCbtPreExamBlueprintToUploadForm = applyCbtPreExamBlueprintToUploadForm;
 
 window.openSingleCbtQuestionBuilderModal = function() {
       let modal = document.getElementById('rp-single-cbt-q-builder-modal');

@@ -56,7 +56,6 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'deleteBook',
   'purgeExpiredMaterials',
   'manageSubtab',
-  'saveBookBundleEmiConfig',
   'saveBookCoupons',
   'saveEvaluationRules',
   'saveStaffSecuritySettings',

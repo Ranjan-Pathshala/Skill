@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RP Skill &amp; Ranjan Pathshala Portal</title>
+    <script>
+      (function () {
+        var loc = window.location;
+        var host = (loc.hostname || '').toLowerCase();
+        var parts = (loc.pathname || '/').split('/').filter(Boolean);
+        // Project pages on github.io use /<repo-name>/; custom domains & localhost mount at /
+        var keepSegments = host.endsWith('.github.io') && parts.length > 0 ? 1 : 0;
+        var basePath = '/' + parts.slice(0, keepSegments).join('/');
+        if (!basePath.endsWith('/')) basePath += '/';
+        var subRoute = parts.slice(keepSegments).join('/');
+        var dest = basePath + (subRoute ? '?rp_route=' + encodeURIComponent(subRoute) : '') + (loc.hash || '');
+        loc.replace(dest);
+      })();
+    </script>
+    <style>
+      body {
+        font-family: system-ui, -apple-system, sans-serif;
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #f8fafc;
+        color: #0f172a;
+        text-align: center;
+      }
+      a { color: #2563eb; font-weight: 700; text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p>Redirecting to RP Skill &amp; Ranjan Pathshala Portal…</p>
+      <p><a href="./">Open Portal Home</a></p>
+    </main>
+  </body>
+</html>

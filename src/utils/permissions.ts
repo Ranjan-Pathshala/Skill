@@ -1653,6 +1653,22 @@ export function evaluateTestReattemptPermission(
   };
 }
 
+export type StaffWorkMode = 'Office' | 'WFH' | 'Hybrid' | '';
+
+/**
+ * Normalizes staff work mode values (including legacy Online/Offline/Both labels)
+ * to Office, WFH, Hybrid, or empty string when unassigned.
+ */
+export function normalizeStaffWorkMode(rawMode: unknown): StaffWorkMode {
+  const s = String(rawMode ?? '').trim();
+  if (!s || s === '-') return '';
+  if (/^(office|offline)$/i.test(s)) return 'Office';
+  if (/^(wfh|home|online|work\s*from\s*home)$/i.test(s)) return 'WFH';
+  if (/^(hybrid|both)$/i.test(s)) return 'Hybrid';
+  return '';
+}
+
+
 
 
 

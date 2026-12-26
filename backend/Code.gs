@@ -559,7 +559,6 @@ function dispatchPortalAction(action, payload) {
       'getBooks': true,
       'getBookCoupons': true,
       'validateBookCoupon': true,
-      'getBookBundleEmiConfig': true,
       'getLiveClasses': true
     };
     var ADMIN_ONLY_ACTIONS = {
@@ -635,7 +634,6 @@ function dispatchPortalAction(action, payload) {
       'reviewBookRefund': true,
       'saveAdminSuitePrefs': true,
       'getAdminSuitePrefs': true,
-      'saveBookBundleEmiConfig': true,
       'saveLiveClasses': true,
       'getStaffSecuritySettings': true,
       'getLiveTestReminders': true,
@@ -672,7 +670,6 @@ function dispatchPortalAction(action, payload) {
       'purgeExpiredMaterials': true,
       'saveEvaluationRules': true,
       'saveBookCoupons': true,
-      'saveBookBundleEmiConfig': true,
       'manageSubtab': true,
       'revokeUnpaidStaffBatches': true
     };
@@ -1286,12 +1283,6 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'getAdminSuitePrefs':
         response = handleGetAdminSuitePrefs(payload);
-        break;
-      case 'saveBookBundleEmiConfig':
-        response = handleSaveBookBundleEmiConfig(payload);
-        break;
-      case 'getBookBundleEmiConfig':
-        response = handleGetBookBundleEmiConfig();
         break;
       case 'staffCheckInOut':
         response = handleStaffCheckInOut(payload);
@@ -5972,9 +5963,7 @@ function handleSignup(payload) {
     name: name,
     emailVerified: false,
     mobileVerified: false,
-    whatsappGatewayConfigured: false,
-    whatsappOtpRequired: false,
-    whatsappDispatched: false,
+    mobileOtpRequired: false,
     emailSent: emailSent,
     message: !emailSent
       ? ('Account staged for ' + email + ', but the mail service could not deliver the OTP email right now. Please try Resend OTP.')
@@ -6315,7 +6304,7 @@ function handleLogin(payload, isInternalTrustedCall) {
         sessionToken: staffNeeds2faNow ? '' : sessionToken,
         emailVerified: isEmailVerified,
         mobileVerified: isMobileVerified,
-        whatsappOtpRequired: requiresBulkMobileVer && !isMobileVerified,
+        mobileOtpRequired: requiresBulkMobileVer && !isMobileVerified,
         verificationRequired: (!isEmailVerified || !isMobileVerified || staffNeeds2faNow),
         staff2faRequired: staffNeeds2faNow,
         emailVerificationRequired: (!isEmailVerified || staffNeeds2faNow),
@@ -6744,7 +6733,7 @@ function handleForgetPassword(payload) {
           otpSent: true,
           mfaRequired: true,
           emailSent: otpEmailSent,
-          whatsappOtpRequired: false,
+          mobileOtpRequired: false,
           userId: user.UserID,
           email: email,
           message: '6-digit Password Reset OTP has been sent to ' + email + '. Please check your email inbox to reset your password.'
@@ -6771,7 +6760,7 @@ function handleForgetPassword(payload) {
       }
 
       if (cache) {
-        cache.removeAll(['FORGET_OTP_' + user.UserID, 'MFA_OTP_' + user.UserID, 'WA_OTP_' + user.UserID, forgetFailKey, 'ACTIVE_SESS_' + user.UserID, 'SESS_META_' + user.UserID]);
+        cache.removeAll(['FORGET_OTP_' + user.UserID, 'MFA_OTP_' + user.UserID, 'MOB_OTP_' + user.UserID, forgetFailKey, 'ACTIVE_SESS_' + user.UserID, 'SESS_META_' + user.UserID]);
       }
 
       var hashedNewPass = hashPasswordWithSalt(newPassword);
@@ -6926,7 +6915,7 @@ function handleUpdateProfile(payload) {
           otpRequired: true,
           mfaRequired: true,
           emailSent: otpSent,
-          whatsappOtpRequired: false,
+          mobileOtpRequired: false,
           message: '6-digit Email OTP sent to ' + email + '. Please check your inbox and enter the code to save your profile.'
         };
       }
@@ -10955,7 +10944,10 @@ function handleAdminUpdateUserDetails(payload) {
   if (payload.memberIncludeUpcoming !== undefined) prefs.memberIncludeUpcoming = Boolean(payload.memberIncludeUpcoming);
   if (payload.workMode !== undefined) {
     var wmVal = String(payload.workMode || '').trim();
-    prefs.workMode = (wmVal === 'Online' || wmVal === 'Offline' || wmVal === 'Both') ? wmVal : '';
+    if (/^(office|offline)$/i.test(wmVal)) prefs.workMode = 'Office';
+    else if (/^(wfh|home|online)$/i.test(wmVal)) prefs.workMode = 'WFH';
+    else if (/^(hybrid|both)$/i.test(wmVal)) prefs.workMode = 'Hybrid';
+    else prefs.workMode = '';
   }
   if (payload.workShift !== undefined) {
     prefs.workShift = sanitizeInput(String(payload.workShift || '').trim().slice(0, 60));
@@ -14013,7 +14005,7 @@ function handleSendMfaOtp(payload) {
         return {
           success: true,
           emailSent: sentPending,
-          whatsappOtpRequired: false,
+          mobileOtpRequired: false,
           message: 'Fresh 6-digit verification OTP sent to ' + maskEmailForDisplay_(pending.email) + '. Please check your inbox.'
         };
       } catch (e) {}
@@ -14051,7 +14043,7 @@ function handleSendMfaOtp(payload) {
       return {
         success: true,
         emailSent: sent,
-        whatsappOtpRequired: false,
+        mobileOtpRequired: false,
         message: isVerifiedMfaCaller
           ? ('6-digit verification OTP sent to ' + maskEmailForDisplay_(u.Email) + '. Please check your email inbox.')
           : 'If an account matches those details, a 6-digit verification OTP has been dispatched.'
@@ -14067,7 +14059,7 @@ function handleSendMfaOtp(payload) {
   return {
     success: true,
     emailSent: false,
-    whatsappOtpRequired: false,
+    mobileOtpRequired: false,
     message: 'If an account matches those details, a 6-digit verification OTP has been dispatched.'
   };
 }
@@ -14100,7 +14092,7 @@ function handleVerifyMfaOtp(payload) {
         if (!code || !expectedOtp || code !== expectedOtp) {
           var pTries = (parseInt(cache.get(pendFailKey) || '0', 10) || 0) + 1;
           if (pTries >= 5) {
-            cache.removeAll(['MFA_OTP_' + pending.userId, 'WA_OTP_' + pending.userId, pendFailKey]);
+            cache.removeAll(['MFA_OTP_' + pending.userId, 'MOB_OTP_' + pending.userId, pendFailKey]);
             return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
           }
           cache.put(pendFailKey, String(pTries), 600);
@@ -14147,7 +14139,7 @@ function handleVerifyMfaOtp(payload) {
 
         cache.removeAll([
           'MFA_OTP_' + pending.userId,
-          'WA_OTP_' + pending.userId,
+          'MOB_OTP_' + pending.userId,
           'PENDING_SIGNUP_' + pending.userId,
           'PENDING_SIGNUP_EMAIL_' + pending.email,
           pendFailKey
@@ -14219,7 +14211,7 @@ function handleVerifyMfaOtp(payload) {
       var prefs = readUserSettingsFromRow(u, false);
       var mfaFailKey = 'OTP_FAIL_MFA_' + u.UserID;
       var cachedOtp = cache ? cache.get('MFA_OTP_' + u.UserID) : null;
-      var cachedWaOtp = cache ? (cache.get('WA_OTP_' + u.UserID) || cache.get('MOB_OTP_' + u.UserID)) : null;
+      var cachedMobileOtp = cache ? cache.get('MOB_OTP_' + u.UserID) : null;
 
       // Require email OTP if email is not yet verified, and mobile OTP when mandatory mobile verification is active!
       var emailAlreadyVerified = Boolean(prefs && prefs.emailVerified === true);
@@ -14227,7 +14219,7 @@ function handleVerifyMfaOtp(payload) {
         return { success: false, verified: false, message: 'Please enter the 6-digit Email OTP sent to your registered email.' };
       }
       var emailMatched = Boolean(code && cachedOtp && timingSafeEqualStr_(String(cachedOtp).trim(), code));
-      var mobileMatched = Boolean(mobileOtpCode && cachedWaOtp && timingSafeEqualStr_(String(cachedWaOtp).trim(), mobileOtpCode));
+      var mobileMatched = Boolean(mobileOtpCode && cachedMobileOtp && timingSafeEqualStr_(String(cachedMobileOtp).trim(), mobileOtpCode));
       var emailOk = emailAlreadyVerified ? (!code || emailMatched) : emailMatched;
       var mobileOk = mobileOtpCode ? mobileMatched : true;
 
@@ -14236,7 +14228,6 @@ function handleVerifyMfaOtp(payload) {
           var removeKeys = [mfaFailKey, 'SESS_META_' + u.UserID];
           if (emailMatched) removeKeys.push('MFA_OTP_' + u.UserID);
           if (mobileMatched) {
-            removeKeys.push('WA_OTP_' + u.UserID);
             removeKeys.push('MOB_OTP_' + u.UserID);
           }
           cache.removeAll(removeKeys);
@@ -14265,7 +14256,7 @@ function handleVerifyMfaOtp(payload) {
       if (cache) {
         var uTries = (parseInt(cache.get(mfaFailKey) || '0', 10) || 0) + 1;
         if (uTries >= 5) {
-          cache.removeAll(['MFA_OTP_' + u.UserID, 'WA_OTP_' + u.UserID, 'MOB_OTP_' + u.UserID, mfaFailKey]);
+          cache.removeAll(['MFA_OTP_' + u.UserID, 'MOB_OTP_' + u.UserID, mfaFailKey]);
           return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
         }
         cache.put(mfaFailKey, String(uTries), 600);
@@ -21284,7 +21275,6 @@ function handleSendMobileVerificationOtp(payload) {
   var otp = generateSecureSixDigitOtp_();
   if (cache) {
     cache.put('MOB_OTP_' + actorId, otp, 600);
-    cache.put('WA_OTP_' + actorId, otp, 600);
     cache.put(mobCooldownKey, '1', 45);
   }
 
@@ -21314,12 +21304,12 @@ function handleVerifyMobileOtp(payload) {
   }
   var cache = DbConnectionManager.getCache();
   var mobFailKey = 'OTP_FAIL_MOB_' + actorId;
-  var expected = cache ? (cache.get('MOB_OTP_' + actorId) || cache.get('WA_OTP_' + actorId)) : null;
+  var expected = cache ? cache.get('MOB_OTP_' + actorId) : null;
   if (!expected || String(expected).trim() !== code) {
     if (cache) {
       var mTries = (parseInt(cache.get(mobFailKey) || '0', 10) || 0) + 1;
       if (mTries >= 5) {
-        cache.removeAll(['MOB_OTP_' + actorId, 'WA_OTP_' + actorId, mobFailKey]);
+        cache.removeAll(['MOB_OTP_' + actorId, mobFailKey]);
         return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh code.' };
       }
       cache.put(mobFailKey, String(mTries), 600);
@@ -21344,7 +21334,7 @@ function handleVerifyMobileOtp(payload) {
       syncUserReadableColumns(userSheet, i + 2, users[i], prefs);
       invalidateSheetCache('USERS');
       if (cache) {
-        cache.removeAll(['MOB_OTP_' + actorId, 'WA_OTP_' + actorId, mobFailKey, 'SESS_META_' + actorId]);
+        cache.removeAll(['MOB_OTP_' + actorId, mobFailKey, 'SESS_META_' + actorId]);
       }
       return {
         success: true,
@@ -28600,15 +28590,25 @@ function handleGetFreeHostHealthAndQuota(payload) {
 function getOrCreateStaffAttendanceSheet_() {
   var ss = DbConnectionManager.getSpreadsheet();
   var sh = ss.getSheetByName('STAFF_ATTENDANCE');
-  var headers = ['LogID', 'Date', 'UserID', 'Name', 'Role', 'WorkMode', 'ShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Notes'];
+  var headers = ['LogID', 'Date', 'UserID', 'Name', 'Role', 'WorkMode', 'ShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Notes', 'DeskTag'];
   if (!sh) {
     sh = ss.insertSheet('STAFF_ATTENDANCE');
     sh.getRange(1, 1, 1, headers.length).setValues([headers]);
     try { sh.setFrozenRows(1); } catch (_frErr) {}
   } else if (sh.getLastRow() === 0) {
     sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+  } else if (sh.getLastColumn() < headers.length) {
+    var col13 = String(sh.getRange(1, 13).getValue() || '').trim();
+    if (!col13) sh.getRange(1, 13).setValue('DeskTag');
   }
   return sh;
+}
+
+function normalizeStaffWorkModeServer_(rawMode) {
+  var s = String(rawMode || '').trim();
+  if (/^(office|offline)$/i.test(s)) return 'Office';
+  if (/^(hybrid|both)$/i.test(s)) return 'Hybrid';
+  return 'WFH';
 }
 
 function isVerifiedStaffActor_(payload) {
@@ -28649,10 +28649,10 @@ function handleStaffCheckInOut(payload) {
   } catch (_uErr) {}
 
   var actionType = String(payload.shiftAction || payload.type || 'checkin').toLowerCase().trim();
-  var workModeRaw = String(payload.workMode || 'Online').trim();
-  var workMode = /offline/i.test(workModeRaw) ? 'Offline' : (/both/i.test(workModeRaw) ? 'Both' : 'Online');
-  var shiftTag = String(payload.shiftTag || payload.centerTag || 'General Shift').trim().slice(0, 60);
-  var notes = String(payload.notes || '').trim().slice(0, 180);
+  var workMode = normalizeStaffWorkModeServer_(payload.workMode || 'Office');
+  var shiftTag = String(payload.shiftTag || 'General Shift').trim().slice(0, 60);
+  var deskTag = String(payload.deskTag || '').trim().slice(0, 60);
+  var notes = String(payload.notes || payload.workSummary || '').trim().slice(0, 220);
 
   var now = new Date();
   var nowIso = now.toISOString();
@@ -28692,7 +28692,7 @@ function handleStaffCheckInOut(payload) {
   }
 
   var logId = 'SA-' + Date.now();
-  appendMappedSheetRow(sh, {
+  appendMappedSheetRow(sh, 'STAFF_ATTENDANCE', {
     LogID: logId,
     Date: today,
     UserID: uid,
@@ -28704,7 +28704,8 @@ function handleStaffCheckInOut(payload) {
     CheckOutAt: '',
     DurationMinutes: 0,
     Status: 'CHECKED_IN',
-    Notes: notes
+    Notes: notes,
+    DeskTag: deskTag
   });
   return {
     success: true,
@@ -28712,6 +28713,7 @@ function handleStaffCheckInOut(payload) {
     status: 'CHECKED_IN',
     workMode: workMode,
     shiftTag: shiftTag,
+    deskTag: deskTag,
     checkInAt: nowIso,
     message: 'Checked in as ' + workMode + ' (' + shiftTag + ').'
   };
@@ -28744,8 +28746,10 @@ function handleGetStaffAttendanceLogs(payload) {
     var checkInMs = checkInRaw ? new Date(checkInRaw).getTime() : NaN;
     var elapsedMin = (!isNaN(checkInMs) && rowStatus === 'CHECKED_IN') ? Math.max(0, Math.round((nowMs - checkInMs) / 60000)) : 0;
     var isOverdue = (rowStatus === 'CHECKED_IN' && elapsedMin > 720);
-    var workModeStr = String(data[r][5] || 'Online');
+    var workModeStr = normalizeStaffWorkModeServer_(data[r][5] || 'WFH');
     var durMin = Number(data[r][9] || 0);
+    var deskStr = String(data[r][12] || '');
+    if (deskStr === '-') deskStr = '';
     var entry = {
       logId: String(data[r][0] || ''),
       date: rowDate,
@@ -28754,6 +28758,7 @@ function handleGetStaffAttendanceLogs(payload) {
       role: String(data[r][4] || ''),
       workMode: workModeStr,
       shiftTag: String(data[r][6] || ''),
+      deskTag: deskStr,
       checkInAt: checkInRaw,
       checkOutAt: String(data[r][8] || ''),
       durationMinutes: durMin,
@@ -28772,9 +28777,9 @@ function handleGetStaffAttendanceLogs(payload) {
           userId: rowUid,
           name: entry.name || rowUid,
           totalMinutes: 0,
-          onlineMinutes: 0,
-          offlineMinutes: 0,
-          bothMinutes: 0,
+          officeMinutes: 0,
+          wfhMinutes: 0,
+          hybridMinutes: 0,
           shiftsCount: 0,
           overdueCount: 0
         };
@@ -28784,10 +28789,9 @@ function handleGetStaffAttendanceLogs(payload) {
       if (isOverdue) sumObj.overdueCount++;
       if (rowStatus === 'COMPLETED' && durMin > 0) {
         sumObj.totalMinutes += durMin;
-        var wmLow = workModeStr.toLowerCase();
-        if (wmLow === 'offline') sumObj.offlineMinutes += durMin;
-        else if (wmLow === 'both') sumObj.bothMinutes += durMin;
-        else sumObj.onlineMinutes += durMin;
+        if (workModeStr === 'Office') sumObj.officeMinutes += durMin;
+        else if (workModeStr === 'Hybrid') sumObj.hybridMinutes += durMin;
+        else sumObj.wfhMinutes += durMin;
       }
     }
     if (logs.length < limit) logs.push(entry);
@@ -29306,80 +29310,4 @@ function handleGetAdminSuitePrefs(payload) {
   return { success: true, prefs: (parsed && typeof parsed === 'object') ? parsed : {} };
 }
 
-function handleSaveBookBundleEmiConfig(payload) {
-  payload = payload || {};
-  var emiRole = String(payload._verifiedRole || '').toLowerCase().trim();
-  if (emiRole !== 'superadmin') {
-    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can modify global book bundle/EMI configurations.' };
-  }
-  var raw = payload.config;
-  if (!raw || typeof raw !== 'object') {
-    return { success: false, message: 'Invalid bundle comparison configuration.' };
-  }
-  var optsRaw = Array.isArray(raw.installmentOptions) ? raw.installmentOptions : [2, 3, 4, 6];
-  var optsMap = {};
-  var opts = [];
-  for (var i = 0; i < optsRaw.length; i++) {
-    var n = Math.max(1, Math.min(24, Math.round(Number(optsRaw[i]) || 0)));
-    if (n >= 1 && !optsMap[n]) {
-      optsMap[n] = true;
-      opts.push(n);
-    }
-  }
-  opts.sort(function(a, b) { return a - b; });
-  if (opts.length === 0) opts = [2, 3, 4, 6];
-  var rawDefParts = Math.max(1, Math.min(24, Math.round(Number(raw.defaultParts || opts[0]) || opts[0])));
-  var defaultParts = opts.indexOf(rawDefParts) !== -1 ? rawDefParts : opts[0];
-  var rowsRaw = Array.isArray(raw.rows) ? raw.rows : [];
-  var rows = [];
-  for (var r = 0; r < Math.min(rowsRaw.length, 40); r++) {
-    var row = rowsRaw[r];
-    if (!row || typeof row !== 'object') continue;
-    var bundle = sanitizeInput(String(row.bundle || '')).trim().slice(0, 120);
-    if (!bundle) continue;
-    rows.push({
-      bundle: bundle,
-      printed: sanitizeInput(String(row.printed || '—')).trim().slice(0, 80) || '—',
-      virtual: sanitizeInput(String(row.virtual || '—')).trim().slice(0, 80) || '—',
-      batch: sanitizeInput(String(row.batch || '—')).trim().slice(0, 80) || '—',
-      installments: sanitizeInput(String(row.installments || 'Single Pay')).trim().slice(0, 80) || 'Single Pay'
-    });
-  }
-  var clean = {
-    showOnBooks: raw.showOnBooks !== false,
-    showOnPlans: raw.showOnPlans !== false,
-    enableCalculator: raw.enableCalculator !== false,
-    title: sanitizeInput(String(raw.title || 'Bundle Comparison & EMI / Installment Preview')).trim().slice(0, 160) || 'Bundle Comparison & EMI / Installment Preview',
-    subtitle: sanitizeInput(String(raw.subtitle !== undefined ? raw.subtitle : '')).trim().slice(0, 260),
-    defaultAmount: Math.max(100, Math.min(500000, Math.round(Number(raw.defaultAmount || 2400) || 2400))),
-    installmentOptions: opts,
-    defaultParts: defaultParts,
-    note: sanitizeInput(String(raw.note || '')).trim().slice(0, 500),
-    rows: rows,
-    updatedAt: new Date().toISOString()
-  };
-  var serialized = JSON.stringify(clean);
-  if (serialized.length > 46000) {
-    return { success: false, message: 'Bundle Comparison & EMI configuration exceeds cloud cell limit (46 KB).' };
-  }
-  upsertSettingsJsonKey('BOOK_BUNDLE_EMI_CONFIG_V1', clean);
-  return { success: true, config: clean, updatedAt: clean.updatedAt };
-}
-
-function handleGetBookBundleEmiConfig() {
-  var rows = getSheetData('SETTINGS') || [];
-  var raw = '';
-  for (var i = 0; i < rows.length; i++) {
-    var k = String(rows[i].Key || rows[i].key || '').toUpperCase().trim();
-    if (k === 'BOOK_BUNDLE_EMI_CONFIG_V1') {
-      raw = String(rows[i].Value || rows[i].value || '').trim();
-      break;
-    }
-  }
-  var parsed = null;
-  if (raw && raw !== '-') {
-    try { parsed = JSON.parse(raw); } catch (_beErr) { parsed = null; }
-  }
-  return { success: true, config: (parsed && typeof parsed === 'object') ? parsed : null };
-}
 

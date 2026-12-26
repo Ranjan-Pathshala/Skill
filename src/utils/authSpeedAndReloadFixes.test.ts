@@ -64,7 +64,7 @@ test('server.ts classifies all client read, pref, and outbound send/dispatch act
   assert.deepEqual(accidentalReadOrPrefGlobal, [], `Read/pref actions must not fall into global cache wipe: ${accidentalReadOrPrefGlobal.join(', ')}`);
   assert.deepEqual(accidentalSendGlobal, [], `Send/dispatch/test actions must not fall into global cache wipe: ${accidentalSendGlobal.join(', ')}`);
 
-  assert.ok(slicePub.includes('getBookBundleEmiConfig'), 'getBookBundleEmiConfig must be public cached');
+  assert.ok(slicePub.includes('getBooks'), 'getBooks must be public cached');
   assert.ok(sliceUsr.includes('getAdminSuitePrefs'), 'getAdminSuitePrefs must be user cached');
   assert.ok(sliceUsr.includes('getStaffSecuritySettings'), 'getStaffSecuritySettings must be user cached');
   assert.ok(sliceUsr.includes('getStudentFxPrefs'), 'getStudentFxPrefs must be user cached');

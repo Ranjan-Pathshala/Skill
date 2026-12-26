@@ -6,6 +6,8 @@
  * plain-text MCQ fallback, and remote JSON URL detection.
  */
 
+import { looksLikeBilingualCbtCsv, parseBilingualCbtCsv } from './cbtBilingualCsv.ts';
+
 export interface ParsedCbtPayload {
   questions: Record<string, unknown>[];
   remoteUrl: string | null;
@@ -300,6 +302,17 @@ export function parseCbtQuestionsPayload(raw: unknown): ParsedCbtPayload {
   const extracted = extractQuestionsFromParsed(parsed);
   if (extracted.length > 0) {
     return { questions: extracted, remoteUrl: null };
+  }
+
+  // Bilingual CSV upload / paste support (RFC-4180 CSV with Question_EN / Question_HI columns)
+  if (looksLikeBilingualCbtCsv(text)) {
+    const csvQuestions = parseBilingualCbtCsv(text);
+    if (csvQuestions.length > 0) {
+      return {
+        questions: csvQuestions as unknown as Record<string, unknown>[],
+        remoteUrl: null,
+      };
+    }
   }
 
   // Fallback for plain-text Q&A formatted CBT materials

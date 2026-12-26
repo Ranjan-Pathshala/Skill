@@ -2114,7 +2114,6 @@ const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> 
   getMandatoryMobileVerificationSetting: { ttlMs: 180000, swrMs: 1800000 },
   getBooks: { ttlMs: 120000, swrMs: 1800000 },
   getBookReviews: { ttlMs: 120000, swrMs: 1800000 },
-  getBookBundleEmiConfig: { ttlMs: 180000, swrMs: 1800000 },
   getVideoCourses: { ttlMs: 120000, swrMs: 1800000 },
 };
 
@@ -2719,7 +2718,6 @@ async function startServer(): Promise<void> {
     { action: 'getFeeConfig', payload: {} },
     { action: 'getBooks', payload: { includeInactive: false } },
     { action: 'getHelpContacts', payload: {} },
-    { action: 'getBookBundleEmiConfig', payload: {} },
     { action: 'getMandatoryMobileVerificationSetting', payload: {} },
   ];
 

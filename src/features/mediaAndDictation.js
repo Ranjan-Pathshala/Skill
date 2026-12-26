@@ -6,7 +6,7 @@
 
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
-import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, apiCall, getEvaluationRulesForTab, isMaterialPayloadHydrated, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, populateSavedRulesQuickDropdown, releaseMaterialOpenLock, renderGlobalWatermark, rpWithActionLock, resolveOrHydrateMaterialRecord, showToast } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, apiCall, getEvaluationRulesForTab, isMaterialPayloadHydrated, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, releaseMaterialOpenLock, renderGlobalWatermark, rpWithActionLock, resolveOrHydrateMaterialRecord, showToast } from './apiAndCore.js';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, getCbtResolvedTimerAndSectionsMeta, startCbtMockTest } from './cbtArena.js';
 import { PAD_ANNOTATIONS_KEY, getEffectiveAdminRawPermissionsString, getInstituteBatchesList, getUserAssignedBatch, getUserMonitorBatchesList, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
@@ -10437,7 +10437,6 @@ export async function deleteEvaluationRuleByKey(key, skipConfirm = false) {
         localStorage.setItem('rp_eval_rules_cache_v1', serialized);
       } catch (_lsErr) {}
       
-      if (typeof populateSavedRulesQuickDropdown === 'function') populateSavedRulesQuickDropdown();
       if (typeof renderAdminEvaluationRulesTable === 'function') renderAdminEvaluationRulesTable();
 
       const res = await apiCall('saveEvaluationRules', { ruleKey: key, ruleJson: '' });
@@ -15259,6 +15258,27 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
                 </div>
               </div>
 
+              ${isLiveExamRender ? '' : `
+              <!-- SSC Real-Exam Auto-Flow & Practice Keyboard Shortcuts (Practice Mode Only) -->
+              <div id="rp-ssc-autoflow-bar" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                  <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
+                    <input type="checkbox" id="rp-ssc-autoflow-toggle" onchange="window.toggleSscRealExamAutoFlow && window.toggleSscRealExamAutoFlow(this.checked)" style="width: 14px; height: 14px; accent-color: #2563eb; margin: 0;">
+                    <span>SSC Real-Exam Auto-Flow</span>
+                  </label>
+                  <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                    <span id="rp-ssc-autoflow-stage" class="mono-num" style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums;">Trial → Dictation → Reading → Auto-Submit</span>
+                    <button type="button" id="rp-ssc-trial-audio-btn" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px; font-weight: 800; min-height: 26px;" onclick="window.startSscTrialWarmupAudio && window.startSscTrialWarmupAudio()">
+                      <i class="fa-solid fa-ear-listen"></i> 1-Min Trial Audio
+                    </button>
+                  </div>
+                </div>
+                <div id="rp-dictation-practice-shortcuts" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 10.5px; color: var(--text-muted); border-top: 1px dashed var(--border); padding-top: 5px;">
+                  <span><strong style="color: var(--secondary);">Practice Keys:</strong> <kbd style="padding:1px 5px; border:1px solid var(--border); border-radius:4px; background:var(--surface);">Space</kbd> Play/Pause · <kbd style="padding:1px 5px; border:1px solid var(--border); border-radius:4px; background:var(--surface);">←</kbd> -3s · <kbd style="padding:1px 5px; border:1px solid var(--border); border-radius:4px; background:var(--surface);">→</kbd> +3s</span>
+                </div>
+              </div>
+              `}
+
               <!-- Collapsible Advanced Acoustics, Pyramid Ramp & TTS Controls (Collapsed by default, Hidden automatically in Live Exam Mode) -->
               <details id="rp-dictation-advanced-details" class="rp-dictation-adv-box">
                 <summary class="rp-dictation-adv-box-head" style="cursor: pointer; list-style: none; user-select: none;">
@@ -15677,6 +15697,9 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
                 showToast(`⏹️ Reached dictation end time (${activeTrack.endLabel}).`);
               } else {
                 showToast('✅ Completed audio dictation!');
+              }
+              if (typeof window._handlePracticeDictationEndedForSscAutoFlow === 'function') {
+                window._handlePracticeDictationEndedForSscAutoFlow();
               }
             }
           });
@@ -16101,6 +16124,9 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
                   if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
                   if (typeof window.updateDictationClipDurationDisplay === 'function') window.updateDictationClipDurationDisplay(el);
                   showToast('✅ Completed merged audio dictation!');
+                  if (typeof window._handlePracticeDictationEndedForSscAutoFlow === 'function') {
+                    window._handlePracticeDictationEndedForSscAutoFlow();
+                  }
                 }
               });
             }
@@ -16578,6 +16604,9 @@ function _speakPassageInSafeChunks(passageText, cfg = {}) {
           if (mainVerifyBadge && !window.activeScheduledLiveTestObj) {
             mainVerifyBadge.style.color = '#2563eb';
             mainVerifyBadge.innerHTML = `<i class="fa-solid fa-circle-check"></i> Voice Dictation Completed`;
+          }
+          if (!window.activeScheduledLiveTestObj && typeof window._handlePracticeDictationEndedForSscAutoFlow === 'function') {
+            window._handlePracticeDictationEndedForSscAutoFlow();
           }
         }
       };
@@ -17883,15 +17912,131 @@ if (typeof window !== 'undefined' && window.__rpPyramidDrillInterval) {
         }
     }, 250);
 
+window.__rpSscAutoFlowState = window.__rpSscAutoFlowState || { enabled: false, trialTimerId: null, trialRunning: false };
+
+window.toggleSscRealExamAutoFlow = function(enabled) {
+        const isOn = Boolean(enabled);
+        window.__rpSscAutoFlowState.enabled = isOn;
+        const stageEl = document.getElementById('rp-ssc-autoflow-stage');
+        const shortcutsEl = document.getElementById('rp-dictation-practice-shortcuts');
+        const scrubBar = document.getElementById('stenoshala-trimmed-scrub-bar');
+        const rewindBtn = document.getElementById('stenoshala-rewind-3s-btn');
+        if (stageEl) {
+          stageEl.textContent = isOn ? 'AUTO-FLOW ON: Play → Reading → Transcription → Auto-Submit' : 'Trial → Dictation → Reading → Auto-Submit';
+          stageEl.style.color = isOn ? '#1d4ed8' : 'var(--text-muted)';
+        }
+        if (shortcutsEl) shortcutsEl.style.display = isOn ? 'none' : 'flex';
+        if (rewindBtn) rewindBtn.style.display = isOn ? 'none' : '';
+        if (scrubBar) scrubBar.style.pointerEvents = isOn ? 'none' : '';
+        if (typeof showToast === 'function') {
+          showToast(isOn ? 'SSC Real-Exam Auto-Flow enabled: dictation will flow straight to Reading Time & Transcription.' : 'SSC Real-Exam Auto-Flow disabled (Practice Mode active).');
+        }
+      };
+
+window.startSscTrialWarmupAudio = function() {
+        const st = window.__rpSscAutoFlowState || (window.__rpSscAutoFlowState = { enabled: false, trialTimerId: null, trialRunning: false });
+        if (st.trialTimerId) {
+          clearInterval(st.trialTimerId);
+          st.trialTimerId = null;
+        }
+        const stageEl = document.getElementById('rp-ssc-autoflow-stage');
+        const chk = document.getElementById('rp-ssc-autoflow-toggle');
+        if (chk && !chk.checked) {
+          chk.checked = true;
+          window.toggleSscRealExamAutoFlow(true);
+        }
+        st.trialRunning = true;
+        let rem = 60;
+        const updateStage = () => {
+          if (stageEl) {
+            stageEl.textContent = `1-Min Trial Audio: ${rem}s remaining…`;
+            stageEl.style.color = '#d97706';
+          }
+        };
+        updateStage();
+        try {
+          if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            const sampleUtt = new SpeechSynthesisUtterance(
+              'Attention candidates. This is a one minute trial dictation passage to check speaker volume and clarity before the main Commission Skill Test begins. Set your shorthand notebook ready and listen carefully.'
+            );
+            sampleUtt.rate = 0.98;
+            window.speechSynthesis.speak(sampleUtt);
+          }
+        } catch (_tErr) {}
+        if (typeof showToast === 'function') showToast('1-Minute Trial Warm-Up started — main dictation launches automatically after trial.');
+        st.trialTimerId = setInterval(() => {
+          rem--;
+          if (rem <= 0) {
+            clearInterval(st.trialTimerId);
+            st.trialTimerId = null;
+            st.trialRunning = false;
+            try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (_cErr) {}
+            if (stageEl) {
+              stageEl.textContent = 'Stage: Main Dictation Live';
+              stageEl.style.color = '#059669';
+            }
+            if (typeof window.toggleStenoshalaDictationPlayPause === 'function') {
+              const btn = document.getElementById('stenoshala-play-pause-toggle-btn');
+              if (btn && !btn.disabled) window.toggleStenoshalaDictationPlayPause();
+            }
+            return;
+          }
+          updateStage();
+        }, 1000);
+      };
+
+window._handlePracticeDictationEndedForSscAutoFlow = function() {
+        const st = window.__rpSscAutoFlowState;
+        if (!st || !st.enabled || window.activeScheduledLiveTestObj) return;
+        const stageEl = document.getElementById('rp-ssc-autoflow-stage');
+        if (stageEl) {
+          stageEl.textContent = 'Dictation Complete → Opening Transcription';
+          stageEl.style.color = '#059669';
+        }
+        setTimeout(() => {
+          if (document.getElementById('dictation-transcribe-now-btn') && typeof window.openTranscribeExamSelector === 'function') {
+            window.openTranscribeExamSelector('audio');
+          }
+        }, 800);
+      };
+
 document.addEventListener('keydown', (e) => {
         const audioView = document.getElementById('view-audio') || document.getElementById('view-audiodictation');
         const testModal = document.getElementById('active-test-modal');
         const audioViewVisible = isElementVisibleInDom(audioView) || isElementVisibleInDom(testModal);
+        if (!audioViewVisible) return;
+        const activeTag = String(document.activeElement?.tagName || '').toUpperCase();
+        const isTypingFocused = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT' || Boolean(document.activeElement?.isContentEditable);
+        const isPracticeDictationRoom = Boolean(document.getElementById('rp-dictation-player-card'))
+          && !document.getElementById('test-user-input')
+          && !window.activeScheduledLiveTestObj
+          && !(window.__rpSscAutoFlowState && window.__rpSscAutoFlowState.enabled);
+
         if ((e.altKey && e.key === 'ArrowLeft') || e.key === 'F7') {
-            if (audioViewVisible) {
-                e.preventDefault();
-                window.rewindAudioDictationByPedal(3);
+          if (isPracticeDictationRoom || !window.activeScheduledLiveTestObj) {
+            e.preventDefault();
+            window.rewindAudioDictationByPedal(3);
+          }
+          return;
+        }
+        if (isPracticeDictationRoom && !isTypingFocused) {
+          if (e.code === 'Space' || e.key === ' ') {
+            e.preventDefault();
+            if (typeof window.toggleStenoshalaDictationPlayPause === 'function') {
+              window.toggleStenoshalaDictationPlayPause();
             }
+          } else if (e.key === 'ArrowLeft' && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            window.rewindAudioDictationByPedal(3);
+          } else if (e.key === 'ArrowRight' && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            const dictAudio = document.getElementById('stenoshala-dictation-audio');
+            if (dictAudio && Number.isFinite(dictAudio.currentTime)) {
+              const maxD = Number.isFinite(dictAudio.duration) ? dictAudio.duration : dictAudio.currentTime + 30;
+              dictAudio.currentTime = Math.min(maxD, dictAudio.currentTime + 3);
+            }
+          }
         }
     });
 

@@ -201,19 +201,19 @@ body.dark-mode .section-subtab-btn.active,
       border-color: #3b82f6 !important;
     }
 
-body.dark-mode .wa-free-otp-card,
-    [data-theme="dark"] .wa-free-otp-card {
+body.dark-mode .rp-mobile-otp-notice,
+    [data-theme="dark"] .rp-mobile-otp-notice {
       background: linear-gradient(135deg, rgba(6, 78, 59, 0.45) 0%, rgba(15, 23, 42, 0.9) 100%) !important;
       border-color: #10b981 !important;
       color: #a7f3d0 !important;
     }
 
-body.dark-mode .wa-free-otp-card strong,
-    body.dark-mode .wa-free-otp-card span,
-    body.dark-mode .wa-free-otp-card div,
-    [data-theme="dark"] .wa-free-otp-card strong,
-    [data-theme="dark"] .wa-free-otp-card span,
-    [data-theme="dark"] .wa-free-otp-card div {
+body.dark-mode .rp-mobile-otp-notice strong,
+    body.dark-mode .rp-mobile-otp-notice span,
+    body.dark-mode .rp-mobile-otp-notice div,
+    [data-theme="dark"] .rp-mobile-otp-notice strong,
+    [data-theme="dark"] .rp-mobile-otp-notice span,
+    [data-theme="dark"] .rp-mobile-otp-notice div {
       color: #ecfdf5 !important;
     }
 

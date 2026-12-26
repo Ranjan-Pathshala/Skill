@@ -284,7 +284,7 @@
           <div style="margin-bottom: 10px;">
             <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #059669;">3. Guardian Report Automation</div>
             <h5 style="margin: 2px 0 3px 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
-              <i class="fa-brands fa-whatsapp" style="color: #059669;"></i> Parent &amp; Student Weekly Progress Report
+              <i class="fa-solid fa-chart-line" style="color: #059669;"></i> Student &amp; Guardian Weekly Progress Report
             </h5>
             <p style="margin: 0; font-size: 11.5px; color: var(--text-muted);">Dispatch weekly attendance, tests completed, net WPM, and batch rank reports to all students/parents.</p>
           </div>
@@ -324,7 +324,7 @@
                 <i class="fa-solid fa-paper-plane"></i> Send Weekly Now
               </button>
               <button type="button" class="btn btn-secondary btn-sm" onclick="openParentWeeklySummaryModal()">
-                <i class="fa-brands fa-whatsapp"></i> Send to Single Student
+                <i class="fa-solid fa-share-nodes"></i> Send / Share Single Student
               </button>
             </div>
           </div>
@@ -1544,10 +1544,10 @@
             <option value="unverified">Unverified Contact</option>
           </select>
           <select id="admin-filter-user-work-mode" class="form-control" onchange="currentAdminUserPage = 1; renderAdminUsers()" style="flex: 1 1 135px; min-width: 120px; max-width: 170px; min-height: 34px; font-size: 12px; margin: 0;">
-            <option value="ALL">All Modes</option>
-            <option value="Online">Online Mode</option>
-            <option value="Offline">Offline Mode</option>
-            <option value="Both">Both Modes</option>
+            <option value="ALL">All Work Modes</option>
+            <option value="Office">Office Staff</option>
+            <option value="WFH">Home (WFH)</option>
+            <option value="Hybrid">Hybrid Staff</option>
             <option value="STAFF_FREE_ONLY">Staff · Free Only</option>
             <option value="STAFF_PAID">Staff · Paid Batch</option>
           </select>
@@ -2112,8 +2112,6 @@
             <i class="fa-solid fa-file-arrow-down" style="color: #059669;"></i> Export Rule (.json)
           </button>
         </div>
-        <!-- Hidden legacy dropdown kept synced so any external reference never errors -->
-        <select id="saved-rules-quick-select" style="display: none;" onchange="loadSpecificSavedRule(this.value)"></select>
       </div>
 
       <!-- Clean 5-Step Single-Row Progress Bar -->
@@ -3613,7 +3611,7 @@
                 <i class="fa-solid fa-globe" style="color: #0d9488;"></i> Online Operations &amp; Security Command Center
               </h4>
               <p style="margin: 4px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
-                Onboard Google Form / offer students via CSV, detect &amp; resolve suspicious account-sharing sessions, publish Live Class links, and log Online/Offline staff shifts.
+                Onboard students via CSV, detect &amp; resolve suspicious account-sharing sessions, publish Live Class links, and log Office / WFH / Hybrid staff shifts (GitHub Pages + Google Apps Script + Google Sheets).
               </p>
             </div>
             <div style="display: flex; gap: 6px; flex-wrap: wrap;">
@@ -3755,14 +3753,14 @@
               </div>
             </div>
 
-            <!-- 4. Staff Shift Check-In / Check-Out Log (Online / Offline / Both) -->
+            <!-- 4. Staff Shift Check-In / Check-Out Log (Office / WFH / Hybrid) -->
             <div id="admin-staff-shifts-panel" style="display: none; background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
                 <div>
                   <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
-                    <i class="fa-solid fa-clock" style="color: #2563eb;"></i> 4. Staff Shift Check-In / Check-Out Log
+                    <i class="fa-solid fa-clock" style="color: #2563eb;"></i> 4. Staff Shift Check-In / Check-Out Log (Office / WFH)
                   </div>
-                  <div style="font-size: 11px; color: var(--text-muted);">Tracks Online / Offline / Both duty shifts in Google Sheets (<code>STAFF_ATTENDANCE</code>).</div>
+                  <div style="font-size: 11px; color: var(--text-muted);">Tracks Office, Home (WFH), and Hybrid duty shifts + work summary in Google Sheets (<code>STAFF_ATTENDANCE</code>).</div>
                 </div>
                 <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                   <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="window.exportStaffAttendanceCsv && window.exportStaffAttendanceCsv()">
@@ -3774,14 +3772,15 @@
                 </div>
               </div>
               <div id="staff-shift-active-banner" style="display: none; padding: 8px 10px; border-radius: 8px; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); font-size: 12px; font-weight: 700; color: #047857; margin-bottom: 10px;"></div>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 10px;">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px;">
                 <select id="staff-shift-mode" class="form-control" style="margin: 0; min-height: 34px; font-size: 12px;">
-                  <option value="Online">Online (Remote)</option>
-                  <option value="Offline">Offline (Center)</option>
-                  <option value="Both">Both (Hybrid)</option>
+                  <option value="Office">Office (In-Office)</option>
+                  <option value="WFH">Home (Work From Home)</option>
+                  <option value="Hybrid">Hybrid (Office + Home)</option>
                 </select>
                 <input type="text" id="staff-shift-tag" class="form-control" placeholder="Shift / Job tag (auto-filled from assigned work)" style="margin: 0; min-height: 34px; font-size: 12px;">
-                <input type="text" id="staff-shift-notes" class="form-control" placeholder="Optional note" style="margin: 0; min-height: 34px; font-size: 12px;">
+                <input type="text" id="staff-shift-desk-tag" class="form-control" placeholder="Desk / Location tag (optional)" style="margin: 0; min-height: 34px; font-size: 12px;">
+                <input type="text" id="staff-shift-notes" class="form-control" placeholder="Daily work summary / task output" style="margin: 0; min-height: 34px; font-size: 12px;">
               </div>
               <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
                 <button type="button" id="btn-staff-checkin" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="submitStaffShiftAction('checkin')">
@@ -3839,9 +3838,6 @@
         </button>
         <button type="button" class="btn btn-sm btn-secondary rp-books-ws-btn" data-books-sec="coupons" onclick="switchAdminBooksSection('coupons', this)">
           <i class="fa-solid fa-ticket"></i> 4. Book Coupons
-        </button>
-        <button type="button" class="btn btn-sm btn-secondary rp-books-ws-btn" data-books-sec="bundle-emi" onclick="switchAdminBooksSection('bundle-emi', this)">
-          <i class="fa-solid fa-layer-group"></i> 5. Bundle &amp; EMI
         </button>
       </div>
       <button type="button" class="btn btn-outline btn-sm" onclick="renderAdminBooksManager()">
@@ -4167,97 +4163,6 @@
           </tbody>
         </table>
       </div>
-    </div>
-
-    <!-- SECTION 5: BUNDLE COMPARISON & EMI / INSTALLMENT SETTINGS -->
-    <div id="admin-books-sec-bundle-emi" class="card rp-books-admin-section" style="display: none; padding: 16px 18px; margin-bottom: 16px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
-        <div>
-          <h4 style="margin: 0; color: var(--secondary); font-size: 15.5px; font-weight: 800; display: flex; align-items: center; gap: 8px;">
-            <i class="fa-solid fa-layer-group" style="color: var(--primary);"></i> 5. Bundle Comparison &amp; EMI / Installment Settings
-          </h4>
-          <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">
-            Control whether the Bundle Comparison table and EMI / Installment preview calculator appear on RP Book Store &amp; Buy Plans, and customize rows and options.
-          </p>
-        </div>
-        <button type="button" class="btn btn-outline btn-sm" onclick="if(typeof resetAdminBookBundleEmiSettings==='function') resetAdminBookBundleEmiSettings()">
-          <i class="fa-solid fa-rotate-left"></i> Reset Defaults
-        </button>
-      </div>
-
-      <form id="admin-book-bundle-emi-form" onsubmit="event.preventDefault(); if(typeof saveAdminBookBundleEmiSettings==='function') saveAdminBookBundleEmiSettings();" style="display: flex; flex-direction: column; gap: 14px;">
-        <div style="display: flex; flex-wrap: wrap; gap: 16px; padding: 12px 14px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);">
-          <label style="display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 12.5px; font-weight: 700; color: var(--secondary); cursor: pointer;">
-            <input type="checkbox" id="admin-emi-show-books" checked style="width: 16px; height: 16px; accent-color: var(--primary); margin: 0;">
-            Show on RP Book Store
-          </label>
-          <label style="display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 12.5px; font-weight: 700; color: var(--secondary); cursor: pointer;">
-            <input type="checkbox" id="admin-emi-show-plans" checked style="width: 16px; height: 16px; accent-color: var(--primary); margin: 0;">
-            Show on Buy Plans Page
-          </label>
-          <label style="display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 12.5px; font-weight: 700; color: var(--secondary); cursor: pointer;">
-            <input type="checkbox" id="admin-emi-enable-calc" checked style="width: 16px; height: 16px; accent-color: var(--primary); margin: 0;">
-            Enable EMI / Installment Preview Calculator
-          </label>
-        </div>
-
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px;">
-          <div class="form-group" style="margin: 0;">
-            <label for="admin-emi-card-title">Card Heading</label>
-            <input type="text" id="admin-emi-card-title" class="form-control" value="Bundle Comparison &amp; EMI / Installment Preview">
-          </div>
-          <div class="form-group" style="margin: 0;">
-            <label for="admin-emi-card-subtitle">Subtitle</label>
-            <input type="text" id="admin-emi-card-subtitle" class="form-control" value="Compare formats and preview zero-surprise installment splits before checkout.">
-          </div>
-          <div class="form-group" style="margin: 0;">
-            <label for="admin-emi-default-amount">Default Preview Amount (₹)</label>
-            <input type="number" id="admin-emi-default-amount" class="form-control mono-num" min="100" step="50" value="2400">
-          </div>
-          <div class="form-group" style="margin: 0;">
-            <label for="admin-emi-installment-options">Installment Parts (Comma-Separated)</label>
-            <input type="text" id="admin-emi-installment-options" class="form-control mono-num" value="2, 3, 4, 6" placeholder="e.g. 2, 3, 4, 6">
-          </div>
-          <div class="form-group" style="margin: 0;">
-            <label for="admin-emi-default-parts">Default Selected Parts</label>
-            <input type="number" id="admin-emi-default-parts" class="form-control mono-num" min="1" max="24" value="3">
-          </div>
-          <div class="form-group" style="margin: 0;">
-            <label for="admin-emi-note">Footer Note / Payment Terms (Optional)</label>
-            <input type="text" id="admin-emi-note" class="form-control" placeholder="e.g. Contact admin on WhatsApp to activate installment schedule.">
-          </div>
-        </div>
-
-        <div style="border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--background);">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
-            <strong style="font-size: 13px; color: var(--secondary);"><i class="fa-solid fa-table" style="color: var(--primary);"></i> Bundle Comparison Table Rows</strong>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof addAdminBundleEmiRow==='function') addAdminBundleEmiRow()">
-              <i class="fa-solid fa-plus"></i> Add Bundle Row
-            </button>
-          </div>
-          <div class="table-responsive">
-            <table style="width: 100%; font-size: 12px;">
-              <thead>
-                <tr>
-                  <th>Bundle Name</th>
-                  <th>Printed Book</th>
-                  <th>Virtual eBook</th>
-                  <th>Batch Access</th>
-                  <th>Installments Text</th>
-                  <th style="width: 56px; text-align: center;">Remove</th>
-                </tr>
-              </thead>
-              <tbody id="admin-emi-bundle-rows-body"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div style="display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap;">
-          <button type="submit" class="btn btn-primary" style="min-height: 40px;">
-            <i class="fa-solid fa-floppy-disk"></i> Save Bundle &amp; EMI Settings
-          </button>
-        </div>
-      </form>
     </div>
   </div>
 

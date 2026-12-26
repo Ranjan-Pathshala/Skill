@@ -14654,7 +14654,8 @@ body.dark-mode #admin-live-tests-table-container .table-responsive > table thead
 
   /* Prevent fixed-width inline OTP inputs from overflowing narrow screens */
   #modal-email-otp-input,
-  #modal-wa-otp-input,
+  #modal-mobile-otp-input,
+  #mfa-mobile-otp-input,
   #mfa-otp-input {
     min-width: 0 !important;
     width: 100% !important;

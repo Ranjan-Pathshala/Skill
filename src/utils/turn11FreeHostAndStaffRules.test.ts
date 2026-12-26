@@ -85,15 +85,15 @@ test('all staff (admin, restricted admin, monitor) are treated as normal users f
   assert.match(mediaSrc, /const isLauncherSuperadmin = launcherRoleLow === 'superadmin';/);
 });
 
-test('staff Online/Offline WorkMode selector, save flow, badge, and backend persistence are wired', () => {
+test('staff Office/WFH/Hybrid WorkMode selector, save flow, badge, and backend persistence are wired', () => {
   const modalHtml = readText('src/templates/modals/enterprise-modals.html');
   const adminJs = readText('src/features/adminPanel.js');
   const codeGs = readText('backend/Code.gs');
 
   assert.match(modalHtml, /id="admin-edit-user-work-mode"/);
-  assert.match(modalHtml, /<option value="Online">Online<\/option>/);
-  assert.match(modalHtml, /<option value="Offline">Offline<\/option>/);
-  assert.match(modalHtml, /<option value="Both">Both/);
+  assert.match(modalHtml, /<option value="Office">Office \(In-Office\)<\/option>/);
+  assert.match(modalHtml, /<option value="WFH">Home \(WFH\)<\/option>/);
+  assert.match(modalHtml, /<option value="Hybrid">Hybrid \(Office \+ Home\)<\/option>/);
   assert.match(adminJs, /const wmSel = document\.getElementById\('admin-edit-user-work-mode'\);/);
   assert.match(adminJs, /workMode,\s*\n\s*workShift\s*\n\s*\}\);/);
   assert.match(adminJs, /WorkMode: workMode,/);
@@ -101,7 +101,9 @@ test('staff Online/Offline WorkMode selector, save flow, badge, and backend pers
   assert.match(modalHtml, /id="admin-edit-user-work-shift"/);
   assert.match(codeGs, /safeUser\.WorkMode =/);
   assert.match(codeGs, /safeUser\.WorkShift =/);
-  assert.match(codeGs, /prefs\.workMode = \(wmVal === 'Online' \|\| wmVal === 'Offline' \|\| wmVal === 'Both'\) \? wmVal : '';/);
+  assert.match(codeGs, /prefs\.workMode = 'Office';/);
+  assert.match(codeGs, /prefs\.workMode = 'WFH';/);
+  assert.match(codeGs, /prefs\.workMode = 'Hybrid';/);
 });
 
 test('paid/server-only bloat is deleted with code while KEEP features and new free-hosting tools are wired', () => {
@@ -226,10 +228,11 @@ test('local-only Power Suite tools removed, duplicate OTP boxes hidden by defaul
   );
   assert.doesNotMatch(codeGs, /rp_admin_suite_v1_material_versions|rp_admin_suite_v1_email_quota|rp_admin_suite_v1_batch_transfers/);
 
-  // Duplicate second mobile-OTP inputs hidden by default
-  assert.match(authHtml, /id="forget-wa-otp-group"[^>]*display:\s*none/);
-  assert.match(dashHtml, /id="inportal-wa-verify-otp-input"[^>]*display:\s*none/);
-  assert.match(profHtml, /id="prof-update-wa-otp-input"[^>]*display:\s*none/);
+  // Dead secondary OTP boxes removed completely; unified MFA mobile OTP group hidden by default
+  assert.doesNotMatch(authHtml, /id="forget-wa-otp-group"/);
+  assert.match(authHtml, /id="mfa-mobile-otp-group"[^>]*display:\s*none/);
+  assert.doesNotMatch(dashHtml, /id="inportal-wa-verify-otp-input"/);
+  assert.doesNotMatch(profHtml, /id="prof-update-wa-otp-input"/);
 
   // Backend & RBAC: staff shift check-in/out + Google Sheets-synced holidays & trash bin
   assert.match(codeGs, /function handleStaffCheckInOut\(payload\)/);

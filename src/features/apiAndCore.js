@@ -255,7 +255,6 @@ export const SWR_READ_ACTIONS = {
   getHelpContacts: true,
   getBooks: true,
   getBookReviews: true,
-  getBookBundleEmiConfig: true,
   getVideoCourses: true,
   getLiveTests: true,
   getMandatoryMobileVerificationSetting: true,
@@ -6129,39 +6128,6 @@ export function populateEvalCategoryDropdown() {
     select.selectedIndex = 0;
   }
   handleEvalCategoryChange();
-  populateSavedRulesQuickDropdown();
-}
-
-export function populateSavedRulesQuickDropdown() {
-  const quickSelect = document.getElementById('saved-rules-quick-select');
-  if (!quickSelect) return;
-
-  const activeCat = (document.getElementById('eval-category-select')?.value || '').toLowerCase();
-  quickSelect.innerHTML = `<option value="" disabled selected>-- Select a Saved ${activeCat ? activeCat.toUpperCase() + ' ' : ''}Exam Rule to Edit/View --</option>`;
-  
-  const keys = Object.keys(portalState.allEvaluationRules || {}).filter(k => {
-    if (k === 'default' || k === 'ephemeral_learning_once') return false;
-    if (!activeCat) return true;
-    const r = portalState.allEvaluationRules[k] || {};
-    const rTab = String(r.tabType || '').toLowerCase();
-    return rTab === activeCat || k === activeCat || k.startsWith(`${activeCat}_`) || (activeCat === 'audio' && k.startsWith('exam_'));
-  });
-  if (keys.length === 0) {
-    quickSelect.innerHTML = '<option value="" disabled selected>No evaluation rule is there for this tab</option>';
-    return;
-  }
-
-  keys.forEach(key => {
-    const opt = document.createElement('option');
-    opt.value = key;
-    const rule = portalState.allEvaluationRules[key] || {};
-    const tabBadge = (rule.tabType || key.split('_')[0] || 'exam').toUpperCase();
-    const label = rule.examDisplayName ? `[${tabBadge}] ${rule.examDisplayName} (${key})` : `[${tabBadge}] Rule Key: ${key}`;
-    opt.innerText = label;
-    quickSelect.appendChild(opt);
-  });
-
-  try { portalHooks.emit('afterSavedRulesPopulated'); } catch (_hk) {}
 }
 
 export function loadSpecificSavedRule(ruleKey) {
@@ -6364,7 +6330,6 @@ export function handleEvalCategoryChange() {
     });
   }
 
-  populateSavedRulesQuickDropdown();
   if (typeof window.startNewEvaluationRuleDraft === 'function') {
     window.startNewEvaluationRuleDraft({ silent: true, skipScroll: true });
   } else {
@@ -7271,9 +7236,6 @@ export async function saveEvaluationRulesSettings() {
     if (typeof window.resetEvaluationRuleFormBlank === 'function') {
       window.resetEvaluationRuleFormBlank(false);
     }
-    if (typeof populateSavedRulesQuickDropdown === 'function') {
-      populateSavedRulesQuickDropdown();
-    }
     if (typeof renderAdminEvaluationRulesTable === 'function') {
       renderAdminEvaluationRulesTable();
     }
@@ -7370,7 +7332,6 @@ export async function handleUploadEvaluationRuleJsonFile(event) {
       subSelect.value = firstImported.key;
     }
     loadSelectedEvaluationRulesIntoForm();
-    if (typeof populateSavedRulesQuickDropdown === 'function') populateSavedRulesQuickDropdown();
     if (typeof renderAdminEvaluationRulesTable === 'function') renderAdminEvaluationRulesTable();
     if (typeof populateLiveTestMaterialOptions === 'function') populateLiveTestMaterialOptions();
     if (typeof populateUploadCbtEvalRulesDropdown === 'function') populateUploadCbtEvalRulesDropdown();
@@ -8322,7 +8283,7 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     'updateMaintenanceSettings', 'updateBannerSettings', 'updateDashboardCustomBanner', 'updateDateSpecificBanners',
     'saveSettings', 'saveStaffSecuritySettings', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'saveMandatoryMobileVerificationSetting', 'revokeUnpaidStaffBatches',
     'saveLiveClasses',
-    'saveBook', 'saveAdminBook', 'saveBookCoupons', 'saveAdminBookCoupon', 'saveBookBundleEmiConfig', 'deleteBook', 'submitBookOrder', 'updateBookOrderStatus', 'saveBookOrderTracking', 'requestBookRefund', 'submitBookRefundRequest', 'reviewBookRefund', 'saveBookReview',
+    'saveBook', 'saveAdminBook', 'saveBookCoupons', 'saveAdminBookCoupon', 'deleteBook', 'submitBookOrder', 'updateBookOrderStatus', 'saveBookOrderTracking', 'requestBookRefund', 'submitBookRefundRequest', 'reviewBookRefund', 'saveBookReview',
     'saveFeeConfig', 'saveFeeInstallmentRecord', 'submitStudentFeePayment', 'verifyFeePayment',
     'submitFeedback', 'adminReplyFeedback',
     'submitOutlineRequest', 'resolveOutlineRequest', 'replyWordOutlineRequest',

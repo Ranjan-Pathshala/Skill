@@ -44,7 +44,6 @@ test('Code.gs keeps verifyMobileOtp in SELF_SCOPED_USER_ACTIONS, removes legacy 
     'purgeExpiredMaterials',
     'saveEvaluationRules',
     'saveBookCoupons',
-    'saveBookBundleEmiConfig',
     'manageSubtab',
     'revokeUnpaidStaffBatches',
   ]) {

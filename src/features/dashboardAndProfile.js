@@ -24,6 +24,7 @@ import { registerCardBoundaryRetryHandler, renderCardBoundaryNode } from '../uti
 import { buildCompactSwrMaterialsPayload, buildCompactTypeMaterialsSignature, shouldShowCatalogLoadingState } from '../utils/loadingStability.ts';
 import { readFileAsDataUrlSafe } from '../utils/fileReadHelpers.ts';
 import { DEFAULT_ONLINE_FAQS, computeStudentOnboardingChecklist, computeSupportTicketSla, filterLiveClassesForUser, filterOnlineFaqs, formatSupportTicketId, normalizeLiveClassEntry, sanitizeLiveClassUrl } from '../utils/onlineOpsHelpers.ts';
+import { computeExamReadinessSummary } from '../utils/examTracker2026.ts';
 
 const populateAdminValidityTargetDropdown = (...args) => (typeof window.populateAdminValidityTargetDropdown === 'function' ? window.populateAdminValidityTargetDropdown(...args) : undefined);
 const switchDashboardFocusTab = (...args) => (typeof window.switchDashboardFocusTab === 'function' ? window.switchDashboardFocusTab(...args) : undefined);
@@ -482,13 +483,9 @@ export function cancelProfileUpdateOtpStep() {
       _pendingProfileUpdatePayload = null;
       const otpBox = document.getElementById('profile-update-otp-box');
       const otpIn = document.getElementById('prof-update-otp-input');
-      const waOtpIn = document.getElementById('prof-update-wa-otp-input');
-      const waFreeBox = document.getElementById('prof-update-wa-free-box') || document.getElementById('profile-update-wa-box');
       const saveBtn = document.getElementById('btn-prof-save-changes');
       if (otpBox) otpBox.style.display = 'none';
       if (otpIn) otpIn.value = '';
-      if (waOtpIn) waOtpIn.value = '';
-      if (waFreeBox) waFreeBox.style.display = 'none';
       if (saveBtn) saveBtn.style.display = 'none';
       if (portalState.currentUser) {
         const nameInput = document.getElementById('prof-name');
@@ -545,7 +542,7 @@ export async function saveProfileChanges() {
 
       const targetOtpEmail = email || portalState.currentUser.email || '';
 
-      // Stage changes only in _pendingProfileUpdatePayload — do NOT modify currentUser, localStorage, or Google Sheet until BOTH OTPs are verified!
+      // Stage changes only in _pendingProfileUpdatePayload — do NOT modify currentUser, localStorage, or Google Sheet until OTP is verified
       _pendingProfileUpdatePayload = {
         userId: portalState.currentUser.userId,
         name,
@@ -564,28 +561,13 @@ export async function saveProfileChanges() {
       });
 
       if (res && res.success) {
-        window._profileUpdateRequiresWaOtp = Boolean(res.whatsappOtpRequired);
         const otpBox = document.getElementById('profile-update-otp-box');
         const hintEl = document.getElementById('profile-update-otp-hint');
-        const waFreeBox = document.getElementById('prof-update-wa-free-box') || document.getElementById('profile-update-wa-box');
         const saveBtn = document.getElementById('btn-prof-save-changes');
         if (otpBox) otpBox.style.display = 'block';
         if (saveBtn) saveBtn.style.display = 'none';
         if (hintEl) {
           hintEl.innerHTML = `<i class="fa-solid fa-envelope-circle-check"></i> 6-Digit Email 2FA OTP dispatched to <strong>${window.escapeHtml(targetOtpEmail)}</strong>. Check your inbox.`;
-        }
-        const waOtpInputEl = document.getElementById('prof-update-wa-otp-input');
-        if (waOtpInputEl) {
-          waOtpInputEl.style.display = window._profileUpdateRequiresWaOtp ? 'block' : 'none';
-          if (!window._profileUpdateRequiresWaOtp) waOtpInputEl.value = '';
-        }
-        if (waFreeBox) {
-          if (window._profileUpdateRequiresWaOtp) {
-            waFreeBox.style.display = 'block';
-            waFreeBox.innerHTML = `<div style="font-size:12px; color:#047857; font-weight:700;">📧 6-Digit Mobile Verification OTP for +91-${window.escapeHtml(mobile)} sent to your registered email.</div>`;
-          } else {
-            waFreeBox.style.display = 'none';
-          }
         }
         showToast(res.message || `🔐 6-Digit Email OTP sent to ${targetOtpEmail}.`);
         document.getElementById('prof-update-otp-input')?.focus();
@@ -602,17 +584,10 @@ export async function confirmProfileUpdateWithOtp() {
       }
       return rpWithActionLock('profile_commit_otp', null, async () => {
       const otpIn = document.getElementById('prof-update-otp-input');
-      const waOtpIn = document.getElementById('prof-update-wa-otp-input');
       const enteredOtp = (otpIn ? otpIn.value : '').trim();
-      const enteredWaOtp = (waOtpIn ? waOtpIn.value : '').trim();
       if (!enteredOtp || enteredOtp.length < 6) {
         showToast('⚠️ Please enter the 6-digit Email 2FA OTP from your inbox to confirm your profile update.');
         if (otpIn) otpIn.focus();
-        return;
-      }
-      if (window._profileUpdateRequiresWaOtp && (!enteredWaOtp || enteredWaOtp.length < 6)) {
-        showToast('⚠️ Please enter the 6-digit Mobile Verification OTP (sent to your email) to confirm your profile update.');
-        if (waOtpIn) waOtpIn.focus();
         return;
       }
 
@@ -633,7 +608,6 @@ export async function confirmProfileUpdateWithOtp() {
           password: payload.password,
           step: 'commit',
           otpCode: enteredOtp,
-          mobileOtpCode: enteredWaOtp,
           mfaEnabled: false,
           preferences
         }, false, 0);
@@ -1201,6 +1175,7 @@ export function renderDashboardUI() {
 
       // Heavy below-the-fold widgets render across animation frames to keep scrolling responsive
       scheduleFrameTasks('dashboard-render', [
+        () => { if (typeof window.renderStudentExamGoalTracker === 'function') window.renderStudentExamGoalTracker(); },
         () => { if (typeof window.renderDashboardLiveClassesCard === 'function') window.renderDashboardLiveClassesCard(false); },
         () => { if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') window.renderDashboardWeeklyErrorTrendSummary(); },
         () => { if (portalState.activeTab === 'batchhub' && typeof renderDashboardBatchMonitoringHub === 'function') renderDashboardBatchMonitoringHub(); },
@@ -1210,6 +1185,113 @@ export function renderDashboardUI() {
         () => renderUserDashboardLeaderboards()
       ], 10);
     }
+
+const STUDENT_EXAM_GOAL_KEY = 'rp_student_exam_goal_v1';
+
+function _getStudentExamGoalStorageKey() {
+  const uid = String(portalState.currentUser?.userId || '').trim().toUpperCase();
+  return uid ? `${STUDENT_EXAM_GOAL_KEY}:${uid}` : STUDENT_EXAM_GOAL_KEY;
+}
+
+export function saveStudentExamGoalSettings() {
+  const selEl = document.getElementById('dash-exam-goal-select');
+  const dateEl = document.getElementById('dash-exam-goal-date');
+  const customWpmEl = document.getElementById('dash-exam-custom-wpm');
+  const customErrEl = document.getElementById('dash-exam-custom-error');
+  const payload = {
+    targetExamKey: selEl ? selEl.value : 'ssc_steno_d',
+    examDateIso: dateEl ? dateEl.value : '',
+    customMinWpm: customWpmEl ? Number(customWpmEl.value) || 40 : 40,
+    customErrorCutoffPct: customErrEl ? Number(customErrEl.value) || 5 : 5,
+  };
+  try {
+    localStorage.setItem(_getStudentExamGoalStorageKey(), JSON.stringify(payload));
+  } catch (_err) {}
+  renderStudentExamGoalTracker();
+}
+
+export function renderStudentExamGoalTracker() {
+  const grid = document.getElementById('student-exam-ready-metrics-grid');
+  if (!grid) return;
+
+  let saved = {
+    targetExamKey: 'ssc_steno_d',
+    examDateIso: '',
+    customMinWpm: 40,
+    customErrorCutoffPct: 5,
+  };
+  try {
+    const raw = localStorage.getItem(_getStudentExamGoalStorageKey()) || localStorage.getItem(STUDENT_EXAM_GOAL_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') saved = { ...saved, ...parsed };
+    }
+  } catch (_err) {}
+
+  const selEl = document.getElementById('dash-exam-goal-select');
+  const dateEl = document.getElementById('dash-exam-goal-date');
+  const customWrap = document.getElementById('dash-exam-custom-wrap');
+  const customWpmEl = document.getElementById('dash-exam-custom-wpm');
+  const customErrEl = document.getElementById('dash-exam-custom-error');
+  if (selEl && saved.targetExamKey) selEl.value = saved.targetExamKey;
+  if (dateEl && saved.examDateIso !== undefined && dateEl.value !== saved.examDateIso) {
+    dateEl.value = saved.examDateIso || '';
+  }
+  if (customWrap) {
+    customWrap.style.display = (selEl ? selEl.value : saved.targetExamKey) === 'custom' ? 'flex' : 'none';
+  }
+  if (customWpmEl && document.activeElement !== customWpmEl) customWpmEl.value = String(saved.customMinWpm || 40);
+  if (customErrEl && document.activeElement !== customErrEl) customErrEl.value = String(saved.customErrorCutoffPct || 5);
+
+  const rawHist = (portalState.globalData && Array.isArray(portalState.globalData.userHistory) && portalState.globalData.userHistory.length > 0)
+    ? portalState.globalData.userHistory
+    : ((portalState.globalData && Array.isArray(portalState.globalData.history) && portalState.globalData.history.length > 0)
+        ? portalState.globalData.history
+        : (portalState.allTestHistoryList || []));
+  const myHist = filterRecordsForCurrentUser(rawHist, portalState.currentUser);
+
+  const summary = computeExamReadinessSummary({
+    targetExamKey: saved.targetExamKey,
+    examDateIso: saved.examDateIso,
+    customMinWpm: saved.customMinWpm,
+    customErrorCutoffPct: saved.customErrorCutoffPct,
+    historyRows: myHist,
+    todayIso: typeof getLocalDateString === 'function' ? getLocalDateString() : new Date().toISOString().slice(0, 10),
+  });
+
+  const countdownVal = summary.hasExamDate
+    ? (summary.daysRemaining === 0 ? (summary.isPastDate ? 'Passed / Today' : 'Today') : `${summary.daysRemaining} Days Left`)
+    : 'Not Set';
+  const streakColor = summary.consecutivePassStreak >= 2 ? '#059669' : (summary.consecutivePassStreak === 1 ? '#2563eb' : 'var(--secondary)');
+  const stateLabel = summary.examReadyState === 'ready'
+    ? 'Exam-Ready Pace'
+    : (summary.examReadyState === 'improving' ? 'Building Consistency' : 'Complete a Skill Test');
+
+  grid.innerHTML = `
+    <div style="padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--background);">
+      <div style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Countdown (${escapeHtml(summary.targetExamLabel)})</div>
+      <div style="font-size: 18px; font-weight: 900; color: var(--primary); margin-top: 2px; font-variant-numeric: tabular-nums;">${escapeHtml(countdownVal)}</div>
+    </div>
+    <div style="padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--background);">
+      <div style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Qualifying Cutoff</div>
+      <div style="font-size: 16px; font-weight: 800; color: var(--secondary); margin-top: 2px; font-variant-numeric: tabular-nums;">&le;${summary.targetCutoffPct}% Error &middot; &ge;${summary.minWpm} WPM</div>
+    </div>
+    <div style="padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--background);">
+      <div style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Exam-Ready Pass Streak</div>
+      <div style="font-size: 18px; font-weight: 900; color: ${streakColor}; margin-top: 2px; font-variant-numeric: tabular-nums;">${summary.consecutivePassStreak} Pass Streak</div>
+      <div style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">${escapeHtml(stateLabel)}</div>
+    </div>
+    <div style="padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--background);">
+      <div style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Best Accuracy &middot; Qualified</div>
+      <div style="font-size: 16px; font-weight: 800; color: #059669; margin-top: 2px; font-variant-numeric: tabular-nums;">${summary.bestAccuracyPct}% &middot; ${summary.recentQualifiedCount}/${summary.totalEvaluatedCount} Tests</div>
+    </div>
+  `;
+}
+
+if (typeof window !== 'undefined') {
+  window.renderStudentExamGoalTracker = renderStudentExamGoalTracker;
+  window.saveStudentExamGoalSettings = saveStudentExamGoalSettings;
+}
 
 let _cachedDashLiveClasses = null;
 let _lastDashLiveClassesSyncMs = 0;

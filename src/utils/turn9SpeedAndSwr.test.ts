@@ -6,7 +6,7 @@ import { normalizeProxyCachePayload } from './performanceHelpers.ts';
 
 const read = (rel: string): string => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
 
-test('Turn 9: server pre-warms all 7 public catalog/config endpoints with extended SWR windows and scopes getLiveTests to user cache', () => {
+test('Turn 9: server pre-warms all 6 public catalog/config endpoints with extended SWR windows and scopes getLiveTests to user cache', () => {
   const server = read('server.ts');
   const warmIdx = server.indexOf('const PUBLIC_WARM_TARGETS');
   assert.ok(warmIdx > 0, 'PUBLIC_WARM_TARGETS should exist in server.ts');
@@ -17,7 +17,6 @@ test('Turn 9: server pre-warms all 7 public catalog/config endpoints with extend
     'getFeeConfig',
     'getBooks',
     'getHelpContacts',
-    'getBookBundleEmiConfig',
     'getMandatoryMobileVerificationSetting',
   ]) {
     assert.ok(warmBlock.includes(`action: '${action}'`), `PUBLIC_WARM_TARGETS must include ${action}`);

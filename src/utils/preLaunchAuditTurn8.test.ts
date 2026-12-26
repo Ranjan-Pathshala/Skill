@@ -23,7 +23,7 @@ test('Staff 2FA is enforced end-to-end across GAS, Express cookie sync, and Logi
     'handleVerifyMfaOtp must compare email OTP in constant time'
   );
   assert.ok(
-    verifyFn.includes('timingSafeEqualStr_(String(cachedWaOtp).trim(), mobileOtpCode)'),
+    verifyFn.includes('timingSafeEqualStr_(String(cachedMobileOtp).trim(), mobileOtpCode)'),
     'handleVerifyMfaOtp must compare mobile OTP in constant time'
   );
 

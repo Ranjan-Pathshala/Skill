@@ -13,7 +13,7 @@ import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermiss
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, openPdfModal, openReferenceVideoModal, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
-import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminEditMaterialItem, canAdminUploadMaterialScope, canAdminViewMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchAllowedForRestrictedAdmin, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag, parseMaterialDownloadRolesSpec } from '../utils/permissions.ts';
+import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminEditMaterialItem, canAdminUploadMaterialScope, canAdminViewMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchAllowedForRestrictedAdmin, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeStaffWorkMode, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag, parseMaterialDownloadRolesSpec } from '../utils/permissions.ts';
 import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
@@ -6057,7 +6057,7 @@ export function renderAdminUsers() {
           return false;
         }
         if (activeMode && activeMode !== 'ALL') {
-          const uMode = String(u.WorkMode || u.workMode || '').trim();
+          const uMode = normalizeStaffWorkMode(u.WorkMode || u.workMode || '');
           const isStaffUser = rowRoleLow === 'admin' || (typeof getUserMonitorBatchesList === 'function' && getUserMonitorBatchesList(u.UserID).length > 0);
           const hasPaidBatch = getCachedUserBatches(u).some(b => {
             const bl = String(b || '').trim().toLowerCase();
@@ -6065,7 +6065,8 @@ export function renderAdminUsers() {
           });
           if (activeMode === 'STAFF_FREE_ONLY' && (!isStaffUser || hasPaidBatch)) return false;
           if (activeMode === 'STAFF_PAID' && (!isStaffUser || !hasPaidBatch)) return false;
-          if (['Online', 'Offline', 'Both'].includes(activeMode) && uMode !== activeMode) return false;
+          const normFilterMode = normalizeStaffWorkMode(activeMode);
+          if (normFilterMode && uMode !== normFilterMode) return false;
         }
         if (activeBatch === 'MONITORS_ONLY') {
           if (!(typeof getUserMonitorBatchesList === 'function' && getUserMonitorBatchesList(u.UserID).length > 0)) return false;
@@ -6188,17 +6189,16 @@ export function renderAdminUsers() {
                 ${monitorBatchesForUser.length > 0 ? `<span style="background:rgba(245,158,11,0.16); color:#b45309; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">🎖️ Monitor</span>` : ''}
                 ${hasAllAccess ? `<span style="background:rgba(16,185,129,0.15); color:#047857; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">★ All-Access</span>` : ''}
                 ${(() => {
-                  const wmRaw = String(u.WorkMode || u.workMode || '').trim();
+                  const wmNorm = normalizeStaffWorkMode(u.WorkMode || u.workMode || '');
                   const wsRaw = String(u.WorkShift || u.workShift || '').trim();
                   const parts = [];
-                  if (wmRaw) {
-                    const wmLow = wmRaw.toLowerCase();
-                    const wmBg = wmLow === 'online' ? 'rgba(2,132,199,0.12)' : (wmLow === 'offline' ? 'rgba(100,116,139,0.15)' : 'rgba(124,58,237,0.12)');
-                    const wmCol = wmLow === 'online' ? '#0284c7' : (wmLow === 'offline' ? '#475569' : '#7c3aed');
-                    parts.push(`<span style="background:${wmBg}; color:${wmCol}; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">${safeEscape(wmRaw)}</span>`);
+                  if (wmNorm) {
+                    const wmBg = wmNorm === 'WFH' ? 'rgba(2,132,199,0.12)' : (wmNorm === 'Office' ? 'rgba(100,116,139,0.15)' : 'rgba(124,58,237,0.12)');
+                    const wmCol = wmNorm === 'WFH' ? '#0284c7' : (wmNorm === 'Office' ? '#475569' : '#7c3aed');
+                    parts.push(`<span style="background:${wmBg}; color:${wmCol}; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">${safeEscape(wmNorm)}</span>`);
                   }
                   if (wsRaw) {
-                    parts.push(`<span style="background:rgba(15,23,42,0.08); color:var(--text-muted); padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700;" title="Staff Shift / Center">${safeEscape(wsRaw)}</span>`);
+                    parts.push(`<span style="background:rgba(15,23,42,0.08); color:var(--text-muted); padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700;" title="Shift / Desk">${safeEscape(wsRaw)}</span>`);
                   }
                   return parts.join(' ');
                 })()}
@@ -6730,8 +6730,7 @@ export function openAdminEditUserModal(userId, focusPassword) {
         }
         const wmSel = document.getElementById('admin-edit-user-work-mode');
         if (wmSel) {
-          const curWm = String(u.WorkMode || u.workMode || '').trim();
-          wmSel.value = ['Online', 'Offline', 'Both'].includes(curWm) ? curWm : '';
+          wmSel.value = normalizeStaffWorkMode(u.WorkMode || u.workMode || '');
         }
         const wsInp = document.getElementById('admin-edit-user-work-shift');
         if (wsInp) {
@@ -8336,7 +8335,7 @@ const ADMIN_JOB_PRESETS = {
     uploadTypes: ['audio', 'typingtest', 'cbttest']
   },
   'attendance-hall': {
-    label: 'Attendance / Offline Hall Staff',
+    label: 'Attendance & Student Activity Staff',
     subtabs: ['attendance-matrix'],
     uploadTypes: []
   }
@@ -8462,15 +8461,15 @@ export async function loadStaffAttendanceLogs(force = false) {
       if (summary.length > 0 && res.isManager) {
         summaryBox.style.display = 'block';
         summaryBox.innerHTML = `<div style="font-size:11px; font-weight:800; color:var(--secondary); margin-bottom:6px;"><i class="fa-solid fa-calendar-check" style="color:#2563eb;"></i> Monthly Hours Summary (${escapeHtml(res.month || 'Current Month')})</div>
-        <div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:11px;">
+        <div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:11px; font-variant-numeric:tabular-nums;">
           <thead><tr style="text-align:left; border-bottom:1px solid var(--border); color:var(--text-muted);">
-            <th style="padding:4px 6px;">Staff</th><th style="padding:4px 6px; text-align:right;">Online</th><th style="padding:4px 6px; text-align:right;">Offline</th><th style="padding:4px 6px; text-align:right;">Both</th><th style="padding:4px 6px; text-align:right;">Total</th><th style="padding:4px 6px; text-align:right;">Shifts</th>
+            <th style="padding:4px 6px;">Staff</th><th style="padding:4px 6px; text-align:right;">Office</th><th style="padding:4px 6px; text-align:right;">WFH</th><th style="padding:4px 6px; text-align:right;">Hybrid</th><th style="padding:4px 6px; text-align:right;">Total</th><th style="padding:4px 6px; text-align:right;">Shifts</th>
           </tr></thead>
           <tbody>${summary.map((s) => `<tr style="border-bottom:1px solid var(--border);">
             <td style="padding:4px 6px; font-weight:700;">${escapeHtml(s.name || s.userId)}${s.overdueCount ? ` <span style="color:#b45309; font-size:10px;" title="Open shift older than 12h">⚠ ${s.overdueCount}</span>` : ''}</td>
-            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.onlineMinutes)}</td>
-            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.offlineMinutes)}</td>
-            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.bothMinutes)}</td>
+            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.officeMinutes ?? s.offlineMinutes ?? 0)}</td>
+            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.wfhMinutes ?? s.onlineMinutes ?? 0)}</td>
+            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.hybridMinutes ?? s.bothMinutes ?? 0)}</td>
             <td style="padding:4px 6px; text-align:right; font-weight:800; color:#047857;">${formatShiftMinutes(s.totalMinutes)}</td>
             <td style="padding:4px 6px; text-align:right;">${Number(s.shiftsCount || 0)}</td>
           </tr>`).join('')}</tbody>
@@ -8485,7 +8484,7 @@ export async function loadStaffAttendanceLogs(force = false) {
       box.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:12px; text-align:center;">No staff shifts logged yet. Use Check In to record your shift.</div>`;
       return;
     }
-    box.innerHTML = `<table style="width:100%; border-collapse:collapse; font-size:11.5px;">
+    box.innerHTML = `<table style="width:100%; border-collapse:collapse; font-size:11.5px; font-variant-numeric:tabular-nums;">
       <thead><tr style="background:var(--background); text-align:left; border-bottom:1px solid var(--border);">
         <th style="padding:6px 8px;">Staff</th><th style="padding:6px 8px;">Mode</th><th style="padding:6px 8px;">Job / Shift</th><th style="padding:6px 8px;">In / Out</th><th style="padding:6px 8px;">Dur</th>
       </tr></thead>
@@ -8497,9 +8496,10 @@ export async function loadStaffAttendanceLogs(force = false) {
           : overdueFlag
             ? '<span style="color:#b45309; font-weight:800;">&gt;12h (forgot check-out?)</span>'
             : '<span style="color:#059669; font-weight:800;">Active</span>';
+        const modeLabel = normalizeStaffWorkMode(l.workMode) || 'Office';
         return `<tr style="border-bottom:1px solid var(--border);${overdueFlag ? ' background:rgba(245,158,11,0.06);' : ''}">
           <td style="padding:6px 8px;"><strong>${escapeHtml(l.name || l.userId)}</strong><br><small style="color:var(--text-muted);">${escapeHtml(l.date)}</small></td>
-          <td style="padding:6px 8px; font-weight:700;">${escapeHtml(l.workMode || 'Online')}</td>
+          <td style="padding:6px 8px; font-weight:700;">${escapeHtml(modeLabel)}${l.deskTag ? `<br><small style="color:var(--text-muted); font-weight:600;">${escapeHtml(l.deskTag)}</small>` : ''}</td>
           <td style="padding:6px 8px;">${escapeHtml(l.shiftTag || '—')}</td>
           <td style="padding:6px 8px;">${inTime} → ${outTime}</td>
           <td style="padding:6px 8px;">${l.durationMinutes ? formatShiftMinutes(l.durationMinutes) : '—'}</td>
@@ -8521,11 +8521,11 @@ export function exportStaffAttendanceCsv() {
     const neutralized = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
     return `"${neutralized.replace(/"/g, '""')}"`;
   };
-  const header = ['Date', 'UserID', 'Name', 'Role', 'WorkMode', 'JobOrShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Overdue', 'Notes'];
+  const header = ['Date', 'UserID', 'Name', 'Role', 'WorkMode', 'DeskTag', 'JobOrShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Overdue', 'Notes'];
   const rows = [header.join(',')];
   _lastStaffShiftLogs.forEach((l) => {
     rows.push([
-      l.date, l.userId, l.name, l.role, l.workMode, l.shiftTag,
+      l.date, l.userId, l.name, l.role, normalizeStaffWorkMode(l.workMode) || l.workMode || '', l.deskTag || '', l.shiftTag,
       l.checkInAt, l.checkOutAt, l.durationMinutes, l.status, l.isOverdue ? 'YES' : 'NO', l.notes
     ].map(safeCell).join(','));
   });
@@ -8542,15 +8542,18 @@ export function exportStaffAttendanceCsv() {
 
 export async function submitStaffShiftAction(shiftAction = 'checkin', source = 'panel') {
   const prefix = source === 'my' ? 'my-shift' : 'staff-shift';
-  const workMode = document.getElementById(`${prefix}-mode`)?.value || 'Online';
+  const workMode = normalizeStaffWorkMode(document.getElementById(`${prefix}-mode`)?.value || 'Office') || 'Office';
   const shiftTag = (document.getElementById(`${prefix}-tag`)?.value || resolveCurrentStaffJobTag()).trim();
+  const deskTag = (document.getElementById(`${prefix}-desk-tag`)?.value || '').trim().slice(0, 60);
   const notes = (document.getElementById(`${prefix}-notes`)?.value || '').trim();
   try {
-    const res = await apiCall('staffCheckInOut', { shiftAction, workMode, shiftTag, notes }, true);
+    const res = await apiCall('staffCheckInOut', { shiftAction, workMode, shiftTag, deskTag, notes }, true);
     if (res && res.success) {
       if (typeof showToast === 'function') showToast(res.message || 'Shift updated.');
       const notesEl = document.getElementById(`${prefix}-notes`);
       if (notesEl) notesEl.value = '';
+      const deskEl = document.getElementById(`${prefix}-desk-tag`);
+      if (deskEl) deskEl.value = '';
       await loadStaffAttendanceLogs(true);
     } else {
       if (typeof showToast === 'function') showToast(res?.message || 'Could not update shift.');
@@ -8579,16 +8582,28 @@ export async function checkDeployedBackendUrl() {
   const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   let manifestOk = false;
   let manifestNote = 'missing';
+  let fallback404Ok = false;
+  let fallback404Note = 'missing';
   try {
-    const mRes = await fetch('./manifest.json', { cache: 'no-store' });
+    const [mRes, fRes] = await Promise.all([
+      fetch('./manifest.json', { cache: 'no-store' }),
+      fetch('./404.html', { cache: 'no-store' }),
+    ]);
     if (mRes && mRes.ok) {
       manifestOk = true;
       manifestNote = 'OK (200)';
     } else {
       manifestNote = `HTTP ${mRes?.status || 'err'}`;
     }
+    if (fRes && fRes.ok) {
+      fallback404Ok = true;
+      fallback404Note = 'OK (200)';
+    } else {
+      fallback404Note = `HTTP ${fRes?.status || 'err'}`;
+    }
   } catch (_mErr) {
     manifestNote = 'unreachable';
+    fallback404Note = 'unreachable';
   }
   try {
     const res = await apiCall('getMandatoryMobileVerificationSetting', { forceFresh: true }, true);
@@ -8603,7 +8618,7 @@ export async function checkDeployedBackendUrl() {
     }
     const mismatchBanner = document.getElementById('admin-schema-mismatch-banner');
     if (mismatchBanner) mismatchBanner.style.display = (!matched && expectedVer) ? 'flex' : 'none';
-    const readyLine = ` · Origin: <code>${escapeHtml(originStr || 'n/a')}</code> · manifest.json: <strong style="color:${manifestOk ? '#047857' : '#b45309'};">${escapeHtml(manifestNote)}</strong>`;
+    const readyLine = ` · Origin: <code>${escapeHtml(originStr || 'n/a')}</code> · manifest.json: <strong style="color:${manifestOk ? '#047857' : '#b45309'};">${escapeHtml(manifestNote)}</strong> · 404.html: <strong style="color:${fallback404Ok ? '#047857' : '#b45309'};">${escapeHtml(fallback404Note)}</strong>`;
     if (out) {
       if (res && res.success) {
         out.innerHTML = `<span style="color:${matched ? '#047857' : '#b45309'}; font-weight:700;">${matched ? '✅ Connected & Matched' : '⚠️ Connected — Redeploy Code.gs'}</span> · <strong>${ms} ms</strong> · Mode: ${escapeHtml(modeLabel)} · URL: <code>${escapeHtml(maskedUrl)}</code> · Schema: <strong>${escapeHtml(actualVer || 'unversioned')}</strong> (expected <code>${escapeHtml(expectedVer)}</code>)${readyLine}`;
@@ -8614,7 +8629,7 @@ export async function checkDeployedBackendUrl() {
   } catch (err) {
     const ms = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0);
     if (out) {
-      out.innerHTML = `<span style="color:#dc2626; font-weight:700;">❌ Connection Failed (${ms} ms):</span> ${escapeHtml(err?.message || 'Network or CORS error')} · Check that Apps Script is deployed as "Anyone" Web App. URL: <code>${escapeHtml(maskedUrl)}</code> · Origin: <code>${escapeHtml(originStr || 'n/a')}</code> · manifest.json: ${escapeHtml(manifestNote)}`;
+      out.innerHTML = `<span style="color:#dc2626; font-weight:700;">❌ Connection Failed (${ms} ms):</span> ${escapeHtml(err?.message || 'Network or CORS error')} · Check that Apps Script is deployed as "Anyone" Web App. URL: <code>${escapeHtml(maskedUrl)}</code> · Origin: <code>${escapeHtml(originStr || 'n/a')}</code> · manifest.json: ${escapeHtml(manifestNote)} · 404.html: ${escapeHtml(fallback404Note)}`;
     }
   }
 }
