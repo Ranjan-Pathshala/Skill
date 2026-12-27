@@ -30,6 +30,12 @@ import { computeSscMistakeBreakdown } from '../utils/sscMistakeBreakdown.ts';
 import { computeScorecardPreviousDelta, formatSignedDelta } from '../utils/scorecardDelta.ts';
 import { buildDynamicEvalRulePresets, normalizeScorecardDrillWords } from '../utils/uxEnhancements.ts';
 import { buildEvalRuleComparisonRows, computeWeakKeyHeatmap } from '../utils/featurePack2026.ts';
+import {
+  WARMUP_SPRINT_TEXTS,
+  computePassagePersonalBest,
+  computeWarmupSprintStats,
+  findSimilarDictionaryWords,
+} from '../utils/featurePack2026B.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -918,11 +924,26 @@ export function onTypingPassageSelected() {
       const previewBox = document.getElementById('typing-passage-preview-box');
       if (previewBox) previewBox.style.display = 'none';
 
-      // Group Step 5 Summary into 3 clean mini-cards
+      // Group Step 5 Summary into 3 clean mini-cards + optional Personal Best (PB) banner
+      const passagePb = computePassagePersonalBest(
+        String(portalState.selectedTypingPassage.ID || portalState.selectedTypingPassage.id || ''),
+        cleanPassageTitle,
+        portalState.allTestHistoryList || [],
+      );
+      const pbBannerHtml = passagePb ? `
+        <div id="typing-passage-pb-banner" style="background: linear-gradient(135deg, rgba(16,185,129,0.12), rgba(14,165,233,0.08)); border: 1.5px solid rgba(16,185,129,0.35); border-radius: 10px; padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 11.5px;">
+          <span style="font-weight: 800; color: #047857; display: inline-flex; align-items: center; gap: 6px;"><i class="fa-solid fa-trophy"></i> Your Personal Best (${passagePb.attempts} attempt${passagePb.attempts === 1 ? '' : 's'})</span>
+          <span class="mono-num" style="display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-weight: 800; color: var(--secondary);">
+            <span>⚡ ${passagePb.bestWpm} WPM</span>
+            <span style="color: #059669;">🎯 ${passagePb.bestAccuracy}%</span>
+            <span style="color: #b45309;">${passagePb.minMistakes} err</span>
+          </span>
+        </div>` : '';
       const summaryDiv = document.getElementById('typing-rules-summary');
       if (summaryDiv) {
         summaryDiv.innerHTML = `
           <div style="display: flex; flex-direction: column; gap: 10px;">
+            ${pbBannerHtml}
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
               <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: var(--primary); margin-bottom: 6px;">
                 <i class="fa-solid fa-file-lines"></i> Passage &amp; Timing
@@ -1208,6 +1229,8 @@ export function startConfiguredTypingExam() {
 
   const strictLockChecked = Boolean(document.getElementById('typing-strict-exam-lock-chk')?.checked);
   const strictPunctChecked = Boolean(document.getElementById('typing-strict-punct-chk')?.checked);
+  window._rpBlindTypingModeEnabled = Boolean(document.getElementById('typing-blind-mode-chk')?.checked);
+  window._rpBlindTypingArmedFromWizard = true;
   const disciplinedRules = applyTypingExamDisciplineOverrides(effectiveRules, {
     strictExamLock: strictLockChecked,
     strictPunctuation: strictPunctChecked,
@@ -1513,6 +1536,11 @@ export function isReattemptLockedAfterAttempt(opts = {}) {
 window.isReattemptLockedAfterAttempt = isReattemptLockedAfterAttempt;
 
 export async function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = null, _bypassDraftPrompt = false) {
+      if (window._rpBlindTypingArmedFromWizard) {
+        window._rpBlindTypingArmedFromWizard = false;
+      } else {
+        window._rpBlindTypingModeEnabled = false;
+      }
       if (!item || typeof item !== 'object') {
         if (typeof showToast === 'function') showToast('Typing passage not found.');
         return;
@@ -1762,6 +1790,9 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
                     <option value="inscript" ${normalizeHindiKeyboardLayout(portalState.activeHindiKeyboardLayout) === 'inscript' ? 'selected' : ''}>KB: InScript (हिंदी)</option>
                   </select>
                   <span class="rp-typing-start-hint" style="font-size: 11px;">Timer starts on first keypress</span>
+                  <button type="button" id="test-blind-mode-toggle-btn" class="rp-pane-font-btn" style="width:auto; padding:0 8px; font-size:10.5px; font-weight:800; display:inline-flex; align-items:center; gap:4px;" onclick="window.toggleBlindTypingFocusMode && window.toggleBlindTypingFocusMode()" title="Blur/Hide typed text visually to train pure touch-typing (submitted text is never altered)">
+                    <i class="fa-solid ${window._rpBlindTypingModeEnabled ? 'fa-eye' : 'fa-eye-slash'}"></i> ${window._rpBlindTypingModeEnabled ? 'Peek Text' : 'Hide Text'}
+                  </button>
                   <div class="rp-pane-font-ctrl" title="Adjust Your Typing Text Size Only">
                     <span class="rp-pane-font-label">Your Text</span>
                     <button type="button" class="rp-pane-font-btn" onclick="adjustUserInputFontSize(-2)" aria-label="Decrease your typing text size">A-</button>
@@ -1813,6 +1844,9 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
         userInputElem.style.setProperty('overflow-y', 'scroll', 'important');
         userInputElem.style.scrollbarWidth = 'auto';
         userInputElem.classList.add('rp-visible-scrollbar');
+        if (typeof window.applyBlindTypingMaskToInput === 'function') {
+          window.applyBlindTypingMaskToInput(Boolean(window._rpBlindTypingModeEnabled));
+        }
       }
       const refDispElem = document.getElementById('test-reference-display');
       if (refDispElem) refDispElem.style.removeProperty('font-size');
@@ -13091,5 +13125,192 @@ window.openTypingRulesCompareModal = function() {
     ${bodyHtml}
   </div>`;
 };
+
+// #4 Live duplicate-word hint before submitting a new word outline request
+window.checkWordRequestLiveDuplicateHint = function(rawVal) {
+  const hintEl = document.getElementById('words-outline-dup-hint');
+  if (!hintEl) return;
+  const q = String(rawVal || '').trim();
+  if (q.length < 2) {
+    hintEl.style.display = 'none';
+    hintEl.innerHTML = '';
+    return;
+  }
+  const catalog = (portalState.materialsData || []).filter((m) => {
+    if (!m) return false;
+    const t = String(m.Type || m.type || '').toLowerCase().replace(/[-_\s]/g, '');
+    return t === 'words' || t === 'word' || t === 'outline' || t === 'outlines' || t === 'wordsoutline';
+  });
+  const matches = findSimilarDictionaryWords(q, catalog, 4);
+  if (!matches.length) {
+    hintEl.style.display = 'none';
+    hintEl.innerHTML = '';
+    return;
+  }
+  const hasExact = matches.some((m) => m.exact);
+  hintEl.style.display = 'block';
+  hintEl.style.color = hasExact ? '#b91c1c' : '#92400e';
+  const tags = matches.map((m) => `<span style="display:inline-block; padding:1px 6px; margin:2px 4px 0 0; border-radius:6px; background:${m.exact ? 'rgba(220,38,38,0.12)' : 'rgba(245,158,11,0.14)'}; font-weight:800;">${escapeHtml(m.title)}</span>`).join('');
+  hintEl.innerHTML = hasExact
+    ? `<i class="fa-solid fa-triangle-exclamation"></i> Already exists in library: ${tags}`
+    : `<i class="fa-solid fa-circle-info"></i> Similar words already uploaded: ${tags}`;
+};
+
+// #8 Blind-Typing Focus Mode (visual blur only — never alters textarea.value)
+window.applyBlindTypingMaskToInput = function(active) {
+  const inp = document.getElementById('test-user-input');
+  if (inp) {
+    if (active) {
+      inp.style.color = 'transparent';
+      inp.style.textShadow = '0 0 8px rgba(100,116,139,0.58)';
+      inp.style.caretColor = 'var(--primary, #2563eb)';
+      inp.dataset.blindMode = '1';
+    } else {
+      inp.style.color = '';
+      inp.style.textShadow = '';
+      inp.style.caretColor = '';
+      inp.dataset.blindMode = '0';
+    }
+  }
+  const btn = document.getElementById('test-blind-mode-toggle-btn');
+  if (btn) {
+    btn.innerHTML = active
+      ? '<i class="fa-solid fa-eye"></i> Peek Text'
+      : '<i class="fa-solid fa-eye-slash"></i> Hide Text';
+    btn.style.background = active ? 'rgba(124,58,237,0.16)' : '';
+    btn.style.color = active ? '#6d28d9' : '';
+    btn.style.borderColor = active ? '#7c3aed' : '';
+  }
+};
+
+window.toggleBlindTypingFocusMode = function() {
+  window._rpBlindTypingModeEnabled = !Boolean(window._rpBlindTypingModeEnabled);
+  window.applyBlindTypingMaskToInput(window._rpBlindTypingModeEnabled);
+  if (typeof showToast === 'function') {
+    showToast(window._rpBlindTypingModeEnabled ? 'Blind-Typing Focus Mode ON — typed text visually hidden.' : 'Blind-Typing Focus Mode OFF — text visible again.');
+  }
+};
+
+// #7 Typing 30-Second Warm-Up Quick Sprint (untimed, never alters history or rules)
+window.openTypingWarmupSprintModal = function() {
+  let modal = document.getElementById('rp-typing-warmup-modal');
+  if (modal) modal.remove();
+  modal = document.createElement('div');
+  modal.id = 'rp-typing-warmup-modal';
+  modal.className = 'modal-overlay';
+  modal.style.cssText = 'position:fixed; inset:0; z-index:10020; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(15,23,42,0.62);';
+  let textIdx = Math.floor(Math.random() * WARMUP_SPRINT_TEXTS.length);
+  let target = WARMUP_SPRINT_TEXTS[textIdx];
+  let secondsLeft = 30;
+  let startedAt = 0;
+  let timerId = null;
+  let finished = false;
+
+  const stopTimer = () => { if (timerId) { clearInterval(timerId); timerId = null; } };
+  const closeModal = () => { stopTimer(); modal.remove(); };
+  modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+  modal.innerHTML = `<div class="card" style="width:100%; max-width:680px; padding:18px 20px; border-radius:14px; display:flex; flex-direction:column; gap:12px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+      <div>
+        <h3 style="margin:0; font-size:16px; color:var(--secondary);"><i class="fa-solid fa-stopwatch" style="color:#0f766e;"></i> 30-Second Warm-Up Sprint</h3>
+        <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">Untracked finger warm-up — does not affect test history or evaluation rules.</div>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span id="rp-warmup-timer" class="mono-num" style="font-size:16px; font-weight:900; color:#0f766e; background:rgba(15,118,110,0.1); padding:4px 10px; border-radius:8px;">30s</span>
+        <button type="button" id="rp-warmup-close-btn" class="btn btn-secondary btn-sm"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+    </div>
+    <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px;">
+      <div style="background:var(--background); border:1px solid var(--border); border-radius:9px; padding:7px 10px; text-align:center;">
+        <div style="font-size:10px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">Live WPM</div>
+        <div id="rp-warmup-wpm" class="mono-num" style="font-size:18px; font-weight:900; color:var(--primary);">0</div>
+      </div>
+      <div style="background:var(--background); border:1px solid var(--border); border-radius:9px; padding:7px 10px; text-align:center;">
+        <div style="font-size:10px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">Accuracy</div>
+        <div id="rp-warmup-acc" class="mono-num" style="font-size:18px; font-weight:900; color:#059669;">100%</div>
+      </div>
+      <div style="background:var(--background); border:1px solid var(--border); border-radius:9px; padding:7px 10px; text-align:center;">
+        <div style="font-size:10px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">Chars</div>
+        <div id="rp-warmup-chars" class="mono-num" style="font-size:18px; font-weight:900; color:var(--secondary);">0</div>
+      </div>
+    </div>
+    <div id="rp-warmup-target" style="padding:12px 14px; border-radius:10px; background:var(--background); border:1px solid var(--border); font-size:14.5px; line-height:1.65; color:var(--secondary); font-weight:600; user-select:none;">${escapeHtml(target)}</div>
+    <textarea id="rp-warmup-input" class="form-control" rows="3" placeholder="Start typing above sentence — 30s countdown starts on first keypress..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="font-size:14.5px; line-height:1.6; margin:0;"></textarea>
+    <div id="rp-warmup-done-banner" style="display:none; padding:10px 12px; border-radius:9px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.35); color:#065f46; font-size:12.5px; font-weight:800;"></div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      <button type="button" id="rp-warmup-retry-btn" class="btn btn-secondary btn-sm"><i class="fa-solid fa-rotate-right"></i> New Sentence / Restart</button>
+      <button type="button" id="rp-warmup-done-btn" class="btn btn-primary btn-sm">Done</button>
+    </div>
+  </div>`;
+  document.body.appendChild(modal);
+
+  const inp = modal.querySelector('#rp-warmup-input');
+  const timerEl = modal.querySelector('#rp-warmup-timer');
+  const wpmEl = modal.querySelector('#rp-warmup-wpm');
+  const accEl = modal.querySelector('#rp-warmup-acc');
+  const charsEl = modal.querySelector('#rp-warmup-chars');
+  const targetEl = modal.querySelector('#rp-warmup-target');
+  const bannerEl = modal.querySelector('#rp-warmup-done-banner');
+
+  const updateStats = () => {
+    const elapsed = startedAt > 0 ? Math.min(30, Math.max(0.5, (Date.now() - startedAt) / 1000)) : 0.5;
+    const st = computeWarmupSprintStats(target, inp ? inp.value : '', elapsed);
+    if (wpmEl) wpmEl.textContent = String(st.wpm);
+    if (accEl) accEl.textContent = `${st.accuracy}%`;
+    if (charsEl) charsEl.textContent = String(st.totalTyped);
+    return st;
+  };
+
+  const finishSprint = () => {
+    if (finished) return;
+    finished = true;
+    stopTimer();
+    if (inp) inp.disabled = true;
+    const st = updateStats();
+    if (timerEl) timerEl.textContent = '0s';
+    if (bannerEl) {
+      bannerEl.style.display = 'block';
+      bannerEl.textContent = `Warm-up complete! You hit ${st.wpm} WPM at ${st.accuracy}% accuracy. Fingers ready for your full exam!`;
+    }
+  };
+
+  if (inp) {
+    inp.focus();
+    inp.addEventListener('input', () => {
+      if (finished) return;
+      if (!startedAt) {
+        startedAt = Date.now();
+        timerId = setInterval(() => {
+          secondsLeft = Math.max(0, 30 - Math.floor((Date.now() - startedAt) / 1000));
+          if (timerEl) timerEl.textContent = `${secondsLeft}s`;
+          updateStats();
+          if (secondsLeft <= 0) finishSprint();
+        }, 250);
+      }
+      updateStats();
+      if (inp.value.length >= target.length) finishSprint();
+    });
+  }
+
+  modal.querySelector('#rp-warmup-close-btn')?.addEventListener('click', closeModal);
+  modal.querySelector('#rp-warmup-done-btn')?.addEventListener('click', closeModal);
+  modal.querySelector('#rp-warmup-retry-btn')?.addEventListener('click', () => {
+    stopTimer();
+    finished = false;
+    startedAt = 0;
+    secondsLeft = 30;
+    textIdx = (textIdx + 1) % WARMUP_SPRINT_TEXTS.length;
+    target = WARMUP_SPRINT_TEXTS[textIdx];
+    if (targetEl) targetEl.textContent = target;
+    if (timerEl) timerEl.textContent = '30s';
+    if (wpmEl) wpmEl.textContent = '0';
+    if (accEl) accEl.textContent = '100%';
+    if (charsEl) charsEl.textContent = '0';
+    if (bannerEl) bannerEl.style.display = 'none';
+    if (inp) { inp.value = ''; inp.disabled = false; inp.focus(); }
+  });
+};
+
 
 

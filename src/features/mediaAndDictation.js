@@ -6,7 +6,7 @@
 
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
-import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, apiCall, getEvaluationRulesForTab, isMaterialPayloadHydrated, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, releaseMaterialOpenLock, renderGlobalWatermark, rpWithActionLock, resolveOrHydrateMaterialRecord, showToast } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, apiCall, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialPublishedAndVisible, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, releaseMaterialOpenLock, renderGlobalWatermark, rpWithActionLock, resolveOrHydrateMaterialRecord, showToast } from './apiAndCore.js';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, getCbtResolvedTimerAndSectionsMeta, startCbtMockTest } from './cbtArena.js';
 import { PAD_ANNOTATIONS_KEY, getEffectiveAdminRawPermissionsString, getInstituteBatchesList, getUserAssignedBatch, getUserMonitorBatchesList, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
@@ -51,6 +51,12 @@ import {
   savePdfResumePage,
   saveVideoWatchProgress,
 } from '../utils/featurePack2026.ts';
+import {
+  IMAGE_FILTER_DEFAULTS,
+  VIDEO_AUTOPLAY_NEXT_KEY,
+  buildImageFilterCss,
+  findNextVideoLecture,
+} from '../utils/featurePack2026B.ts';
 
 function _sendYouTubeListeningHandshake(iframe, listenerId = 1) {
   try {
@@ -5680,6 +5686,47 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
             if (typeof renderVideoCourseList === 'function') {
               try { renderVideoCourseList(portalState.currentSubtabFilter?.videocourse || 'ALL'); } catch (_e) {}
             }
+            // #14 Auto-Play Next Lecture countdown overlay
+            let autoNextOn = true;
+            try { autoNextOn = localStorage.getItem(VIDEO_AUTOPLAY_NEXT_KEY) !== '0'; } catch (_e) {}
+            if (!autoNextOn) return;
+            const vids = (portalState.materialsData || []).filter((m) => {
+              if (!m || !isMaterialPublishedAndVisible(m)) return false;
+              const rawT = String(m.Type || m.type || '').toLowerCase().replace(/[-_\s]/g, '');
+              if (rawT !== 'videocourse' && rawT !== 'videocourses' && rawT !== 'video' && rawT !== 'videos') return false;
+              return Boolean(checkMaterialAccessPermissions(m.AccessLevel, m)?.canView);
+            });
+            const nextVid = findNextVideoLecture(vids, vidKey);
+            if (!nextVid) return;
+            document.getElementById('rp-video-autonext-overlay')?.remove();
+            let secs = 5;
+            const ov = document.createElement('div');
+            ov.id = 'rp-video-autonext-overlay';
+            ov.style.cssText = 'position:absolute; right:16px; bottom:56px; z-index:45; background:rgba(15,23,42,0.94); color:#f8fafc; border:1px solid #334155; border-radius:12px; padding:10px 14px; font-size:12px; max-width:290px; box-shadow:0 8px 24px rgba(0,0,0,0.45); display:flex; flex-direction:column; gap:7px;';
+            const nextTitle = String(nextVid.Title || 'Next Lecture');
+            const cancelAuto = () => { clearInterval(timer); ov.remove(); };
+            const playNextNow = () => {
+              clearInterval(timer);
+              ov.remove();
+              openReferenceVideoModal(nextVid.ContentOrUrl || '', nextTitle, nextVid.AttachedPdfUrl || '', nextVid.ID || nextVid.id || '');
+            };
+            ov.innerHTML = `<div style="font-weight:800; color:#38bdf8;">Next Lecture in <span id="rp-autonext-sec">${secs}</span>s</div>
+              <div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(nextTitle)}</div>
+              <div style="display:flex; gap:6px;">
+                <button type="button" id="rp-autonext-play-btn" class="btn btn-primary btn-sm" style="padding:3px 9px; font-size:11px; flex:1;">Play Now</button>
+                <button type="button" id="rp-autonext-cancel-btn" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:11px;">Cancel</button>
+              </div>`;
+            const hostEl = document.getElementById('ref-video-player-host') || html5Vid.parentElement;
+            hostEl?.appendChild(ov);
+            ov.querySelector('#rp-autonext-play-btn')?.addEventListener('click', playNextNow);
+            ov.querySelector('#rp-autonext-cancel-btn')?.addEventListener('click', cancelAuto);
+            const timer = setInterval(() => {
+              if (!ov.isConnected || modal.style.display === 'none') { clearInterval(timer); return; }
+              secs -= 1;
+              const sEl = ov.querySelector('#rp-autonext-sec');
+              if (sEl) sEl.textContent = String(Math.max(0, secs));
+              if (secs <= 0) playNextNow();
+            }, 1000);
           });
         }
         if (typeof window.bindHtml5MediaClipBounds === 'function') {
@@ -6274,6 +6321,7 @@ export function closeReferenceVideoModal() {
       } catch (_pErr) {}
       window._activeRefVideoAttachedPdf = null;
       window._activeRefVideoMeta = null;
+      document.getElementById('rp-video-autonext-overlay')?.remove();
       if (playerHost) playerHost.innerHTML = '';
       else if (viewport) viewport.innerHTML = '';
       if (modal) modal.style.display = 'none';
@@ -10300,7 +10348,50 @@ export function resetCustomImageZoom() {
       customImageZoomLevel = 1;
       customImageRotationDeg = 0;
       updateImageTransform();
+      if (typeof window.resetEmbeddedImageFilters === 'function') window.resetEmbeddedImageFilters();
     }
+
+window._rpImgFilterState = { ...IMAGE_FILTER_DEFAULTS };
+window.toggleEmbeddedImageFilterBar = function() {
+  const bar = document.getElementById('embedded-image-filter-bar');
+  if (!bar) return;
+  const show = bar.style.display === 'none' || !bar.style.display;
+  bar.style.display = show ? 'flex' : 'none';
+};
+window.updateEmbeddedImageFilters = function() {
+  const bEl = document.getElementById('embedded-img-brightness');
+  const cEl = document.getElementById('embedded-img-contrast');
+  const img = document.getElementById('embedded-modal-img');
+  window._rpImgFilterState.brightness = Number(bEl?.value || 100);
+  window._rpImgFilterState.contrast = Number(cEl?.value || 100);
+  if (img) img.style.filter = buildImageFilterCss(window._rpImgFilterState);
+};
+window.toggleEmbeddedImageInvert = function() {
+  window._rpImgFilterState.invert = !window._rpImgFilterState.invert;
+  const btn = document.getElementById('embedded-img-invert-btn');
+  if (btn) {
+    btn.setAttribute('aria-pressed', window._rpImgFilterState.invert ? 'true' : 'false');
+    btn.classList.toggle('btn-primary', window._rpImgFilterState.invert);
+    btn.classList.toggle('btn-secondary', !window._rpImgFilterState.invert);
+  }
+  const img = document.getElementById('embedded-modal-img');
+  if (img) img.style.filter = buildImageFilterCss(window._rpImgFilterState);
+};
+window.resetEmbeddedImageFilters = function() {
+  window._rpImgFilterState = { ...IMAGE_FILTER_DEFAULTS };
+  const bEl = document.getElementById('embedded-img-brightness');
+  const cEl = document.getElementById('embedded-img-contrast');
+  const btn = document.getElementById('embedded-img-invert-btn');
+  const img = document.getElementById('embedded-modal-img');
+  if (bEl) bEl.value = '100';
+  if (cEl) cEl.value = '100';
+  if (btn) {
+    btn.setAttribute('aria-pressed', 'false');
+    btn.classList.remove('btn-primary');
+    btn.classList.add('btn-secondary');
+  }
+  if (img) img.style.filter = 'none';
+};
 
 if (typeof window !== 'undefined') {
       window.fitCustomImageToScreen = fitCustomImageToScreen;

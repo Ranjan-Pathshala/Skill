@@ -20,6 +20,11 @@ import { readFileAsTextSafe } from '../utils/fileReadHelpers.ts';
 import { isKnownStaticHost } from '../core/config.ts';
 import { computeCbtTimeBudget, matchesCbtPaletteFilter } from '../utils/featurePack2026.ts';
 import {
+  buildCbtSectionChartRows,
+  readSavedCbtFontSize,
+  saveCbtFontSize,
+} from '../utils/featurePack2026B.ts';
+import {
   CBT_PRE_EXAM_BLUEPRINTS,
   generateBilingualCbtCsvTemplate,
   getCbtPreExamBlueprint,
@@ -1564,6 +1569,10 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         // Set active exam flag BEFORE navigateTo so renderCbtTestCatalog() never hides #cbt-active-interface
         window.isCbtExamActive = true;
         window.cbtExamStartedAtMs = Date.now();
+        try {
+          const savedPx = readSavedCbtFontSize();
+          document.documentElement.style.setProperty('--mobile-test-font-size', savedPx + 'px');
+        } catch (_fsErr) {}
         if (typeof navigateTo === 'function' && portalState.activeTab !== 'cbttest') {
           navigateTo('cbttest', false, false);
         }
@@ -2384,6 +2393,9 @@ export function selectCbtOption(optIdx) {
         cbtQuestionConfidenceMap[activeCbtQIndex] = 'sure';
       }
       syncGlobalCbtWindowState();
+      if (typeof window.captureActiveExamAutosave === 'function') {
+        try { window.captureActiveExamAutosave(false); } catch (_saveErr) {}
+      }
       renderCbtQuestion();
     }
 
@@ -2872,7 +2884,32 @@ export async function submitCbtExam(forceAutoSubmit = false) {
                 </table>
               </div>
               ${secInsightParts.length > 0 ? `<div style="padding:7px 12px; font-size:11px; color:var(--text-muted); border-top:1px solid var(--border); background:var(--surface);">${secInsightParts.join(' · ')}</div>` : ''}
-            </div>` : '';
+            </div>
+            ${(() => {
+              const chartRows = buildCbtSectionChartRows(sectionBreakdown);
+              if (!chartRows.length) return '';
+              return `<div style="width:100%; max-width:780px; text-align:left; margin-top:4px; border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--background); display:flex; flex-direction:column; gap:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; font-size:11.5px; font-weight:800; color:var(--secondary);">
+                  <span><i class="fa-solid fa-chart-bar" style="color:var(--primary);"></i> Section-Wise Accuracy vs Pace</span>
+                  <span style="font-size:10.5px; font-weight:700; color:var(--text-muted);">Top bar: Accuracy % · Bottom bar: Avg seconds/Q</span>
+                </div>
+                ${chartRows.map((cr) => {
+                  const accColor = cr.accuracyPct >= 75 ? '#10b981' : (cr.accuracyPct >= 50 ? '#f59e0b' : '#ef4444');
+                  return `<div style="display:flex; flex-direction:column; gap:3px;">
+                    <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; color:var(--secondary);">
+                      <span>${escapeHtml(cr.section)}</span>
+                      <span class="mono-num" style="color:var(--text-muted);">${cr.accuracyPct}% acc · ${cr.avgSecPerQuestion}s/Q</span>
+                    </div>
+                    <div style="height:6px; border-radius:999px; background:rgba(148,163,184,0.2); overflow:hidden;">
+                      <div style="height:100%; width:${cr.accuracyPct}%; background:${accColor}; border-radius:999px;"></div>
+                    </div>
+                    <div style="height:5px; border-radius:999px; background:rgba(148,163,184,0.16); overflow:hidden;">
+                      <div style="height:100%; width:${cr.speedBarPct}%; background:#3b82f6; border-radius:999px;"></div>
+                    </div>
+                  </div>`;
+                }).join('')}
+              </div>`;
+            })()}` : '';
           const hasPeerBenchmarks = distinctPeerCount > 1;
           const percentileHtml = hasPeerBenchmarks ? `
             <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center; width:100%; max-width:680px;">
@@ -5424,3 +5461,26 @@ if (!window._rpCbtKeyNavBound) {
     }
   });
 }
+
+// #10 Persistent CBT Question Font-Size Quick Stepper
+window.adjustCbtQuestionFontSize = function(delta) {
+  const cur = readSavedCbtFontSize();
+  const next = saveCbtFontSize(cur + (Number(delta) || 0));
+  document.documentElement.style.setProperty('--mobile-test-font-size', next + 'px');
+  const qEl = document.getElementById('cbt-question-text');
+  if (qEl) qEl.style.setProperty('font-size', next + 'px', 'important');
+  const passageEl = document.getElementById('cbt-passage-text');
+  if (passageEl) passageEl.style.setProperty('font-size', next + 'px', 'important');
+  const splitSubEl = document.getElementById('cbt-split-subquestion-text');
+  if (splitSubEl) splitSubEl.style.setProperty('font-size', next + 'px', 'important');
+  const optsEl = document.getElementById('cbt-options-list');
+  if (optsEl) {
+    optsEl.style.setProperty('font-size', next + 'px', 'important');
+    optsEl.querySelectorAll('.cbt-option-label, .cbt-option-text').forEach((el) => {
+      el.style.setProperty('font-size', next + 'px', 'important');
+    });
+  }
+  if (typeof showToast === 'function') showToast(`Question text size: ${next}px`);
+};
+
+

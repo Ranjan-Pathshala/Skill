@@ -2773,11 +2773,6 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
   border: 1px solid #93c5fd !important;
 }
 
-/* Hide duplicate Text A-/A+ inside Tools drawer in SSC Mode (Zoom (+)/(-) already in header) */
-#cbt-active-interface.rp-cbt-theme-ssc #cbt-tools-text-zoom-group {
-  display: none !important;
-}
-
 /* SSC Mock Practice Notice Strip */
 #cbt-active-interface.rp-cbt-theme-ssc .rp-cbt-ssc-notice-bar {
   display: block !important;
@@ -3196,9 +3191,6 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
   }
   #cbt-active-interface.rp-cbt-theme-ssc #cbt-header-tools-toggle-btn span {
     display: none !important;
-  }
-  #cbt-active-interface.rp-cbt-theme-ssc #cbt-tools-text-zoom-group {
-    display: inline-flex !important;
   }
   #cbt-active-interface.rp-cbt-theme-ssc .rp-cbt-ssc-subbar {
     padding: 2px 8px !important;

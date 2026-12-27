@@ -15,6 +15,7 @@ import { buildProtectedMediaProxyUrl, isGoogleDriveOrDocsUrl } from '../utils/me
 import { escapeHtml, formatHumanReadableDate, rpSanitizeUrl } from '../utils/formatting.ts';
 import { parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 import { formatTimestampMmSs, readVideoWatchProgress } from '../utils/featurePack2026.ts';
+import { VIDEO_AUTOPLAY_NEXT_KEY } from '../utils/featurePack2026B.ts';
 
 const populateEphemeralPresetRulesDropdown = (...args) => (typeof window.populateEphemeralPresetRulesDropdown === 'function' ? window.populateEphemeralPresetRulesDropdown(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -108,6 +109,10 @@ export function renderVideoCourseList(subtab = 'ALL') {
       }
       if (typeof window.syncVideoAudioOnlyDefaultUI === 'function') {
         window.syncVideoAudioOnlyDefaultUI();
+      }
+      const autoNextChk = document.getElementById('videocourse-autoplay-next-chk');
+      if (autoNextChk) {
+        try { autoNextChk.checked = localStorage.getItem(VIDEO_AUTOPLAY_NEXT_KEY) !== '0'; } catch (_e) {}
       }
 
       container.classList.toggle('is-few-items', list.length > 0 && list.length < 3);
@@ -2142,4 +2147,15 @@ export function purgeFakeInjectedRules() {
       }
     }
   }
+
+// #14 Toggle Video Courses Auto-Play Next Lecture preference
+window.toggleVideoAutoPlayNext = function(checked) {
+  try {
+    localStorage.setItem(VIDEO_AUTOPLAY_NEXT_KEY, checked ? '1' : '0');
+  } catch (_e) {}
+  if (typeof showToast === 'function') {
+    showToast(checked ? 'Auto-play next lecture enabled (5s countdown).' : 'Auto-play next lecture turned off.');
+  }
+};
+
 

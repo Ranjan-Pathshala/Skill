@@ -1193,6 +1193,8 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
       portalState.selectedCategoryFilter = 'ALL';
       const reqStatus = document.getElementById('words-tab-outline-request-status');
       if (reqStatus) { reqStatus.style.display = 'none'; reqStatus.textContent = ''; }
+      const dupHint = document.getElementById('words-outline-dup-hint');
+      if (dupHint) { dupHint.style.display = 'none'; dupHint.textContent = ''; }
       if (typeof window.switchWordsSubtab === 'function') window.switchWordsSubtab('dictionary');
     } else if (nextTab === 'typingtest') {
       clearInput('typing-passage-quick-search');

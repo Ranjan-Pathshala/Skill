@@ -90,6 +90,10 @@
               <span id="cbt-timer-display" class="mono-num" style="color: #38bdf8;">00:00</span>
             </div>
             <span id="cbt-time-budget-pill" class="mono-num" style="display:none; background:rgba(16,185,129,0.18); color:#a7f3d0; border:1px solid rgba(16,185,129,0.38); padding:2px 8px; border-radius:12px; font-size:10.5px; font-weight:700; white-space:nowrap;" title="Average time spent per answered question vs remaining time budget per question"></span>
+            <div id="cbt-header-font-stepper" style="display: inline-flex; align-items: center; background: #1e293b; border: 1px solid #475569; border-radius: 6px; padding: 1px; gap: 1px;" title="Adjust CBT question font size (saved automatically)">
+              <button type="button" id="cbt-font-dec-btn" class="btn btn-secondary btn-sm" onclick="window.adjustCbtQuestionFontSize && window.adjustCbtQuestionFontSize(-1)" style="background: transparent; color: #e2e8f0; border: none; padding: 1px 6px; min-height: 22px; font-size: 10.5px; font-weight: 800;" aria-label="Decrease question font size">A-</button>
+              <button type="button" id="cbt-font-inc-btn" class="btn btn-secondary btn-sm" onclick="window.adjustCbtQuestionFontSize && window.adjustCbtQuestionFontSize(1)" style="background: transparent; color: #e2e8f0; border: none; padding: 1px 6px; min-height: 22px; font-size: 10.5px; font-weight: 800;" aria-label="Increase question font size">A+</button>
+            </div>
             <!-- SSC Top-Right Candidate Photo (Displayed ONLY in SSC Mode; Sidebar card hidden in SSC so zero duplicate!) -->
             <div class="rp-cbt-ssc-header-photo-wrap">
               <img id="cbt-ssc-header-avatar-img"
@@ -102,7 +106,7 @@
             <button type="button" id="cbt-pause-exam-btn" class="btn btn-sm rp-cbt-pause-btn" onclick="window.toggleCbtExamPause && window.toggleCbtExamPause()" title="Pause / Resume Exam">
               <i class="fa-solid fa-pause"></i> <span id="cbt-pause-exam-label">Pause</span>
             </button>
-            <button type="button" id="cbt-header-tools-toggle-btn" class="btn btn-secondary btn-sm" onclick="window.toggleCbtHeaderToolsBar()" style="background: #1e293b; color: #e2e8f0; border: 1px solid #475569; font-size: 11px; font-weight: 700; padding: 3px 9px; min-height: 26px; white-space: nowrap;" title="Show / Hide Text Zoom, Hall Noise &amp; Fullscreen">
+            <button type="button" id="cbt-header-tools-toggle-btn" class="btn btn-secondary btn-sm" onclick="window.toggleCbtHeaderToolsBar()" style="background: #1e293b; color: #e2e8f0; border: 1px solid #475569; font-size: 11px; font-weight: 700; padding: 3px 9px; min-height: 26px; white-space: nowrap;" title="Show / Hide Hall Noise, Confidence &amp; Fullscreen">
               <i class="fa-solid fa-sliders"></i> <span>Tools</span>
             </button>
             <button type="button" class="btn btn-danger btn-sm" style="padding: 3px 9px; min-height: 26px; font-size: 11px; white-space: nowrap;" onclick="confirmAndExitCbtExam()" title="Exit CBT"><i class="fa-solid fa-xmark"></i> <span class="rp-mobile-hide-label">Exit</span></button>
@@ -132,11 +136,6 @@
         <!-- Collapsible CBT Tools Strip (Hidden by default; single top-bar toggle) -->
         <div id="cbt-header-tools-drawer" class="rp-exam-tools-drawer" style="display: none; background: #1e293b; color: #f8fafc; padding: 5px 10px; border-bottom: 1px solid #334155; align-items: center; justify-content: space-between; flex-wrap: nowrap; overflow-x: auto; gap: 8px; flex-shrink: 0; white-space: nowrap;">
           <div style="display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0;">
-            <div id="cbt-tools-text-zoom-group" class="rp-cbt-tools-zoom-group" style="display: inline-flex; align-items: center; gap: 2px; background: #0f172a; border: 1px solid #475569; border-radius: 6px; padding: 1px 4px;">
-              <span style="font-size: 10px; color: #94a3b8; font-weight: 700; padding: 0 3px;">Text:</span>
-              <button type="button" class="btn btn-secondary btn-sm" style="background: transparent; color: #e2e8f0; border: none; padding: 1px 6px; min-height: 22px; font-size: 11px; font-weight: 800;" onclick="window.adjustMobileActiveTestFontSize && window.adjustMobileActiveTestFontSize(-1.5)" title="Decrease Question Text Size">A-</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="background: transparent; color: #e2e8f0; border: none; padding: 1px 6px; min-height: 22px; font-size: 11px; font-weight: 800;" onclick="window.adjustMobileActiveTestFontSize && window.adjustMobileActiveTestFontSize(1.5)" title="Increase Question Text Size">A+</button>
-            </div>
             <div id="cbt-hall-noise-toggle-wrap" style="display: inline-flex; align-items: center; gap: 5px; background: rgba(245,158,11,0.16); border: 1px solid rgba(245,158,11,0.42); padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: #fde68a;">
               <label style="display: inline-flex; align-items: center; gap: 4px; cursor: pointer; margin: 0; color: #fde68a;">
                 <i class="fa-solid fa-volume-high"></i> Hall Noise

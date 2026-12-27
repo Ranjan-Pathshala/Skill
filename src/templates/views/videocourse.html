@@ -35,6 +35,10 @@
               <input type="checkbox" id="videocourse-audio-only-default-chk" onchange="window.toggleVideoAudioOnlyDefault && window.toggleVideoAudioOnlyDefault(this.checked)">
               <span><i class="fa-solid fa-headphones" aria-hidden="true"></i> Audio-only default</span>
             </label>
+            <label class="rp-audio-default-toggle" title="Automatically play the next lecture in the same chapter after a 5-second countdown" style="margin: 0; flex-shrink: 0;">
+              <input type="checkbox" id="videocourse-autoplay-next-chk" onchange="window.toggleVideoAutoPlayNext && window.toggleVideoAutoPlayNext(this.checked)">
+              <span><i class="fa-solid fa-forward-step" aria-hidden="true"></i> Auto-play next</span>
+            </label>
           </div>
           <div class="rp-enroll-filter-bar" id="videocourse-enroll-filter-bar" role="group" aria-label="Filter video courses by enrollment" style="padding-top: 8px; border-top: 1px solid var(--border);">
             <span class="rp-enroll-filter-label"><i class="fa-solid fa-filter"></i> Access:</span>

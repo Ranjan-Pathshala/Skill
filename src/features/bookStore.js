@@ -29,6 +29,7 @@ import {
 import { buildProtectedMediaProxyUrl } from '../utils/mediaProxy.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { findRestockedWatchedBooks, getBookRestockWatchIds, toggleBookRestockWatchId } from '../utils/featurePack2026.ts';
+import { buildBookFormatComparison } from '../utils/featurePack2026B.ts';
 import { stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
 import {
@@ -737,8 +738,9 @@ export function renderBookStoreGrid() {
               <span>${b.virtualDownloadable ? 'Watermarked PDF DL' : 'Website Reader'}</span>
             </div>` : ''}
           ${comboSavingsPct > 0 ? `
-            <div class="rp-book-combo-hint">
-              <i class="fa-solid fa-layer-group"></i> Combo bundle saves ${comboSavingsPct}% (Print + eBook)
+            <div class="rp-book-combo-hint" style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+              <span><i class="fa-solid fa-layer-group"></i> Combo saves ${comboSavingsPct}% (Print + eBook)</span>
+              <button type="button" class="btn btn-link btn-sm" style="padding:0; min-height:auto; font-size:11px; font-weight:800; color:#0f766e; text-decoration:underline;" onclick="window.openBookFormatCompareModal && window.openBookFormatCompareModal('${safeBid}')">Compare</button>
             </div>` : ''}
         </div>
         <div class="rp-book-actions">
@@ -2850,5 +2852,54 @@ if (typeof window !== 'undefined') {
       showToast(res.watching ? 'Restock alert saved — we will notify you when this book is back in stock.' : 'Restock alert removed.');
     }
     renderBookStoreGrid();
+  };
+  window.openBookFormatCompareModal = (bookId) => {
+    const id = String(bookId || '').trim();
+    const book = (_bookStoreCatalogCache || portalState.booksCatalog || []).find((x) => String(x.bookId || '').trim() === id);
+    if (!book) {
+      if (typeof showToast === 'function') showToast('Book details not found.');
+      return;
+    }
+    const opts = buildBookFormatComparison(book);
+    if (!opts.length) return;
+    let modal = document.getElementById('rp-book-format-compare-modal');
+    if (modal) modal.remove();
+    modal = document.createElement('div');
+    modal.id = 'rp-book-format-compare-modal';
+    modal.className = 'modal-overlay';
+    modal.style.cssText = 'position:fixed; inset:0; z-index:10025; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(15,23,42,0.6);';
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+    modal.innerHTML = `<div class="card" style="width:100%; max-width:680px; padding:18px 20px; border-radius:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
+        <div>
+          <h3 style="margin:0; font-size:16px; color:var(--secondary);"><i class="fa-solid fa-scale-balanced" style="color:var(--primary);"></i> Compare Formats</h3>
+          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">${escapeHtml(book.title || 'Book')}</div>
+        </div>
+        <button type="button" id="rp-book-compare-close-btn" class="btn btn-secondary btn-sm"><i class="fa-solid fa-xmark"></i> Close</button>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
+        ${opts.map((opt) => {
+          const isCombo = opt.format === 'combo';
+          return `<div style="border:${isCombo ? '2px solid #0d9488' : '1px solid var(--border)'}; background:${isCombo ? 'rgba(13,148,136,0.06)' : 'var(--background)'}; border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:6px;">
+            <div style="font-size:12.5px; font-weight:800; color:var(--secondary);">${escapeHtml(opt.label)}</div>
+            <div class="mono-num" style="font-size:20px; font-weight:900; color:${isCombo ? '#0f766e' : 'var(--primary)'};">₹${formatInr(opt.price)}</div>
+            ${opt.savings > 0 ? `<div style="font-size:11px; font-weight:800; color:#059669;">Save ₹${formatInr(opt.savings)} (15% off)</div>` : ''}
+            <div style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">${escapeHtml(opt.note)}</div>
+            <button type="button" data-compare-format="${escapeHtml(opt.format)}" class="btn ${isCombo ? 'btn-success' : 'btn-primary'} btn-sm" style="margin-top:auto;" ${opt.available ? '' : 'disabled'}>
+              ${opt.available ? 'Select & Checkout' : 'Unavailable'}
+            </button>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+    modal.querySelector('#rp-book-compare-close-btn')?.addEventListener('click', () => modal.remove());
+    modal.querySelectorAll('[data-compare-format]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fmt = btn.getAttribute('data-compare-format') || '';
+        modal.remove();
+        openBookCheckoutModal(id, fmt);
+      });
+    });
+    document.body.appendChild(modal);
   };
 }
