@@ -2493,9 +2493,9 @@ window.launchWeakOutlinesCustomDrill = function() {
                         <div id="test-material-passage-text" style="flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); padding: 12px 16px; border-radius: 10px; font-family: ${sharedDrillFontFamily}; font-size: ${initDrillFont}px; line-height: 1.65; user-select: none; white-space: pre-wrap;">${highlightedPassageHtml}</div>
                     </div>
                     <div class="rp-typing-input-pane">
-                        <div class="rp-typing-pane-head" style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px; flex-wrap: wrap;">
+                        <div class="rp-typing-pane-head" style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px; flex-wrap: wrap; min-width: 0;">
                             <span><i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Your Typing Area</span>
-                            <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap;">
+                            <div style="display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 100%; flex-wrap: wrap;">
                                 <span class="rp-typing-start-hint" style="font-size: 11px;">Timer starts on first keystroke</span>
                                 <div class="rp-pane-font-ctrl" title="Adjust Your Typing Text Size Only">
                                     <span class="rp-pane-font-label">Your Text</span>
@@ -2506,7 +2506,7 @@ window.launchWeakOutlinesCustomDrill = function() {
                                 </div>
                             </div>
                         </div>
-                        <textarea id="test-user-input" class="form-control" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" style="flex: 1; font-family: ${sharedDrillFontFamily}; font-size: ${initDrillFont}px; line-height: 1.65; padding: 12px 14px;" placeholder="Start typing the mastery drill here..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)"></textarea>
+                        <textarea id="test-user-input" class="form-control rp-exam-no-assist" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" writingsuggestions="false" translate="no" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" inputmode="text" style="flex: 1; font-family: ${sharedDrillFontFamily}; font-size: ${initDrillFont}px; line-height: 1.65; padding: 12px 14px;" placeholder="Start typing the mastery drill here..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)"></textarea>
                     </div>
                 </div>
             `;
@@ -2522,7 +2522,12 @@ window.launchWeakOutlinesCustomDrill = function() {
         updateLiveTypingStatusBar('Ready');
         startTestTimer(0);
         const inputBox = document.getElementById('test-user-input');
-        if (inputBox) setTimeout(() => inputBox.focus(), 60);
+        if (inputBox) {
+            if (typeof window.hardenExamInputAgainstMobileAssist === 'function') {
+                window.hardenExamInputAgainstMobileAssist(inputBox);
+            }
+            setTimeout(() => inputBox.focus(), 60);
+        }
     };
 
 function recordWeakDrillCreditInPlanner(wordCount) {
@@ -2639,7 +2644,7 @@ window.launchScorecardMistakeDrill = function(rawWords) {
                             <span><i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Your 60-Second Revision Area</span>
                             <span class="rp-typing-start-hint" style="font-size: 11px;">1:00 timer starts on first keystroke</span>
                         </div>
-                        <textarea id="test-user-input" class="form-control" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" style="flex: 1; font-family: ${sharedDrillFontFamily}; font-size: ${initDrillFont}px; line-height: 1.65; padding: 12px 14px;" placeholder="Type these exact mistake words for 60 seconds..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)"></textarea>
+                        <textarea id="test-user-input" class="form-control rp-exam-no-assist" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" writingsuggestions="false" translate="no" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" inputmode="text" style="flex: 1; font-family: ${sharedDrillFontFamily}; font-size: ${initDrillFont}px; line-height: 1.65; padding: 12px 14px;" placeholder="Type these exact mistake words for 60 seconds..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)"></textarea>
                     </div>
                 </div>
             `;
@@ -2656,7 +2661,12 @@ window.launchScorecardMistakeDrill = function(rawWords) {
         updateLiveTypingStatusBar('Ready');
         startTestTimer(1);
         const inputBox = document.getElementById('test-user-input');
-        if (inputBox) setTimeout(() => inputBox.focus(), 60);
+        if (inputBox) {
+            if (typeof window.hardenExamInputAgainstMobileAssist === 'function') {
+                window.hardenExamInputAgainstMobileAssist(inputBox);
+            }
+            setTimeout(() => inputBox.focus(), 60);
+        }
         if (typeof showToast === 'function') {
             showToast(`60s Weak Vault drill started (${words.length} words) & logged in your 7-Day Planner!`, 'success');
         }
@@ -2918,7 +2928,7 @@ window.renderWeeklyStudyPlanner = function() {
         const activeTasks = getTasksForDay(st.selectedDayIdx);
         const addTaskBarHtml = `
             <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:4px; padding:10px; border-radius:10px; border:1px solid var(--border); background:var(--background);">
-                <input type="text" id="study-planner-new-task-input" class="form-control" placeholder="Add a custom study task for ${safeEsc(selectedDayMeta.fullLabel)}..." style="width:100%; box-sizing:border-box; margin:0; padding:8px 11px; font-size:12.5px; min-height:36px;" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomStudyPlannerTask();}">
+                <input type="text" id="study-planner-new-task-input" class="form-control" placeholder="Add a custom study task for ${safeEsc(selectedDayMeta.fullLabel)}..." style="width:100%; box-sizing:border-box; margin:0; padding:8px 11px; font-size:12.5px; min-height:36px;" onkeydown="if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter'){event.preventDefault();addCustomStudyPlannerTask();}">
                 <div style="display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap;">
                     <select id="study-planner-new-task-view" class="form-control" style="flex:1; min-width:150px; margin:0; padding:6px 10px; font-size:12px; min-height:34px;">
                         <option value="audio">Audio Dictation</option>

@@ -4846,17 +4846,26 @@ window.promptResumeOrStartFreshDraft = function(draftTitle, detailLine, onResume
         const el = document.getElementById('rp-exam-resume-fresh-modal');
         if (el) el.remove();
       };
-      document.getElementById('rp-resume-draft-btn').onclick = () => {
-        closeOverlay();
-        if (typeof onResume === 'function') onResume();
-      };
-      document.getElementById('rp-start-fresh-draft-btn').onclick = () => {
-        closeOverlay();
-        if (typeof onStartFresh === 'function') onStartFresh();
-      };
-      document.getElementById('rp-cancel-draft-prompt-btn').onclick = () => {
-        closeOverlay();
-      };
+      const resumeBtn = document.getElementById('rp-resume-draft-btn');
+      if (resumeBtn) {
+        resumeBtn.onclick = () => {
+          closeOverlay();
+          if (typeof onResume === 'function') onResume();
+        };
+      }
+      const freshBtn = document.getElementById('rp-start-fresh-draft-btn');
+      if (freshBtn) {
+        freshBtn.onclick = () => {
+          closeOverlay();
+          if (typeof onStartFresh === 'function') onStartFresh();
+        };
+      }
+      const cancelBtn = document.getElementById('rp-cancel-draft-prompt-btn');
+      if (cancelBtn) {
+        cancelBtn.onclick = () => {
+          closeOverlay();
+        };
+      }
     } catch (_e) {
       if (typeof onStartFresh === 'function') onStartFresh();
     }
@@ -5187,9 +5196,13 @@ window.restoreExamCrashRecoveryDraft = function(kind) {
           if (mainBody) {
             mainBody.innerHTML = `
               <div style="display:flex; flex-direction:column; gap:8px; width:100%; max-width:1280px; margin:0 auto; flex:1; min-height:0;">
-                <textarea id="test-user-input" class="form-control rp-exam-no-assist" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" writingsuggestions="false" translate="no" data-gramm="false" data-enable-grammarly="false" style="width:100%; flex:1 1 0%; min-height:220px; resize:none; font-family:'Segoe UI', monospace; padding:16px; border-radius:12px; font-size:${rules.defaultTextSize || 16}px; line-height:1.7; background:var(--surface);" placeholder="Continue typing your transcription..." oninput="handleTestInput()" onkeydown="handleTestKeyDown(event)" onpaste="handleTestPaste(event)" oncopy="handleTestCopy(event)" oncut="handleTestCut(event)"></textarea>
+                <textarea id="test-user-input" class="form-control rp-exam-no-assist" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" writingsuggestions="false" translate="no" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" inputmode="text" style="width:100%; flex:1 1 0%; min-height:220px; resize:none; font-family:'Segoe UI', monospace; padding:16px; border-radius:12px; font-size:${rules.defaultTextSize || 16}px; line-height:1.7; background:var(--surface);" placeholder="Continue typing your transcription..." oninput="handleTestInput()" onkeydown="handleTestKeyDown(event)" onpaste="handleTestPaste(event)" oncopy="handleTestCopy(event)" oncut="handleTestCut(event)"></textarea>
               </div>
             `;
+            const resumedInp = document.getElementById('test-user-input');
+            if (resumedInp && typeof window.hardenExamInputAgainstMobileAssist === 'function') {
+              window.hardenExamInputAgainstMobileAssist(resumedInp);
+            }
           }
           if (typeof window.configureActiveTestModalChrome === 'function') window.configureActiveTestModalChrome('audio_transcription');
           if (testModal) testModal.style.display = 'flex';
@@ -5347,14 +5360,27 @@ window.hardenExamInputAgainstMobileAssist = function(el) {
       el.setAttribute('data-gramm', 'false');
       el.setAttribute('data-gramm_editor', 'false');
       el.setAttribute('data-enable-grammarly', 'false');
-      el.setAttribute('inputmode', 'text');
+      if (!el.getAttribute('inputmode')) el.setAttribute('inputmode', 'text');
       el.spellcheck = false;
       el.classList.add('rp-exam-no-assist');
-      // Block silent mobile keyboard autocorrect replacements
+      el.dataset.rpComposing = '0';
+      el.dataset.rpLastCompEnd = '0';
+      el.addEventListener('compositionstart', () => {
+        el.dataset.rpComposing = '1';
+      });
+      el.addEventListener('compositionend', () => {
+        el.dataset.rpComposing = '0';
+        el.dataset.rpLastCompEnd = String(Date.now());
+      });
+      // Block standalone non-IME autocorrect replacements while never interrupting mobile IME composition commits
       el.addEventListener('beforeinput', (ev) => {
-        if (ev && ev.inputType === 'insertReplacementText') {
-          ev.preventDefault();
+        if (!ev || ev.inputType !== 'insertReplacementText') return;
+        const lastCompEnd = Number(el.dataset.rpLastCompEnd || 0);
+        const withinImeCommitWindow = lastCompEnd > 0 && (Date.now() - lastCompEnd) <= 250;
+        if (ev.isComposing || el.dataset.rpComposing === '1' || withinImeCommitWindow) {
+          return;
         }
+        ev.preventDefault();
       });
     } catch (_e) {}
   };

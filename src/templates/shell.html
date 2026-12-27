@@ -154,39 +154,47 @@
 
         <!-- Well-Structured Workspace Navigation -->
         <div id="menu-authenticated-tabs-list" style="display: none; flex-direction: column; gap: 2px;">
-          <li class="nav-category-divider"><i class="fa-solid fa-compass"></i> 1. Home &amp; Live Exams</li>
+          <li class="rp-nav-search-item" role="search">
+            <div class="rp-nav-search-wrap">
+              <i class="fa-solid fa-magnifying-glass rp-nav-search-ico" aria-hidden="true"></i>
+              <input type="text" id="nav-menu-search-input" class="rp-nav-search-input" placeholder="Jump to any page..." aria-label="Search workspace menu" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_nav_menu_search">
+              <button type="button" id="nav-menu-search-clear" class="rp-nav-search-clear" aria-label="Clear menu search" hidden>&times;</button>
+            </div>
+          </li>
+
+          <li class="nav-category-divider"><i class="fa-solid fa-compass"></i> Overview</li>
           <li><button type="button" class="nav-tab-btn active" data-tab="dashboard" data-rp-click="navigate-to" data-rp-arg="dashboard"><i class="fa-solid fa-house rp-nav-ico"></i><span>Dashboard</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="livetests" data-rp-click="navigate-to" data-rp-arg="livetests"><i class="fa-solid fa-tower-broadcast rp-nav-ico"></i><span>Live Tests &amp; Contests</span></button></li>
 
-          <li class="nav-category-divider"><i class="fa-solid fa-headphones"></i> 2. Stenography</li>
+          <li class="nav-category-divider"><i class="fa-solid fa-pen-ruler"></i> Practice &amp; Exams</li>
           <li><button type="button" class="nav-tab-btn" data-tab="audio" data-rp-click="navigate-to" data-rp-arg="audio"><i class="fa-solid fa-headphones rp-nav-ico"></i><span>Stenography Test</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="pitman" data-rp-click="navigate-to" data-rp-arg="pitman"><i class="fa-solid fa-book-open rp-nav-ico"></i><span>Pitman Book</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="words" data-rp-click="navigate-to" data-rp-arg="words"><i class="fa-solid fa-pen-nib rp-nav-ico"></i><span>Words &amp; Outlines</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="weak-vault" data-rp-click="navigate-to" data-rp-arg="weak-vault"><i class="fa-solid fa-vault rp-nav-ico"></i><span>Mistake Bank</span></button></li>
-
-          <li class="nav-category-divider"><i class="fa-solid fa-desktop"></i> 3. CBT &amp; MCQs</li>
           <li><button type="button" class="nav-tab-btn" data-tab="cbttest" data-rp-click="navigate-to" data-rp-arg="cbttest"><i class="fa-solid fa-desktop rp-nav-ico"></i><span>Mock Exams (CBT)</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="cbt-revision" data-rp-click="navigate-to" data-rp-arg="cbt-revision"><i class="fa-solid fa-bookmark rp-nav-ico"></i><span>Saved MCQs</span></button></li>
-
-          <li class="nav-category-divider"><i class="fa-solid fa-keyboard"></i> 4. Typing</li>
           <li><button type="button" class="nav-tab-btn" data-tab="learningtyping" data-rp-click="navigate-to" data-rp-arg="learningtyping"><i class="fa-solid fa-graduation-cap rp-nav-ico"></i><span>Typing for Beginners</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="typingtest" data-rp-click="navigate-to" data-rp-arg="typingtest"><i class="fa-solid fa-keyboard rp-nav-ico"></i><span>Daily Typing Test</span></button></li>
 
-          <li class="nav-category-divider"><i class="fa-solid fa-chart-line"></i> 5. Progress &amp; Community</li>
+          <li class="nav-category-divider"><i class="fa-solid fa-bookmark"></i> Revision Vault</li>
+          <li><button type="button" class="nav-tab-btn" data-tab="weak-vault" data-rp-click="navigate-to" data-rp-arg="weak-vault"><i class="fa-solid fa-vault rp-nav-ico"></i><span>Mistake Bank</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="cbt-revision" data-rp-click="navigate-to" data-rp-arg="cbt-revision"><i class="fa-solid fa-bookmark rp-nav-ico"></i><span>Saved MCQs</span></button></li>
+
+          <li class="nav-category-divider"><i class="fa-solid fa-chart-line"></i> Progress &amp; Batch</li>
           <li><button type="button" class="nav-tab-btn" data-tab="test" data-rp-click="navigate-to" data-rp-arg="test"><i class="fa-solid fa-award rp-nav-ico"></i><span>Results &amp; History</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="attendance-matrix" data-rp-click="navigate-to" data-rp-arg="attendance-matrix"><i class="fa-solid fa-calendar-check rp-nav-ico"></i><span>Attendance &amp; Streak</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="planner-goals" data-rp-click="navigate-to" data-rp-arg="planner-goals"><i class="fa-solid fa-calendar-week rp-nav-ico"></i><span>Study Planner</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="attendance-matrix" data-rp-click="navigate-to" data-rp-arg="attendance-matrix"><i class="fa-solid fa-calendar-check rp-nav-ico"></i><span>Attendance &amp; Streak</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="batch-leaderboard" data-rp-click="navigate-to" data-rp-arg="batch-leaderboard"><i class="fa-solid fa-trophy rp-nav-ico"></i><span>Batch Leaderboard</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="batchhub" data-rp-click="navigate-to" data-rp-arg="batchhub"><i class="fa-solid fa-people-group rp-nav-ico"></i><span>Batch Monitor &amp; Communication</span></button></li>
 
-          <li class="nav-category-divider"><i class="fa-solid fa-book-open-reader"></i> 6. Library &amp; Support</li>
+          <li class="nav-category-divider"><i class="fa-solid fa-book-open-reader"></i> Library &amp; Support</li>
           <li><button type="button" class="nav-tab-btn" data-tab="videocourse" data-rp-click="navigate-to" data-rp-arg="videocourse"><i class="fa-solid fa-clapperboard rp-nav-ico"></i><span>Video Courses</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="pdf" data-rp-click="navigate-to" data-rp-arg="pdf"><i class="fa-solid fa-file-pdf rp-nav-ico"></i><span>PDF Library</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="books" data-rp-click="navigate-to" data-rp-arg="books"><i class="fa-solid fa-book-bookmark rp-nav-ico"></i><span>RP Book Store</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="feedback" data-rp-click="navigate-to" data-rp-arg="feedback"><i class="fa-solid fa-headset rp-nav-ico"></i><span>Help Desk &amp; Contacts</span></button></li>
 
-          <li class="nav-category-divider" id="admin-nav-category-divider" style="display: none;"><i class="fa-solid fa-shield-halved"></i> 7. Administration</li>
+          <li class="nav-category-divider" id="admin-nav-category-divider" style="display: none;"><i class="fa-solid fa-shield-halved"></i> Administration</li>
           <li id="admin-nav-item" style="display: none;"><button type="button" class="nav-tab-btn" data-tab="admin" data-rp-click="navigate-to" data-rp-arg="admin"><i class="fa-solid fa-shield-halved rp-nav-ico"></i><span>Admin Control Center</span></button></li>
+
+          <li id="nav-menu-search-empty" class="rp-nav-search-empty" style="display: none;">No matching pages found.</li>
         </div>
 
         <!-- Bottom Utility Bar inside Workspace Menu Drawer -->

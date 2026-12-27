@@ -1951,20 +1951,21 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           const durSec = Math.max(safeSecs, (Number(portalState.activeCbtTest.durationMinutes) || 20) * 60);
           const bud = computeCbtTimeBudget(totalQ, ansQ, safeSecs, durSec);
           if (bud.label) {
+            const isDarkTheme = document.body.classList.contains('dark-mode') || document.documentElement.getAttribute('data-theme') === 'dark';
             budgetEl.style.display = 'inline-flex';
             budgetEl.textContent = bud.label;
             if (bud.status === 'tight') {
-              budgetEl.style.background = 'rgba(220,38,38,0.22)';
-              budgetEl.style.color = '#fecaca';
-              budgetEl.style.borderColor = 'rgba(248,113,113,0.45)';
+              budgetEl.style.background = isDarkTheme ? 'rgba(220,38,38,0.24)' : 'rgba(220,38,38,0.12)';
+              budgetEl.style.color = isDarkTheme ? '#fecaca' : '#b91c1c';
+              budgetEl.style.borderColor = isDarkTheme ? 'rgba(248,113,113,0.45)' : 'rgba(220,38,38,0.35)';
             } else if (bud.status === 'ahead') {
-              budgetEl.style.background = 'rgba(16,185,129,0.2)';
-              budgetEl.style.color = '#a7f3d0';
-              budgetEl.style.borderColor = 'rgba(52,211,153,0.45)';
+              budgetEl.style.background = isDarkTheme ? 'rgba(16,185,129,0.22)' : 'rgba(5,150,105,0.12)';
+              budgetEl.style.color = isDarkTheme ? '#a7f3d0' : '#047857';
+              budgetEl.style.borderColor = isDarkTheme ? 'rgba(52,211,153,0.45)' : 'rgba(5,150,105,0.35)';
             } else {
-              budgetEl.style.background = 'rgba(56,189,248,0.16)';
-              budgetEl.style.color = '#bae6fd';
-              budgetEl.style.borderColor = 'rgba(56,189,248,0.38)';
+              budgetEl.style.background = isDarkTheme ? 'rgba(56,189,248,0.18)' : 'rgba(2,132,199,0.12)';
+              budgetEl.style.color = isDarkTheme ? '#bae6fd' : '#0369a1';
+              budgetEl.style.borderColor = isDarkTheme ? 'rgba(56,189,248,0.38)' : 'rgba(2,132,199,0.35)';
             }
           }
         }
@@ -2287,7 +2288,7 @@ export function renderCbtQuestion() {
           const safeOptPrimary = escapeHtml(String(optItem?.primary ?? ''));
           const safeOptSecondary = optItem?.secondary ? escapeHtml(String(optItem.secondary)) : '';
           return `
-            <label class="cbt-option-label" onclick="selectCbtOption(${optIdx})" style="display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; border: 1.5px solid ${isChecked ? 'var(--primary)' : 'var(--border)'}; background: ${isChecked ? 'rgba(79,70,229,0.08)' : 'var(--background)'}; cursor: pointer; font-weight: ${isChecked ? '700' : '500'}; font-size: ${activeCbtFontSize}px; line-height: 1.5; transition: all 0.15s;">
+            <label class="cbt-option-label" onclick="selectCbtOption(${optIdx})" style="display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; border: 1.5px solid ${isChecked ? 'var(--primary)' : 'var(--border)'}; background: ${isChecked ? 'rgba(79,70,229,0.08)' : 'var(--background)'}; color: var(--secondary); cursor: pointer; font-weight: ${isChecked ? '700' : '500'}; font-size: ${activeCbtFontSize}px; line-height: 1.5; transition: all 0.15s;">
               <input type="radio" name="cbt_opt" ${isChecked ? 'checked' : ''} style="width: 17px; height: 17px; flex-shrink: 0; pointer-events: none;">
               <span class="cbt-option-text" style="font-size: ${activeCbtFontSize}px;"><strong>(${String.fromCharCode(65 + optIdx)})</strong> ${safeOptPrimary}${safeOptSecondary ? `<br><small style="color:var(--text-muted); font-weight:600;">${safeOptSecondary}</small>` : ''}</span>
             </label>
@@ -5433,6 +5434,7 @@ window.launchCbtMistakesOnlyRetest = function() {
 if (!window._rpCbtKeyNavBound) {
   window._rpCbtKeyNavBound = true;
   document.addEventListener('keydown', (e) => {
+    if (!e || e.isComposing || e.keyCode === 229 || !e.key) return;
     if (!portalState.activeCbtTest || !window.isCbtExamActive || window.isCbtExamPaused) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = String(document.activeElement?.tagName || '').toUpperCase();

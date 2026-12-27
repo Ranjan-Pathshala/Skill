@@ -10421,7 +10421,8 @@ export function renderAdminEvaluationRulesTable() {
       if (search) {
         keys = keys.filter(key => {
           const rule = portalState.allEvaluationRules[key];
-          const ruleStr = JSON.stringify(rule).toLowerCase();
+          let ruleStr = '';
+          try { ruleStr = JSON.stringify(rule || {}).toLowerCase(); } catch (_e) { ruleStr = ''; }
           return key.toLowerCase().includes(search) || ruleStr.includes(search);
         });
       }
@@ -10553,7 +10554,8 @@ export function paginateEvalRules(direction) {
       if (search) {
         keys = keys.filter(key => {
           const rule = portalState.allEvaluationRules[key];
-          const ruleStr = JSON.stringify(rule).toLowerCase();
+          let ruleStr = '';
+          try { ruleStr = JSON.stringify(rule || {}).toLowerCase(); } catch (_e) { ruleStr = ''; }
           return key.toLowerCase().includes(search) || ruleStr.includes(search);
         });
       }
@@ -17412,7 +17414,12 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
       document.documentElement.style.setProperty('--test-active-font-size', initTransFontSize + 'px');
       document.documentElement.style.setProperty('--mobile-test-font-size', initTransFontSize + 'px');
       const initTransInput = document.getElementById('test-user-input');
-      if (initTransInput) initTransInput.style.setProperty('font-size', initTransFontSize + 'px', 'important');
+      if (initTransInput) {
+        initTransInput.style.setProperty('font-size', initTransFontSize + 'px', 'important');
+        if (typeof window.hardenExamInputAgainstMobileAssist === 'function') {
+          window.hardenExamInputAgainstMobileAssist(initTransInput);
+        }
+      }
       if (typeof window.enableActiveExamScrollbarOnlyMode === 'function') {
         window.enableActiveExamScrollbarOnlyMode([initTransInput]);
       }
@@ -18295,6 +18302,7 @@ window._handlePracticeDictationEndedForSscAutoFlow = function() {
       };
 
 document.addEventListener('keydown', (e) => {
+        if (!e || e.isComposing || e.keyCode === 229 || !e.key) return;
         const audioView = document.getElementById('view-audio') || document.getElementById('view-audiodictation');
         const testModal = document.getElementById('active-test-modal');
         const audioViewVisible = isElementVisibleInDom(audioView) || isElementVisibleInDom(testModal);
@@ -19466,43 +19474,50 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
     }
 
     let expandedTranscribeRuleKey = '';
+    let primaryKeys = [];
+    let activeKey = '';
+    let isRulesHydrating = false;
 
-    select.innerHTML = '';
-    const rawPrimaryKeys = window.getSectionEvaluationRuleKeys(pendingTranscriptionSourceType);
-    const initialPinnedList = typeof window.getPinnedEvaluationRules === 'function' ? window.getPinnedEvaluationRules() : [];
-    const initialPinnedOrder = new Map(initialPinnedList.map((rk, i) => [rk, i]));
-    const primaryKeys = [...rawPrimaryKeys].sort((a, b) => {
-      const ia = initialPinnedOrder.has(a) ? initialPinnedOrder.get(a) : 9999;
-      const ib = initialPinnedOrder.has(b) ? initialPinnedOrder.get(b) : 9999;
-      if (ia !== ib) return ia - ib;
-      const ra = portalState.allEvaluationRules[a] || {};
-      const rb = portalState.allEvaluationRules[b] || {};
-      const na = String(ra.examDisplayName || ra.examTitle || a).toLowerCase();
-      const nb = String(rb.examDisplayName || rb.examTitle || b).toLowerCase();
-      return na.localeCompare(nb);
-    });
-
-    if (primaryKeys.length === 0) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.innerText = 'No evaluation rules available';
-      select.appendChild(opt);
-    } else {
-      primaryKeys.forEach(k => {
-        const r = portalState.allEvaluationRules[k] || {};
-        const opt = document.createElement('option');
-        opt.value = k;
-        opt.innerText = r.examDisplayName || r.examTitle || k;
-        select.appendChild(opt);
+    const rebuildSectionRuleOptions = () => {
+      select.innerHTML = '';
+      const rawPrimaryKeys = window.getSectionEvaluationRuleKeys(pendingTranscriptionSourceType);
+      const initialPinnedList = typeof window.getPinnedEvaluationRules === 'function' ? window.getPinnedEvaluationRules() : [];
+      const initialPinnedOrder = new Map(initialPinnedList.map((rk, i) => [rk, i]));
+      primaryKeys = [...rawPrimaryKeys].sort((a, b) => {
+        const ia = initialPinnedOrder.has(a) ? initialPinnedOrder.get(a) : 9999;
+        const ib = initialPinnedOrder.has(b) ? initialPinnedOrder.get(b) : 9999;
+        if (ia !== ib) return ia - ib;
+        const ra = portalState.allEvaluationRules[a] || {};
+        const rb = portalState.allEvaluationRules[b] || {};
+        const na = String(ra.examDisplayName || ra.examTitle || a).toLowerCase();
+        const nb = String(rb.examDisplayName || rb.examTitle || b).toLowerCase();
+        return na.localeCompare(nb);
       });
-    }
+
+      if (primaryKeys.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.innerText = isRulesHydrating ? 'Loading evaluation rules...' : 'No evaluation rules available';
+        select.appendChild(opt);
+      } else {
+        primaryKeys.forEach(k => {
+          const r = portalState.allEvaluationRules[k] || {};
+          const opt = document.createElement('option');
+          opt.value = k;
+          opt.innerText = r.examDisplayName || r.examTitle || k;
+          select.appendChild(opt);
+        });
+      }
+
+      const firstPinnedInSection = initialPinnedList.find(rk => primaryKeys.includes(rk));
+      activeKey = (activeKey && primaryKeys.includes(activeKey)) ? activeKey : (firstPinnedInSection || primaryKeys[0] || '');
+      select.value = activeKey;
+    };
+
+    rebuildSectionRuleOptions();
 
     if (searchInput) searchInput.value = '';
     if (searchClearBtn) searchClearBtn.style.display = 'none';
-
-    const firstPinnedInSection = initialPinnedList.find(rk => primaryKeys.includes(rk));
-    let activeKey = firstPinnedInSection || primaryKeys[0] || '';
-    select.value = activeKey;
 
     const sectionTitleLabel = pendingTranscriptionSourceType === 'pitman'
       ? 'Pitman Shorthand'
@@ -19527,6 +19542,9 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
 
     const renderCardsOnly = () => {
       const visibleKeys = getFilteredKeys();
+      if (toolbarEl) {
+        toolbarEl.style.display = primaryKeys.length <= 1 ? 'none' : 'flex';
+      }
       if (searchClearBtn && searchInput) {
         searchClearBtn.style.display = searchInput.value.trim() ? 'block' : 'none';
       }
@@ -19538,7 +19556,11 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
       if (grid) {
         grid.className = 'eval-rule-cards-grid rp-transcribe-rule-cards-grid rp-interactive-card-grid';
         if (primaryKeys.length === 0) {
-          grid.innerHTML = `
+          grid.innerHTML = isRulesHydrating ? `
+            <div style="grid-column: 1 / -1; padding: 20px; border-radius: 12px; background: rgba(79, 70, 229, 0.08); border: 1px dashed var(--primary); color: var(--primary); font-weight: 700; text-align: center;">
+              <i class="fa-solid fa-spinner fa-spin" style="margin-right: 6px;"></i> Loading evaluation rules for <strong>${escapeHtml(sectionTitleLabel)}</strong>...
+            </div>
+          ` : `
             <div style="grid-column: 1 / -1; padding: 20px; border-radius: 12px; background: rgba(245, 158, 11, 0.1); border: 1px dashed #f59e0b; color: #b45309; font-weight: 700; text-align: center;">
               No Evaluation Rule has been uploaded for the <strong>${escapeHtml(sectionTitleLabel)}</strong> section yet.
             </div>
@@ -19628,7 +19650,25 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
       };
     }
 
-    renderCardsOnly();
+    if (primaryKeys.length === 0 && typeof window.ensureEvaluationRulesHydrated === 'function') {
+      isRulesHydrating = true;
+      rebuildSectionRuleOptions();
+      renderCardsOnly();
+      window.ensureEvaluationRulesHydrated('').then(() => {
+        isRulesHydrating = false;
+        const mNow = document.getElementById('transcribe-exam-select-modal');
+        if (!mNow || getComputedStyle(mNow).display === 'none') return;
+        rebuildSectionRuleOptions();
+        renderCardsOnly();
+        if (searchInput && primaryKeys.length > 1) setTimeout(() => searchInput.focus(), 40);
+      }).catch(() => {
+        isRulesHydrating = false;
+        rebuildSectionRuleOptions();
+        renderCardsOnly();
+      });
+    } else {
+      renderCardsOnly();
+    }
   };
 
 window.previewSelectedTranscribeExamRule = function() {

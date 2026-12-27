@@ -34,6 +34,7 @@ import {
   summarizeStaffAccountability
 } from '../utils/onlineOpsHelpers.ts';
 import { evaluateEmailQuotaAlert } from '../utils/uxEnhancements.ts';
+import { computeAdminGroupCounts, getAdminModuleGroup, matchesAdminModuleFilter } from '../utils/navOrganizer.ts';
 
 const loadShorthandPadsFromServer = (...args) => (typeof window.loadShorthandPadsFromServer === 'function' ? window.loadShorthandPadsFromServer(...args) : undefined);
 
@@ -496,7 +497,7 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
             populateAdminMaterialsBulkEditControls();
             renderAdminMaterialsTable();
           } else {
-            triggerAdminRenderer(activeSubKey);
+            triggerAdminRenderer(activeSubKey, true);
           }
         } catch (e) {}
       });
@@ -816,17 +817,36 @@ export function applyAdminTabPermissions() {
   let firstAllowedTab = null;
   let firstAllowedBtn = null;
   let permittedCount = 0;
+  const permittedKeys = [];
   bar.querySelectorAll('.subtab-btn').forEach(btn => {
     const tabKey = btn.getAttribute('data-admin-subtab');
     if (!tabKey) return;
     const isPermitted = allowed.includes(tabKey);
+    btn.dataset.permHidden = isPermitted ? '0' : '1';
+    if (!btn.getAttribute('data-admin-group')) {
+      btn.setAttribute('data-admin-group', getAdminModuleGroup(tabKey));
+    }
     btn.style.display = isPermitted ? 'inline-flex' : 'none';
     if (isPermitted) {
       permittedCount++;
+      permittedKeys.push(tabKey);
       if (!firstAllowedTab) {
         firstAllowedTab = tabKey;
         firstAllowedBtn = btn;
       }
+    }
+  });
+  const groupCounts = computeAdminGroupCounts(permittedKeys);
+  bar.querySelectorAll('[data-ag-count]').forEach(span => {
+    const gk = span.getAttribute('data-ag-count');
+    if (gk && Object.prototype.hasOwnProperty.call(groupCounts, gk)) {
+      span.textContent = String(groupCounts[gk]);
+    }
+  });
+  bar.querySelectorAll('.rp-admin-group-btn').forEach(gbtn => {
+    const gk = gbtn.getAttribute('data-admin-group-filter');
+    if (gk && gk !== 'all') {
+      gbtn.style.display = (groupCounts[gk] || 0) > 0 ? 'inline-flex' : 'none';
     }
   });
   const countBadge = document.getElementById('admin-main-subtab-count');
@@ -847,8 +867,11 @@ export function applyAdminTabPermissions() {
   if (permittedCount === 0) {
     document.querySelectorAll('#view-admin .admin-tab-body').forEach(b => { b.style.display = 'none'; });
     bar.querySelectorAll('.subtab-btn').forEach(b => b.classList.remove('active'));
-  } else if ((!activeBtn || activeBtn.style.display === 'none') && firstAllowedTab) {
+  } else if ((!activeBtn || activeBtn.dataset.permHidden === '1') && firstAllowedTab) {
     switchAdminTab(firstAllowedTab, firstAllowedBtn);
+  }
+  if (typeof window.filterAdminModuleTabs === 'function') {
+    window.filterAdminModuleTabs();
   }
   if (typeof window.initAdminSubtabsHorizontalScroll === 'function') {
     window.initAdminSubtabsHorizontalScroll();
@@ -857,6 +880,68 @@ export function applyAdminTabPermissions() {
     requestAnimationFrame(window.updateAdminSubtabsScrollButtons);
   }
 }
+
+window._activeAdminModuleGroup = window._activeAdminModuleGroup || 'all';
+
+window.setAdminModuleGroupFilter = function(groupKey, btn) {
+  const nextGroup = String(groupKey || 'all').trim().toLowerCase() || 'all';
+  window._activeAdminModuleGroup = nextGroup;
+  const bar = document.getElementById('admin-module-group-tabs');
+  if (bar) {
+    bar.querySelectorAll('.rp-admin-group-btn').forEach(b => b.classList.remove('active'));
+    const target = btn || bar.querySelector(`.rp-admin-group-btn[data-admin-group-filter="${nextGroup}"]`);
+    if (target) target.classList.add('active');
+  }
+  if (typeof window.filterAdminModuleTabs === 'function') {
+    window.filterAdminModuleTabs();
+  }
+};
+
+window.filterAdminModuleTabs = function() {
+  const bar = document.getElementById('admin-main-subtab-bar');
+  if (!bar) return 0;
+  const searchInput = document.getElementById('admin-module-search-input');
+  const clearBtn = document.getElementById('admin-module-search-clear');
+  const emptyEl = document.getElementById('admin-module-empty-msg');
+  const countBadge = document.getElementById('admin-main-subtab-count');
+  const query = searchInput ? String(searchInput.value || '') : '';
+  const activeGroup = String(window._activeAdminModuleGroup || 'all').toLowerCase();
+  if (clearBtn) clearBtn.hidden = query.trim().length === 0;
+
+  let totalPermitted = 0;
+  let visibleCount = 0;
+  bar.querySelectorAll('#admin-main-subtabs-track .subtab-btn[data-admin-subtab]').forEach(btn => {
+    const key = btn.getAttribute('data-admin-subtab') || '';
+    const isPermHidden = btn.dataset.permHidden === '1';
+    if (isPermHidden) {
+      btn.style.display = 'none';
+      return;
+    }
+    totalPermitted += 1;
+    const label = String(btn.textContent || '').trim();
+    const matched = matchesAdminModuleFilter({
+      subtabKey: key,
+      label,
+      activeGroup,
+      query
+    });
+    btn.style.display = matched ? 'inline-flex' : 'none';
+    if (matched) visibleCount += 1;
+  });
+
+  if (countBadge) {
+    countBadge.textContent = (activeGroup === 'all' && !query.trim())
+      ? `${totalPermitted} Module${totalPermitted === 1 ? '' : 's'}`
+      : `${visibleCount} of ${totalPermitted} Modules`;
+  }
+  if (emptyEl) {
+    emptyEl.style.display = totalPermitted > 0 && visibleCount === 0 ? 'block' : 'none';
+  }
+  if (typeof window.updateAdminSubtabsScrollButtons === 'function') {
+    requestAnimationFrame(window.updateAdminSubtabsScrollButtons);
+  }
+  return visibleCount;
+};
 
 window.updateAdminSubtabsScrollButtons = function() {
   const track = document.getElementById('admin-main-subtabs-track');
@@ -1071,7 +1156,7 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
   try { portalHooks.emit('afterAdminTabSwitch', subTab, btn); } catch (_hk) {}
 }
 
-export function triggerAdminRenderer(subTab) {
+export function triggerAdminRenderer(subTab, isBackgroundRefresh = false) {
   if (subTab === 'batch-discussion') {
     populateAllBatchSelectDropdowns();
     if (typeof renderAdminBatchDiscussionBoard === 'function') renderAdminBatchDiscussionBoard();
@@ -1114,17 +1199,28 @@ export function triggerAdminRenderer(subTab) {
   if (subTab === 'logs') renderAdminLogs();
   if (subTab === 'subtabs') renderAdminSubtabsTable();
   if (subTab === 'evaluation') {
-    populateEvalCategoryDropdown();
-    if (typeof window.switchAdminInnerSubtab === 'function') {
-      window.switchAdminInnerSubtab('evaluation', 'builder', true);
-    }
-    if (typeof window.startNewEvaluationRuleDraft === 'function') {
-      window.startNewEvaluationRuleDraft({ silent: true, skipScroll: true });
-    } else {
-      loadSelectedEvaluationRulesIntoForm();
-    }
-    if (typeof window.toggleAdminEvalFullParameters === 'function') {
-      window.toggleAdminEvalFullParameters(true);
+    const activeEvalSubBtn = document.querySelector('.admin-evaluation-sub-btn.active');
+    const activeEvalSub = activeEvalSubBtn ? (activeEvalSubBtn.getAttribute('data-sub') || 'builder') : 'builder';
+    const customNameEl = document.getElementById('eval-custom-exam-name');
+    const isActivelyEditingRule = Boolean(
+      customNameEl && (customNameEl.dataset.editingRuleKey || (customNameEl.dataset.createNewMode === 'true' && String(customNameEl.value || '').trim()))
+    );
+    if (!isBackgroundRefresh) {
+      populateEvalCategoryDropdown();
+      if (typeof window.switchAdminInnerSubtab === 'function') {
+        window.switchAdminInnerSubtab('evaluation', activeEvalSub === 'saved' ? 'saved' : 'builder', true);
+      }
+      if (!isActivelyEditingRule && typeof window.startNewEvaluationRuleDraft === 'function') {
+        window.startNewEvaluationRuleDraft({ silent: true, skipScroll: true });
+      } else if (!isActivelyEditingRule) {
+        loadSelectedEvaluationRulesIntoForm();
+      }
+      if (typeof window.toggleAdminEvalFullParameters === 'function') {
+        window.toggleAdminEvalFullParameters(true);
+      }
+    } else if (!isActivelyEditingRule && typeof window.handleEvalCategoryChange === 'function') {
+      // Refresh dropdown rule list silently on background sync without changing active inner subtab
+      window.handleEvalCategoryChange();
     }
     renderAdminEvaluationRulesTable();
     const ruleKeysCount = portalState.allEvaluationRules ? Object.keys(portalState.allEvaluationRules).length : 0;
@@ -1132,7 +1228,13 @@ export function triggerAdminRenderer(subTab) {
       window.ensureEvaluationRulesHydrated('').then(() => {
         if (portalState.activeTab === 'admin') {
           try {
-            populateEvalCategoryDropdown();
+            const curNameEl = document.getElementById('eval-custom-exam-name');
+            const editingNow = Boolean(
+              curNameEl && (curNameEl.dataset.editingRuleKey || (curNameEl.dataset.createNewMode === 'true' && String(curNameEl.value || '').trim()))
+            );
+            if (!editingNow && typeof window.handleEvalCategoryChange === 'function') {
+              window.handleEvalCategoryChange();
+            }
             renderAdminEvaluationRulesTable();
           } catch (_reErr) {}
         }

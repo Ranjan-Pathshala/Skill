@@ -24,6 +24,7 @@ import { prewarmPdfJs } from '../utils/lazyScripts.ts';
 import { ensureAdminViewMounted, isAdminViewMounted, prewarmAdminViewChunk } from '../templates/mountShell.ts';
 import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage } from '../utils/loadingStability.ts';
 import { evaluatePasswordStrength } from '../utils/uxEnhancements.ts';
+import { matchesNavigationQuery } from '../utils/navOrganizer.ts';
 
 let _mfaResendCountdownTimer = null;
 let _mfaResendRemainingSec = 0;
@@ -458,6 +459,7 @@ export function applyStudentPortalTabPermissions() {
       const t = String(btn.getAttribute('data-tab') || '').toLowerCase().trim();
       if (!t || t === 'admin' || t === 'analytics') {
         if (t === 'admin' || t === 'analytics') {
+          btn.dataset.permHidden = isAdminOrSuper ? '0' : '1';
           btn.style.display = isAdminOrSuper ? 'flex' : 'none';
           const adminLi = btn.closest('li');
           if (adminLi) adminLi.style.display = isAdminOrSuper ? '' : 'none';
@@ -466,6 +468,7 @@ export function applyStudentPortalTabPermissions() {
         return;
       }
       const isAllowed = allowed.has(t);
+      btn.dataset.permHidden = isAllowed ? '0' : '1';
       btn.style.display = isAllowed ? 'flex' : 'none';
       const parentLi = btn.closest('li');
       if (parentLi) parentLi.style.display = isAllowed ? '' : 'none';
@@ -477,6 +480,7 @@ export function applyStudentPortalTabPermissions() {
       navBtns.forEach(btn => {
         const t = String(btn.getAttribute('data-tab') || '').toLowerCase().trim();
         if (t === 'admin' || t === 'analytics') return;
+        btn.dataset.permHidden = '0';
         btn.style.display = 'flex';
         const parentLi = btn.closest('li');
         if (parentLi) parentLi.style.display = '';
@@ -484,35 +488,129 @@ export function applyStudentPortalTabPermissions() {
     }
 
     // Hide empty category dividers whose section has zero visible tab buttons
-    if (authTabsList) {
-      const children = Array.from(authTabsList.children);
-      for (let i = 0; i < children.length; i++) {
-        const el = children[i];
-        if (!el.classList || !el.classList.contains('nav-category-divider')) continue;
-        if (el.id === 'admin-nav-category-divider') {
-          el.style.display = isAdminOrSuper ? 'flex' : 'none';
-          continue;
-        }
-        let hasVisibleInSection = false;
-        for (let j = i + 1; j < children.length; j++) {
-          const next = children[j];
-          if (next.classList && next.classList.contains('nav-category-divider')) break;
-          if (next.style.display !== 'none' && next.querySelector('.nav-tab-btn')) {
-            hasVisibleInSection = true;
-            break;
-          }
-        }
-        el.style.display = hasVisibleInSection ? 'flex' : 'none';
-      }
+    syncWorkspaceNavDividers(authTabsList, isAdminOrSuper);
+
+    // Re-apply active quick-jump search query if one is typed
+    const searchInput = document.getElementById('nav-menu-search-input');
+    if (searchInput && searchInput.value.trim()) {
+      filterWorkspaceNavMenu(searchInput.value);
     }
   } catch (permErr) {
     console.warn('[RP Skill] applyStudentPortalTabPermissions fail-safe:', permErr);
     document.querySelectorAll('#menu-authenticated-tabs-list .nav-tab-btn').forEach(btn => {
       const t = String(btn.getAttribute('data-tab') || '').toLowerCase().trim();
       if (t === 'admin' || t === 'analytics') return;
+      btn.dataset.permHidden = '0';
       btn.style.display = 'flex';
       const parentLi = btn.closest('li');
       if (parentLi) parentLi.style.display = '';
+    });
+  }
+}
+
+function syncWorkspaceNavDividers(authTabsList, isAdminOrSuper) {
+  if (!authTabsList) return;
+  const children = Array.from(authTabsList.children);
+  for (let i = 0; i < children.length; i++) {
+    const el = children[i];
+    if (!el.classList || !el.classList.contains('nav-category-divider')) continue;
+    let hasVisibleInSection = false;
+    for (let j = i + 1; j < children.length; j++) {
+      const next = children[j];
+      if (next.classList && next.classList.contains('nav-category-divider')) break;
+      if (next.style.display !== 'none' && next.querySelector('.nav-tab-btn')) {
+        hasVisibleInSection = true;
+        break;
+      }
+    }
+    if (el.id === 'admin-nav-category-divider') {
+      el.style.display = isAdminOrSuper && hasVisibleInSection ? 'flex' : 'none';
+      continue;
+    }
+    el.style.display = hasVisibleInSection ? 'flex' : 'none';
+  }
+}
+
+export function filterWorkspaceNavMenu(rawQuery) {
+  const authTabsList = document.getElementById('menu-authenticated-tabs-list');
+  if (!authTabsList) return 0;
+  const q = String(rawQuery || '').trim();
+  const clearBtn = document.getElementById('nav-menu-search-clear');
+  if (clearBtn) clearBtn.hidden = q.length === 0;
+
+  const roleStr = String(portalState.currentUser?.role || portalState.currentUser?.Role || 'user').toLowerCase().trim();
+  const isAdminOrSuper = roleStr === 'admin' || roleStr === 'superadmin';
+
+  const navBtns = Array.from(authTabsList.querySelectorAll('.nav-tab-btn'));
+  let matchCount = 0;
+  navBtns.forEach(btn => {
+    const tabKey = String(btn.getAttribute('data-tab') || '').toLowerCase().trim();
+    const isPermHidden = btn.dataset.permHidden === '1'
+      || ((tabKey === 'admin' || tabKey === 'analytics') && !isAdminOrSuper);
+    const parentLi = btn.closest('li');
+    if (isPermHidden) {
+      btn.style.display = 'none';
+      if (parentLi) parentLi.style.display = 'none';
+      return;
+    }
+    const label = String(btn.textContent || '').trim();
+    const matched = matchesNavigationQuery(label, tabKey, q);
+    btn.style.display = matched ? 'flex' : 'none';
+    if (parentLi) parentLi.style.display = matched ? '' : 'none';
+    if (matched) matchCount += 1;
+  });
+
+  syncWorkspaceNavDividers(authTabsList, isAdminOrSuper);
+
+  const emptyEl = document.getElementById('nav-menu-search-empty');
+  if (emptyEl) {
+    emptyEl.style.display = q.length > 0 && matchCount === 0 ? 'block' : 'none';
+  }
+  return matchCount;
+}
+
+export function clearWorkspaceNavMenuSearch(focusInput = false) {
+  const input = document.getElementById('nav-menu-search-input');
+  if (input) {
+    input.value = '';
+    if (focusInput) {
+      try { input.focus(); } catch (_e) {}
+    }
+  }
+  return filterWorkspaceNavMenu('');
+}
+
+if (typeof window !== 'undefined') {
+  window.filterWorkspaceNavMenu = filterWorkspaceNavMenu;
+  window.clearWorkspaceNavMenuSearch = clearWorkspaceNavMenuSearch;
+  if (!window.__rpNavSearchBound) {
+    window.__rpNavSearchBound = true;
+    document.addEventListener('input', (e) => {
+      if (e.target && e.target.id === 'nav-menu-search-input') {
+        filterWorkspaceNavMenu(e.target.value);
+      }
+    });
+    document.addEventListener('click', (e) => {
+      const clearTarget = e.target && e.target.closest ? e.target.closest('#nav-menu-search-clear') : null;
+      if (clearTarget) {
+        e.preventDefault();
+        e.stopPropagation();
+        clearWorkspaceNavMenuSearch(true);
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (!e || e.isComposing || e.keyCode === 229 || !e.key) return;
+      if (!e.target || e.target.id !== 'nav-menu-search-input') return;
+      if (e.key === 'Escape') {
+        clearWorkspaceNavMenuSearch(false);
+        e.target.blur();
+      } else if (e.key === 'Enter') {
+        const firstVisible = document.querySelector('#menu-authenticated-tabs-list li:not([style*="display: none"]) .nav-tab-btn');
+        if (firstVisible) {
+          e.preventDefault();
+          firstVisible.click();
+        }
+      }
     });
   }
 }
@@ -3655,6 +3753,19 @@ window.initExpandableSearchControls = function (rootEl) {
       input.setAttribute('data-form-type', 'other');
       if (!input.getAttribute('name')) {
         input.setAttribute('name', `rp_q_${id.replace(/[^a-zA-Z0-9_]/g, '_')}`);
+      }
+
+      // Skip double-wrapping inputs that already use the full-width .rp-search-wrap layout
+      // (avoids shrinking the input to 380px and stranding the '/' <kbd> hint on the far right).
+      if (input.closest && input.closest('.rp-search-wrap')) {
+        const rawPhExisting = input.getAttribute('placeholder') || '';
+        if (/^🔍\s*/.test(rawPhExisting)) {
+          input.setAttribute('placeholder', rawPhExisting.replace(/^🔍\s*/, ''));
+        }
+        if (typeof window.syncCatalogSearchClearBtn === 'function') {
+          window.syncCatalogSearchClearBtn(input);
+        }
+        return;
       }
 
       // Remove any legacy #clear-<id> span already injected by injectClearIconsToInputs()

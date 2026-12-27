@@ -503,9 +503,15 @@ function initPwaAndMobileDateEnhancers(): void {
         },
         set(val: string) {
           desc.set!.call(this, val);
-          const t = this.type;
-          if (t === 'date' || t === 'month' || t === 'datetime-local') {
-            syncSingleDateInput(this);
+          try {
+            if (this && typeof this === 'object') {
+              const t = this.type;
+              if (t === 'date' || t === 'month' || t === 'datetime-local') {
+                syncSingleDateInput(this);
+              }
+            }
+          } catch {
+            // ignore non-standard input receiver quirks on mobile browsers
           }
         },
       });

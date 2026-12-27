@@ -493,10 +493,18 @@ export function onTypingMediumSelected() {
             window._rpTypingRulesHydratedOnce = true;
             examSelect.innerHTML = '<option value="" disabled selected>Loading evaluation rules...</option>';
             window.ensureEvaluationRulesHydrated('').then(() => {
+              const hasAnyNow = Object.keys(portalState.allEvaluationRules || {}).length > 0;
+              if (!hasAnyNow) {
+                window._rpTypingRulesHydratedOnce = false;
+              }
+              if (typeof window.renderTypingRuleQuickPresets === 'function') {
+                window.renderTypingRuleQuickPresets();
+              }
               if (portalState.selectedTypingMedium && !portalState.selectedTypingExam) {
                 onTypingMediumSelected();
               }
             }).catch(() => {
+              window._rpTypingRulesHydratedOnce = false;
               const selNow = document.getElementById('typing-select-exam');
               if (selNow && selNow.options.length <= 1) {
                 selNow.innerHTML = '<option value="" disabled selected>No evaluation rules available</option>';
@@ -1760,9 +1768,9 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
           ` : ''}
           <div class="${splitClass}">
             <div id="test-reference-display">
-              <div class="rp-typing-pane-head" style="font-weight: 700; font-size: 12px; color: var(--secondary); border-bottom: 1px solid var(--border); padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap;">
+              <div class="rp-typing-pane-head" style="font-weight: 700; font-size: 12px; color: var(--secondary); border-bottom: 1px solid var(--border); padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; min-width: 0;">
                 <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><i class="fa-solid fa-file-lines" style="color: var(--primary);"></i> Master Passage</span>
-                <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap;">
+                <div style="display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 100%; flex-wrap: wrap;">
                   <button type="button" id="test-live-highlight-toggle-btn" class="btn btn-sm btn-secondary" onclick="toggleActiveTestWordHighlight()" style="padding: 2px 8px; min-height: 24px; font-size: 11px; font-weight: 700;" title="Toggle live word highlight On/Off">
                     Highlight: ${rules.highlightMode === 'on' ? 'On' : 'Off'}
                   </button>
@@ -1779,11 +1787,11 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
             </div>
 
             <div class="rp-typing-input-pane">
-              <div class="rp-typing-pane-head" style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px; flex-wrap: wrap;">
+              <div class="rp-typing-pane-head" style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px; flex-wrap: wrap; min-width: 0;">
                 <span><i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Your Typing Area</span>
-                <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap;">
+                <div style="display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 100%; flex-wrap: wrap;">
                   <span id="test-para-align-warning" style="display: none; font-size: 10.5px; font-weight: 800; color: #b45309; background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.35); padding: 1px 7px; border-radius: 999px;"></span>
-                  <select id="test-hindi-keyboard-layout-select" class="form-control" onchange="setActiveHindiKeyboardLayout(this.value)" aria-label="Keyboard layout mode" title="In-browser Hindi keyboard layout remapper (SSC Remington GAIL / Kruti Dev 010 / InScript)" style="width: auto; min-height: 24px; height: 26px; padding: 1px 7px; font-size: 11px; font-weight: 700; margin: 0;">
+                  <select id="test-hindi-keyboard-layout-select" class="form-control" onchange="setActiveHindiKeyboardLayout(this.value)" aria-label="Keyboard layout mode" title="In-browser Hindi keyboard layout remapper (SSC Remington GAIL / Kruti Dev 010 / InScript)" style="width: auto; max-width: 100%; min-width: 0; min-height: 24px; height: 26px; padding: 1px 7px; font-size: 11px; font-weight: 700; margin: 0;">
                     <option value="system" ${normalizeHindiKeyboardLayout(portalState.activeHindiKeyboardLayout) === 'system' ? 'selected' : ''}>KB: System IME</option>
                     <option value="remington_gail" ${normalizeHindiKeyboardLayout(portalState.activeHindiKeyboardLayout) === 'remington_gail' ? 'selected' : ''}>KB: Remington GAIL (हिंदी)</option>
                     <option value="krutidev_010" ${normalizeHindiKeyboardLayout(portalState.activeHindiKeyboardLayout) === 'krutidev_010' ? 'selected' : ''}>KB: Kruti Dev 010 (हिंदी)</option>
@@ -1844,6 +1852,9 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
         userInputElem.style.setProperty('overflow-y', 'scroll', 'important');
         userInputElem.style.scrollbarWidth = 'auto';
         userInputElem.classList.add('rp-visible-scrollbar');
+        if (typeof window.hardenExamInputAgainstMobileAssist === 'function') {
+          window.hardenExamInputAgainstMobileAssist(userInputElem);
+        }
         if (typeof window.applyBlindTypingMaskToInput === 'function') {
           window.applyBlindTypingMaskToInput(Boolean(window._rpBlindTypingModeEnabled));
         }
@@ -2124,9 +2135,13 @@ export function toggleActiveTestWordHighlight() {
 window.toggleActiveTestWordHighlight = toggleActiveTestWordHighlight;
 
 export function handleTestKeyDown(event) {
+  if (!event) return;
   if (portalState.isTestPaused) {
     event.preventDefault();
     updateLiveTypingStatusBar('Paused');
+    return;
+  }
+  if (event.isComposing || event.keyCode === 229 || event.key === 'Unidentified' || (event.target && event.target.dataset && event.target.dataset.rpComposing === '1')) {
     return;
   }
 
@@ -2723,6 +2738,7 @@ function _ensureCatalogSearchSlashShortcut() {
       if (typeof document === 'undefined' || window._rpCatalogSlashBound) return;
       window._rpCatalogSlashBound = true;
       document.addEventListener('keydown', (ev) => {
+        if (!ev || ev.isComposing || ev.keyCode === 229 || !ev.key) return;
         const target = ev.target;
         const tag = target && target.tagName ? target.tagName.toUpperCase() : '';
         // #15 Smart catalog "Reset Only Search": Escape inside any of the 7 catalog search boxes clears only search text
@@ -3236,11 +3252,17 @@ export async function startPitmanTest(item, overrideRuleKey) {
 
           <div class="rp-pitman-input-pane">
             <textarea id="test-user-input" 
-                    class="form-control" 
+                    class="form-control rp-exam-no-assist" 
                     spellcheck="false" 
                     autocorrect="off" 
-                    autocapitalize="off" 
+                    autocapitalize="none" 
                     autocomplete="off" 
+                    writingsuggestions="false"
+                    translate="no"
+                    data-gramm="false"
+                    data-gramm_editor="false"
+                    data-enable-grammarly="false"
+                    inputmode="text"
                     style="font-family: 'Segoe UI', monospace;" 
                     placeholder="Type your shorthand transcription here..." 
                     oninput="handleTypingInputProgress()"
@@ -3259,7 +3281,12 @@ export async function startPitmanTest(item, overrideRuleKey) {
       document.documentElement.style.setProperty('--mobile-test-font-size', initPitmanFontSize + 'px');
       const pitmanInputEl = document.getElementById('test-user-input');
       const pitmanStageEl = document.getElementById('test-photo-stage');
-      if (pitmanInputEl) pitmanInputEl.style.setProperty('font-size', initPitmanFontSize + 'px', 'important');
+      if (pitmanInputEl) {
+        pitmanInputEl.style.setProperty('font-size', initPitmanFontSize + 'px', 'important');
+        if (typeof window.hardenExamInputAgainstMobileAssist === 'function') {
+          window.hardenExamInputAgainstMobileAssist(pitmanInputEl);
+        }
+      }
       enableActiveExamScrollbarOnlyMode([pitmanStageEl, pitmanInputEl]);
       resetTestPhotoZoom({ silent: true });
       const fontSizeBadge = document.getElementById('test-header-font-size-badge');
@@ -12747,6 +12774,15 @@ export function renderTypingStep2RuleCards() {
     examSelect.style.display = 'none';
 
     const typingKeys = window.getSectionEvaluationRuleKeys('typingtest');
+    if (typingKeys.length === 0 && typeof window.ensureEvaluationRulesHydrated === 'function' && (Date.now() - (window._rpLastStep2HydrateAt || 0) > 8000)) {
+      window._rpLastStep2HydrateAt = Date.now();
+      window.ensureEvaluationRulesHydrated('').then(() => {
+        const afterKeys = typeof window.getSectionEvaluationRuleKeys === 'function' ? window.getSectionEvaluationRuleKeys('typingtest') : [];
+        if (afterKeys.length > 0 && document.getElementById('typing-step-2')?.style.display !== 'none') {
+          renderTypingStep2RuleCards();
+        }
+      }).catch(() => {});
+    }
     const initialPinnedList = typeof window.getPinnedEvaluationRules === 'function' ? window.getPinnedEvaluationRules() : [];
     const typingRuleEntries = typingKeys.map(k => {
       const r = portalState.allEvaluationRules[k] || {};
@@ -12910,6 +12946,16 @@ window.populateEphemeralPresetRulesDropdown = function() {
     if (!loaderSel) return;
 
     const typingKeys = window.getSectionEvaluationRuleKeys('typingtest');
+    if (typingKeys.length === 0 && typeof window.ensureEvaluationRulesHydrated === 'function' && (Date.now() - (window._rpLastEphHydrateAt || 0) > 8000)) {
+      window._rpLastEphHydrateAt = Date.now();
+      window.ensureEvaluationRulesHydrated('').then(() => {
+        const mNow = document.getElementById('learning-ephemeral-rule-modal');
+        const afterKeys = typeof window.getSectionEvaluationRuleKeys === 'function' ? window.getSectionEvaluationRuleKeys('typingtest') : [];
+        if (mNow && mNow.style.display !== 'none' && afterKeys.length > 0) {
+          window.populateEphemeralPresetRulesDropdown();
+        }
+      }).catch(() => {});
+    }
 
     loaderSel.innerHTML = '<option value="">-- Choose Uploaded Typing Rule or Enter Custom Rule --</option>' +
       typingKeys.map(k => {

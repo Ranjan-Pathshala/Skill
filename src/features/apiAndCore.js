@@ -1168,6 +1168,15 @@ export async function ensureEvaluationRulesHydrated(requiredRuleKey = '') {
               _syncEvalRulesCaches({ ...(portalState.allEvaluationRules || {}), ...finalMap });
             }
           }
+          try {
+            if (typeof window.renderTypingRuleQuickPresets === 'function') window.renderTypingRuleQuickPresets();
+            if (portalState.activeTab === 'admin') {
+              const curNameEl = document.getElementById('eval-custom-exam-name');
+              const editingNow = Boolean(curNameEl && (curNameEl.dataset.editingRuleKey || (curNameEl.dataset.createNewMode === 'true' && String(curNameEl.value || '').trim())));
+              if (!editingNow && typeof window.handleEvalCategoryChange === 'function') window.handleEvalCategoryChange();
+              if (typeof window.renderAdminEvaluationRulesTable === 'function') window.renderAdminEvaluationRulesTable();
+            }
+          } catch (_notifyErr) {}
         } catch (_erErr) {
         } finally {
           _inFlightEvalRulesHydration = null;
@@ -6517,7 +6526,7 @@ window.resetEvaluationRuleFormBlank = function(keepNewMode = false) {
 window.startNewEvaluationRuleDraft = function(opts = {}) {
   const silent = Boolean(opts && opts.silent);
   const skipScroll = Boolean(opts && opts.skipScroll);
-  if (typeof window.switchAdminInnerSubtab === 'function') {
+  if (!silent && typeof window.switchAdminInnerSubtab === 'function') {
     const builderCard = document.getElementById('admin-eval-builder-card');
     if (builderCard && builderCard.style.display === 'none') {
       window.switchAdminInnerSubtab('evaluation', 'builder');
@@ -8425,8 +8434,18 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
       const curTab = String(portalState.activeTab || '').toLowerCase();
       if (action === 'getPublicStats' && typeof window.applyPublicFooterStats === 'function') {
         window.applyPublicFooterStats(res);
-      } else if (action === 'getEvaluationRules' && res.rules && typeof portalState.allEvaluationRules === 'object') {
-        portalState.allEvaluationRules = res.rules;
+      } else if (action === 'getEvaluationRules') {
+        const incomingRules = res.rulesMap || res.evaluationRulesMap || res.rules;
+        if (incomingRules && typeof incomingRules === 'object' && !Array.isArray(incomingRules)) {
+          _syncEvalRulesCaches({ ...(portalState.allEvaluationRules || {}), ...incomingRules });
+          if (typeof window.renderTypingRuleQuickPresets === 'function') window.renderTypingRuleQuickPresets();
+          if (curTab === 'admin') {
+            const curNameEl = document.getElementById('eval-custom-exam-name');
+            const editingNow = Boolean(curNameEl && (curNameEl.dataset.editingRuleKey || (curNameEl.dataset.createNewMode === 'true' && String(curNameEl.value || '').trim())));
+            if (!editingNow && typeof window.handleEvalCategoryChange === 'function') window.handleEvalCategoryChange();
+            if (typeof window.renderAdminEvaluationRulesTable === 'function') window.renderAdminEvaluationRulesTable();
+          }
+        }
       } else if (action === 'getLiveClasses' && curTab === 'admin' && typeof window.loadAdminLiveClasses === 'function') {
         window._rpAdminLiveClassesLastFetchedAt = Date.now();
       } else if (action === 'getBooks' && curTab === 'books' && typeof window.renderBookStoreView === 'function') {

@@ -1178,7 +1178,12 @@ export function launchLearningEphemeralExercise() {
       const learningBadge = document.getElementById('test-header-font-size-badge');
       if (learningBadge) learningBadge.textContent = fontSize + 'px';
       const learningInput = document.getElementById('test-user-input');
-      if (learningInput) learningInput.style.setProperty('font-size', fontSize + 'px', 'important');
+      if (learningInput) {
+        learningInput.style.setProperty('font-size', fontSize + 'px', 'important');
+        if (typeof window.hardenExamInputAgainstMobileAssist === 'function') {
+          window.hardenExamInputAgainstMobileAssist(learningInput);
+        }
+      }
       const learningPassage = document.getElementById('test-material-passage-text');
       if (learningPassage) learningPassage.style.setProperty('font-size', fontSize + 'px', 'important');
       if (typeof window.enableActiveExamScrollbarOnlyMode === 'function') {
@@ -1437,8 +1442,14 @@ export function speakLearningStudioCurrentWordAndStroke(mode) {
       }
     }
 
+let _lastHighlightedVKeyEl = null;
+let _learningScrollRafId = 0;
+
 export function handleLearningKeyDown(event) {
       if (!event) return;
+      if (event.isComposing || event.keyCode === 229 || event.key === 'Unidentified' || (event.target && event.target.dataset && event.target.dataset.rpComposing === '1')) {
+        return;
+      }
       try {
         if (event.key === 'Backspace' || event.key === 'Delete') {
           const bsSelect = document.getElementById('learning-backspace-select');
@@ -1488,41 +1499,63 @@ export function handleLearningKeyDown(event) {
 export function updateLearningDisplayAndKeyHighlight() {
       const target = window.currentLearningTargetText || '';
       const inputEl = document.getElementById('learning-user-input') || document.getElementById('learning-typing-input');
+      if (inputEl) {
+        if (typeof window.hardenExamInputAgainstMobileAssist === 'function') {
+          window.hardenExamInputAgainstMobileAssist(inputEl);
+        }
+        if (!inputEl.dataset.rpLearnCompBound) {
+          inputEl.dataset.rpLearnCompBound = '1';
+          inputEl.addEventListener('compositionend', () => {
+            if (typeof handleLearningTypingInput === 'function') {
+              setTimeout(() => handleLearningTypingInput(), 0);
+            }
+          });
+        }
+      }
       const typed = inputEl ? inputEl.value : '';
+      const isComposingNow = Boolean(inputEl && inputEl.dataset && inputEl.dataset.rpComposing === '1');
       const display = document.getElementById('learning-target-display');
       const hlMode = (document.getElementById('learning-studio-highlight-select') || document.getElementById('learning-highlight-select'))?.value || 'on';
       const autoScrollMode = (document.getElementById('learning-studio-autoscroll-select') || document.getElementById('learning-autoscroll-select'))?.value || 'on';
 
       let correctChars = 0;
-      let html = '';
-      const escChar = (c) => c === '&' ? '&amp;' : (c === '<' ? '&lt;' : (c === '>' ? '&gt;' : c));
-      if (!target) {
-        html = `<span style="color:var(--text-muted); font-size:15px;">No uploaded touch-typing lesson selected yet. Wait for admin to upload a lesson or paste your own custom text on the setup screen.</span>`;
-      } else {
-        for (let i = 0; i < target.length; i++) {
-          const ch = target[i];
-          const safeCh = escChar(ch);
-          if (i < typed.length) {
-            if (typed[i] === ch) {
-              correctChars++;
-              html += `<span style="color: var(--secondary);">${safeCh}</span>`;
+      const compareLen = Math.min(typed.length, target.length);
+      for (let i = 0; i < compareLen; i++) {
+        if (typed[i] === target[i]) correctChars++;
+      }
+
+      if (!isComposingNow && display) {
+        let html = '';
+        const escChar = (c) => c === '&' ? '&amp;' : (c === '<' ? '&lt;' : (c === '>' ? '&gt;' : c));
+        if (!target) {
+          html = `<span style="color:var(--text-muted); font-size:15px;">No uploaded touch-typing lesson selected yet. Wait for admin to upload a lesson or paste your own custom text on the setup screen.</span>`;
+        } else {
+          for (let i = 0; i < target.length; i++) {
+            const ch = target[i];
+            const safeCh = escChar(ch);
+            if (i < typed.length) {
+              if (typed[i] === ch) {
+                html += `<span style="color: var(--secondary);">${safeCh}</span>`;
+              } else {
+                html += `<span style="color: #e11d48; background: rgba(225, 29, 72, 0.14); text-decoration: underline; border-radius: 3px;">${safeCh}</span>`;
+              }
+            } else if (i === typed.length) {
+              const curDisplay = ch === ' ' ? '&nbsp;' : safeCh;
+              html += hlMode === 'on'
+                ? `<span id="learning-active-char" style="background: var(--primary); color: #fff; padding: 0 2px; border-radius: 3px; box-shadow: 0 1px 4px rgba(79,70,229,0.35);">${curDisplay}</span>`
+                : `<span id="learning-active-char" style="border-bottom: 2px solid var(--primary);">${curDisplay}</span>`;
             } else {
-              html += `<span style="color: #e11d48; background: rgba(225, 29, 72, 0.14); text-decoration: underline; border-radius: 3px;">${safeCh}</span>`;
+              html += `<span style="color: var(--text-muted);">${safeCh}</span>`;
             }
-          } else if (i === typed.length) {
-            const curDisplay = ch === ' ' ? '&nbsp;' : safeCh;
-            html += hlMode === 'on'
-              ? `<span id="learning-active-char" style="background: var(--primary); color: #fff; padding: 0 2px; border-radius: 3px; box-shadow: 0 1px 4px rgba(79,70,229,0.35);">${curDisplay}</span>`
-              : `<span id="learning-active-char" style="border-bottom: 2px solid var(--primary);">${curDisplay}</span>`;
-          } else {
-            html += `<span style="color: var(--text-muted);">${safeCh}</span>`;
           }
         }
-      }
-      if (display) {
         display.innerHTML = html;
         if (autoScrollMode === 'on') {
+          if (_learningScrollRafId && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(_learningScrollRafId);
+          }
           const scrollActiveLineIntoView = () => {
+            _learningScrollRafId = 0;
             const activeCharEl = document.getElementById('learning-active-char');
             if (!activeCharEl || !display) return;
             const dispRect = display.getBoundingClientRect();
@@ -1532,15 +1565,15 @@ export function updateLearningDisplayAndKeyHighlight() {
             const lineH = Math.max(charRect.height, 20);
             const viewTop = display.scrollTop;
             const viewBottom = viewTop + display.clientHeight;
-            // Keep at least ~1.4 lines below active character visible so the next line auto-appears cleanly
             const nextLineBuffer = Math.min(display.clientHeight * 0.42, Math.round(lineH * 1.45));
             if (relTop < viewTop + 6 || (relTop + lineH + nextLineBuffer) > viewBottom) {
               display.scrollTop = Math.max(0, relTop - Math.max(8, Math.round(display.clientHeight * 0.22)));
             }
           };
-          scrollActiveLineIntoView();
           if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(scrollActiveLineIntoView);
+            _learningScrollRafId = requestAnimationFrame(scrollActiveLineIntoView);
+          } else {
+            scrollActiveLineIntoView();
           }
         }
       }
@@ -1551,11 +1584,17 @@ export function updateLearningDisplayAndKeyHighlight() {
         progBar.style.width = `${pct}%`;
       }
 
-      document.querySelectorAll('[id^="vkey-"]').forEach(el => {
-        el.style.background = 'var(--surface)';
-        el.style.color = 'var(--secondary)';
-        el.style.transform = 'scale(1)';
-      });
+      if (_lastHighlightedVKeyEl && _lastHighlightedVKeyEl.isConnected) {
+        _lastHighlightedVKeyEl.style.background = 'var(--surface)';
+        _lastHighlightedVKeyEl.style.color = 'var(--secondary)';
+        _lastHighlightedVKeyEl.style.transform = 'scale(1)';
+      } else {
+        document.querySelectorAll('[id^="vkey-"]').forEach(el => {
+          el.style.background = 'var(--surface)';
+          el.style.color = 'var(--secondary)';
+          el.style.transform = 'scale(1)';
+        });
+      }
 
       const nextChar = target[typed.length] || '';
       const keyElem = nextChar ? document.getElementById(getVisualKeyDomId(nextChar)) : null;
@@ -1563,6 +1602,9 @@ export function updateLearningDisplayAndKeyHighlight() {
         keyElem.style.background = 'var(--primary)';
         keyElem.style.color = '#ffffff';
         keyElem.style.transform = 'translateY(-2px) scale(1.06)';
+        _lastHighlightedVKeyEl = keyElem;
+      } else {
+        _lastHighlightedVKeyEl = null;
       }
 
       const nextKeyLabel = nextChar === ' ' ? 'SPACEBAR' : (nextChar || 'Done!');

@@ -1,6 +1,6 @@
 <section id="view-cbttest" class="app-view" style="display: none;">
       <div id="cbt-catalog-container">
-        <div class="card rp-catalog-header-card" data-catalog-tab="cbttest" style="margin-bottom: 16px; padding: 14px 18px; border-top: 4px solid var(--primary); display: flex; flex-direction: column; gap: 12px;">
+        <div class="card rp-catalog-header-card" data-catalog-tab="cbttest" style="margin-bottom: 16px; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px;">
           <div class="rp-catalog-head-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
             <div style="min-width: 0;">
               <h3 style="margin: 0; font-size: 16.5px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
@@ -13,18 +13,18 @@
             </button>
           </div>
           <!-- CBT Smart Revision Toolbar: My Saved MCQs Notebook, Spaced-Repetition Flashcards & Custom 15-Q Mistake Mini-Quiz Builder -->
-          <div style="background: linear-gradient(135deg, #0f172a, #1e1b4b); color: #fff; border-radius: 12px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border: 1px solid rgba(99,102,241,0.35);">
+          <div style="background: var(--background); color: var(--secondary); border-radius: 12px; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border: 1px solid var(--border);">
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-              <span style="font-size: 12.5px; font-weight: 800; color: #a5b4fc;"><i class="fa-solid fa-brain"></i> Smart CBT Revision &amp; Mistake Recovery:</span>
-              <span id="cbt-saved-mcqs-count-pill" style="font-size: 11px; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: rgba(245,158,11,0.2); color: #fbbf24;">0 Saved MCQs</span>
-              <span id="cbt-mistake-bank-count-pill" style="font-size: 11px; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: rgba(244,63,94,0.2); color: #fda4af;">0 Past Mistakes / 50-50 Guesses</span>
+              <span style="font-size: 12.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-brain" style="color: var(--primary); margin-right: 4px;"></i> Smart CBT Revision &amp; Mistake Recovery</span>
+              <span id="cbt-saved-mcqs-count-pill" style="font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; padding: 2px 9px; border-radius: 999px; background: rgba(245,158,11,0.14); color: #b45309; border: 1px solid rgba(245,158,11,0.28);">0 Saved MCQs</span>
+              <span id="cbt-mistake-bank-count-pill" style="font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; padding: 2px 9px; border-radius: 999px; background: rgba(244,63,94,0.12); color: #be123c; border: 1px solid rgba(244,63,94,0.25);">0 Past Mistakes / 50-50 Guesses</span>
             </div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <button type="button" class="btn btn-secondary btn-sm" style="background: rgba(245,158,11,0.18); border-color: rgba(245,158,11,0.45); color: #fde68a; font-size: 11.5px; font-weight: 800;" onclick="openCbtSavedMcqsNotebookModal('bookmarks')">
-                <i class="fa-solid fa-bookmark"></i> My Saved MCQs Notebook
+              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11.5px; font-weight: 700;" onclick="openCbtSavedMcqsNotebookModal('bookmarks')">
+                <i class="fa-solid fa-bookmark" style="color: #d97706;"></i> My Saved MCQs Notebook
               </button>
-              <button type="button" class="btn btn-secondary btn-sm" style="background: rgba(16,185,129,0.18); border-color: rgba(16,185,129,0.45); color: #6ee7b7; font-size: 11.5px; font-weight: 800;" onclick="openCbtSavedMcqsNotebookModal('flashcards')">
-                <i class="fa-solid fa-layer-group"></i> Error Logbook &amp; SRS Flashcards
+              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11.5px; font-weight: 700;" onclick="openCbtSavedMcqsNotebookModal('flashcards')">
+                <i class="fa-solid fa-layer-group" style="color: #059669;"></i> Error Logbook &amp; SRS Flashcards
               </button>
               <button type="button" class="btn btn-primary btn-sm" style="background: linear-gradient(135deg, #e11d48, #ea580c); border: none; font-size: 11.5px; font-weight: 800;" onclick="launchCustomCbtMistakeMiniQuiz(15)">
                 <i class="fa-solid fa-bolt"></i> Build 15-Q Mistake &amp; 50-50 Mini-Quiz

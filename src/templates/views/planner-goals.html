@@ -18,7 +18,7 @@
 
   <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start;">
     <!-- Card 1: Personal Daily Practice Goal & Streak -->
-    <div class="card" id="daily-practice-goal-card" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 14px;">
+    <div class="card" id="daily-practice-goal-card" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; max-width: 100%; overflow: hidden; box-sizing: border-box;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 12px;">
         <div>
           <h4 style="margin: 0; font-size: 15.5px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
@@ -44,7 +44,7 @@
           </div>
         </div>
 
-        <div style="flex: 1; min-width: 190px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;">
+        <div style="flex: 1; min-width: min(100%, 190px); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;">
           <div style="padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border); background: var(--background);">
             <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted);">Words Typed</div>
             <div style="font-size: 15px; font-weight: 800; color: var(--secondary); font-variant-numeric: tabular-nums;"><span id="daily-goal-typed-words">0</span> / <span id="daily-goal-target-words">1,000</span></div>
@@ -87,7 +87,7 @@
     </div>
 
     <!-- Card 2: 7-Day Exam Study Planner & Interactive Checklist -->
-    <div class="card" id="weekly-study-planner-card" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 14px;">
+    <div class="card" id="weekly-study-planner-card" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; max-width: 100%; overflow: hidden; box-sizing: border-box;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 12px;">
         <div style="min-width: 0; flex: 1 1 200px;">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">

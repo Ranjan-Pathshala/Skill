@@ -1,6 +1,6 @@
 <section id="view-learningtyping" class="app-view" style="display: none;">
       <!-- Top Interactive Two-Section Switcher Header -->
-      <div id="learning-view-top-switcher-card" class="card" style="margin-bottom: 16px; padding: 14px 18px; background: linear-gradient(135deg, rgba(37,99,235,0.08), rgba(16,185,129,0.07)); border: 1px solid rgba(37,99,235,0.22);">
+      <div id="learning-view-top-switcher-card" class="card" style="margin-bottom: 16px; padding: 14px 18px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
           <div>
             <h3 style="margin: 0; font-size: 17px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
@@ -10,12 +10,12 @@
               Choose <strong>Finger Guide</strong> for guided key drills or <strong>Uploaded Passages</strong> for timed rule practice.
             </p>
           </div>
-          <div class="subtab-bar" id="learning-view-section-tabs" style="margin-bottom: 0; border-bottom: none; padding: 0; width: auto;">
+          <div class="subtab-bar" id="learning-view-section-tabs" style="margin-bottom: 0; width: auto;">
             <button type="button" id="learning-tab-btn-studio" class="subtab-btn" data-learn-sec="studio" onclick="switchLearningTypingSection('studio', this)">
-              <i class="fa-solid fa-keyboard"></i> 1. Finger Guide
+              <i class="fa-solid fa-keyboard"></i> Finger Guide
             </button>
             <button type="button" id="learning-tab-btn-passages" class="subtab-btn" data-learn-sec="passages" onclick="switchLearningTypingSection('passages', this)">
-              <i class="fa-solid fa-sliders"></i> 2. Uploaded Passages
+              <i class="fa-solid fa-sliders"></i> Uploaded Passages
             </button>
           </div>
         </div>
@@ -28,12 +28,12 @@
         </div>
         <h4 style="margin: 0 0 6px 0; font-size: 16.5px; font-weight: 800; color: var(--secondary);">Choose a Practice Mode Above</h4>
         <p style="margin: 0 auto; max-width: 520px; font-size: 12.5px; color: var(--text-muted); line-height: 1.55;">
-          Open <strong>1. Finger Guide</strong> for interactive keystroke placement drills, or <strong>2. Uploaded Passages</strong> for custom timed exercises.
+          Open <strong>Finger Guide</strong> for interactive keystroke placement drills, or <strong>Uploaded Passages</strong> for custom timed exercises.
         </p>
       </div>
 
       <!-- SECTION 1: Interactive Touch-Typing & Finger Guide -->
-      <div id="learning-section-studio-card" class="card" style="display: none; flex-direction: column; gap: 16px; margin-bottom: 18px; border-top: 4px solid var(--primary);">
+      <div id="learning-section-studio-card" class="card" style="display: none; flex-direction: column; gap: 16px; margin-bottom: 18px;">
 
         <!-- SCREEN 1: SETUP & RULES -->
         <div id="learning-studio-screen-setup" style="display: flex; flex-direction: column; gap: 14px;">
@@ -333,7 +333,7 @@
       </div>
 
       <!-- SECTION 2: Uploaded Learning Passages (Timed & Custom Rule Practice) -->
-      <div id="learning-section-passages-card" class="card rp-learning-passages-card rp-catalog-header-card" data-catalog-tab="learningtyping" style="display: none; flex-direction: column; gap: 8px; padding: 14px 16px max(24px, env(safe-area-inset-bottom, 0px)); border-top: 4px solid #10b981; box-shadow: 0 8px 24px var(--shadow);">
+      <div id="learning-section-passages-card" class="card rp-learning-passages-card rp-catalog-header-card" data-catalog-tab="learningtyping" style="display: none; flex-direction: column; gap: 8px; padding: 14px 16px max(24px, env(safe-area-inset-bottom, 0px));">
         <div class="rp-learning-passages-head rp-catalog-head-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
           <div class="rp-learning-passages-title-wrap" style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto;">
             <div style="width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, #10b981, #059669); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 16px; box-shadow: 0 4px 10px rgba(16,185,129,0.25); flex-shrink: 0;">
