@@ -37,6 +37,7 @@ import {
   shouldRetryFailedApiRequest
 } from '../utils/loadingStability.ts';
 import { clearAllMaterialBytesCache } from '../utils/materialCache.ts';
+import { computeBusyRetryWithJitterMs, computeLiveSubmitJitterMs } from '../utils/offlineDraftQueue.ts';
 if (typeof window !== 'undefined') window.formatAlertTitleCase = formatAlertTitleCase;
 
 const _rpDebouncedActionTimers = new Map();
@@ -4978,6 +4979,21 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         }
       }
 
+      // Spread simultaneous Live Test submissions across a short random window so Apps Script locks stay responsive
+      if (
+        action === 'saveTestHistory' &&
+        !skipQueue &&
+        payload &&
+        !payload._liveJitterApplied &&
+        (payload.isLiveTest === true || payload.isLive === true || Boolean(payload.liveTestId))
+      ) {
+        payload._liveJitterApplied = true;
+        const jitterMs = computeLiveSubmitJitterMs(4500);
+        if (jitterMs > 0) {
+          await new Promise(resolve => setTimeout(resolve, jitterMs));
+        }
+      }
+
       const isSwrBgRefresh = Boolean(payload && payload._isSwrBgRefresh);
       const canShortCache = isReadAction && !NON_CACHEABLE_READ_ACTIONS[action] && !payload._bypassCache;
       const readCacheGen = _shortReadCacheGen;
@@ -5580,7 +5596,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               bgSyncIncremented = false;
             }
             const nextPayload = isSafeBusyOpAction ? { ...(payload || {}), _busyRetried: true } : payload;
-            const waitMs = Math.max(Number(result?.retryAfterMs || 0), Math.max(900, delay));
+            const waitMs = computeBusyRetryWithJitterMs(delay, Number(result?.retryAfterMs || 0));
             await new Promise(resolve => setTimeout(resolve, waitMs));
             return _coreApiCall(action, nextPayload, useSilent, Math.max(0, retries - 1), Math.round(delay * 1.4), skipQueue);
           }

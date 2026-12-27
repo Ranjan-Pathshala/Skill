@@ -99,3 +99,33 @@ export function markOfflineSubmissionFailed(
   }
   return next;
 }
+
+/**
+ * Spreads simultaneous Live Test submissions across a small random window
+ * (default 0–5500ms) so Google Apps Script's script lock stays responsive.
+ */
+export function computeLiveSubmitJitterMs(
+  maxJitterMs = 5500,
+  rng: () => number = Math.random,
+): number {
+  const cap = Math.max(0, Math.min(12000, Number(maxJitterMs) || 0));
+  if (cap <= 0) return 0;
+  const r = Math.max(0, Math.min(0.9999, Number(rng()) || 0));
+  return Math.round(r * cap);
+}
+
+/**
+ * Computes randomized exponential backoff for Google Apps Script BUSY/lock responses.
+ */
+export function computeBusyRetryWithJitterMs(
+  baseDelayMs: number,
+  retryAfterMs = 0,
+  rng: () => number = Math.random,
+): number {
+  const serverMin = Math.max(0, Number(retryAfterMs) || 0);
+  const clientMin = Math.max(900, Number(baseDelayMs) || 1200);
+  const r = Math.max(0, Math.min(0.9999, Number(rng()) || 0));
+  const jitter = Math.round(r * 1200);
+  return Math.min(15000, Math.max(serverMin, clientMin) + jitter);
+}
+

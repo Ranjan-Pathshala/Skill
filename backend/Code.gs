@@ -508,6 +508,15 @@ function dispatchPortalAction(action, payload) {
       'updateProfile': true,
       'sendMfaOtp': true
     };
+    var rlCheck = checkGasActionRateLimit_(action, _rpCurrentRequestUserId, payload);
+    if (rlCheck && rlCheck.limited) {
+      return {
+        success: false,
+        rateLimited: true,
+        retryAfterMs: rlCheck.retryAfterMs || 10000,
+        message: rlCheck.message || 'Too many requests in a short time. Please wait a few seconds and try again.'
+      };
+    }
     var reqDedupId = String((payload && payload._requestId) || '').trim();
     var dedupCacheKey = (reqDedupId && WRITE_ACTIONS[action] && !NO_DEDUP_ACTIONS[action])
       ? ('REQ_DEDUP_' + action + '_' + reqDedupId.slice(0, 64))
@@ -18084,7 +18093,7 @@ function handleArchiveOldTestHistoryRows(payload) {
   var daysThreshold = rawDays ? Math.max(15, parseInt(rawDays, 10) || 90) : 90;
   var cutoffMs = Date.now() - (daysThreshold * 86400000);
   var mainSheet = getOrCreateSheet('TEST_HISTORY');
-  var archiveSheet = getOrCreateSheet('TEST_HISTORY_ARCHIVE');
+  var archiveSheet = getArchiveSheetForTab_('TEST_HISTORY_ARCHIVE');
   if (!mainSheet || !archiveSheet) {
     return { success: false, message: 'Unable to access test history or archive data store.' };
   }
@@ -18174,7 +18183,7 @@ function handleArchiveOldActivityLogs(payload) {
   var retentionDays = rawDays ? Math.max(7, parseInt(rawDays, 10) || 90) : 90;
   var cutoffMs = Date.now() - (retentionDays * 86400000);
   var mainSheet = getOrCreateSheet('ACTIVITY_LOGS');
-  var archiveSheet = getOrCreateSheet('ACTIVITY_LOGS_ARCHIVE');
+  var archiveSheet = getArchiveSheetForTab_('ACTIVITY_LOGS_ARCHIVE');
   if (!mainSheet || !archiveSheet) {
     return { success: false, message: 'Unable to access activity logs or archive data store.' };
   }
@@ -20644,7 +20653,7 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
       for (var pk = 0; pk < ranks.length; pk++) {
         if ((Date.now() - partStartMs) > 210000) break;
         try {
-          if (MailApp.getRemainingDailyQuota() <= 5) break;
+          if (MailApp.getRemainingDailyQuota() <= OTP_EMAIL_RESERVE_QUOTA_) break;
         } catch (_pqErr) {}
         var pRow = ranks[pk];
         var pUid = String(pRow.userId || '').trim();
@@ -22949,6 +22958,24 @@ function handleSubmitStudentFeePayment(payload) {
       };
     }
   }
+  // Cross-sheet UTR check: also block a payment reference already used on a book order
+  try {
+    var existingBookOrdersUtr = getSheetData('BOOK_ORDERS') || [];
+    for (var bou = 0; bou < existingBookOrdersUtr.length; bou++) {
+      var bouRow = existingBookOrdersUtr[bou] || {};
+      var bouSt = String(bouRow.Status || '').toUpperCase().trim();
+      if (bouSt === 'REJECTED' || bouSt === 'CANCELLED' || bouSt === 'REFUNDED') continue;
+      var bouRef = String(bouRow.PaymentRef || '').trim().toUpperCase().replace(/\s+/g, '');
+      if (bouRef && bouRef === normUtr) {
+        return {
+          success: false,
+          duplicateUtr: true,
+          existingOrderId: String(bouRow.OrderID || ''),
+          message: 'Duplicate UTR rejected: Transaction ID "' + utr + '" was already used for Book Order ' + (bouRow.OrderID || '-') + ' (' + bouSt + ').'
+        };
+      }
+    }
+  } catch (_bouErr) {}
 
   // Sum previously approved payments for this student + batch (for Installment 2 / Balance tracking)
   var userIdLowFee = userId.toLowerCase();
@@ -27147,6 +27174,19 @@ function handleSubmitBookOrder(payload) {
         return { success: false, duplicateRef: true, message: 'This payment reference / UTR number has already been submitted for another order.' };
       }
     }
+    // Cross-sheet UTR check: also block a payment reference already used in FEE_LEDGER
+    try {
+      var feeLedgerRefs = getSheetData('FEE_LEDGER') || [];
+      for (var fli = 0; fli < feeLedgerRefs.length; fli++) {
+        var flRow = feeLedgerRefs[fli] || {};
+        var flSt = normalizeFeeStatusLabel(flRow.Status);
+        if (flSt === 'Rejected') continue;
+        var flUtr = String(flRow.UTR || '').replace(/\s+/g, '').toLowerCase();
+        if (flUtr && flUtr === refLow) {
+          return { success: false, duplicateRef: true, existingReceiptNo: String(flRow.ReceiptNo || ''), message: 'This payment reference / UTR number was already used for Fee Receipt ' + (flRow.ReceiptNo || '-') + '.' };
+        }
+      }
+    } catch (_flRefErr) {}
     resolvedPayRef = cleanPayRef;
   }
   var rowObj = {
@@ -27210,14 +27250,17 @@ function handleSubmitBookOrder(payload) {
     } catch (_cuErr) {}
   }
 
+  var bookInvoiceNo = generateNextBookInvoiceNo_();
   return {
     success: true,
     orderId: orderId,
+    invoiceNumber: bookInvoiceNo,
     status: initialStatus,
     netAmount: netPrice,
     discountAmount: discountAmount,
     order: {
       orderId: orderId,
+      invoiceNumber: bookInvoiceNo,
       userId: uid,
       userName: rowObj.UserName,
       shippingName: rowObj.UserName,
@@ -27382,6 +27425,16 @@ function handleUpdateBookOrderStatus(payload) {
   }
   if (payload.trackingNumber !== undefined) {
     patch['TrackingNumber'] = sanitizeInput(String(payload.trackingNumber || '-').trim());
+  }
+  if (payload.shippingAddress !== undefined || payload.city !== undefined || payload.pincode !== undefined) {
+    var curOrdStCol = hdrs.indexOf('status');
+    var curOrdStatus = curOrdStCol !== -1 ? String(data[foundRowIdx - 1][curOrdStCol] || '') : '';
+    if (isBookOrderAddressLockedServer_(curOrdStatus)) {
+      return { success: false, addressLocked: true, message: 'Shipping address cannot be edited after the order is ' + curOrdStatus.toUpperCase() + '.' };
+    }
+    if (payload.shippingAddress !== undefined) patch['ShippingAddress'] = sanitizeInput(String(payload.shippingAddress || '-').trim());
+    if (payload.city !== undefined) patch['City'] = sanitizeInput(String(payload.city || '-').trim());
+    if (payload.pincode !== undefined) patch['Pincode'] = String(payload.pincode || '').replace(/\D/g, '').slice(0, 6) || '-';
   }
   setRowNamedColumns(sheet, 'BOOK_ORDERS', foundRowIdx, patch);
   invalidateSheetCache('BOOK_ORDERS');
@@ -28114,7 +28167,10 @@ function processAsyncNotificationQueue() {
     var deferDueToQuota = false;
     try {
       if (job.type === 'email' && payload && payload.to) {
-        if (MailApp.getRemainingDailyQuota() <= 2) {
+        var asyncRemQuota = 0;
+        try { asyncRemQuota = MailApp.getRemainingDailyQuota(); } catch (_arqErr) { asyncRemQuota = 0; }
+        var isCriticalAsync = Boolean(payload.isCritical === true || /otp|password\s*reset|security\s*code|verification/i.test(String(payload.subject || '')));
+        if (asyncRemQuota <= 0 || (!isCriticalAsync && asyncRemQuota <= OTP_EMAIL_RESERVE_QUOTA_)) {
           deferDueToQuota = true;
         } else {
           var mailOpts = {
@@ -29288,7 +29344,7 @@ function getDefaultPeriodicEmailConfigServer_() {
     quarterly: false,
     halfyearly: false,
     yearly: false,
-    criticalReserve: 25,
+    criticalReserve: 35,
     maxPerBatch: 25,
     portalUrl: 'https://ranjanpathshala.github.io',
     lastRunByPeriod: {}
@@ -29327,7 +29383,7 @@ function handleSavePeriodicEmailSettings(payload) {
     if (incoming[p] !== undefined) cfg[p] = Boolean(incoming[p]);
   });
   if (incoming.criticalReserve !== undefined) {
-    cfg.criticalReserve = Math.max(5, Math.min(200, parseInt(incoming.criticalReserve, 10) || 25));
+    cfg.criticalReserve = Math.max(5, Math.min(200, parseInt(incoming.criticalReserve, 10) || 35));
   }
   if (incoming.maxPerBatch !== undefined) {
     cfg.maxPerBatch = Math.max(1, Math.min(100, parseInt(incoming.maxPerBatch, 10) || 25));
@@ -29518,7 +29574,7 @@ function handleProcessEmailQueueBatch(payload) {
   var cfgRes = handleGetPeriodicEmailSettings(payload);
   var cfg = (cfgRes && cfgRes.config) ? cfgRes.config : getDefaultPeriodicEmailConfigServer_();
   var maxBatch = Math.max(1, Math.min(100, parseInt(payload.maxBatch || cfg.maxPerBatch || 25, 10) || 25));
-  var criticalReserve = Math.max(5, Math.min(200, parseInt(cfg.criticalReserve || 25, 10) || 25));
+  var criticalReserve = Math.max(5, Math.min(200, parseInt(cfg.criticalReserve || 35, 10) || 35));
   var remainingQuota = 0;
   try { remainingQuota = MailApp.getRemainingDailyQuota(); } catch (_qErr) { remainingQuota = 0; }
 
@@ -29795,6 +29851,180 @@ function handleGetShiftHandoverNotes(payload) {
   });
   return { success: true, notes: items };
 }
+
+// ============================================================================
+// PURE APPS SCRIPT SCALING HARDENING (QUOTA RESERVE, RATE LIMIT,
+// SEPARATE ARCHIVE SPREADSHEET, INVOICE COUNTER, MASTER CLOCK TRIGGER)
+// ============================================================================
+var OTP_EMAIL_RESERVE_QUOTA_ = 35;
+
+function checkGasActionRateLimit_(action, userId, payload) {
+  var LIMITS = {
+    'login': 20,
+    'signup': 10,
+    'forgetPassword': 8,
+    'sendMfaOtp': 10,
+    'submitBookOrder': 12,
+    'submitStudentFeePayment': 12,
+    'uploadShorthandPad': 15,
+    'sendTelegramAlert': 15,
+    'bulkSaveBookOrderTracking': 8
+  };
+  var maxPerMin = LIMITS[action];
+  if (!maxPerMin) return { limited: false };
+  try {
+    var cache = CacheService.getScriptCache();
+    if (!cache) return { limited: false };
+    var actor = String(userId || (payload && (payload.email || payload.mobile || payload._clientIp)) || 'anon').toLowerCase().replace(/[^a-z0-9@._-]/g, '').slice(0, 48);
+    var minuteBucket = Math.floor(Date.now() / 60000);
+    var rlKey = 'rl_' + action + '_' + actor + '_' + minuteBucket;
+    var curCount = parseInt(cache.get(rlKey) || '0', 10) || 0;
+    if (curCount >= maxPerMin) {
+      return {
+        limited: true,
+        retryAfterMs: 10000,
+        message: 'Too many ' + action + ' requests in a minute. Please wait 10 seconds and try again.'
+      };
+    }
+    cache.put(rlKey, String(curCount + 1), 75);
+  } catch (_rlErr) {
+    // Fail open if CacheService is temporarily unavailable
+  }
+  return { limited: false };
+}
+
+function getArchiveSheetForTab_(sheetName) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var archId = String((props && props.getProperty('ARCHIVE_SPREADSHEET_ID')) || '').trim();
+    if (archId) {
+      var archSs = SpreadsheetApp.openById(archId);
+      if (archSs) {
+        var existing = archSs.getSheetByName(sheetName);
+        if (!existing) {
+          existing = archSs.insertSheet(sheetName);
+          if (SHEET_SCHEMAS && SHEET_SCHEMAS[sheetName]) {
+            existing.getRange(1, 1, 1, SHEET_SCHEMAS[sheetName].length).setValues([SHEET_SCHEMAS[sheetName]]);
+          }
+        }
+        return existing;
+      }
+    }
+  } catch (_archSsErr) {
+    // Fall back safely to current workbook archive tab
+  }
+  return getOrCreateSheet(sheetName);
+}
+
+function ensureSeparateArchiveSpreadsheet_() {
+  var props = PropertiesService.getScriptProperties();
+  var existingId = String(props.getProperty('ARCHIVE_SPREADSHEET_ID') || '').trim();
+  if (existingId) {
+    try {
+      var checkSs = SpreadsheetApp.openById(existingId);
+      if (checkSs) return { success: true, spreadsheetId: existingId, url: checkSs.getUrl(), alreadyConfigured: true };
+    } catch (_e) {}
+  }
+  var newSs = SpreadsheetApp.create('RP_Skill_Archive_DB');
+  props.setProperty('ARCHIVE_SPREADSHEET_ID', newSs.getId());
+  return { success: true, spreadsheetId: newSs.getId(), url: newSs.getUrl(), alreadyConfigured: false };
+}
+
+function isBookOrderAddressLockedServer_(status) {
+  var st = String(status || '').toUpperCase().trim();
+  return st === 'PACKED' || st === 'SHIPPED' || st === 'IN_TRANSIT' || st === 'DELIVERED' || st === 'RTO' || st === 'RETURNED' || st === 'REFUNDED';
+}
+
+function generateNextBookInvoiceNo_() {
+  var year = String(new Date().getFullYear());
+  var key = 'BOOK_INVOICE_COUNTER_' + year;
+  var nextNum = 1;
+  try {
+    var rows = getSheetData('SETTINGS') || [];
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Key || '').toUpperCase().trim() === key) {
+        nextNum = (parseInt(rows[i].Value || '0', 10) || 0) + 1;
+        break;
+      }
+    }
+    var m = {};
+    m[key] = String(nextNum);
+    upsertSettingsScalarMap(m);
+  } catch (_invErr) {
+    nextNum = Math.floor(Date.now() % 9000) + 1000;
+  }
+  return 'RP-' + year + '-' + String(nextNum).padStart(4, '0');
+}
+
+function runMasterClockDispatcher() {
+  var startMs = Date.now();
+  var BUDGET_MS = 210000; // 3.5-minute safe cap well below Apps Script's 6-min limit
+  var props = PropertiesService.getScriptProperties();
+  var tz = (typeof DbConnectionManager !== 'undefined' && DbConnectionManager.getTimeZone) ? (DbConnectionManager.getTimeZone() || 'Asia/Kolkata') : 'Asia/Kolkata';
+  var now = new Date();
+  var ymd = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+  var ym = Utilities.formatDate(now, tz, 'yyyy-MM');
+  var dayOfMonth = parseInt(Utilities.formatDate(now, tz, 'dd'), 10) || 1;
+  var hourIst = parseInt(Utilities.formatDate(now, tz, 'HH'), 10) || 0;
+  var executed = [];
+
+  // Every tick (15 min): email queue + live test publisher
+  try { handleProcessEmailQueueBatch({ maxBatch: 25 }); executed.push('emailQueue'); } catch (_e1) {}
+  if ((Date.now() - startMs) < BUDGET_MS) {
+    try { checkAndPublishEndedLiveTestsTrigger(); executed.push('liveTests'); } catch (_e2) {}
+  }
+
+  // Daily 2 AM IST maintenance window
+  if (hourIst === 2 && props.getProperty('MASTER_DAILY_MAINT_YMD') !== ymd && (Date.now() - startMs) < BUDGET_MS) {
+    try { autoCloseStaleStaffShifts_(16); executed.push('autoCloseShifts'); } catch (_e3) {}
+    try { runScheduledAutoDeleteMaterials(); executed.push('autoDeleteMaterials'); } catch (_e4) {}
+    try { pruneOldEmailQueueSentRows_(30); executed.push('pruneEmailQueue'); } catch (_e5) {}
+    if ((Date.now() - startMs) < BUDGET_MS) {
+      try { if (typeof handleCreateSpreadsheetBackup === 'function') handleCreateSpreadsheetBackup({ maxKeepBackups: 10 }); executed.push('backup'); } catch (_e6) {}
+    }
+    props.setProperty('MASTER_DAILY_MAINT_YMD', ymd);
+  }
+
+  // Daily 9 AM IST digests
+  if (hourIst === 9 && props.getProperty('MASTER_DAILY_DIGEST_YMD') !== ymd && (Date.now() - startMs) < BUDGET_MS) {
+    try { runScheduledDailyTelegramDigestTrigger(); executed.push('telegramDigest'); } catch (_e7) {}
+    try { runScheduledDailyEmailDigestTrigger(); executed.push('emailDigest'); } catch (_e8) {}
+    props.setProperty('MASTER_DAILY_DIGEST_YMD', ymd);
+  }
+
+  // Monthly 1st at 3 AM IST archival (uses ARCHIVE_SPREADSHEET_ID if configured)
+  if (dayOfMonth === 1 && hourIst === 3 && props.getProperty('MASTER_MONTHLY_ARCHIVE_YM') !== ym && (Date.now() - startMs) < BUDGET_MS) {
+    try { runMonthlyActivityLogsArchivalTrigger(); executed.push('archiveActivityLogs'); } catch (_e9) {}
+    try {
+      handleArchiveOldTestHistoryRows({ retentionDays: 90, actorId: 'MASTER_CLOCK', actorName: 'Master Clock Dispatcher' });
+      executed.push('archiveTestHistory');
+    } catch (_e10) {}
+    props.setProperty('MASTER_MONTHLY_ARCHIVE_YM', ym);
+  }
+
+  return { success: true, executed: executed, elapsedMs: Date.now() - startMs };
+}
+
+function installMasterClockTrigger() {
+  var existing = ScriptApp.getProjectTriggers() || [];
+  var consolidatedNames = {
+    'runMasterClockDispatcher': true,
+    'runScheduledAutoDeleteMaterials': true,
+    'runScheduledDailyTelegramDigestTrigger': true,
+    'runScheduledDailyEmailDigestTrigger': true,
+    'runMonthlyActivityLogsArchivalTrigger': true,
+    'checkAndPublishEndedLiveTestsTrigger': true
+  };
+  for (var i = 0; i < existing.length; i++) {
+    var fn = existing[i].getHandlerFunction();
+    if (consolidatedNames[fn]) {
+      try { ScriptApp.deleteTrigger(existing[i]); } catch (_delErr) {}
+    }
+  }
+  ScriptApp.newTrigger('runMasterClockDispatcher').timeBased().everyMinutes(15).create();
+  return { success: true, message: 'Installed 1 consolidated 15-minute master clock trigger.' };
+}
+
 
 
 

@@ -36,6 +36,7 @@ import {
   buildCourierPackingSlipHtml,
   parseBulkCourierTrackingCsv,
   buildCourierWhatsAppMessage,
+  buildMonthlyBookDispatchReportCsv,
   escapeCsvCell
 } from '../utils/bookShipping.ts';
 import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
@@ -2275,6 +2276,28 @@ export async function applyBulkCourierTrackingCsv() {
   });
 }
 window.applyBulkCourierTrackingCsv = applyBulkCourierTrackingCsv;
+
+export function exportMonthlyBookDispatchCsv(monthKey = '') {
+  const list = Array.isArray(_adminBookOrdersList) ? _adminBookOrdersList : [];
+  if (!list.length) {
+    showToast('No book orders loaded to export.', 'warning');
+    return;
+  }
+  const now = new Date();
+  const targetMonth = String(monthKey || '').trim() || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const csvText = buildMonthlyBookDispatchReportCsv(list, targetMonth);
+  const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `rp_book_dispatch_${targetMonth}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(`Exported ${targetMonth} dispatch & RTO CSV report.`, 'success');
+}
+window.exportMonthlyBookDispatchCsv = exportMonthlyBookDispatchCsv;
 
 export async function reviewAdminBookRefund(orderId, decision) {
   return rpWithActionLock(`book_refund_rev_${orderId}`, null, async () => {

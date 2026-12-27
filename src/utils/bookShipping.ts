@@ -347,3 +347,140 @@ export function buildCourierWhatsAppMessage(order: CourierPackingSlipOrderInput)
   lines.push('— RP Skill & Ranjan Pathshala Book Dispatch Desk');
   return lines.join('\n');
 }
+
+const LOCKED_SHIPPING_STATUSES = new Set(['PACKED', 'SHIPPED', 'IN_TRANSIT', 'DELIVERED', 'RTO', 'RETURNED', 'REFUNDED']);
+
+export function isBookOrderAddressLocked(status: unknown): boolean {
+  const normalized = String(status ?? '').trim().toUpperCase();
+  return LOCKED_SHIPPING_STATUSES.has(normalized);
+}
+
+export interface MonthlyBookDispatchSummary {
+  monthKey: string;
+  totalOrders: number;
+  physicalOrders: number;
+  shippedCount: number;
+  deliveredCount: number;
+  rtoCount: number;
+  pendingDispatchCount: number;
+  totalRevenueInr: number;
+}
+
+export interface MonthlyBookDispatchOrderRow extends CourierPackingSlipOrderInput {
+  formatChosen?: string;
+  FormatChosen?: string;
+  city?: string;
+  City?: string;
+  courierPartner?: string;
+  CourierPartner?: string;
+  paymentRef?: string;
+  PaymentRef?: string;
+  AmountPaid?: number;
+}
+
+function getOrderMonthKey(ord: MonthlyBookDispatchOrderRow): string {
+  const raw = String(ord.createdAt || ord.CreatedAt || '').trim();
+  if (!raw) return '';
+  const m = raw.match(/^(\d{4}-\d{2})/);
+  if (m) return m[1];
+  const dt = new Date(raw);
+  if (isNaN(dt.getTime())) return '';
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function summarizeMonthlyBookDispatch(
+  orders: MonthlyBookDispatchOrderRow[],
+  monthKey = '',
+): MonthlyBookDispatchSummary {
+  const targetMonth = String(monthKey || '').trim();
+  const list = (orders || []).filter((o) => !targetMonth || getOrderMonthKey(o) === targetMonth);
+  let physicalOrders = 0;
+  let shippedCount = 0;
+  let deliveredCount = 0;
+  let rtoCount = 0;
+  let pendingDispatchCount = 0;
+  let totalRevenueInr = 0;
+
+  for (const ord of list) {
+    const fmt = String(ord.formatChosen || ord.formatType || ord.FormatChosen || ord.FormatType || '').toLowerCase().trim();
+    const st = String(ord.status || ord.Status || '').toUpperCase().trim();
+    if (st === 'REJECTED' || st === 'CANCELLED' || st === 'REFUNDED') continue;
+    const isPhys = fmt === 'physical' || fmt === 'combo' || fmt === 'hardcopy';
+    if (isPhys) physicalOrders++;
+    totalRevenueInr += Math.max(0, Number(ord.amountPaid ?? ord.AmountPaid ?? ord.amount ?? ord.Amount ?? 0) || 0);
+    if (st === 'SHIPPED' || st === 'IN_TRANSIT') shippedCount++;
+    else if (st === 'DELIVERED') deliveredCount++;
+    else if (st === 'RTO' || st === 'RETURNED') rtoCount++;
+    else if (isPhys && (st === 'APPROVED' || st === 'PENDING')) pendingDispatchCount++;
+  }
+
+  return {
+    monthKey: targetMonth || 'ALL',
+    totalOrders: list.length,
+    physicalOrders,
+    shippedCount,
+    deliveredCount,
+    rtoCount,
+    pendingDispatchCount,
+    totalRevenueInr: Math.round(totalRevenueInr * 100) / 100,
+  };
+}
+
+export function buildMonthlyBookDispatchReportCsv(
+  orders: MonthlyBookDispatchOrderRow[],
+  monthKey = '',
+): string {
+  const targetMonth = String(monthKey || '').trim();
+  const filtered = (orders || []).filter((o) => !targetMonth || getOrderMonthKey(o) === targetMonth);
+  const headers = [
+    'OrderID',
+    'Date',
+    'StudentName',
+    'Mobile',
+    'BookTitle',
+    'Format',
+    'AmountINR',
+    'PaymentRef',
+    'Status',
+    'CourierPartner',
+    'TrackingNumber',
+    'City',
+    'Pincode',
+  ];
+  const lines = [headers.map(escapeCsvCell).join(',')];
+  for (const ord of filtered) {
+    lines.push([
+      ord.orderId || ord.OrderID || '',
+      ord.createdAt || ord.CreatedAt || '',
+      ord.shippingName || ord.userName || ord.UserName || '',
+      ord.shippingPhone || ord.userMobile || ord.UserMobile || '',
+      ord.bookTitle || ord.BookTitle || '',
+      ord.formatChosen || ord.formatType || ord.FormatChosen || ord.FormatType || '',
+      Math.max(0, Number(ord.amountPaid ?? ord.AmountPaid ?? ord.amount ?? ord.Amount ?? 0) || 0),
+      ord.paymentRef || ord.PaymentRef || '',
+      String(ord.status || ord.Status || '').toUpperCase(),
+      ord.courierPartner || ord.CourierPartner || ord.courierName || ord.CourierName || '',
+      ord.trackingNumber || ord.TrackingNumber || '',
+      ord.shippingCity || ord.city || ord.City || '',
+      ord.shippingPincode || ord.pincode || ord.Pincode || '',
+    ].map(escapeCsvCell).join(','));
+  }
+  const summary = summarizeMonthlyBookDispatch(orders, targetMonth);
+  lines.push([
+    `SUMMARY (${summary.monthKey})`,
+    '',
+    `Total Orders: ${summary.totalOrders}`,
+    `Physical: ${summary.physicalOrders}`,
+    `Pending Dispatch: ${summary.pendingDispatchCount}`,
+    `Shipped: ${summary.shippedCount}`,
+    summary.totalRevenueInr,
+    '',
+    `Delivered: ${summary.deliveredCount}`,
+    `RTO: ${summary.rtoCount}`,
+    '',
+    '',
+    '',
+  ].map(escapeCsvCell).join(','));
+  return lines.join('\n');
+}
+

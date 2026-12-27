@@ -66,18 +66,15 @@ export default defineConfig(() => {
             ) {
               return 'chunk-engagement';
             }
-            if (
-              id.includes('/src/features/adminPanel') ||
-              id.includes('/src/features/apiAndCore') ||
-              id.includes('/src/features/authAndNavigation') ||
-              id.includes('/src/features/dashboardAndProfile') ||
-              id.includes('/src/features/cbtArena') ||
-              id.includes('/src/features/mediaAndDictation') ||
-              id.includes('/src/features/typingAndEvaluation') ||
-              id.includes('/src/features/videoAndTutor')
-            ) {
-              return 'chunk-app';
-            }
+            if (id.includes('/src/features/adminPanel')) return 'chunk-admin';
+            if (id.includes('/src/features/apiAndCore')) return 'chunk-api';
+            if (id.includes('/src/features/authAndNavigation')) return 'chunk-auth';
+            if (id.includes('/src/features/dashboardAndProfile')) return 'chunk-dashboard';
+            if (id.includes('/src/features/cbtArena')) return 'chunk-cbt';
+            if (id.includes('/src/features/mediaAndDictation')) return 'chunk-media';
+            if (id.includes('/src/features/typingAndEvaluation')) return 'chunk-typing';
+            if (id.includes('/src/features/videoAndTutor')) return 'chunk-video';
+            if (id.includes('/src/features/bookStore')) return 'chunk-books';
             if (id.includes('/src/templates/')) return 'chunk-templates';
             if (id.includes('/src/core/') || id.includes('/src/utils/')) return 'chunk-core';
             return undefined;
