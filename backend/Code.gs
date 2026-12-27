@@ -1438,7 +1438,7 @@ function isPrimarySuperadminEmail(email) {
   return Boolean(clean && clean === getPrimarySuperadminEmail());
 }
 
-var BACKEND_SCHEMA_VERSION = '2026.12.26-schema-clean-v3';
+var BACKEND_SCHEMA_VERSION = '2026.12.26-schema-clean-v4';
 
 function mapMaterialTypeToSpecialCourseModule_(rawType) {
   var t = String(rawType || '').toLowerCase().replace(/[-_\s]/g, '').trim();
@@ -2678,7 +2678,7 @@ var SHEET_SCHEMAS = {
     'OrderID', 'UserID', 'UserName', 'UserEmail', 'UserMobile', 'BookID', 'BookTitle',
     'FormatChosen', 'AmountPaid', 'PaymentRef', 'ShippingAddress', 'City', 'Pincode',
     'Status', 'AdminNote', 'CreatedAt', 'UpdatedAt', 'CouponCode', 'DiscountAmount', 'ValidUntil',
-    'CourierPartner', 'TrackingNumber', 'RefundStatus', 'RefundReason', 'RefundNote'
+    'CourierPartner', 'TrackingNumber', 'RefundStatus', 'RefundReason', 'RefundNote', 'InvoiceNo'
   ],
   'BOOK_REVIEWS': [
     'ReviewID', 'BookID', 'UserID', 'UserName', 'Rating', 'Comment', 'VerifiedBuyer', 'CreatedAt'
@@ -27189,6 +27189,7 @@ function handleSubmitBookOrder(payload) {
     } catch (_flRefErr) {}
     resolvedPayRef = cleanPayRef;
   }
+  var bookInvoiceNo = generateNextBookInvoiceNo_();
   var rowObj = {
     'OrderID': orderId,
     'UserID': uid,
@@ -27209,7 +27210,8 @@ function handleSubmitBookOrder(payload) {
     'UpdatedAt': nowIso,
     'CouponCode': appliedCouponCode,
     'DiscountAmount': discountAmount,
-    'ValidUntil': computedValidUntil
+    'ValidUntil': computedValidUntil,
+    'InvoiceNo': bookInvoiceNo
   };
   var orderSheet = getOrCreateSheet('BOOK_ORDERS');
   appendMappedSheetRow(orderSheet, 'BOOK_ORDERS', rowObj);
@@ -27250,7 +27252,6 @@ function handleSubmitBookOrder(payload) {
     } catch (_cuErr) {}
   }
 
-  var bookInvoiceNo = generateNextBookInvoiceNo_();
   return {
     success: true,
     orderId: orderId,
@@ -27360,6 +27361,8 @@ function handleGetBookOrders(payload) {
       refundReason: String(r.RefundReason || '') === '-' ? '' : String(r.RefundReason || ''),
       refundNote: String(r.RefundNote || '') === '-' ? '' : String(r.RefundNote || ''),
       validUntil: validUntilVal,
+      invoiceNumber: String(r.InvoiceNo || '') === '-' ? '' : String(r.InvoiceNo || ''),
+      InvoiceNo: String(r.InvoiceNo || '') === '-' ? '' : String(r.InvoiceNo || ''),
       createdAt: String(r.CreatedAt || ''),
       updatedAt: String(r.UpdatedAt || '')
     });
@@ -27376,20 +27379,17 @@ function handleUpdateBookOrderStatus(payload) {
     return { success: false, message: 'Valid Order ID and status required.' };
   }
   var sheet = getOrCreateSheet('BOOK_ORDERS');
-  var data = sheet.getDataRange().getValues();
-  var hdrs = data.length > 0 ? data[0].map(function(h) { return String(h || '').trim().toLowerCase(); }) : [];
+  var lastColOrd = sheet.getLastColumn();
+  var hdrRow = lastColOrd > 0 ? sheet.getRange(1, 1, 1, lastColOrd).getValues()[0] : [];
+  var hdrs = hdrRow.map(function(h) { return String(h || '').trim().toLowerCase(); });
   var oidCol = hdrs.indexOf('orderid') !== -1 ? hdrs.indexOf('orderid') : 0;
   var uidColOrd = hdrs.indexOf('userid') !== -1 ? hdrs.indexOf('userid') : 1;
-  var foundRowIdx = -1;
-  var orderOwnerUid = '';
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][oidCol] || '').trim() === oid) {
-      foundRowIdx = i + 1;
-      orderOwnerUid = String(data[i][uidColOrd] || '').trim();
-      break;
-    }
-  }
+  var statusColOrd = hdrs.indexOf('status');
+  var foundRowIdx = findSheetRowByExactKey_(sheet, oidCol + 1, oid);
   if (foundRowIdx < 2) return { success: false, message: 'Book order not found.' };
+  var matchedRowVals = sheet.getRange(foundRowIdx, 1, 1, Math.max(1, lastColOrd)).getValues()[0] || [];
+  var orderOwnerUid = String(matchedRowVals[uidColOrd] || '').trim();
+  var curOrdStatus = statusColOrd !== -1 ? String(matchedRowVals[statusColOrd] || '') : '';
   var ordCallerUid = String(payload._verifiedUserId || '').trim().toLowerCase();
   var ordCallerRole = String(payload._verifiedRole || '').toLowerCase().trim();
   if (ordCallerUid && orderOwnerUid && ordCallerUid === String(orderOwnerUid).toLowerCase() && ordCallerRole !== 'superadmin') {
@@ -27427,8 +27427,6 @@ function handleUpdateBookOrderStatus(payload) {
     patch['TrackingNumber'] = sanitizeInput(String(payload.trackingNumber || '-').trim());
   }
   if (payload.shippingAddress !== undefined || payload.city !== undefined || payload.pincode !== undefined) {
-    var curOrdStCol = hdrs.indexOf('status');
-    var curOrdStatus = curOrdStCol !== -1 ? String(data[foundRowIdx - 1][curOrdStCol] || '') : '';
     if (isBookOrderAddressLockedServer_(curOrdStatus)) {
       return { success: false, addressLocked: true, message: 'Shipping address cannot be edited after the order is ' + curOrdStatus.toUpperCase() + '.' };
     }
@@ -29494,6 +29492,10 @@ function handleQueuePeriodicStudentReports(payload) {
   var startLabel = new Date(startMs).toISOString().slice(0, 10);
   var endLabel = nowIso.slice(0, 10);
 
+  var activeOnly = payload.activeOnly !== false;
+  var inactiveCutoffMs = nowMs - 30 * 86400000;
+  var skippedInactive = 0;
+
   for (var u = 0; u < users.length; u++) {
     var usr = users[u];
     var statusLow = String(usr.Status || 'active').toLowerCase();
@@ -29503,6 +29505,14 @@ function handleQueuePeriodicStudentReports(payload) {
     var uIdRaw = String(usr.UserID || '').trim();
     var uIdLow = uIdRaw.toLowerCase();
     if (alreadyQueuedMap[uIdLow]) { skippedDuplicates++; continue; }
+    if (activeOnly && !statsByUid[uIdLow]) {
+      var lastActRaw = usr.LastActive || usr.LastLogin || usr.UpdatedAt || usr.CreatedAt || '';
+      var lastActMs = lastActRaw instanceof Date ? lastActRaw.getTime() : Date.parse(String(lastActRaw || ''));
+      if (!isNaN(lastActMs) && lastActMs > 0 && lastActMs < inactiveCutoffMs) {
+        skippedInactive++;
+        continue;
+      }
+    }
 
     var ag = statsByUid[uIdLow] || { tests: 0, wpmSum: 0, wpmCnt: 0, bestWpm: 0, accSum: 0, accCnt: 0, steno: 0, typing: 0, cbt: 0, days: {} };
     var avgWpm = ag.wpmCnt > 0 ? Math.round((ag.wpmSum / ag.wpmCnt) * 10) / 10 : 0;
@@ -29835,20 +29845,30 @@ function handleSaveShiftHandoverNote(payload) {
 }
 
 function handleGetShiftHandoverNotes(payload) {
-  var rows = getSheetData('SHIFT_HANDOVER_NOTES') || [];
-  var items = rows.slice(-25).reverse().map(function(r) {
-    return {
-      noteId: String(r.NoteID || ''),
-      date: String(r.Date || ''),
-      authorId: String(r.AuthorID || ''),
-      authorName: String(r.AuthorName || 'Staff'),
-      authorRole: String(r.AuthorRole || ''),
-      workMode: String(r.WorkMode || 'WFH'),
-      pendingItems: String(r.PendingItems || ''),
-      notes: String(r.Notes || ''),
-      createdAt: String(r.CreatedAt || '')
-    };
-  });
+  var sheet = DbConnectionManager.getSheet('SHIFT_HANDOVER_NOTES');
+  var items = [];
+  if (sheet && sheet.getLastRow() > 1) {
+    var matrix = readSheetTailMatrix_(sheet, 25);
+    var hdrs = matrix[0] || [];
+    var idx = {};
+    for (var hc = 0; hc < hdrs.length; hc++) {
+      idx[String(hdrs[hc] || '').trim()] = hc;
+    }
+    for (var r = matrix.length - 1; r >= 1; r--) {
+      var row = matrix[r];
+      items.push({
+        noteId: String((idx.NoteID !== undefined ? row[idx.NoteID] : '') || ''),
+        date: String((idx.Date !== undefined ? row[idx.Date] : '') || ''),
+        authorId: String((idx.AuthorID !== undefined ? row[idx.AuthorID] : '') || ''),
+        authorName: String((idx.AuthorName !== undefined ? row[idx.AuthorName] : '') || 'Staff'),
+        authorRole: String((idx.AuthorRole !== undefined ? row[idx.AuthorRole] : '') || ''),
+        workMode: String((idx.WorkMode !== undefined ? row[idx.WorkMode] : '') || 'WFH'),
+        pendingItems: String((idx.PendingItems !== undefined ? row[idx.PendingItems] : '') || ''),
+        notes: String((idx.Notes !== undefined ? row[idx.Notes] : '') || ''),
+        createdAt: String((idx.CreatedAt !== undefined ? row[idx.CreatedAt] : '') || '')
+      });
+    }
+  }
   return { success: true, notes: items };
 }
 
@@ -29906,6 +29926,18 @@ function getArchiveSheetForTab_(sheetName) {
           if (SHEET_SCHEMAS && SHEET_SCHEMAS[sheetName]) {
             existing.getRange(1, 1, 1, SHEET_SCHEMAS[sheetName].length).setValues([SHEET_SCHEMAS[sheetName]]);
           }
+        }
+        // Yearly archive tab rotation when active archive tab passes 40,000 rows
+        if (existing.getLastRow && existing.getLastRow() >= 40000) {
+          var rotatedName = sheetName + '_' + String(new Date().getFullYear());
+          var rotated = archSs.getSheetByName(rotatedName);
+          if (!rotated) {
+            rotated = archSs.insertSheet(rotatedName);
+            if (SHEET_SCHEMAS && SHEET_SCHEMAS[sheetName]) {
+              rotated.getRange(1, 1, 1, SHEET_SCHEMAS[sheetName].length).setValues([SHEET_SCHEMAS[sheetName]]);
+            }
+          }
+          return rotated;
         }
         return existing;
       }
@@ -29980,6 +30012,9 @@ function runMasterClockDispatcher() {
     try { runScheduledAutoDeleteMaterials(); executed.push('autoDeleteMaterials'); } catch (_e4) {}
     try { pruneOldEmailQueueSentRows_(30); executed.push('pruneEmailQueue'); } catch (_e5) {}
     if ((Date.now() - startMs) < BUDGET_MS) {
+      try { pruneOldResolvedShorthandPadMedia_(90); executed.push('pruneOldPadMedia'); } catch (_e5b) {}
+    }
+    if ((Date.now() - startMs) < BUDGET_MS) {
       try { if (typeof handleCreateSpreadsheetBackup === 'function') handleCreateSpreadsheetBackup({ maxKeepBackups: 10 }); executed.push('backup'); } catch (_e6) {}
     }
     props.setProperty('MASTER_DAILY_MAINT_YMD', ymd);
@@ -30024,6 +30059,97 @@ function installMasterClockTrigger() {
   ScriptApp.newTrigger('runMasterClockDispatcher').timeBased().everyMinutes(15).create();
   return { success: true, message: 'Installed 1 consolidated 15-minute master clock trigger.' };
 }
+
+function findSheetRowByExactKey_(sheet, colIndex1Based, targetValue) {
+  if (!sheet || !targetValue) return -1;
+  var cleanTarget = String(targetValue).trim();
+  if (!cleanTarget) return -1;
+  var lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return -1;
+  try {
+    if (typeof sheet.getRange === 'function') {
+      var colRange = sheet.getRange(2, colIndex1Based, lastRow - 1, 1);
+      if (colRange && typeof colRange.createTextFinder === 'function') {
+        var found = colRange.createTextFinder(cleanTarget).matchEntireCell(true).matchCase(false).findNext();
+        return found ? found.getRow() : -1;
+      }
+      var vals = colRange.getValues();
+      var low = cleanTarget.toLowerCase();
+      for (var i = 0; i < vals.length; i++) {
+        if (String(vals[i][0] || '').trim().toLowerCase() === low) return i + 2;
+      }
+    }
+  } catch (_tfErr) {}
+  return -1;
+}
+
+function readSheetTailMatrix_(sheet, maxRecentRows) {
+  if (!sheet) return [];
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+  if (lastRow <= 0 || lastCol <= 0) return [];
+  var headerRow = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  if (lastRow === 1) return [headerRow];
+  var take = Math.max(1, parseInt(maxRecentRows || 50, 10) || 50);
+  var dataCount = Math.min(lastRow - 1, take);
+  var startRow = lastRow - dataCount + 1;
+  var tailRows = sheet.getRange(startRow, 1, dataCount, lastCol).getValues();
+  return [headerRow].concat(tailRows);
+}
+
+function getCachedRowCountFast_(sheetName) {
+  var cacheKey = 'rcnt_' + String(sheetName || '').toUpperCase().trim();
+  try {
+    var cache = CacheService.getScriptCache();
+    var hit = cache && cache.get(cacheKey);
+    if (hit !== null && hit !== undefined && hit !== '') return parseInt(hit, 10) || 0;
+  } catch (_rcErr) {}
+  var count = 0;
+  try {
+    var sh = DbConnectionManager.getSheet(sheetName);
+    if (sh) count = Math.max(0, sh.getLastRow() - 1);
+    var c2 = CacheService.getScriptCache();
+    if (c2) c2.put(cacheKey, String(count), 60);
+  } catch (_rcErr2) {}
+  return count;
+}
+
+function pruneOldResolvedShorthandPadMedia_(retentionDays) {
+  var days = Math.max(30, parseInt(retentionDays || 90, 10) || 90);
+  var cutoffMs = Date.now() - days * 86400000;
+  var cleaned = 0;
+  try {
+    var sh = DbConnectionManager.getSheet('SHORTHAND_PADS');
+    if (!sh || sh.getLastRow() <= 1) return 0;
+    var lastRow = sh.getLastRow();
+    var lastCol = sh.getLastColumn();
+    var data = sh.getRange(1, 1, lastRow, lastCol).getValues();
+    var hdrs = (data[0] || []).map(function(h) { return String(h || '').trim().toLowerCase(); });
+    var idxImg = hdrs.indexOf('imagedataorurl');
+    var idxStatus = hdrs.indexOf('reviewstatus');
+    var idxRevAt = hdrs.indexOf('reviewedat');
+    var idxSubAt = hdrs.indexOf('submittedat');
+    if (idxImg === -1 || idxStatus === -1) return 0;
+    for (var r = 1; r < data.length && cleaned < 40; r++) {
+      var st = String(data[r][idxStatus] || '').toUpperCase().trim();
+      if (st !== 'REVIEWED' && st !== 'APPROVED' && st !== 'REJECTED') continue;
+      var rawImg = String(data[r][idxImg] || '').trim();
+      if (!rawImg || rawImg.indexOf('[Cleaned') === 0 || rawImg === '-') continue;
+      var tsRaw = (idxRevAt !== -1 && data[r][idxRevAt]) ? data[r][idxRevAt] : (idxSubAt !== -1 ? data[r][idxSubAt] : '');
+      var tsMs = tsRaw instanceof Date ? tsRaw.getTime() : Date.parse(String(tsRaw || ''));
+      if (isNaN(tsMs) || tsMs <= 0 || tsMs >= cutoffMs) continue;
+      var idMatch = rawImg.match(/(?:\/d\/|[?&]id=)([a-zA-Z0-9_-]{20,})/);
+      if (idMatch && idMatch[1] && typeof DriveApp !== 'undefined') {
+        try { DriveApp.getFileById(idMatch[1]).setTrashed(true); } catch (_trErr) {}
+      }
+      sh.getRange(r + 1, idxImg + 1).setValue('[Cleaned after ' + days + 'd]');
+      cleaned++;
+    }
+    if (cleaned > 0) invalidateSheetCache('SHORTHAND_PADS');
+  } catch (_padCleanErr) {}
+  return cleaned;
+}
+
 
 
 

@@ -22,6 +22,8 @@ export interface BookShippingBreakdown {
 export interface CourierPackingSlipOrderInput {
   orderId?: string;
   OrderID?: string;
+  invoiceNumber?: string;
+  InvoiceNo?: string;
   bookTitle?: string;
   BookTitle?: string;
   formatType?: string;
@@ -29,6 +31,7 @@ export interface CourierPackingSlipOrderInput {
   FormatType?: string;
   amount?: number;
   amountPaid?: number;
+  AmountPaid?: number;
   Amount?: number;
   shippingName?: string;
   userName?: string;
@@ -144,7 +147,8 @@ export function buildCourierPackingSlipHtml(
   const pin = String(order.shippingPincode || order.pincode || order.Pincode || '').trim();
   const courier = String(order.courierName || order.CourierName || 'India Post / Courier').trim();
   const tracking = String(order.trackingNumber || order.TrackingNumber || 'Pending AWB').trim();
-  const amt = Math.max(0, Number(order.amount ?? order.amountPaid ?? order.Amount ?? 0));
+  const amt = Math.max(0, Number(order.amount ?? order.amountPaid ?? order.AmountPaid ?? order.Amount ?? 0));
+  const invoiceNo = String(order.invoiceNumber || order.InvoiceNo || '').trim();
   const dispatchDate = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 
   return `
@@ -157,6 +161,7 @@ export function buildCourierPackingSlipHtml(
         </div>
         <div style="text-align:right; font-size:11.5px;">
           <div><strong>Order ID:</strong> <span class="mono-num">${escapePackingHtml(orderId)}</span></div>
+          ${invoiceNo ? `<div><strong>Invoice No:</strong> <span class="mono-num">${escapePackingHtml(invoiceNo)}</span></div>` : ''}
           <div><strong>Print Date:</strong> ${escapePackingHtml(dispatchDate)}</div>
           <div><strong>Courier:</strong> ${escapePackingHtml(courier)}</div>
           <div><strong>AWB / Tracking:</strong> <span class="mono-num">${escapePackingHtml(tracking)}</span></div>
@@ -434,6 +439,7 @@ export function buildMonthlyBookDispatchReportCsv(
   const filtered = (orders || []).filter((o) => !targetMonth || getOrderMonthKey(o) === targetMonth);
   const headers = [
     'OrderID',
+    'InvoiceNo',
     'Date',
     'StudentName',
     'Mobile',
@@ -451,6 +457,7 @@ export function buildMonthlyBookDispatchReportCsv(
   for (const ord of filtered) {
     lines.push([
       ord.orderId || ord.OrderID || '',
+      ord.invoiceNumber || ord.InvoiceNo || '',
       ord.createdAt || ord.CreatedAt || '',
       ord.shippingName || ord.userName || ord.UserName || '',
       ord.shippingPhone || ord.userMobile || ord.UserMobile || '',
@@ -468,6 +475,7 @@ export function buildMonthlyBookDispatchReportCsv(
   const summary = summarizeMonthlyBookDispatch(orders, targetMonth);
   lines.push([
     `SUMMARY (${summary.monthKey})`,
+    '',
     '',
     `Total Orders: ${summary.totalOrders}`,
     `Physical: ${summary.physicalOrders}`,

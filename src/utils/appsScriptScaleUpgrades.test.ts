@@ -107,4 +107,95 @@ test('backend/Code.gs implements pure Apps Script scaling safeguards without sch
   assert.match(gas, /function installMasterClockTrigger\(\)/);
   assert.ok(gas.includes("getSheetData('BOOK_ORDERS') || []") && gas.includes('existingOrderId'), 'Fee submit must cross-check BOOK_ORDERS for duplicate UTR');
   assert.ok(gas.includes("getSheetData('FEE_LEDGER') || []") && gas.includes('existingReceiptNo'), 'Book order submit must cross-check FEE_LEDGER for duplicate UTR');
+  assert.match(gas, /var BACKEND_SCHEMA_VERSION = '2026\.12\.26-schema-clean-v4';/);
+  assert.match(gas, /'RefundNote', 'InvoiceNo'/);
+  assert.match(gas, /function findSheetRowByExactKey_\(/);
+  assert.match(gas, /function readSheetTailMatrix_\(/);
+  assert.match(gas, /function getCachedRowCountFast_\(/);
+  assert.match(gas, /function pruneOldResolvedShorthandPadMedia_\(/);
+  assert.match(gas, /existing\.getLastRow\(\) >= 40000/);
+  assert.match(gas, /var activeOnly = payload\.activeOnly !== false;/);
+});
+
+test('packing slip and dispatch CSV include persisted InvoiceNo when present', async () => {
+  const { buildCourierPackingSlipHtml } = await import('./bookShipping');
+  const html = buildCourierPackingSlipHtml({
+    OrderID: 'BK-99',
+    InvoiceNo: 'RP-2026-0042',
+    BookTitle: 'Dictation Master',
+    UserName: 'Rohan',
+    AmountPaid: 400,
+  });
+  assert.ok(html.includes('RP-2026-0042'), 'Packing slip must display persisted InvoiceNo');
+  const csv = buildMonthlyBookDispatchReportCsv([
+    {
+      OrderID: 'BK-99',
+      InvoiceNo: 'RP-2026-0042',
+      CreatedAt: '2026-12-26T10:00:00Z',
+      UserName: 'Rohan',
+      BookTitle: 'Dictation Master',
+      FormatChosen: 'physical',
+      AmountPaid: 400,
+      Status: 'SHIPPED',
+    },
+  ], '2026-12');
+  assert.ok(csv.includes('"InvoiceNo"'));
+  assert.ok(csv.includes('"RP-2026-0042"'));
+});
+
+test('findSheetRowByExactKey_, readSheetTailMatrix_, and pruneOldResolvedShorthandPadMedia_ execute cleanly', async () => {
+  const vm = await import('node:vm');
+  const gas = fs.readFileSync('backend/Code.gs', 'utf8');
+  const start = gas.indexOf('function findSheetRowByExactKey_(');
+  const helpersCode = gas.slice(start);
+
+  const oldDate = new Date(Date.now() - 120 * 86400000).toISOString();
+  const recentDate = new Date(Date.now() - 5 * 86400000).toISOString();
+  const padRows: unknown[][] = [
+    ['PadID', 'ReviewStatus', 'ImageDataOrUrl', 'ReviewedAt', 'SubmittedAt'],
+    ['P-1', 'PENDING', 'https://drive.google.com/file/d/12345678901234567890/view', '', oldDate],
+    ['P-2', 'APPROVED', 'https://drive.google.com/file/d/abcdefghijklmnopqrst/view', oldDate, oldDate],
+    ['P-3', 'APPROVED', 'https://drive.google.com/file/d/zzzzzzzzzzzzzzzzzzzz/view', recentDate, recentDate],
+  ];
+  const trashedIds: string[] = [];
+  const writtenCells: Array<{ r: number; c: number; v: unknown }> = [];
+  const mockPadSheet = {
+    getLastRow: () => padRows.length,
+    getLastColumn: () => padRows[0].length,
+    getRange: (row: number, col: number, numRows = 1, numCols = 1) => ({
+      getValues: () => padRows.slice(row - 1, row - 1 + numRows).map((r) => r.slice(col - 1, col - 1 + numCols)),
+      setValue: (v: unknown) => {
+        padRows[row - 1][col - 1] = v;
+        writtenCells.push({ r: row, c: col, v });
+      },
+    }),
+  };
+
+  const sandbox = {
+    DbConnectionManager: { getSheet: () => mockPadSheet },
+    CacheService: { getScriptCache: () => null },
+    DriveApp: { getFileById: (id: string) => ({ setTrashed: (t: boolean) => { if (t) trashedIds.push(id); } }) },
+    invalidateSheetCache: () => {},
+  };
+  vm.runInNewContext(helpersCode, sandbox);
+  const ctx = sandbox as unknown as {
+    findSheetRowByExactKey_: (s: typeof mockPadSheet, c: number, v: string) => number;
+    readSheetTailMatrix_: (s: typeof mockPadSheet, n: number) => unknown[][];
+    pruneOldResolvedShorthandPadMedia_: (d: number) => number;
+  };
+
+  assert.equal(ctx.findSheetRowByExactKey_(mockPadSheet, 1, 'P-2'), 3);
+  assert.equal(ctx.findSheetRowByExactKey_(mockPadSheet, 1, 'MISSING'), -1);
+  const tail = ctx.readSheetTailMatrix_(mockPadSheet, 2);
+  assert.equal(tail.length, 3);
+  assert.equal(tail[0][0], 'PadID');
+  assert.equal(tail[1][0], 'P-2');
+  assert.equal(tail[2][0], 'P-3');
+
+  const cleaned = ctx.pruneOldResolvedShorthandPadMedia_(90);
+  assert.equal(cleaned, 1);
+  assert.deepEqual(trashedIds, ['abcdefghijklmnopqrst']);
+  assert.equal(padRows[1][2], 'https://drive.google.com/file/d/12345678901234567890/view', 'PENDING upload must never be deleted');
+  assert.equal(padRows[2][2], '[Cleaned after 90d]');
+  assert.equal(padRows[3][2], 'https://drive.google.com/file/d/zzzzzzzzzzzzzzzzzzzz/view', 'Recent approved upload must remain');
 });

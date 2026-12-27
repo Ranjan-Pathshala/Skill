@@ -4988,7 +4988,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         (payload.isLiveTest === true || payload.isLive === true || Boolean(payload.liveTestId))
       ) {
         payload._liveJitterApplied = true;
-        const jitterMs = computeLiveSubmitJitterMs(4500);
+        const jitterMs = computeLiveSubmitJitterMs(6500);
         if (jitterMs > 0) {
           await new Promise(resolve => setTimeout(resolve, jitterMs));
         }
@@ -8337,7 +8337,7 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
   });
 }
 
-export const EXPECTED_BACKEND_SCHEMA_VERSION = '2026.12.26-schema-clean-v3';
+export const EXPECTED_BACKEND_SCHEMA_VERSION = '2026.12.26-schema-clean-v4';
 let _rpHealthBannerDismissedAt = 0;
 
 export function hideBackendHealthRetryBanner() {
