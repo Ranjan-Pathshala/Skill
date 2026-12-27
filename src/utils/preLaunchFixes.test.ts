@@ -399,7 +399,7 @@ test('Deep bug fixes & performance pass: safe Sheet string coercion, safe JSON.p
 
   // 6. Express GAS proxy does not flush getPublicStats on every logActivity and scopes student book/wishlist/OTP mutations
   assert.ok(!serverTs.includes("action === 'logActivity' || action === 'verifyMfaOtp'"), 'logActivity must not evict getPublicStats cache on every page view');
-  assert.ok(serverTs.includes("'forgetPassword'") && serverTs.includes("'saveStudentWishlist'"), 'server.ts must scope forgetPassword and wishlist saves as user_private mutations');
+  assert.ok(serverTs.includes("'forgetPassword'") && serverTs.includes("'syncUserCloudState'"), 'server.ts must scope forgetPassword and cloud state sync as user_private mutations');
   assert.ok(serverTs.includes("'submitBookOrder'") && serverTs.includes("'saveBookReview'"), 'server.ts must scope student book orders and reviews as user_shared mutations');
 });
 

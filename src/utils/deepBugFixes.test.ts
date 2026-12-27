@@ -65,7 +65,7 @@ describe('Deep Bug Fixes Regression Suite', () => {
 
     const sharedMatch = srvSrc.match(/const GAS_USER_SHARED_MUTATIONS = new Set<string>\(\[([\s\S]*?)\]\);/);
     assert.ok(sharedMatch, 'GAS_USER_SHARED_MUTATIONS must exist');
-    for (const act of ['updateProfile', 'saveParentDetails', 'verifyMobileOtp', 'updateOwnContactBeforeVerify']) {
+    for (const act of ['updateProfile', 'updateOwnContactBeforeVerify', 'saveTestHistory', 'submitBookOrder']) {
       assert.ok(sharedMatch[1].includes(`'${act}'`), `${act} must invalidate shared admin views`);
     }
   });

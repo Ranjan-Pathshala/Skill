@@ -284,10 +284,7 @@ function syncPortalSessionCookieFromGas(req: Request, res: Response, rawBody: st
     const isAuthAction =
       action === 'login' ||
       action === 'signup' ||
-      action === 'register' ||
       action === 'verifyMfaOtp' ||
-      action === 'verifyEmailOtp' ||
-      action === 'verifyMobileOtp' ||
       action === 'completePasswordReset' ||
       action === 'verifySession' ||
       action === 'verifySessionToken' ||
@@ -2165,10 +2162,7 @@ const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
   'saveStudentFxPrefs',
   'syncUserCloudState',
   'sendMfaOtp',
-  'sendMobileVerificationOtp',
   'forgetPassword',
-  'saveStudentWishlist',
-  'toggleStudentWishlist',
   'sendScorecardPdf',
   'sendCommunityJoinInvites',
   'recordLiveClassJoin',
@@ -2178,9 +2172,7 @@ const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
 const GAS_USER_SHARED_MUTATIONS = new Set<string>([
   'verifyMfaOtp',
   'updateProfile',
-  'saveParentDetails',
   'updateOwnContactBeforeVerify',
-  'verifyMobileOtp',
   'saveTestHistory',
   'submitFeedback',
   'adminReplyFeedback',
@@ -2210,10 +2202,7 @@ const GAS_USER_SHARED_MUTATIONS = new Set<string>([
 ]);
 
 const GAS_SESSION_INVALIDATING_MUTATIONS = new Set<string>([
-  'blockUser',
   'lockUserDevices',
-  'deleteUser',
-  'updateUser',
   'updateUserRoleStatus',
   'updateMemberAccessScope',
 ]);
@@ -2336,11 +2325,7 @@ function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_share
       }
     }
   }
-  if (
-    action === 'signup' ||
-    action === 'blockUser' ||
-    action === 'deleteUser'
-  ) {
+  if (action === 'signup') {
     gasCacheGeneration += 1;
     for (const key of Array.from(GAS_PROXY_READ_CACHE.keys())) {
       if (key.includes('::pub::getPublicStats::')) {
