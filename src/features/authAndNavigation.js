@@ -2037,7 +2037,8 @@ export async function verifyInPortalEmailOtpNow() {
 export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerified = false) {
       window._lastSuccessfulLoginAt = Date.now();
       try {
-        sessionStorage.setItem('rp_static_login_ts_v1', String(Date.now()));
+        localStorage.setItem('rp_static_login_ts_v1', String(Date.now()));
+        try { sessionStorage.removeItem('rp_static_login_ts_v1'); } catch (_ssRm) {}
         if (typeof window.hideStaticSessionRenewalBanner === 'function') window.hideStaticSessionRenewalBanner();
       } catch (_tsErr) {}
       try { localStorage.removeItem('steno_login_attempts'); } catch (_e) {}
@@ -3355,6 +3356,9 @@ export function isUserAuthenticated() {
     const roleLow = String(u.role || u.Role || '').trim().toLowerCase();
     const uidUp = String(u.userId || u.UserID || '').trim().toUpperCase();
     if (roleLow === 'guest' || uidUp === 'GUEST') return false;
+    if (typeof window !== 'undefined' && typeof window.hasActivePortalSession === 'function') {
+      return Boolean(window.hasActivePortalSession(u));
+    }
     return Boolean(u.userId || u.token || u.email || u.mobile);
   }
 

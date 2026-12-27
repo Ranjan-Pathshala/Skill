@@ -11,12 +11,15 @@ import {
   computeApiTimeoutBudget,
   computeLoaderWatchdogConfig,
   invalidateMemoizedJsonStorage,
+  isNonLockingFloatingOverlayId,
   isSafeOverlayAssetUrl,
   readMemoizedJsonStorage,
   sanitizeFastCacheValue,
   sanitizeMaterialForStorage,
   shouldMarkGasProxyUnavailable,
+  shouldNotifyNewBuildId,
   shouldRetryFailedApiRequest,
+  shouldShowBackendHealthBanner,
 } from './loadingStability.ts';
 
 test('computeApiTimeoutBudget prevents 60s-120s stacked timeouts on slow networks', () => {
@@ -439,3 +442,39 @@ test('post-login anti-freeze and compact dashboard payload regressions remain en
   );
 });
 
+test('single-source update check and debounced backend health banner prevent false alerts and scroll-locks', () => {
+  // 1. Single build-id check predicate
+  assert.equal(shouldNotifyNewBuildId({ activeBuildId: 'b1', remoteBuildId: 'b1', hostname: 'ranjan-pathshala.github.io' }), false);
+  assert.equal(shouldNotifyNewBuildId({ activeBuildId: '', remoteBuildId: 'b2', hostname: 'ranjan-pathshala.github.io' }), false);
+  assert.equal(shouldNotifyNewBuildId({ activeBuildId: 'b1', remoteBuildId: '', hostname: 'ranjan-pathshala.github.io' }), false);
+  assert.equal(shouldNotifyNewBuildId({ activeBuildId: 'b1', remoteBuildId: 'b2', hostname: 'localhost' }), false);
+  assert.equal(shouldNotifyNewBuildId({ activeBuildId: 'b1', remoteBuildId: 'b2', hostname: '127.0.0.1' }), false);
+  assert.equal(shouldNotifyNewBuildId({ activeBuildId: 'b1', remoteBuildId: 'b2', hostname: 'ranjan-pathshala.github.io', isPreviewProxy: true }), false);
+  assert.equal(shouldNotifyNewBuildId({ activeBuildId: 'b1', remoteBuildId: 'b2', dismissedBuildId: 'b2', hostname: 'ranjan-pathshala.github.io' }), false);
+  assert.equal(shouldNotifyNewBuildId({ activeBuildId: 'b1', remoteBuildId: 'b2', dismissedBuildId: 'b1', hostname: 'ranjan-pathshala.github.io' }), true);
+
+  // 2. Debounced backend health banner predicate
+  assert.equal(shouldShowBackendHealthBanner({ isOffline: true, consecutiveFailures: 5, action: 'getDashboardData' }), false);
+  assert.equal(shouldShowBackendHealthBanner({ isCancelled: true, consecutiveFailures: 5, action: 'getDashboardData' }), false);
+  assert.equal(shouldShowBackendHealthBanner({ isNavAborted: true, consecutiveFailures: 5, action: 'getDashboardData' }), false);
+  assert.equal(shouldShowBackendHealthBanner({ action: 'logActivity', consecutiveFailures: 5 }), false);
+  assert.equal(shouldShowBackendHealthBanner({ action: 'getPublicFooterStats', consecutiveFailures: 5 }), false);
+  assert.equal(shouldShowBackendHealthBanner({ action: 'verifySessionToken', consecutiveFailures: 5 }), false);
+  assert.equal(shouldShowBackendHealthBanner({ action: 'getDashboardData', consecutiveFailures: 1, isSilent: true }), false);
+  assert.equal(shouldShowBackendHealthBanner({ action: 'getDashboardData', consecutiveFailures: 1, isSilent: false, lastSuccessAtMs: 1000, nowMs: 10000 }), false);
+  assert.equal(shouldShowBackendHealthBanner({ action: 'getDashboardData', consecutiveFailures: 2, isSilent: false }), true);
+
+  // 3. Banners never trigger modal body scroll-lock
+  assert.equal(isNonLockingFloatingOverlayId('rp-gas-health-banner'), true);
+  assert.equal(isNonLockingFloatingOverlayId('rp-app-update-toast'), true);
+  assert.equal(isNonLockingFloatingOverlayId('rp-session-renew-banner'), true);
+
+  // 4. Duplicate DOM-signature update checker removed from main.ts, single rp-build-id meta present in index.html
+  const mainTs = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  const apiJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+  assert.ok(!mainTs.includes('initOnlineAppUpdateChecker'), 'main.ts must not run duplicate DOM-asset update checker');
+  assert.ok(indexHtml.includes('name="rp-build-id"'), 'index.html must include canonical rp-build-id meta tag');
+  assert.ok(apiJs.includes('rp_dismissed_build_id_v1') && apiJs.includes('shouldNotifyNewBuildId'), 'apiAndCore.js must persist dismissed build IDs');
+  assert.ok(apiJs.includes('shouldShowBackendHealthBanner'), 'apiAndCore.js must debounce backend health banner');
+});

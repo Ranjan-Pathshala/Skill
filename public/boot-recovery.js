@@ -90,6 +90,6 @@
       true
     );
 
-    setTimeout(showRecovery, 7000);
+    setTimeout(showRecovery, 10000);
   } catch (_e) {}
 })();

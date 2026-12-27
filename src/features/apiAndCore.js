@@ -34,7 +34,9 @@ import {
   sanitizeFastCacheValue,
   sanitizeMaterialForStorage,
   shouldMarkGasProxyUnavailable,
-  shouldRetryFailedApiRequest
+  shouldNotifyNewBuildId,
+  shouldRetryFailedApiRequest,
+  shouldShowBackendHealthBanner
 } from '../utils/loadingStability.ts';
 import { clearAllMaterialBytesCache } from '../utils/materialCache.ts';
 import { computeBusyRetryWithJitterMs, computeLiveSubmitJitterMs } from '../utils/offlineDraftQueue.ts';
@@ -922,25 +924,82 @@ export function registerPwaServiceWorker() {
           .then((keys) => Promise.all(keys.filter((k) => /^rp-skill-/i.test(k)).map((k) => caches.delete(k).catch(() => false))))
           .catch(() => {});
       }
-      // Lightweight online version check using meta[name="rp-build-id"] so users always get fresh deployments
+      // Single authoritative online version check using meta[name="rp-build-id"] so users only get notified on genuinely newer deployments
       if (!window.__rpOnlineBuildCheckBound && typeof document !== 'undefined' && !window.__RP_PREVIEW_PROXY__) {
         window.__rpOnlineBuildCheckBound = true;
-        const activeBuildId = document.querySelector('meta[name="rp-build-id"]')?.getAttribute('content') || '';
-        if (activeBuildId) {
+        const DISMISSED_BUILD_KEY = 'rp_dismissed_build_id_v1';
+        const activeBuildId = String(document.querySelector('meta[name="rp-build-id"]')?.getAttribute('content') || '').trim();
+        const hostname = String((window.location && window.location.hostname) || '');
+        if (activeBuildId && hostname !== 'localhost' && hostname !== '127.0.0.1' && hostname !== '[::1]') {
           let lastBuildCheckAt = Date.now();
-          document.addEventListener('visibilitychange', () => {
-            if (document.hidden || (Date.now() - lastBuildCheckAt) < 300000) return;
-            lastBuildCheckAt = Date.now();
-            fetch(`./index.html?v=${Date.now()}`, { cache: 'no-store' })
+          let updateToastEl = null;
+
+          const showSingleUpdateBanner = (remoteBuildId) => {
+            if (window.__rpNewBuildNotified || document.getElementById('rp-app-update-toast')) return;
+            window.__rpNewBuildNotified = true;
+            const bar = document.createElement('div');
+            bar.id = 'rp-app-update-toast';
+            bar.setAttribute('role', 'status');
+            bar.style.cssText = 'position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:10050; background:#0f172a; color:#f8fafc; border:1px solid #334155; padding:10px 14px; border-radius:12px; display:flex; align-items:center; gap:10px; box-shadow:0 10px 28px rgba(15,23,42,0.35); font-size:12.5px; font-weight:700; max-width:92vw;';
+            const msg = document.createElement('span');
+            msg.innerHTML = '<i class="fa-solid fa-sparkles" style="color:#38bdf8;"></i> A new version is available.';
+            const refreshBtn = document.createElement('button');
+            refreshBtn.type = 'button';
+            refreshBtn.textContent = 'Refresh';
+            refreshBtn.style.cssText = 'background:#2563eb; color:#fff; border:none; border-radius:8px; padding:5px 11px; font-size:12px; font-weight:800; cursor:pointer;';
+            refreshBtn.addEventListener('click', () => {
+              try { localStorage.removeItem(DISMISSED_BUILD_KEY); } catch (_e) {}
+              window.location.reload();
+            });
+            const dismissBtn = document.createElement('button');
+            dismissBtn.type = 'button';
+            dismissBtn.setAttribute('aria-label', 'Dismiss');
+            dismissBtn.textContent = '×';
+            dismissBtn.style.cssText = 'background:transparent; color:#94a3b8; border:none; font-size:16px; cursor:pointer; line-height:1;';
+            dismissBtn.addEventListener('click', () => {
+              try { localStorage.setItem(DISMISSED_BUILD_KEY, remoteBuildId); } catch (_e) {}
+              bar.remove();
+            });
+            bar.appendChild(msg);
+            bar.appendChild(refreshBtn);
+            bar.appendChild(dismissBtn);
+            document.body.appendChild(bar);
+            updateToastEl = bar;
+          };
+
+          const runBuildCheck = () => {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+            if (window.__rpNewBuildNotified || (updateToastEl && updateToastEl.isConnected)) return;
+            const now = Date.now();
+            if ((now - lastBuildCheckAt) < 300000) return;
+            lastBuildCheckAt = now;
+            fetch(`./index.html?v=${now}`, { cache: 'no-store' })
               .then((r) => (r.ok ? r.text() : ''))
               .then((html) => {
-                const m = html && html.match(/name="rp-build-id"\s+content="([^"]+)"/);
-                if (m && m[1] && m[1] !== activeBuildId && typeof showToast === 'function' && !window.__rpNewBuildNotified) {
-                  window.__rpNewBuildNotified = true;
-                  showToast('🔄 A newer version of RP Skill Portal is live — refresh when convenient.');
+                const m = html && html.match(/name=["']rp-build-id["']\s+content=["']([^"']+)["']/i);
+                const remoteBuildId = m && m[1] ? String(m[1]).trim() : '';
+                if (!remoteBuildId) return;
+                if (remoteBuildId === activeBuildId) {
+                  try { localStorage.removeItem(DISMISSED_BUILD_KEY); } catch (_e) {}
+                  return;
+                }
+                let dismissedBuildId = '';
+                try { dismissedBuildId = String(localStorage.getItem(DISMISSED_BUILD_KEY) || '').trim(); } catch (_e) {}
+                if (shouldNotifyNewBuildId({
+                  activeBuildId,
+                  remoteBuildId,
+                  dismissedBuildId,
+                  hostname,
+                  isPreviewProxy: Boolean(window.__RP_PREVIEW_PROXY__)
+                })) {
+                  showSingleUpdateBanner(remoteBuildId);
                 }
               })
               .catch(() => {});
+          };
+
+          document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) runBuildCheck();
           });
         }
       }
@@ -4236,13 +4295,15 @@ export function clearAllPortalCacheOnLogout() {
           'rp_triggered_live_reminders_v1',
           'rp_dismissed_live_reminders_v1',
           'steno_test_history',
-          'steno_login_attempts'
+          'steno_login_attempts',
+          'rp_static_session_tok_v1',
+          'rp_static_login_ts_v1'
         ];
         keysToRemove.forEach(k => {
           try { localStorage.removeItem(k); } catch (e) {}
         });
-        // Preserve user's UI theme (steno_theme) and browser device binding ID (rp_client_device_id_v1), wipe all user/session caches
-        const preservedKeys = new Set(['steno_theme', 'rp_client_device_id_v1']);
+        // Preserve user's UI theme (steno_theme), browser device binding ID, and dismissed build ID; wipe all user/session caches
+        const preservedKeys = new Set(['steno_theme', 'rp_client_device_id_v1', 'rp_dismissed_build_id_v1']);
         const allLocalKeys = [];
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
@@ -5701,10 +5762,30 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               : ((err && err.message) ? ('Unable to reach server: ' + err.message) : 'Unable to reach server. Please check your internet connection and try again.');
             return { success: false, networkError: true, message: detail };
           }
-          if (!willRetry && !controller._rpCancelledByNav && typeof window !== 'undefined' && typeof window.showBackendHealthRetryBanner === 'function') {
+          if (!isBrowserOffline && !controller._rpCancelledByNav && !controller._rpNavAborted) {
+            _consecutiveBackendFailures = Math.min(20, _consecutiveBackendFailures + 1);
+          }
+          if (
+            !willRetry &&
+            typeof window !== 'undefined' &&
+            typeof window.showBackendHealthRetryBanner === 'function' &&
+            shouldShowBackendHealthBanner({
+              isOffline: isBrowserOffline,
+              isSilent: Boolean(useSilent),
+              isCancelled: Boolean(controller._rpCancelledByNav || controller._rpUserCancelled),
+              isNavAborted: Boolean(controller._rpNavAborted),
+              action,
+              consecutiveFailures: _consecutiveBackendFailures,
+              lastSuccessAtMs: _lastBackendSuccessAtMs,
+              nowMs: Date.now()
+            })
+          ) {
             window.showBackendHealthRetryBanner(controller._rpTimedOut ? 'timeout' : 'rate_limit');
           }
-          return { success: false, networkError: true, timedOut: Boolean(controller._rpTimedOut), message: controller._rpTimedOut ? 'Connection timed out — working in fast cached mode.' : 'Working in fast local/cached mode.' };
+          const netMsg = isBrowserOffline
+            ? 'You appear to be offline — showing cached data.'
+            : (controller._rpTimedOut ? 'Connection timed out — working in fast cached mode.' : 'Working in fast local/cached mode.');
+          return { success: false, networkError: true, timedOut: Boolean(controller._rpTimedOut), message: netMsg };
         } finally {
           if (!willRetry) {
             if (!useSilent) showLoader(false);
@@ -8359,8 +8440,12 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
 
 export const EXPECTED_BACKEND_SCHEMA_VERSION = '2026.12.26-schema-clean-v4';
 let _rpHealthBannerDismissedAt = 0;
+let _consecutiveBackendFailures = 0;
+let _lastBackendSuccessAtMs = 0;
 
 export function hideBackendHealthRetryBanner() {
+  _consecutiveBackendFailures = 0;
+  _lastBackendSuccessAtMs = Date.now();
   if (typeof document === 'undefined') return;
   const el = document.getElementById('rp-gas-health-banner');
   if (el) el.style.display = 'none';
@@ -8368,6 +8453,7 @@ export function hideBackendHealthRetryBanner() {
 
 export function showBackendHealthRetryBanner(reason = 'timeout') {
   if (typeof document === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   if (Date.now() - _rpHealthBannerDismissedAt < 45000) return;
   let el = document.getElementById('rp-gas-health-banner');
   if (!el) {
@@ -8418,7 +8504,12 @@ export function checkStaticSessionRenewalReminder(forceShow = false) {
   if (!isStatic && !forceShow) return false;
   let loginTs = Number(window._lastSuccessfulLoginAt || 0);
   if (!loginTs) {
-    try { loginTs = Number(sessionStorage.getItem('rp_static_login_ts_v1') || 0); } catch (_e) {}
+    try {
+      loginTs = Number(localStorage.getItem('rp_static_login_ts_v1') || sessionStorage.getItem('rp_static_login_ts_v1') || 0);
+      if (loginTs && !localStorage.getItem('rp_static_login_ts_v1')) {
+        localStorage.setItem('rp_static_login_ts_v1', String(loginTs));
+      }
+    } catch (_e) {}
   }
   if (!forceShow && (!loginTs || (Date.now() - loginTs) < STATIC_SESSION_RENEW_WARN_MS)) {
     return false;
@@ -8443,7 +8534,9 @@ export function checkStaticSessionRenewalReminder(forceShow = false) {
       try {
         const verified = await verifyUserSession(true);
         if (verified === true && portalState.currentUser && portalState.currentUser.userId) {
-          sessionStorage.setItem('rp_static_login_ts_v1', String(Date.now()));
+          const tsNow = String(Date.now());
+          try { localStorage.setItem('rp_static_login_ts_v1', tsNow); } catch (_lsE) {}
+          try { sessionStorage.removeItem('rp_static_login_ts_v1'); } catch (_ssE) {}
           window._lastSuccessfulLoginAt = Date.now();
           hideStaticSessionRenewalBanner();
           if (typeof showToast === 'function') showToast('✅ Session verified and still active.');

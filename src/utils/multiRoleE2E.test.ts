@@ -173,7 +173,7 @@ test('Multi-role E2E: Visitor, User, Paid Member, Batch Monitor, Restricted Admi
   assert.equal(superView['RRB-2026'][0].email, 'vikram@example.com');
 });
 
-test('Cookie-first sessionStoragePolicy strips raw tokens on server-backed mode and isolates static tokens to sessionStorage', () => {
+test('Cookie-first sessionStoragePolicy strips raw tokens on server-backed mode and persists static PWA tokens with expiry across task close', () => {
   // Server-backed mode
   const lsServer = createMemoryStorage();
   const ssServer = createMemoryStorage();
@@ -183,6 +183,7 @@ test('Cookie-first sessionStoragePolicy strips raw tokens on server-backed mode 
   );
   const savedServerRaw = lsServer.getItem(PORTAL_USER_STORAGE_KEY) || '';
   assert.ok(!savedServerRaw.includes('SECRET_TOK_1'), 'Raw session token must NOT be persisted in localStorage in server-backed mode');
+  assert.equal(lsServer.getItem(STATIC_SESSION_TOKEN_KEY), null);
   assert.equal(ssServer.getItem(STATIC_SESSION_TOKEN_KEY), null);
   const hydratedServer = hydratePortalUserFromStorage({ localStorage: lsServer, sessionStorage: ssServer, isStaticHost: false });
   assert.equal(hydratedServer?._cookieSession, true);
@@ -195,23 +196,51 @@ test('Cookie-first sessionStoragePolicy strips raw tokens on server-backed mode 
   assert.equal(migrated?.sessionToken, undefined);
   assert.ok(!(lsServer.getItem(PORTAL_USER_STORAGE_KEY) || '').includes('LEGACY_TOK'));
 
-  // Static host mode (GitHub Pages): raw token moves to tab-scoped sessionStorage ONLY
+  // Static host mode (GitHub Pages / installed PWA): raw token stays OUT of steno_user JSON
+  // and lives in a separate expiry envelope in localStorage so removing the app from Recent Tasks never logs the user out
   const lsStatic = createMemoryStorage();
   const ssStatic = createMemoryStorage();
+  const t0 = 1_700_000_000_000;
   persistPortalUser(
-    { userId: 'U20', role: 'member', sessionToken: 'STATIC_TAB_TOK', token: 'STATIC_TAB_TOK' },
-    { localStorage: lsStatic, sessionStorage: ssStatic, isStaticHost: true },
+    { userId: 'U20', role: 'member', sessionToken: 'STATIC_PWA_TOK', token: 'STATIC_PWA_TOK' },
+    { localStorage: lsStatic, sessionStorage: ssStatic, isStaticHost: true, nowMs: t0 },
   );
-  assert.ok(!(lsStatic.getItem(PORTAL_USER_STORAGE_KEY) || '').includes('STATIC_TAB_TOK'), 'Static token must NOT live in persistent localStorage');
-  assert.equal(ssStatic.getItem(STATIC_SESSION_TOKEN_KEY), 'STATIC_TAB_TOK');
-  const hydratedStatic = hydratePortalUserFromStorage({ localStorage: lsStatic, sessionStorage: ssStatic, isStaticHost: true });
-  assert.equal(hydratedStatic?.sessionToken, 'STATIC_TAB_TOK');
-  assert.equal(hasActivePortalSession(hydratedStatic, { isStaticHost: true }), true);
+  assert.ok(!(lsStatic.getItem(PORTAL_USER_STORAGE_KEY) || '').includes('STATIC_PWA_TOK'), 'Static token must stay out of steno_user profile JSON');
+  assert.equal(ssStatic.getItem(STATIC_SESSION_TOKEN_KEY), null, 'Persistent token should live in localStorage envelope when available');
+  assert.ok((lsStatic.getItem(STATIC_SESSION_TOKEN_KEY) || '').includes('STATIC_PWA_TOK'));
 
-  // Logout clears both storages
-  clearPortalUserStorage({ localStorage: lsStatic, sessionStorage: ssStatic, isStaticHost: true });
-  assert.equal(lsStatic.getItem(PORTAL_USER_STORAGE_KEY), null);
-  assert.equal(ssStatic.getItem(STATIC_SESSION_TOKEN_KEY), null);
+  // Simulate OS wiping sessionStorage when user removes the PWA from Recent Tasks
+  const ssAfterTaskSwipe = createMemoryStorage();
+  const hydratedAfterSwipe = hydratePortalUserFromStorage({ localStorage: lsStatic, sessionStorage: ssAfterTaskSwipe, isStaticHost: true, nowMs: t0 + 60_000 });
+  assert.equal(hydratedAfterSwipe?.sessionToken, 'STATIC_PWA_TOK');
+  assert.equal(hasActivePortalSession(hydratedAfterSwipe, { isStaticHost: true }), true);
+
+  // Expired static envelope is rejected and cleaned automatically
+  const hydratedExpired = hydratePortalUserFromStorage({
+    localStorage: lsStatic,
+    sessionStorage: createMemoryStorage(),
+    isStaticHost: true,
+    nowMs: t0 + 31 * 24 * 60 * 60 * 1000,
+  });
+  assert.equal(hydratedExpired?.sessionToken, undefined);
+  assert.equal(hasActivePortalSession(hydratedExpired, { isStaticHost: true }), false);
+  assert.equal(lsStatic.getItem(STATIC_SESSION_TOKEN_KEY), null);
+
+  // One-time migration from legacy sessionStorage plain token into persistent localStorage envelope
+  const lsMig = createMemoryStorage();
+  const ssMig = createMemoryStorage();
+  lsMig.setItem(PORTAL_USER_STORAGE_KEY, JSON.stringify({ userId: 'U21', role: 'user' }));
+  ssMig.setItem(STATIC_SESSION_TOKEN_KEY, 'LEGACY_SS_TOK');
+  const hydratedMig = hydratePortalUserFromStorage({ localStorage: lsMig, sessionStorage: ssMig, isStaticHost: true, nowMs: t0 });
+  assert.equal(hydratedMig?.sessionToken, 'LEGACY_SS_TOK');
+  assert.ok((lsMig.getItem(STATIC_SESSION_TOKEN_KEY) || '').includes('LEGACY_SS_TOK'));
+  assert.equal(ssMig.getItem(STATIC_SESSION_TOKEN_KEY), null);
+
+  // Explicit logout clears both storages
+  clearPortalUserStorage({ localStorage: lsMig, sessionStorage: ssMig, isStaticHost: true });
+  assert.equal(lsMig.getItem(PORTAL_USER_STORAGE_KEY), null);
+  assert.equal(lsMig.getItem(STATIC_SESSION_TOKEN_KEY), null);
+  assert.equal(ssMig.getItem(STATIC_SESSION_TOKEN_KEY), null);
 });
 
 test('Public/auth shell uses external boot scripts, zero inline event handlers, zero eval delegation, and CSP Report-Only policy', () => {

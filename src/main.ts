@@ -31,7 +31,6 @@ import './utils/studentPortalEnhancements.js';
 import './utils/adminSuite2026.js';
 import './utils/studentEnhancements2026.js';
 import { initOpsEnhancements } from './features/opsEnhancements.ts';
-import { extractAppAssetSignature } from './utils/featurePack2026.ts';
 
 mountPortalShell();
 bindStateToWindow();
@@ -596,57 +595,3 @@ function initPwaAndMobileDateEnhancers(): void {
 }
 
 initPwaAndMobileDateEnhancers();
-
-function initOnlineAppUpdateChecker(): void {
-  if (typeof window === 'undefined' || typeof document === 'undefined' || typeof fetch !== 'function') return;
-  const host = String(window.location.hostname || '');
-  if (host === 'localhost' || host === '127.0.0.1') return;
-  const getCurrentSig = (): string => {
-    const parts = new Set<string>();
-    document.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
-      const val = el.getAttribute('src') || el.getAttribute('href') || '';
-      const m = val.match(/(?:^|\/)(assets\/[^?#]+)/i);
-      if (m && m[1]) parts.add(m[1]);
-    });
-    return Array.from(parts).sort().join('|');
-  };
-  const initialSig = getCurrentSig();
-  if (!initialSig) return;
-  let lastChecked = 0;
-  let toastShown = false;
-
-  const showUpdateToast = () => {
-    if (toastShown || document.getElementById('rp-app-update-toast')) return;
-    toastShown = true;
-    const bar = document.createElement('div');
-    bar.id = 'rp-app-update-toast';
-    bar.role = 'status';
-    bar.style.cssText = 'position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:10050; background:#0f172a; color:#f8fafc; border:1px solid #334155; padding:10px 14px; border-radius:12px; display:flex; align-items:center; gap:10px; box-shadow:0 10px 28px rgba(15,23,42,0.35); font-size:12.5px; font-weight:700; max-width:92vw;';
-    bar.innerHTML = '<span><i class="fa-solid fa-sparkles" style="color:#38bdf8;"></i> A new version is available.</span><button type="button" style="background:#2563eb; color:#fff; border:none; border-radius:8px; padding:5px 11px; font-size:12px; font-weight:800; cursor:pointer;" onclick="window.location.reload()">Refresh</button><button type="button" aria-label="Dismiss" style="background:transparent; color:#94a3b8; border:none; font-size:14px; cursor:pointer;" onclick="this.parentElement.remove()">×</button>';
-    document.body.appendChild(bar);
-  };
-
-  const checkForUpdate = () => {
-    if (!navigator.onLine || toastShown) return;
-    const now = Date.now();
-    if (now - lastChecked < 5 * 60 * 1000) return;
-    lastChecked = now;
-    fetch(`./index.html?_t=${now}`, { cache: 'no-store' })
-      .then((r) => (r.ok ? r.text() : ''))
-      .then((html) => {
-        if (!html) return;
-        const remoteSig = extractAppAssetSignature(html);
-        if (remoteSig && remoteSig !== initialSig) showUpdateToast();
-      })
-      .catch(() => {});
-  };
-
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) checkForUpdate();
-  });
-  window.setTimeout(checkForUpdate, 60_000);
-}
-
-initOnlineAppUpdateChecker();
-
-

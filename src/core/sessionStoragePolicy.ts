@@ -2,20 +2,24 @@
  * Cookie-first session storage policy for RP Skill Portal.
  *
  * - Server-backed Node proxy mode (when not a known static host):
- *   Raw session tokens stay out of localStorage entirely; authentication rides on the
- *   encrypted HttpOnly `rp_portal_tok` cookie managed by `server.ts`. Only non-sensitive
- *   UI profile metadata is cached in localStorage (`steno_user`).
+ *   Raw session tokens stay out of localStorage and sessionStorage entirely;
+ *   authentication rides on the encrypted HttpOnly `rp_portal_tok` cookie managed
+ *   by `server.ts`. Only non-sensitive UI profile metadata is cached in localStorage (`steno_user`).
  *
- * - Static host mode (GitHub Pages / Netlify / Vercel / file:):
- *   Since there is no Node proxy to set HttpOnly cookies, raw session tokens are kept
- *   strictly in tab-scoped `sessionStorage` (`rp_static_session_tok_v1`) rather than
- *   persistent `localStorage`, so sessions automatically clear when the tab closes.
+ * - Static host mode (GitHub Pages / Netlify / Vercel / installed PWA):
+ *   Because there is no Node proxy to set HttpOnly cookies — and mobile OSes wipe
+ *   `sessionStorage` whenever a user removes an app from Recent Tasks — the session
+ *   token is stored separately from `steno_user` in `localStorage` (`rp_static_session_tok_v1`)
+ *   inside an explicit expiry envelope `{ token, exp }`. Explicit logout, invalidation,
+ *   single-device locks, and expiry clear both `localStorage` and `sessionStorage`.
  */
 
 import { isKnownStaticHost } from './config.ts';
 
 export const PORTAL_USER_STORAGE_KEY = 'steno_user';
 export const STATIC_SESSION_TOKEN_KEY = 'rp_static_session_tok_v1';
+export const STATIC_LOGIN_TS_KEY = 'rp_static_login_ts_v1';
+export const STATIC_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 export type StoredPortalUser = Record<string, unknown> & {
   userId?: string;
@@ -36,12 +40,14 @@ export interface SessionPolicyDeps {
   localStorage?: StorageLike | null;
   sessionStorage?: StorageLike | null;
   isStaticHost?: boolean;
+  nowMs?: number;
 }
 
 function resolveDeps(deps?: SessionPolicyDeps): {
   ls: StorageLike | null;
   ss: StorageLike | null;
   isStatic: boolean;
+  nowMs: number;
 } {
   const ls =
     deps && 'localStorage' in deps
@@ -71,7 +77,101 @@ function resolveDeps(deps?: SessionPolicyDeps): {
     deps && typeof deps.isStaticHost === 'boolean'
       ? deps.isStaticHost
       : isKnownStaticHost();
-  return { ls, ss, isStatic };
+  const nowMs =
+    deps && typeof deps.nowMs === 'number' && Number.isFinite(deps.nowMs)
+      ? deps.nowMs
+      : Date.now();
+  return { ls, ss, isStatic, nowMs };
+}
+
+function writeStaticTokenEnvelope(
+  rawToken: string,
+  ls: StorageLike | null,
+  ss: StorageLike | null,
+  nowMs: number
+): void {
+  const payload = JSON.stringify({ token: rawToken, exp: nowMs + STATIC_SESSION_MAX_AGE_MS });
+  if (ls) {
+    try {
+      ls.setItem(STATIC_SESSION_TOKEN_KEY, payload);
+    } catch {
+      // ignore storage quota errors and fall through to sessionStorage
+    }
+  }
+  if (ss) {
+    try {
+      if (ls) {
+        // Keep a single persistent source of truth when localStorage is available
+        ss.removeItem(STATIC_SESSION_TOKEN_KEY);
+      } else {
+        ss.setItem(STATIC_SESSION_TOKEN_KEY, payload);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+}
+
+function readStaticTokenValue(
+  ls: StorageLike | null,
+  ss: StorageLike | null,
+  nowMs: number
+): { token: string; migratedFromSession: boolean; expired: boolean } {
+  const parseEntry = (raw: string | null): { token: string; expired: boolean } => {
+    const str = String(raw || '').trim();
+    if (!str) return { token: '', expired: false };
+    if (str.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(str) as { token?: unknown; exp?: unknown };
+        const tok = String(parsed?.token || '').trim();
+        const exp = Number(parsed?.exp || 0);
+        if (!tok) return { token: '', expired: false };
+        if (exp > 0 && nowMs > exp) {
+          return { token: '', expired: true };
+        }
+        return { token: tok, expired: false };
+      } catch {
+        return { token: '', expired: false };
+      }
+    }
+    // Legacy plain-string token format
+    return { token: str, expired: false };
+  };
+
+  if (ls) {
+    try {
+      const fromLs = parseEntry(ls.getItem(STATIC_SESSION_TOKEN_KEY));
+      if (fromLs.expired) {
+        ls.removeItem(STATIC_SESSION_TOKEN_KEY);
+        if (ss) {
+          try { ss.removeItem(STATIC_SESSION_TOKEN_KEY); } catch { /* ignore */ }
+        }
+        return { token: '', migratedFromSession: false, expired: true };
+      }
+      if (fromLs.token) {
+        return { token: fromLs.token, migratedFromSession: false, expired: false };
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+
+  if (ss) {
+    try {
+      const fromSs = parseEntry(ss.getItem(STATIC_SESSION_TOKEN_KEY));
+      if (fromSs.expired) {
+        ss.removeItem(STATIC_SESSION_TOKEN_KEY);
+        return { token: '', migratedFromSession: false, expired: true };
+      }
+      if (fromSs.token) {
+        return { token: fromSs.token, migratedFromSession: Boolean(ls), expired: false };
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+
+  return { token: '', migratedFromSession: false, expired: false };
 }
 
 export function isServerProxyBackedRuntime(deps?: SessionPolicyDeps): boolean {
@@ -91,7 +191,7 @@ export function stripSensitiveTokensFromUser<T extends Record<string, unknown>>(
 }
 
 export function persistPortalUser(user: StoredPortalUser | null | undefined, deps?: SessionPolicyDeps): void {
-  const { ls, ss, isStatic } = resolveDeps(deps);
+  const { ls, ss, isStatic, nowMs } = resolveDeps(deps);
   if (!user || typeof user !== 'object') {
     clearPortalUserStorage(deps);
     return;
@@ -100,15 +200,14 @@ export function persistPortalUser(user: StoredPortalUser | null | undefined, dep
   const safeProfile = stripSensitiveTokensFromUser(user);
   if (isStatic) {
     delete safeProfile._cookieSession;
-    if (ss) {
-      try {
-        if (rawToken) {
-          ss.setItem(STATIC_SESSION_TOKEN_KEY, rawToken);
-        } else {
-          ss.removeItem(STATIC_SESSION_TOKEN_KEY);
-        }
-      } catch {
-        // ignore storage restrictions
+    if (rawToken) {
+      writeStaticTokenEnvelope(rawToken, ls, ss, nowMs);
+    } else {
+      if (ls) {
+        try { ls.removeItem(STATIC_SESSION_TOKEN_KEY); } catch { /* ignore */ }
+      }
+      if (ss) {
+        try { ss.removeItem(STATIC_SESSION_TOKEN_KEY); } catch { /* ignore */ }
       }
     }
   } else {
@@ -116,12 +215,11 @@ export function persistPortalUser(user: StoredPortalUser | null | undefined, dep
     if (rawToken) {
       safeProfile._cookieSession = true;
     }
+    if (ls) {
+      try { ls.removeItem(STATIC_SESSION_TOKEN_KEY); } catch { /* ignore */ }
+    }
     if (ss) {
-      try {
-        ss.removeItem(STATIC_SESSION_TOKEN_KEY);
-      } catch {
-        // ignore storage restrictions
-      }
+      try { ss.removeItem(STATIC_SESSION_TOKEN_KEY); } catch { /* ignore */ }
     }
   }
   if (ls) {
@@ -134,7 +232,7 @@ export function persistPortalUser(user: StoredPortalUser | null | undefined, dep
 }
 
 export function hydratePortalUserFromStorage(deps?: SessionPolicyDeps): StoredPortalUser | null {
-  const { ls, ss, isStatic } = resolveDeps(deps);
+  const { ls, ss, isStatic, nowMs } = resolveDeps(deps);
   if (!ls) return null;
   let raw: string | null = null;
   try {
@@ -156,34 +254,33 @@ export function hydratePortalUserFromStorage(deps?: SessionPolicyDeps): StoredPo
   }
   if (!parsed || typeof parsed !== 'object') return null;
 
-  // One-time migration: if an older build left raw tokens in localStorage, move/strip immediately
+  // One-time migration: if an older build left raw tokens inside steno_user JSON, move/strip immediately
   const legacyTok = String(parsed.sessionToken || parsed.token || parsed.authSessionToken || '').trim();
   if (legacyTok) {
-    if (isStatic && ss) {
-      try {
-        ss.setItem(STATIC_SESSION_TOKEN_KEY, legacyTok);
-      } catch {
-        // ignore
-      }
-    }
     persistPortalUser(parsed, deps);
     if (!isStatic) {
       const stripped = stripSensitiveTokensFromUser(parsed);
       return { ...stripped, _cookieSession: true };
     }
+    return { ...stripSensitiveTokensFromUser(parsed), sessionToken: legacyTok, token: legacyTok };
   }
 
-  if (isStatic && ss) {
-    try {
-      const tabTok = String(ss.getItem(STATIC_SESSION_TOKEN_KEY) || '').trim();
-      if (tabTok) {
-        parsed.sessionToken = tabTok;
-        parsed.token = tabTok;
-      }
-    } catch {
-      // ignore
+  if (isStatic) {
+    const resolved = readStaticTokenValue(ls, ss, nowMs);
+    if (resolved.expired) {
+      delete parsed.sessionToken;
+      delete parsed.token;
+      delete parsed.authSessionToken;
+      return parsed;
     }
-  } else if (!isStatic && parsed.userId) {
+    if (resolved.token) {
+      if (resolved.migratedFromSession) {
+        writeStaticTokenEnvelope(resolved.token, ls, ss, nowMs);
+      }
+      parsed.sessionToken = resolved.token;
+      parsed.token = resolved.token;
+    }
+  } else if (parsed.userId) {
     delete parsed.sessionToken;
     delete parsed.token;
     delete parsed.authSessionToken;
@@ -197,6 +294,8 @@ export function clearPortalUserStorage(deps?: SessionPolicyDeps): void {
   if (ls) {
     try {
       ls.removeItem(PORTAL_USER_STORAGE_KEY);
+      ls.removeItem(STATIC_SESSION_TOKEN_KEY);
+      ls.removeItem(STATIC_LOGIN_TS_KEY);
     } catch {
       // ignore
     }
@@ -204,6 +303,7 @@ export function clearPortalUserStorage(deps?: SessionPolicyDeps): void {
   if (ss) {
     try {
       ss.removeItem(STATIC_SESSION_TOKEN_KEY);
+      ss.removeItem(STATIC_LOGIN_TS_KEY);
     } catch {
       // ignore
     }

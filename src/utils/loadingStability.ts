@@ -383,6 +383,9 @@ export const NON_LOCKING_FLOATING_OVERLAY_IDS = [
   'bg-sync-status-pill',
   'top-sync-progress-bar',
   'shorthand-outline-hover-tooltip',
+  'rp-gas-health-banner',
+  'rp-app-update-toast',
+  'rp-session-renew-banner',
 ] as const;
 
 const _nonLockingOverlaySet = new Set<string>(NON_LOCKING_FLOATING_OVERLAY_IDS);
@@ -450,3 +453,65 @@ export function resolveLiveTestCardButtonState(input: LiveTestButtonReadinessInp
   return 'loading';
 }
 
+export interface BuildUpdateCheckInput {
+  activeBuildId?: string | null;
+  remoteBuildId?: string | null;
+  dismissedBuildId?: string | null;
+  hostname?: string | null;
+  isPreviewProxy?: boolean;
+}
+
+/**
+ * Single authoritative build-version update predicate.
+ * Prevents false "new version available" loops from mismatched DOM chunk lists,
+ * preview/localhost environments, empty meta tags, or already-dismissed builds.
+ */
+export function shouldNotifyNewBuildId(input: BuildUpdateCheckInput): boolean {
+  if (!input || input.isPreviewProxy) return false;
+  const host = String(input.hostname || '').toLowerCase().trim();
+  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return false;
+  const active = String(input.activeBuildId || '').trim();
+  const remote = String(input.remoteBuildId || '').trim();
+  if (!active || !remote) return false;
+  if (active === remote) return false;
+  const dismissed = String(input.dismissedBuildId || '').trim();
+  if (dismissed && dismissed === remote) return false;
+  return true;
+}
+
+const NON_BANNER_BACKGROUND_ACTIONS = new Set([
+  'logActivity',
+  'getPublicFooterStats',
+  'verifySessionToken',
+  'getFreeHostHealthAndQuota',
+  'ping',
+]);
+
+export interface BackendHealthBannerDecisionInput {
+  isOffline?: boolean;
+  isSilent?: boolean;
+  isCancelled?: boolean;
+  isNavAborted?: boolean;
+  action?: string;
+  consecutiveFailures?: number;
+  lastSuccessAtMs?: number;
+  nowMs?: number;
+}
+
+/**
+ * Prevents the "Cloud backend is waking up or slow" banner from flashing on
+ * normal cold starts, silent background pings, or offline devices.
+ */
+export function shouldShowBackendHealthBanner(input: BackendHealthBannerDecisionInput): boolean {
+  if (!input) return false;
+  if (input.isOffline || input.isCancelled || input.isNavAborted) return false;
+  const action = String(input.action || '').trim();
+  if (NON_BANNER_BACKGROUND_ACTIONS.has(action)) return false;
+  const failures = Number(input.consecutiveFailures || 0);
+  if (failures >= 2) return true;
+  if (input.isSilent) return false;
+  const nowMs = Number(input.nowMs || Date.now());
+  const lastSuccess = Number(input.lastSuccessAtMs || 0);
+  if (lastSuccess > 0 && (nowMs - lastSuccess) < 45000) return false;
+  return failures >= 2;
+}
