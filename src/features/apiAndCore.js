@@ -212,7 +212,6 @@ export const READ_ONLY_ACTIONS = {
   'getBookReviews': true,
   'getWeeklyErrorTrend': true,
   'getLiveTestReminders': true,
-  'getStudentWishlist': true,
   'getStaffAttendanceLogs': true,
   'getSharedHolidays': true,
   'getServerTrashBin': true,
@@ -242,7 +241,7 @@ export const _inFlightReadRequests = new Map();
 export const _inFlightWriteRequests = new Map();
 export const _shortReadCache = new Map();
 let _shortReadCacheGen = 0;
-export const SHORT_READ_CACHE_TTL_MS = 60000;
+export const SHORT_READ_CACHE_TTL_MS = 120000;
 export const SHORT_READ_CACHE_SWR_MS = 600000;
 export const SWR_READ_ACTIONS = {
   getPublicStats: true,
@@ -250,6 +249,7 @@ export const SWR_READ_ACTIONS = {
   getFeeConfig: true,
   getHelpContacts: true,
   getBooks: true,
+  getBookCoupons: true,
   getBookReviews: true,
   getVideoCourses: true,
   getLiveTests: true,
@@ -259,6 +259,9 @@ export const SWR_READ_ACTIONS = {
   getFreeHostHealthAndQuota: true,
   getSystemAutomationStatus: true,
   getActivityArchivalStatus: true,
+  getSheetHealthStats: true,
+  getPeriodicEmailSettings: true,
+  getShiftHandoverNotes: true,
   getStaffAttendanceLogs: true,
   getSharedHolidays: true,
   getServerTrashBin: true,

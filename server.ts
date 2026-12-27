@@ -2137,7 +2137,6 @@ const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = 
   getBookCoupons: { ttlMs: 90000, swrMs: 900000 },
   getAdminLiveTestRanks: { ttlMs: 30000, swrMs: 300000 },
   getAdminAuditLogs: { ttlMs: 60000, swrMs: 900000 },
-  getStudentWishlist: { ttlMs: 60000, swrMs: 900000 },
   getLiveClasses: { ttlMs: 60000, swrMs: 900000 },
   getFreeHostHealthAndQuota: { ttlMs: 60000, swrMs: 300000 },
   getFeeInstallmentLedger: { ttlMs: 60000, swrMs: 900000 },

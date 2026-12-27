@@ -25,15 +25,20 @@
     };
     var linksNow = document.querySelectorAll('link[data-rp-deferred-style="1"]');
     for (var j = 0; j < linksNow.length; j++) {
-      linksNow[j].addEventListener('load', function () {
-        this.media = 'all';
-      });
+      var deferredLink = linksNow[j];
+      if (deferredLink.sheet) {
+        deferredLink.media = 'all';
+      } else {
+        deferredLink.addEventListener('load', function () {
+          this.media = 'all';
+        }, { once: true });
+      }
     }
     if (document.readyState === 'complete') {
       activateDeferredLinks();
     } else {
       window.addEventListener('load', activateDeferredLinks, { once: true });
-      setTimeout(activateDeferredLinks, 2500);
+      setTimeout(activateDeferredLinks, 1000);
     }
   } catch (_e2) {}
 })();

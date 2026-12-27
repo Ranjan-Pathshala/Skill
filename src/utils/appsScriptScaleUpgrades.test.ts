@@ -199,3 +199,93 @@ test('findSheetRowByExactKey_, readSheetTailMatrix_, and pruneOldResolvedShortha
   assert.equal(padRows[2][2], '[Cleaned after 90d]');
   assert.equal(padRows[3][2], 'https://drive.google.com/file/d/zzzzzzzzzzzzzzzzzzzz/view', 'Recent approved upload must remain');
 });
+
+test('pruneOldResolvedShorthandPadMedia_ ignores non-Google URLs matching /d/ or ?id=', async () => {
+  const vm = await import('node:vm');
+  const gas = fs.readFileSync('backend/Code.gs', 'utf8');
+  const start = gas.indexOf('function pruneOldResolvedShorthandPadMedia_(');
+  const fnCode = gas.slice(start);
+
+  const oldDate = new Date(Date.now() - 120 * 86400000).toISOString();
+  const padRows: unknown[][] = [
+    ['PadID', 'ReviewStatus', 'ImageDataOrUrl', 'ReviewedAt', 'SubmittedAt'],
+    ['P-EXT', 'APPROVED', 'https://cdn.example.com/item?id=12345678901234567890', oldDate, oldDate],
+    ['P-DOCS', 'REVIEWED', 'https://docs.google.com/uc?id=abcdefghijklmnopqrst', oldDate, oldDate],
+  ];
+  const trashedIds: string[] = [];
+  const mockSheet = {
+    getLastRow: () => padRows.length,
+    getLastColumn: () => padRows[0].length,
+    getRange: (row: number, col: number, numRows = 1, numCols = 1) => ({
+      getValues: () => padRows.slice(row - 1, row - 1 + numRows).map((r) => r.slice(col - 1, col - 1 + numCols)),
+      setValue: (v: unknown) => {
+        padRows[row - 1][col - 1] = v;
+      },
+    }),
+  };
+  const sandbox = {
+    DbConnectionManager: { getSheet: () => mockSheet },
+    DriveApp: { getFileById: (id: string) => ({ setTrashed: (t: boolean) => { if (t) trashedIds.push(id); } }) },
+    invalidateSheetCache: () => {},
+  };
+  vm.runInNewContext(fnCode, sandbox);
+  const ctx = sandbox as unknown as { pruneOldResolvedShorthandPadMedia_: (d: number) => number };
+  assert.equal(ctx.pruneOldResolvedShorthandPadMedia_(90), 2);
+  assert.deepEqual(trashedIds, ['abcdefghijklmnopqrst']);
+});
+
+test('generateNextBookInvoiceNo_ increments atomically via PropertiesService even when SETTINGS cache is stale', async () => {
+  const vm = await import('node:vm');
+  const gas = fs.readFileSync('backend/Code.gs', 'utf8');
+  const start = gas.indexOf('function generateNextBookInvoiceNo_(');
+  const end = gas.indexOf('function runMasterClockDispatcher(');
+  const fnCode = gas.slice(start, end);
+
+  const year = String(new Date().getFullYear());
+  const propStore: Record<string, string> = {};
+  const settingsMirrors: Array<Record<string, string>> = [];
+  const sandbox = {
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (k: string) => propStore[k] ?? null,
+        setProperty: (k: string, v: string) => { propStore[k] = v; },
+      }),
+    },
+    getSheetData: () => [{ Key: 'BOOK_INVOICE_COUNTER_' + year, Value: '5' }],
+    upsertSettingsScalarMap: (m: Record<string, string>) => { settingsMirrors.push(m); },
+  };
+  vm.runInNewContext(fnCode, sandbox);
+  const ctx = sandbox as unknown as { generateNextBookInvoiceNo_: () => string };
+  assert.equal(ctx.generateNextBookInvoiceNo_(), `RP-${year}-0006`);
+  assert.equal(ctx.generateNextBookInvoiceNo_(), `RP-${year}-0007`);
+  assert.equal(propStore['BOOK_INVOICE_COUNTER_' + year], '7');
+  assert.equal(settingsMirrors.length, 2);
+});
+
+test('periodic report emails sanitize portalUrl and return skippedInactive; caching and dead-code cleanup are intact', () => {
+  const gas = fs.readFileSync('backend/Code.gs', 'utf8');
+  assert.match(gas, /var safePortalUrl = \/\^https\?:\\\/\\\/\/i\.test\(rawPortalUrl\)/);
+  assert.match(gas, /skippedInactive: skippedInactive,/);
+  assert.match(gas, /skipped inactive: ' \+ skippedInactive/);
+  assert.match(gas, /RP_FEE_CONFIG_V1_/);
+  assert.match(gas, /RP_BOOK_COUPONS_PUB_V1_/);
+
+  const bootTheme = fs.readFileSync('public/boot-theme.js', 'utf8');
+  assert.match(bootTheme, /if \(deferredLink\.sheet\)/);
+  assert.match(bootTheme, /setTimeout\(activateDeferredLinks, 1000\)/);
+
+  const apiCore = fs.readFileSync('src/features/apiAndCore.js', 'utf8');
+  assert.ok(!apiCore.includes('getStudentWishlist'), 'Dead getStudentWishlist action must be removed from apiAndCore.js');
+  assert.match(apiCore, /SHORT_READ_CACHE_TTL_MS = 120000;/);
+  assert.match(apiCore, /getBookCoupons: true,/);
+  assert.match(apiCore, /getSheetHealthStats: true,/);
+  assert.match(apiCore, /getPeriodicEmailSettings: true,/);
+  assert.match(apiCore, /getShiftHandoverNotes: true,/);
+
+  const serverTs = fs.readFileSync('server.ts', 'utf8');
+  assert.ok(!serverTs.includes('getStudentWishlist'), 'Dead getStudentWishlist entry must be removed from server.ts');
+
+  const cbtHtml = fs.readFileSync('src/templates/views/cbttest.html', 'utf8');
+  assert.match(cbtHtml, /rp-cbt-ssc-emblem" decoding="async"/);
+});
+

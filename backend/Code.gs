@@ -4887,8 +4887,14 @@ function invalidateSheetCache(sheetName, scopedUserId) {
       if (sheetName === 'SETTINGS' || sheetName === 'USERS') {
         cacheRemoveChunked(cache, 'RP_PUBLIC_STATS_V1_' + ssTag);
       }
+      if (sheetName === 'SETTINGS') {
+        cacheRemoveChunked(cache, 'RP_FEE_CONFIG_V1_' + ssTag);
+      }
       if (sheetName === 'BOOKS' || sheetName === 'BOOK_COUPONS' || sheetName === 'BOOK_REVIEWS') {
         cacheRemoveChunked(cache, 'RP_BOOKS_CATALOG_V1_' + ssTag);
+      }
+      if (sheetName === 'BOOK_COUPONS') {
+        cacheRemoveChunked(cache, 'RP_BOOK_COUPONS_PUB_V1_' + ssTag);
       }
       if (sheetName === 'EVALUATION_RULES') {
         cacheRemoveChunked(cache, 'RP_EVAL_RULES_MAP_V1_' + ssTag);
@@ -22473,13 +22479,28 @@ function handleValidateFeeCoupon(payload) {
 }
 
 function handleGetFeeConfig() {
+  var cache = null;
+  var cacheKey = '';
+  try {
+    cache = DbConnectionManager.getCache();
+    cacheKey = 'RP_FEE_CONFIG_V1_' + DbConnectionManager.getSpreadsheetCacheTag();
+    var cached = cache ? cacheGetChunked(cache, cacheKey) : null;
+    if (cached) {
+      var parsed = JSON.parse(cached);
+      if (parsed && parsed.success && parsed.feeConfig) return parsed;
+    }
+  } catch (_fcHitErr) {}
   var settings = getSheetData('SETTINGS');
-  return {
+  var result = {
     success: true,
     feeConfig: parseFeeConfigSettings(settings),
     instituteBatches: parseInstituteBatchesSettings(settings),
     batchMetaMap: parseInstituteBatchesMetaSettings(settings)
   };
+  try {
+    if (cache && cacheKey) cachePutChunked(cache, cacheKey, JSON.stringify(result), 1800);
+  } catch (_fcPutErr) {}
+  return result;
 }
 
 function handleSaveFeeConfig(payload) {
@@ -26670,6 +26691,19 @@ function evaluateBookCouponServer_(coupons, rawCode, bookId, baseAmount, formatT
 function handleGetBookCoupons(payload) {
   var isStaff = Boolean(payload && (payload._verifiedRole === 'admin' || payload._verifiedRole === 'superadmin'));
   var includeInactive = Boolean(payload && payload.includeInactive === true && isStaff);
+  var cache = null;
+  var pubCacheKey = '';
+  if (!isStaff) {
+    try {
+      cache = DbConnectionManager.getCache();
+      pubCacheKey = 'RP_BOOK_COUPONS_PUB_V1_' + DbConnectionManager.getSpreadsheetCacheTag();
+      var cachedPub = cache ? cacheGetChunked(cache, pubCacheKey) : null;
+      if (cachedPub) {
+        var parsedPub = JSON.parse(cachedPub);
+        if (parsedPub && parsedPub.success && Array.isArray(parsedPub.coupons)) return parsedPub;
+      }
+    } catch (_bcHitErr) {}
+  }
   var list = getBookCouponsList_(includeInactive);
   if (isStaff) {
     return { success: true, coupons: list };
@@ -26694,7 +26728,11 @@ function handleGetBookCoupons(payload) {
       active: true
     });
   }
-  return { success: true, coupons: publicCoupons };
+  var pubRes = { success: true, coupons: publicCoupons };
+  try {
+    if (cache && pubCacheKey) cachePutChunked(cache, pubCacheKey, JSON.stringify(pubRes), 300);
+  } catch (_bcPutErr) {}
+  return pubRes;
 }
 
 function handleSaveBookCoupons(payload) {
@@ -29443,7 +29481,9 @@ function handleQueuePeriodicStudentReports(payload) {
   var periodKey = rawPeriod + '_' + new Date(nowMs).toISOString().slice(0, 10);
 
   var cfgRes = handleGetPeriodicEmailSettings(payload);
-  var portalUrl = (cfgRes && cfgRes.config && cfgRes.config.portalUrl) ? cfgRes.config.portalUrl : 'https://ranjanpathshala.github.io';
+  var rawPortalUrl = (cfgRes && cfgRes.config && cfgRes.config.portalUrl) ? String(cfgRes.config.portalUrl).trim() : '';
+  var safePortalUrl = /^https?:\/\//i.test(rawPortalUrl) ? rawPortalUrl : 'https://ranjanpathshala.github.io';
+  var portalUrl = safePortalUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   var users = getSheetData('USERS') || [];
   var history = getSheetData('TEST_HISTORY') || [];
@@ -29575,7 +29615,8 @@ function handleQueuePeriodicStudentReports(payload) {
     periodKey: periodKey,
     queued: queuedCount,
     skippedDuplicates: skippedDuplicates,
-    message: periodLabel + ' progress emails queued: ' + queuedCount + ' (skipped duplicates: ' + skippedDuplicates + ').'
+    skippedInactive: skippedInactive,
+    message: periodLabel + ' progress emails queued: ' + queuedCount + ' (skipped duplicates: ' + skippedDuplicates + ', skipped inactive: ' + skippedInactive + ').'
   };
 }
 
@@ -29972,13 +30013,22 @@ function generateNextBookInvoiceNo_() {
   var key = 'BOOK_INVOICE_COUNTER_' + year;
   var nextNum = 1;
   try {
-    var rows = getSheetData('SETTINGS') || [];
-    for (var i = 0; i < rows.length; i++) {
-      if (String(rows[i].Key || '').toUpperCase().trim() === key) {
-        nextNum = (parseInt(rows[i].Value || '0', 10) || 0) + 1;
-        break;
+    var props = (typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties)
+      ? PropertiesService.getScriptProperties()
+      : null;
+    var propVal = props ? (parseInt(props.getProperty(key) || '0', 10) || 0) : 0;
+    var sheetVal = 0;
+    if (!propVal) {
+      var rows = getSheetData('SETTINGS') || [];
+      for (var i = 0; i < rows.length; i++) {
+        if (String(rows[i].Key || '').toUpperCase().trim() === key) {
+          sheetVal = parseInt(rows[i].Value || '0', 10) || 0;
+          break;
+        }
       }
     }
+    nextNum = Math.max(propVal, sheetVal) + 1;
+    if (props) props.setProperty(key, String(nextNum));
     var m = {};
     m[key] = String(nextNum);
     upsertSettingsScalarMap(m);
@@ -30138,9 +30188,11 @@ function pruneOldResolvedShorthandPadMedia_(retentionDays) {
       var tsRaw = (idxRevAt !== -1 && data[r][idxRevAt]) ? data[r][idxRevAt] : (idxSubAt !== -1 ? data[r][idxSubAt] : '');
       var tsMs = tsRaw instanceof Date ? tsRaw.getTime() : Date.parse(String(tsRaw || ''));
       if (isNaN(tsMs) || tsMs <= 0 || tsMs >= cutoffMs) continue;
-      var idMatch = rawImg.match(/(?:\/d\/|[?&]id=)([a-zA-Z0-9_-]{20,})/);
-      if (idMatch && idMatch[1] && typeof DriveApp !== 'undefined') {
-        try { DriveApp.getFileById(idMatch[1]).setTrashed(true); } catch (_trErr) {}
+      if (/(?:drive|docs)\.google\.com/i.test(rawImg)) {
+        var idMatch = rawImg.match(/(?:\/d\/|[?&]id=)([a-zA-Z0-9_-]{20,})/);
+        if (idMatch && idMatch[1] && typeof DriveApp !== 'undefined') {
+          try { DriveApp.getFileById(idMatch[1]).setTrashed(true); } catch (_trErr) {}
+        }
       }
       sh.getRange(r + 1, idxImg + 1).setValue('[Cleaned after ' + days + 'd]');
       cleaned++;
