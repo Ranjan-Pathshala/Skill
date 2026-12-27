@@ -180,8 +180,8 @@ test('Issues #1-#7, #10-#15, #18: Architectural & regression invariants hold acr
   assert.ok(community.includes('window.toggleAdminLiveTestStudentEmails'), 'Frontend must expose toggleAdminLiveTestStudentEmails handler');
   assert.ok(codeGs.includes('LIVE_TEST_STUDENT_EMAILS_ENABLED'), 'Backend must persist and enforce LIVE_TEST_STUDENT_EMAILS_ENABLED');
 
-  // Follow-up #8: Clean repo without unused bun.lock or icon.svg
-  assert.equal(fs.existsSync(path.join(ROOT, 'bun.lock')), false, 'Unused bun.lock should be removed');
+  // Follow-up #8: Clean repo ignores bun.lock (containers may auto-generate it) and removes unused icon.svg
+  assert.match(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8'), /^bun\.lock$/m, 'bun.lock must be gitignored so it is never committed');
   assert.equal(fs.existsSync(path.join(ROOT, 'public/icon.svg')), false, 'Unused public/icon.svg should be removed');
 
   // #18: Result lock bypass strictly scoped to Admin Panel

@@ -134,7 +134,7 @@ test('Auth UI & mobile polish: watermark hidden when logged out, mobile banner w
   assert.ok(examsCss.includes('body:not(.rp-authenticated) #global-watermark-layer'), 'Guest watermark must be hidden on auth page');
   assert.ok(componentsCss.includes('@media (max-width: 640px)') && componentsCss.includes('.banner-marquee-container'), 'Mobile banner must wrap cleanly');
   assert.ok(authHtml.includes('Create Password (Min 8 chars)'), 'Mobile password placeholder must be concise');
-  assert.equal(fs.existsSync(path.join(rootDir, 'bun.lock')), false, 'Unused bun.lock must be removed');
+  assert.match(readText('.gitignore'), /^bun\.lock$/m, 'bun.lock must be gitignored so it is never committed');
 });
 
 test('Round-2 multi-role audit: anti-enumeration, monitor PII stripping, Member chat & reminder entitlements, and mobile touch targets', () => {

@@ -4475,13 +4475,16 @@ export async function verifyUserSession(forceRemote = false) {
                 persistPortalUser(portalState.currentUser);
                 if (typeof window.applyAdminTabPermissions === 'function') window.applyAdminTabPermissions();
               }
+              return true;
             }
+            return false;
           } finally {
             _sessionVerifyInFlightPromise = null;
           }
         })();
         return _sessionVerifyInFlightPromise;
       }
+      return false;
     }
 
 export function ensureSessionVerifyLoopRunning() {
@@ -4495,7 +4498,7 @@ export function ensureSessionVerifyLoopRunning() {
           !document.body.classList.contains('cbt-exam-fullscreen-lock') &&
           !document.body.classList.contains('immersive-fullscreen-lock')
         ) {
-          verifyUserSession(false);
+          Promise.resolve(verifyUserSession(false)).catch(() => {});
           if (typeof checkStaticSessionRenewalReminder === 'function') checkStaticSessionRenewalReminder();
         }
       }, 45000);
@@ -8424,12 +8427,18 @@ export function checkStaticSessionRenewalReminder(forceShow = false) {
     document.body.appendChild(el);
     el.querySelector('#rp-session-renew-verify-btn')?.addEventListener('click', async () => {
       try {
-        await verifyUserSession(true);
-        sessionStorage.setItem('rp_static_login_ts_v1', String(Date.now()));
-        window._lastSuccessfulLoginAt = Date.now();
-        hideStaticSessionRenewalBanner();
-        if (typeof showToast === 'function') showToast('✅ Session verified and still active.');
-      } catch (_vErr) {}
+        const verified = await verifyUserSession(true);
+        if (verified === true && portalState.currentUser && portalState.currentUser.userId) {
+          sessionStorage.setItem('rp_static_login_ts_v1', String(Date.now()));
+          window._lastSuccessfulLoginAt = Date.now();
+          hideStaticSessionRenewalBanner();
+          if (typeof showToast === 'function') showToast('✅ Session verified and still active.');
+        } else if (portalState.currentUser && portalState.currentUser.userId) {
+          if (typeof showToast === 'function') showToast('⚠️ Could not verify session right now. Please try again or sign in again.', true);
+        }
+      } catch (_vErr) {
+        if (typeof showToast === 'function') showToast('⚠️ Could not verify session right now. Check your connection and retry.', true);
+      }
     });
     el.querySelector('#rp-session-renew-signin-btn')?.addEventListener('click', () => {
       hideStaticSessionRenewalBanner();

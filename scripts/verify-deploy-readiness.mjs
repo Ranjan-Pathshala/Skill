@@ -61,6 +61,7 @@ if (deployYml) {
   check('GitHub Actions workflow avoids Node.js 20 deprecated action tags', !hasDeprecatedNode20Action);
   check('GitHub Actions ping reads EXPECTED_BACKEND_SCHEMA_VERSION dynamically', deployYml.includes('EXPECTED_BACKEND_SCHEMA_VERSION') && !deployYml.includes('schema-clean-v3'));
   check('GitHub Actions ping passes URL via env instead of direct shell interpolation', !/\$\{\{\s*vars\.VITE_APPS_SCRIPT_URL\s*\}\}\?action=ping/.test(deployYml));
+  check('GitHub Actions upload-pages-artifact@v5 includes hidden files (.nojekyll)', !deployYml.includes('upload-pages-artifact@v5') || /include-hidden-files:\s*true/.test(deployYml));
 }
 
 // 5. Warn if env VITE_APPS_SCRIPT_URL differs from DEFAULT_APPS_SCRIPT_URL in src/core/config.ts

@@ -333,12 +333,17 @@ test('CI workflow, backend, server proxy, RBAC, and deploy checker wire all v3.1
   assert.match(workflow, /actions\/setup-node@v6/);
   assert.match(workflow, /actions\/configure-pages@v6/);
   assert.match(workflow, /actions\/upload-pages-artifact@v5/);
+  assert.match(workflow, /include-hidden-files:\s*true/);
+  assert.match(workflow, /test -f dist\/\.nojekyll/);
   assert.match(workflow, /actions\/deploy-pages@v5/);
   assert.match(workflow, /continue-on-error:\s*true/);
   assert.match(workflow, /EXPECTED_BACKEND_SCHEMA_VERSION/);
   assert.ok(!workflow.includes('schema-clean-v3'), 'Workflow must not hardcode stale schema-clean-v3');
   assert.match(workflow, /GAS_URL:\s*\$\{\{\s*vars\.VITE_APPS_SCRIPT_URL\s*\}\}/);
   assert.match(readText('backend/Code.gs'), /reqAction === 'ping' \|\| reqAction === 'health'/);
+  const apiCore = readText('src/features/apiAndCore.js');
+  assert.match(apiCore, /const verified = await verifyUserSession\(true\);/);
+  assert.match(apiCore, /Promise\.resolve\(verifyUserSession\(false\)\)\.catch\(\(\) => \{\}\);/);
 
   const codeGs = readText('backend/Code.gs');
   assert.match(codeGs, /'bulkSaveBookOrderTracking': true/);

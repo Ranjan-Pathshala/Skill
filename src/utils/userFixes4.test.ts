@@ -184,6 +184,6 @@ test('Universal 400 MB PDF watermarking, inverted CropBoxes, local pdf-lib, and 
 
   // Deduplication & dead file removal
   assert.ok(authJs.includes("ALL_STUDENT_PORTAL_TABS = ['auth', ...CORE_STUDENT_PORTAL_TABS]"), 'ALL_STUDENT_PORTAL_TABS must derive from src/core/config.ts');
-  assert.equal(fs.existsSync(path.resolve(process.cwd(), 'bun.lock')), false, 'Unused bun.lock must be removed');
+  assert.match(fs.readFileSync(path.resolve(process.cwd(), '.gitignore'), 'utf8'), /^bun\.lock$/m, 'bun.lock must be gitignored so it is never committed');
 });
 

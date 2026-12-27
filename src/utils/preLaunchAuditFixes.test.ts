@@ -153,7 +153,7 @@ describe('Pre-Launch Deep Audit Fixes — Security, Anti-Freeze, Speed & Dead Co
   });
 
   it('8. Dead files and unimplemented dead action names are removed', () => {
-    assert.ok(!fs.existsSync(path.join(ROOT, 'bun.lock')), 'bun.lock must not exist');
+    assert.match(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8'), /^bun\.lock$/m, 'bun.lock must be gitignored');
     assert.ok(!fs.existsSync(path.join(ROOT, 'walkthrough.md')), 'walkthrough.md must not exist');
 
     for (const [label, src] of [
