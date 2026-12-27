@@ -1,4 +1,3 @@
-import tailwindcss from '@tailwindcss/vite';
 import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
@@ -7,7 +6,6 @@ export default defineConfig(() => {
   return {
     base: './',
     plugins: [
-      tailwindcss(),
       {
         name: 'stamp-online-build-id',
         apply: 'build',
@@ -62,16 +60,23 @@ export default defineConfig(() => {
               return 'vendor-html2canvas';
             }
             if (id.includes('/src/features/feesAndBilling')) return 'chunk-fees';
-            if (id.includes('/src/features/adminPanel')) return 'chunk-admin';
-            if (id.includes('/src/features/cbtArena')) return 'chunk-cbt';
-            if (id.includes('/src/features/mediaAndDictation')) return 'chunk-media-dictation';
-            if (id.includes('/src/features/typingAndEvaluation')) return 'chunk-typing-eval';
-            if (id.includes('/src/features/videoAndTutor')) return 'chunk-video-tutor';
             if (
               id.includes('/src/features/weakVaultAndPlanner') ||
               id.includes('/src/features/communityAndAnalytics')
             ) {
               return 'chunk-engagement';
+            }
+            if (
+              id.includes('/src/features/adminPanel') ||
+              id.includes('/src/features/apiAndCore') ||
+              id.includes('/src/features/authAndNavigation') ||
+              id.includes('/src/features/dashboardAndProfile') ||
+              id.includes('/src/features/cbtArena') ||
+              id.includes('/src/features/mediaAndDictation') ||
+              id.includes('/src/features/typingAndEvaluation') ||
+              id.includes('/src/features/videoAndTutor')
+            ) {
+              return 'chunk-app';
             }
             if (id.includes('/src/templates/')) return 'chunk-templates';
             if (id.includes('/src/core/') || id.includes('/src/utils/')) return 'chunk-core';

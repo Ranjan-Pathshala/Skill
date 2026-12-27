@@ -1359,7 +1359,6 @@ export function saveDateSpecificBannersMap(map, syncToServer = true) {
 
 export let _topPromoBannerCycleTimer = null;
 
-export let _topPromoBannerCycleIdx = 0;
 
 export function renderPromoBanner() {
       const bannerElem = document.getElementById('announcement-banner');
@@ -5660,18 +5659,6 @@ export function buildComparisonHeatmapHtml(snapshotObj) {
 
 window.isComparisonHeatmapVisible = true;
 
-export function toggleComparisonModalHeatmap() {
-      window.isComparisonHeatmapVisible = !window.isComparisonHeatmapVisible;
-      const bodyEl = document.getElementById('comparison-heatmap-body-panel');
-      const btnEl = document.getElementById('comparison-heatmap-toggle-btn');
-      const txtEl = document.getElementById('comparison-heatmap-state-txt');
-      if (bodyEl) bodyEl.style.display = window.isComparisonHeatmapVisible ? 'flex' : 'none';
-      if (txtEl) txtEl.innerText = window.isComparisonHeatmapVisible ? 'ON' : 'OFF';
-      if (btnEl) {
-        btnEl.style.borderColor = window.isComparisonHeatmapVisible ? '#10b981' : '#94a3b8';
-        btnEl.style.color = window.isComparisonHeatmapVisible ? '#059669' : 'var(--text-muted)';
-      }
-    }
 
 export function switchAdminBatchDiscussionSection(mode, btnEl) {
       const raw = String(mode || 'discussion').trim().toLowerCase();

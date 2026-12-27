@@ -14,7 +14,6 @@
     "check:safety": "eslint src/"
   },
   "dependencies": {
-    "@tailwindcss/vite": "^4.3.3",
     "express": "^4.21.2",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
@@ -27,7 +26,6 @@
     "esbuild": "^0.25.0",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
-    "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"
   }

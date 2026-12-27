@@ -49,11 +49,20 @@ for (const action of [
   'checkMediaLinksHealth',
   'saveShiftHandoverNote',
   'getShiftHandoverNotes',
+  'bulkSaveBookOrderTracking',
 ]) {
   check(`Code.gs registers action: ${action}`, codeGs.includes(`'${action}'`) && codeGs.includes(`case '${action}':`));
 }
 
-// 5. Optional live ping check via GAS_URL env var
+// 5. Warn if env VITE_APPS_SCRIPT_URL differs from DEFAULT_APPS_SCRIPT_URL in src/core/config.ts
+const configTs = readText('src/core/config.ts');
+const defaultGasUrl = (configTs.match(/DEFAULT_APPS_SCRIPT_URL\s*=\s*['"]([^'"]+)['"]/) || [])[1] || '';
+const envGasUrl = String(process.env.VITE_APPS_SCRIPT_URL || '').trim();
+if (envGasUrl && defaultGasUrl && envGasUrl !== defaultGasUrl) {
+  warnings.push(`VITE_APPS_SCRIPT_URL env (${envGasUrl}) differs from DEFAULT_APPS_SCRIPT_URL (${defaultGasUrl}). Verify your host points to the intended deployment.`);
+}
+
+// 6. Optional live ping check via GAS_URL env var
 const gasUrl = process.env.GAS_URL || '';
 if (gasUrl) {
   try {

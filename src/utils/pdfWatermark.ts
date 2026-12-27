@@ -413,30 +413,6 @@ function drawDedicatedTopWatermarkBand(
   ctx.restore();
 }
 
-export function drawCanvasTopWatermark(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  watermarkText: string,
-  includeDiagonal = false,
-): void {
-  const safeWm = sanitizeWatermarkAscii(watermarkText);
-  const bandHeight = Math.max(20, Math.min(34, Math.round(height * 0.032)));
-  drawDedicatedTopWatermarkBand(ctx, width, bandHeight, safeWm);
-
-  if (includeDiagonal) {
-    ctx.save();
-    ctx.translate(width / 2, height / 2);
-    ctx.rotate((-32 * Math.PI) / 180);
-    const diagPx = Math.max(18, Math.min(32, Math.round(width * 0.024)));
-    ctx.font = `700 ${diagPx}px Helvetica, Arial, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(100, 116, 139, 0.14)';
-    ctx.fillText(safeWm.slice(0, 72), 0, 0);
-    ctx.restore();
-  }
-}
 
 /**
  * Stamps a crisp, guaranteed-visible watermark at the visual top of EVERY page of a PDF.

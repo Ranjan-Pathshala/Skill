@@ -85,15 +85,14 @@ test('all staff (admin, restricted admin, monitor) are treated as normal users f
   assert.match(mediaSrc, /const isLauncherSuperadmin = launcherRoleLow === 'superadmin';/);
 });
 
-test('staff Office/WFH/Hybrid WorkMode selector, save flow, badge, and backend persistence are wired', () => {
+test('staff online/WFH WorkMode selector, save flow, badge, and backend persistence are wired', () => {
   const modalHtml = readText('src/templates/modals/enterprise-modals.html');
   const adminJs = readText('src/features/adminPanel.js');
   const codeGs = readText('backend/Code.gs');
 
   assert.match(modalHtml, /id="admin-edit-user-work-mode"/);
-  assert.match(modalHtml, /<option value="Office">Office \(In-Office\)<\/option>/);
-  assert.match(modalHtml, /<option value="WFH">Home \(WFH\)<\/option>/);
-  assert.match(modalHtml, /<option value="Hybrid">Hybrid \(Office \+ Home\)<\/option>/);
+  assert.match(modalHtml, /<option value="WFH">Online \/ Home \(WFH\)<\/option>/);
+  assert.doesNotMatch(modalHtml, /<option value="Office">|<option value="Hybrid">/);
   assert.match(adminJs, /const wmSel = document\.getElementById\('admin-edit-user-work-mode'\);/);
   assert.match(adminJs, /workMode,\s*\n\s*workShift\s*\n\s*\}\);/);
   assert.match(adminJs, /WorkMode: workMode,/);
@@ -101,9 +100,8 @@ test('staff Office/WFH/Hybrid WorkMode selector, save flow, badge, and backend p
   assert.match(modalHtml, /id="admin-edit-user-work-shift"/);
   assert.match(codeGs, /safeUser\.WorkMode =/);
   assert.match(codeGs, /safeUser\.WorkShift =/);
-  assert.match(codeGs, /prefs\.workMode = 'Office';/);
   assert.match(codeGs, /prefs\.workMode = 'WFH';/);
-  assert.match(codeGs, /prefs\.workMode = 'Hybrid';/);
+  assert.doesNotMatch(codeGs, /prefs\.workMode = 'Office';|prefs\.workMode = 'Hybrid';/);
 });
 
 test('paid/server-only bloat is deleted with code while KEEP features and new free-hosting tools are wired', () => {

@@ -32,6 +32,28 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Lint TypeScript and JavaScript
+        run: npm run lint
+
+      - name: Run safety checks
+        run: npm run check:safety
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Verify deployment readiness
+        run: node scripts/verify-deploy-readiness.mjs
+        env:
+          VITE_APPS_SCRIPT_URL: ${{ vars.VITE_APPS_SCRIPT_URL }}
+
+      - name: Optional live backend schema ping
+        if: ${{ vars.VITE_APPS_SCRIPT_URL != '' }}
+        continue-on-error: true
+        run: |
+          RESP=$(curl -sSL --max-time 15 "${{ vars.VITE_APPS_SCRIPT_URL }}?action=ping" || true)
+          echo "Live GAS ping response: $RESP"
+          echo "$RESP" | grep -q "2026.12.26-schema-clean-v3" || echo "::warning::Live Apps Script backend schema version did not match expected 2026.12.26-schema-clean-v3 — remember to deploy Code.gs as a new version."
+
       - name: Build production portal
         run: npm run build
         env:

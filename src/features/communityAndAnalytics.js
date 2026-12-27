@@ -24,7 +24,6 @@ import { isNonLockingFloatingOverlayId } from '../utils/loadingStability.ts';
 const getActiveViewName = () => (typeof window.currentActiveViewName === 'string' && window.currentActiveViewName ? window.currentActiveViewName : (portalState.activeTab || ''));
 const renderWeeklyStudyPlanner = (...args) => (typeof window.renderWeeklyStudyPlanner === 'function' ? window.renderWeeklyStudyPlanner(...args) : undefined);
 
-export const PARENT_SUMMARY_PREFS_KEY = 'rp_parent_weekly_summary_prefs_v1';
 
 export const SUBSCRIPTION_EXPIRY_KEY = 'rp_student_batch_validity_v1';
 

@@ -15,6 +15,24 @@ export function escapeHtmlAttr(value: unknown): string {
 }
 
 /**
+ * Safely encodes a value for embedding inside a single-quoted JS string literal
+ * within a double-quoted HTML event attribute (e.g. onclick="fn('...')").
+ * Escapes JS syntax characters first so HTML attribute decoding cannot break out.
+ */
+export function escapeJsSingleQuoteArg(value: unknown): string {
+  const jsEscaped = String(value ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+    .replace(/</g, '\\x3c')
+    .replace(/>/g, '\\x3e');
+  return escapeHtmlAttr(jsEscaped);
+}
+
+/**
  * Allows only http:, https:, mailto:, tel:, and relative same-origin paths.
  * Blocks javascript:, vbscript:, and data: URIs (except safe non-SVG raster data images when explicitly permitted).
  */
@@ -34,10 +52,3 @@ export function sanitizeUrlHref(rawUrl: unknown, allowRasterDataImage = false): 
   return '';
 }
 
-/**
- * Safely updates an element's plain text content without invoking HTML parsing.
- */
-export function setSafeTextContent(el: Element | null | undefined, text: unknown): void {
-  if (!el) return;
-  el.textContent = String(text ?? '');
-}

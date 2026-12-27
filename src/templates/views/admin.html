@@ -1470,10 +1470,8 @@
             <option value="unverified">Unverified Contact</option>
           </select>
           <select id="admin-filter-user-work-mode" class="form-control" onchange="currentAdminUserPage = 1; renderAdminUsers()" style="flex: 1 1 135px; min-width: 120px; max-width: 170px; min-height: 34px; font-size: 12px; margin: 0;">
-            <option value="ALL">All Work Modes</option>
-            <option value="Office">Office Staff</option>
-            <option value="WFH">Home (WFH)</option>
-            <option value="Hybrid">Hybrid Staff</option>
+            <option value="ALL">All Staff Filters</option>
+            <option value="WFH">Online / WFH</option>
             <option value="STAFF_FREE_ONLY">Staff · Free Only</option>
             <option value="STAFF_PAID">Staff · Paid Batch</option>
           </select>
@@ -3668,14 +3666,14 @@
               </div>
             </div>
 
-            <!-- 4. Staff Shift Check-In / Check-Out Log (Office / WFH / Hybrid) -->
+            <!-- 4. Staff Shift Check-In / Check-Out Log (Online / WFH) -->
             <div id="admin-staff-shifts-panel" style="display: none; background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
                 <div>
                   <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
-                    <i class="fa-solid fa-clock" style="color: #2563eb;"></i> 4. Staff Shift Check-In / Check-Out Log (Office / WFH)
+                    <i class="fa-solid fa-clock" style="color: #2563eb;"></i> 4. Staff Shift Check-In / Check-Out Log (Online / WFH)
                   </div>
-                  <div style="font-size: 11px; color: var(--text-muted);">Tracks Office, Home (WFH), and Hybrid duty shifts + work summary in Google Sheets (<code>STAFF_ATTENDANCE</code>).</div>
+                  <div style="font-size: 11px; color: var(--text-muted);">Tracks remote (WFH) duty shifts and daily work summaries in Google Sheets (<code>STAFF_ATTENDANCE</code>).</div>
                 </div>
                 <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                   <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="window.exportStaffAttendanceCsv && window.exportStaffAttendanceCsv()">
@@ -3686,12 +3684,9 @@
               <div id="staff-shift-active-banner" style="display: none; padding: 8px 10px; border-radius: 8px; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); font-size: 12px; font-weight: 700; color: #047857; margin-bottom: 10px;"></div>
               <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px;">
                 <select id="staff-shift-mode" class="form-control" style="margin: 0; min-height: 34px; font-size: 12px;">
-                  <option value="Office">Office (In-Office)</option>
-                  <option value="WFH">Home (Work From Home)</option>
-                  <option value="Hybrid">Hybrid (Office + Home)</option>
+                  <option value="WFH" selected>Online / Home (WFH)</option>
                 </select>
                 <input type="text" id="staff-shift-tag" class="form-control" placeholder="Shift / Job tag (auto-filled from assigned work)" style="margin: 0; min-height: 34px; font-size: 12px;">
-                <input type="text" id="staff-shift-desk-tag" class="form-control" placeholder="Desk / Seat tag (Optional — flexible office/WFH)" style="margin: 0; min-height: 34px; font-size: 12px;">
                 <input type="text" id="staff-shift-notes" class="form-control" placeholder="Daily work summary (Required on Check-Out)" style="margin: 0; min-height: 34px; font-size: 12px;">
               </div>
               <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
@@ -3707,11 +3702,11 @@
                 <div style="font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center;">Click Refresh to load staff shifts.</div>
               </div>
 
-              <!-- Shift Handover Notes (Office <-> WFH Handoff) -->
+              <!-- Remote Shift Handover Notes -->
               <div id="staff-shift-handover-card" style="margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 12px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
                   <div style="font-size: 13px; font-weight: 800; color: var(--secondary);">
-                    <i class="fa-solid fa-handshake" style="color: #7c3aed;"></i> Shift Handover Notes (Office &harr; WFH)
+                    <i class="fa-solid fa-handshake" style="color: #7c3aed;"></i> Remote Shift Handover Notes
                   </div>
                   <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 26px;" onclick="if(typeof window.loadShiftHandoverNotesUI==='function') window.loadShiftHandoverNotesUI()">
                     <i class="fa-solid fa-rotate"></i> Refresh Notes
@@ -3956,9 +3951,34 @@
             <option value="approved">Approved</option>
             <option value="shipped">Shipped</option>
             <option value="delivered">Delivered</option>
+            <option value="rto">RTO (Returned)</option>
             <option value="rejected">Rejected</option>
             <option value="staff">Staff Orders Only</option>
           </select>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="toggleBulkCourierCsvPanel()" style="white-space: nowrap;">
+            <i class="fa-solid fa-file-csv"></i> Bulk Tracking CSV
+          </button>
+        </div>
+      </div>
+      <div id="admin-book-bulk-csv-panel" style="display: none; background: var(--background); border: 1px dashed var(--border-strong, var(--border)); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+          <div style="font-size: 12px; font-weight: 800; color: var(--secondary);">
+            <i class="fa-solid fa-truck-ramp-box" style="color: #0284c7;"></i> Bulk Courier Dispatch Upload (<code>OrderID,CourierPartner,TrackingNumber,Status</code>)
+          </div>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="downloadBulkCourierCsvTemplate()"><i class="fa-solid fa-download"></i> Template CSV</button>
+            <label class="btn btn-secondary btn-sm" style="cursor: pointer; margin: 0;">
+              <i class="fa-solid fa-upload"></i> Upload CSV File
+              <input type="file" id="admin-book-bulk-csv-file" accept=".csv,text/csv,text/plain" style="display: none;" onchange="handleBulkCourierCsvFileUpload(event)">
+            </label>
+          </div>
+        </div>
+        <textarea id="admin-book-bulk-csv-input" class="form-control" rows="3" placeholder="OrderID,CourierPartner,TrackingNumber,Status&#10;BO-123456,India Post,EE123456789IN,SHIPPED&#10;BO-123457,DTDC,D98765432,DELIVERED" style="font-family: monospace; font-size: 11.5px; margin-bottom: 8px;"></textarea>
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+          <span id="admin-book-bulk-csv-status" style="font-size: 11.5px; color: var(--text-muted);">Supports SHIPPED, DELIVERED, and RTO. Shipping emails auto-queue for dispatched orders.</span>
+          <button type="button" id="btn-apply-bulk-courier-csv" class="btn btn-primary btn-sm" onclick="applyBulkCourierTrackingCsv()">
+            <i class="fa-solid fa-check-double"></i> Apply Tracking CSV
+          </button>
         </div>
       </div>
       <div class="table-responsive">

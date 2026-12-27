@@ -348,7 +348,6 @@ window.getWeakOutlinesVault = function() {
         return [];
     };
 
-export let _weakVaultClearArmUntil = 0;
 
 window.saveWeakOutlinesVault = function(list, opts = {}) {
         const isImmediate = Boolean(opts && opts.immediate);
@@ -2527,7 +2526,6 @@ window.launchWeakOutlinesCustomDrill = function() {
 
 export const STUDY_PLANNER_STORAGE_KEY = 'rp_skill_weekly_study_planner_v1';
 
-export const STUDY_PLAN_TEMPLATES = {};
 
 export function getStudyPlannerState() {
         try {

@@ -272,9 +272,6 @@ export async function putCachedMaterialBytes(
   });
 }
 
-export function clearMemoryMaterialCacheForTests(): void {
-  memoryCache.clear();
-}
 
 export async function clearAllMaterialBytesCache(): Promise<void> {
   memoryCache.clear();

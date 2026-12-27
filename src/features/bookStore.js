@@ -33,8 +33,12 @@ import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSection
 import {
   validateIndianPincode,
   computeBookShippingBreakdown,
-  buildCourierPackingSlipHtml
+  buildCourierPackingSlipHtml,
+  parseBulkCourierTrackingCsv,
+  buildCourierWhatsAppMessage,
+  escapeCsvCell
 } from '../utils/bookShipping.ts';
+import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 
 const BOOK_WISHLIST_STORAGE_KEY = 'rp_book_wishlist_v1';
 
@@ -805,19 +809,19 @@ export function renderMyBookOrdersList() {
         </div>
         <div class="rp-book-order-actions">
           ${canReadVirtual ? `
-            <button type="button" class="btn btn-success btn-sm" onclick="openPurchasedVirtualBook('${escapeHtml(o.bookId || o.BookID || '')}', '${escapeHtml(o.virtualFileUrl || '')}')">
+            <button type="button" class="btn btn-success btn-sm" onclick="openPurchasedVirtualBook('${escapeJsSingleQuoteArg(o.bookId || o.BookID || '')}', '${escapeJsSingleQuoteArg(o.virtualFileUrl || '')}')">
               <i class="fa-solid fa-book-open-reader"></i> Read eBook
             </button>` : ''}
           ${canReadVirtual && bookMeta?.virtualDownloadable ? `
-            <button type="button" class="btn btn-outline btn-sm" onclick="downloadWatermarkedVirtualBook('${escapeHtml(o.bookId || o.BookID || '')}')" title="Download digitally watermarked PDF">
+            <button type="button" class="btn btn-outline btn-sm" onclick="downloadWatermarkedVirtualBook('${escapeJsSingleQuoteArg(o.bookId || o.BookID || '')}')" title="Download digitally watermarked PDF">
               <i class="fa-solid fa-file-shield"></i> Watermarked PDF
             </button>` : ''}
           ${isApprovedStatus ? `
-            <button type="button" class="btn btn-secondary btn-sm" onclick="downloadBookOrderGstInvoicePdf('${escapeHtml(oid)}')" title="Download Official GST Tax Invoice PDF">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="downloadBookOrderGstInvoicePdf('${escapeJsSingleQuoteArg(oid)}')" title="Download Official GST Tax Invoice PDF">
               <i class="fa-solid fa-file-invoice"></i> GST Invoice
             </button>` : ''}
           ${canRequestRefund ? `
-            <button type="button" class="btn btn-outline btn-sm" style="color:#b45309; border-color:rgba(217,119,6,0.4);" onclick="openBookRefundModal('${escapeHtml(oid)}')" title="Request Cancellation or Refund">
+            <button type="button" class="btn btn-outline btn-sm" style="color:#b45309; border-color:rgba(217,119,6,0.4);" onclick="openBookRefundModal('${escapeJsSingleQuoteArg(oid)}')" title="Request Cancellation or Refund">
               <i class="fa-solid fa-rotate-left"></i> Refund / Cancel
             </button>` : ''}
           ${isExpiredVirtual ? `
@@ -1956,8 +1960,8 @@ export function filterAdminBooksCatalog() {
       <td class="mono-num">${hasVirt ? `<span style="white-space:nowrap;">₹${formatInr(b.virtualPrice)} ${b.virtualAvailable ? '<span style="font-size:10px;color:#059669;font-weight:700;">(Open)</span>' : '<span style="font-size:10px;color:#dc2626;font-weight:700;">(Unavailable)</span>'}</span> <div style="font-size:10px;color:${b.virtualDownloadable ? '#0284c7' : '#64748b'};font-weight:700; white-space:nowrap;">${b.virtualDownloadable ? 'Download Allowed' : 'View Only'} · ${escapeHtml(formatBookVirtualValidityLabel(b))}</div>` : '—'}</td>
       <td>${statusBadge}</td>
       <td style="white-space: nowrap;">
-        <button type="button" class="btn btn-outline btn-sm rp-outline-action-btn" onclick="editAdminBook('${escapeHtml(String(b.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')"><i class="fa-solid fa-pen"></i> Edit</button>
-        ${String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() === 'superadmin' ? `<button type="button" class="btn btn-sm rp-soft-danger-btn" onclick="deleteAdminBook('${escapeHtml(String(b.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')" title="Delete book (Superadmin only)"><i class="fa-solid fa-trash"></i></button>` : ''}
+        <button type="button" class="btn btn-outline btn-sm rp-outline-action-btn" onclick="editAdminBook('${escapeJsSingleQuoteArg(b.bookId || '')}')"><i class="fa-solid fa-pen"></i> Edit</button>
+        ${String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim() === 'superadmin' ? `<button type="button" class="btn btn-sm rp-soft-danger-btn" onclick="deleteAdminBook('${escapeJsSingleQuoteArg(b.bookId || '')}')" title="Delete book (Superadmin only)"><i class="fa-solid fa-trash"></i></button>` : ''}
       </td>
     </tr>`;
   }).join('');
@@ -2009,7 +2013,7 @@ export function filterAdminBookOrders() {
     const oid = String(o.orderId || o.OrderID || '');
     const st = String(o.status || o.Status || 'Pending');
     const stLow = st.toLowerCase();
-    const stColor = stLow === 'approved' || stLow === 'delivered' ? '#059669' : (stLow === 'shipped' ? '#2563eb' : (stLow === 'rejected' ? '#dc2626' : '#d97706'));
+    const stColor = stLow === 'approved' || stLow === 'delivered' ? '#059669' : (stLow === 'shipped' ? '#2563eb' : (stLow === 'rto' || stLow === 'returned' ? '#9333ea' : (stLow === 'rejected' ? '#dc2626' : '#d97706')));
     const fmt = String(o.formatType || o.formatChosen || o.FormatType || o.FormatChosen || '').toLowerCase();
     const amt = Number(o.amount ?? o.amountPaid ?? o.Amount ?? o.AmountPaid ?? 0);
     const couponCode = String(o.couponCode || o.CouponCode || '').trim();
@@ -2050,7 +2054,7 @@ export function filterAdminBookOrders() {
             <div style="display:flex; gap:4px; margin-top:5px; flex-wrap:wrap;">
               <input type="text" id="courier-name-${escapeHtml(oid)}" value="${escapeHtml(courierName)}" placeholder="Courier (India Post/DTDC)" class="form-control" style="padding:2px 6px; font-size:10.5px; height:26px; width:108px;">
               <input type="text" id="tracking-no-${escapeHtml(oid)}" value="${escapeHtml(trackingNo)}" placeholder="Tracking ID" class="form-control" style="padding:2px 6px; font-size:10.5px; height:26px; width:100px;">
-              <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; font-size:10px; min-height:26px;" onclick="saveAdminBookOrderTracking('${escapeHtml(oid)}')">Save Track</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; font-size:10px; min-height:26px;" onclick="saveAdminBookOrderTracking('${escapeJsSingleQuoteArg(oid)}')">Save Track</button>
             </div>` : '<span style="color:#0d9488; font-weight:700;">Digital Unlock</span>'}
         </td>
         <td>
@@ -2059,14 +2063,16 @@ export function filterAdminBookOrders() {
         </td>
         <td style="white-space: nowrap;">
           <div style="display:flex; gap:4px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-success btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Approved')">Approve</button>
-            ${isPhys ? `<button type="button" class="btn btn-primary btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Shipped')">Shipped</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Delivered')">Delivered</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="openCourierPackingSlipModal('${escapeHtml(oid)}')"><i class="fa-solid fa-print"></i> Packing Slip</button>` : ''}
-            <button type="button" class="btn btn-danger btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Rejected')">Reject</button>
+            <button type="button" class="btn btn-success btn-sm" onclick="updateAdminBookOrderStatus('${escapeJsSingleQuoteArg(oid)}', 'Approved')">Approve</button>
+            ${isPhys ? `<button type="button" class="btn btn-primary btn-sm" onclick="updateAdminBookOrderStatus('${escapeJsSingleQuoteArg(oid)}', 'Shipped')">Shipped</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="updateAdminBookOrderStatus('${escapeJsSingleQuoteArg(oid)}', 'Delivered')">Delivered</button>
+            <button type="button" class="btn btn-outline btn-sm" style="color:#9333ea; border-color:#c084fc;" onclick="updateAdminBookOrderStatus('${escapeJsSingleQuoteArg(oid)}', 'RTO')">RTO</button>
+            ${trackingNo && trackingNo !== '-' ? `<button type="button" class="btn btn-outline btn-sm" style="color:#059669; border-color:#6ee7b7;" onclick="copyAdminBookTrackingWhatsApp('${escapeJsSingleQuoteArg(oid)}')"><i class="fa-brands fa-whatsapp"></i> Copy Msg</button>` : ''}
+            <button type="button" class="btn btn-secondary btn-sm" onclick="openCourierPackingSlipModal('${escapeJsSingleQuoteArg(oid)}')"><i class="fa-solid fa-print"></i> Packing Slip</button>` : ''}
+            <button type="button" class="btn btn-danger btn-sm" onclick="updateAdminBookOrderStatus('${escapeJsSingleQuoteArg(oid)}', 'Rejected')">Reject</button>
             ${refundSt.toLowerCase() === 'requested' ? `
-              <button type="button" class="btn btn-sm" style="background:#f59e0b; color:#fff; border:none;" onclick="reviewAdminBookRefund('${escapeHtml(oid)}', 'Approved')">Approve Refund</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="reviewAdminBookRefund('${escapeHtml(oid)}', 'Rejected')">Reject Refund</button>` : ''}
+              <button type="button" class="btn btn-sm" style="background:#f59e0b; color:#fff; border:none;" onclick="reviewAdminBookRefund('${escapeJsSingleQuoteArg(oid)}', 'Approved')">Approve Refund</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="reviewAdminBookRefund('${escapeJsSingleQuoteArg(oid)}', 'Rejected')">Reject Refund</button>` : ''}
           </div>
         </td>
       </tr>`;
@@ -2109,10 +2115,15 @@ export async function saveAdminBookOrderTracking(orderId) {
   const courierName = String(document.getElementById(`courier-name-${cleanId}`)?.value || '').trim();
   const trackingNumber = String(document.getElementById(`tracking-no-${cleanId}`)?.value || '').trim();
   if (!courierName && !trackingNumber) return showToast('Enter courier partner or tracking ID first.', 'warning');
-  const res = await apiCall('saveBookOrderTracking', { orderId: cleanId, courierName, trackingNumber });
+  const existingOrd = _adminBookOrdersList.find((o) => String(o.orderId || o.OrderID || '').trim() === cleanId);
+  const existingStRaw = String(existingOrd?.status || existingOrd?.Status || '').trim().toUpperCase();
+  const preserveTerminalStatus = existingStRaw === 'DELIVERED' || existingStRaw === 'RTO';
+  const targetStatus = preserveTerminalStatus ? existingStRaw : 'SHIPPED';
+  const niceStatus = targetStatus === 'DELIVERED' ? 'Delivered' : (targetStatus === 'RTO' ? 'RTO' : 'Shipped');
+  const res = await apiCall('saveBookOrderTracking', { orderId: cleanId, courierName, trackingNumber, status: targetStatus });
   if (res && res.success) {
     _adminBookOrdersList = _adminBookOrdersList.map((o) =>
-      String(o.orderId || o.OrderID) === cleanId ? { ...o, courierName, trackingNumber, status: 'Shipped', Status: 'Shipped' } : o
+      String(o.orderId || o.OrderID) === cleanId ? { ...o, courierName, trackingNumber, status: niceStatus, Status: niceStatus } : o
     );
     filterAdminBookOrders();
     showToast(`🚚 Courier tracking saved for ${cleanId}!`, 'success');
@@ -2123,14 +2134,158 @@ export async function saveAdminBookOrderTracking(orderId) {
 }
 window.saveAdminBookOrderTracking = saveAdminBookOrderTracking;
 
+export async function copyAdminBookTrackingWhatsApp(orderId) {
+  const cleanId = String(orderId || '').trim();
+  const order = _adminBookOrdersList.find((o) => String(o.orderId || o.OrderID || '').trim() === cleanId);
+  if (!order) {
+    showToast('Book order not found.', 'error');
+    return;
+  }
+  const msg = buildCourierWhatsAppMessage(order);
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(msg);
+      showToast(`Copied WhatsApp tracking message for ${cleanId}!`, 'success');
+      return;
+    }
+  } catch (_clipErr) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = msg;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    showToast(`Copied WhatsApp tracking message for ${cleanId}!`, 'success');
+  } catch (_fbErr) {
+    showToast('Could not copy automatically. Please copy tracking manually.', 'warning');
+  }
+}
+window.copyAdminBookTrackingWhatsApp = copyAdminBookTrackingWhatsApp;
+
+export function toggleBulkCourierCsvPanel() {
+  const panel = document.getElementById('admin-book-bulk-csv-panel');
+  if (!panel) return;
+  panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+}
+window.toggleBulkCourierCsvPanel = toggleBulkCourierCsvPanel;
+
+export function downloadBulkCourierCsvTemplate() {
+  const sample = [
+    'OrderID,CourierPartner,TrackingNumber,Status',
+    ..._adminBookOrdersList
+      .filter((o) => {
+        const fmt = String(o.formatType || o.formatChosen || o.FormatType || o.FormatChosen || '').toLowerCase();
+        const st = String(o.status || o.Status || '').toLowerCase();
+        return (fmt === 'physical' || fmt === 'combo') && (st === 'approved' || st === 'shipped');
+      })
+      .slice(0, 25)
+      .map((o) => [
+        String(o.orderId || o.OrderID || '').trim(),
+        String(o.courierName || o.CourierName || 'India Post').trim(),
+        String(o.trackingNumber || o.TrackingNumber || '').trim(),
+        'SHIPPED',
+      ].map(escapeCsvCell).join(',')),
+  ];
+  if (sample.length === 1) {
+    sample.push(['BO-EXAMPLE1', 'India Post', 'EE123456789IN', 'SHIPPED'].map(escapeCsvCell).join(','));
+  }
+  const blob = new Blob([sample.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `courier-tracking-template-${formatLocalDate(new Date())}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+window.downloadBulkCourierCsvTemplate = downloadBulkCourierCsvTemplate;
+
+export function handleBulkCourierCsvFileUpload(event) {
+  const inputEl = event?.target;
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024) {
+    showToast('CSV file is too large (max 2 MB).', 'error');
+    if (inputEl) inputEl.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onerror = () => {
+    showToast('Could not read the selected CSV file.', 'error');
+    if (inputEl) inputEl.value = '';
+  };
+  reader.onload = () => {
+    const input = document.getElementById('admin-book-bulk-csv-input');
+    if (input) input.value = String(reader.result || '');
+    const status = document.getElementById('admin-book-bulk-csv-status');
+    if (status) {
+      const parsed = parseBulkCourierTrackingCsv(reader.result);
+      status.textContent = `Loaded ${parsed.entries.length} tracking row(s)${parsed.skipped ? ` (${parsed.skipped} skipped: ${parsed.errors[0] || 'invalid'})` : ''}. Click Apply Tracking CSV.`;
+    }
+    if (inputEl) inputEl.value = '';
+  };
+  reader.readAsText(file);
+}
+window.handleBulkCourierCsvFileUpload = handleBulkCourierCsvFileUpload;
+
+export async function applyBulkCourierTrackingCsv() {
+  return rpWithActionLock('book_bulk_track', document.getElementById('btn-apply-bulk-courier-csv'), async () => {
+    const input = document.getElementById('admin-book-bulk-csv-input');
+    const statusEl = document.getElementById('admin-book-bulk-csv-status');
+    const parsed = parseBulkCourierTrackingCsv(input?.value || '');
+    if (!parsed.entries.length) {
+      const msg = parsed.errors[0] || 'No valid courier rows found.';
+      if (statusEl) statusEl.textContent = msg;
+      showToast(msg, 'warning');
+      return;
+    }
+    const res = await apiCall('bulkSaveBookOrderTracking', { entries: parsed.entries });
+    if (res && res.success) {
+      const updatedMap = new Map((res.updated || []).map((u) => [String(u.orderId), u]));
+      _adminBookOrdersList = _adminBookOrdersList.map((o) => {
+        const id = String(o.orderId || o.OrderID || '').trim();
+        const upd = updatedMap.get(id);
+        if (!upd) return o;
+        const niceStatus = upd.status === 'DELIVERED' ? 'Delivered' : (upd.status === 'RTO' ? 'RTO' : 'Shipped');
+        return {
+          ...o,
+          courierName: upd.courierPartner || o.courierName,
+          trackingNumber: upd.trackingNumber || o.trackingNumber,
+          status: niceStatus,
+          Status: niceStatus,
+        };
+      });
+      filterAdminBookOrders();
+      const extraParts = [];
+      if (res.failedCount) extraParts.push(`${res.failedCount} failed`);
+      if (parsed.skipped) extraParts.push(`${parsed.skipped} skipped`);
+      if (res.truncatedCount) extraParts.push(`${res.truncatedCount} over 200-row limit`);
+      const summary = `Updated ${res.updatedCount || 0} order(s)${extraParts.length ? `, ${extraParts.join(', ')}` : ''}.`;
+      if (statusEl) statusEl.textContent = summary;
+      showToast(`🚚 ${summary}`, extraParts.length ? 'warning' : 'success');
+    } else {
+      const msg = res?.message || 'Bulk courier tracking update failed.';
+      if (statusEl) statusEl.textContent = msg;
+      showToast(msg, 'error');
+    }
+  });
+}
+window.applyBulkCourierTrackingCsv = applyBulkCourierTrackingCsv;
+
 export async function reviewAdminBookRefund(orderId, decision) {
   return rpWithActionLock(`book_refund_rev_${orderId}`, null, async () => {
   const cleanId = String(orderId || '').trim();
   const res = await apiCall('reviewBookRefund', { orderId: cleanId, decision });
   if (res && res.success) {
-    _adminBookOrdersList = _adminBookOrdersList.map((o) =>
-      String(o.orderId || o.OrderID) === cleanId ? { ...o, refundStatus: decision, status: decision === 'Approved' ? 'Refunded' : o.status } : o
-    );
+    _adminBookOrdersList = _adminBookOrdersList.map((o) => {
+      if (String(o.orderId || o.OrderID) !== cleanId) return o;
+      const nextSt = decision === 'Approved' ? 'Refunded' : (o.status || o.Status);
+      return { ...o, refundStatus: decision, RefundStatus: decision, status: nextSt, Status: nextSt };
+    });
     filterAdminBookOrders();
     showToast(`Refund request for ${cleanId} marked ${decision}.`, 'success');
   } else {
@@ -2232,8 +2387,8 @@ export function renderAdminBookCouponsTable() {
         </td>
         <td>${c.active ? '<span style="color:#059669; font-weight:800;">Active</span>' : '<span style="color:#dc2626; font-weight:800;">Disabled</span>'}</td>
         <td style="white-space:nowrap;">
-          <button type="button" class="btn btn-outline btn-sm" onclick="editAdminBookCoupon('${escapeHtml(c.code)}')"><i class="fa-solid fa-pen"></i> Edit</button>
-          <button type="button" class="btn btn-danger btn-sm" onclick="deleteAdminBookCoupon('${escapeHtml(c.code)}')"><i class="fa-solid fa-trash"></i></button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="editAdminBookCoupon('${escapeJsSingleQuoteArg(c.code)}')"><i class="fa-solid fa-pen"></i> Edit</button>
+          <button type="button" class="btn btn-danger btn-sm" onclick="deleteAdminBookCoupon('${escapeJsSingleQuoteArg(c.code)}')"><i class="fa-solid fa-trash"></i></button>
         </td>
       </tr>`;
   }).join('');

@@ -7,6 +7,7 @@
 import { portalState } from '../core/state.ts';
 import { onDomReady } from '../core/domReady.ts';
 import { escapeHtml, formatHumanReadableDate, formatLocalDate } from '../utils/formatting.ts';
+import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCouponTargetBatches, normalizePlanIncludedBooks } from '../utils/feeMath.ts';
 import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchEnrollmentClosedFromMeta, resolvePlanAllowedModules } from '../utils/permissions.ts';
 import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, saveInstituteBatchesList, userHasBatchAssigned } from './adminPanel.js';
@@ -2387,7 +2388,7 @@ export function renderStudentFeeHistoryRowsOnly() {
               ${normSt === 'Approved'
                 ? `<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; font-size:11.5px;" onclick="window.openPrintableFeeReceipt('${safeRid}')"><i class="fa-solid fa-receipt"></i> Receipt</button>`
                 : `<span style="font-size:11px; color:var(--text-muted); white-space:nowrap;">${normSt === 'Pending' ? 'Awaiting Approval' : '—'}</span>`}
-              <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; font-size:10.5px; padding:2px 8px; min-height:24px;" onclick="if(typeof window.openFeeDisputeTicket==='function') window.openFeeDisputeTicket('${safeRid}', '${escapeHtml(String(utr || '').replace(/'/g, "\\'"))}', ${Number(amt) || 0})"><i class="fa-solid fa-flag"></i> Report Issue</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; font-size:10.5px; padding:2px 8px; min-height:24px;" onclick="if(typeof window.openFeeDisputeTicket==='function') window.openFeeDisputeTicket('${safeRid}', '${escapeJsSingleQuoteArg(utr || '')}', ${Number(amt) || 0})"><i class="fa-solid fa-flag"></i> Report Issue</button>
             </div>
           </td>
         </tr>
@@ -3356,7 +3357,7 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
           </div>
           <div id="checkout-fee-breakdown-summary" style="width:100%; padding:10px 12px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"></div>
           <div id="checkout-upi-actions-wrap" style="display:${isInitiallyZero ? 'none' : 'flex'}; gap:8px; flex-wrap:wrap; justify-content:center;">
-            ${cfg.upiId ? `<button type="button" class="btn btn-secondary btn-sm" onclick="navigator.clipboard && navigator.clipboard.writeText('${escapeHtml(cfg.upiId).replace(/'/g, "\\'")}').then(()=>showToast('📋 UPI ID copied!'))"><i class="fa-regular fa-copy"></i> Copy UPI ID</button>` : ''}
+            ${cfg.upiId ? `<button type="button" class="btn btn-secondary btn-sm" onclick="navigator.clipboard && navigator.clipboard.writeText('${escapeJsSingleQuoteArg(cfg.upiId)}').then(()=>showToast('📋 UPI ID copied!'))"><i class="fa-regular fa-copy"></i> Copy UPI ID</button>` : ''}
             ${cfg.upiId ? `<a id="checkout-upi-link" href="${escapeHtml(initialUpiLink)}" class="btn btn-primary btn-sm" style="text-decoration:none;"><i class="fa-solid fa-mobile-screen-button"></i> Pay in UPI App</a>` : ''}
           </div>
         </div>

@@ -948,19 +948,6 @@ export function toggleSingleCbtQuestionLanguage() {
       showToast(`🌐 Instant Language Switcher: Question #${activeCbtQIndex + 1} switched to ${modeDesc}`);
     }
 
-export function toggleCbtStrictSectionalLockSimulation() {
-      if (!portalState.activeCbtTest) return;
-      const strictLocked = isCbtStrictSectionalLockActive(portalState.activeCbtTest);
-      const lbl = document.getElementById('cbt-sectional-lock-sim-label');
-      if (lbl) {
-        lbl.innerText = strictLocked ? 'Admin Rule: Section Locked' : 'Admin Rule: Free Switch';
-      }
-      showToast(
-        strictLocked
-          ? '🔒 Section Navigation is LOCKED by Admin Rule. Submit the active section to move to the next section.'
-          : '🔓 Section Navigation is set to FREE by Admin Rule. You may switch sections freely.'
-      );
-    }
 
 export function recordCurrentCbtQuestionTimeElapsed() {
       if (!window.isCbtExamActive || !portalState.activeCbtTest) return;
@@ -3271,9 +3258,6 @@ export function openBulkCbtQuestionImporterModal() {
       }
     }
 
-export function loadSampleBulkMcqFormat() {
-      showToast('Download the Bilingual CSV Template or paste numbered MCQs / JSON directly.');
-    }
 
 export async function handleBulkCbtFileUpload(event) {
       const inputEl = event && event.target ? event.target : null;
@@ -3912,7 +3896,6 @@ window.saveCbtMistakeHistoryBank = function(list) {
         if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
     };
 
-export let _cbtNotebookClearArmUntil = 0;
 
 export function updateCbtRevisionCountsUI() {
         const savedPill = document.getElementById('cbt-saved-mcqs-count-pill');

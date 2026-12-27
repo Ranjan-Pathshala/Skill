@@ -112,6 +112,7 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'saveBook',
   'updateBookOrderStatus',
   'saveBookOrderTracking',
+  'bulkSaveBookOrderTracking',
   'reviewBookRefund',
   'saveLiveClasses',
   'bulkPromoteBatchUsers',
@@ -198,10 +199,6 @@ export function isAdminOrAboveUser(user: RbacUserLike | null | undefined): boole
   return role === 'admin' || role === 'superadmin';
 }
 
-export function isMemberOrAboveUser(user: RbacUserLike | null | undefined): boolean {
-  const role = getUserRole(user);
-  return ROLE_RANK[role] >= ROLE_RANK.member;
-}
 
 export function isAuthenticatedPortalUser(user: RbacUserLike | null | undefined): boolean {
   if (!user) return false;

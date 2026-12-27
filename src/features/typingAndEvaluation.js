@@ -9784,32 +9784,6 @@ export function copyCompleteUserTypedPassageText() {
   }
 }
 
-export function toggleModalSpeedView() {
-  const isChecked = document.getElementById('modal-toggle-time-used')?.checked || false;
-  const historyItem = window._currentComparisonItem;
-  if (!historyItem) return;
-
-  const dual = computeDualTimeSpeedSummary(historyItem);
-  const submittedFull = formatCleanDurationLabel(extractPureDurationLabel(historyItem.TimeUsed || historyItem.timeUsed || dual.timeTakenLabel), 0);
-
-  const ruleSpeedEl = document.getElementById('comp-metric-gross');
-  const userSpeedEl = document.getElementById('comp-metric-net');
-  const timeEl = document.getElementById('comp-metric-timetaken');
-
-  if (ruleSpeedEl) {
-    ruleSpeedEl.style.borderColor = isChecked ? 'var(--primary)' : '';
-    ruleSpeedEl.style.background = isChecked ? 'rgba(37, 99, 235, 0.08)' : '';
-    ruleSpeedEl.innerHTML = `<span class="rp-sc-stat-k">Speed — Rule Time (${escapeHtml(dual.timeDurationLabel)})</span><strong class="mono-num rp-sc-stat-v" style="color: var(--primary);">Net ${dual.adminNetWpm} · Gross ${dual.adminGrossWpm} WPM</strong>`;
-  }
-  if (userSpeedEl) {
-    userSpeedEl.style.borderColor = !isChecked ? '#0d9488' : '';
-    userSpeedEl.style.background = !isChecked ? 'rgba(13, 148, 136, 0.08)' : '';
-    userSpeedEl.innerHTML = `<span class="rp-sc-stat-k">Speed — User Time (${escapeHtml(dual.timeTakenLabel)})</span><strong class="mono-num rp-sc-stat-v" style="color: #0d9488;">Net ${dual.userNetWpm} · Gross ${dual.userGrossWpm} WPM</strong>`;
-  }
-  if (timeEl) {
-    timeEl.innerHTML = `<span class="rp-sc-stat-k">Actual Time Taken (User)</span><strong class="mono-num rp-sc-stat-v">${escapeHtml(submittedFull)}</strong>`;
-  }
-}
 
 function resolvePdfColorVars(rawHtml) {
   return String(rawHtml || '')

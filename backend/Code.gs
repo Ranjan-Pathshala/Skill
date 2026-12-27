@@ -53,7 +53,7 @@ function setupAndRepairAllSheets() {
       var cache = DbConnectionManager.getCache();
       if (cache) {
         var ssKey = DbConnectionManager.getSpreadsheetCacheTag();
-        cache.put('RP_SHEETS_INIT_V48_' + ssKey, '1', 21600);
+        cache.put('RP_SHEETS_INIT_V50_' + ssKey, '1', 21600);
         cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V3_' + ssKey);
         cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_ADM_V3_' + ssKey);
         cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V3_' + ssKey);
@@ -317,10 +317,6 @@ function doGet(e) {
   return ContentService.createTextOutput("Ranjan Pathshala Skill Backend Running API Version 3.9 (Pooled DB Connection Handles & High-Speed Cache Enabled)");
 }
 
-// Direct server bridge for Google Apps Script HtmlService Preview / Web App deployments (google.script.run)
-function rpClientApiBridge(action, payload) {
-  return dispatchPortalAction(action, payload || {});
-}
 
 // Write mutations acquire a script lock; read requests, Drive uploads & long broadcasts run lock-free in parallel!
 var WRITE_ACTIONS = {
@@ -401,6 +397,7 @@ var WRITE_ACTIONS = {
   'updateBookOrderStatus': true,
   'bulkPromoteBatchUsers': true,
   'saveBookOrderTracking': true,
+  'bulkSaveBookOrderTracking': true,
   'requestBookRefund': true,
   'reviewBookRefund': true,
   'saveBookReview': true,
@@ -420,7 +417,8 @@ var WRITE_ACTIONS = {
   'savePeriodicEmailSettings': true,
   'queuePeriodicStudentReports': true,
   'processEmailQueueBatch': true,
-  'saveShiftHandoverNote': true
+  'saveShiftHandoverNote': true,
+  'saveStudentFxPrefs': true
 };
 
 var _rpPostLockTasks = [];
@@ -649,6 +647,7 @@ function dispatchPortalAction(action, payload) {
       'updateBookOrderStatus': true,
       'bulkPromoteBatchUsers': true,
       'saveBookOrderTracking': true,
+      'bulkSaveBookOrderTracking': true,
       'reviewBookRefund': true,
       'saveAdminSuitePrefs': true,
       'getAdminSuitePrefs': true,
@@ -1261,6 +1260,9 @@ function dispatchPortalAction(action, payload) {
       case 'saveBookOrderTracking':
         response = handleSaveBookOrderTracking(payload);
         break;
+      case 'bulkSaveBookOrderTracking':
+        response = handleBulkSaveBookOrderTracking(payload);
+        break;
       case 'requestBookRefund':
         response = handleRequestBookRefund(payload);
         break;
@@ -1427,7 +1429,7 @@ function isPrimarySuperadminEmail(email) {
   return Boolean(clean && clean === getPrimarySuperadminEmail());
 }
 
-var BACKEND_SCHEMA_VERSION = '2026.12.26-schema-clean-v1';
+var BACKEND_SCHEMA_VERSION = '2026.12.26-schema-clean-v3';
 
 function mapMaterialTypeToSpecialCourseModule_(rawType) {
   var t = String(rawType || '').toLowerCase().replace(/[-_\s]/g, '').trim();
@@ -2556,7 +2558,7 @@ function formatDriveUrl(url) {
 function initSheetsOnce() {
   var cache = DbConnectionManager.getCache();
   var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
-  var initCacheKey = 'RP_SHEETS_INIT_V48_' + ssTag;
+  var initCacheKey = 'RP_SHEETS_INIT_V50_' + ssTag;
   if (cache && cache.get(initCacheKey) === '1') {
     // Fast cache hit: schema was verified within the last 6 hours; skip eager ss.getSheets() RPC
     // (DbConnectionManager.getSheet lazily loads sheets only if a cache-miss sheet read occurs)
@@ -2611,7 +2613,7 @@ var SHEET_SCHEMAS = {
     'DailyGoalTarget', 'BestStreak'
   ],
   'USER_CLOUD_STATE': [
-    'UserID', 'Theme', 'HeatmapEnabled', 'DailyGoalTarget', 'BestStreak', 'StudyPlannerTrack', 'UpdatedAt'
+    'UserID', 'StudyPlannerTrack', 'UpdatedAt'
   ],
   'USER_STUDY_PLANNER': [
     'RowID', 'UserID', 'Track', 'PresetLoaded', 'SelectedDayIdx', 'DayIndex', 'TaskID',
@@ -2746,7 +2748,7 @@ var SHEET_SCHEMAS = {
     'CouponCode', 'DiscountAmount', 'TotalPlanFee', 'InstallmentLabel', 'RemainingBalance',
     'IncludedBooks', 'ShippingAddress', 'City', 'Pincode'
   ],
-  'STAFF_ATTENDANCE': ['LogID', 'Date', 'UserID', 'Name', 'Role', 'WorkMode', 'ShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Notes', 'DeskTag'],
+  'STAFF_ATTENDANCE': ['LogID', 'Date', 'UserID', 'Name', 'Role', 'WorkMode', 'ShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Notes'],
   'SHORTHAND_PADS': ['PadID', 'UserID', 'UserName', 'Batch', 'MaterialID', 'MaterialTitle', 'DiagnosisTag', 'Notes', 'ImageDataOrUrl', 'SubmittedAt', 'ReviewStatus', 'ReviewedBy', 'ReviewerRole', 'ReviewerRemarks', 'ReviewedAt'],
   'TELEGRAM_CHANNELS': ['ChannelID', 'BatchName', 'ChannelLabel', 'ChannelLink', 'ChatID', 'Enabled', 'UpdatedAt'],
   'CBT_QUESTIONS': ['MaterialID', 'QuestionNo', 'Section', 'SubTopic', 'QuestionEn', 'QuestionHi', 'OptionA_En', 'OptionB_En', 'OptionC_En', 'OptionD_En', 'OptionA_Hi', 'OptionB_Hi', 'OptionC_Hi', 'OptionD_Hi', 'CorrectIndex', 'Explanation', 'ShortcutTrick'],
@@ -3846,20 +3848,11 @@ function readUserCloudStateRow(userId) {
   if (!uid) return {};
   var out = {};
   try {
-    // 1. Read clean scalar USER_CLOUD_STATE summary row (with legacy fallback)
+    // 1. Read clean scalar USER_CLOUD_STATE summary row (Theme/Heatmap/DailyGoal/BestStreak live authoritatively on USERS)
     var rows = getSheetData('USER_CLOUD_STATE');
     for (var i = 0; i < rows.length; i++) {
       if (String(rows[i].UserID || '').trim() === uid) {
-        if (rows[i].Theme && rows[i].Theme !== '-') out.theme = String(rows[i].Theme);
-        if (rows[i].HeatmapEnabled && rows[i].HeatmapEnabled !== '-') out.heatmapOn = (String(rows[i].HeatmapEnabled).toLowerCase() !== 'no');
-        if (rows[i].DailyGoalTarget && rows[i].DailyGoalTarget !== '-') {
-          var dg = parseInt(rows[i].DailyGoalTarget, 10);
-          if (!isNaN(dg) && dg >= 50) out.dailyGoalTarget = dg;
-        }
-        if (rows[i].BestStreak && rows[i].BestStreak !== '-') {
-          var bs = parseInt(rows[i].BestStreak, 10);
-          if (!isNaN(bs) && bs > 0) out.bestStreak = bs;
-        }
+        if (rows[i].StudyPlannerTrack && rows[i].StudyPlannerTrack !== '-') out.studyPlannerTrack = String(rows[i].StudyPlannerTrack);
         break;
       }
     }
@@ -4243,10 +4236,6 @@ function writeUserCloudStateRow(userId, cloudObj) {
     }
     var summaryCols = {
       'UserID': uid,
-      'Theme': cloudObj.theme ? String(cloudObj.theme) : '-',
-      'HeatmapEnabled': (cloudObj.heatmapEnabled === false || cloudObj.heatmapOn === false) ? 'No' : 'Yes',
-      'DailyGoalTarget': (cloudObj.dailyGoalTarget && parseInt(cloudObj.dailyGoalTarget, 10) >= 50) ? parseInt(cloudObj.dailyGoalTarget, 10) : '-',
-      'BestStreak': (cloudObj.bestStreak && parseInt(cloudObj.bestStreak, 10) > 0) ? parseInt(cloudObj.bestStreak, 10) : '-',
       'StudyPlannerTrack': (cloudObj.weeklyStudyPlanner && cloudObj.weeklyStudyPlanner.track) ? String(cloudObj.weeklyStudyPlanner.track) : '-',
       'UpdatedAt': nowIso
     };
@@ -4564,7 +4553,8 @@ var OBSOLETE_EXTRA_SHEETS_ = ['AUDIT_DIFF_LOGS'];
 var OBSOLETE_LEGACY_COLUMNS_BY_SHEET_ = {
   'USERS': ['UserPreferencesJson'],
   'MATERIALS': ['ExtraMetaJson', 'ExtraMetaJSON'],
-  'USER_CLOUD_STATE': ['WeakOutlines', 'SavedMcqs', 'StudyPlanner', 'ExtraCloudState', 'StudyPlannerJson', 'WeakWordsJson', 'CbtSavedJson', 'CbtMistakesJson', 'OtherPrefsJson']
+  'USER_CLOUD_STATE': ['Theme', 'HeatmapEnabled', 'DailyGoalTarget', 'BestStreak', 'WeakOutlines', 'SavedMcqs', 'StudyPlanner', 'ExtraCloudState', 'StudyPlannerJson', 'WeakWordsJson', 'CbtSavedJson', 'CbtMistakesJson', 'OtherPrefsJson'],
+  'STAFF_ATTENDANCE': ['DeskTag']
 };
 
 function cleanupExtraSheetsAndLegacyColumns_(ss) {
@@ -4845,11 +4835,6 @@ function maskEmailForDisplay_(rawEmail) {
   return lead + '***@' + domain;
 }
 
-function maskMobileForDisplay_(rawMobile) {
-  var digits = String(rawMobile || '').replace(/\D/g, '').slice(-10);
-  if (digits.length < 4) return 'your registered mobile';
-  return '******' + digits.slice(-4);
-}
 
 function cacheRemoveChunked(cache, baseKey) {
   if (!cache) return;
@@ -10978,9 +10963,7 @@ function handleAdminUpdateUserDetails(payload) {
   if (payload.memberIncludeUpcoming !== undefined) prefs.memberIncludeUpcoming = Boolean(payload.memberIncludeUpcoming);
   if (payload.workMode !== undefined) {
     var wmVal = String(payload.workMode || '').trim();
-    if (/^(office|offline)$/i.test(wmVal)) prefs.workMode = 'Office';
-    else if (/^(wfh|home|online)$/i.test(wmVal)) prefs.workMode = 'WFH';
-    else if (/^(hybrid|both)$/i.test(wmVal)) prefs.workMode = 'Hybrid';
+    if (/^(wfh|home|online|work\s*from\s*home|remote|office|offline|hybrid|both)$/i.test(wmVal)) prefs.workMode = 'WFH';
     else prefs.workMode = '';
   }
   if (payload.workShift !== undefined) {
@@ -13829,20 +13812,6 @@ function persistUserDailyGoalTargetToProfile_(userId, targetWords) {
       }
     }
   } catch (uErr) {}
-  try {
-    var cloudSheet = getOrCreateSheet('USER_CLOUD_STATE');
-    var cData = cloudSheet.getDataRange().getValues();
-    for (var ci = 1; ci < cData.length; ci++) {
-      if (String(cData[ci][0] || '').trim() === uid) {
-        setRowNamedColumns(cloudSheet, 'USER_CLOUD_STATE', ci + 1, {
-          'DailyGoalTarget': tgt,
-          'UpdatedAt': new Date().toISOString()
-        });
-        invalidateSheetCache('USER_CLOUD_STATE');
-        break;
-      }
-    }
-  } catch (cErr) {}
 }
 
 function handleSaveDailyGoalProgress(payload) {
@@ -16801,6 +16770,41 @@ function handleSyncUserCloudState(payload) {
 // =========================================================================
 // V.4: 1-Click Google Drive Snapshot Backup of All Sheets (RP_Skill_Backup_YYYY-MM-DD)
 // =========================================================================
+function pruneOldDriveSpreadsheetBackups_(targetFolder, maxKeep) {
+  var parsedKeep = parseInt(maxKeep, 10);
+  var keepCount = (isNaN(parsedKeep) || parsedKeep < 1) ? 10 : Math.min(100, parsedKeep);
+  if (!targetFolder || typeof targetFolder.getFiles !== 'function') return 0;
+  var filesIter = targetFolder.getFiles();
+  var backupFiles = [];
+  while (filesIter.hasNext()) {
+    var f = filesIter.next();
+    try {
+      var fname = String(f.getName() || '');
+      if (fname.indexOf('RP_Skill_Backup_') !== 0) continue;
+      if (typeof f.isTrashed === 'function' && f.isTrashed()) continue;
+      var createdMs = 0;
+      try {
+        createdMs = f.getDateCreated ? f.getDateCreated().getTime() : 0;
+      } catch (_dtErr) {
+        createdMs = 0;
+      }
+      backupFiles.push({ file: f, name: fname, createdMs: createdMs });
+    } catch (_fErr) {}
+  }
+  backupFiles.sort(function(a, b) {
+    if (b.createdMs !== a.createdMs) return b.createdMs - a.createdMs;
+    return String(b.name).localeCompare(String(a.name));
+  });
+  var prunedCount = 0;
+  for (var i = keepCount; i < backupFiles.length; i++) {
+    try {
+      backupFiles[i].file.setTrashed(true);
+      prunedCount++;
+    } catch (_trErr) {}
+  }
+  return prunedCount;
+}
+
 function handleCreateSpreadsheetBackup(payload) {
   try {
     var ss = DbConnectionManager.getSpreadsheet();
@@ -16816,7 +16820,10 @@ function handleCreateSpreadsheetBackup(payload) {
 
     var copiedFileUrl = '';
     var copiedFileId = '';
+    var prunedBackupsCount = 0;
     var folderName = 'RP_Skill_Database_Backups';
+    var parsedMaxKeep = (payload && payload.maxKeepBackups !== undefined) ? parseInt(payload.maxKeepBackups, 10) : 10;
+    var maxKeepBackups = (isNaN(parsedMaxKeep) || parsedMaxKeep < 1) ? 10 : Math.min(100, parsedMaxKeep);
 
     try {
       var file = DriveApp.getFileById(ss.getId());
@@ -16825,6 +16832,11 @@ function handleCreateSpreadsheetBackup(payload) {
       var copiedFile = file.makeCopy(backupName, targetFolder);
       copiedFileId = copiedFile.getId();
       copiedFileUrl = copiedFile.getUrl();
+      try {
+        prunedBackupsCount = pruneOldDriveSpreadsheetBackups_(targetFolder, maxKeepBackups);
+      } catch (_pruneBuErr) {
+        prunedBackupsCount = 0;
+      }
     } catch (driveErr) {
       var copiedSs = ss.copy(backupName);
       copiedFileId = copiedSs.getId();
@@ -16839,6 +16851,7 @@ function handleCreateSpreadsheetBackup(payload) {
       userName: (payload && payload.actorName) || 'Admin/Superadmin',
       activityType: 'GOOGLE_DRIVE_SNAPSHOT_BACKUP',
       details: 'Created full cloud database snapshot backup "' + backupName + '" (ID: ' + copiedFileId + ')'
+        + (prunedBackupsCount > 0 ? (' | Auto-pruned ' + prunedBackupsCount + ' old backup(s), keeping latest ' + maxKeepBackups) : '')
     });
 
     return {
@@ -16846,9 +16859,11 @@ function handleCreateSpreadsheetBackup(payload) {
       backupName: backupName,
       backupId: copiedFileId,
       backupUrl: copiedFileUrl,
+      prunedBackupsCount: prunedBackupsCount,
       timestamp: timeStamp,
       lastRunAt: runIsoNow,
       message: 'Snapshot Backup "' + backupName + '" created in cloud storage!'
+        + (prunedBackupsCount > 0 ? (' (Pruned ' + prunedBackupsCount + ' old backup(s).)') : '')
     };
   } catch (err) {
     return {
@@ -25587,16 +25602,6 @@ function handleGetWeeklyErrorTrend(payload) {
         return !low || low === '-' || low === 'guest' || low === 'system' || low === 'system_trigger';
       };
 
-      var parseModernTimeMs = function(val, fallbackMs) {
-        if (typeof val === 'number' && !isNaN(val) && val >= minValidYearMs) return val;
-        if (val !== undefined && val !== null && val !== '' && val !== '-') {
-          var asNum = Number(val);
-          if (!isNaN(asNum) && asNum >= minValidYearMs) return asNum;
-          var parsed = new Date(String(val)).getTime();
-          if (!isNaN(parsed) && parsed >= minValidYearMs) return parsed;
-        }
-        return (typeof fallbackMs === 'number' && !isNaN(fallbackMs) && fallbackMs >= minValidYearMs) ? fallbackMs : 0;
-      };
 
       var absorbStudentWord = function(studentUidLow, wordRaw, cntRaw, srcsList, within7Hint, seenMsRaw) {
         var cleanWord = String(wordRaw || '').replace(/[<>]/g, '').trim();
@@ -27323,7 +27328,7 @@ function handleUpdateBookOrderStatus(payload) {
   payload = payload || {};
   var oid = String(payload.orderId || '').trim();
   var nextStatus = String(payload.status || '').toUpperCase().trim();
-  var validStatuses = ['PENDING', 'APPROVED', 'SHIPPED', 'DELIVERED', 'REJECTED', 'CANCELLED', 'REFUNDED'];
+  var validStatuses = ['PENDING', 'APPROVED', 'SHIPPED', 'DELIVERED', 'RTO', 'REJECTED', 'CANCELLED', 'REFUNDED'];
   if (!oid || validStatuses.indexOf(nextStatus) === -1) {
     return { success: false, message: 'Valid Order ID and status required.' };
   }
@@ -27678,16 +27683,21 @@ function handleSaveBookOrderTracking(payload) {
   if (!oid || (!courierPartner && !trackingNumber)) {
     return { success: false, message: 'Order ID and Courier Partner or Tracking Number are required.' };
   }
+  var targetStatus = String(payload.status || 'SHIPPED').toUpperCase().trim();
+  if (targetStatus === 'RETURNED') targetStatus = 'RTO';
   var courierDisplay = courierPartner || 'Courier Partner';
   var trackingDisplay = trackingNumber || '-';
+  var statusNote = targetStatus === 'SHIPPED'
+    ? ('Dispatched via ' + courierDisplay + (trackingNumber ? (' (Tracking: ' + trackingNumber + ')') : ''))
+    : ('Tracking updated (' + targetStatus + ') via ' + courierDisplay + (trackingNumber ? (' (Tracking: ' + trackingNumber + ')') : ''));
   var res = handleUpdateBookOrderStatus({
     _verifiedUserId: payload._verifiedUserId,
     _verifiedRole: payload._verifiedRole,
     orderId: oid,
-    status: String(payload.status || 'SHIPPED').toUpperCase(),
+    status: targetStatus,
     courierPartner: courierDisplay,
     trackingNumber: trackingDisplay,
-    adminNote: 'Dispatched via ' + courierDisplay + (trackingNumber ? (' (Tracking: ' + trackingNumber + ')') : '')
+    adminNote: statusNote
   });
   if (res && res.success) {
     handleLogActivity({
@@ -27696,46 +27706,133 @@ function handleSaveBookOrderTracking(payload) {
       userRole: payload._verifiedRole || 'admin',
       _clientIp: payload._clientIp || '',
       activityType: 'BOOK_COURIER_ASSIGNED',
-      details: 'Order ' + oid + ' assigned to ' + courierDisplay + ' | Tracking ID: ' + trackingDisplay
+      details: 'Order ' + oid + ' (' + targetStatus + ') assigned to ' + courierDisplay + ' | Tracking ID: ' + trackingDisplay
     });
-    // Auto-queue shipping tracking notification email (priority: shipping)
-    try {
-      var ordRowsShip = getSheetData('BOOK_ORDERS') || [];
-      for (var os = 0; os < ordRowsShip.length; os++) {
-        if (String(ordRowsShip[os].OrderID || '').trim() === oid) {
-          var shipEmail = String(ordRowsShip[os].UserEmail || '').trim();
-          var shipName = String(ordRowsShip[os].UserName || 'Student').trim();
-          var shipBookTitle = String(ordRowsShip[os].BookTitle || 'Printed Book').trim();
-          if (shipEmail && shipEmail.indexOf('@') !== -1) {
-            var trackUrl = buildCourierTrackingUrlServer_(courierDisplay, trackingDisplay);
-            var shipSubject = 'Your Book Order ' + oid + ' Has Been Shipped — ' + courierDisplay;
-            var shipHtml = '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:10px;padding:18px;color:#0f172a;">'
-              + '<h3 style="margin:0 0 8px;color:#0284c7;">Book Dispatched!</h3>'
-              + '<p style="font-size:13.5px;">Hi <strong>' + sanitizeInput(shipName) + '</strong>, your printed book order <strong>' + sanitizeInput(shipBookTitle) + '</strong> (Order ID: <strong>' + sanitizeInput(oid) + '</strong>) has been shipped.</p>'
-              + '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin:12px 0;font-size:13px;">'
-              + '<div><strong>Courier Partner:</strong> ' + sanitizeInput(courierDisplay) + '</div>'
-              + '<div><strong>Tracking / AWB Number:</strong> ' + sanitizeInput(trackingDisplay) + '</div>'
-              + '</div>'
-              + (trackUrl ? '<a href="' + trackUrl + '" style="display:inline-block;background:#0284c7;color:#fff;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:8px;font-size:13px;">Track Your Parcel</a>' : '')
-              + '<p style="font-size:11px;color:#64748b;margin-top:14px;">RP Skill &amp; Ranjan Pathshala — Online Book Dispatch Desk</p>'
-              + '</div>';
-            enqueueEmailQueueItem_({
-              toEmail: shipEmail,
-              subject: shipSubject,
-              htmlBody: shipHtml,
-              priority: 'shipping',
-              category: 'book_shipping',
-              periodKey: oid,
-              userId: String(ordRowsShip[os].UserID || '')
-            });
-            res.shippingEmailQueued = true;
+    // Auto-queue shipping tracking notification email ONLY when marking SHIPPED (never on DELIVERED/RTO edits)
+    if (targetStatus === 'SHIPPED') {
+      try {
+        var ordRowsShip = getSheetData('BOOK_ORDERS') || [];
+        for (var os = 0; os < ordRowsShip.length; os++) {
+          if (String(ordRowsShip[os].OrderID || '').trim() === oid) {
+            var shipEmail = String(ordRowsShip[os].UserEmail || '').trim();
+            var shipName = String(ordRowsShip[os].UserName || 'Student').trim();
+            var shipBookTitle = String(ordRowsShip[os].BookTitle || 'Printed Book').trim();
+            if (shipEmail && shipEmail.indexOf('@') !== -1) {
+              var trackUrl = buildCourierTrackingUrlServer_(courierDisplay, trackingDisplay);
+              var safeTrackUrl = (trackUrl && /^https:\/\//i.test(trackUrl)) ? trackUrl.replace(/"/g, '%22').replace(/'/g, '%27') : '';
+              var shipSubject = 'Your Book Order ' + oid + ' Has Been Shipped — ' + courierDisplay;
+              var shipHtml = '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:10px;padding:18px;color:#0f172a;">'
+                + '<h3 style="margin:0 0 8px;color:#0284c7;">Book Dispatched!</h3>'
+                + '<p style="font-size:13.5px;">Hi <strong>' + sanitizeInput(shipName) + '</strong>, your printed book order <strong>' + sanitizeInput(shipBookTitle) + '</strong> (Order ID: <strong>' + sanitizeInput(oid) + '</strong>) has been shipped.</p>'
+                + '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin:12px 0;font-size:13px;">'
+                + '<div><strong>Courier Partner:</strong> ' + sanitizeInput(courierDisplay) + '</div>'
+                + '<div><strong>Tracking / AWB Number:</strong> ' + sanitizeInput(trackingDisplay) + '</div>'
+                + '</div>'
+                + (safeTrackUrl ? '<a href="' + safeTrackUrl + '" style="display:inline-block;background:#0284c7;color:#fff;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:8px;font-size:13px;">Track Your Parcel</a>' : '')
+                + '<p style="font-size:11px;color:#64748b;margin-top:14px;">RP Skill &amp; Ranjan Pathshala — Online Book Dispatch Desk</p>'
+                + '</div>';
+              enqueueEmailQueueItem_({
+                toEmail: shipEmail,
+                subject: shipSubject,
+                htmlBody: shipHtml,
+                priority: 'shipping',
+                category: 'book_shipping',
+                periodKey: oid,
+                userId: String(ordRowsShip[os].UserID || '')
+              });
+              res.shippingEmailQueued = true;
+            }
+            break;
           }
-          break;
         }
-      }
-    } catch (_shipMailErr) {}
+      } catch (_shipMailErr) {}
+    }
   }
   return res;
+}
+
+function handleBulkSaveBookOrderTracking(payload) {
+  payload = payload || {};
+  var rawEntries = Array.isArray(payload.entries) ? payload.entries : [];
+  if (rawEntries.length === 0) {
+    return { success: false, message: 'No courier tracking entries provided.' };
+  }
+  var capped = rawEntries.slice(0, 200);
+  var truncatedCount = Math.max(0, rawEntries.length - capped.length);
+  var updated = [];
+  var failed = [];
+  for (var i = 0; i < capped.length; i++) {
+    var row = capped[i] || {};
+    var oid = String(row.orderId || '').trim();
+    var courier = sanitizeInput(String(row.courierPartner || row.courierName || '').trim());
+    var tracking = sanitizeInput(String(row.trackingNumber || '').trim());
+    var rawStatus = String(row.status === undefined || row.status === null ? '' : row.status).toUpperCase().trim();
+    var nextStatus = '';
+    if (!rawStatus || rawStatus === 'SHIPPED') {
+      nextStatus = 'SHIPPED';
+    } else if (rawStatus === 'DELIVERED') {
+      nextStatus = 'DELIVERED';
+    } else if (rawStatus === 'RTO' || rawStatus === 'RETURNED') {
+      nextStatus = 'RTO';
+    } else {
+      failed.push({ index: i, orderId: oid, message: 'Invalid status "' + rawStatus + '" (use SHIPPED, DELIVERED, or RTO).' });
+      continue;
+    }
+    if (!oid) {
+      failed.push({ index: i, orderId: '', message: 'Missing Order ID.' });
+      continue;
+    }
+    var itemRes;
+    if (nextStatus === 'DELIVERED' || nextStatus === 'RTO') {
+      itemRes = handleUpdateBookOrderStatus({
+        _verifiedUserId: payload._verifiedUserId,
+        _verifiedRole: payload._verifiedRole,
+        orderId: oid,
+        status: nextStatus,
+        courierPartner: courier || undefined,
+        trackingNumber: tracking || undefined,
+        adminNote: 'Bulk CSV update: ' + nextStatus + (tracking ? (' (Tracking: ' + tracking + ')') : '')
+      });
+    } else {
+      itemRes = handleSaveBookOrderTracking({
+        _verifiedUserId: payload._verifiedUserId,
+        _verifiedRole: payload._verifiedRole,
+        actorName: payload.actorName || 'Admin',
+        _clientIp: payload._clientIp || '',
+        orderId: oid,
+        courierPartner: courier,
+        trackingNumber: tracking,
+        status: nextStatus
+      });
+    }
+    if (itemRes && itemRes.success) {
+      updated.push({ orderId: oid, status: nextStatus, courierPartner: courier, trackingNumber: tracking });
+    } else {
+      failed.push({ index: i, orderId: oid, message: (itemRes && itemRes.message) ? itemRes.message : 'Update failed.' });
+    }
+  }
+  if (updated.length > 0) {
+    handleLogActivity({
+      userId: payload._verifiedUserId || 'ADMIN',
+      userName: payload.actorName || 'Admin',
+      userRole: payload._verifiedRole || 'admin',
+      _clientIp: payload._clientIp || '',
+      activityType: 'BOOK_COURIER_BULK_IMPORT',
+      details: 'Bulk courier CSV processed: ' + updated.length + ' updated, ' + failed.length + ' failed (of ' + capped.length + ')'
+        + (truncatedCount > 0 ? (', ' + truncatedCount + ' truncated over 200 limit') : '') + '.'
+    });
+  }
+  return {
+    success: updated.length > 0 || failed.length === 0,
+    updated: updated,
+    updatedCount: updated.length,
+    failed: failed,
+    failedCount: failed.length,
+    truncatedCount: truncatedCount,
+    message: 'Bulk courier update finished: ' + updated.length + ' updated'
+      + (failed.length > 0 ? (', ' + failed.length + ' failed') : '')
+      + (truncatedCount > 0 ? (', ' + truncatedCount + ' skipped over 200-row limit') : '') + '.'
+  };
 }
 
 function handleRequestBookRefund(payload) {
@@ -28173,8 +28270,7 @@ function getOrCreateStaffAttendanceSheet_() {
 
 function normalizeStaffWorkModeServer_(rawMode) {
   var s = String(rawMode || '').trim();
-  if (/^(office|offline)$/i.test(s)) return 'Office';
-  if (/^(hybrid|both)$/i.test(s)) return 'Hybrid';
+  if (!s || s === '-') return 'WFH';
   return 'WFH';
 }
 
@@ -28220,23 +28316,9 @@ function handleStaffCheckInOut(payload) {
   } catch (_uErr) {}
 
   var actionType = String(payload.shiftAction || payload.type || 'checkin').toLowerCase().trim();
-  var workMode = normalizeStaffWorkModeServer_(payload.workMode || assignedWorkMode || 'Office');
+  var workMode = normalizeStaffWorkModeServer_(payload.workMode || assignedWorkMode || 'WFH');
   var shiftTag = String(payload.shiftTag || 'General Shift').trim().slice(0, 60);
-  var deskTag = String(payload.deskTag || '').trim().slice(0, 60);
   var notes = String(payload.notes || payload.workSummary || '').trim().slice(0, 220);
-
-  if (actionType !== 'checkout' && assignedWorkMode && assignedWorkMode !== 'Hybrid' && workMode !== assignedWorkMode) {
-    return {
-      success: false,
-      message: 'Your appointed duty work mode is "' + assignedWorkMode + '". Please check in under "' + assignedWorkMode + '" (or ask Superadmin to enable Hybrid).'
-    };
-  }
-  if (actionType !== 'checkout' && workMode === 'Office' && !deskTag) {
-    return {
-      success: false,
-      message: 'Please enter your Office Desk / Room Tag (e.g. Desk-2 or Cabin-A) before In-Office check-in.'
-    };
-  }
 
   var now = new Date();
   var nowIso = now.toISOString();
@@ -28254,19 +28336,20 @@ function handleStaffCheckInOut(payload) {
   try {
     var sh = getOrCreateStaffAttendanceSheet_();
     var data = sh.getDataRange().getValues();
+    var cols = getStaffAttendanceColMap_(data.length > 0 ? data[0] : []);
 
     if (actionType === 'checkout') {
       if (!notes || notes.length < 3) {
         return { success: false, message: 'Please enter a brief Daily Work Summary / Output before checking out.' };
       }
       for (var r = data.length - 1; r >= 1; r--) {
-        var rowUid2 = String(data[r][2] || '').trim().toLowerCase();
-        var rowStatus = String(data[r][10] || '').trim().toUpperCase();
+        var rowUid2 = String(data[r][cols.userId] || '').trim().toLowerCase();
+        var rowStatus = String(data[r][cols.status] || '').trim().toUpperCase();
         if (rowUid2 === uid.toLowerCase() && rowStatus === 'CHECKED_IN') {
-          var checkInMs = new Date(data[r][7]).getTime();
+          var checkInMs = new Date(data[r][cols.checkInAt]).getTime();
           var durMin = isNaN(checkInMs) ? 0 : Math.max(1, Math.round((now.getTime() - checkInMs) / 60000));
-          var finalNote = notes || String(data[r][11] || '');
-          sh.getRange(r + 1, 9, 1, 4).setValues([[nowIso, durMin, 'COMPLETED', finalNote]]);
+          var finalNote = notes || String(data[r][cols.notes] || '');
+          writeStaffAttendanceClosure_(sh, r + 1, cols, nowIso, durMin, 'COMPLETED', finalNote);
           DbConnectionManager.markDirty('STAFF_ATTENDANCE');
           invalidateSheetCache('STAFF_ATTENDANCE');
           return {
@@ -28282,8 +28365,8 @@ function handleStaffCheckInOut(payload) {
     }
 
     for (var r2 = data.length - 1; r2 >= 1; r2--) {
-      var rowUid3 = String(data[r2][2] || '').trim().toLowerCase();
-      var rowStatus3 = String(data[r2][10] || '').trim().toUpperCase();
+      var rowUid3 = String(data[r2][cols.userId] || '').trim().toLowerCase();
+      var rowStatus3 = String(data[r2][cols.status] || '').trim().toUpperCase();
       if (rowUid3 === uid.toLowerCase() && rowStatus3 === 'CHECKED_IN') {
         return { success: false, message: 'You are already checked in. Please check out before starting a new shift.' };
       }
@@ -28302,8 +28385,7 @@ function handleStaffCheckInOut(payload) {
       CheckOutAt: '',
       DurationMinutes: 0,
       Status: 'CHECKED_IN',
-      Notes: notes,
-      DeskTag: deskTag
+      Notes: notes
     });
     invalidateSheetCache('STAFF_ATTENDANCE');
     return {
@@ -28312,12 +28394,47 @@ function handleStaffCheckInOut(payload) {
       status: 'CHECKED_IN',
       workMode: workMode,
       shiftTag: shiftTag,
-      deskTag: deskTag,
       checkInAt: nowIso,
       message: 'Checked in as ' + workMode + ' (' + shiftTag + ').'
     };
   } finally {
     try { if (gotLock) scriptLock.releaseLock(); } catch (_relErr) {}
+  }
+}
+
+function getStaffAttendanceColMap_(headerRow) {
+  var hdrs = Array.isArray(headerRow) ? headerRow.map(function(h) { return String(h || '').trim().toLowerCase(); }) : [];
+  var idxOf = function(name, fallback) {
+    var i = hdrs.indexOf(name);
+    return i !== -1 ? i : fallback;
+  };
+  return {
+    logId: idxOf('logid', 0),
+    date: idxOf('date', 1),
+    userId: idxOf('userid', 2),
+    name: idxOf('name', 3),
+    role: idxOf('role', 4),
+    workMode: idxOf('workmode', 5),
+    shiftTag: idxOf('shifttag', 6),
+    checkInAt: idxOf('checkinat', 7),
+    checkOutAt: idxOf('checkoutat', 8),
+    durationMinutes: idxOf('durationminutes', 9),
+    status: idxOf('status', 10),
+    notes: idxOf('notes', 11)
+  };
+}
+
+function writeStaffAttendanceClosure_(sh, row1, cols, checkOutIso, durMin, statusStr, noteStr) {
+  var isContiguous = cols.durationMinutes === cols.checkOutAt + 1
+    && cols.status === cols.checkOutAt + 2
+    && cols.notes === cols.checkOutAt + 3;
+  if (isContiguous) {
+    sh.getRange(row1, cols.checkOutAt + 1, 1, 4).setValues([[checkOutIso, durMin, statusStr, noteStr]]);
+  } else {
+    sh.getRange(row1, cols.checkOutAt + 1).setValue(checkOutIso);
+    sh.getRange(row1, cols.durationMinutes + 1).setValue(durMin);
+    sh.getRange(row1, cols.status + 1).setValue(statusStr);
+    sh.getRange(row1, cols.notes + 1).setValue(noteStr);
   }
 }
 
@@ -28331,22 +28448,20 @@ function handleResolveOverdueStaffShift(payload) {
   if (!logId) return { success: false, message: 'Shift LogID is required.' };
   var sh = getOrCreateStaffAttendanceSheet_();
   var data = sh.getDataRange().getValues();
+  var cols = getStaffAttendanceColMap_(data.length > 0 ? data[0] : []);
   var nowIso = new Date().toISOString();
   var actorId = String(payload._verifiedUserId || 'SUPERADMIN').trim();
   var customDur = Math.max(0, Math.min(720, parseInt(payload.durationMinutes || 480, 10) || 480));
   var noteReason = sanitizeInput(String(payload.notes || ('Overdue >12h shift resolved by Superadmin (' + actorId + ')')).trim().slice(0, 220));
   for (var r = data.length - 1; r >= 1; r--) {
-    if (String(data[r][0] || '').trim() === logId) {
-      var curStatus = String(data[r][10] || '').trim().toUpperCase();
+    if (String(data[r][cols.logId] || '').trim() === logId) {
+      var curStatus = String(data[r][cols.status] || '').trim().toUpperCase();
       if (curStatus !== 'CHECKED_IN') {
         return { success: false, message: 'Shift ' + logId + ' is already closed (' + curStatus + ').' };
       }
-      var existingNote = String(data[r][11] || '').trim();
+      var existingNote = String(data[r][cols.notes] || '').trim();
       var mergedNote = existingNote ? (existingNote + ' | ' + noteReason) : noteReason;
-      sh.getRange(r + 1, 9).setValue(nowIso);
-      sh.getRange(r + 1, 10).setValue(customDur);
-      sh.getRange(r + 1, 11).setValue('RESOLVED');
-      sh.getRange(r + 1, 12).setValue(mergedNote.slice(0, 240));
+      writeStaffAttendanceClosure_(sh, r + 1, cols, nowIso, customDur, 'RESOLVED', mergedNote.slice(0, 240));
       DbConnectionManager.markDirty('STAFF_ATTENDANCE');
       invalidateSheetCache('STAFF_ATTENDANCE');
       return {
@@ -28362,6 +28477,91 @@ function handleResolveOverdueStaffShift(payload) {
   return { success: false, message: 'Staff shift log not found: ' + logId };
 }
 
+function autoCloseStaleStaffShifts_(maxHours, optSheet) {
+  var thresholdHours = Math.max(12, Number(maxHours || 16));
+  var thresholdMin = thresholdHours * 60;
+  var capMin = 720;
+  var scriptLock = null;
+  var gotLock = false;
+  try {
+    if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
+      scriptLock = LockService.getScriptLock();
+      gotLock = scriptLock.tryLock(3000);
+      if (!gotLock) return 0;
+    }
+  } catch (_lkErr) {
+    return 0;
+  }
+  try {
+    var sh = optSheet || getOrCreateStaffAttendanceSheet_();
+    var data = sh.getDataRange().getValues();
+    var cols = getStaffAttendanceColMap_(data.length > 0 ? data[0] : []);
+    var nowMs = Date.now();
+    var closedCount = 0;
+    for (var r = 1; r < data.length; r++) {
+      var rowStatus = String(data[r][cols.status] || '').trim().toUpperCase();
+      if (rowStatus !== 'CHECKED_IN') continue;
+      var checkInRaw = String(data[r][cols.checkInAt] || '').trim();
+      var checkInMs = checkInRaw ? new Date(checkInRaw).getTime() : NaN;
+      if (isNaN(checkInMs)) continue;
+      var elapsedMin = Math.round((nowMs - checkInMs) / 60000);
+      if (elapsedMin < thresholdMin) continue;
+      var checkOutIso = new Date(checkInMs + capMin * 60000).toISOString();
+      var existingNote = String(data[r][cols.notes] || '').trim();
+      var autoNote = 'Auto-closed after >' + thresholdHours + 'h without checkout (capped at ' + capMin + ' min)';
+      var mergedNote = existingNote ? (existingNote + ' | ' + autoNote) : autoNote;
+      writeStaffAttendanceClosure_(sh, r + 1, cols, checkOutIso, capMin, 'AUTO_CLOSED', mergedNote.slice(0, 240));
+      closedCount++;
+    }
+    if (closedCount > 0) {
+      DbConnectionManager.markDirty('STAFF_ATTENDANCE');
+      invalidateSheetCache('STAFF_ATTENDANCE');
+    }
+    return closedCount;
+  } finally {
+    try { if (gotLock && scriptLock) scriptLock.releaseLock(); } catch (_relErr) {}
+  }
+}
+
+function computeShiftAutoOutputCounts_(activityRows, userId, checkInIso, checkOutIso) {
+  var counts = { total: 0, materials: 0, reviews: 0, fees: 0, orders: 0, replies: 0, summary: '0 actions' };
+  if (!Array.isArray(activityRows) || activityRows.length === 0 || !userId || !checkInIso) return counts;
+  var targetUid = String(userId).trim().toLowerCase();
+  var startMs = new Date(checkInIso).getTime();
+  var endMs = checkOutIso ? new Date(checkOutIso).getTime() : Date.now();
+  if (isNaN(startMs) || isNaN(endMs) || endMs < startMs) return counts;
+  for (var i = 0; i < activityRows.length; i++) {
+    var row = activityRows[i];
+    if (!row) continue;
+    var rUid = String(row.UserID || row.userId || '').trim().toLowerCase();
+    if (rUid !== targetUid) continue;
+    var tsRaw = row.Timestamp || row.timestamp || '';
+    var tsMs = tsRaw ? new Date(tsRaw).getTime() : NaN;
+    if (isNaN(tsMs) || tsMs < startMs || tsMs > endMs) continue;
+    counts.total++;
+    var actType = String(row.ActivityType || row.activityType || '').toLowerCase();
+    if (actType.indexOf('material') !== -1 || actType.indexOf('upload') !== -1 || actType.indexOf('dictation') !== -1 || actType.indexOf('passage') !== -1) {
+      counts.materials++;
+    } else if (actType.indexOf('reply') !== -1 || actType.indexOf('feedback') !== -1 || actType.indexOf('ticket') !== -1 || actType.indexOf('doubt') !== -1) {
+      counts.replies++;
+    } else if (actType.indexOf('review') !== -1 || actType.indexOf('pad') !== -1 || actType.indexOf('evaluate') !== -1 || actType.indexOf('outline') !== -1) {
+      counts.reviews++;
+    } else if (actType.indexOf('fee') !== -1 || actType.indexOf('payment') !== -1 || actType.indexOf('refund') !== -1 || actType.indexOf('invoice') !== -1) {
+      counts.fees++;
+    } else if (actType.indexOf('book') !== -1 || actType.indexOf('order') !== -1 || actType.indexOf('courier') !== -1 || actType.indexOf('dispatch') !== -1) {
+      counts.orders++;
+    }
+  }
+  var parts = [];
+  if (counts.materials > 0) parts.push(counts.materials + ' Mat');
+  if (counts.reviews > 0) parts.push(counts.reviews + ' Rev');
+  if (counts.fees > 0) parts.push(counts.fees + ' Fee');
+  if (counts.orders > 0) parts.push(counts.orders + ' Ord');
+  if (counts.replies > 0) parts.push(counts.replies + ' Rep');
+  counts.summary = parts.length > 0 ? parts.join(' · ') : (counts.total > 0 ? (counts.total + ' actions') : '0 actions');
+  return counts;
+}
+
 function handleGetStaffAttendanceLogs(payload) {
   payload = payload || {};
   if (!isVerifiedStaffActor_(payload)) {
@@ -28373,42 +28573,68 @@ function handleGetStaffAttendanceLogs(payload) {
   var limit = Math.min(200, Math.max(10, Number(payload.limit || 80)));
 
   var nowMs = Date.now();
+  var nowIso = new Date(nowMs).toISOString();
   var monthPrefix = Utilities.formatDate(new Date(nowMs), 'Asia/Kolkata', 'yyyy-MM');
   var summaryMap = {};
   var sh = getOrCreateStaffAttendanceSheet_();
+  var autoClosedNow = 0;
+  if (isManager) {
+    try {
+      autoClosedNow = autoCloseStaleStaffShifts_(16, sh);
+    } catch (_acErr) {
+      autoClosedNow = 0;
+    }
+  }
   var data = sh.getDataRange().getValues();
+  var cols = getStaffAttendanceColMap_(data.length > 0 ? data[0] : []);
+  var activityByUser = {};
+  try {
+    var allActRows = getSheetData('ACTIVITY_LOGS') || [];
+    for (var ai = 0; ai < allActRows.length; ai++) {
+      var aRow = allActRows[ai];
+      if (!aRow) continue;
+      var aUid = String(aRow.UserID || aRow.userId || '').trim().toLowerCase();
+      if (!aUid) continue;
+      if (!isManager && aUid !== uid) continue;
+      if (!activityByUser[aUid]) activityByUser[aUid] = [];
+      activityByUser[aUid].push(aRow);
+    }
+  } catch (_actReadErr) {
+    activityByUser = {};
+  }
   var logs = [];
   var myActiveShift = null;
 
   for (var r = data.length - 1; r >= 1; r--) {
-    var rowUid = String(data[r][2] || '').trim();
+    var rowUid = String(data[r][cols.userId] || '').trim();
     if (!isManager && rowUid.toLowerCase() !== uid) continue;
-    var rowDate = String(data[r][1] || '');
-    var rowStatus = String(data[r][10] || 'COMPLETED');
-    var checkInRaw = String(data[r][7] || '');
+    var rowDate = String(data[r][cols.date] || '');
+    var rowStatus = String(data[r][cols.status] || 'COMPLETED');
+    var checkInRaw = String(data[r][cols.checkInAt] || '');
+    var checkOutRaw = String(data[r][cols.checkOutAt] || '');
     var checkInMs = checkInRaw ? new Date(checkInRaw).getTime() : NaN;
     var elapsedMin = (!isNaN(checkInMs) && rowStatus === 'CHECKED_IN') ? Math.max(0, Math.round((nowMs - checkInMs) / 60000)) : 0;
     var isOverdue = (rowStatus === 'CHECKED_IN' && elapsedMin > 720);
-    var workModeStr = normalizeStaffWorkModeServer_(data[r][5] || 'WFH');
-    var durMin = Number(data[r][9] || 0);
-    var deskStr = String(data[r][12] || '');
-    if (deskStr === '-') deskStr = '';
+    var workModeStr = normalizeStaffWorkModeServer_(data[r][cols.workMode] || 'WFH');
+    var durMin = Number(data[r][cols.durationMinutes] || 0);
+    var userActRows = activityByUser[rowUid.toLowerCase()] || [];
+    var autoOutput = computeShiftAutoOutputCounts_(userActRows, rowUid, checkInRaw, checkOutRaw || nowIso);
     var entry = {
-      logId: String(data[r][0] || ''),
+      logId: String(data[r][cols.logId] || ''),
       date: rowDate,
       userId: rowUid,
-      name: String(data[r][3] || ''),
-      role: String(data[r][4] || ''),
+      name: String(data[r][cols.name] || ''),
+      role: String(data[r][cols.role] || ''),
       workMode: workModeStr,
-      shiftTag: String(data[r][6] || ''),
-      deskTag: deskStr,
+      shiftTag: String(data[r][cols.shiftTag] || ''),
       checkInAt: checkInRaw,
-      checkOutAt: String(data[r][8] || ''),
+      checkOutAt: checkOutRaw,
       durationMinutes: durMin,
       elapsedMinutes: elapsedMin,
       isOverdue: isOverdue,
       status: rowStatus,
-      notes: String(data[r][11] || '')
+      notes: String(data[r][cols.notes] || ''),
+      autoOutput: autoOutput
     };
     if (!myActiveShift && rowUid.toLowerCase() === uid && rowStatus === 'CHECKED_IN') {
       myActiveShift = entry;
@@ -28420,21 +28646,21 @@ function handleGetStaffAttendanceLogs(payload) {
           userId: rowUid,
           name: entry.name || rowUid,
           totalMinutes: 0,
-          officeMinutes: 0,
           wfhMinutes: 0,
-          hybridMinutes: 0,
           shiftsCount: 0,
-          overdueCount: 0
+          overdueCount: 0,
+          autoClosedCount: 0,
+          totalActions: 0
         };
       }
       var sumObj = summaryMap[sKey];
       sumObj.shiftsCount++;
+      sumObj.totalActions += Number(autoOutput.total || 0);
       if (isOverdue) sumObj.overdueCount++;
-      if (rowStatus === 'COMPLETED' && durMin > 0) {
+      if (rowStatus === 'AUTO_CLOSED') sumObj.autoClosedCount++;
+      if ((rowStatus === 'COMPLETED' || rowStatus === 'RESOLVED' || rowStatus === 'AUTO_CLOSED') && durMin > 0) {
         sumObj.totalMinutes += durMin;
-        if (workModeStr === 'Office') sumObj.officeMinutes += durMin;
-        else if (workModeStr === 'Hybrid') sumObj.hybridMinutes += durMin;
-        else sumObj.wfhMinutes += durMin;
+        sumObj.wfhMinutes += durMin;
       }
     }
     if (logs.length < limit) logs.push(entry);
@@ -28444,7 +28670,15 @@ function handleGetStaffAttendanceLogs(payload) {
     if (Object.prototype.hasOwnProperty.call(summaryMap, smk)) monthlySummary.push(summaryMap[smk]);
   }
   monthlySummary.sort(function(a, b) { return b.totalMinutes - a.totalMinutes; });
-  return { success: true, logs: logs, myActiveShift: myActiveShift, isManager: isManager, month: monthPrefix, monthlySummary: monthlySummary };
+  return {
+    success: true,
+    logs: logs,
+    myActiveShift: myActiveShift,
+    isManager: isManager,
+    month: monthPrefix,
+    monthlySummary: monthlySummary,
+    autoClosedNow: autoClosedNow
+  };
 }
 
 function readSettingsJsonArray_(keyName) {
@@ -28621,6 +28855,7 @@ var ADMIN_ACTION_REQUIRED_PERMS_ = {
   saveBook: ['books'],
   updateBookOrderStatus: ['books'],
   saveBookOrderTracking: ['books'],
+  bulkSaveBookOrderTracking: ['books'],
   reviewBookRefund: ['books', 'fees'],
   saveLiveClasses: ['enterprise-ops', 'livetests'],
   getStaffSecuritySettings: ['logs', 'users'],
@@ -28735,7 +28970,7 @@ function handleRevokeUnpaidStaffBatches(payload) {
 
   var approvedUserIds = {};
   try {
-    var feeRows = getSheetData('FEE_LEDGER') || getSheetData('FEE_PAYMENTS') || [];
+    var feeRows = getSheetData('FEE_LEDGER') || [];
     for (var fi = 0; fi < feeRows.length; fi++) {
       var stLow = String(feeRows[fi].Status || feeRows[fi].status || '').toLowerCase();
       if (stLow.indexOf('approv') !== -1) {
@@ -29015,6 +29250,8 @@ function buildCourierTrackingUrlServer_(courierPartner, trackingNumber) {
   if (c.indexOf('ekart') !== -1) return 'https://ekartlogistics.com/shipmenttrack/' + enc;
   if (c.indexOf('xpress') !== -1) return 'https://www.xpressbees.com/shipment/tracking?awbNo=' + enc;
   if (c.indexOf('trackon') !== -1) return 'https://trackon.in/data/SingleShipment?TrackingNo=' + enc;
+  if (c.indexOf('professional') !== -1) return 'https://www.tpcindia.com/';
+  if (c.indexOf('shadowfax') !== -1) return 'https://tracker.shadowfax.in/#/track?awb=' + enc;
   return 'https://www.google.com/search?q=' + encodeURIComponent((courierPartner || 'courier') + ' track ' + awb);
 }
 
@@ -29418,6 +29655,7 @@ function runScheduledPeriodicReportsTrigger() {
 
   handleProcessEmailQueueBatch({ maxBatch: cfg.maxPerBatch || 25 });
   pruneOldEmailQueueSentRows_(30);
+  try { autoCloseStaleStaffShifts_(16); } catch (_acTrigErr) {}
 }
 
 // ============================================================================

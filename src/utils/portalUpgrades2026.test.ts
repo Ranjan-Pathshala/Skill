@@ -180,12 +180,12 @@ test('Workstreams 2-4 wiring verified across Code.gs and feature modules', () =>
   const mediaJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf-8');
   const adminJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/adminPanel.js'), 'utf-8');
 
-  // Code.gs contracts: LockService busy flag, resolveOverdueStaffShift, WorkMode/DeskTag, strict 6-digit PIN, handleGetAdminData slices
+  // Code.gs contracts: LockService busy flag, resolveOverdueStaffShift, online-only shifts (no DeskTag), strict 6-digit PIN, handleGetAdminData slices
   assert.match(codeGs, /retryAfterMs:\s*2500/);
   assert.match(codeGs, /function handleResolveOverdueStaffShift\(/);
   assert.match(codeGs, /'resolveOverdueStaffShift':\s*true/);
   assert.match(codeGs, /\^\[1-9\]\[0-9\]\{5\}\$/);
-  assert.match(codeGs, /Office Desk \/ Room Tag/);
+  assert.doesNotMatch(codeGs, /Office Desk \/ Room Tag/);
   assert.match(codeGs, /canSeeEvalSlice/);
 
   // Feature modules contracts

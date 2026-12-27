@@ -57,8 +57,12 @@ test('Google Sheet schema cleanup removes obsolete sheets and legacy columns wit
       ['M-1', 'Audio 1', '{"old":1}', 'SSC 2026'],
     ]),
     USER_CLOUD_STATE: createMockSheet('USER_CLOUD_STATE', [
-      ['UserID', 'WeakOutlines', 'Theme', 'StudyPlannerJson', 'UpdatedAt'],
-      ['U-1', '[]', 'light', '{}', '2026-12-26'],
+      ['UserID', 'WeakOutlines', 'Theme', 'StudyPlannerJson', 'StudyPlannerTrack', 'UpdatedAt'],
+      ['U-1', '[]', 'light', '{}', 'SSC', '2026-12-26'],
+    ]),
+    STAFF_ATTENDANCE: createMockSheet('STAFF_ATTENDANCE', [
+      ['LogID', 'Date', 'UserID', 'WorkMode', 'DeskTag', 'Notes'],
+      ['SA-1', '2026-12-26', 'U-1', 'WFH', 'Desk-2', 'Reviewed doubts'],
     ]),
   };
 
@@ -94,10 +98,14 @@ test('Google Sheet schema cleanup removes obsolete sheets and legacy columns wit
     ['M-1', 'Audio 1', 'SSC 2026'],
   ]);
   assert.deepEqual(sheetsMap.USER_CLOUD_STATE._rows, [
-    ['UserID', 'Theme', 'UpdatedAt'],
-    ['U-1', 'light', '2026-12-26'],
+    ['UserID', 'StudyPlannerTrack', 'UpdatedAt'],
+    ['U-1', 'SSC', '2026-12-26'],
   ]);
-  assert.ok(dirty.includes('USERS') && dirty.includes('MATERIALS') && dirty.includes('USER_CLOUD_STATE'));
+  assert.deepEqual(sheetsMap.STAFF_ATTENDANCE._rows, [
+    ['LogID', 'Date', 'UserID', 'WorkMode', 'Notes'],
+    ['SA-1', '2026-12-26', 'U-1', 'WFH', 'Reviewed doubts'],
+  ]);
+  assert.ok(dirty.includes('USERS') && dirty.includes('MATERIALS') && dirty.includes('USER_CLOUD_STATE') && dirty.includes('STAFF_ATTENDANCE'));
   assert.ok(invalidated.includes('AUDIT_DIFF_LOGS'));
 });
 
@@ -158,4 +166,12 @@ test('STAFF_ATTENDANCE registered, AUDIT_DIFF_LOGS removed, and MATERIALS/media-
   const healthBody = codeGs.slice(healthStart, healthEnd);
   assert.ok(healthBody.includes('m.ContentOrUrl'), 'handleCheckMediaLinksHealth must read MATERIALS.ContentOrUrl');
   assert.ok(healthBody.includes('m.AttachedPdfUrl'), 'handleCheckMediaLinksHealth must read MATERIALS.AttachedPdfUrl');
+  assert.ok(!codeGs.includes("getSheetData('FEE_PAYMENTS')"), 'backend/Code.gs must not reference non-existent FEE_PAYMENTS sheet');
+  const uCols = new Set(sandbox.SHEET_SCHEMAS.USERS as string[]);
+  const csOverlap = Array.from(sandbox.SHEET_SCHEMAS.USER_CLOUD_STATE as string[]).filter((c) => uCols.has(c));
+  assert.deepEqual(csOverlap, ['UserID'], 'USER_CLOUD_STATE must not duplicate USERS columns beyond UserID');
+  assert.ok(!(sandbox.SHEET_SCHEMAS.STAFF_ATTENDANCE as string[]).includes('DeskTag'), 'STAFF_ATTENDANCE must not include DeskTag');
+  assert.ok(!codeGs.includes('function rpClientApiBridge'));
+  assert.ok(!codeGs.includes('function maskMobileForDisplay_'));
+  assert.ok(!apiCore.includes('rpClientApiBridge'));
 });

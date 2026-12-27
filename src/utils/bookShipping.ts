@@ -229,3 +229,121 @@ export function findDuplicatePaymentRefs(
   return duplicates;
 }
 
+export interface BulkCourierTrackingEntry {
+  orderId: string;
+  courierPartner: string;
+  trackingNumber: string;
+  status: 'SHIPPED' | 'DELIVERED' | 'RTO';
+}
+
+export interface BulkCourierCsvParseResult {
+  entries: BulkCourierTrackingEntry[];
+  skipped: number;
+  errors: string[];
+}
+
+function splitCsvLineSimple(line: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+export function escapeCsvCell(value: unknown): string {
+  const raw = String(value ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+export function parseBulkCourierTrackingCsv(rawCsv: unknown): BulkCourierCsvParseResult {
+  const text = String(rawCsv ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  if (!text) return { entries: [], skipped: 0, errors: ['CSV input is empty.'] };
+
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const entries: BulkCourierTrackingEntry[] = [];
+  const errors: string[] = [];
+  let skipped = 0;
+
+  let startIdx = 0;
+  const firstCols = splitCsvLineSimple(lines[0]).map((c) => c.toLowerCase());
+  if (firstCols[0]?.includes('order') && (firstCols[1]?.includes('courier') || firstCols[2]?.includes('track'))) {
+    startIdx = 1;
+  }
+
+  for (let i = startIdx; i < lines.length; i++) {
+    const cols = splitCsvLineSimple(lines[i]);
+    const orderId = String(cols[0] || '').trim();
+    const courierPartner = String(cols[1] || '').trim();
+    const trackingNumber = String(cols[2] || '').trim();
+    const rawStatus = String(cols[3] ?? '').trim().toUpperCase();
+
+    if (!orderId) {
+      skipped++;
+      errors.push(`Row ${i + 1}: Missing OrderID.`);
+      continue;
+    }
+    let status: 'SHIPPED' | 'DELIVERED' | 'RTO';
+    if (!rawStatus || rawStatus === 'SHIPPED') {
+      status = 'SHIPPED';
+    } else if (rawStatus === 'DELIVERED') {
+      status = 'DELIVERED';
+    } else if (rawStatus === 'RTO' || rawStatus === 'RETURNED') {
+      status = 'RTO';
+    } else {
+      skipped++;
+      errors.push(`Row ${i + 1} (${orderId}): Invalid status "${rawStatus}" (use SHIPPED, DELIVERED, or RTO).`);
+      continue;
+    }
+    if (!courierPartner && !trackingNumber && status === 'SHIPPED') {
+      skipped++;
+      errors.push(`Row ${i + 1} (${orderId}): Enter courier partner or tracking number.`);
+      continue;
+    }
+    entries.push({ orderId, courierPartner, trackingNumber, status });
+  }
+
+  return { entries, skipped, errors };
+}
+
+export function buildCourierWhatsAppMessage(order: CourierPackingSlipOrderInput): string {
+  const orderId = String(order.orderId || order.OrderID || '').trim();
+  const recipient = String(order.shippingName || order.userName || order.UserName || 'Student').trim();
+  const bookTitle = String(order.bookTitle || order.BookTitle || 'Printed Study Book').trim();
+  const courier = String(order.courierName || order.CourierName || 'Courier Partner').trim();
+  const tracking = String(order.trackingNumber || order.TrackingNumber || '').trim();
+  const status = String(order.status || order.Status || 'Shipped').trim();
+  const trackUrl = tracking && tracking !== '-' ? buildCourierTrackingUrl(courier, tracking) : '';
+
+  const lines = [
+    `Hello ${recipient},`,
+    `Update for your RP Skill Printed Book Order (${orderId}):`,
+    `Book: ${bookTitle}`,
+    `Status: ${status}`,
+    `Courier: ${courier}`,
+  ];
+  if (tracking && tracking !== '-') {
+    lines.push(`Tracking / AWB: ${tracking}`);
+  }
+  if (trackUrl) {
+    lines.push(`Track Parcel: ${trackUrl}`);
+  }
+  lines.push('— RP Skill & Ranjan Pathshala Book Dispatch Desk');
+  return lines.join('\n');
+}

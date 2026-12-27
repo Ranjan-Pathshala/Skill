@@ -16192,8 +16192,6 @@ export let synthRecordedChunks = [];
 
 export let synthRecordInterval = null;
 
-export let synthRecordSeconds = 0;
-
 window.lastRecordedSynthAudioBlobUrl = '';
 
 export function handlePassageSynthSourceModeChange(mode, options = {}) {

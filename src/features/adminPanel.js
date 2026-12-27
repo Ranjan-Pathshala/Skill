@@ -13,6 +13,7 @@ import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermiss
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, openPdfModal, openReferenceVideoModal, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
+import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminEditMaterialItem, canAdminUploadMaterialScope, canAdminViewMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchAllowedForRestrictedAdmin, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeStaffWorkMode, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag, parseMaterialDownloadRolesSpec } from '../utils/permissions.ts';
 import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
@@ -6187,12 +6188,10 @@ export function renderAdminUsers() {
                   const wsRaw = String(u.WorkShift || u.workShift || '').trim();
                   const parts = [];
                   if (wmNorm) {
-                    const wmBg = wmNorm === 'WFH' ? 'rgba(2,132,199,0.12)' : (wmNorm === 'Office' ? 'rgba(100,116,139,0.15)' : 'rgba(124,58,237,0.12)');
-                    const wmCol = wmNorm === 'WFH' ? '#0284c7' : (wmNorm === 'Office' ? '#475569' : '#7c3aed');
-                    parts.push(`<span style="background:${wmBg}; color:${wmCol}; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">${safeEscape(wmNorm)}</span>`);
+                    parts.push(`<span style="background:rgba(2,132,199,0.12); color:#0284c7; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">${safeEscape(wmNorm)}</span>`);
                   }
                   if (wsRaw) {
-                    parts.push(`<span style="background:rgba(15,23,42,0.08); color:var(--text-muted); padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700;" title="Shift / Desk">${safeEscape(wsRaw)}</span>`);
+                    parts.push(`<span style="background:rgba(15,23,42,0.08); color:var(--text-muted); padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700;" title="Shift / Task">${safeEscape(wsRaw)}</span>`);
                   }
                   return parts.join(' ');
                 })()}
@@ -8298,15 +8297,9 @@ let _staffShiftsLoadedAt = 0;
 let _lastStaffShiftLogs = [];
 
 function syncStaffShiftWorkModeSelect(selectEl) {
-  if (!selectEl || !portalState?.currentUser) return;
-  const assignedRaw = portalState.currentUser.workMode || portalState.currentUser.WorkMode || portalState.currentUser.preferences?.workMode || '';
-  const assigned = normalizeStaffWorkMode(assignedRaw);
-  if (assigned === 'Office' || assigned === 'WFH') {
-    selectEl.value = assigned;
-    selectEl.title = `Appointed Work Mode: ${assigned}`;
-  } else if (assigned === 'Hybrid' && !selectEl.dataset.userChanged) {
-    selectEl.value = 'Hybrid';
-  }
+  if (!selectEl) return;
+  selectEl.value = 'WFH';
+  selectEl.title = 'Online / Work From Home';
 }
 
 export async function openMyStaffShiftModal() {
@@ -8403,13 +8396,11 @@ export async function loadStaffAttendanceLogs(force = false) {
         summaryBox.innerHTML = `<div style="font-size:11px; font-weight:800; color:var(--secondary); margin-bottom:6px;"><i class="fa-solid fa-calendar-check" style="color:#2563eb;"></i> Monthly Hours Summary (${escapeHtml(res.month || 'Current Month')})</div>
         <div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:11px; font-variant-numeric:tabular-nums;">
           <thead><tr style="text-align:left; border-bottom:1px solid var(--border); color:var(--text-muted);">
-            <th style="padding:4px 6px;">Staff</th><th style="padding:4px 6px; text-align:right;">Office</th><th style="padding:4px 6px; text-align:right;">WFH</th><th style="padding:4px 6px; text-align:right;">Hybrid</th><th style="padding:4px 6px; text-align:right;">Total</th><th style="padding:4px 6px; text-align:right;">Shifts</th>
+            <th style="padding:4px 6px;">Staff</th><th style="padding:4px 6px; text-align:right;">WFH Hours</th><th style="padding:4px 6px; text-align:right;">Total</th><th style="padding:4px 6px; text-align:right;">Shifts</th>
           </tr></thead>
           <tbody>${summary.map((s) => `<tr style="border-bottom:1px solid var(--border);">
             <td style="padding:4px 6px; font-weight:700;">${escapeHtml(s.name || s.userId)}${s.overdueCount ? ` <span style="color:#b45309; font-size:10px;" title="Open shift older than 12h">⚠ ${s.overdueCount}</span>` : ''}</td>
-            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.officeMinutes ?? s.offlineMinutes ?? 0)}</td>
-            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.wfhMinutes ?? s.onlineMinutes ?? 0)}</td>
-            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.hybridMinutes ?? s.bothMinutes ?? 0)}</td>
+            <td style="padding:4px 6px; text-align:right;">${formatShiftMinutes(s.wfhMinutes ?? s.onlineMinutes ?? s.totalMinutes ?? 0)}</td>
             <td style="padding:4px 6px; text-align:right; font-weight:800; color:#047857;">${formatShiftMinutes(s.totalMinutes)}</td>
             <td style="padding:4px 6px; text-align:right;">${Number(s.shiftsCount || 0)}</td>
           </tr>`).join('')}</tbody>
@@ -8433,18 +8424,20 @@ export async function loadStaffAttendanceLogs(force = false) {
         const inTime = l.checkInAt ? new Date(l.checkInAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
         const overdueFlag = Boolean(l.isOverdue || (l.status === 'CHECKED_IN' && l.elapsedMinutes > 720));
         const resolveBtnHtml = (overdueFlag && canResolveOverdue && l.logId)
-          ? ` <button type="button" class="btn btn-sm" style="padding:1px 6px; font-size:10px; background:#f59e0b; color:#fff; border:none; border-radius:5px; margin-left:4px;" onclick="resolveOverdueStaffShift('${escapeHtml(l.logId)}', '${escapeHtml(l.name || l.userId)}')">Resolve</button>`
+          ? ` <button type="button" class="btn btn-sm" style="padding:1px 6px; font-size:10px; background:#f59e0b; color:#fff; border:none; border-radius:5px; margin-left:4px;" onclick="resolveOverdueStaffShift('${escapeJsSingleQuoteArg(l.logId)}', '${escapeJsSingleQuoteArg(l.name || l.userId)}')">Resolve</button>`
           : '';
+        const isAutoClosed = String(l.status || '').toUpperCase() === 'AUTO_CLOSED';
         const outTime = l.checkOutAt
-          ? new Date(l.checkOutAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+          ? `${new Date(l.checkOutAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}${isAutoClosed ? ' <span style="font-size:10px; color:#b45309; font-weight:800;">(Auto)</span>' : ''}`
           : overdueFlag
             ? `<span style="color:#b45309; font-weight:800;">&gt;12h (forgot check-out?)</span>${resolveBtnHtml}`
             : '<span style="color:#059669; font-weight:800;">Active</span>';
-        const modeLabel = normalizeStaffWorkMode(l.workMode) || 'Office';
+        const modeLabel = normalizeStaffWorkMode(l.workMode) || 'WFH';
+        const autoSummary = l.autoOutput && l.autoOutput.summary ? `<br><small style="color:#0284c7; font-weight:700;"><i class="fa-solid fa-bolt"></i> ${escapeHtml(l.autoOutput.summary)}</small>` : '';
         return `<tr style="border-bottom:1px solid var(--border);${overdueFlag ? ' background:rgba(245,158,11,0.06);' : ''}">
           <td style="padding:6px 8px;"><strong>${escapeHtml(l.name || l.userId)}</strong><br><small style="color:var(--text-muted);">${escapeHtml(l.date)}</small></td>
-          <td style="padding:6px 8px; font-weight:700;">${escapeHtml(modeLabel)}${l.deskTag ? `<br><small style="color:var(--text-muted); font-weight:600;">${escapeHtml(l.deskTag)}</small>` : ''}</td>
-          <td style="padding:6px 8px;">${escapeHtml(l.shiftTag || '—')}${l.notes ? `<br><small style="color:var(--text-muted);">${escapeHtml(l.notes)}</small>` : ''}</td>
+          <td style="padding:6px 8px; font-weight:700;">${escapeHtml(modeLabel)}</td>
+          <td style="padding:6px 8px;">${escapeHtml(l.shiftTag || '—')}${l.notes ? `<br><small style="color:var(--text-muted);">${escapeHtml(l.notes)}</small>` : ''}${autoSummary}</td>
           <td style="padding:6px 8px;">${inTime} → ${outTime}</td>
           <td style="padding:6px 8px;">${l.durationMinutes ? formatShiftMinutes(l.durationMinutes) : '—'}</td>
         </tr>`;
@@ -8465,12 +8458,12 @@ export function exportStaffAttendanceCsv() {
     const neutralized = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
     return `"${neutralized.replace(/"/g, '""')}"`;
   };
-  const header = ['Date', 'UserID', 'Name', 'Role', 'WorkMode', 'DeskTag', 'JobOrShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Overdue', 'Notes'];
+  const header = ['Date', 'UserID', 'Name', 'Role', 'WorkMode', 'JobOrShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Overdue', 'AutoOutput', 'Notes'];
   const rows = [header.join(',')];
   _lastStaffShiftLogs.forEach((l) => {
     rows.push([
-      l.date, l.userId, l.name, l.role, normalizeStaffWorkMode(l.workMode) || l.workMode || '', l.deskTag || '', l.shiftTag,
-      l.checkInAt, l.checkOutAt, l.durationMinutes, l.status, l.isOverdue ? 'YES' : 'NO', l.notes
+      l.date, l.userId, l.name, l.role, normalizeStaffWorkMode(l.workMode) || 'WFH', l.shiftTag,
+      l.checkInAt, l.checkOutAt, l.durationMinutes, l.status, l.isOverdue ? 'YES' : 'NO', (l.autoOutput && l.autoOutput.summary) || '', l.notes
     ].map(safeCell).join(','));
   });
   const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
@@ -8488,18 +8481,11 @@ export function exportStaffAttendanceCsv() {
 export async function submitStaffShiftAction(shiftAction = 'checkin', source = 'panel') {
   const prefix = source === 'my' ? 'my-shift' : 'staff-shift';
   const modeEl = document.getElementById(`${prefix}-mode`);
-  const workMode = normalizeStaffWorkMode(modeEl?.value || 'Office') || 'Office';
+  const workMode = normalizeStaffWorkMode(modeEl?.value || 'WFH') || 'WFH';
   const shiftTag = (document.getElementById(`${prefix}-tag`)?.value || resolveCurrentStaffJobTag()).trim();
-  const deskEl = document.getElementById(`${prefix}-desk-tag`);
-  const deskTag = (deskEl?.value || '').trim().slice(0, 60);
   const notesEl = document.getElementById(`${prefix}-notes`);
   const notes = (notesEl?.value || '').trim();
 
-  if (shiftAction !== 'checkout' && workMode === 'Office' && !deskTag) {
-    if (deskEl) deskEl.focus();
-    if (typeof showToast === 'function') showToast('Enter your Office Desk / Room Tag (e.g. Desk-2) for In-Office check-in.', 'error');
-    return;
-  }
   if (shiftAction === 'checkout' && notes.length < 3) {
     if (notesEl) notesEl.focus();
     if (typeof showToast === 'function') showToast('Enter a brief Daily Work Summary / Output before checking out.', 'error');
@@ -8507,11 +8493,10 @@ export async function submitStaffShiftAction(shiftAction = 'checkin', source = '
   }
 
   try {
-    const res = await apiCall('staffCheckInOut', { shiftAction, workMode, shiftTag, deskTag, notes }, true);
+    const res = await apiCall('staffCheckInOut', { shiftAction, workMode, shiftTag, notes }, true);
     if (res && res.success) {
       if (typeof showToast === 'function') showToast(res.message || 'Shift updated.');
       if (notesEl) notesEl.value = '';
-      if (deskEl) deskEl.value = '';
       await loadStaffAttendanceLogs(true);
     } else {
       if (typeof showToast === 'function') showToast(res?.message || 'Could not update shift.', 'error');
@@ -8810,7 +8795,7 @@ export function renderAdminFeedback() {
         <div>${escapeHtml(message)}</div>
         ${safeAttachUrl
           ? (safeAttachUrl.startsWith('data:image/')
-              ? `<div style="margin-top:6px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;"><img src="${escapeHtml(safeAttachUrl)}" alt="${escapeHtml(attachName !== '-' ? attachName : 'Attachment')}" style="width:44px; height:44px; object-fit:cover; border-radius:6px; border:1px solid var(--border); cursor:pointer;" onclick="if(typeof window.openShorthandPadLightbox==='function') window.openShorthandPadLightbox(this.src, '${escapeHtml((attachName !== '-' ? attachName : 'Feedback Attachment').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}');"><button type="button" class="rp-inline-link-btn" style="font-size:11.5px; font-weight:700;" onclick="const img=this.previousElementSibling; if(img && typeof window.openShorthandPadLightbox==='function') window.openShorthandPadLightbox(img.src, '${escapeHtml((attachName !== '-' ? attachName : 'Feedback Attachment').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}');"><i class="fa-solid fa-image"></i> ${escapeHtml(attachName !== '-' ? attachName : 'Preview Image')}</button></div>`
+              ? `<div style="margin-top:6px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;"><img src="${escapeHtml(safeAttachUrl)}" alt="${escapeHtml(attachName !== '-' ? attachName : 'Attachment')}" style="width:44px; height:44px; object-fit:cover; border-radius:6px; border:1px solid var(--border); cursor:pointer;" onclick="if(typeof window.openShorthandPadLightbox==='function') window.openShorthandPadLightbox(this.src, '${escapeJsSingleQuoteArg(attachName !== '-' ? attachName : 'Feedback Attachment')}');"><button type="button" class="rp-inline-link-btn" style="font-size:11.5px; font-weight:700;" onclick="const img=this.previousElementSibling; if(img && typeof window.openShorthandPadLightbox==='function') window.openShorthandPadLightbox(img.src, '${escapeJsSingleQuoteArg(attachName !== '-' ? attachName : 'Feedback Attachment')}');"><i class="fa-solid fa-image"></i> ${escapeHtml(attachName !== '-' ? attachName : 'Preview Image')}</button></div>`
               : `<div style="margin-top:6px;"><a href="${escapeHtml(safeAttachUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; color:var(--primary); text-decoration:none;"><i class="fa-solid fa-paperclip"></i> ${escapeHtml(attachName !== '-' ? attachName : 'View Attachment')}</a></div>`)
           : ''}
       </td>
@@ -13763,19 +13748,6 @@ export function handleSaveDashboardCustomBanner() {
       });
     }
 
-export function editDashboardCustomBanner() {
-      if (!bannerSelectedCards.has('dashpromo')) {
-        bannerSelectedCards.clear();
-        bannerSelectedCards.add('dashpromo');
-        renderBannerPromoCardSelectionState();
-      }
-      loadDashboardBannerIntoAdminForm();
-      const dashCancelBtn = document.getElementById('dash-banner-cancel-edit-btn');
-      if (dashCancelBtn) dashCancelBtn.style.display = 'inline-flex';
-      const formCard = document.getElementById('dash-banner-mode-select');
-      if (formCard) formCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      showToast('✏️ Loaded Dashboard Carousel into editor. Click Save or Cancel Edit.');
-    }
 
 export function cancelEditDashboardCustomBanner(silent = false) {
       cancelEditAdminDashBannerSlide(true);
@@ -14943,7 +14915,7 @@ window.renderAdminOutlineRepliesDesk = async function (fetchServer = false) {
             <label style="font-size: 11.5px; color: var(--text-muted); display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
               <input type="checkbox" id="adm-reply-pub-${escapeHtml(rid)}"> Also publish outline image to Words Dictionary
             </label>
-            <button type="button" class="btn btn-primary btn-sm" style="background: #0d9488; border-color: #0d9488;" onclick="window.submitAdminOutlineReplyToSheet('${safeId}', '${escapeHtml(word).replace(/'/g, "\\'")}')">
+            <button type="button" class="btn btn-primary btn-sm" style="background: #0d9488; border-color: #0d9488;" onclick="window.submitAdminOutlineReplyToSheet('${safeId}', '${escapeJsSingleQuoteArg(word)}')">
               <i class="fa-solid fa-paper-plane"></i> ${isAns ? 'Update Reply' : 'Post Official Reply'}
             </button>
           </div>
@@ -15316,7 +15288,7 @@ window.renderBulkAssignMultiUserChecklist = function () {
       const curBatch = typeof getUserAssignedBatch === 'function' ? getUserAssignedBatch(uid, u.Batch || u.batch) : (u.Batch || 'RP-Trail');
       return `
         <label style="display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px; border-radius: 7px; border: 1px solid ${checked ? 'var(--primary)' : 'var(--border)'}; background: ${checked ? 'rgba(37, 99, 235, 0.06)' : 'var(--background)'}; cursor: pointer; font-size: 11.5px; margin: 0;">
-          <input type="checkbox" class="rp-bulk-assign-user-chk" value="${escapeHtml(uid)}" ${checked ? 'checked' : ''} onchange="window.toggleBulkAssignSingleUser('${escapeHtml(uid).replace(/'/g, "\\'")}', this.checked)" style="margin-top: 2px;">
+          <input type="checkbox" class="rp-bulk-assign-user-chk" value="${escapeHtml(uid)}" ${checked ? 'checked' : ''} onchange="window.toggleBulkAssignSingleUser('${escapeJsSingleQuoteArg(uid)}', this.checked)" style="margin-top: 2px;">
           <span style="min-width: 0; overflow: hidden;">
             <strong style="display: block; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(u.Name || uid)}</strong>
             <span style="font-size: 10.5px; color: var(--text-muted);">${escapeHtml(uid)} · ${escapeHtml(curBatch)}</span>

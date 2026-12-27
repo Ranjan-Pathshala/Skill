@@ -5086,6 +5086,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           saveBookCoupons: 'Saving book coupon…',
           requestBookRefund: 'Submitting refund request…',
           saveBookOrderTracking: 'Saving courier tracking details…',
+          bulkSaveBookOrderTracking: 'Updating bulk courier tracking…',
           reviewBookRefund: 'Updating refund decision…'
         };
         showLoader(true, false, friendlyApiLabels[action] || 'Working on your request…', false);
@@ -5171,46 +5172,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
 
         try {
           let result = null;
-          const hasGasNativeBridge = (
-            typeof google !== 'undefined' &&
-            google &&
-            google.script &&
-            google.script.run &&
-            typeof google.script.run.rpClientApiBridge === 'function'
-          );
-
-          if (hasGasNativeBridge) {
-            result = await new Promise((resolve, reject) => {
-              let settled = false;
-              const onAbort = () => {
-                if (!settled) {
-                  settled = true;
-                  const abortErr = new Error('Request timed out');
-                  abortErr.name = 'AbortError';
-                  reject(abortErr);
-                }
-              };
-              controller.signal.addEventListener('abort', onAbort, { once: true });
-              google.script.run
-                .withSuccessHandler((resObj) => {
-                  if (!settled) {
-                    settled = true;
-                    controller.signal.removeEventListener('abort', onAbort);
-                    resolve(resObj);
-                  }
-                })
-                .withFailureHandler((errObj) => {
-                  if (!settled) {
-                    settled = true;
-                    controller.signal.removeEventListener('abort', onAbort);
-                    reject(new Error((errObj && errObj.message) ? errObj.message : String(errObj || 'Portal sync error')));
-                  }
-                })
-                .rpClientApiBridge(action, payload);
-            });
-            clearTimeout(timeoutId);
-            if (window._activeApiControllers) window._activeApiControllers.delete(controller);
-          } else {
+          {
             const configuredStandaloneUrl = typeof resolveStandaloneBackendUrl === 'function' ? resolveStandaloneBackendUrl() : '';
             const defaultGasUrl = String(DEFAULT_APPS_SCRIPT_URL || '').trim();
             const standaloneUrl = (configuredStandaloneUrl && defaultGasUrl && configuredStandaloneUrl !== defaultGasUrl && isStandaloneEnvGasBroken(configuredStandaloneUrl))
@@ -8294,7 +8256,7 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     'updateMaintenanceSettings', 'updateBannerSettings', 'updateDashboardCustomBanner', 'updateDateSpecificBanners',
     'saveSettings', 'saveStaffSecuritySettings', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'revokeUnpaidStaffBatches',
     'saveLiveClasses',
-    'saveBook', 'saveAdminBook', 'saveBookCoupons', 'saveAdminBookCoupon', 'deleteBook', 'submitBookOrder', 'updateBookOrderStatus', 'saveBookOrderTracking', 'requestBookRefund', 'submitBookRefundRequest', 'reviewBookRefund', 'saveBookReview',
+    'saveBook', 'saveAdminBook', 'saveBookCoupons', 'saveAdminBookCoupon', 'deleteBook', 'submitBookOrder', 'updateBookOrderStatus', 'saveBookOrderTracking', 'bulkSaveBookOrderTracking', 'requestBookRefund', 'submitBookRefundRequest', 'reviewBookRefund', 'saveBookReview',
     'saveFeeConfig', 'saveFeeInstallmentRecord', 'submitStudentFeePayment', 'verifyFeePayment',
     'submitFeedback', 'adminReplyFeedback',
     'submitOutlineRequest', 'resolveOutlineRequest', 'replyWordOutlineRequest',
@@ -8376,7 +8338,7 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
   });
 }
 
-export const EXPECTED_BACKEND_SCHEMA_VERSION = '2026.12.26-schema-clean-v1';
+export const EXPECTED_BACKEND_SCHEMA_VERSION = '2026.12.26-schema-clean-v3';
 let _rpHealthBannerDismissedAt = 0;
 
 export function hideBackendHealthRetryBanner() {

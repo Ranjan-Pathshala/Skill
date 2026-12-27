@@ -3,7 +3,7 @@
  * - Periodic Student Progress Emails (Weekly / Monthly / Quarterly / Half-Yearly / Yearly) + Email Queue
  * - Google Sheet Row-Limit, Backend Schema Version Sync & Email Quota Health Monitor
  * - Real Server-Side Media Link Health Checker
- * - Office / WFH Shift Handover Notes
+ * - Remote / WFH Shift Handover Notes
  * - Shorthand Pad Review Keyboard Shortcuts (A/R/N) & Quick Remarks
  * - Offline Submission Retry Queue Banner
  * - Email OTP Resend Cooldown Helper
@@ -239,7 +239,7 @@ export async function runServerMediaLinkHealthCheckUI(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Office / WFH Shift Handover Notes
+// 4. Remote / WFH Shift Handover Notes
 // ---------------------------------------------------------------------------
 export async function loadShiftHandoverNotesUI(): Promise<void> {
   const listEl = document.getElementById('staff-handover-notes-list');

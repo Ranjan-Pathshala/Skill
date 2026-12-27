@@ -98,4 +98,3 @@ export const ALL_STUDENT_PORTAL_TABS = [
   'profile',
 ] as const;
 
-export type PortalTabId = (typeof ALL_STUDENT_PORTAL_TABS)[number] | 'admin' | 'auth';

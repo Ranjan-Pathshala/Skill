@@ -2200,6 +2200,7 @@ const GAS_USER_SHARED_MUTATIONS = new Set<string>([
   'submitBookOrder',
   'updateBookOrderStatus',
   'saveBookOrderTracking',
+  'bulkSaveBookOrderTracking',
   'requestBookRefund',
   'reviewBookRefund',
   'saveBookReview',

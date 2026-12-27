@@ -21,14 +21,14 @@ import { computeExamReadinessSummary } from './examTracker2026.ts';
 const readText = (relPath: string): string =>
   fs.readFileSync(path.join(process.cwd(), relPath), 'utf8');
 
-test('normalizeStaffWorkMode maps Office, WFH, Hybrid and legacy aliases accurately', () => {
-  assert.equal(normalizeStaffWorkMode('Office'), 'Office');
-  assert.equal(normalizeStaffWorkMode('Offline'), 'Office');
+test('normalizeStaffWorkMode normalizes WFH and legacy aliases to online-only WFH mode', () => {
+  assert.equal(normalizeStaffWorkMode('Office'), 'WFH');
+  assert.equal(normalizeStaffWorkMode('Offline'), 'WFH');
   assert.equal(normalizeStaffWorkMode('WFH'), 'WFH');
   assert.equal(normalizeStaffWorkMode('Home'), 'WFH');
   assert.equal(normalizeStaffWorkMode('Online'), 'WFH');
-  assert.equal(normalizeStaffWorkMode('Hybrid'), 'Hybrid');
-  assert.equal(normalizeStaffWorkMode('Both'), 'Hybrid');
+  assert.equal(normalizeStaffWorkMode('Hybrid'), 'WFH');
+  assert.equal(normalizeStaffWorkMode('Both'), 'WFH');
   assert.equal(normalizeStaffWorkMode(''), '');
 });
 
