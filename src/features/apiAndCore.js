@@ -215,7 +215,16 @@ export const READ_ONLY_ACTIONS = {
   'getStaffAttendanceLogs': true,
   'getSharedHolidays': true,
   'getServerTrashBin': true,
-  'getSharedQuickReplies': true
+  'getSharedQuickReplies': true,
+  'getLiveClasses': true,
+  'getAdminSuitePrefs': true,
+  'getStaffSecuritySettings': true,
+  'getSystemAutomationStatus': true,
+  'getSheetHealthStats': true,
+  'getPeriodicEmailSettings': true,
+  'getShiftHandoverNotes': true,
+  'getEmailQueueStatus': true,
+  'getStudentFxPrefs': true
 };
 
 export const NON_CACHEABLE_READ_ACTIONS = {
@@ -4651,6 +4660,11 @@ export function buildReadCacheKey(action, payload) {
             ) return;
             clean[k] = payload[k];
           });
+        }
+        const curUser = (typeof portalState !== 'undefined' && portalState && portalState.currentUser) ? portalState.currentUser : null;
+        if (curUser && curUser.userId && !clean.authUserId) {
+          clean.__ctxUid = String(curUser.userId);
+          clean.__ctxRole = String(curUser.role || curUser.Role || 'user').toLowerCase();
         }
         return action + '::' + JSON.stringify(clean);
       } catch (e) {

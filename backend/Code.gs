@@ -656,8 +656,6 @@ function dispatchPortalAction(action, payload) {
       'saveLiveRankAutoConfig': true,
       'reviewShorthandPad': true,
       'deleteShorthandPad': true,
-      'resolveOutlineRequest': true,
-      'replyWordOutlineRequest': true,
       'sendCommunityJoinInvites': true,
       'saveBook': true,
       'saveBookCoupons': true,
@@ -670,6 +668,7 @@ function dispatchPortalAction(action, payload) {
       'getAdminSuitePrefs': true,
       'saveLiveClasses': true,
       'getStaffSecuritySettings': true,
+      'saveStaffSecuritySettings': true,
       'getLiveTestReminders': true,
       'sendPlanExpiryRemindersNow': true,
       'getSharedHolidays': true,
@@ -751,13 +750,49 @@ function dispatchPortalAction(action, payload) {
       'validateBookCoupon': true,
       'saveStudentFxPrefs': true,
       'getStudentFxPrefs': true,
+      'getDashboardData': true,
+      'recordLiveClassJoin': true
+    };
+    var SELF_WRITE_OR_OWN_READ_ACTIONS = {
+      'updateProfile': true,
+      'updateOwnContactBeforeVerify': true,
+      'logActivity': true,
+      'syncUserCloudState': true,
+      'saveWeeklyStudyPlanner': true,
+      'saveDailyGoalProgress': true,
+      'getDailyGoalProgress': true,
+      'saveTestHistory': true,
+      'sendScorecardPdf': true,
+      'uploadShorthandPad': true,
+      'submitStudentFeePayment': true,
+      'submitFeedback': true,
+      'voteBatchPoll': true,
+      'saveWeeklyErrorTrend': true,
+      'getWeeklyErrorTrend': true,
+      'saveExamDraft': true,
+      'getExamDraft': true,
+      'clearExamDraft': true,
+      'submitBookOrder': true,
+      'requestBookRefund': true,
+      'saveBookReview': true,
+      'saveStudentFxPrefs': true,
+      'getStudentFxPrefs': true,
+      'getDashboardData': true,
       'recordLiveClassJoin': true
     };
 
     var isGuestSafeStream = (action === 'getStreamRecord' && String((payload && payload.collection) || '').toLowerCase().trim() === 'materials');
     var isOptionalAuthFileRead = (action === 'getDriveFileBase64');
-    if (isOptionalAuthFileRead) {
+    var OPTIONAL_AUTH_ACTIONS = {
+      'getDriveFileBase64': true,
+      'getMaterials': true,
+      'getHelpContacts': true,
+      'getLiveClasses': true
+    };
+    var isOptionalAuthRead = Boolean(isOptionalAuthFileRead || OPTIONAL_AUTH_ACTIONS[action] || isGuestSafeStream);
+    if (isOptionalAuthRead) {
       delete payload._verifiedUserRole;
+      delete payload._verifiedAdminPerms;
       var optUid = String((payload && (payload.authUserId || payload.requesterId || payload.userId)) || '').trim();
       var optTok = String((payload && (payload.authSessionToken || payload.sessionToken)) || '').trim();
       payload._verifiedUserId = '';
@@ -775,6 +810,11 @@ function dispatchPortalAction(action, payload) {
             payload._verifiedRole = String(optLockCheck.userRole || 'user').toLowerCase().trim();
             payload.requesterId = optUid;
             payload.authUserId = optUid;
+            if (payload._verifiedRole === 'admin') {
+              payload._verifiedAdminPerms = String(optLockCheck.adminPermissions || 'ALL').trim() || 'ALL';
+            } else if (payload._verifiedRole === 'superadmin') {
+              payload._verifiedAdminPerms = 'ALL';
+            }
           }
         } catch (_optAuthErr) {}
       }
@@ -875,8 +915,10 @@ function dispatchPortalAction(action, payload) {
         payload._verifiedAdminPerms = 'ALL';
       }
 
-      // Prevent horizontal privilege escalation (IDOR) on self-scoped user actions
-      if (SELF_SCOPED_USER_ACTIONS[action] && !isVerifiedAdmin) {
+      // Prevent horizontal & vertical IDOR: force self-only writes/reads unconditionally, and restrict non-admin reads
+      if (SELF_WRITE_OR_OWN_READ_ACTIONS[action]) {
+        payload.userId = checkUid;
+      } else if (SELF_SCOPED_USER_ACTIONS[action] && !isVerifiedAdmin) {
         payload.userId = checkUid;
       }
     }
@@ -1468,7 +1510,12 @@ function resolveCallerContextForMaterials_(payload) {
       var checkUid = String(payload.authUserId || payload.requesterId || '').trim();
       var checkTok = String(payload.authSessionToken || payload.sessionToken || '').trim();
       if (checkUid && checkTok && checkUid !== 'GUEST') {
-        var ver = handleVerifySessionToken({ userId: checkUid, sessionToken: checkTok, strictAuth: false });
+        var ver = handleVerifySessionToken({
+          userId: checkUid,
+          sessionToken: checkTok,
+          deviceId: payload.deviceId || payload.authDeviceId || '',
+          strictAuth: true
+        });
         if (ver && ver.valid === true) {
           uid = checkUid;
           role = String(ver.userRole || 'user').toLowerCase().trim();
@@ -4894,9 +4941,13 @@ function invalidateSheetCache(sheetName, scopedUserId) {
       }
       if (sheetName === 'SETTINGS' || sheetName === 'USERS') {
         cacheRemoveChunked(cache, 'RP_PUBLIC_STATS_V1_' + ssTag);
+        cacheRemoveChunked(cache, 'RP_HELP_CONTACTS_GUEST_V1_' + ssTag);
       }
       if (sheetName === 'SETTINGS') {
         cacheRemoveChunked(cache, 'RP_FEE_CONFIG_V1_' + ssTag);
+      }
+      if (sheetName === 'SETTINGS' || sheetName === 'LIVE_CLASSES') {
+        cacheRemoveChunked(cache, 'RP_LIVE_CLASSES_GUEST_V1_' + ssTag);
       }
       if (sheetName === 'BOOKS' || sheetName === 'BOOK_COUPONS' || sheetName === 'BOOK_REVIEWS') {
         cacheRemoveChunked(cache, 'RP_BOOKS_CATALOG_V1_' + ssTag);
@@ -9927,6 +9978,22 @@ function handleGetLiveClasses(payload) {
   payload = payload || {};
   var roleLow = String(payload._verifiedRole || 'guest').toLowerCase().trim();
   var uid = String(payload._verifiedUserId || '').trim();
+  if ((!uid || roleLow === 'guest') && !(payload && payload.forceFresh)) {
+    try {
+      var lcCache = DbConnectionManager.getCache();
+      if (lcCache) {
+        var lcCacheKey = 'RP_LIVE_CLASSES_GUEST_V1_' + DbConnectionManager.getSpreadsheetCacheTag();
+        var cachedLcRaw = cacheGetChunked(lcCache, lcCacheKey);
+        if (cachedLcRaw) {
+          var parsedLc = JSON.parse(cachedLcRaw);
+          if (parsedLc && parsedLc.success && Array.isArray(parsedLc.liveClasses)) {
+            return parsedLc;
+          }
+        }
+      }
+    } catch (_lcReadErr) {}
+  }
+  preloadCachedSheetsBatch_(['LIVE_CLASSES', 'USERS', 'SETTINGS']);
   var classes = readLiveClassesServer_();
   if (roleLow === 'admin' || roleLow === 'superadmin' || roleLow === 'member') {
     return { success: true, liveClasses: classes };
@@ -9938,7 +10005,16 @@ function handleGetLiveClasses(payload) {
       if (ctx && Array.isArray(ctx.batchesLower)) batchesLower = ctx.batchesLower;
     } catch (_e) {}
   }
-  return { success: true, liveClasses: filterLiveClassesForCallerServer_(classes, roleLow, batchesLower) };
+  var lcOut = { success: true, liveClasses: filterLiveClassesForCallerServer_(classes, roleLow, batchesLower) };
+  if (!uid || roleLow === 'guest') {
+    try {
+      var lcCacheW = DbConnectionManager.getCache();
+      if (lcCacheW) {
+        cachePutChunked(lcCacheW, 'RP_LIVE_CLASSES_GUEST_V1_' + DbConnectionManager.getSpreadsheetCacheTag(), JSON.stringify(lcOut), 180);
+      }
+    } catch (_lcWriteErr) {}
+  }
+  return lcOut;
 }
 
 function handleSaveLiveClasses(payload) {
@@ -10252,7 +10328,7 @@ function handleGetAdminData(payload) {
   }
   // Preload only sheets actually read on this path (excludes unused batch-chat sheets & skips full ACTIVITY_LOGS/TEST_HISTORY when fast-tail applies)
   var adminPreloadSheets = [
-    'USERS', 'FEEDBACK', 'MATERIALS',
+    'USERS', 'FEEDBACK', 'MATERIALS', 'CBT_QUESTIONS',
     'HOMEWORK', 'ANNOUNCEMENTS', 'SUBTABS', 'SETTINGS', 'FEE_LEDGER',
     'EVALUATION_RULES', 'INSTITUTE_BATCHES',
     'BATCH_MONITORS', 'SCHEDULED_LIVE_TESTS',
@@ -12758,10 +12834,23 @@ function sanitizeTelegramConfigForCaller_(tgCfg, isStaffCaller, callerBatchesLow
 }
 
 function handleGetHelpContacts(payload) {
-  var usersList = getSheetData('USERS');
-  var settings = getSheetData('SETTINGS');
   var reqUid = (payload && payload._verifiedUserId) ? String(payload._verifiedUserId).trim() : '';
   var reqRole = String((payload && payload._verifiedRole) || '').toLowerCase().trim();
+  if (!reqUid && !(payload && payload.forceFresh)) {
+    try {
+      var hcCache = DbConnectionManager.getCache();
+      if (hcCache) {
+        var cachedHcRaw = cacheGetChunked(hcCache, 'RP_HELP_CONTACTS_GUEST_V1_' + DbConnectionManager.getSpreadsheetCacheTag());
+        if (cachedHcRaw) {
+          var parsedHc = JSON.parse(cachedHcRaw);
+          if (parsedHc && parsedHc.success) return parsedHc;
+        }
+      }
+    } catch (_hcReadErr) {}
+  }
+  preloadCachedSheetsBatch_(['USERS', 'SETTINGS']);
+  var usersList = getSheetData('USERS');
+  var settings = getSheetData('SETTINGS');
   var reqBatchStr = '';
 
   if (reqUid) {
@@ -12827,12 +12916,21 @@ function handleGetHelpContacts(payload) {
     }
   }
 
-  return {
+  var hcOut = {
     success: true,
     adminContacts: adminContacts,
     batchMonitors: filteredBatchMonitors,
     userBatches: filterBatchesLower
   };
+  if (!reqUid) {
+    try {
+      var hcCacheW = DbConnectionManager.getCache();
+      if (hcCacheW) {
+        cachePutChunked(hcCacheW, 'RP_HELP_CONTACTS_GUEST_V1_' + DbConnectionManager.getSpreadsheetCacheTag(), JSON.stringify(hcOut), 300);
+      }
+    } catch (_hcWriteErr) {}
+  }
+  return hcOut;
 }
 
 function handleSubmitOutlineRequest(payload) {
@@ -13077,8 +13175,8 @@ function handleResolveOutlineRequest(payload) {
   if (!isStaff && !isMonitor) {
     return { success: false, message: 'Permission Denied: Only Admin, Superadmin, or Batch Monitors can answer outline requests.' };
   }
-  if (resolverRole === 'admin' && !hasAdminSubtabPermissionServer_(payload, 'outline-replies')) {
-    return { success: false, unauthorized: true, message: 'Forbidden: Word Outline Replies Admin module permission is required.' };
+  if (resolverRole === 'admin' && !hasAdminSubtabPermissionServer_(payload, ['outline-replies', 'feedback-admin'])) {
+    return { success: false, unauthorized: true, message: 'Forbidden: Word Outline Replies or Feedback Admin module permission is required.' };
   }
   if (publishToLibrary && resolverRole === 'admin') {
     if (!hasAdminSubtabPermissionServer_(payload, 'content') || !checkServerAdminUploadScope(payload, 'word', 'RP-Trail').allowed) {
@@ -27983,7 +28081,12 @@ function handleReviewBookRefund(payload) {
     }
   }
   if (foundRowIdx < 2) return { success: false, message: 'Book order not found.' };
-  if (String(payload._verifiedRole || '').toLowerCase().trim() === 'admin') {
+  var refundCallerUid = String(payload._verifiedUserId || '').trim().toLowerCase();
+  var refundCallerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (refundCallerUid && refundOwnerUid && refundCallerUid === refundOwnerUid.toLowerCase() && refundCallerRole !== 'superadmin') {
+    return { success: false, selfConflict: true, message: 'Integrity guard: You cannot approve or reject a refund for your own book order.' };
+  }
+  if (refundCallerRole === 'admin') {
     var refAdminScope = resolveCallerAdminScopeFromPayload_(payload);
     if (refAdminScope.isRestricted) {
       var refOwnerBatch = 'RP-Trail';
@@ -28986,11 +29089,48 @@ var ADMIN_ACTION_REQUIRED_PERMS_ = {
 function parseAdminPermissionSubtabsServer_(rawPerms) {
   var map = {};
   var str = String(rawPerms || '').trim();
-  if (!str || str.toUpperCase() === 'ALL') return { __ALL__: true };
-  var parts = str.split(/[,;|]+/);
+  if (!str || str === '-' || str.toUpperCase() === 'ALL' || str === '*') return { __ALL__: true };
+  var segs = str.split(';').map(function(s) { return s.trim(); }).filter(Boolean);
+  var subtabParts = [];
+  for (var si = 0; si < segs.length; si++) {
+    var up = segs[si].toUpperCase();
+    if (
+      up.indexOf('TYPES=') === 0 ||
+      up.indexOf('BATCHES=') === 0 ||
+      up.indexOf('MAT_FREE=') === 0 ||
+      up.indexOf('MAT_MEMBER=') === 0 ||
+      up.indexOf('MAT_MEMBER_SECS=') === 0 ||
+      up.indexOf('MAT_BATCHES=') === 0 ||
+      up.indexOf('MAT_BLOCKED=') === 0
+    ) {
+      continue;
+    }
+    subtabParts.push(segs[si]);
+  }
+  if (subtabParts.length === 0) return { __ALL__: true };
+  var joined = subtabParts.join(',');
+  var joinedUp = joined.toUpperCase().trim();
+  if (!joinedUp || joinedUp === 'ALL' || joinedUp === '*') return { __ALL__: true };
+  if (joinedUp === 'NONE') return {};
+  var aliasMap = {
+    'upload': 'content',
+    'materials': 'content',
+    'manage-materials': 'content',
+    'livetest': 'livetests',
+    'live-tests': 'livetests',
+    'user': 'users',
+    'fee': 'fees',
+    'banners': 'banner',
+    'feedback': 'feedback-admin',
+    'outlines': 'outline-replies'
+  };
+  var parts = joined.split(/[,|]+/);
   for (var i = 0; i < parts.length; i++) {
     var k = String(parts[i] || '').trim().toLowerCase();
-    if (k) map[k] = true;
+    if (k) {
+      map[k] = true;
+      if (aliasMap[k]) map[aliasMap[k]] = true;
+    }
   }
   return map;
 }
@@ -29755,10 +29895,12 @@ function pruneOldEmailQueueSentRows_(retentionDays) {
 }
 
 function runScheduledPeriodicReportsTrigger() {
+  var tz = (typeof DbConnectionManager !== 'undefined' && DbConnectionManager.getTimeZone) ? (DbConnectionManager.getTimeZone() || 'Asia/Kolkata') : 'Asia/Kolkata';
   var now = new Date();
-  var dayOfWeek = now.getUTCDay();
-  var dayOfMonth = now.getUTCDate();
-  var month = now.getUTCMonth();
+  var dayOfWeekIso = parseInt(Utilities.formatDate(now, tz, 'u'), 10) || 1; // 1=Mon .. 7=Sun
+  var dayOfWeek = (dayOfWeekIso === 7) ? 0 : dayOfWeekIso; // 0=Sun .. 6=Sat
+  var dayOfMonth = parseInt(Utilities.formatDate(now, tz, 'd'), 10) || 1;
+  var month = Math.max(0, (parseInt(Utilities.formatDate(now, tz, 'M'), 10) || 1) - 1); // 0-indexed Jan=0
   var cfgRes = handleGetPeriodicEmailSettings({});
   var cfg = (cfgRes && cfgRes.config) ? cfgRes.config : getDefaultPeriodicEmailConfigServer_();
 
@@ -29777,26 +29919,56 @@ function runScheduledPeriodicReportsTrigger() {
 // GOOGLE SHEET ROW-LIMIT HEALTH MONITOR & SERVER-SIDE MEDIA LINK CHECKER
 // ============================================================================
 function handleGetSheetHealthStats(payload) {
-  var ss = DbConnectionManager.getSpreadsheet();
-  var allSheets = ss.getSheets();
-  var tables = [];
-  var totalCellsUsed = 0;
-  for (var i = 0; i < allSheets.length; i++) {
-    var sh = allSheets[i];
-    var name = sh.getName();
-    var rows = Math.max(0, sh.getLastRow() - 1);
-    var cols = Math.max(0, sh.getLastColumn());
-    var cells = rows * cols;
-    totalCellsUsed += cells;
-    tables.push({ name: name, rows: rows, cols: cols, cells: cells });
+  payload = payload || {};
+  var cachedHealth = null;
+  var healthCacheKey = '';
+  try {
+    var hCache = DbConnectionManager.getCache();
+    if (hCache) {
+      healthCacheKey = 'RP_SHEET_HEALTH_V1_' + DbConnectionManager.getSpreadsheetCacheTag();
+      if (!payload.forceFresh) {
+        var hRaw = cacheGetChunked(hCache, healthCacheKey);
+        if (hRaw) cachedHealth = JSON.parse(hRaw);
+      }
+    }
+  } catch (_shCacheErr) { cachedHealth = null; }
+
+  var tables = cachedHealth && Array.isArray(cachedHealth.tables) ? cachedHealth.tables : null;
+  var totalCellsUsed = (cachedHealth && typeof cachedHealth.totalCellsUsed === 'number') ? cachedHealth.totalCellsUsed : 0;
+  var totalSheets = (cachedHealth && typeof cachedHealth.totalSheets === 'number') ? cachedHealth.totalSheets : 0;
+  if (!tables) {
+    var ss = DbConnectionManager.getSpreadsheet();
+    var allSheets = ss.getSheets();
+    tables = [];
+    totalCellsUsed = 0;
+    totalSheets = allSheets.length;
+    for (var i = 0; i < allSheets.length; i++) {
+      var sh = allSheets[i];
+      var name = sh.getName();
+      var rows = Math.max(0, sh.getLastRow() - 1);
+      var cols = Math.max(0, sh.getLastColumn());
+      var cells = rows * cols;
+      totalCellsUsed += cells;
+      tables.push({ name: name, rows: rows, cols: cols, cells: cells });
+    }
+    tables.sort(function(a, b) { return b.cells - a.cells; });
+    try {
+      var hCacheW = DbConnectionManager.getCache();
+      if (hCacheW && healthCacheKey) {
+        cachePutChunked(hCacheW, healthCacheKey, JSON.stringify({
+          totalSheets: totalSheets,
+          totalCellsUsed: totalCellsUsed,
+          tables: tables
+        }), 120);
+      }
+    } catch (_shWriteErr) {}
   }
-  tables.sort(function(a, b) { return b.cells - a.cells; });
   var mailQuota = 0;
   try { mailQuota = MailApp.getRemainingDailyQuota(); } catch (_mq) { mailQuota = -1; }
   return {
     success: true,
     backendSchemaVersion: BACKEND_SCHEMA_VERSION,
-    totalSheets: allSheets.length,
+    totalSheets: totalSheets,
     totalCellsUsed: totalCellsUsed,
     sheetCellLimit: 10000000,
     cellUsagePct: Math.round((totalCellsUsed / 10000000) * 10000) / 100,
@@ -30078,6 +30250,12 @@ function runMasterClockDispatcher() {
     props.setProperty('MASTER_DAILY_MAINT_YMD', ymd);
   }
 
+  // Daily 8 AM IST periodic student reports (weekly/monthly/quarterly/half-yearly/yearly)
+  if (hourIst === 8 && props.getProperty('MASTER_DAILY_REPORTS_YMD') !== ymd && (Date.now() - startMs) < BUDGET_MS) {
+    try { runScheduledPeriodicReportsTrigger(); executed.push('periodicReports'); } catch (_e6b) {}
+    props.setProperty('MASTER_DAILY_REPORTS_YMD', ymd);
+  }
+
   // Daily 9 AM IST digests
   if (hourIst === 9 && props.getProperty('MASTER_DAILY_DIGEST_YMD') !== ymd && (Date.now() - startMs) < BUDGET_MS) {
     try { runScheduledDailyTelegramDigestTrigger(); executed.push('telegramDigest'); } catch (_e7) {}
@@ -30105,6 +30283,7 @@ function installMasterClockTrigger() {
     'runScheduledAutoDeleteMaterials': true,
     'runScheduledDailyTelegramDigestTrigger': true,
     'runScheduledDailyEmailDigestTrigger': true,
+    'runScheduledPeriodicReportsTrigger': true,
     'runMonthlyActivityLogsArchivalTrigger': true,
     'checkAndPublishEndedLiveTestsTrigger': true
   };

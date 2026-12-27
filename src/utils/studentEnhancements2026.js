@@ -753,7 +753,7 @@ function startTypingHallAmbience(prefs) {
     // Soft distant keyboard ticks
     if (prefs.profile === 'full_mix' || prefs.profile === 'keys_only') {
       typingAmbTimer = setInterval(() => {
-        if (!typingAmbCtx || !typingAmbGain) return;
+        if (document.hidden || !typingAmbCtx || !typingAmbGain || typingAmbCtx.state === 'suspended') return;
         const osc = typingAmbCtx.createOscillator();
         const g = typingAmbCtx.createGain();
         osc.type = 'triangle';
@@ -765,6 +765,16 @@ function startTypingHallAmbience(prefs) {
         g.gain.exponentialRampToValueAtTime(0.0001, typingAmbCtx.currentTime + 0.025);
         osc.stop(typingAmbCtx.currentTime + 0.03);
       }, 170);
+    }
+    if (!window._rpTypingAmbVisBound) {
+      window._rpTypingAmbVisBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (!typingAmbCtx) return;
+        try {
+          if (document.hidden && typingAmbCtx.state === 'running') typingAmbCtx.suspend();
+          else if (!document.hidden && typingAmbCtx.state === 'suspended') typingAmbCtx.resume();
+        } catch {}
+      });
     }
   } catch {}
 }

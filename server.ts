@@ -2105,7 +2105,6 @@ interface GasProxyCacheEntry {
 
 const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
   getPublicStats: { ttlMs: 30000, swrMs: 600000 },
-  getHelpContacts: { ttlMs: 180000, swrMs: 1800000 },
   getEvaluationRules: { ttlMs: 180000, swrMs: 1800000 },
   getFeeConfig: { ttlMs: 180000, swrMs: 1800000 },
   getMandatoryMobileVerificationSetting: { ttlMs: 180000, swrMs: 1800000 },
@@ -2137,10 +2136,15 @@ const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = 
   getBookCoupons: { ttlMs: 90000, swrMs: 900000 },
   getAdminLiveTestRanks: { ttlMs: 30000, swrMs: 300000 },
   getAdminAuditLogs: { ttlMs: 60000, swrMs: 900000 },
+  getHelpContacts: { ttlMs: 180000, swrMs: 1800000 },
   getLiveClasses: { ttlMs: 60000, swrMs: 900000 },
   getFreeHostHealthAndQuota: { ttlMs: 60000, swrMs: 300000 },
   getFeeInstallmentLedger: { ttlMs: 60000, swrMs: 900000 },
   getActivityArchivalStatus: { ttlMs: 90000, swrMs: 900000 },
+  getSheetHealthStats: { ttlMs: 120000, swrMs: 600000 },
+  getPeriodicEmailSettings: { ttlMs: 90000, swrMs: 600000 },
+  getEmailQueueStatus: { ttlMs: 30000, swrMs: 120000 },
+  getShiftHandoverNotes: { ttlMs: 60000, swrMs: 300000 },
   getLiveTests: { ttlMs: 90000, swrMs: 900000 },
   getStaffAttendanceLogs: { ttlMs: 30000, swrMs: 120000 },
   getSharedHolidays: { ttlMs: 90000, swrMs: 900000 },
@@ -2256,7 +2260,22 @@ function buildGasProxyCacheInfo(rawBody: string, gasUrl: string): {
 
     const userCfg = GAS_USER_CACHE_TTL_MS[action];
     if (userCfg) {
-      if (!tokHash) return { action, cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'none' };
+      if (!tokHash) {
+        if (action === 'getHelpContacts' || action === 'getLiveClasses') {
+          const cleanGuestPayload = normalizeProxyCachePayload(payload, true);
+          delete cleanGuestPayload.forceFresh;
+          return {
+            action,
+            cacheKey: `${epTag}::pub::${action}::${JSON.stringify(cleanGuestPayload)}`,
+            tokHash: '',
+            ttlMs: userCfg.ttlMs,
+            swrMs: userCfg.swrMs,
+            forceFresh,
+            mutationScope: 'none',
+          };
+        }
+        return { action, cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'none' };
+      }
       const cleanPayload = normalizeProxyCachePayload(payload, false);
       delete cleanPayload.forceFresh;
       return {

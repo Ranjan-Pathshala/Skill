@@ -10,6 +10,7 @@ import {
   summarizeMonthlyBookDispatch,
   buildMonthlyBookDispatchReportCsv,
 } from './bookShipping';
+import { canUserPerformAction } from './rbac';
 
 test('computeLiveSubmitJitterMs bounds jitter safely and spreads values deterministically', () => {
   assert.equal(computeLiveSubmitJitterMs(5000, () => 0), 0);
@@ -288,4 +289,75 @@ test('periodic report emails sanitize portalUrl and return skippedInactive; cach
   const cbtHtml = fs.readFileSync('src/templates/views/cbttest.html', 'utf8');
   assert.match(cbtHtml, /rp-cbt-ssc-emblem" decoding="async"/);
 });
+
+test('parseAdminPermissionSubtabsServer_ & checkAdminActionPermission_ handle batch-only scopes, aliases, mixed tokens, and NONE', async () => {
+  const vm = await import('node:vm');
+  const gas = fs.readFileSync('backend/Code.gs', 'utf8');
+  const reqStart = gas.indexOf('var ADMIN_ACTION_REQUIRED_PERMS_');
+  const fnStart = gas.indexOf('function parseAdminPermissionSubtabsServer_(');
+  const fnEnd = gas.indexOf('function reserveEmailQuotaBuffer_(');
+  assert.ok(reqStart !== -1 && fnStart !== -1 && fnEnd > fnStart);
+  const snippet = gas.slice(reqStart, fnEnd);
+  const sandbox: Record<string, unknown> = {
+    getAllUsersIndexed: () => [],
+    getSheetData: () => [],
+  };
+  vm.runInNewContext(snippet, sandbox);
+  const parse = sandbox.parseAdminPermissionSubtabsServer_ as (raw: string) => Record<string, boolean>;
+  const check = sandbox.checkAdminActionPermission_ as (action: string, role: string, perms: string) => { allowed: boolean; message?: string };
+
+  assert.equal(parse('MAT_BATCHES=Alpha,Beta').__ALL__, true);
+  assert.equal(parse('TYPES=steno;BATCHES=Alpha').__ALL__, true);
+  assert.equal(Object.keys(parse('NONE')).length, 0);
+  assert.equal(parse('outlines;MAT_BATCHES=Alpha')['outline-replies'], true);
+  assert.equal(parse('upload;fees').content, true);
+
+  assert.equal(check('getAdminData', 'admin', 'MAT_BATCHES=Alpha').allowed, true);
+  assert.equal(check('resolveOutlineRequest', 'admin', 'outlines').allowed, true);
+  assert.equal(check('resolveOutlineRequest', 'admin', 'feedback-admin').allowed, true);
+  assert.equal(check('saveFeeConfig', 'admin', 'fees;MAT_BATCHES=Alpha').allowed, true);
+  assert.equal(check('saveFeeConfig', 'admin', 'books').allowed, false);
+  assert.equal(check('uploadMaterial', 'admin', 'NONE').allowed, false);
+});
+
+test('canUserPerformAction grants batch monitors resolveOutlineRequest while keeping students and guests blocked', () => {
+  assert.equal(canUserPerformAction({ userId: 'G1', role: 'guest' }, 'resolveOutlineRequest'), false);
+  assert.equal(canUserPerformAction({ userId: 'S1', role: 'user' }, 'resolveOutlineRequest'), false);
+  assert.equal(canUserPerformAction({ userId: 'M1', role: 'user', isBatchMonitor: true }, 'resolveOutlineRequest'), true);
+  assert.equal(
+    canUserPerformAction({ userId: 'M2', role: 'member', preferences: { isBatchMonitor: true } }, 'replyWordOutlineRequest'),
+    true
+  );
+  assert.equal(canUserPerformAction({ userId: 'A1', role: 'admin' }, 'resolveOutlineRequest'), true);
+  assert.equal(canUserPerformAction({ userId: 'SA1', role: 'superadmin' }, 'resolveOutlineRequest'), true);
+});
+
+test('multi-role server write-IDOR hardening, optional auth context, refund conflict guard, and cache isolation', () => {
+  const gas = fs.readFileSync('backend/Code.gs', 'utf8');
+  assert.match(gas, /var SELF_WRITE_OR_OWN_READ_ACTIONS = \{/);
+  assert.match(gas, /'updateProfile': true/);
+  assert.match(gas, /'getDashboardData': true/);
+  assert.match(gas, /if \(SELF_WRITE_OR_OWN_READ_ACTIONS\[action\]\) \{\s*payload\.userId = checkUid;/);
+  assert.match(gas, /OPTIONAL_AUTH_ACTIONS\s*=\s*\{\s*'getDriveFileBase64':\s*true,\s*'getMaterials':\s*true,\s*'getHelpContacts':\s*true,\s*'getLiveClasses':\s*true\s*\}/);
+  assert.match(gas, /You cannot approve or reject a refund for your own book order/);
+  assert.match(gas, /MASTER_DAILY_REPORTS_YMD/);
+  assert.match(gas, /RP_SHEET_HEALTH_V1_/);
+  assert.match(gas, /RP_HELP_CONTACTS_GUEST_V1_/);
+  assert.match(gas, /RP_LIVE_CLASSES_GUEST_V1_/);
+
+  const serverTs = fs.readFileSync('server.ts', 'utf8');
+  assert.ok(!/GAS_PUBLIC_CACHE_TTL_MS[\s\S]*?\}\s*=\s*\{[^}]*getHelpContacts/.test(serverTs), 'getHelpContacts must not sit in public guest-shared cache');
+  assert.match(serverTs, /GAS_USER_CACHE_TTL_MS[\s\S]*?getHelpContacts:\s*\{\s*ttlMs:\s*\d+/);
+  assert.match(serverTs, /GAS_USER_CACHE_TTL_MS[\s\S]*?getSheetHealthStats:\s*\{\s*ttlMs:\s*\d+/);
+
+  const apiCore = fs.readFileSync('src/features/apiAndCore.js', 'utf8');
+  assert.match(apiCore, /getLiveClasses: true,/);
+  assert.match(apiCore, /clean\.__ctxUid\s*=/);
+  assert.match(apiCore, /clean\.__ctxRole\s*=/);
+
+  const enh = fs.readFileSync('src/utils/studentEnhancements2026.js', 'utf8');
+  assert.match(enh, /document\.hidden \|\| !typingAmbCtx \|\| !typingAmbGain \|\| typingAmbCtx\.state === 'suspended'/);
+  assert.match(enh, /_rpTypingAmbVisBound/);
+});
+
 

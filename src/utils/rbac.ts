@@ -21,6 +21,7 @@ export interface RbacUserLike {
   Batch?: string;
   adminPermissions?: string[] | string;
   studentTabPermissions?: string[] | string;
+  isBatchMonitor?: boolean;
   preferences?: Record<string, unknown>;
 }
 
@@ -218,7 +219,15 @@ export function canUserPerformAction(user: RbacUserLike | null | undefined, acti
     return role === 'superadmin';
   }
   if (ADMIN_AND_ABOVE_ACTIONS.has(cleanAction)) {
-    return role === 'admin' || role === 'superadmin';
+    if (role === 'admin' || role === 'superadmin') return true;
+    if (
+      (cleanAction === 'resolveOutlineRequest' || cleanAction === 'replyWordOutlineRequest') &&
+      isAuthenticatedPortalUser(user) &&
+      Boolean(user?.isBatchMonitor || user?.preferences?.isBatchMonitor)
+    ) {
+      return true;
+    }
+    return false;
   }
   return isAuthenticatedPortalUser(user);
 }
