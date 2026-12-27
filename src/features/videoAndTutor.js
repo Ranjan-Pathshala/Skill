@@ -1910,7 +1910,7 @@ export function renderKeystrokeLatencyHeatmap() {
 
       const adaptiveHintEl = document.getElementById('adaptive-heatmap-suggestion-text');
       if (adaptiveHintEl && sortedBySlowest.length > 0) {
-        const topWeakKeys = sortedBySlowest.slice(0, 5).map(k => k.key).join(', ');
+        const topWeakKeys = escapeHtml(sortedBySlowest.slice(0, 5).map(k => k.key).join(', '));
         adaptiveHintEl.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles" style="color: #ea580c;"></i> <strong>Adaptive Lesson Generator:</strong> Detected high finger latency on <strong>[${topWeakKeys}]</strong>. Click <em>"Start Recommended Weak-Key Exercise"</em> to practice a targeted 2-minute drill!`;
       }
 
