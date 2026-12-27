@@ -420,3 +420,284 @@ test('pre-live safeguards: login rate-limit isolates distinct accounts/devices, 
   const cbtJs = fs.readFileSync('src/features/cbtArena.js', 'utf8');
   assert.match(cbtJs, /if \(portalState\.cbtTimerInterval\) \{\s*clearInterval\(portalState\.cbtTimerInterval\);\s*portalState\.cbtTimerInterval = null;\s*\}/);
 });
+
+test('signup, OTP verify, and login execute end-to-end without ReferenceError (fixes requiresBulkMobileVer crash)', async () => {
+  const vm = await import('node:vm');
+  const crypto = await import('node:crypto');
+  const gas = fs.readFileSync('backend/Code.gs', 'utf8');
+
+  assert.ok(!gas.includes('requiresBulkMobileVer'), 'undeclared requiresBulkMobileVer must not exist in Code.gs');
+  assert.ok(!gas.includes('getBatchMonitorsMap('), 'undeclared getBatchMonitorsMap must not exist in Code.gs');
+
+  const extractFn = (sig: string) => {
+    const start = gas.indexOf(sig);
+    assert.ok(start !== -1, `missing ${sig}`);
+    let depth = 0;
+    let started = false;
+    let end = start;
+    for (let i = start; i < gas.length; i++) {
+      if (gas[i] === '{') { depth++; started = true; }
+      else if (gas[i] === '}') {
+        depth--;
+        if (started && depth === 0) { end = i + 1; break; }
+      }
+    }
+    return gas.slice(start, end);
+  };
+
+  const memCache = new Map<string, string>();
+  let cacheAvailable = true;
+  const usersTable: Array<Record<string, unknown>> = [];
+  let sentOtp = '';
+  const fakeCache = {
+    get: (k: string) => memCache.get(k) ?? null,
+    put: (k: string, v: string) => { memCache.set(k, String(v)); },
+    putAll: (obj: Record<string, string>) => {
+      for (const [k, v] of Object.entries(obj)) memCache.set(k, String(v));
+    },
+    remove: (k: string) => { memCache.delete(k); },
+    removeAll: (keys: string[]) => { keys.forEach((k) => memCache.delete(k)); },
+  };
+  const fakeSheet = { getLastRow: () => usersTable.length + 1, getRange: () => ({ setValue: () => {} }) };
+
+  const sandbox: Record<string, unknown> = {
+    Date, Math, String, Number, Boolean, Object, Array, JSON, RegExp, parseInt, isNaN,
+    Utilities: {
+      getUuid: () => crypto.randomUUID(),
+      formatDate: () => '27 Dec 2026, 12:00:00 PM',
+    },
+    SpreadsheetApp: { flush: () => {} },
+    DbConnectionManager: {
+      getCache: () => (cacheAvailable ? fakeCache : null),
+      getSpreadsheetCacheTag: () => 'TAG',
+      getTimeZone: () => 'Asia/Kolkata',
+      markDirty: () => {},
+    },
+    preloadCachedSheetsBatch_: () => {},
+    getSheetData: (name: string) => (name === 'USERS' ? usersTable : []),
+    getOrCreateSheet: () => fakeSheet,
+    invalidateSheetCache: () => {},
+    cachePutChunked: () => {},
+    setRowNamedColumns: (_sh: unknown, _name: string, rowIdx: number, vals: Record<string, unknown>) => {
+      const target = usersTable[rowIdx - 2];
+      if (target) Object.assign(target, vals);
+    },
+    syncUserReadableColumns: (_sh: unknown, rowIdx: number, _u: unknown, prefs: Record<string, unknown>, _skip: boolean, extra?: Record<string, unknown>) => {
+      const target = usersTable[rowIdx - 2];
+      if (target) {
+        if (prefs.emailVerified === true) target.EmailVerified = 'Yes';
+        if (prefs.mobileVerified === true) target.MobileVerified = 'Yes';
+        if (extra) Object.assign(target, extra);
+      }
+    },
+    appendUserRowClean: (_sh: unknown, obj: Record<string, unknown>, prefs: Record<string, unknown>) => {
+      usersTable.push({
+        ...obj,
+        EmailVerified: prefs.emailVerified ? 'Yes' : 'No',
+        MobileVerified: prefs.mobileVerified ? 'Yes' : 'No',
+      });
+    },
+    readUserSettingsFromRow: (u: Record<string, unknown>) => ({
+      emailVerified: u.EmailVerified === 'Yes',
+      mobileVerified: u.MobileVerified === 'Yes',
+    }),
+    enforceBatchValidityAutoFreeTierForRow: (u: Record<string, unknown>) => ({ switched: false, batch: u.Batch || 'RP-Trail' }),
+    normalizeUserBatchesWithFreeTier: (b: unknown) => String(b || 'RP-Trail'),
+    isPrimarySuperadminEmail: () => false,
+    isValidMobile: (m: string) => /^[0-9]{10}$/.test(String(m || '').trim()),
+    isValidPassword: (p: string) => String(p || '').trim().length >= 8,
+    sanitizeInput: (s: string) => String(s || '').trim(),
+    escapeTelegramHtml: (s: string) => String(s || ''),
+    computeSha256Hex: (s: string) => crypto.createHash('sha256').update(String(s)).digest('hex'),
+    isHashedPassword: (s: string) => String(s || '').startsWith('sha256$'),
+    generateSecureSixDigitOtp_: () => '482913',
+    sendPortalEmailNotification: (_to: string, _subj: string, body: string) => {
+      const m = String(body).match(/(\d{6})/);
+      if (m) sentOtp = m[1];
+      return true;
+    },
+    enqueueAsyncQueueJob_: () => ({ queued: true }),
+    enqueuePostLockTask_: () => {},
+    handleLogActivity: () => {},
+    incrementFastTotalVisitsCount: () => {},
+  };
+
+  vm.runInNewContext([
+    extractFn('function hashPasswordWithSalt('),
+    extractFn('function verifyUserPassword('),
+    extractFn('function timingSafeEqualStr_('),
+    extractFn('function handleSignup('),
+    extractFn('function handleVerifyMfaOtp('),
+    extractFn('function handleLogin('),
+  ].join('\n\n'), sandbox);
+
+  const handleSignup = sandbox.handleSignup as (p: Record<string, unknown>) => Record<string, unknown>;
+  const handleVerifyMfaOtp = sandbox.handleVerifyMfaOtp as (p: Record<string, unknown>) => Record<string, unknown>;
+  const handleLogin = sandbox.handleLogin as (p: Record<string, unknown>) => Record<string, unknown>;
+
+  // 1. Reject malformed email on server
+  const badEmailRes = handleSignup({ name: 'Ravi', email: 'not-an-email', mobile: '9876543210', password: 'password123' });
+  assert.equal(badEmailRes.success, false);
+
+  // 2. Fail cleanly when CacheService is unavailable (never email an unverifiable OTP)
+  cacheAvailable = false;
+  const noCacheRes = handleSignup({ name: 'Ravi', email: 'ravi@example.com', mobile: '9876543210', password: 'password123' });
+  assert.equal(noCacheRes.success, false);
+  cacheAvailable = true;
+
+  // 3. Successful signup -> OTP verify -> automatic login
+  const signupRes = handleSignup({ name: 'Ravi Kumar', email: 'ravi@example.com', mobile: '9876543210', password: 'password123', termsAccepted: true });
+  assert.equal(signupRes.success, true);
+  assert.equal(sentOtp, '482913');
+
+  const wrongOtpRes = handleVerifyMfaOtp({ userId: signupRes.userId, identifier: 'ravi@example.com', code: '000000' });
+  assert.equal(wrongOtpRes.success, false);
+
+  const verifyRes = handleVerifyMfaOtp({ userId: signupRes.userId, identifier: 'ravi@example.com', code: '482913', deviceId: 'dev_1' });
+  assert.equal(verifyRes.success, true, `Expected verify+login success, got: ${JSON.stringify(verifyRes)}`);
+  assert.equal(verifyRes.verified, true);
+  assert.equal(verifyRes.emailVerified, true);
+  assert.equal(verifyRes.mobileOtpRequired, false);
+  assert.ok(String(verifyRes.sessionToken || '').startsWith('SESS-'));
+
+  // 4. Subsequent direct login with email AND mobile succeeds cleanly
+  const loginByEmail = handleLogin({ identifier: 'ravi@example.com', password: 'password123', deviceId: 'dev_2' });
+  assert.equal(loginByEmail.success, true, `Expected login success, got: ${JSON.stringify(loginByEmail)}`);
+  assert.equal(loginByEmail.mobileOtpRequired, false);
+  assert.ok(String(loginByEmail.sessionToken || '').startsWith('SESS-'));
+
+  const loginByMobile = handleLogin({ identifier: '9876543210', password: 'password123', deviceId: 'dev_3' });
+  assert.equal(loginByMobile.success, true);
+  assert.ok(String(loginByMobile.sessionToken || '').startsWith('SESS-'));
+});
+
+test('backend/Code.gs has zero undeclared identifiers (AST scope check)', async () => {
+  const acorn = await import('acorn');
+  const code = fs.readFileSync('backend/Code.gs', 'utf8');
+  const ast = acorn.parse(code, { ecmaVersion: 2020, sourceType: 'script', locations: true }) as unknown as {
+    body: Array<Record<string, unknown>>;
+  };
+
+  const globals = new Set([
+    'Object', 'Array', 'String', 'Number', 'Boolean', 'Date', 'Math', 'JSON', 'RegExp',
+    'Error', 'TypeError', 'RangeError', 'SyntaxError', 'parseInt', 'parseFloat', 'isNaN',
+    'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI',
+    'escape', 'unescape', 'arguments', 'NaN', 'Infinity', 'undefined', 'globalThis',
+    'Map', 'Set', 'Promise', 'Uint8Array', 'ArrayBuffer', 'Symbol', 'Function',
+    'Utilities', 'SpreadsheetApp', 'CacheService', 'LockService', 'PropertiesService',
+    'MailApp', 'DriveApp', 'UrlFetchApp', 'HtmlService', 'ContentService', 'ScriptApp',
+    'Session', 'Logger', 'console', 'Drive', 'GmailApp', 'CalendarApp', 'DocsServiceApp',
+    'Charts', 'Maps', 'LanguageApp', 'XmlService', 'MimeType', 'Jdbc', 'FormApp',
+    'SlidesApp', 'DocumentApp', 'GroupsApp', 'AdminDirectory', 'ContactsApp',
+    'CardService', 'Browser', 'ScriptProperties', 'UserProperties', 'Docs', 'eval',
+  ]);
+
+  for (const s of ast.body) {
+    if (s.type === 'FunctionDeclaration' && (s.id as { name?: string })?.name) {
+      globals.add((s.id as { name: string }).name);
+    }
+    if (s.type === 'VariableDeclaration') {
+      for (const d of (s.declarations as Array<{ id?: { type?: string; name?: string } }>)) {
+        if (d.id?.type === 'Identifier' && d.id.name) globals.add(d.id.name);
+      }
+    }
+  }
+
+  const collectHoisted = (node: Record<string, unknown> | null, scope: Set<string>) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'VariableDeclaration' && node.kind === 'var') {
+      for (const d of (node.declarations as Array<{ id?: { type?: string; name?: string } }>)) {
+        if (d.id?.type === 'Identifier' && d.id.name) scope.add(d.id.name);
+      }
+    }
+    if (node.type === 'FunctionDeclaration') {
+      const id = node.id as { name?: string } | undefined;
+      if (id?.name) scope.add(id.name);
+      return;
+    }
+    if (node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') return;
+    for (const k of Object.keys(node)) {
+      if (k === 'loc' || k === 'start' || k === 'end' || k === 'type') continue;
+      const v = node[k];
+      if (Array.isArray(v)) v.forEach((c) => collectHoisted(c as Record<string, unknown>, scope));
+      else if (v && typeof v === 'object' && (v as { type?: string }).type) {
+        collectHoisted(v as Record<string, unknown>, scope);
+      }
+    }
+  };
+
+  const missing: string[] = [];
+  const walk = (node: Record<string, unknown> | null, scopes: Array<Set<string>>, fnName: string) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') {
+      const s = new Set<string>();
+      const id = node.id as { type?: string; name?: string } | undefined;
+      if (id?.type === 'Identifier' && id.name) s.add(id.name);
+      for (const p of (node.params as Array<{ type?: string; name?: string; left?: { type?: string; name?: string } }>) || []) {
+        if (p.type === 'Identifier' && p.name) s.add(p.name);
+        else if (p.type === 'AssignmentPattern' && p.left?.type === 'Identifier' && p.left.name) s.add(p.left.name);
+      }
+      collectHoisted(node.body as Record<string, unknown>, s);
+      walk(node.body as Record<string, unknown>, [...scopes, s], id?.name || fnName);
+      return;
+    }
+    if (node.type === 'BlockStatement') {
+      const bs = new Set<string>();
+      for (const st of (node.body as Array<Record<string, unknown>>) || []) {
+        if (st.type === 'VariableDeclaration' && st.kind !== 'var') {
+          for (const d of (st.declarations as Array<{ id?: { type?: string; name?: string } }>)) {
+            if (d.id?.type === 'Identifier' && d.id.name) bs.add(d.id.name);
+          }
+        }
+      }
+      const nextScopes = bs.size ? [...scopes, bs] : scopes;
+      ((node.body as Array<Record<string, unknown>>) || []).forEach((st) => walk(st, nextScopes, fnName));
+      return;
+    }
+    if (node.type === 'CatchClause') {
+      const cs = new Set<string>();
+      const param = node.param as { type?: string; name?: string } | undefined;
+      if (param?.type === 'Identifier' && param.name) cs.add(param.name);
+      walk(node.body as Record<string, unknown>, [...scopes, cs], fnName);
+      return;
+    }
+    if (node.type === 'MemberExpression') {
+      walk(node.object as Record<string, unknown>, scopes, fnName);
+      if (node.computed) walk(node.property as Record<string, unknown>, scopes, fnName);
+      return;
+    }
+    if (node.type === 'Property') {
+      if (node.computed) walk(node.key as Record<string, unknown>, scopes, fnName);
+      walk(node.value as Record<string, unknown>, scopes, fnName);
+      return;
+    }
+    if (node.type === 'VariableDeclarator') {
+      if (node.init) walk(node.init as Record<string, unknown>, scopes, fnName);
+      return;
+    }
+    if (node.type === 'LabeledStatement') {
+      walk(node.body as Record<string, unknown>, scopes, fnName);
+      return;
+    }
+    if (node.type === 'BreakStatement' || node.type === 'ContinueStatement') return;
+    if (node.type === 'Identifier') {
+      const name = String(node.name || '');
+      if (!scopes.some((sc) => sc.has(name))) {
+        const line = (node.loc as { start?: { line?: number } })?.start?.line ?? 0;
+        missing.push(`${line}: [${fnName}] ${name}`);
+      }
+      return;
+    }
+    for (const k of Object.keys(node)) {
+      if (k === 'loc' || k === 'start' || k === 'end' || k === 'type') continue;
+      const v = node[k];
+      if (Array.isArray(v)) v.forEach((c) => walk(c as Record<string, unknown>, scopes, fnName));
+      else if (v && typeof v === 'object' && (v as { type?: string }).type) {
+        walk(v as Record<string, unknown>, scopes, fnName);
+      }
+    }
+  };
+
+  walk(ast as unknown as Record<string, unknown>, [globals], '<global>');
+  assert.deepEqual(missing, [], `Undeclared identifiers found in backend/Code.gs:\n${missing.join('\n')}`);
+});

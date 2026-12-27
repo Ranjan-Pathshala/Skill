@@ -5968,6 +5968,10 @@ function handleSignup(payload) {
     return { success: false, message: 'Invalid mobile number. Must be exactly 10 digits.' };
   }
 
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { success: false, message: 'Please enter a valid email address.' };
+  }
+
   if (!isValidPassword(password)) {
     return { success: false, message: 'Password must be at least 8 characters long.' };
   }
@@ -6010,14 +6014,15 @@ function handleSignup(payload) {
   };
 
   var cache = DbConnectionManager.getCache();
-  if (cache) {
-    var pendingJson = JSON.stringify(pendingRecord);
-    var signupCacheBatch = {};
-    signupCacheBatch['PENDING_SIGNUP_' + userId] = pendingJson;
-    signupCacheBatch['PENDING_SIGNUP_EMAIL_' + email] = pendingJson;
-    signupCacheBatch['MFA_OTP_' + userId] = signupOtpCode;
-    cache.putAll(signupCacheBatch, 600);
+  if (!cache) {
+    return { success: false, message: 'Verification service is temporarily unavailable. Please try again in a few seconds.' };
   }
+  var pendingJson = JSON.stringify(pendingRecord);
+  var signupCacheBatch = {};
+  signupCacheBatch['PENDING_SIGNUP_' + userId] = pendingJson;
+  signupCacheBatch['PENDING_SIGNUP_EMAIL_' + email] = pendingJson;
+  signupCacheBatch['MFA_OTP_' + userId] = signupOtpCode;
+  cache.putAll(signupCacheBatch, 600);
 
   var emailSent = sendPortalEmailNotification(
     email,
@@ -6406,7 +6411,7 @@ function handleLogin(payload, isInternalTrustedCall) {
         sessionToken: staffNeeds2faNow ? '' : sessionToken,
         emailVerified: isEmailVerified,
         mobileVerified: isMobileVerified,
-        mobileOtpRequired: requiresBulkMobileVer && !isMobileVerified,
+        mobileOtpRequired: false,
         verificationRequired: (!isEmailVerified || !isMobileVerified || staffNeeds2faNow),
         staff2faRequired: staffNeeds2faNow,
         emailVerificationRequired: (!isEmailVerified || staffNeeds2faNow),
@@ -6845,7 +6850,7 @@ function handleForgetPassword(payload) {
       // Step 2: Strictly verify 6-Digit Email OTP before updating password
       var forgetFailKey = 'OTP_FAIL_FORGET_' + user.UserID;
       var cachedForgetOtp = cache ? (cache.get('FORGET_OTP_' + user.UserID) || cache.get('MFA_OTP_' + user.UserID)) : null;
-      if (!/^\d{6}$/.test(otpCodeInput) || !cachedForgetOtp || String(cachedForgetOtp).trim() !== otpCodeInput) {
+      if (!/^\d{6}$/.test(otpCodeInput) || !cachedForgetOtp || !timingSafeEqualStr_(String(cachedForgetOtp).trim(), otpCodeInput)) {
         if (cache) {
           var fTries = (parseInt(cache.get(forgetFailKey) || '0', 10) || 0) + 1;
           if (fTries >= 5) {
@@ -6964,12 +6969,12 @@ function handleUpdateProfile(payload) {
   for (var i = 0; i < users.length; i++) {
     if (users[i].UserID === userId) {
       var prevEmail = String(users[i].Email || '').toLowerCase().trim();
-      var prevMobileDigits = normalizeMobile10_(users[i].Mobile || '');
-      var newMobileDigits = normalizeMobile10_(mobile);
+      var prevMobileDigits = String(users[i].Mobile || '').replace(/\D/g, '').slice(-10);
+      var newMobileDigits = String(mobile || '').replace(/\D/g, '').slice(-10);
       for (var j = 0; j < users.length; j++) {
         if (j === i) continue;
         var otherEmail = String(users[j].Email || '').toLowerCase().trim();
-        var otherMobileDigits = normalizeMobile10_(users[j].Mobile || '');
+        var otherMobileDigits = String(users[j].Mobile || '').replace(/\D/g, '').slice(-10);
         if (email && otherEmail && otherEmail === email) {
           return { success: false, message: 'This email address is already registered to another portal account.' };
         }
@@ -7029,7 +7034,7 @@ function handleUpdateProfile(payload) {
       // Step 2: Strictly verify 6-digit Email OTP before saving profile modifications
       var profFailKey = 'OTP_FAIL_PROFILE_' + userId;
       var cachedProfOtp = cache ? (cache.get('PROFILE_OTP_' + userId) || cache.get('MFA_OTP_' + userId)) : null;
-      if (!/^\d{6}$/.test(otpCodeInput) || !cachedProfOtp || String(cachedProfOtp).trim() !== otpCodeInput) {
+      if (!/^\d{6}$/.test(otpCodeInput) || !cachedProfOtp || !timingSafeEqualStr_(String(cachedProfOtp).trim(), otpCodeInput)) {
         if (cache) {
           var pTries = (parseInt(cache.get(profFailKey) || '0', 10) || 0) + 1;
           if (pTries >= 5) {
@@ -7458,6 +7463,7 @@ function handleGetDashboardData(payload) {
   var dailyDigestEmailEnabled = autoSched.dailyDigestEmailEnabled;
   var liveRankTgEnabled = autoSched.liveRankTgEnabled;
   var liveRankEmailEnabled = autoSched.liveRankEmailEnabled;
+  var liveTestStudentEmailsEnabled = (typeof autoSched.liveTestStudentEmailsEnabled === 'boolean') ? autoSched.liveTestStudentEmailsEnabled : true;
   var liveRankTgTime = autoSched.liveRankTgTime;
   var liveRankEmailTime = autoSched.liveRankEmailTime;
 
@@ -7589,7 +7595,7 @@ function handleGetDashboardData(payload) {
       .filter(Boolean);
     if (requestUserId) {
       try {
-        var dashMatCtx = resolveCallerContextForMaterials_({ _verifiedUserId: requestUserId, _verifiedRole: callerRole });
+        var dashMatCtx = resolveCallerContextForMaterials_({ _verifiedUserId: requestUserId, _verifiedRole: verifiedRole });
         if (dashMatCtx && Array.isArray(dashMatCtx.batchesLower)) {
           for (var dmc = 0; dmc < dashMatCtx.batchesLower.length; dmc++) {
             var dmb = String(dashMatCtx.batchesLower[dmc] || '').trim().toLowerCase();
@@ -7658,7 +7664,7 @@ function handleGetDashboardData(payload) {
 
   var dashRespObj = {
     success: true,
-    isBatchMonitor: Boolean(isCallerMonitor || callerRole === 'monitor' || callerRole === 'batch_monitor'),
+    isBatchMonitor: Boolean(isCallerMonitor || verifiedRole === 'monitor' || verifiedRole === 'batch_monitor'),
     monitoredBatches: Object.keys(callerMonitorBatchesMap || {}),
     announcements: announcements.slice(0, 15),
     homework: homework.slice(0, 120),
@@ -7698,7 +7704,7 @@ function handleGetDashboardData(payload) {
     currentUserBatchStatus: currentUserBatchStatus,
     users: (isStaffCaller || isCallerMonitor) ? batchStudentRoster : [],
     adminContacts: sanitizeAdminContactsForCaller_(adminContacts, isStaffCaller),
-    batchMonitors: sanitizeBatchMonitorsForCaller_(batchMonitors, isStaffCaller, callerBatchesForMonLower, requestUserId, callerRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : null),
+    batchMonitors: sanitizeBatchMonitorsForCaller_(batchMonitors, isStaffCaller, callerBatchesForMonLower, requestUserId, verifiedRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : null),
     batchGroupMessages: batchGroupMessages,
     scheduledLiveTests: stripSensitiveLiveTestOverrides_(scheduledLiveTests, isStaffCaller, false),
     dateSpecificBanners: dateSpecificBanners,
@@ -7709,7 +7715,7 @@ function handleGetDashboardData(payload) {
     userFeeReceipts: userFeeReceipts,
     liveClasses: (function() {
       try {
-        return filterLiveClassesForCallerServer_(readLiveClassesServer_(), callerRole, callerBatchesForMonLower);
+        return filterLiveClassesForCallerServer_(readLiveClassesServer_(), verifiedRole, callerBatchesForMonLower);
       } catch (_lcErr) { return []; }
     })(),
     stats: (function() {
@@ -14217,7 +14223,7 @@ function handleVerifyMfaOtp(payload) {
         var pending = JSON.parse(pendingRaw);
         var pendFailKey = 'OTP_FAIL_MFA_' + pending.userId;
         var expectedOtp = String(cache.get('MFA_OTP_' + pending.userId) || pending.otpCode || '').trim();
-        if (!code || !expectedOtp || code !== expectedOtp) {
+        if (!code || !expectedOtp || !timingSafeEqualStr_(expectedOtp, code)) {
           var pTries = (parseInt(cache.get(pendFailKey) || '0', 10) || 0) + 1;
           if (pTries >= 5) {
             cache.removeAll(['MFA_OTP_' + pending.userId, 'MOB_OTP_' + pending.userId, pendFailKey]);
@@ -14333,7 +14339,7 @@ function handleVerifyMfaOtp(payload) {
           deviceId: payload.deviceId,
           previousToken: payload.previousToken,
           mfaVerified: true
-        }, true);
+        }, true) || { success: false, message: 'Account activated! Please log in with your email and password.' };
         signupLoginRes.verified = true;
         signupLoginRes.emailVerified = true;
         return signupLoginRes;
@@ -28500,7 +28506,7 @@ function isVerifiedStaffActor_(payload) {
   var uid = String((payload && payload._verifiedUserId) || '').toLowerCase().trim();
   if (!uid) return false;
   try {
-    var monMap = getBatchMonitorsMap() || {};
+    var monMap = parseBatchMonitorsSettings(getSheetData('SETTINGS')) || {};
     var keys = Object.keys(monMap);
     for (var k = 0; k < keys.length; k++) {
       var arr = normalizeBatchMonitorsEntry(monMap[keys[k]]);
@@ -29238,7 +29244,7 @@ function handleRevokeUnpaidStaffBatches(payload) {
   } catch (_feErr) {}
 
   var monMap = {};
-  try { monMap = getBatchMonitorsMap() || {}; } catch (_mmErr) {}
+  try { monMap = parseBatchMonitorsSettings(getSheetData('SETTINGS')) || {}; } catch (_mmErr) {}
   var isMonitorUser = function(uidStr) {
     var low = String(uidStr || '').toLowerCase().trim();
     if (!low) return false;

@@ -1647,7 +1647,11 @@ export async function handleSignupSubmit() {
             console.warn('[RP Skill signup] MFA screen open warning:', _mfaOpenErr);
             switchAuthTab('mfa');
           }
-          showToast(`✅ 6-Digit Verification OTP sent to ${email}! Check your inbox to activate your account.`);
+          if (res.emailSent === false) {
+            showToast(`⚠️ Account staged for ${email}, but OTP email could not be delivered right now. Tap Resend OTP.`);
+          } else {
+            showToast(`✅ 6-Digit Verification OTP sent to ${email}! Check your inbox to activate your account.`);
+          }
         } else {
           showSignupErr((res && res.message) || 'Registration failed. Please try again.');
         }
@@ -1661,7 +1665,7 @@ export async function handleSignupSubmit() {
         portalState._signupInProgress = false;
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.innerHTML = '<i class="fa-solid fa-user-plus"></i> Sign Up';
+          submitBtn.innerHTML = '<i class="fa-solid fa-user-plus"></i> Create Account';
         }
         showLoader(false);
       }

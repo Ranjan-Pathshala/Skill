@@ -281,6 +281,9 @@ function syncPortalSessionCookieFromGas(req: Request, res: Response, rawBody: st
     if (resObj?.staff2faRequired === true) {
       return;
     }
+    if ((resObj as { pendingOtpVerification?: boolean })?.pendingOtpVerification === true) {
+      return;
+    }
     const isAuthAction =
       action === 'login' ||
       action === 'signup' ||
@@ -298,6 +301,7 @@ function syncPortalSessionCookieFromGas(req: Request, res: Response, rawBody: st
         reqObj?.payload?.userId ||
         ''
       ).trim();
+      if (!uid) return;
       const role = String(resObj?.user?.role || resObj?.user?.Role || resObj?.userRole || '').toLowerCase().trim();
       const rawTok = String(
         resObj?.sessionToken ||
