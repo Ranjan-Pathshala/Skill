@@ -323,7 +323,7 @@ export function computeTopMistakeAndAccuracySummary(input: TopMistakeSummaryInpu
 export function normalizeUniversalSourceUrl(
   rawUrl: string,
   kind: 'pdf' | 'video' = 'pdf'
-): { provider: 'drive' | 'github' | 'youtube' | 'govt' | 'direct'; normalizedUrl: string; driveFileId?: string; youtubeId?: string } {
+): { provider: 'drive' | 'github' | 'youtube' | 'facebook' | 'vimeo' | 'govt' | 'direct'; normalizedUrl: string; driveFileId?: string; youtubeId?: string; vimeoId?: string } {
   const s = String(rawUrl || '').trim();
   if (!s) return { provider: 'direct', normalizedUrl: '' };
 
@@ -335,6 +335,41 @@ export function normalizeUniversalSourceUrl(
       youtubeId: ytMatch[1],
       normalizedUrl: `https://www.youtube.com/embed/${ytMatch[1]}?rel=0&modestbranding=1`,
     };
+  }
+
+  // Vimeo
+  const vimeoMatch = s.match(/(?:vimeo\.com\/(?:video\/)?|player\.vimeo\.com\/video\/)(\d{6,15})/i);
+  if (vimeoMatch && vimeoMatch[1]) {
+    return {
+      provider: 'vimeo',
+      vimeoId: vimeoMatch[1],
+      normalizedUrl: `https://player.vimeo.com/video/${vimeoMatch[1]}`,
+    };
+  }
+
+  // Facebook Videos / Watch / Reels / fb.watch
+  if (
+    /^(?:https?:\/\/)?(?:www\.|m\.|web\.)?facebook\.com\/(?:.+\/videos\/|watch\/?|reel\/|video\.php|plugins\/video\.php)/i.test(s) ||
+    /^(?:https?:\/\/)?fb\.watch\//i.test(s)
+  ) {
+    const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+    const alreadyEmbed = /facebook\.com\/plugins\/video\.php/i.test(withProto);
+    return {
+      provider: 'facebook',
+      normalizedUrl: alreadyEmbed
+        ? withProto
+        : `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(withProto)}&show_text=0&width=560`,
+    };
+  }
+
+  // Dropbox share link -> direct raw stream (?raw=1)
+  if (/^https?:\/\/(?:www\.)?dropbox\.com\//i.test(s)) {
+    const normalizedDbx = s.includes('raw=1')
+      ? s
+      : (/[?&]dl=0\b/i.test(s)
+          ? s.replace(/([?&])dl=0\b/i, '$1raw=1')
+          : `${s}${s.includes('?') ? '&' : '?'}raw=1`);
+    return { provider: 'direct', normalizedUrl: normalizedDbx };
   }
 
   // Google Drive

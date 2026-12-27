@@ -1958,6 +1958,10 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         : null;
       const cbtStartPerfMs = lastTickPerfMs;
 
+      if (portalState.cbtTimerInterval) {
+        clearInterval(portalState.cbtTimerInterval);
+        portalState.cbtTimerInterval = null;
+      }
       portalState.cbtTimerInterval = setInterval(() => {
         try {
           if (!window.isCbtExamActive || !portalState.activeCbtTest) {

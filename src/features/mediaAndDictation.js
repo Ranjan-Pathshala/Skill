@@ -5369,38 +5369,44 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         ).trim();
         const hasAnyAttachedPdf = Boolean(resolvedAttachedPdf || matchedMatForPdf?.HasAttachedPdf);
         const resolvedVideoMatId = cleanMatId || String(matchedMatForPdf?.ID || matchedMatForPdf?.id || '').trim();
+        const vidAccessLevel = String(matchedMatForPdf?.AccessLevel || matchedMatForPdf?.accessLevel || 'public').trim() || 'public';
+        const vidTargetBatch = String(matchedMatForPdf?.TargetBatch || matchedMatForPdf?.targetBatch || '').trim();
+        const vidPerms = typeof checkMaterialAccessPermissions === 'function'
+          ? checkMaterialAccessPermissions(vidAccessLevel, matchedMatForPdf || { AccessLevel: vidAccessLevel, TargetBatch: vidTargetBatch })
+          : { canView: true, canDownload: false };
+        if (!vidPerms.canView) {
+          showToast(`🔒 Access Denied: Restricted to ${vidPerms.requiredRoleLabel || 'Authorized Batch'}`);
+          return;
+        }
+        window._activeRefVideoAttachedPdf = hasAnyAttachedPdf
+          ? {
+              url: resolvedAttachedPdf,
+              id: resolvedVideoMatId,
+              title: `${cleanTitle || 'Lecture'} (Notes PDF)`,
+              accessLevel: vidAccessLevel,
+              targetBatch: vidTargetBatch,
+              ...(hasExplicitPdfDl ? { pdfDownloadable: rawPdfDlVal } : {})
+            }
+          : null;
+        if (openPdfBtn) {
+          openPdfBtn.style.display = hasAnyAttachedPdf ? 'inline-flex' : 'none';
+        }
         window._activeRefVideoMeta = {
           url: cleanRawUrl,
           title: cleanTitle || 'Reference Video',
           attachedPdfUrl: resolvedAttachedPdf,
           materialId: resolvedVideoMatId
         };
+        const isYtVideoSource = /(?:youtube\.com|youtu\.be)\//i.test(cleanRawUrl);
+        const isSocialEmbedSource = isYtVideoSource ||
+          /vimeo\.com\//i.test(cleanRawUrl) ||
+          /facebook\.com\/(?:.+\/videos\/|watch\/?|reel\/|video\.php|plugins\/video\.php)|(?:^|\/\/)fb\.watch\//i.test(cleanRawUrl);
         const switchAudioBtn = document.getElementById('ref-video-switch-audio-btn');
         if (switchAudioBtn) {
-          switchAudioBtn.style.display = cleanRawUrl ? 'inline-flex' : 'none';
+          switchAudioBtn.style.display = (cleanRawUrl && !/vimeo\.com\/|facebook\.com\/|fb\.watch\//i.test(cleanRawUrl)) ? 'inline-flex' : 'none';
         }
-        window._activeRefVideoAttachedPdf = hasAnyAttachedPdf
-          ? {
-              url: resolvedAttachedPdf,
-              title: `${cleanTitle || 'Video Lecture'} — Lecture PDF`,
-              accessLevel: String(matchedMatForPdf?.AccessLevel || 'user').toLowerCase(),
-              targetBatch: String(matchedMatForPdf?.TargetBatch || ''),
-              id: resolvedVideoMatId,
-              pdfDownloadable: hasExplicitPdfDl ? String(rawPdfDlVal).trim() : undefined
-            }
-          : null;
-        if (openPdfBtn) {
-          openPdfBtn.style.display = hasAnyAttachedPdf ? 'inline-flex' : 'none';
-        }
-
         const vidDownloadBtn = document.getElementById('ref-video-download-btn');
-        const vidAccessLevel = String(matchedMatForPdf?.AccessLevel || 'public').toLowerCase().trim() || 'public';
-        const vidTargetBatch = String(matchedMatForPdf?.TargetBatch || '');
-        const vidPerms = typeof checkMaterialAccessPermissions === 'function'
-          ? checkMaterialAccessPermissions(vidAccessLevel, matchedMatForPdf || { Type: 'video', TargetBatch: vidTargetBatch })
-          : { canView: true, canDownload: true };
-        const isYtVideoSource = /(?:youtube\.com|youtu\.be)\//i.test(cleanRawUrl);
-        window._activeRefVideoDownloadMeta = (!isYtVideoSource && vidPerms.canDownload)
+        window._activeRefVideoDownloadMeta = (!isSocialEmbedSource && vidPerms.canDownload)
           ? {
               url: cleanRawUrl,
               title: cleanTitle || 'Video Lecture',
@@ -5433,10 +5439,12 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         ? window.buildYouTubeClipQueryParams(clipCfg.startSec, clipCfg.endSec)
         : '';
       const isRefVideoYouTube = Boolean(
-        normalizedVidInfo.sourceType === 'youtube' ||
+        normalizedVidInfo.provider === 'youtube' ||
         url.includes('youtube.com') ||
         url.includes('youtu.be')
       );
+      const isRefVideoFacebook = normalizedVidInfo.provider === 'facebook';
+      const isRefVideoVimeo = normalizedVidInfo.provider === 'vimeo';
 
       const hintedDurationMins = parseFloat(String(matchedMatForPdf?.TimeLimit || '0'));
       const initialHintDurationSec = Number.isFinite(hintedDurationMins) && hintedDurationMins > 0
@@ -5551,7 +5559,21 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
             </div>
           </div>
         `;
-      } else if (url.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || normalizedVidInfo.sourceType === 'github' || normalizedVidInfo.sourceType === 'govt' || /^https?:\/\//i.test(url)) {
+      } else if (isRefVideoFacebook) {
+        mediaHtml = `
+          <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#020617; min-height:0;">
+            <iframe id="ref-facebook-video-iframe" src="${escapeHtml(url)}" title="${escapeHtml(cleanTitle || 'Facebook Video Lecture')}" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:100%; flex:1; min-height:0; border:none; background:#000;"></iframe>
+            <div style="padding:6px 12px; font-size:11px; color:#94a3b8; background:#0f172a; border-top:1px solid #1e293b; text-align:center;">Public Facebook videos play directly here. Private or login-restricted Facebook posts require Public visibility to embed.</div>
+          </div>
+        `;
+      } else if (isRefVideoVimeo) {
+        const vimeoAutoUrl = `${url}${url.includes('?') ? '&' : '?'}autoplay=1`;
+        mediaHtml = `
+          <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#000; min-height:0;">
+            <iframe id="ref-vimeo-video-iframe" src="${escapeHtml(vimeoAutoUrl)}" title="${escapeHtml(cleanTitle || 'Vimeo Video Lecture')}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:100%; flex:1; min-height:0; border:none; background:#000;"></iframe>
+          </div>
+        `;
+      } else if (url.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || normalizedVidInfo.provider === 'github' || normalizedVidInfo.provider === 'govt' || /^https?:\/\//i.test(url)) {
         const proxiedDirect = buildProtectedMediaProxyUrl(url, 'video');
         mediaHtml = `
           <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#000; min-height: 0;" oncontextmenu="return false;">
@@ -6360,6 +6382,10 @@ export function startUniversalAudioTimeBarSync() {
         setTimeout(pingListen, 1200);
       }
 
+      if (universalAudioTimeSyncInterval) {
+        clearInterval(universalAudioTimeSyncInterval);
+        universalAudioTimeSyncInterval = null;
+      }
       universalAudioTimeSyncInterval = setInterval(() => {
         const modal = document.getElementById('reader-modal');
         if (!modal || modal.style.display === 'none') {
@@ -8278,12 +8304,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         if (isHttpUrl && !maxPreviewPages && !isGoogleDrive && !isGoogleWorkspaceDoc) {
           const embedCand = buildStaticHostPdfEmbedCandidates(rawUrl);
           if (embedCand && embedCand.primaryUrl && !embedCand.isDrivePreview) {
-            const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 768;
             const directBase = String(embedCand.primaryUrl).split('#')[0];
             resolvedFallbackEmbedBaseUrl = directBase;
             resolvedFallbackEmbedIsDrive = false;
             const directFitUrl = embedCand.primaryUrl.includes('#') ? embedCand.primaryUrl : `${directBase}#page=1&toolbar=0&navpanes=0&view=FitH`;
-            const initialSrc = isMobileViewport && embedCand.altUrl ? embedCand.altUrl : directFitUrl;
+            // Chrome/Edge disable the built-in PDF plugin inside any sandboxed iframe, so use Google Docs Viewer (HTML) on BOTH desktop and mobile when available!
+            const initialSrc = embedCand.altUrl ? embedCand.altUrl : directFitUrl;
             return `
               <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#ffffff; touch-action:pan-x pan-y pinch-zoom;" oncontextmenu="return false;">
                 <iframe id="custom-pdf-embed-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin" src="${escapeHtml(initialSrc)}" title="${escapeHtml(docTitle)}" style="width:100%; flex:1; min-height:0; border:none; display:block; background:#ffffff; touch-action:pan-x pan-y pinch-zoom;"></iframe>
@@ -14099,6 +14125,38 @@ export async function tryLoadDriveAudioIntoElement(rawUrl, audioElementId, opts 
             dataUrl = res.dataUrl;
             window.__rpDriveFallbackCache[clean] = dataUrl;
             window.__rpDriveFallbackCache[fileId] = dataUrl;
+          } else if (
+            res && res.tooLargeForRelay && res.supportsRangeChunks
+            && Number(res.sizeBytes || 0) > 0 && Number(res.sizeBytes || 0) <= 55 * 1024 * 1024
+          ) {
+            const totalBytes = Number(res.sizeBytes);
+            const chunkBytes = Math.max(1024 * 1024, Math.min(8 * 1024 * 1024, Number(res.chunkSizeBytes || 6 * 1024 * 1024)));
+            const parts = [];
+            let offset = 0;
+            let rangeOk = true;
+            while (offset < totalBytes) {
+              const rangeEnd = Math.min(totalBytes - 1, offset + chunkBytes - 1);
+              const chunkRes = await apiCall('getDriveFileBase64', { fileId, rangeStart: offset, rangeEnd }, true);
+              if (!chunkRes || !chunkRes.success || !chunkRes.base64) {
+                rangeOk = false;
+                break;
+              }
+              const binStr = atob(chunkRes.base64);
+              const u8 = new Uint8Array(binStr.length);
+              for (let bi = 0; bi < binStr.length; bi += 1) u8[bi] = binStr.charCodeAt(bi);
+              parts.push(u8);
+              if (u8.length === 0) {
+                rangeOk = false;
+                break;
+              }
+              offset += u8.length;
+            }
+            if (rangeOk && parts.length > 0) {
+              const audioBlob = new Blob(parts, { type: res.mimeType || 'audio/mpeg' });
+              dataUrl = URL.createObjectURL(audioBlob);
+              window.__rpDriveFallbackCache[clean] = dataUrl;
+              window.__rpDriveFallbackCache[fileId] = dataUrl;
+            }
           }
         }
         if (dataUrl) {
@@ -14188,6 +14246,9 @@ export function classifyAndConvertVoiceMediaUrl(rawInputUrl) {
           streamUrl: ytId ? buildYouTubeEmbedUrl(ytId, { autoplay: false, vq: 'tiny', disablekb: true, origin: window.location.origin }) : '',
           label: 'Audio'
         };
+      }
+      if (/vimeo\.com\/|facebook\.com\/(?:.+\/videos\/|watch\/?|reel\/|video\.php|plugins\/video\.php)|(?:^|\/\/)fb\.watch\//i.test(clean)) {
+        return { isValidMedia: false, isVideoConverted: false, isYouTube: false, isDrive: false, driveId: '', ytVideoId: '', streamUrl: '', label: 'Video-Only Social Embed (Use Video Player)' };
       }
 
       const isVideoExt = /\.(mp4|webm|mkv|mov|avi|m3u8|ogv|m4v|3gp|flv|ts)(\?.*)?$/i.test(clean) || /\/video\//i.test(clean);
@@ -18099,8 +18160,13 @@ window.toggleLearningGhostPacer = function(enabled) {
         const charsPerSec = (wpm * 5) / 60;
         const startTs = Date.now();
         __learningGhostInterval = setInterval(() => {
+            if (document.hidden || (typeof getActiveViewName === 'function' && getActiveViewName() !== 'learningtyping')) {
+                clearInterval(__learningGhostInterval);
+                __learningGhostInterval = null;
+                return;
+            }
             const container = document.getElementById('learning-target-display') || document.getElementById('learning-display-text');
-            if (!container) return;
+            if (!container || !container.isConnected) return;
             const spans = container.querySelectorAll('span');
             if (!spans.length) return;
             const targetIdx = Math.min(spans.length - 1, Math.floor(((Date.now() - startTs) / 1000) * charsPerSec));
@@ -19483,6 +19549,15 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
       : (isVideoCourseAudioMode === false && getActiveViewName() === 'videocourse'
           ? 'video'
           : classifyUniversalResourceUrl(url, title));
+
+    const isSocialOnlyVideoEmbed = /vimeo\.com\/|facebook\.com\/(?:.+\/videos\/|watch\/?|reel\/|video\.php|plugins\/video\.php)|(?:^|\/\/)fb\.watch\//i.test(url);
+    if (isSocialOnlyVideoEmbed && typeof window.openReferenceVideoModal === 'function') {
+      if (isVideoCourseAudioMode === true) {
+        showToast('Opening video player — audio-only extraction supports YouTube, Drive, GitHub, and direct audio links.');
+      }
+      window.openReferenceVideoModal(url, title || 'Video Lecture', '', cleanMatId);
+      return;
+    }
 
     if (isVideoCourseAudioMode === 'auto' || detectedResourceKind !== 'audio') {
       if (detectedResourceKind === 'image' && typeof window.openEmbeddedImageModal === 'function') {

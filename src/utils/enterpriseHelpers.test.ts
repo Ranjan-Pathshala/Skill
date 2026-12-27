@@ -70,6 +70,24 @@ test('normalizeUniversalSourceUrl normalizes Google Drive, GitHub, YouTube, and 
   const govt = normalizeUniversalSourceUrl('https://ssc.gov.in/api/attachment/uploads/steno_notice.pdf', 'pdf');
   assert.equal(govt.provider, 'govt');
   assert.equal(govt.normalizedUrl, 'https://ssc.gov.in/api/attachment/uploads/steno_notice.pdf');
+
+  const fbWatch = normalizeUniversalSourceUrl('https://www.facebook.com/watch/?v=123456789012345', 'video');
+  assert.equal(fbWatch.provider, 'facebook');
+  assert.ok(fbWatch.normalizedUrl.startsWith('https://www.facebook.com/plugins/video.php?href='));
+
+  const fbShort = normalizeUniversalSourceUrl('https://fb.watch/abc123XYZ/', 'video');
+  assert.equal(fbShort.provider, 'facebook');
+  assert.ok(fbShort.normalizedUrl.includes('plugins/video.php'));
+
+  const vimeo = normalizeUniversalSourceUrl('https://vimeo.com/987654321', 'video');
+  assert.equal(vimeo.provider, 'vimeo');
+  assert.equal(vimeo.vimeoId, '987654321');
+  assert.equal(vimeo.normalizedUrl, 'https://player.vimeo.com/video/987654321');
+
+  const dropbox = normalizeUniversalSourceUrl('https://www.dropbox.com/scl/fi/abcdef/dictation.pdf?rlkey=xyz&dl=0', 'pdf');
+  assert.equal(dropbox.provider, 'direct');
+  assert.ok(dropbox.normalizedUrl.includes('raw=1'));
+  assert.ok(!dropbox.normalizedUrl.includes('dl=0'));
 });
 
 test('sanitizeTelegramHtmlMessage removes &nbsp; artifacts cleanly', () => {

@@ -360,4 +360,63 @@ test('multi-role server write-IDOR hardening, optional auth context, refund conf
   assert.match(enh, /_rpTypingAmbVisBound/);
 });
 
+test('universal media hosting compatibility: CSP https iframes, desktop PDF viewer fallback, social embeds, Drive range audio, Dropbox raw relay, and shift log overflow guard', () => {
+  const indexHtml = fs.readFileSync('index.html', 'utf8');
+  assert.match(indexHtml, /frame-src 'self' blob: data: https:/);
+  const serverTs = fs.readFileSync('server.ts', 'utf8');
+  assert.match(serverTs, /frame-src 'self' blob: data: https:/);
 
+  const mediaJs = fs.readFileSync('src/features/mediaAndDictation.js', 'utf8');
+  assert.match(mediaJs, /const isRefVideoFacebook =/);
+  assert.match(mediaJs, /const isRefVideoVimeo =/);
+  assert.match(mediaJs, /embedCand\.altUrl \? embedCand\.altUrl : directFitUrl/);
+  assert.match(mediaJs, /res && res\.tooLargeForRelay && res\.supportsRangeChunks/);
+
+  const gas = fs.readFileSync('backend/Code.gs', 'utf8');
+  assert.match(gas, /normalizedRaw\.indexOf\('dropbox\.com\/'\) !== -1/);
+
+  const adminJs = fs.readFileSync('src/features/adminPanel.js', 'utf8');
+  assert.match(adminJs, /<div style="overflow-x:auto; width:100%;"><table style="width:100%; border-collapse:collapse; font-size:11\.5px; font-variant-numeric:tabular-nums; min-width:460px;">/);
+  assert.match(adminJs, /<span style="color:var\(--secondary\);">\$\{escapeHtml\(name\)\}<\/span>/);
+});
+
+test('pre-live safeguards: login rate-limit isolates distinct accounts/devices, signup checks mobile collision, and interval timers clean up prior handles', async () => {
+  const vm = await import('node:vm');
+  const gas = fs.readFileSync('backend/Code.gs', 'utf8');
+  const start = gas.indexOf('function checkGasActionRateLimit_(');
+  const end = gas.indexOf('function getArchiveSheetForTab_(');
+  assert.ok(start !== -1 && end > start);
+
+  const memCache: Record<string, string> = {};
+  const sandbox: Record<string, unknown> = {
+    CacheService: {
+      getScriptCache: () => ({
+        get: (k: string) => memCache[k] ?? null,
+        put: (k: string, v: string) => { memCache[k] = v; },
+      }),
+    },
+  };
+  vm.runInNewContext(gas.slice(start, end), sandbox);
+  const checkRl = sandbox.checkGasActionRateLimit_ as (a: string, u: string, p: Record<string, unknown>) => { limited: boolean };
+
+  // Simulate 25 distinct students logging in simultaneously from GitHub Pages (no userId, no _clientIp)
+  for (let i = 1; i <= 25; i++) {
+    const res = checkRl('login', '', { identifier: `student${i}@example.com`, deviceId: `dev_${i}` });
+    assert.equal(res.limited, false, `Distinct student ${i} must never collide onto a shared anon login bucket`);
+  }
+
+  // Same single caller hammering login 21 times within a minute must still be limited on call #21
+  for (let j = 1; j <= 20; j++) {
+    assert.equal(checkRl('login', '', { identifier: 'spammer@example.com' }).limited, false);
+  }
+  assert.equal(checkRl('login', '', { identifier: 'spammer@example.com' }).limited, true);
+
+  assert.match(gas, /An account with this mobile number was just activated\./);
+
+  const mediaJs = fs.readFileSync('src/features/mediaAndDictation.js', 'utf8');
+  assert.match(mediaJs, /if \(universalAudioTimeSyncInterval\) \{\s*clearInterval\(universalAudioTimeSyncInterval\);\s*universalAudioTimeSyncInterval = null;\s*\}/);
+  assert.match(mediaJs, /if \(document\.hidden \|\| \(typeof getActiveViewName === 'function' && getActiveViewName\(\) !== 'learningtyping'\)\)/);
+
+  const cbtJs = fs.readFileSync('src/features/cbtArena.js', 'utf8');
+  assert.match(cbtJs, /if \(portalState\.cbtTimerInterval\) \{\s*clearInterval\(portalState\.cbtTimerInterval\);\s*portalState\.cbtTimerInterval = null;\s*\}/);
+});

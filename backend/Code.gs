@@ -13583,6 +13583,12 @@ function handleGetDriveFileBase64(payload) {
     normalizedRaw = normalizedRaw.replace('github.com/', 'raw.githubusercontent.com/').replace('/blob/', '/');
   } else if (normalizedRaw.indexOf('github.com/') !== -1 && normalizedRaw.indexOf('/raw/') !== -1) {
     normalizedRaw = normalizedRaw.replace('github.com/', 'raw.githubusercontent.com/').replace('/raw/', '/');
+  } else if (normalizedRaw.indexOf('dropbox.com/') !== -1 && normalizedRaw.indexOf('raw=1') === -1) {
+    if (normalizedRaw.indexOf('dl=0') !== -1 || normalizedRaw.indexOf('dl=1') !== -1) {
+      normalizedRaw = normalizedRaw.replace(/([?&])dl=[01]/i, '$1raw=1');
+    } else {
+      normalizedRaw += (normalizedRaw.indexOf('?') !== -1 ? '&' : '?') + 'raw=1';
+    }
   }
 
   var buildCandidateUrls = function() {
@@ -14224,10 +14230,21 @@ function handleVerifyMfaOtp(payload) {
         var sheet = getOrCreateSheet('USERS');
         var existingRowsCheck = getSheetData('USERS');
         var alreadyCommitted = false;
+        var pendingEmailLow = String(pending.email || '').toLowerCase().trim();
+        var pendingMobileNorm = String(pending.mobile || '').replace(/\D/g, '').slice(-10);
         for (var exIdx = 0; exIdx < existingRowsCheck.length; exIdx++) {
-          if (String(existingRowsCheck[exIdx].Email || '').toLowerCase().trim() === String(pending.email || '').toLowerCase().trim()) {
+          var exEmailLow = String(existingRowsCheck[exIdx].Email || '').toLowerCase().trim();
+          var exMobileNorm = String(existingRowsCheck[exIdx].Mobile || '').replace(/\D/g, '').slice(-10);
+          if (exEmailLow === pendingEmailLow) {
             alreadyCommitted = true;
             break;
+          }
+          if (pendingMobileNorm && exMobileNorm && exMobileNorm === pendingMobileNorm) {
+            return {
+              success: false,
+              verified: false,
+              message: 'An account with this mobile number was just activated. Please sign in or use Forgot Password.'
+            };
           }
         }
         if (!alreadyCommitted) {
@@ -30116,7 +30133,11 @@ function checkGasActionRateLimit_(action, userId, payload) {
   try {
     var cache = CacheService.getScriptCache();
     if (!cache) return { limited: false };
-    var actor = String(userId || (payload && (payload.email || payload.mobile || payload._clientIp)) || 'anon').toLowerCase().replace(/[^a-z0-9@._-]/g, '').slice(0, 48);
+    var actor = String(
+      userId ||
+      (payload && (payload.identifier || payload.email || payload.mobile || payload._clientIp || payload.deviceId)) ||
+      'anon'
+    ).toLowerCase().replace(/[^a-z0-9@._-]/g, '').slice(0, 48);
     var minuteBucket = Math.floor(Date.now() / 60000);
     var rlKey = 'rl_' + action + '_' + actor + '_' + minuteBucket;
     var curCount = parseInt(cache.get(rlKey) || '0', 10) || 0;

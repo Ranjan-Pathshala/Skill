@@ -102,6 +102,11 @@ export function unwrapProxyAndNormalizeDownloadUrl(rawInput: string): string {
   if (ghMatch) {
     clean = `https://raw.githubusercontent.com/${ghMatch[1]}/${ghMatch[2]}/${ghMatch[3]}`;
   }
+  if (/^https?:\/\/(?:www\.)?dropbox\.com\//i.test(clean) && !clean.includes('raw=1')) {
+    clean = /[?&]dl=0\b/i.test(clean)
+      ? clean.replace(/([?&])dl=0\b/i, '$1raw=1')
+      : `${clean}${clean.includes('?') ? '&' : '?'}raw=1`;
+  }
   return clean;
 }
 
@@ -151,11 +156,18 @@ export function buildProtectedMediaProxyUrl(rawUrl: string, kind: ProtectedMedia
         if (ghMatch) {
           normalized = `https://raw.githubusercontent.com/${ghMatch[1]}/${ghMatch[2]}/${ghMatch[3]}`;
         }
+      } else if ((host === 'dropbox.com' || host === 'www.dropbox.com') && !normalized.includes('raw=1')) {
+        normalized = /[?&]dl=0\b/i.test(normalized)
+          ? normalized.replace(/([?&])dl=0\b/i, '$1raw=1')
+          : `${normalized}${normalized.includes('?') ? '&' : '?'}raw=1`;
       }
-      // Leave YouTube URLs untouched so YouTube player handles them
+      // Leave YouTube, Vimeo & Facebook embed/video URLs untouched so their iframe players handle them
       if (
         isHostOrSubdomain(host, 'youtube.com') ||
-        isHostOrSubdomain(host, 'youtu.be')
+        isHostOrSubdomain(host, 'youtu.be') ||
+        isHostOrSubdomain(host, 'vimeo.com') ||
+        isHostOrSubdomain(host, 'facebook.com') ||
+        isHostOrSubdomain(host, 'fb.watch')
       ) {
         return normalized;
       }
@@ -408,6 +420,7 @@ export function classifyUniversalResourceUrl(rawInput: string, titleHint = ''): 
   }
   if (
     /youtube\.com\/|youtu\.be\/|vimeo\.com\//i.test(low) ||
+    /facebook\.com\/(?:.+\/videos\/|watch\/?|reel\/|video\.php|plugins\/video\.php)|(?:^|\/\/)fb\.watch\//i.test(low) ||
     /\.(mp4|webm|mkv|mov|avi|m4v|m3u8|ogv)(\?.*)?$/i.test(low) ||
     /[?&](kind|type)=video\b/i.test(low)
   ) {

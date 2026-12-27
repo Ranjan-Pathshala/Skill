@@ -1643,7 +1643,7 @@ export function renderAdminPerformanceDashboard() {
           return `
             <div style="display:flex; flex-direction:column; gap:2px;">
               <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700;">
-                <span style="color:var(--secondary);">${name}</span>
+                <span style="color:var(--secondary);">${escapeHtml(name)}</span>
                 <span style="color:${colors[i % colors.length]}; font-weight:800;">${val} accesses</span>
               </div>
               <div style="width:100%; height:8px; background:var(--border); border-radius:999px; overflow:hidden;">
@@ -8416,7 +8416,7 @@ export async function loadStaffAttendanceLogs(force = false) {
       return;
     }
     const canResolveOverdue = String(portalState?.currentUser?.role || portalState?.currentUser?.Role || '').toLowerCase().trim() === 'superadmin';
-    box.innerHTML = `<table style="width:100%; border-collapse:collapse; font-size:11.5px; font-variant-numeric:tabular-nums;">
+    box.innerHTML = `<div style="overflow-x:auto; width:100%;"><table style="width:100%; border-collapse:collapse; font-size:11.5px; font-variant-numeric:tabular-nums; min-width:460px;">
       <thead><tr style="background:var(--background); text-align:left; border-bottom:1px solid var(--border);">
         <th style="padding:6px 8px;">Staff</th><th style="padding:6px 8px;">Mode</th><th style="padding:6px 8px;">Job / Shift</th><th style="padding:6px 8px;">In / Out</th><th style="padding:6px 8px;">Dur</th>
       </tr></thead>
@@ -8442,7 +8442,7 @@ export async function loadStaffAttendanceLogs(force = false) {
           <td style="padding:6px 8px;">${l.durationMinutes ? formatShiftMinutes(l.durationMinutes) : '—'}</td>
         </tr>`;
       }).join('')}</tbody>
-    </table>`;
+    </table></div>`;
   } catch (_err) {
     if (box) box.innerHTML = `<div style="font-size:12px; color:#dc2626; padding:10px; text-align:center;">Network error loading staff shifts.</div>`;
   }
