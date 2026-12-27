@@ -302,6 +302,14 @@ function runWithScriptLockAndDb_(lockTimeoutMs, fn) {
 
 function doGet(e) {
   var params = (e && e.parameter) ? e.parameter : {};
+  var reqAction = String(params.action || '').toLowerCase().trim();
+  if (reqAction === 'ping' || reqAction === 'health') {
+    return ContentService.createTextOutput(JSON.stringify({
+      success: true,
+      status: 'ok',
+      backendSchemaVersion: BACKEND_SCHEMA_VERSION
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
   var wantsStatus = String(params.status || params.mode || '').toLowerCase() === 'status' || String(params.status || '') === '1';
   if (!wantsStatus) {
     var htmlNames = ['Indexa', 'index', 'Index', 'portal'];

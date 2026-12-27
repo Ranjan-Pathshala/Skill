@@ -54,6 +54,15 @@ for (const action of [
   check(`Code.gs registers action: ${action}`, codeGs.includes(`'${action}'`) && codeGs.includes(`case '${action}':`));
 }
 
+// 4b. Verify GitHub Actions workflow uses Node.js 24 native actions & dynamic schema ping
+const deployYml = readText('.github/workflows/deploy-pages.yml');
+if (deployYml) {
+  const hasDeprecatedNode20Action = /actions\/(?:checkout@v[1-4]|setup-node@v[1-4]|configure-pages@v[1-5]|upload-pages-artifact@v[1-4]|deploy-pages@v[1-4])\b/.test(deployYml);
+  check('GitHub Actions workflow avoids Node.js 20 deprecated action tags', !hasDeprecatedNode20Action);
+  check('GitHub Actions ping reads EXPECTED_BACKEND_SCHEMA_VERSION dynamically', deployYml.includes('EXPECTED_BACKEND_SCHEMA_VERSION') && !deployYml.includes('schema-clean-v3'));
+  check('GitHub Actions ping passes URL via env instead of direct shell interpolation', !/\$\{\{\s*vars\.VITE_APPS_SCRIPT_URL\s*\}\}\?action=ping/.test(deployYml));
+}
+
 // 5. Warn if env VITE_APPS_SCRIPT_URL differs from DEFAULT_APPS_SCRIPT_URL in src/core/config.ts
 const configTs = readText('src/core/config.ts');
 const defaultGasUrl = (configTs.match(/DEFAULT_APPS_SCRIPT_URL\s*=\s*['"]([^'"]+)['"]/) || [])[1] || '';

@@ -329,8 +329,16 @@ test('CI workflow, backend, server proxy, RBAC, and deploy checker wire all v3.1
   assert.match(workflow, /npm run check:safety/);
   assert.match(workflow, /npm test/);
   assert.match(workflow, /verify-deploy-readiness\.mjs/);
+  assert.match(workflow, /actions\/checkout@v6/);
+  assert.match(workflow, /actions\/setup-node@v6/);
+  assert.match(workflow, /actions\/configure-pages@v6/);
+  assert.match(workflow, /actions\/upload-pages-artifact@v5/);
+  assert.match(workflow, /actions\/deploy-pages@v5/);
   assert.match(workflow, /continue-on-error:\s*true/);
-  assert.match(workflow, /2026\.12\.26-schema-clean-v3/);
+  assert.match(workflow, /EXPECTED_BACKEND_SCHEMA_VERSION/);
+  assert.ok(!workflow.includes('schema-clean-v3'), 'Workflow must not hardcode stale schema-clean-v3');
+  assert.match(workflow, /GAS_URL:\s*\$\{\{\s*vars\.VITE_APPS_SCRIPT_URL\s*\}\}/);
+  assert.match(readText('backend/Code.gs'), /reqAction === 'ping' \|\| reqAction === 'health'/);
 
   const codeGs = readText('backend/Code.gs');
   assert.match(codeGs, /'bulkSaveBookOrderTracking': true/);
@@ -359,3 +367,43 @@ test('CI workflow, backend, server proxy, RBAC, and deploy checker wire all v3.1
   assert.match(bookStore, /preserveTerminalStatus/);
   assert.match(bookStore, /escapeCsvCell/);
 });
+
+test('doGet(?action=ping) returns JSON backendSchemaVersion and .gitignore blocks bun.lock', () => {
+  const codeGs = readText('backend/Code.gs');
+  const start = codeGs.indexOf('function doGet(e)');
+  const end = codeGs.indexOf('\n\n// Write mutations acquire a script lock', start);
+  assert.ok(start !== -1 && end > start, 'doGet(e) must exist in backend/Code.gs');
+  const doGetSrc = codeGs.slice(start, end);
+
+  let outText = '';
+  let outMime = '';
+  const sandbox = {
+    BACKEND_SCHEMA_VERSION: '2026.12.26-schema-clean-v4',
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput: (txt: string) => ({
+        setMimeType: (m: string) => {
+          outText = txt;
+          outMime = m;
+          return { text: txt, mimeType: m };
+        },
+      }),
+    },
+    HtmlService: {
+      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' },
+      createHtmlOutputFromFile: () => { throw new Error('no html'); },
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(doGetSrc, sandbox);
+  vm.runInContext('doGet({ parameter: { action: "ping" } })', sandbox);
+  const parsed = JSON.parse(outText);
+  assert.equal(outMime, 'application/json');
+  assert.equal(parsed.success, true);
+  assert.equal(parsed.status, 'ok');
+  assert.equal(parsed.backendSchemaVersion, '2026.12.26-schema-clean-v4');
+
+  const gitignore = readText('.gitignore');
+  assert.match(gitignore, /^bun\.lock$/m, '.gitignore must ignore auto-generated bun.lock');
+});
+

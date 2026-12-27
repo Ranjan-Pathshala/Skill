@@ -226,7 +226,7 @@ test('Follow-up Part 4: Single-word multiMistakeWords counting & GitHub Pages + 
 
   assert.ok(!typingJs.includes('https://drive.google.com/thumbnail?id='), 'Pitman image error handler must not call drive.google.com/thumbnail');
   assert.ok(viteCfg.includes("base: './'"), 'Vite config must use relative ./ base for GitHub Pages project subpaths');
-  assert.ok(deployYml.includes('actions/deploy-pages@v4') && deployYml.includes('VITE_APPS_SCRIPT_URL'), 'GitHub Pages workflow must build with VITE_APPS_SCRIPT_URL and deploy dist');
+  assert.ok(deployYml.includes('actions/deploy-pages@v5') && deployYml.includes('VITE_APPS_SCRIPT_URL'), 'GitHub Pages workflow must build with VITE_APPS_SCRIPT_URL and deploy dist');
   assert.ok(manifest.includes('"start_url": "./"') && manifest.includes('"scope": "./"'), 'PWA manifest must use relative paths for GitHub Pages');
   assert.ok(configTs.includes("host.endsWith('.github.io')") && configTs.includes('DEFAULT_APPS_SCRIPT_URL'), 'Runtime config must detect .github.io and route directly to Apps Script');
 });
