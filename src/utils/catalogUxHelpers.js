@@ -122,6 +122,13 @@ export function toggleCatalogItemSaved(tabKey, itemId, btnEl) {
   } else if (typeof window.renderMobileActiveFilterChips === 'function') {
     window.renderMobileActiveFilterChips(tabKey);
   }
+  if (String(tabKey || '').toLowerCase().trim() === 'words') {
+    const wordsSavedBtn = document.getElementById('words-saved-toggle-btn');
+    if (wordsSavedBtn) {
+      const savedCnt = _safeReadJson(SAVED_KEY, []).filter((k) => String(k || '').startsWith('words:')).length;
+      wordsSavedBtn.innerHTML = `<i class="fa-solid fa-bookmark"></i> Saved${savedCnt > 0 ? ` (${savedCnt})` : ''}`;
+    }
+  }
   return nowSaved;
 }
 

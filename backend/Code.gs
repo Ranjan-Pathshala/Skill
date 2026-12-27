@@ -6225,10 +6225,6 @@ function handleLogin(payload, isInternalTrustedCall) {
         } catch (hashMigErr) {}
       }
 
-      var prevToken = String(user.SessionToken || '-');
-      var sessionToken = 'SESS-' + computeSha256Hex(Utilities.getUuid() + ':' + user.UserID + ':' + Date.now()).substring(0, 36);
-      extraLoginCols['SessionToken'] = sessionToken;
-
       var roleVal = String(user.Role || 'user').toLowerCase().trim();
       if (isPrimarySuperadminEmail(userEmail) && roleVal !== 'superadmin') {
         roleVal = 'superadmin';
@@ -6244,9 +6240,30 @@ function handleLogin(payload, isInternalTrustedCall) {
                 ? 'content,batch-discussion,livetests,users,fees,attendance-matrix,outline-replies,logs,subtabs,evaluation,banner,leaderboard,feedback-admin,enterprise-ops'
                 : ''));
 
-      userPrefs.activeDeviceId = incomingDeviceId || userPrefs.activeDeviceId || 'WEB-PRIMARY';
-      userPrefs.activeSessionToken = sessionToken;
-      userPrefs.lastLoginAt = new Date().toISOString();
+      var requireStaff2faSetting = false;
+      if (roleVal === 'admin' || roleVal === 'superadmin') {
+        try {
+          var s2faRows = getSheetData('SETTINGS') || [];
+          for (var s2i = 0; s2i < s2faRows.length; s2i++) {
+            if (String(s2faRows[s2i].Key || '').toUpperCase().trim() === 'REQUIRE_STAFF_2FA') {
+              requireStaff2faSetting = /^(true|1|yes|on)$/i.test(String(s2faRows[s2i].Value || '').trim());
+              break;
+            }
+          }
+        } catch (_s2Err) {}
+      }
+      var staffNeeds2faNow = Boolean(requireStaff2faSetting && (roleVal === 'admin' || roleVal === 'superadmin') && !isSilentVerify && !trustedInternal && !payload.mfaVerified);
+
+      var prevToken = String(user.SessionToken || '-');
+      var sessionToken = staffNeeds2faNow
+        ? ''
+        : ('SESS-' + computeSha256Hex(Utilities.getUuid() + ':' + user.UserID + ':' + Date.now()).substring(0, 36));
+      if (!staffNeeds2faNow) {
+        extraLoginCols['SessionToken'] = sessionToken;
+        userPrefs.activeDeviceId = incomingDeviceId || userPrefs.activeDeviceId || 'WEB-PRIMARY';
+        userPrefs.activeSessionToken = sessionToken;
+        userPrefs.lastLoginAt = new Date().toISOString();
+      }
       // Security: never persist plaintext passwords in sheet or preferences
       if (userPrefs.adminVisiblePassword) {
         delete userPrefs.adminVisiblePassword;
@@ -6261,7 +6278,7 @@ function handleLogin(payload, isInternalTrustedCall) {
       var isMobileVerified = true;
       var otpMailSent = false;
       var loginCache = DbConnectionManager.getCache();
-      if (loginCache) {
+      if (loginCache && !staffNeeds2faNow) {
         try {
           var ssLoginTag = DbConnectionManager.getSpreadsheetCacheTag();
           loginCache.removeAll(['BLOCKED_USER_' + user.UserID, 'LOCKED_USER_' + user.UserID]);
@@ -6288,49 +6305,42 @@ function handleLogin(payload, isInternalTrustedCall) {
           loginCache.putAll(longSessBatch, 21600);
         } catch (_sessCacheErr) {}
       }
-      // Script lock is already held via WRITE_ACTIONS['login']; persist session cleanly & keep USERS cache warm for instant post-login dashboard load
-      try {
-        if (needsFullRowSync) {
+      // Script lock is already held via WRITE_ACTIONS['login']; do NOT overwrite an active admin session until Staff 2FA OTP is verified
+      if (!staffNeeds2faNow) {
+        try {
+          if (needsFullRowSync) {
+            syncUserReadableColumns(userSheet, rowIndex, user, userPrefs, true, extraLoginCols);
+            invalidateSheetCache('USERS');
+          } else {
+            setRowNamedColumns(userSheet, 'USERS', rowIndex, {
+              'SessionToken': sessionToken,
+              'LastLoginAt': userPrefs.lastLoginAt
+            });
+            user.SessionToken = sessionToken;
+            user.LastLoginAt = userPrefs.lastLoginAt;
+            DbConnectionManager.markDirty('USERS');
+            if (loginCache) {
+              try {
+                var ssWarmTag = DbConnectionManager.getSpreadsheetCacheTag();
+                var usersCacheKeyWarm = 'SHEET_CACHE_V38_' + ssWarmTag + '_USERS';
+                cachePutChunked(loginCache, usersCacheKeyWarm, JSON.stringify(users), 300);
+              } catch (_warmUsrErr) {
+                invalidateSheetCache('USERS');
+              }
+            }
+          }
+        } catch (prefSaveErr) {
+          try {
+            setRowNamedColumns(userSheet, 'USERS', rowIndex, { 'SessionToken': sessionToken });
+            invalidateSheetCache('USERS');
+          } catch (_sfErr) {}
+        }
+      } else if (needsFullRowSync) {
+        try {
           syncUserReadableColumns(userSheet, rowIndex, user, userPrefs, true, extraLoginCols);
           invalidateSheetCache('USERS');
-        } else {
-          setRowNamedColumns(userSheet, 'USERS', rowIndex, {
-            'SessionToken': sessionToken,
-            'LastLoginAt': userPrefs.lastLoginAt
-          });
-          user.SessionToken = sessionToken;
-          user.LastLoginAt = userPrefs.lastLoginAt;
-          DbConnectionManager.markDirty('USERS');
-          if (loginCache) {
-            try {
-              var ssWarmTag = DbConnectionManager.getSpreadsheetCacheTag();
-              var usersCacheKeyWarm = 'SHEET_CACHE_V38_' + ssWarmTag + '_USERS';
-              cachePutChunked(loginCache, usersCacheKeyWarm, JSON.stringify(users), 300);
-            } catch (_warmUsrErr) {
-              invalidateSheetCache('USERS');
-            }
-          }
-        }
-      } catch (prefSaveErr) {
-        try {
-          setRowNamedColumns(userSheet, 'USERS', rowIndex, { 'SessionToken': sessionToken });
-          invalidateSheetCache('USERS');
-        } catch (_sfErr) {}
+        } catch (_s2SyncErr) {}
       }
-
-      var requireStaff2faSetting = false;
-      if (roleVal === 'admin' || roleVal === 'superadmin') {
-        try {
-          var s2faRows = getSheetData('SETTINGS') || [];
-          for (var s2i = 0; s2i < s2faRows.length; s2i++) {
-            if (String(s2faRows[s2i].Key || '').toUpperCase().trim() === 'REQUIRE_STAFF_2FA') {
-              requireStaff2faSetting = /^(true|1|yes|on)$/i.test(String(s2faRows[s2i].Value || '').trim());
-              break;
-            }
-          }
-        } catch (_s2Err) {}
-      }
-      var staffNeeds2faNow = Boolean(requireStaff2faSetting && (roleVal === 'admin' || roleVal === 'superadmin') && !isSilentVerify && !trustedInternal && !payload.mfaVerified);
 
       if (((!isEmailVerified || !isMobileVerified) || staffNeeds2faNow) && !isSilentVerify && !payload.mfaVerified) {
         if (!isEmailVerified || staffNeeds2faNow) {
@@ -6341,14 +6351,14 @@ function handleLogin(payload, isInternalTrustedCall) {
           otpMailSent = sendPortalEmailNotification(
             user.Email,
             (staffNeeds2faNow ? 'Staff 2FA Security Code' : 'Verify Your Email ID (Login OTP)') + ' - RP Skill | Ranjan Pathshala',
-            'Hello ' + user.Name + ',\n\nYour email ID (' + user.Email + ') is not yet verified on RP Skill | Ranjan Pathshala.\n\nUse this 6-digit verification OTP to verify your Email ID during Login:\n\nOTP: ' + loginVerifyOtp + '\n\nValid for 10 minutes.\n\nRP Skill Security Cell',
+            'Hello ' + user.Name + ',\n\n' + (staffNeeds2faNow ? 'A sign-in attempt to your Staff account requires 2FA verification.' : ('Your email ID (' + user.Email + ') is not yet verified on RP Skill | Ranjan Pathshala.')) + '\n\nUse this 6-digit verification OTP:\n\nOTP: ' + loginVerifyOtp + '\n\nValid for 10 minutes.\n\nRP Skill Security Cell',
             '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-top:4px solid #f59e0b;border-radius:12px;background:#ffffff;color:#0f172a;">' +
-              '<h2 style="margin:0 0 10px 0;color:#d97706;font-size:18px;">Verify Your Email ID — Login Verification Code</h2>' +
-              '<p style="font-size:14px;color:#334155;line-height:1.5;">Hello <strong>' + escapeTelegramHtml(user.Name) + '</strong>, we noticed your Email ID (<strong>' + escapeTelegramHtml(user.Email) + '</strong>) is not verified yet. Enter this 6-digit OTP on the Login verification prompt to verify your Email ID immediately:</p>' +
+              '<h2 style="margin:0 0 10px 0;color:#d97706;font-size:18px;">' + (staffNeeds2faNow ? 'Staff 2FA Security Verification Code' : 'Verify Your Email ID — Login Verification Code') + '</h2>' +
+              '<p style="font-size:14px;color:#334155;line-height:1.5;">Hello <strong>' + escapeTelegramHtml(user.Name) + '</strong>, ' + (staffNeeds2faNow ? 'enter this 6-digit security code to finish signing in to your Staff account:' : ('we noticed your Email ID (<strong>' + escapeTelegramHtml(user.Email) + '</strong>) is not verified yet. Enter this 6-digit OTP on the Login verification prompt to verify your Email ID immediately:')) + '</p>' +
               '<div style="background:#fffbeb;border:1px dashed #f59e0b;border-radius:10px;padding:16px;text-align:center;margin:16px 0;">' +
                 '<span style="font-size:26px;font-weight:800;letter-spacing:6px;color:#b45309;">' + escapeTelegramHtml(loginVerifyOtp) + '</span>' +
               '</div>' +
-              '<p style="font-size:12px;color:#64748b;">Valid for 10 minutes. Once verified, you will have full unrestricted access to all exams and study materials.</p>' +
+              '<p style="font-size:12px;color:#64748b;">Valid for 10 minutes. If you did not try to sign in, your active session remains protected and you should update your password.</p>' +
             '</div>'
           );
         }

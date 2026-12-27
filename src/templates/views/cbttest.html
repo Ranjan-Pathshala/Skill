@@ -89,6 +89,7 @@
               <span id="cbt-timer-label-prefix" class="rp-cbt-timer-prefix">Time Left</span>
               <span id="cbt-timer-display" class="mono-num" style="color: #38bdf8;">00:00</span>
             </div>
+            <span id="cbt-time-budget-pill" class="mono-num" style="display:none; background:rgba(16,185,129,0.18); color:#a7f3d0; border:1px solid rgba(16,185,129,0.38); padding:2px 8px; border-radius:12px; font-size:10.5px; font-weight:700; white-space:nowrap;" title="Average time spent per answered question vs remaining time budget per question"></span>
             <!-- SSC Top-Right Candidate Photo (Displayed ONLY in SSC Mode; Sidebar card hidden in SSC so zero duplicate!) -->
             <div class="rp-cbt-ssc-header-photo-wrap">
               <img id="cbt-ssc-header-avatar-img"
@@ -248,6 +249,12 @@
 
               <!-- Active Section Banner inside Palette (Blue uppercase bar in TCS iON; bold centered title in SSC) -->
               <div id="cbt-palette-section-bar" class="rp-cbt-palette-title">Question Palette</div>
+              <div id="cbt-palette-filter-bar" role="group" aria-label="Filter question palette" style="display:flex; flex-wrap:wrap; gap:4px; margin:6px 0 4px 0;">
+                <button type="button" class="rp-cbt-pal-filter-btn active" data-pal-filter="all" onclick="window.setCbtPaletteFilter && window.setCbtPaletteFilter('all')" style="padding:2px 7px; font-size:10px; font-weight:800; border-radius:6px; border:1px solid var(--border); background:var(--primary); color:#fff; cursor:pointer;">All</button>
+                <button type="button" class="rp-cbt-pal-filter-btn" data-pal-filter="unanswered" onclick="window.setCbtPaletteFilter && window.setCbtPaletteFilter('unanswered')" style="padding:2px 7px; font-size:10px; font-weight:700; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--secondary); cursor:pointer;">Unans.</button>
+                <button type="button" class="rp-cbt-pal-filter-btn" data-pal-filter="review" onclick="window.setCbtPaletteFilter && window.setCbtPaletteFilter('review')" style="padding:2px 7px; font-size:10px; font-weight:700; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--secondary); cursor:pointer;">Review</button>
+                <button type="button" class="rp-cbt-pal-filter-btn" data-pal-filter="answered_review" onclick="window.setCbtPaletteFilter && window.setCbtPaletteFilter('answered_review')" style="padding:2px 7px; font-size:10px; font-weight:700; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--secondary); cursor:pointer;">Ans+Rev</button>
+              </div>
               <div id="cbt-palette-grid" class="rp-cbt-palette-grid"></div>
 
               <!-- SSC Official Section Analysis Box (Displayed ONLY in SSC Online Mode) -->

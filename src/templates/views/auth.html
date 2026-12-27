@@ -89,9 +89,10 @@
                 <a href="#" class="rp-forgot-link" data-rp-click="switch-auth-tab" data-rp-arg="forget">Forgot Password?</a>
               </div>
               <div class="password-wrapper">
-                <input type="password" id="login-password" class="form-control" autocomplete="current-password" placeholder="Enter Your Password" required data-rp-input="input-clear-error" data-rp-arg="login-rate-limit-msg">
+                <input type="password" id="login-password" class="form-control" autocomplete="current-password" placeholder="Enter Your Password" required data-rp-input="input-clear-error" data-rp-arg="login-rate-limit-msg" data-rp-keydown="check-capslock" data-rp-arg2="login-capslock-hint">
                 <i class="fa-solid fa-eye password-toggle" data-rp-click="toggle-password-visibility" data-rp-arg="login-password"></i>
               </div>
+              <div id="login-capslock-hint" style="display:none; font-size:11px; font-weight:700; color:#b45309; margin-top:4px;"><i class="fa-solid fa-triangle-exclamation"></i> Caps Lock is ON</div>
             </div>
             <div id="login-rate-limit-msg" style="display:none; color: var(--danger); font-size: 12px; font-weight: 700; margin-bottom: 12px; padding: 10px 12px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); border-radius: 10px; line-height: 1.45;"></div>
             <div id="login-unverified-email-notice" style="display:none; margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.4); font-size: 11.5px; color: #b45309; font-weight: 700; line-height: 1.45;"></div>
@@ -118,9 +119,19 @@
             <div class="form-group">
               <label for="signup-password">Password <span class="required-star">*</span></label>
               <div class="password-wrapper">
-                <input type="password" id="signup-password" class="form-control" autocomplete="new-password" placeholder="Create Password (Min 8 chars)" minlength="8" required data-rp-input="input-clear-error" data-rp-arg="signup-error-box">
+                <input type="password" id="signup-password" class="form-control" autocomplete="new-password" placeholder="Create Password (Min 8 chars)" minlength="8" required data-rp-input="input-password-strength" data-rp-arg="signup-error-box" data-rp-arg2="signup-password-strength" data-rp-keydown="check-capslock">
                 <i class="fa-solid fa-eye password-toggle" data-rp-click="toggle-password-visibility" data-rp-arg="signup-password"></i>
               </div>
+              <div id="signup-password-strength" style="display:none; margin-top:6px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; margin-bottom:3px;">
+                  <span id="signup-password-strength-label"></span>
+                  <span id="signup-password-strength-hint" style="color:var(--text-muted); font-weight:600; text-align:right;"></span>
+                </div>
+                <div style="height:4px; border-radius:999px; background:var(--border); overflow:hidden;">
+                  <div id="signup-password-strength-bar" style="height:100%; width:0%; transition:width 0.2s ease, background 0.2s ease;"></div>
+                </div>
+              </div>
+              <div id="signup-password-capslock-hint" style="display:none; font-size:11px; font-weight:700; color:#b45309; margin-top:4px;"><i class="fa-solid fa-triangle-exclamation"></i> Caps Lock is ON</div>
             </div>
             <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 11.5px; line-height: 1.45; color: var(--secondary); margin: 2px 0 12px 0; padding: 9px 11px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); cursor: pointer;">
               <input type="checkbox" id="signup-policy-consent-chk" style="width: 15px; height: 15px; margin-top: 2px; flex-shrink: 0; accent-color: var(--primary);">
@@ -165,9 +176,19 @@
               <div class="form-group" style="margin-bottom: 6px;">
                 <label>Set New Password <span class="required-star">*</span> <small style="color: var(--text-muted); font-weight: 600;">(Updates after OTP verification)</small></label>
                 <div class="password-wrapper">
-                  <input type="password" id="forget-new-password" name="rp_recovery_new_pass" class="form-control" placeholder="Enter New Password (min 8 chars)" minlength="8" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true">
+                  <input type="password" id="forget-new-password" name="rp_recovery_new_pass" class="form-control" placeholder="Enter New Password (min 8 chars)" minlength="8" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-rp-input="input-password-strength" data-rp-arg="" data-rp-arg2="forget-password-strength" data-rp-keydown="check-capslock">
                   <i class="fa-solid fa-eye password-toggle" data-rp-click="toggle-password-visibility" data-rp-arg="forget-new-password"></i>
                 </div>
+                <div id="forget-password-strength" style="display:none; margin-top:6px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; margin-bottom:3px;">
+                    <span id="forget-password-strength-label"></span>
+                    <span id="forget-password-strength-hint" style="color:var(--text-muted); font-weight:600; text-align:right;"></span>
+                  </div>
+                  <div style="height:4px; border-radius:999px; background:var(--border); overflow:hidden;">
+                    <div id="forget-password-strength-bar" style="height:100%; width:0%; transition:width 0.2s ease, background 0.2s ease;"></div>
+                  </div>
+                </div>
+                <div id="forget-new-password-capslock-hint" style="display:none; font-size:11px; font-weight:700; color:#b45309; margin-top:4px;"><i class="fa-solid fa-triangle-exclamation"></i> Caps Lock is ON</div>
               </div>
             </div>
 
@@ -206,9 +227,10 @@
             <button type="button" id="btn-mfa-continue-dashboard" class="btn btn-secondary btn-sm" style="display: none; width: 100%; margin-bottom: 8px; border-color: rgba(245,158,11,0.45); color: #b45309; font-weight: 800;" data-rp-click="skip-mfa-to-dashboard">
               <i class="fa-solid fa-arrow-right"></i> Continue to Dashboard &amp; Verify From Dashboard Banner
             </button>
-            <div style="display: flex; gap: 8px;">
-              <button type="button" class="btn btn-secondary btn-sm" style="flex: 1;" data-rp-click="resend-mfa-otp"><i class="fa-solid fa-paper-plane"></i> Resend Verification OTP</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="flex: 1;" data-rp-click="switch-auth-tab" data-rp-arg="login">Back to Login</button>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" id="btn-resend-mfa-otp" class="btn btn-secondary btn-sm" style="flex: 1 1 140px;" data-rp-click="resend-mfa-otp"><i class="fa-solid fa-paper-plane"></i> Resend OTP</button>
+              <button type="button" id="btn-mfa-edit-email" class="btn btn-secondary btn-sm" style="display: none; flex: 1 1 120px; border-color: rgba(37,99,235,0.38); color: var(--primary); font-weight: 700;" data-rp-click="mfa-edit-email"><i class="fa-solid fa-pen"></i> Edit Email</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="flex: 1 1 110px;" data-rp-click="switch-auth-tab" data-rp-arg="login">Back to Login</button>
             </div>
           </form>
         </div>

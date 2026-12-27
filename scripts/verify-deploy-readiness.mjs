@@ -72,6 +72,123 @@ if (envGasUrl && defaultGasUrl && envGasUrl !== defaultGasUrl) {
   warnings.push(`VITE_APPS_SCRIPT_URL env (${envGasUrl}) differs from DEFAULT_APPS_SCRIPT_URL (${defaultGasUrl}). Verify your host points to the intended deployment.`);
 }
 
+// 5b. Permanent Acorn AST zero-undeclared-identifier scan for backend/Code.gs
+try {
+  const acorn = await import('acorn');
+  const ast = acorn.parse(codeGs, { ecmaVersion: 2020, sourceType: 'script', locations: true });
+  const globals = new Set([
+    'Object', 'Array', 'String', 'Number', 'Boolean', 'Date', 'Math', 'JSON', 'RegExp',
+    'Error', 'TypeError', 'RangeError', 'SyntaxError', 'parseInt', 'parseFloat', 'isNaN',
+    'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI',
+    'escape', 'unescape', 'arguments', 'NaN', 'Infinity', 'undefined', 'globalThis',
+    'Map', 'Set', 'Promise', 'Uint8Array', 'ArrayBuffer', 'Symbol', 'Function',
+    'Utilities', 'SpreadsheetApp', 'CacheService', 'LockService', 'PropertiesService',
+    'MailApp', 'DriveApp', 'UrlFetchApp', 'HtmlService', 'ContentService', 'ScriptApp',
+    'Session', 'Logger', 'console', 'Drive', 'GmailApp', 'CalendarApp', 'DocsServiceApp',
+    'Charts', 'Maps', 'LanguageApp', 'XmlService', 'MimeType', 'Jdbc', 'FormApp',
+    'SlidesApp', 'DocumentApp', 'GroupsApp', 'AdminDirectory', 'ContactsApp',
+    'CardService', 'Browser', 'ScriptProperties', 'UserProperties', 'Docs', 'eval',
+  ]);
+  for (const s of ast.body) {
+    if (s.type === 'FunctionDeclaration' && s.id?.name) globals.add(s.id.name);
+    if (s.type === 'VariableDeclaration') {
+      for (const d of s.declarations || []) {
+        if (d.id?.type === 'Identifier' && d.id.name) globals.add(d.id.name);
+      }
+    }
+  }
+  const collectHoisted = (node, scope) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'VariableDeclaration' && node.kind === 'var') {
+      for (const d of node.declarations || []) {
+        if (d.id?.type === 'Identifier' && d.id.name) scope.add(d.id.name);
+      }
+    }
+    if (node.type === 'FunctionDeclaration') {
+      if (node.id?.name) scope.add(node.id.name);
+      return;
+    }
+    if (node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') return;
+    for (const k of Object.keys(node)) {
+      if (k === 'loc' || k === 'start' || k === 'end' || k === 'type') continue;
+      const v = node[k];
+      if (Array.isArray(v)) v.forEach((c) => collectHoisted(c, scope));
+      else if (v && typeof v === 'object' && v.type) collectHoisted(v, scope);
+    }
+  };
+  const undefs = [];
+  const walk = (node, scopes, fnName) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') {
+      const s = new Set();
+      if (node.id?.type === 'Identifier' && node.id.name) s.add(node.id.name);
+      for (const p of node.params || []) {
+        if (p.type === 'Identifier' && p.name) s.add(p.name);
+        else if (p.type === 'AssignmentPattern' && p.left?.type === 'Identifier' && p.left.name) s.add(p.left.name);
+      }
+      collectHoisted(node.body, s);
+      walk(node.body, [...scopes, s], node.id?.name || fnName);
+      return;
+    }
+    if (node.type === 'BlockStatement') {
+      const bs = new Set();
+      for (const st of node.body || []) {
+        if (st.type === 'VariableDeclaration' && st.kind !== 'var') {
+          for (const d of st.declarations || []) {
+            if (d.id?.type === 'Identifier' && d.id.name) bs.add(d.id.name);
+          }
+        }
+      }
+      const nextScopes = bs.size ? [...scopes, bs] : scopes;
+      (node.body || []).forEach((st) => walk(st, nextScopes, fnName));
+      return;
+    }
+    if (node.type === 'CatchClause') {
+      const cs = new Set();
+      if (node.param?.type === 'Identifier' && node.param.name) cs.add(node.param.name);
+      walk(node.body, [...scopes, cs], fnName);
+      return;
+    }
+    if (node.type === 'MemberExpression') {
+      walk(node.object, scopes, fnName);
+      if (node.computed) walk(node.property, scopes, fnName);
+      return;
+    }
+    if (node.type === 'Property') {
+      if (node.computed) walk(node.key, scopes, fnName);
+      walk(node.value, scopes, fnName);
+      return;
+    }
+    if (node.type === 'VariableDeclarator') {
+      if (node.init) walk(node.init, scopes, fnName);
+      return;
+    }
+    if (node.type === 'LabeledStatement') {
+      walk(node.body, scopes, fnName);
+      return;
+    }
+    if (node.type === 'BreakStatement' || node.type === 'ContinueStatement') return;
+    if (node.type === 'Identifier') {
+      const name = String(node.name || '');
+      if (!scopes.some((sc) => sc.has(name))) {
+        const line = node.loc?.start?.line ?? 0;
+        undefs.push(`${line}: [${fnName}] ${name}`);
+      }
+      return;
+    }
+    for (const k of Object.keys(node)) {
+      if (k === 'loc' || k === 'start' || k === 'end' || k === 'type') continue;
+      const v = node[k];
+      if (Array.isArray(v)) v.forEach((c) => walk(c, scopes, fnName));
+      else if (v && typeof v === 'object' && v.type) walk(v, scopes, fnName);
+    }
+  };
+  walk(ast, [globals], '<top>');
+  check('backend/Code.gs AST zero undeclared identifiers', undefs.length === 0, undefs.length ? undefs.slice(0, 5).join(', ') : `${ast.body.length} top-level declarations checked`);
+} catch (astErr) {
+  check('backend/Code.gs AST parse check', false, astErr?.message || String(astErr));
+}
+
 // 6. Optional live ping check via GAS_URL env var
 const gasUrl = process.env.GAS_URL || '';
 if (gasUrl) {

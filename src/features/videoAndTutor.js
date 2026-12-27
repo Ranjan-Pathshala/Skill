@@ -14,6 +14,7 @@ import { applyCatalogEnrollmentFilter, checkMaterialAccessPermissions, getAttemp
 import { buildProtectedMediaProxyUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { escapeHtml, formatHumanReadableDate, rpSanitizeUrl } from '../utils/formatting.ts';
 import { parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
+import { formatTimestampMmSs, readVideoWatchProgress } from '../utils/featurePack2026.ts';
 
 const populateEphemeralPresetRulesDropdown = (...args) => (typeof window.populateEphemeralPresetRulesDropdown === 'function' ? window.populateEphemeralPresetRulesDropdown(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -305,6 +306,13 @@ export function renderVideoCourseList(subtab = 'ALL') {
                 <span id="vc-dur-badge-${escapeHtml(item.ID)}" class="tabular-nums" style="font-size: 10px; color: var(--primary); background: rgba(37,99,235,0.08); padding: 2px 6px; border-radius: 6px; font-weight: 700;">
                   <i class="fa-regular fa-clock"></i> ${safeDurationHtml}
                 </span>
+                ${(() => {
+                  const vp = readVideoWatchProgress(String(item.ID || item.id || item.ContentOrUrl || ''));
+                  if (!vp) return '';
+                  if (vp.done) return `<span style="font-size:10px; font-weight:800; color:#047857; background:rgba(16,185,129,0.14); padding:2px 6px; border-radius:6px;"><i class="fa-solid fa-circle-check"></i> Watched</span>`;
+                  if (vp.t >= 8) return `<span class="mono-num" style="font-size:10px; font-weight:800; color:#b45309; background:rgba(245,158,11,0.14); padding:2px 6px; border-radius:6px;"><i class="fa-solid fa-play"></i> ${formatTimestampMmSs(vp.t)}</span>`;
+                  return '';
+                })()}
               </div>
               <h4 class="rp-mat-card-title">
                 #${idx + 1}: ${safeTitleHtml}

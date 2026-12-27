@@ -18,6 +18,7 @@ import {
 import { shouldResetWeakVaultSyncedKeys } from '../utils/loadingStability.ts';
 import { isKnownStaticHost } from '../core/config.ts';
 import { buildMasteryDrillPassage, isCommonWeakVaultWord, stripRedundantWeakSourcePrefix } from '../utils/enterpriseHelpers.ts';
+import { normalizeScorecardDrillWords } from '../utils/uxEnhancements.ts';
 
 const getActiveViewName = () => (typeof window.currentActiveViewName === 'string' && window.currentActiveViewName ? window.currentActiveViewName : (portalState.activeTab || ''));
 
@@ -2522,6 +2523,143 @@ window.launchWeakOutlinesCustomDrill = function() {
         startTestTimer(0);
         const inputBox = document.getElementById('test-user-input');
         if (inputBox) setTimeout(() => inputBox.focus(), 60);
+    };
+
+function recordWeakDrillCreditInPlanner(wordCount) {
+        try {
+            const st = getStudyPlannerState();
+            const todayIdx = new Date().getDay();
+            const dayKey = String(todayIdx);
+            if (!st.customTasksByDay || typeof st.customTasksByDay !== 'object') st.customTasksByDay = {};
+            if (!st.completedMap || typeof st.completedMap !== 'object') st.completedMap = {};
+            const todayTasks = Array.isArray(st.customTasksByDay[dayKey]) ? st.customTasksByDay[dayKey] : [];
+            const taskId = 'scorecard_weak_drill_auto';
+            const exists = todayTasks.find((t) => t && t.id === taskId);
+            if (!exists) {
+                todayTasks.push({
+                    id: taskId,
+                    icon: 'fa-bolt',
+                    color: '#d97706',
+                    title: `60s Weak Words Drill (${wordCount} word${wordCount === 1 ? '' : 's'})`,
+                    actionView: 'weak-vault',
+                    isCustom: true
+                });
+                st.customTasksByDay[dayKey] = todayTasks;
+            }
+            const compKey = `${st.track}_d${todayIdx}_${taskId}`;
+            st.completedMap[compKey] = true;
+            saveStudyPlannerState(st);
+        } catch (_e) {}
+    }
+
+window.launchScorecardMistakeDrillFromBtn = function(btn) {
+        try {
+            const raw = btn && btn.getAttribute ? btn.getAttribute('data-drill-words') : '';
+            const parsed = raw ? JSON.parse(raw) : [];
+            window.launchScorecardMistakeDrill(parsed);
+        } catch (_e) {
+            window.launchScorecardMistakeDrill([]);
+        }
+    };
+
+window.launchScorecardMistakeDrill = function(rawWords) {
+        const cleanWords = normalizeScorecardDrillWords(rawWords, 14);
+        if (cleanWords.length === 0) {
+            if (typeof showToast === 'function') showToast('No specific mistake words found for a drill.', 'info');
+            return;
+        }
+        const compModal = document.getElementById('comparison-modal');
+        if (compModal) {
+            compModal.classList.add('hidden');
+            compModal.style.display = 'none';
+        }
+        if (typeof window.requestExamNativeFullscreen === 'function') {
+            window.requestExamNativeFullscreen(true);
+        }
+
+        const drillPlan = buildMasteryDrillPassage(cleanWords, { excludeCommonWords: false, minSentences: 5 });
+        const words = drillPlan.focusWords.length > 0 ? drillPlan.focusWords : cleanWords;
+        const passage = drillPlan.passage;
+
+        if (typeof window.captureOriginTabForModal === 'function') window.captureOriginTabForModal('weak-vault');
+        else window.lastOriginTabBeforeTest = portalState.activeTab || 'weak-vault';
+        if (typeof window.resetViewerAndExamScrollPositions === 'function') window.resetViewerAndExamScrollPositions();
+
+        window.isCountUpTimerMode = false;
+        window.currentActiveExamRuleTitle = '60s Scorecard Mistake Drill';
+        window.currentActivePassageTitle = `60s Mistake Drill (${words.slice(0, 5).join(', ')})`;
+        portalState.currentExamName = 'Weak Vault — 60-Second Scorecard Revision Drill';
+        portalState.currentReferenceText = passage;
+        window.fullMasterPassageText = passage;
+        window.__originalModalRefPlainText = passage;
+        portalState.testDurationMinutes = 1;
+        portalState.testBackspaces = 0;
+        portalState.testStartTime = Date.now();
+        portalState.isTestPaused = false;
+        portalState.isTypingTimerStarted = false;
+        window.currentExamRules = {
+            examDisplayName: '60s Scorecard Mistake Drill',
+            timeLimit: 1,
+            wordCountRule: '1word',
+            backspaceMode: 'on',
+            highlightMode: 'on',
+            autoScrollMode: 'on'
+        };
+
+        const titleEl = document.getElementById('test-modal-title');
+        if (titleEl) titleEl.textContent = portalState.currentExamName;
+        configureActiveTestModalChrome('learning_exercise');
+
+        const escDrill = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const focusSetLower = new Set(words.map((w) => String(w || '').toLowerCase()));
+        const highlightedPassageHtml = passage
+            .split(/(\b[A-Za-z0-9'-]+\b)/)
+            .map((tok) => (focusSetLower.has(tok.toLowerCase()) ? `<span class="rp-drill-focus-word">${escDrill(tok)}</span>` : escDrill(tok)))
+            .join('');
+
+        const initDrillFont = parseInt(portalState.currentPassageFontSize, 10) || 17;
+        const sharedDrillFontFamily = "'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif";
+        portalState.currentTestFontSize = initDrillFont;
+        portalState.currentMasterFontSize = initDrillFont;
+        portalState.currentUserFontSize = initDrillFont;
+
+        const mainBody = document.getElementById('test-main-body-container');
+        if (mainBody) {
+            mainBody.innerHTML = `
+                <div class="rp-typing-equal-split rp-drill-compact-split">
+                    <div id="test-reference-display">
+                        <div class="rp-typing-pane-head" style="background: rgba(217,119,6,0.1); border-bottom: 1px solid rgba(217,119,6,0.28); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; color: var(--secondary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; flex-shrink: 0;">
+                            <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><i class="fa-solid fa-bolt" style="color: #d97706; margin-right: 4px;"></i> 60s Drill: <strong style="color: var(--primary);">${escDrill(words.slice(0, 8).join(', '))}</strong></span>
+                            <span class="mono-num" style="font-size: 11px; color: #b45309; font-weight: 800;">Counts toward today's 7-Day Planner ✓</span>
+                        </div>
+                        <div id="test-material-passage-text" style="flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); padding: 12px 16px; border-radius: 10px; font-family: ${sharedDrillFontFamily}; font-size: ${initDrillFont}px; line-height: 1.65; user-select: none; white-space: pre-wrap;">${highlightedPassageHtml}</div>
+                    </div>
+                    <div class="rp-typing-input-pane">
+                        <div class="rp-typing-pane-head" style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px; flex-wrap: wrap;">
+                            <span><i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Your 60-Second Revision Area</span>
+                            <span class="rp-typing-start-hint" style="font-size: 11px;">1:00 timer starts on first keystroke</span>
+                        </div>
+                        <textarea id="test-user-input" class="form-control" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" style="flex: 1; font-family: ${sharedDrillFontFamily}; font-size: ${initDrillFont}px; line-height: 1.65; padding: 12px 14px;" placeholder="Type these exact mistake words for 60 seconds..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)"></textarea>
+                    </div>
+                </div>
+            `;
+        }
+        const activeModal = document.getElementById('active-test-modal');
+        if (activeModal) {
+            activeModal.classList.remove('hidden');
+            activeModal.style.display = 'flex';
+            if (typeof window.enterImmersiveFullscreenLock === 'function') {
+                window.enterImmersiveFullscreenLock('active-test-modal');
+            }
+        }
+        recordWeakDrillCreditInPlanner(words.length);
+        updateLiveTypingStatusBar('Ready');
+        startTestTimer(1);
+        const inputBox = document.getElementById('test-user-input');
+        if (inputBox) setTimeout(() => inputBox.focus(), 60);
+        if (typeof showToast === 'function') {
+            showToast(`60s Weak Vault drill started (${words.length} words) & logged in your 7-Day Planner!`, 'success');
+        }
     };
 
 export const STUDY_PLANNER_STORAGE_KEY = 'rp_skill_weekly_study_planner_v1';

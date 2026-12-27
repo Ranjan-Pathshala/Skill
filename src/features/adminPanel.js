@@ -33,6 +33,7 @@ import {
   sanitizeLiveClassUrl,
   summarizeStaffAccountability
 } from '../utils/onlineOpsHelpers.ts';
+import { evaluateEmailQuotaAlert } from '../utils/uxEnhancements.ts';
 
 const loadShorthandPadsFromServer = (...args) => (typeof window.loadShorthandPadsFromServer === 'function' ? window.loadShorthandPadsFromServer(...args) : undefined);
 
@@ -8194,6 +8195,20 @@ export function refreshFreeHostQuotaBar(forceLive = false) {
       meterPct.style.color = qColor;
       meterFill.style.width = `${pctLeft}%`;
       meterFill.style.background = qColor;
+    }
+
+    const quotaAlert = evaluateEmailQuotaAlert(mailRem, 35, 60);
+    const quotaWarnBanner = document.getElementById('admin-email-quota-warning-banner');
+    const quotaWarnText = document.getElementById('admin-email-quota-warning-text');
+    if (quotaWarnBanner) {
+      quotaWarnBanner.style.display = quotaAlert.showBanner ? 'flex' : 'none';
+      const isCrit = quotaAlert.level === 'critical';
+      quotaWarnBanner.style.background = isCrit ? 'rgba(220,38,38,0.09)' : 'rgba(245,158,11,0.12)';
+      quotaWarnBanner.style.borderColor = isCrit ? 'rgba(220,38,38,0.38)' : 'rgba(245,158,11,0.45)';
+      quotaWarnBanner.style.borderLeftColor = isCrit ? '#dc2626' : '#d97706';
+      if (quotaWarnText && quotaAlert.showBanner) {
+        quotaWarnText.innerHTML = `<i class="fa-solid ${isCrit ? 'fa-triangle-exclamation' : 'fa-envelope'}" style="color:${isCrit ? '#dc2626' : '#d97706'}; margin-right:6px;"></i>${escapeHtml(quotaAlert.message)}`;
+      }
     }
 
     const expectedVer = window.EXPECTED_BACKEND_SCHEMA_VERSION || '';

@@ -28,6 +28,8 @@ import { HINDI_SELFCHECK_SAMPLES, applyTypingExamDisciplineOverrides, checkHindi
 import { getHindiLayoutSummary, normalizeHindiKeyboardLayout, remapHindiKey } from '../utils/hindiKeyboardRemapper.ts';
 import { computeSscMistakeBreakdown } from '../utils/sscMistakeBreakdown.ts';
 import { computeScorecardPreviousDelta, formatSignedDelta } from '../utils/scorecardDelta.ts';
+import { buildDynamicEvalRulePresets, normalizeScorecardDrillWords } from '../utils/uxEnhancements.ts';
+import { buildEvalRuleComparisonRows, computeWeakKeyHeatmap } from '../utils/featurePack2026.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -401,9 +403,57 @@ export async function initTypingTestWizard() {
       portalState.selectedTypingExam = null;
       portalState.selectedTypingDate = null;
       portalState.selectedTypingPassage = null;
+      renderTypingRuleQuickPresets();
       _setTypingWizardCentreBadge('Step 1 of 5', false);
       updateTypingWizardStepPills(1);
     }
+
+export function renderTypingRuleQuickPresets() {
+      const wrap = document.getElementById('typing-rule-quick-presets-wrap');
+      const box = document.getElementById('typing-rule-quick-presets');
+      if (!wrap || !box) return;
+      const presets = buildDynamicEvalRulePresets(portalState.allEvaluationRules, 8);
+      if (!presets.length) {
+        wrap.style.display = 'none';
+        box.innerHTML = '';
+        return;
+      }
+      wrap.style.display = 'block';
+      box.innerHTML = presets.map((p) => {
+        const safeName = escapeHtml(p.displayName);
+        const safeSum = escapeHtml(p.summary);
+        const argName = escapeHtml(p.displayName).replace(/'/g, '&#39;');
+        const argMed = escapeHtml(p.medium).replace(/'/g, '&#39;');
+        return `<button type="button" class="btn btn-secondary btn-sm" style="padding:5px 10px; font-size:11px; font-weight:800; display:inline-flex; flex-direction:column; align-items:flex-start; gap:1px; line-height:1.25; border-color:rgba(37,99,235,0.28);" onclick="window.applyTypingRuleQuickPreset('${argName}', '${argMed}')" title="Use your configured rule: ${safeName} (${safeSum})">
+          <span style="color:var(--secondary);">${safeName}</span>
+          <span style="font-size:10px; font-weight:600; color:var(--text-muted);">${safeSum}</span>
+        </button>`;
+      }).join('');
+    }
+window.renderTypingRuleQuickPresets = renderTypingRuleQuickPresets;
+
+export function applyTypingRuleQuickPreset(displayName, medium) {
+      const targetName = String(displayName || '').trim();
+      if (!targetName) return;
+      const targetMed = String(medium || 'English').trim();
+      const mediumSelect = document.getElementById('typing-select-medium');
+      if (mediumSelect) mediumSelect.value = targetMed;
+      onTypingMediumSelected();
+      const examSelect = document.getElementById('typing-select-exam');
+      if (examSelect) {
+        const matchOpt = Array.from(examSelect.options).find(
+          (o) => String(o.value || '').trim().toLowerCase() === targetName.toLowerCase(),
+        );
+        if (matchOpt) {
+          examSelect.value = matchOpt.value;
+          onTypingExamSelected();
+          if (typeof showToast === 'function') {
+            showToast(`Loaded your rule: ${matchOpt.value}`, 'success');
+          }
+        }
+      }
+    }
+window.applyTypingRuleQuickPreset = applyTypingRuleQuickPreset;
 
 export function onTypingMediumSelected() {
       const mediumSelect = document.getElementById('typing-select-medium');
@@ -3382,6 +3432,16 @@ export function renderWords(debounced = false, preserveWindow = false) {
     const summaryBadge = document.getElementById('words-count-summary-badge');
     if (summaryBadge) {
       summaryBadge.textContent = `${totalWordsCount.toLocaleString()} Word${totalWordsCount === 1 ? '' : 's'}`;
+    }
+    const wordsSavedBtn = document.getElementById('words-saved-toggle-btn');
+    if (wordsSavedBtn) {
+      try {
+        const rawSb = JSON.parse(localStorage.getItem('rp_saved_bookmarks_v1') || '[]');
+        const savedWordsCount = Array.isArray(rawSb)
+          ? rawSb.filter((k) => String(k || '').startsWith('words:')).length
+          : 0;
+        wordsSavedBtn.innerHTML = `<i class="fa-solid fa-bookmark"></i> Saved${savedWordsCount > 0 ? ` (${savedWordsCount})` : ''}`;
+      } catch (_sbErr) {}
     }
     const jumpInput = document.getElementById('words-jump-input');
     if (jumpInput) {
@@ -7373,6 +7433,32 @@ export function renderTestHistoryTable() {
         </span>
       </div>`;
 
+    const rowHistDelta = (() => {
+      try {
+        const rExamName = String(examName || '');
+        const rTitle = String(exerciseName || '');
+        const rWpm = parseFloat(useTimeToggle ? dualSpeed.userNetWpm : dualSpeed.adminNetWpm) || 0;
+        const rAcc = Number.isFinite(accuracy) ? accuracy : 0;
+        const rMistakes = Number(h.WrongTyped ?? h.wrongTyped ?? h.TotalMistakes ?? 0) || 0;
+        return computeScorecardPreviousDelta({
+          id: String(h.HistoryID || h.historyId || h.TestID || h.testId || ''),
+          attemptToken: String(h.attemptToken || h.AttemptToken || ''),
+          materialId: String(h.materialId || h.MaterialID || ''),
+          title: rTitle,
+          examName: rExamName,
+          examCategory: rExamName.toLowerCase().includes('pitman') ? 'pitman' : ((rExamName.toLowerCase().includes('audio') || rExamName.toLowerCase().includes('steno')) ? 'audio' : 'typing'),
+          date: String(h.Date || h.date || ''),
+          submittedTime: String(h.submissionTime || h.SubmissionTime || ''),
+          wpm: rWpm,
+          accuracy: rAcc,
+          mistakes: rMistakes,
+        }, Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : []);
+      } catch (_hdErr) { return null; }
+    })();
+    const rowTrendBadge = (rowHistDelta && rowHistDelta.matchType === 'same-test' && rowHistDelta.wpmDelta !== 0)
+      ? `<span class="mono-num" title="vs previous attempt on same passage" style="display:inline-flex; align-items:center; gap:2px; margin-left:5px; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:800; background:${rowHistDelta.isWpmImproved ? 'rgba(16,185,129,0.14)' : 'rgba(239,68,68,0.12)'}; color:${rowHistDelta.isWpmImproved ? '#047857' : '#b91c1c'};">${rowHistDelta.isWpmImproved ? '▲' : '▼'} ${escapeHtml(formatSignedDelta(rowHistDelta.wpmDelta, ''))}</span>`
+      : '';
+
     const stBg = status === 'PASSED' ? 'var(--success)' : 'var(--danger)';
     html += `
       <tr>
@@ -7382,7 +7468,7 @@ export function renderTestHistoryTable() {
           ${exerciseSubLine}
         </td>
         <td style="white-space:nowrap;"><strong style="color: var(--success);">${escapeHtml(correctWords)}</strong> / ${escapeHtml(totalWords || '-')}</td>
-        <td>${combinedSpeedCell}</td>
+        <td>${combinedSpeedCell}${rowTrendBadge}</td>
         <td style="white-space:nowrap;"><strong>${escapeHtml(accuracy)}%</strong></td>
         <td style="white-space:nowrap;"><span class="role-badge" style="background: ${stBg};">${safeStatus}</span></td>
         <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary rp-view-material-btn" style="white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})">View Scorecard</button></td>
@@ -9290,7 +9376,10 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
           `;
         })()}
 
-        ${topStats.highestMistakeWordsCount > 0 ? `
+        ${topStats.highestMistakeWordsCount > 0 ? (() => {
+          const drillWords = normalizeScorecardDrillWords(topStats.repeatedMistakeWordsList || topStats.topRepeatedMistakeWords, 14);
+          const drillJsonAttr = escapeHtml(JSON.stringify(drillWords));
+          return `
         <!-- DEDICATED SECTION: HIGHEST MISTAKE WORDS (ONLY WORDS WHERE LOWER MISTAKE WAS SKIPPED) -->
         <div id="highest-mistake-words-section-card" class="rp-sc-panel-card" style="border-left: 4px solid #d97706; padding: 12px 16px;">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-width: 0; max-width: 100%;">
@@ -9301,12 +9390,42 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
                 <div style="font-size: 11.5px; color: var(--text-muted); font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; word-break: break-word;">Words with 2+ simultaneous mistakes where a lower mistake was skipped (${escapeHtml(topStats.topRepeatedMistakeWords)})</div>
               </div>
             </div>
-            <div class="mono-num" style="font-size: 20px; font-weight: 900; color: #b45309; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(217, 119, 6, 0.34); padding: 4px 14px; border-radius: 8px; min-width: 52px; text-align: center; flex-shrink: 0;">
-              ${topStats.highestMistakeWordsCount}
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0;">
+              ${drillWords.length > 0 ? `
+              <button type="button" id="btn-scorecard-weak-drill" class="btn btn-sm" style="background:#d97706; color:#fff; border:none; font-weight:800; padding:6px 12px; border-radius:8px; font-size:11.5px;" data-drill-words="${drillJsonAttr}" onclick="window.launchScorecardMistakeDrillFromBtn && window.launchScorecardMistakeDrillFromBtn(this)">
+                <i class="fa-solid fa-bolt"></i> Practice 60s Drill
+              </button>` : ''}
+              <div class="mono-num" style="font-size: 20px; font-weight: 900; color: #b45309; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(217, 119, 6, 0.34); padding: 4px 14px; border-radius: 8px; min-width: 52px; text-align: center; flex-shrink: 0;">
+                ${topStats.highestMistakeWordsCount}
+              </div>
             </div>
           </div>
-        </div>
-        ` : ''}
+        </div>`;
+        })() : ''}
+
+        ${(() => {
+          const hm = computeWeakKeyHeatmap(refText || '', userText || '', 8);
+          if (!hm || hm.totalMisses <= 0 || hm.keys.length === 0) return '';
+          const drillTokens = hm.topKeys.map((k) => k.repeat(3)).concat(hm.topKeys.slice(0, 3).map((k) => `${k}a${k}`));
+          const drillJson = escapeHtml(JSON.stringify(drillTokens));
+          const keyChips = hm.keys.map((item) => {
+            const alpha = Math.min(0.95, 0.25 + (item.misses / Math.max(1, hm.keys[0].misses)) * 0.7);
+            return `<span title="${escapeHtml(item.finger)} — ${item.misses} miss${item.misses === 1 ? '' : 'es'}" style="display:inline-flex; flex-direction:column; align-items:center; min-width:44px; padding:5px 7px; border-radius:8px; border:1px solid rgba(220,38,38,${(alpha * 0.55).toFixed(2)}); background:rgba(239,68,68,${(alpha * 0.16).toFixed(2)});"><strong class="mono-num" style="font-size:13px; color:#991b1b;">${escapeHtml(item.key)}</strong><span style="font-size:9.5px; font-weight:700; color:var(--text-muted);">${escapeHtml(item.finger)}</span><span class="mono-num" style="font-size:9px; font-weight:800; color:#dc2626;">×${item.misses}</span></span>`;
+          }).join('');
+          const fingerBars = hm.fingers.slice(0, 4).map((f) => `<div style="display:flex; align-items:center; gap:8px; font-size:11px;"><span style="min-width:68px; font-weight:700; color:var(--secondary);">${escapeHtml(f.finger)}</span><div style="flex:1; height:6px; border-radius:999px; background:rgba(148,163,184,0.22); overflow:hidden;"><div style="height:100%; width:${Math.max(8, f.sharePct)}%; background:#ef4444; border-radius:999px;"></div></div><span class="mono-num" style="min-width:34px; text-align:right; font-weight:800; color:#b91c1c;">${f.sharePct}%</span></div>`).join('');
+          return `
+        <div id="scorecard-weak-key-heatmap-card" class="rp-sc-panel-card" style="border-left: 4px solid #ef4444; padding: 12px 16px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+            <div>
+              <h4 style="margin:0; font-size:13.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-keyboard" style="color:#ef4444;"></i> Weak Keys &amp; Finger Heatmap</h4>
+              <div style="font-size:11.5px; color:var(--text-muted); font-weight:600; margin-top:2px;">Detected ${hm.totalMisses} character slip${hm.totalMisses === 1 ? '' : 's'} — target these keys to boost accuracy fast.</div>
+            </div>
+            <button type="button" class="btn btn-sm" style="background:#dc2626; color:#fff; border:none; font-weight:800; padding:6px 12px; border-radius:8px; font-size:11.5px;" data-drill-words="${drillJson}" onclick="window.launchScorecardMistakeDrillFromBtn && window.launchScorecardMistakeDrillFromBtn(this)"><i class="fa-solid fa-bullseye"></i> Drill Weak Keys</button>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">${keyChips}</div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap:6px 16px;">${fingerBars}</div>
+        </div>`;
+        })()}
 
         ${(!isStrictAudioComparison && isPitmanComparison && resolvedPitmanDisplaySrc) ? `
         <!-- PITMAN SHORTHAND PLATE IMAGE (PITMAN EXAM ONLY) -->
@@ -12923,5 +13042,54 @@ window.populateEphemeralPresetRulesDropdown = function() {
 
     paintEphemeralCards();
   };
+
+window.openTypingRulesCompareModal = function() {
+  const rows = buildEvalRuleComparisonRows(portalState.allEvaluationRules);
+  let modal = document.getElementById('rp-rules-compare-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'rp-rules-compare-modal';
+    modal.className = 'modal-overlay';
+    modal.style.cssText = 'position:fixed; inset:0; z-index:9999; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(15,23,42,0.58);';
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+    document.body.appendChild(modal);
+  }
+  const bodyHtml = rows.length === 0
+    ? '<p style="margin:0; font-size:13px; color:var(--text-muted);">No configured typing evaluation rules found yet.</p>'
+    : `<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:12px;">
+        <thead>
+          <tr style="background:var(--background); text-align:left; border-bottom:2px solid var(--border);">
+            <th style="padding:8px 10px;">Rule Name</th>
+            <th style="padding:8px 10px;">Time</th>
+            <th style="padding:8px 10px;">Backspace</th>
+            <th style="padding:8px 10px;">Grace %</th>
+            <th style="padding:8px 10px;">Word Formula</th>
+            <th style="padding:8px 10px;">Passing</th>
+            <th style="padding:8px 10px;">Punctuation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((r) => `<tr style="border-bottom:1px solid var(--border);">
+            <td style="padding:8px 10px; font-weight:800; color:var(--secondary);">${escapeHtml(r.name)}</td>
+            <td style="padding:8px 10px;" class="mono-num">${escapeHtml(r.timeLimit)}</td>
+            <td style="padding:8px 10px;">${escapeHtml(r.backspace)}</td>
+            <td style="padding:8px 10px;" class="mono-num">${escapeHtml(r.gracePct)}</td>
+            <td style="padding:8px 10px;">${escapeHtml(r.wordFormula)}</td>
+            <td style="padding:8px 10px; font-weight:700;" class="mono-num">${escapeHtml(r.passing)}</td>
+            <td style="padding:8px 10px;">${escapeHtml(r.punctuation)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table></div>`;
+  modal.innerHTML = `<div class="card" style="width:100%; max-width:860px; max-height:85vh; overflow:auto; padding:18px 20px; border-radius:14px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+      <div>
+        <h3 style="margin:0; font-size:16px; color:var(--secondary);"><i class="fa-solid fa-scale-balanced" style="color:var(--primary);"></i> Compare Your Evaluation Rules (Read-Only)</h3>
+        <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">Side-by-side preview of your existing configured rules — nothing is edited or overwritten.</div>
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('rp-rules-compare-modal')?.remove()"><i class="fa-solid fa-xmark"></i> Close</button>
+    </div>
+    ${bodyHtml}
+  </div>`;
+};
 
 

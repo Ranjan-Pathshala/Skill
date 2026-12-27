@@ -23,6 +23,97 @@ import { computeTotalActiveStudySeconds } from '../utils/performanceHelpers.ts';
 import { prewarmPdfJs } from '../utils/lazyScripts.ts';
 import { ensureAdminViewMounted, isAdminViewMounted, prewarmAdminViewChunk } from '../templates/mountShell.ts';
 import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage } from '../utils/loadingStability.ts';
+import { evaluatePasswordStrength } from '../utils/uxEnhancements.ts';
+
+let _mfaResendCountdownTimer = null;
+let _mfaResendRemainingSec = 0;
+
+function stopMfaResendCountdown() {
+  if (_mfaResendCountdownTimer) {
+    clearInterval(_mfaResendCountdownTimer);
+    _mfaResendCountdownTimer = null;
+  }
+  _mfaResendRemainingSec = 0;
+  const btn = document.getElementById('btn-resend-mfa-otp');
+  if (btn) {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Resend OTP';
+  }
+}
+
+export function startMfaResendCountdown(seconds = 45) {
+  stopMfaResendCountdown();
+  const btn = document.getElementById('btn-resend-mfa-otp');
+  if (!btn) return;
+  _mfaResendRemainingSec = Math.max(1, Number(seconds) || 45);
+  const paint = () => {
+    const b = document.getElementById('btn-resend-mfa-otp');
+    if (!b) {
+      stopMfaResendCountdown();
+      return;
+    }
+    if (_mfaResendRemainingSec <= 0) {
+      stopMfaResendCountdown();
+      return;
+    }
+    b.disabled = true;
+    b.innerHTML = `<i class="fa-solid fa-clock"></i> Resend in ${_mfaResendRemainingSec}s`;
+  };
+  paint();
+  _mfaResendCountdownTimer = setInterval(() => {
+    _mfaResendRemainingSec -= 1;
+    paint();
+  }, 1000);
+}
+
+export function updatePasswordStrengthIndicator(password, meterId) {
+  const wrap = document.getElementById(meterId);
+  if (!wrap) return;
+  const res = evaluatePasswordStrength(password);
+  if (!res.score) {
+    wrap.style.display = 'none';
+    return;
+  }
+  wrap.style.display = 'block';
+  const lbl = document.getElementById(`${meterId}-label`);
+  const hint = document.getElementById(`${meterId}-hint`);
+  const bar = document.getElementById(`${meterId}-bar`);
+  if (lbl) {
+    lbl.textContent = res.label;
+    lbl.style.color = res.color;
+  }
+  if (hint) hint.textContent = res.hint;
+  if (bar) {
+    bar.style.width = `${res.percent}%`;
+    bar.style.background = res.color;
+  }
+}
+if (typeof window !== 'undefined') {
+  window.updatePasswordStrengthIndicator = updatePasswordStrengthIndicator;
+}
+
+export function editEmailFromMfaScreen() {
+  stopMfaResendCountdown();
+  const st = _pendingMfaLoginState;
+  const emailEl = document.getElementById('signup-email');
+  const nameEl = document.getElementById('signup-name');
+  const mobileEl = document.getElementById('signup-mobile');
+  if (st) {
+    if (nameEl && !nameEl.value && st.name) nameEl.value = st.name;
+    if (mobileEl && !mobileEl.value && st.mobile) mobileEl.value = String(st.mobile).replace(/\D/g, '').slice(-10);
+    if (emailEl && st.email) emailEl.value = st.email;
+  }
+  switchAuthTab('signup');
+  setTimeout(() => {
+    if (emailEl) {
+      emailEl.focus();
+      try { emailEl.select(); } catch (_e) {}
+    }
+  }, 60);
+}
+if (typeof window !== 'undefined') {
+  window.editEmailFromMfaScreen = editEmailFromMfaScreen;
+}
 
 const switchHelpTabSection = (...args) => (typeof window.switchHelpTabSection === 'function' ? window.switchHelpTabSection(...args) : undefined);
 
@@ -1370,6 +1461,10 @@ export function openMfaVerificationScreen(stateObj) {
       if (skipBtn) {
         skipBtn.style.display = (!isSignup && !isStaff2fa && stateObj.pendingUser) ? 'block' : 'none';
       }
+      const editEmailBtn = document.getElementById('btn-mfa-edit-email');
+      if (editEmailBtn) {
+        editEmailBtn.style.display = isSignup ? 'inline-flex' : 'none';
+      }
 
       if (otpIn) {
         otpIn.value = '';
@@ -1395,6 +1490,11 @@ export function openMfaVerificationScreen(stateObj) {
       if (signupErrEl) {
         signupErrEl.style.display = 'none';
         signupErrEl.textContent = '';
+      }
+      if (!emailDone) {
+        startMfaResendCountdown(45);
+      } else {
+        stopMfaResendCountdown();
       }
       switchAuthTab('mfa');
     }
@@ -2401,14 +2501,22 @@ export async function handleMfaVerifySubmit(e) {
 
 export async function resendMfaOtpCode() {
       if (!_pendingMfaLoginState) return;
+      if (_mfaResendRemainingSec > 0) {
+        showToast(`Please wait ${_mfaResendRemainingSec}s before requesting another OTP.`);
+        return;
+      }
+      startMfaResendCountdown(45);
       const res = await apiCall('sendMfaOtp', {
         userId: _pendingMfaLoginState.userId,
         email: _pendingMfaLoginState.email || _pendingMfaLoginState.identifier,
         mobile: _pendingMfaLoginState.mobile || '',
         identifier: _pendingMfaLoginState.identifier
       });
+      if (res && res.success === false) {
+        stopMfaResendCountdown();
+      }
       const fallbackHint = document.getElementById('mfa-fallback-code-hint');
-      if (fallbackHint && res) {
+      if (fallbackHint && res && res.success !== false) {
         fallbackHint.style.display = 'block';
         fallbackHint.innerHTML = `<i class="fa-solid fa-envelope-circle-check"></i> Fresh 6-digit Email OTP dispatched to <strong>${window.escapeHtml(_pendingMfaLoginState.email || _pendingMfaLoginState.identifier)}</strong>. Please check your inbox.`;
       }
@@ -2427,6 +2535,7 @@ export function resetForgetPasswordFlow() {
       if (otpBox) otpBox.style.display = 'none';
       if (otpInput) otpInput.value = '';
       if (newPassInput) newPassInput.value = '';
+      updatePasswordStrengthIndicator('', 'forget-password-strength');
       if (hintEl) hintEl.style.display = 'none';
       if (submitBtn) {
         submitBtn.innerHTML = '<i class="fa-solid fa-envelope-circle-check"></i> Send 2FA Verification OTP';

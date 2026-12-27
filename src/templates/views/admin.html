@@ -35,6 +35,11 @@
     </div>
   </div>
 
+  <div id="admin-email-quota-warning-banner" role="alert" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: rgba(220,38,38,0.09); border: 1px solid rgba(220,38,38,0.38); border-left: 4px solid #dc2626; padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 12.5px; color: var(--secondary);">
+    <span id="admin-email-quota-warning-text" style="font-weight: 700;"><i class="fa-solid fa-envelope-circle-check" style="color: #dc2626; margin-right: 6px;"></i>Daily email quota is running low.</span>
+    <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 9px; font-size: 11.5px;" onclick="const b=document.getElementById('admin-email-quota-warning-banner');if(b)b.style.display='none';" aria-label="Dismiss email quota alert">&times;</button>
+  </div>
+
   <div class="subtab-bar" id="admin-main-subtab-bar">
     <div class="rp-admin-bar-head">
       <div class="rp-admin-bar-title-group">
@@ -2733,6 +2738,7 @@
           <button type="submit" id="btn-save-live-test" class="btn btn-primary" style="background: #dc2626; border-color: #dc2626;"><i class="fa-solid fa-satellite-dish"></i> <span id="btn-save-live-test-text">Schedule / Save Live Test</span></button>
           <button type="button" id="btn-cancel-edit-live-test" class="btn btn-secondary" style="display: none;" onclick="cancelEditScheduledLiveTest()"><i class="fa-solid fa-xmark"></i> Cancel Edit</button>
           <button type="button" class="btn btn-secondary" onclick="setLiveTestQuickNow()">Fill Start Now (+15 Mins)</button>
+          <button type="button" class="btn btn-secondary" id="btn-check-livetest-readiness" style="border-color: rgba(37,99,235,0.45); color: var(--primary); font-weight: 800;" onclick="window.runLiveTestReadinessCheck && window.runLiveTestReadinessCheck()"><i class="fa-solid fa-clipboard-check"></i> Check Readiness</button>
           <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: #059669; background: rgba(5,150,105,0.08); border: 1px solid rgba(5,150,105,0.3); padding: 6px 11px; border-radius: 8px; cursor: pointer; margin: 0;">
             <input type="checkbox" id="live-test-send-email-now">
             <i class="fa-solid fa-envelope"></i> Email
@@ -2742,6 +2748,7 @@
             <i class="fa-brands fa-telegram"></i> Telegram
           </label>
         </div>
+        <div id="live-test-readiness-box" style="display: none; grid-column: 1 / -1; margin-top: 10px; padding: 10px 13px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); font-size: 12px;"></div>
       </form>
     </div>
 

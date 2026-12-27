@@ -102,6 +102,7 @@ export function registerDefaultShellAndAuthActions(): void {
     'submit-mfa': () => callWinFn('handleMfaVerifySubmit'),
     'skip-mfa-to-dashboard': () => callWinFn('skipLoginEmailVerifyToDashboardLock'),
     'resend-mfa-otp': () => callWinFn('resendMfaOtpCode'),
+    'mfa-edit-email': () => callWinFn('editEmailFromMfaScreen'),
     'toggle-password-visibility': (el, _ev, inputId) => {
       if (inputId) callWinFn('togglePasswordVisibility', inputId, el);
     },
@@ -137,6 +138,23 @@ export function registerDefaultShellAndAuthActions(): void {
       if (!hideBoxId) return;
       const box = document.getElementById(hideBoxId);
       if (box && !box.dataset.locked) box.style.display = 'none';
+    },
+    'input-password-strength': (el, _ev, hideBoxId, meterId) => {
+      if (hideBoxId) {
+        const box = document.getElementById(hideBoxId);
+        if (box && !box.dataset.locked) box.style.display = 'none';
+      }
+      const inp = el as HTMLInputElement;
+      if (meterId) callWinFn('updatePasswordStrengthIndicator', inp.value || '', meterId);
+    },
+    'check-capslock': (el, ev, explicitHintId) => {
+      const keyEv = ev as KeyboardEvent;
+      if (!keyEv || typeof keyEv.getModifierState !== 'function') return;
+      const hintId = explicitHintId || `${el.id}-capslock-hint`;
+      const hintEl = document.getElementById(hintId);
+      if (hintEl) {
+        hintEl.style.display = keyEv.getModifierState('CapsLock') ? 'block' : 'none';
+      }
     },
     'input-digits-10': (el, _ev, hideBoxId) => {
       const inp = el as HTMLInputElement;

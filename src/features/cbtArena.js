@@ -18,6 +18,7 @@ import { getPunctRuleModeLabel } from '../utils/evaluationEngine.ts';
 import { computeBatchAndAllIndiaPercentile, computeCbtSectionTimeAnalytics } from '../utils/enterpriseHelpers.ts';
 import { readFileAsTextSafe } from '../utils/fileReadHelpers.ts';
 import { isKnownStaticHost } from '../core/config.ts';
+import { computeCbtTimeBudget, matchesCbtPaletteFilter } from '../utils/featurePack2026.ts';
 import {
   CBT_PRE_EXAM_BLUEPRINTS,
   generateBilingualCbtCsvTemplate,
@@ -1934,6 +1935,30 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           const s = safeSecs % 60;
           tEl.innerText = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
         }
+        const budgetEl = document.getElementById('cbt-time-budget-pill');
+        if (budgetEl && portalState.activeCbtTest && Array.isArray(portalState.activeCbtTest.questions)) {
+          const totalQ = portalState.activeCbtTest.questions.length;
+          const ansQ = Object.values(cbtQuestionStatus || {}).filter((st) => st === 'answered' || st === 'answered_review').length;
+          const durSec = Math.max(safeSecs, (Number(portalState.activeCbtTest.durationMinutes) || 20) * 60);
+          const bud = computeCbtTimeBudget(totalQ, ansQ, safeSecs, durSec);
+          if (bud.label) {
+            budgetEl.style.display = 'inline-flex';
+            budgetEl.textContent = bud.label;
+            if (bud.status === 'tight') {
+              budgetEl.style.background = 'rgba(220,38,38,0.22)';
+              budgetEl.style.color = '#fecaca';
+              budgetEl.style.borderColor = 'rgba(248,113,113,0.45)';
+            } else if (bud.status === 'ahead') {
+              budgetEl.style.background = 'rgba(16,185,129,0.2)';
+              budgetEl.style.color = '#a7f3d0';
+              budgetEl.style.borderColor = 'rgba(52,211,153,0.45)';
+            } else {
+              budgetEl.style.background = 'rgba(56,189,248,0.16)';
+              budgetEl.style.color = '#bae6fd';
+              budgetEl.style.borderColor = 'rgba(56,189,248,0.38)';
+            }
+          }
+        }
       };
 
       // Immediately paint initial timer before first 1-second interval tick
@@ -2879,6 +2904,9 @@ export async function submitCbtExam(forceAutoSubmit = false) {
                 <button type="button" class="btn btn-primary" onclick="if(window._lastSubmittedCbtRecord && typeof window.openTestComparison==='function') window.openTestComparison(window._lastSubmittedCbtRecord);">
                   <i class="fa-solid fa-file-invoice"></i> View Official CBT Scorecard
                 </button>
+                ${(wrong + unattempted) > 0 ? `<button type="button" class="btn" style="background:#d97706; color:#fff; border:none; font-weight:800;" onclick="window.launchCbtMistakesOnlyRetest && window.launchCbtMistakesOnlyRetest();">
+                  <i class="fa-solid fa-rotate-right"></i> Re-Test Wrong &amp; Skipped (${wrong + unattempted})
+                </button>` : ''}
                 <button type="button" class="btn btn-success" onclick="if(window._lastSubmittedCbtRecord && typeof window.triggerSubmittedCbtPdf==='function') window.triggerSubmittedCbtPdf('download');">
                   <i class="fa-solid fa-file-pdf"></i> Download CBT PDF (With Solutions)
                 </button>
@@ -4625,6 +4653,11 @@ window.renderCbtPalette = function() {
         return;
       }
 
+      const activePalFilter = window._rpCbtPaletteFilter || 'all';
+      if (!matchesCbtPaletteFilter(st, activePalFilter)) {
+        return;
+      }
+
       const isSecSubmitted = window.cbtSubmittedSectionsSet.has(qSec.toLowerCase());
       const isSecExpired = portalState.activeCbtTest.cbtTimerMode === 'sectional' && cbtSectionTimersMap[qSec] !== undefined && cbtSectionTimersMap[qSec] <= 0;
       const isOtherSecLocked = isSecSubmitted || isSecExpired || (strictLock && !isCurSec);
@@ -4634,7 +4667,9 @@ window.renderCbtPalette = function() {
       const disabledAttr = isOtherSecLocked ? 'disabled aria-disabled="true"' : '';
       palButtonsHtml.push(`<button type="button" class="rp-cbt-pal-btn ${shapeClass}${activeCls}" ${disabledAttr} onclick="jumpToCbtQuestion(${idx})" title="${isOtherSecLocked ? 'Locked — submit current section first' : `Q${idx + 1} (${escapeHtml(qSec)})`}" style="background: ${bg}; color: ${txtCol}; border: ${borderStyle}; font-weight: 800; font-size: 12px; cursor: ${isOtherSecLocked ? 'not-allowed' : 'pointer'}; opacity: ${isOtherSecLocked ? '0.42' : '1'}; position: relative;">${idx + 1}<sup style="font-size:8px;">${confDot}</sup></button>`);
     });
-    grid.innerHTML = palButtonsHtml.join('');
+    grid.innerHTML = palButtonsHtml.length > 0
+      ? palButtonsHtml.join('')
+      : '<div style="grid-column:1/-1; font-size:11px; color:var(--text-muted); text-align:center; padding:10px 4px;">No questions match this filter.</div>';
     if (typeof window.updateCbtFlaggedReviewButton === 'function') {
       window.updateCbtFlaggedReviewButton(cbtQuestionStatus, activeCbtQIndex, portalState.activeCbtTest.questions, strictLock, curSec);
     }
@@ -5270,3 +5305,122 @@ window.deleteRevisionItem = function(src, idx, skipConfirm = false) {
 export function removeUselessPreTranscribeToolbars() {
     document.querySelectorAll('.rp-pre-transcribe-toolbar').forEach(el => el.remove());
   }
+
+// #12 Palette status filter setter
+window._rpCbtPaletteFilter = 'all';
+window.setCbtPaletteFilter = function(filter) {
+  window._rpCbtPaletteFilter = String(filter || 'all');
+  document.querySelectorAll('.rp-cbt-pal-filter-btn').forEach((btn) => {
+    const isAct = btn.getAttribute('data-pal-filter') === window._rpCbtPaletteFilter;
+    btn.classList.toggle('active', isAct);
+    btn.style.background = isAct ? 'var(--primary)' : 'var(--surface)';
+    btn.style.color = isAct ? '#fff' : 'var(--secondary)';
+  });
+  if (typeof window.renderCbtPalette === 'function') window.renderCbtPalette();
+};
+
+// #11 Mistake-only rapid review quiz (local untimed practice copy; never overwrites history)
+window.launchCbtMistakesOnlyRetest = function() {
+  const lastRec = window._lastSubmittedCbtRecord;
+  const reviewList = Array.isArray(lastRec?.cbtQuestionsReview) ? lastRec.cbtQuestionsReview : [];
+  const missed = reviewList.filter((qr) => {
+    if (!qr) return false;
+    const uChoice = qr.userChoice;
+    const cIdx = qr.correctIndex !== undefined ? qr.correctIndex : qr.correctAnswer;
+    return uChoice === undefined || uChoice === null || uChoice === -1 || Number(uChoice) !== Number(cIdx);
+  });
+  if (missed.length === 0) {
+    showToast('🎉 Awesome! No wrong or skipped questions to re-test.');
+    return;
+  }
+  const existing = document.getElementById('rp-cbt-mistake-retest-modal');
+  if (existing) existing.remove();
+  let cur = 0;
+  let picked = null;
+  let score = 0;
+  const modal = document.createElement('div');
+  modal.id = 'rp-cbt-mistake-retest-modal';
+  modal.className = 'modal-overlay';
+  modal.style.cssText = 'position:fixed; inset:0; z-index:10020; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(15,23,42,0.68);';
+  document.body.appendChild(modal);
+
+  const renderQ = () => {
+    if (cur >= missed.length) {
+      modal.innerHTML = `<div class="card" style="width:100%; max-width:520px; padding:24px; border-radius:14px; text-align:center;">
+        <h3 style="margin:0 0 8px 0; color:var(--primary);">Mistake Review Complete!</h3>
+        <p style="font-size:15px; font-weight:800; margin:0 0 14px 0;">You got <span style="color:#059669;">${score}</span> / ${missed.length} right on your second pass.</p>
+        <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('rp-cbt-mistake-retest-modal')?.remove()">Done</button>
+      </div>`;
+      return;
+    }
+    const q = missed[cur];
+    const opts = Array.isArray(q.options) ? q.options : [];
+    const correctIdx = Number(q.correctIndex !== undefined ? q.correctIndex : q.correctAnswer);
+    const revealed = picked !== null;
+    modal.innerHTML = `<div class="card" style="width:100%; max-width:640px; max-height:88vh; overflow:auto; padding:20px; border-radius:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong style="font-size:12.5px; color:#d97706;"><i class="fa-solid fa-bolt"></i> Mistake Re-Test · Q${cur + 1} / ${missed.length} (Untimed)</strong>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('rp-cbt-mistake-retest-modal')?.remove()"><i class="fa-solid fa-xmark"></i> Close</button>
+      </div>
+      <div style="font-size:14.5px; font-weight:700; color:var(--secondary); line-height:1.5; margin-bottom:12px;">${escapeHtml(String(q.qText || q.q || q.qEn || ''))}</div>
+      <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
+        ${opts.map((opt, idx) => {
+          let bg = 'var(--background)';
+          let bd = 'var(--border)';
+          if (revealed) {
+            if (idx === correctIdx) { bg = 'rgba(16,185,129,0.14)'; bd = '#059669'; }
+            else if (idx === picked) { bg = 'rgba(239,68,68,0.14)'; bd = '#dc2626'; }
+          }
+          return `<button type="button" data-mr-opt="${idx}" ${revealed ? 'disabled' : ''} style="text-align:left; padding:9px 12px; border-radius:9px; border:1.5px solid ${bd}; background:${bg}; color:var(--text); font-size:13px; font-weight:600; cursor:${revealed ? 'default' : 'pointer'};"><strong>${String.fromCharCode(65 + idx)}.</strong> ${escapeHtml(String(opt || ''))}</button>`;
+        }).join('')}
+      </div>
+      ${revealed && q.explanation ? `<div style="padding:10px 12px; border-radius:9px; background:rgba(37,99,235,0.08); font-size:12px; color:var(--secondary); margin-bottom:12px;"><strong>Explanation:</strong> ${escapeHtml(String(q.explanation))}</div>` : ''}
+      <div style="display:flex; justify-content:flex-end;">
+        ${revealed ? `<button type="button" class="btn btn-primary btn-sm" id="rp-mr-next-btn">${cur + 1 < missed.length ? 'Next Question →' : 'See Summary'}</button>` : '<span style="font-size:11.5px; color:var(--text-muted);">Tap an option to check instantly</span>'}
+      </div>
+    </div>`;
+    modal.querySelectorAll('[data-mr-opt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        picked = Number(btn.getAttribute('data-mr-opt'));
+        if (picked === correctIdx) score += 1;
+        renderQ();
+      });
+    });
+    const nextBtn = modal.querySelector('#rp-mr-next-btn');
+    if (nextBtn) nextBtn.addEventListener('click', () => { cur += 1; picked = null; renderQ(); });
+  };
+  renderQ();
+};
+
+// #9 Full keyboard navigation inside active CBT exam
+if (!window._rpCbtKeyNavBound) {
+  window._rpCbtKeyNavBound = true;
+  document.addEventListener('keydown', (e) => {
+    if (!portalState.activeCbtTest || !window.isCbtExamActive || window.isCbtExamPaused) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = String(document.activeElement?.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
+    const activeUi = document.getElementById('cbt-active-interface');
+    if (!activeUi || activeUi.style.display === 'none') return;
+    const key = e.key;
+    if (key >= '1' && key <= '4') {
+      e.preventDefault();
+      selectCbtOption(Number(key) - 1);
+    } else if (key === 's' || key === 'S') {
+      e.preventDefault();
+      if (typeof window.cbtSaveAndNext === 'function') window.cbtSaveAndNext();
+    } else if (key === 'm' || key === 'M') {
+      e.preventDefault();
+      if (typeof window.cbtMarkForReviewAndNext === 'function') window.cbtMarkForReviewAndNext();
+    } else if (key === 'c' || key === 'C') {
+      e.preventDefault();
+      cbtClearResponse();
+    } else if (key === 'ArrowRight') {
+      e.preventDefault();
+      if (typeof window.cbtSaveAndNext === 'function') window.cbtSaveAndNext();
+    } else if (key === 'ArrowLeft') {
+      e.preventDefault();
+      cbtNavigatePrev();
+    }
+  });
+}

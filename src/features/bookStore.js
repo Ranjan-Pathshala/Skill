@@ -28,6 +28,7 @@ import {
 } from '../utils/enterpriseHelpers.ts';
 import { buildProtectedMediaProxyUrl } from '../utils/mediaProxy.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
+import { findRestockedWatchedBooks, getBookRestockWatchIds, toggleBookRestockWatchId } from '../utils/featurePack2026.ts';
 import { stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
 import {
@@ -40,6 +41,7 @@ import {
   escapeCsvCell
 } from '../utils/bookShipping.ts';
 import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
+import { computeBookOrderTimeline } from '../utils/uxEnhancements.ts';
 
 const BOOK_WISHLIST_STORAGE_KEY = 'rp_book_wishlist_v1';
 
@@ -596,6 +598,23 @@ export function renderBookStoreGrid() {
   const kpiUnlocked = document.getElementById('books-kpi-unlocked');
   if (kpiUnlocked) kpiUnlocked.textContent = String(_bookStoreCatalogCache.filter((b) => !!getApprovedVirtualOrderForBook(b.bookId)).length);
 
+  const restockBannerId = 'books-restock-alert-banner';
+  let restockBanner = document.getElementById(restockBannerId);
+  const restockedItems = findRestockedWatchedBooks(_bookStoreCatalogCache, getBookRestockWatchIds());
+  if (restockedItems.length > 0 && grid.parentElement) {
+    if (!restockBanner) {
+      restockBanner = document.createElement('div');
+      restockBanner.id = restockBannerId;
+      restockBanner.style.cssText = 'margin:0 0 12px 0; padding:10px 14px; border-radius:10px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.35); color:#065f46; font-size:12.5px; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;';
+      grid.parentElement.insertBefore(restockBanner, grid);
+    }
+    const titles = restockedItems.map((i) => i.title).slice(0, 3).join(', ');
+    restockBanner.style.display = 'flex';
+    restockBanner.innerHTML = `<span><i class="fa-solid fa-bell"></i> Back in stock: <strong>${escapeHtml(titles)}</strong>${restockedItems.length > 3 ? ` (+${restockedItems.length - 3} more)` : ''}!</span><button type="button" class="btn btn-sm btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="this.parentElement.style.display='none'">Dismiss</button>`;
+  } else if (restockBanner) {
+    restockBanner.style.display = 'none';
+  }
+
   const searchInputEl = document.getElementById('books-search-input');
   const searchClearBtn = document.getElementById('books-search-clear-btn');
   const rawQuery = String(searchInputEl?.value || '');
@@ -735,10 +754,16 @@ export function renderBookStoreGrid() {
             <button type="button" class="btn btn-outline btn-sm" style="font-size:11.5px; color:#047857; border-color:rgba(5,150,105,0.4); display:inline-flex; align-items:center; gap:5px;" onclick="downloadWatermarkedVirtualBook('${safeBid}')" title="Download Personalized Watermarked PDF">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:-2px; flex-shrink:0;"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg> PDF
             </button>` : ''}
-          ${(!unlockedVirtual || hasPhysical) ? `
-            <button type="button" class="btn ${buyDisabled ? 'btn-secondary rp-book-unavailable-btn' : 'btn-primary'} btn-sm" style="flex:1;" ${buyDisabled ? 'disabled aria-disabled="true"' : ''} onclick="openBookCheckoutModal('${safeBid}')">
+          ${(!unlockedVirtual || hasPhysical) ? (
+            buyDisabled && hasPhysical && b.stockQty <= 0 && !canBuyVirtual
+              ? (() => {
+                  const isWatching = getBookRestockWatchIds().includes(String(b.bookId || '').trim());
+                  return `<button type="button" class="btn ${isWatching ? 'btn-success' : 'btn-outline'} btn-sm" style="flex:1; font-weight:800;" onclick="window.toggleBookRestockAlert && window.toggleBookRestockAlert('${safeBid}')"><i class="fa-${isWatching ? 'solid' : 'regular'} fa-bell"></i> ${isWatching ? 'Alert Active' : 'Notify Me'}</button>`;
+                })()
+              : `<button type="button" class="btn ${buyDisabled ? 'btn-secondary rp-book-unavailable-btn' : 'btn-primary'} btn-sm" style="flex:1;" ${buyDisabled ? 'disabled aria-disabled="true"' : ''} onclick="openBookCheckoutModal('${safeBid}')">
               <i class="fa-solid ${buyDisabled ? 'fa-ban' : 'fa-cart-shopping'}"></i> ${escapeHtml(buyLabel)}
-            </button>` : ''}
+            </button>`
+          ) : ''}
         </div>
       </article>`;
   })).join('');
@@ -800,10 +825,39 @@ export function renderMyBookOrdersList() {
             <span>Ref: <strong>${escapeHtml(o.paymentRef || o.PaymentRef || '-')}</strong></span>
             ${dlModeLabel ? `<span>Reader: <strong>${escapeHtml(dlModeLabel)}</strong></span>` : ''}
           </div>
+          ${(() => {
+            const tl = computeBookOrderTimeline(refundSt ? 'refunded' : status, fmt === 'virtual');
+            if (tl.isTerminalError) {
+              return `<div style="margin-top:8px; padding:6px 10px; border-radius:8px; background:rgba(220,38,38,0.09); border:1px solid rgba(220,38,38,0.28); font-size:11.5px; font-weight:800; color:#b91c1c;"><i class="fa-solid fa-circle-xmark"></i> Order ${escapeHtml(tl.terminalLabel)}</div>`;
+            }
+            return `
+              <div class="rp-book-order-timeline" aria-label="Order fulfillment timeline" style="margin-top:10px; padding:8px 10px; border-radius:9px; background:var(--background); border:1px solid var(--border);">
+                <div style="position:relative; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:4px; align-items:start;">
+                  <div style="position:absolute; top:9px; left:12%; right:12%; height:3px; border-radius:999px; background:var(--border); z-index:0;">
+                    <div style="height:100%; width:${tl.progressPct}%; border-radius:999px; background:linear-gradient(90deg, #059669, #2563eb); transition:width 0.3s ease;"></div>
+                  </div>
+                  ${tl.steps.map((st) => {
+                    const dotBg = st.state === 'done' ? '#059669' : (st.state === 'active' ? '#2563eb' : 'var(--surface)');
+                    const dotBorder = st.state === 'pending' ? 'var(--border)' : dotBg;
+                    const dotColor = st.state === 'pending' ? 'var(--text-muted)' : '#fff';
+                    const txtColor = st.state === 'pending' ? 'var(--text-muted)' : 'var(--secondary)';
+                    return `<div style="position:relative; z-index:1; display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center;">
+                      <span style="width:20px; height:20px; border-radius:50%; border:2px solid ${dotBorder}; background:${dotBg}; color:${dotColor}; font-size:9px; font-weight:900; display:inline-flex; align-items:center; justify-content:center;">
+                        ${st.state === 'done' ? '✓' : (st.state === 'active' ? '•' : '')}
+                      </span>
+                      <span style="font-size:10px; font-weight:${st.state === 'pending' ? '600' : '800'}; color:${txtColor}; line-height:1.2;">${escapeHtml(st.label)}</span>
+                    </div>`;
+                  }).join('')}
+                </div>
+              </div>`;
+          })()}
           ${courierName || trackingNo ? (() => {
             const trackUrl = trackingNo && typeof window.buildCourierTrackingUrl === 'function' ? window.buildCourierTrackingUrl(courierName, trackingNo) : '';
             const safeTrackLink = trackUrl ? ` · <a href="${escapeHtml(trackUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0284c7; font-weight:800; text-decoration:underline;">Track Parcel &rarr;</a>` : '';
-            return `<div class="rp-book-tracking-line"><i class="fa-solid fa-truck-fast"></i> Courier: ${escapeHtml(courierName || 'Partner')} · Tracking ID: <code>${escapeHtml(trackingNo || '-')}</code>${safeTrackLink}</div>`;
+            const copyBtn = trackingNo && trackingNo !== '-'
+              ? ` <button type="button" class="btn btn-secondary btn-sm" style="padding:1px 7px; font-size:10.5px; min-height:22px; margin-left:4px; font-weight:700;" onclick="window.copyBookTrackingNumber('${escapeJsSingleQuoteArg(trackingNo)}')" title="Copy tracking number"><i class="fa-regular fa-copy"></i> Copy</button>`
+              : '';
+            return `<div class="rp-book-tracking-line"><i class="fa-solid fa-truck-fast"></i> Courier: ${escapeHtml(courierName || 'Partner')} · Tracking ID: <code>${escapeHtml(trackingNo || '-')}</code>${copyBtn}${safeTrackLink}</div>`;
           })() : ''}
           ${o.shippingAddress || o.ShippingAddress ? `<div class="rp-book-subline"><i class="fa-solid fa-location-dot"></i> ${escapeHtml(o.shippingAddress || o.ShippingAddress)}</div>` : ''}
           ${o.adminNote || o.AdminNote ? `<div class="rp-book-note-line"><i class="fa-solid fa-circle-info"></i> ${escapeHtml(o.adminNote || o.AdminNote)}</div>` : ''}
@@ -1389,6 +1443,19 @@ export function copyBookCheckoutUpiId(upiId) {
   }
 }
 window.copyBookCheckoutUpiId = copyBookCheckoutUpiId;
+
+export function copyBookTrackingNumber(trackingNo) {
+  const clean = String(trackingNo || '').trim();
+  if (!clean || clean === '-') return;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(clean)
+      .then(() => showToast(`Tracking ID "${clean}" copied!`, 'success'))
+      .catch(() => showToast(`Tracking ID: ${clean}`, 'info'));
+  } else {
+    showToast(`Tracking ID: ${clean}`, 'info');
+  }
+}
+window.copyBookTrackingNumber = copyBookTrackingNumber;
 
 function updateBookCheckoutTotalDisplay(book) {
   const totalEl = document.getElementById('book-checkout-total-price');
@@ -2777,4 +2844,11 @@ export async function preloadAdminBooksDataIdle() {
 }
 if (typeof window !== 'undefined') {
   window.preloadAdminBooksDataIdle = preloadAdminBooksDataIdle;
+  window.toggleBookRestockAlert = (bookId) => {
+    const res = toggleBookRestockWatchId(bookId);
+    if (typeof showToast === 'function') {
+      showToast(res.watching ? 'Restock alert saved — we will notify you when this book is back in stock.' : 'Restock alert removed.');
+    }
+    renderBookStoreGrid();
+  };
 }
