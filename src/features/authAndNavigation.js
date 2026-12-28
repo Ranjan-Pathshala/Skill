@@ -1049,11 +1049,13 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
     sessionStorage.setItem("rp_skill_last_active_tab", tabName);
     localStorage.removeItem("rp_skill_last_active_tab");
   } catch (e) {}
-  if (pushHistory) {
-    history.pushState({ tab: tabName }, "", `#${tabName}`);
-  } else if (!window.location.hash || window.location.hash.replace("#", "") !== tabName) {
-    history.replaceState({ tab: tabName }, "", `#${tabName}`);
-  }
+  try {
+    if (pushHistory) {
+      history.pushState({ tab: tabName }, "", `#${tabName}`);
+    } else if (!window.location.hash || window.location.hash.replace("#", "") !== tabName) {
+      history.replaceState({ tab: tabName }, "", `#${tabName}`);
+    }
+  } catch (_he) {}
 
   document.querySelectorAll('.nav-tab-btn').forEach(btn => {
     const primaryTab = btn.getAttribute('data-tab');

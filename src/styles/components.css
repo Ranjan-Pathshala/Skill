@@ -190,8 +190,8 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
         margin-left: 268px !important;
         width: calc(100% - 268px) !important;
         max-width: none !important;
-        padding-left: 24px !important;
-        padding-right: 24px !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
         box-sizing: border-box !important;
       }
       body:not(.laptop-menu-docked) main#app-viewport {
@@ -1047,15 +1047,14 @@ table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
       color: var(--primary); margin-top: 4px;
     }
 
-.footer-left { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: nowrap !important; white-space: nowrap !important; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+.footer-left { display: flex; align-items: center; gap: 18px; max-width: 100%; scrollbar-width: none; }
 
 .footer-left::-webkit-scrollbar { display: none; }
 
 .footer-right { font-weight: 500; }
 
 @media (max-width: 768px) {
-      footer { flex-direction: column; text-align: center; justify-content: center; padding: 10px 8px; gap: 6px; }
-      .footer-left { flex-direction: row !important; flex-wrap: nowrap !important; white-space: nowrap !important; gap: 6px !important; font-size: 11px !important; width: 100%; justify-content: center; }
+      footer { text-align: center; }
       .nav-container { flex-wrap: nowrap; padding: 8px 12px; gap: 8px; }
       main { padding: 12px 10px; }
       .btn:not(.btn-sm) { min-height: 38px; }

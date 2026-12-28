@@ -524,7 +524,7 @@ body:not(.rp-authenticated) #view-auth,
 
 body:not(.rp-authenticated) footer,
   body.rp-unauthenticated footer {
-    display: flex !important;
+    display: block !important;
     visibility: visible !important;
     pointer-events: auto !important;
   }

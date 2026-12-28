@@ -20202,7 +20202,7 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
                   ? `<a href="${escapeHtml(safeLinkUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="text-decoration:none; font-weight:800;">
                       <i class="fa-solid fa-up-right-from-square"></i> Open Official Link
                     </a>
-                    <button type="button" class="btn btn-secondary btn-sm" data-copy-url="${escapeHtml(safeLinkUrl)}" onclick="const u=this.dataset.copyUrl||'';if(u&&navigator.clipboard){navigator.clipboard.writeText(u).then(()=>showToast('Link copied!'));}">
+                    <button type="button" class="btn btn-secondary btn-sm" data-copy-url="${escapeHtml(safeLinkUrl)}" onclick="const u=this.dataset.copyUrl||'';if(u&&navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(u).then(()=>showToast('Link copied!')).catch(()=>showToast('Copy blocked — please copy the link manually.'));}else{showToast('Copy unavailable — please copy the link manually.');}">
                       <i class="fa-regular fa-copy"></i> Copy Link
                     </button>`
                   : `<span style="font-size:12px; color:#dc2626; font-weight:700;">This link protocol is blocked for security.</span>`}

@@ -3142,10 +3142,7 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
               const actEl = document.getElementById('footer-active-users');
               const usrEl = document.getElementById('footer-total-users');
               const visEl = document.getElementById('footer-total-visits');
-              const footerWrap = document.getElementById('footer-traffic-counters');
-              if (footerWrap) footerWrap.style.display = 'flex';
-              const minActive = portalState.currentUser ? Math.max(1, Number(resolvedDashStats.activeUsers || 0)) : Number(resolvedDashStats.activeUsers || 0);
-              if (actEl) actEl.textContent = minActive.toLocaleString('en-US');
+              if (actEl) actEl.textContent = Number(resolvedDashStats.activeUsers || 0).toLocaleString('en-US');
               if (usrEl) usrEl.textContent = Number(resolvedDashStats.totalUsers || 0).toLocaleString('en-US');
               if (visEl) visEl.textContent = Number(resolvedDashStats.totalVisits || 0).toLocaleString('en-US');
             }
@@ -3759,10 +3756,7 @@ export async function fetchPublicFooterStats(force = false, cacheHydrateOnly = f
               portalState.globalData.activeUsers = hydrated.activeUsers;
               portalState.globalData.totalUsers = hydrated.totalUsers;
               portalState.globalData.totalVisits = hydrated.totalVisits;
-              const footerWrap = document.getElementById('footer-traffic-counters');
-              if (footerWrap) footerWrap.style.display = 'flex';
-              const minActive = portalState.currentUser ? Math.max(1, Number(hydrated.activeUsers || 0)) : Number(hydrated.activeUsers || 0);
-              if (activeElement) activeElement.textContent = minActive.toLocaleString('en-US');
+              if (activeElement) activeElement.textContent = Number(hydrated.activeUsers || 0).toLocaleString('en-US');
               if (userElement) userElement.textContent = Number(hydrated.totalUsers || 0).toLocaleString('en-US');
               if (visitElement) visitElement.textContent = Number(hydrated.totalVisits || 0).toLocaleString('en-US');
             }

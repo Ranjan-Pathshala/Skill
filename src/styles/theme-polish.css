@@ -14836,7 +14836,105 @@ body.dark-mode #app-logo {
    PRODUCT POLISH 2026: FOOTER LINKS, PAYMENT PROOF, QUALIFICATION & SIMPLIFICATIONS
    ============================================================================ */
 
-/* Global Footer Legal Navigation */
+/* Global Footer — Clean Two-Tier Editorial Layout */
+footer.rp-site-footer {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  margin-top: 44px;
+  color: var(--text-muted);
+}
+.rp-footer-inner {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 26px 24px 20px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.rp-footer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.rp-footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.rp-footer-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  background: var(--background);
+  flex-shrink: 0;
+}
+.rp-footer-brand-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+.rp-footer-brand-title {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--secondary);
+  line-height: 1.25;
+}
+.rp-footer-brand-tagline {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+.rp-footer-stats {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-variant-numeric: tabular-nums;
+  flex-wrap: nowrap;
+}
+.rp-footer-stat-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  white-space: nowrap;
+}
+.rp-footer-stat-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.01em;
+}
+.rp-footer-stat-item strong {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.rp-footer-stat-divider {
+  width: 1px;
+  height: 26px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+.rp-footer-bottom {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+}
 footer .rp-footer-right-group {
   display: flex;
   align-items: center;
@@ -14847,7 +14945,7 @@ footer .rp-footer-right-group {
 .rp-footer-legal-nav {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 .rp-footer-legal-link {
@@ -14857,30 +14955,82 @@ footer .rp-footer-right-group {
   min-height: 32px;
   display: inline-flex;
   align-items: center;
-  font-size: inherit;
-  font-weight: 700;
-  color: var(--primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
   cursor: pointer;
   text-decoration: none;
-  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+  transition: color 0.15s ease;
 }
 .rp-footer-legal-link:hover,
 .rp-footer-legal-link:focus-visible {
   text-decoration: underline;
   text-underline-offset: 3px;
-  color: var(--secondary);
+  color: var(--primary);
 }
 .rp-footer-sep {
-  opacity: 0.4;
+  opacity: 0.38;
   user-select: none;
 }
 .rp-footer-copyright {
+  font-size: 12px;
   color: var(--text-muted);
+  line-height: 1.4;
+}
+body.dark-mode #footer-active-users,
+[data-theme="dark"] #footer-active-users {
+  color: #34d399 !important;
 }
 @media (max-width: 720px) {
-  footer .rp-footer-right-group {
-    justify-content: flex-start;
+  footer.rp-site-footer {
+    margin-top: 32px;
+  }
+  .rp-footer-inner {
+    padding: 22px 16px 20px;
+    gap: 16px;
+  }
+  .rp-footer-top {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 16px;
+  }
+  .rp-footer-brand {
+    flex-direction: column;
     gap: 8px;
+  }
+  .rp-footer-brand-copy {
+    text-align: center;
+    align-items: center;
+  }
+  .rp-footer-stats {
+    width: 100%;
+    max-width: 340px;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr auto 1fr;
+    gap: 8px;
+    justify-items: center;
+  }
+  .rp-footer-stat-item {
+    align-items: center;
+  }
+  .rp-footer-bottom {
+    flex-direction: column-reverse;
+    align-items: center;
+    text-align: center;
+    gap: 8px;
+    padding-top: 14px;
+  }
+  footer .rp-footer-right-group {
+    justify-content: center;
+  }
+  .rp-footer-legal-nav {
+    justify-content: center;
+    gap: 12px;
+  }
+  .rp-footer-legal-link {
+    min-height: 40px;
+    padding: 4px 4px;
   }
 }
 

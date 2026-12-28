@@ -59,3 +59,36 @@ test('Refined landing layout flattens nested card wrapper and removes rainbow ac
   assert.ok(!polishCss.includes('.rp-auth-spectrum-strip'), 'dead spectrum strip CSS should be removed');
   assert.ok(polishCss.includes('scroll-margin-top: 84px'), 'anchored sections should clear the sticky header');
 });
+
+test('Two-tier site footer uses unified responsive styling and preserves required IDs and links', () => {
+  const shellHtml = read('src/templates/shell.html');
+  const polishCss = read('src/styles/theme-polish.css');
+  const componentsCss = read('src/styles/components.css');
+  const mountShellTs = read('src/templates/mountShell.ts');
+  const apiJs = read('src/features/apiAndCore.js');
+  const dashJs = read('src/features/dashboardAndProfile.js');
+
+  assert.ok(shellHtml.includes('class="rp-site-footer"'));
+  assert.ok(shellHtml.includes('class="rp-footer-inner"'));
+  assert.ok(shellHtml.includes('class="rp-footer-brand"'));
+  assert.ok(polishCss.includes('max-width: 1240px'));
+  assert.ok(polishCss.includes('grid-template-columns: 1fr auto 1fr auto 1fr'));
+  assert.ok(!polishCss.includes('justify-content: flex-start;\n    gap: 8px;'), 'mobile footer legal links should center cleanly');
+  assert.ok(!componentsCss.includes('flex-wrap: nowrap !important; white-space: nowrap !important; gap: 6px !important;'), 'legacy mobile footer override must stay removed');
+  assert.ok(mountShellTs.includes('Number.isFinite(Number(parsed.activeUsers))'), 'mountShell must hydrate cached 0 without dash-to-zero flash');
+  assert.ok(!apiJs.includes('Math.max(1, Number(resolvedDashStats.activeUsers'), 'apiAndCore must not clamp authoritative server 0 to 1');
+  assert.ok(!apiJs.includes('Math.max(1, Number(hydrated.activeUsers'), 'apiAndCore cache hydration must not clamp 0 to 1');
+  assert.ok(!dashJs.includes('Math.max(1, Number(resolvedFooter.activeUsers'), 'dashboard must not clamp authoritative server 0 to 1');
+});
+
+test('Navigation history and clipboard copy controls handle restricted browsers safely', () => {
+  const authNavJs = read('src/features/authAndNavigation.js');
+  const feesJs = read('src/features/feesAndBilling.js');
+  const mediaJs = read('src/features/mediaAndDictation.js');
+
+  assert.match(authNavJs, /try\s*\{\s*if\s*\(pushHistory\)\s*\{\s*history\.pushState/);
+  assert.ok(feesJs.includes('data-copy-upi="'), 'UPI copy button must use data attribute instead of inline JS string interpolation');
+  assert.ok(feesJs.includes('.catch(()=>showToast('), 'UPI copy button must catch clipboard rejections');
+  assert.ok(mediaJs.includes("navigator.clipboard.writeText(u).then(()=>showToast('Link copied!')).catch("), 'Attached link copy button must catch clipboard rejections');
+});
+

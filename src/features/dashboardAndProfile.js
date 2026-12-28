@@ -956,10 +956,7 @@ export function renderDashboardUI() {
         topLevelState: portalState.globalData,
         hasAuthoritativeServerStats: Boolean(portalState.globalData?._authoritativeServerStats)
       });
-      const footerWrap = document.getElementById('footer-traffic-counters');
-      if (footerWrap) footerWrap.style.display = 'flex';
-      const activeUsersDisplay = portalState.currentUser ? Math.max(1, Number(resolvedFooter.activeUsers || 0)) : Number(resolvedFooter.activeUsers || 0);
-      if (document.getElementById('footer-active-users')) document.getElementById('footer-active-users').innerText = fmtStatNum(activeUsersDisplay);
+      if (document.getElementById('footer-active-users')) document.getElementById('footer-active-users').innerText = fmtStatNum(Number(resolvedFooter.activeUsers || 0));
       if (document.getElementById('footer-total-users')) document.getElementById('footer-total-users').innerText = fmtStatNum(resolvedFooter.totalUsers);
       if (document.getElementById('footer-total-visits')) document.getElementById('footer-total-visits').innerText = fmtStatNum(resolvedFooter.totalVisits);
 

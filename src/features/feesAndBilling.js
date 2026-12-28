@@ -3424,7 +3424,7 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
           </div>
           <div id="checkout-fee-breakdown-summary" style="width:100%; padding:10px 12px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"></div>
           <div id="checkout-upi-actions-wrap" style="display:${isInitiallyZero ? 'none' : 'flex'}; gap:8px; flex-wrap:wrap; justify-content:center;">
-            ${cfg.upiId ? `<button type="button" class="btn btn-secondary btn-sm" onclick="navigator.clipboard && navigator.clipboard.writeText('${escapeJsSingleQuoteArg(cfg.upiId)}').then(()=>showToast('📋 UPI ID copied!'))"><i class="fa-regular fa-copy"></i> Copy UPI ID</button>` : ''}
+            ${cfg.upiId ? `<button type="button" class="btn btn-secondary btn-sm" data-copy-upi="${escapeHtml(cfg.upiId)}" onclick="const id=this.dataset.copyUpi||'';if(id&&navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(id).then(()=>showToast('📋 UPI ID copied!')).catch(()=>showToast('Copy blocked — please select and copy the UPI ID manually.'));}else{showToast('Copy unavailable — please copy the UPI ID manually.');}"><i class="fa-regular fa-copy"></i> Copy UPI ID</button>` : ''}
             ${cfg.upiId ? `<a id="checkout-upi-link" href="${escapeHtml(initialUpiLink)}" class="btn btn-primary btn-sm" style="text-decoration:none;"><i class="fa-solid fa-mobile-screen-button"></i> Pay in UPI App</a>` : ''}
           </div>
         </div>

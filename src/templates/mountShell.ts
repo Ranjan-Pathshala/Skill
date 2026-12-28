@@ -242,12 +242,12 @@ export function mountPortalShell(): void {
         const aEl = document.getElementById('footer-active-users');
         const tEl = document.getElementById('footer-total-users');
         const vEl = document.getElementById('footer-total-visits');
-        const activeN = Number(parsed.activeUsers || 0);
-        const totalN = Number(parsed.totalUsers || 0);
-        const visitsN = Number(parsed.totalVisits || 0);
-        if (aEl && activeN > 0) aEl.textContent = activeN.toLocaleString('en-US');
-        if (tEl && totalN > 0) tEl.textContent = totalN.toLocaleString('en-US');
-        if (vEl && visitsN > 0) vEl.textContent = visitsN.toLocaleString('en-US');
+        const hasActive = parsed.activeUsers !== undefined && parsed.activeUsers !== null && Number.isFinite(Number(parsed.activeUsers)) && Number(parsed.activeUsers) >= 0;
+        const hasTotal = parsed.totalUsers !== undefined && parsed.totalUsers !== null && Number.isFinite(Number(parsed.totalUsers)) && Number(parsed.totalUsers) >= 0;
+        const hasVisits = parsed.totalVisits !== undefined && parsed.totalVisits !== null && Number.isFinite(Number(parsed.totalVisits)) && Number(parsed.totalVisits) >= 0;
+        if (aEl && hasActive) aEl.textContent = Number(parsed.activeUsers).toLocaleString('en-US');
+        if (tEl && hasTotal) tEl.textContent = Number(parsed.totalUsers).toLocaleString('en-US');
+        if (vEl && hasVisits) vEl.textContent = Number(parsed.totalVisits).toLocaleString('en-US');
       }
     }
   } catch { /* ignore storage parse issues */ }
