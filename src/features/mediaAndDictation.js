@@ -12,6 +12,7 @@ import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, getCbtResolv
 import { PAD_ANNOTATIONS_KEY, getEffectiveAdminRawPermissionsString, getInstituteBatchesList, getUserAssignedBatch, getUserMonitorBatchesList, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
 import { escapeHtml, formatHumanReadableDate, formatLiveTestCountdown, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
 import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
+import { resolveMutationOutcome } from '../utils/cloudSyncHelpers.ts';
 import { checkMaterialAccessPermissions, getUniversalUrl, handleTypingInputProgress, isElementVisibleInDom, preparePassageForInitialWordsRule, renderMaterialsList, renderPitmanList, renderWords, startPitmanTest, startTestTimer, startTypingExam, toggleMobileExamFocusMode, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, renderVideoCourseList, updateLearningDisplayAndKeyHighlight, updateLearningStudioCompleteRules } from './videoAndTutor.js';
 import { countMasterPassageStrokes, countMasterPassageWords, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
@@ -10607,8 +10608,18 @@ export async function deleteEvaluationRuleByKey(key, skipConfirm = false) {
       if (typeof renderAdminEvaluationRulesTable === 'function') renderAdminEvaluationRulesTable();
 
       const res = await apiCall('saveEvaluationRules', { ruleKey: key, ruleJson: '' });
+      const outcome = resolveMutationOutcome(
+        res,
+        'Evaluation rule deleted and synced successfully.',
+        'Evaluation rule deleted locally, but cloud sync failed.'
+      );
       loadSelectedEvaluationRulesIntoForm();
-      showToast(res.success ? 'Evaluation rule deleted and synced successfully.' : 'Evaluation rule deleted locally.');
+      showToast(
+        outcome.ok
+          ? outcome.message
+          : `Evaluation rule deleted locally, but cloud sync failed${res && res.message ? ': ' + res.message : '.'}`,
+        outcome.ok ? 'success' : 'warning'
+      );
     }
 
 export function autoCalculateAudioWordsAndStrokes() {
@@ -15054,8 +15065,21 @@ export async function submitLearningStudioPracticeResult() {
 
       showToast(`✅ Touch-Typing Studio Result Saved! Net Speed: ${netSpeed} WPM | Accuracy: ${acc}%`);
       try {
-        apiCall('saveTestHistory', { ...payload, _keepAliveOnNav: true }, true).catch(() => {});
-      } catch (e) {}
+        apiCall('saveTestHistory', { ...payload, _keepAliveOnNav: true }, true)
+          .then((res) => {
+            if (res && res.success === false) {
+              console.warn('Touch-typing cloud sync rejected:', res.message || res);
+              showToast(`⚠️ Result saved locally, but cloud sync failed${res.message ? ': ' + res.message : '.'}`, 'warning');
+            }
+          })
+          .catch((syncErr) => {
+            console.warn('Touch-typing cloud sync error:', syncErr);
+            showToast('⚠️ Result saved locally, but cloud sync failed. Please check your connection.', 'warning');
+          });
+      } catch (syncErr) {
+        console.warn('Touch-typing cloud sync dispatch error:', syncErr);
+        showToast('⚠️ Result saved locally, but cloud sync could not start.', 'warning');
+      }
       });
     }
 

@@ -88,7 +88,7 @@ function renderEmailQueueMetrics(q: Record<string, unknown> | undefined): void {
     ? ` &middot; <span style="font-size:11px; color:#0284c7;">Sendable now: <strong>${plan.canSendNow}</strong> (reserved ${plan.reservedForCritical} for OTP)</span>`
     : '';
   box.innerHTML = `
-    <span>MailApp Quota: <strong style="color:${remaining >= 0 && remaining <= reserve ? '#dc2626' : '#059669'};">${escapeHtml(quotaText)}</strong></span>
+    <span>Email Quota: <strong style="color:${remaining >= 0 && remaining <= reserve ? '#dc2626' : '#059669'};">${escapeHtml(quotaText)}</strong></span>
     &middot; <span>Pending: <strong>${pendingTotal}</strong></span>
     <span style="font-size:11px; color:var(--text-muted);">(OTP: ${Number(bp.otp || 0)}, Pay: ${Number(bp.payment || 0)}, Ship: ${Number(bp.shipping || 0)}, Reports: ${Number(bp.periodic_report || 0)})</span>
     &middot; <span>Sent: <strong style="color:#059669;">${Number(q.sent || 0)}</strong></span>
@@ -114,7 +114,7 @@ export async function loadPeriodicEmailSettingsUI(): Promise<void> {
     reserveEl.value = String(cfg.criticalReserve);
   }
   renderEmailQueueMetrics((res.queueStatus || {}) as Record<string, unknown>);
-  if (statusEl) statusEl.textContent = 'Loaded latest schedule & EMAIL_QUEUE status.';
+  if (statusEl) statusEl.textContent = 'Loaded latest schedule & email queue status.';
 }
 
 export async function savePeriodicEmailSettingsUI(): Promise<void> {
@@ -160,7 +160,7 @@ export async function processEmailQueueBatchNow(): Promise<void> {
 // ---------------------------------------------------------------------------
 export async function loadSheetHealthMonitorUI(): Promise<void> {
   const out = document.getElementById('as-sheet-health-output');
-  if (out) out.textContent = 'Checking live Google Sheets row counts & backend version...';
+  if (out) out.textContent = 'Checking live storage usage & system version...';
   const res = await callBackend('getSheetHealthStats');
   if (!out) return;
   if (!res.success) {
@@ -187,16 +187,16 @@ export async function loadSheetHealthMonitorUI(): Promise<void> {
   const totalSheetsCount = Number(res.totalSheets || tables.length || 0);
   out.innerHTML = `
     <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:8px;">
-      <span>Schema Sync: <strong style="color:${mismatch ? '#dc2626' : '#059669'};">${mismatch ? `MISMATCH (GAS ${escapeHtml(backendVer)} vs FE ${escapeHtml(EXPECTED_BACKEND_SCHEMA_VERSION)})` : `SYNCED (${escapeHtml(backendVer)})`}</strong></span>
-      &middot; <span>Sheets: <strong>${totalSheetsCount}</strong></span>
-      &middot; <span>Cells Used: <strong style="color:${pctColor};">${Number(res.totalCellsUsed || 0).toLocaleString('en-IN')} / 10,000,000 (${pct}%)</strong></span>
+      <span>System Sync: <strong style="color:${mismatch ? '#dc2626' : '#059669'};">${mismatch ? `UPDATE AVAILABLE (${escapeHtml(backendVer)} vs ${escapeHtml(EXPECTED_BACKEND_SCHEMA_VERSION)})` : `SYNCED (${escapeHtml(backendVer)})`}</strong></span>
+      &middot; <span>Tables: <strong>${totalSheetsCount}</strong></span>
+      &middot; <span>Storage Used: <strong style="color:${pctColor};">${Number(res.totalCellsUsed || 0).toLocaleString('en-IN')} / 10,000,000 (${pct}%)</strong></span>
       &middot; <span>Email Quota Left: <strong>${Number(res.remainingDailyEmailQuota ?? -1)}</strong></span>
     </div>
-    ${mismatch ? `<div style="margin-bottom:8px; padding:7px 10px; border-radius:8px; background:rgba(220,38,38,0.1); border:1px solid rgba(220,38,38,0.3); color:#b91c1c; font-weight:700;">⚠️ Deploy the latest backend/Code.gs Web App version in Google Apps Script so all new actions work properly.</div>` : ''}
+    ${mismatch ? `<div style="margin-bottom:8px; padding:7px 10px; border-radius:8px; background:rgba(220,38,38,0.1); border:1px solid rgba(220,38,38,0.3); color:#b91c1c; font-weight:700;">⚠️ Please update the portal service to match version ${escapeHtml(EXPECTED_BACKEND_SCHEMA_VERSION)}.</div>` : ''}
     <div style="max-height:280px; overflow:auto; border:1px solid var(--border); border-radius:8px; background:var(--surface);">
       <table style="width:100%; border-collapse:collapse; font-size:11.5px;">
         <thead><tr style="background:var(--background); text-align:left; position:sticky; top:0; z-index:1;">
-          <th style="padding:5px 8px;">Sheet</th>
+          <th style="padding:5px 8px;">Table</th>
           <th style="padding:5px 8px; text-align:right;">Rows</th>
           <th style="padding:5px 8px; text-align:right;">Cols</th>
           <th style="padding:5px 8px; text-align:right;">Cells</th>
@@ -212,7 +212,7 @@ export async function loadSheetHealthMonitorUI(): Promise<void> {
 // ---------------------------------------------------------------------------
 export async function runServerMediaLinkHealthCheckUI(): Promise<void> {
   const out = document.getElementById('as-server-link-check-output');
-  if (out) out.textContent = 'Running real server-side HTTP check via Apps Script UrlFetchApp...';
+  if (out) out.textContent = 'Running live server-side link health check...';
   const res = await callBackend('checkMediaLinksHealth', { limit: 20 });
   if (!out) return;
   if (!res.success) {

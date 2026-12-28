@@ -23,7 +23,7 @@
           <div class="rp-auth-hero-scrim" aria-hidden="true"></div>
           <div class="rp-auth-hero-content">
             <div class="rp-auth-kicker">Stenography · Typing · CBT · Live Contests</div>
-            <h2 class="rp-auth-headline">RP Skill | Ranjan Pathshala</h2>
+            <h1 class="rp-auth-headline">RP Skill | Ranjan Pathshala</h1>
             <p class="rp-auth-lead">Exam-grade Shorthand Dictations, Touch-Typing Studio, Pitman Shorthand Exercises, A–Z Outlines, and Bilingual CBT Mock Exams in one fast, distraction-free workspace.</p>
             <ul class="rp-auth-highlights">
               <li><i class="fa-solid fa-headphones" style="color:#34d399;"></i><span>Variable-Speed Shorthand Dictations &amp; Bidirectional Pyramid Ramp</span></li>
@@ -51,7 +51,7 @@
                 <div id="auth-security-termination-title" style="font-size: 13.5px; font-weight: 900; color: var(--danger); margin-bottom: 3px;">Session Terminated</div>
                 <div id="auth-security-termination-msg" style="font-size: 12px; font-weight: 600; color: var(--text); line-height: 1.45;">Your session was logged out for security reasons.</div>
               </div>
-              <button type="button" data-rp-click="add-class-hidden" data-rp-arg="auth-security-termination-banner" style="background: transparent; border: none; color: var(--danger); font-weight: 900; cursor: pointer; font-size: 15px; padding: 0 4px;">✕</button>
+              <button type="button" aria-label="Dismiss security alert" data-rp-click="add-class-hidden" data-rp-arg="auth-security-termination-banner" style="background: transparent; border: none; color: var(--danger); font-weight: 900; cursor: pointer; font-size: 15px; padding: 0 4px;">✕</button>
             </div>
           </div>
           <!-- Maintenance Mode Notice Banner on Login Page (Admins & Staff can still sign in below) -->
@@ -90,7 +90,7 @@
               </div>
               <div class="password-wrapper">
                 <input type="password" id="login-password" class="form-control" autocomplete="current-password" placeholder="Enter Your Password" required data-rp-input="input-clear-error" data-rp-arg="login-rate-limit-msg" data-rp-keydown="check-capslock" data-rp-arg2="login-capslock-hint">
-                <i class="fa-solid fa-eye password-toggle" data-rp-click="toggle-password-visibility" data-rp-arg="login-password"></i>
+                <button type="button" class="password-toggle" aria-label="Show or hide password" data-rp-click="toggle-password-visibility" data-rp-arg="login-password"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
               </div>
               <div id="login-capslock-hint" style="display:none; font-size:11px; font-weight:700; color:#b45309; margin-top:4px;"><i class="fa-solid fa-triangle-exclamation"></i> Caps Lock is ON</div>
             </div>
@@ -102,7 +102,7 @@
           <form id="form-signup" class="rp-auth-animated-form" novalidate style="display: none;" data-rp-submit="submit-signup">
             <div class="rp-auth-form-intro rp-intro-signup">
               <h3>Create Candidate Account</h3>
-              <p>Join Ranjan Pathshala Skill Studio in seconds.</p>
+              <p>Join RP Skill | Ranjan Pathshala in seconds.</p>
             </div>
             <div class="form-group">
               <label for="signup-name">Full Name <span class="required-star">*</span></label>
@@ -120,7 +120,7 @@
               <label for="signup-password">Password <span class="required-star">*</span></label>
               <div class="password-wrapper">
                 <input type="password" id="signup-password" class="form-control" autocomplete="new-password" placeholder="Create Password (Min 8 chars)" minlength="8" required data-rp-input="input-password-strength" data-rp-arg="signup-error-box" data-rp-arg2="signup-password-strength" data-rp-keydown="check-capslock">
-                <i class="fa-solid fa-eye password-toggle" data-rp-click="toggle-password-visibility" data-rp-arg="signup-password"></i>
+                <button type="button" class="password-toggle" aria-label="Show or hide password" data-rp-click="toggle-password-visibility" data-rp-arg="signup-password"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
               </div>
               <div id="signup-password-strength" style="display:none; margin-top:6px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; margin-bottom:3px;">
@@ -177,7 +177,7 @@
                 <label>Set New Password <span class="required-star">*</span> <small style="color: var(--text-muted); font-weight: 600;">(Updates after OTP verification)</small></label>
                 <div class="password-wrapper">
                   <input type="password" id="forget-new-password" name="rp_recovery_new_pass" class="form-control" placeholder="Enter New Password (min 8 chars)" minlength="8" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-rp-input="input-password-strength" data-rp-arg="" data-rp-arg2="forget-password-strength" data-rp-keydown="check-capslock">
-                  <i class="fa-solid fa-eye password-toggle" data-rp-click="toggle-password-visibility" data-rp-arg="forget-new-password"></i>
+                  <button type="button" class="password-toggle" aria-label="Show or hide new password" data-rp-click="toggle-password-visibility" data-rp-arg="forget-new-password"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
                 </div>
                 <div id="forget-password-strength" style="display:none; margin-top:6px;">
                   <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; margin-bottom:3px;">

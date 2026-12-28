@@ -7,13 +7,14 @@
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { onDomReady } from '../core/domReady.ts';
-import { isKnownStaticHost, resolveStandaloneBackendUrl } from '../core/config.ts';
+import { isKnownStaticHost } from '../core/config.ts';
 import { ADMIN_LEADERBOARD_PER_PAGE, ADMIN_USERS_PER_PAGE, DEFAULT_LOGO_URL, apiCall, forceSingleDeviceLogout, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, normalizeSubtabRecord, normalizeUserRecord, populateEvalCategoryDropdown, rpWithActionLock, saveFastPortalCache, showToast, singleSessionChannel } from './apiAndCore.js';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, evaluateMaintenanceWindowClient, getMaintenanceConfig, getWorkingTabsUnderMaintenance, isTabUnderMaintenance, isUserEmailAlreadyVerified, pushPortalNotification, saveMaintenanceConfigToStorage, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, openPdfModal, openReferenceVideoModal, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
 import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
+import { resolveMutationOutcome, watchCloudSyncPromise } from '../utils/cloudSyncHelpers.ts';
 import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminEditMaterialItem, canAdminUploadMaterialScope, canAdminViewMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchAllowedForRestrictedAdmin, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeStaffWorkMode, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag, parseMaterialDownloadRolesSpec } from '../utils/permissions.ts';
 import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
@@ -558,7 +559,17 @@ export function scheduleAdminOpsPrefsCloudSync(partialPrefs = {}) {
       _adminOpsPrefsSyncTimer = null;
       try {
         if (JSON.stringify(prefsToSend).length <= 44000) {
-          apiCall('saveAdminSuitePrefs', { prefs: prefsToSend }, true).catch(() => {});
+          apiCall('saveAdminSuitePrefs', { prefs: prefsToSend }, true)
+            .then((res) => {
+              if (res && res.success === false) {
+                console.warn('Admin preferences sync rejected:', res.message || res);
+                if (typeof showToast === 'function') showToast(`⚠️ Settings updated locally, but cloud sync failed${res.message ? ': ' + res.message : '.'}`, 'warning');
+              }
+            })
+            .catch((err) => {
+              console.warn('Admin preferences sync error:', err);
+              if (typeof showToast === 'function') showToast('⚠️ Settings updated locally, but cloud sync failed. Please check your connection.', 'warning');
+            });
         }
       } catch (_e) {}
     }, 900);
@@ -2674,7 +2685,11 @@ export function saveInstituteBatchesList(list, syncToServer = true) {
         localStorage.setItem(INSTITUTE_BATCHES_STORAGE_KEY, JSON.stringify(cleaned));
       } catch (e) {}
       if (syncToServer) {
-        apiCall('saveInstituteBatches', { batches: cleaned }, true);
+        watchCloudSyncPromise(
+          apiCall('saveInstituteBatches', { batches: cleaned }, true),
+          'Batch list saved locally, but cloud sync failed',
+          showToast
+        );
       }
     }
 
@@ -3114,16 +3129,20 @@ export async function appointBatchMonitor(batchName, userId, userName = '', moni
       if (typeof renderDashboardBatchMonitoringHub === 'function') renderDashboardBatchMonitoringHub();
       if (typeof renderHelpAdminContacts === 'function') renderHelpAdminContacts(false);
       logPortalAction('APPOINT_BATCH_MONITOR', `Appointed ${resolvedName} (${targetUidStr}) as ${finalMonitorType} for "${batchName}" (${map[batchName].length}/${MAX_MONITORS_PER_BATCH})`);
-      apiCall('appointBatchMonitor', {
-        targetUserId: targetUidStr,
-        userName: resolvedName,
-        batchName: batchName,
-        monitorType: finalMonitorType,
-        designation: finalMonitorType,
-        monitorsList: map[batchName],
-        maxMonitors: MAX_MONITORS_PER_BATCH,
-        isMonitor: true
-      }, true);
+      watchCloudSyncPromise(
+        apiCall('appointBatchMonitor', {
+          targetUserId: targetUidStr,
+          userName: resolvedName,
+          batchName: batchName,
+          monitorType: finalMonitorType,
+          designation: finalMonitorType,
+          monitorsList: map[batchName],
+          maxMonitors: MAX_MONITORS_PER_BATCH,
+          isMonitor: true
+        }, true),
+        'Batch monitor updated locally, but cloud sync failed',
+        showToast
+      );
       showToast(`🎖️ Appointed ${resolvedName} (${finalMonitorType}) for "${batchName}" (${map[batchName].length}/${MAX_MONITORS_PER_BATCH} Monitors)!`);
     }
 
@@ -3179,13 +3198,17 @@ export async function removeBatchMonitorAppointment(batchName, targetUserIdOrSki
 
       removedEntries.forEach(prevEntry => {
         logPortalAction('REMOVE_BATCH_MONITOR', `Removed Batch Monitor (${prevEntry.userName || prevEntry.userId}) from "${batchName}"`);
-        apiCall('appointBatchMonitor', {
-          targetUserId: prevEntry.userId || '',
-          userName: prevEntry.userName || '',
-          batchName: batchName,
-          monitorsList: remaining,
-          isMonitor: false
-        }, true);
+        watchCloudSyncPromise(
+          apiCall('appointBatchMonitor', {
+            targetUserId: prevEntry.userId || '',
+            userName: prevEntry.userName || '',
+            batchName: batchName,
+            monitorsList: remaining,
+            isMonitor: false
+          }, true),
+          'Batch monitor removal saved locally, but cloud sync failed',
+          showToast
+        );
       });
       showToast(`🗑️ Removed ${labelTarget} from "${batchName}" (${remaining.length}/${MAX_MONITORS_PER_BATCH} Monitors remaining).`);
     }
@@ -4486,28 +4509,32 @@ export function postBatchGroupCommunicationMessage() {
       renderDashboardBatchMonitoringHub();
       if (typeof renderAdminBatchDiscussionBoard === 'function') renderAdminBatchDiscussionBoard();
 
-      apiCall('saveBatchGroupMessage', {
-        batchName: activeBatch,
-        messageId: newMsg.id,
-        id: newMsg.id,
-        authorId: newMsg.authorId,
-        senderId: newMsg.authorId,
-        authorName: newMsg.authorName,
-        senderName: newMsg.authorName,
-        authorRole: newMsg.authorRole,
-        senderRole: newMsg.authorRole,
-        visibility: newMsg.visibility,
-        recipientMonitorId: newMsg.recipientMonitorId,
-        recipientMonitorName: newMsg.recipientMonitorName,
-        studentUserId: newMsg.studentUserId,
-        studentUserName: newMsg.studentUserName,
-        tag: newMsg.tag,
-        msgType: newMsg.tag,
-        pinned: newMsg.pinned,
-        isPinned: newMsg.pinned,
-        message: newMsg.message,
-        messageText: newMsg.message
-      }, true);
+      watchCloudSyncPromise(
+        apiCall('saveBatchGroupMessage', {
+          batchName: activeBatch,
+          messageId: newMsg.id,
+          id: newMsg.id,
+          authorId: newMsg.authorId,
+          senderId: newMsg.authorId,
+          authorName: newMsg.authorName,
+          senderName: newMsg.authorName,
+          authorRole: newMsg.authorRole,
+          senderRole: newMsg.authorRole,
+          visibility: newMsg.visibility,
+          recipientMonitorId: newMsg.recipientMonitorId,
+          recipientMonitorName: newMsg.recipientMonitorName,
+          studentUserId: newMsg.studentUserId,
+          studentUserName: newMsg.studentUserName,
+          tag: newMsg.tag,
+          msgType: newMsg.tag,
+          pinned: newMsg.pinned,
+          isPinned: newMsg.pinned,
+          message: newMsg.message,
+          messageText: newMsg.message
+        }, true),
+        'Message posted locally, but cloud sync failed',
+        showToast
+      );
 
       if (isPrivateQuery) {
         showToast(`🔒 Private query sent directly to ${recipientMonitorName} (${activeBatch})!`);
@@ -4590,31 +4617,35 @@ export function sendSingleClickPrivateAutoNudge(studentId, studentName, silentTo
       renderDashboardBatchMonitoringHub();
       if (typeof renderAdminBatchDiscussionBoard === 'function') renderAdminBatchDiscussionBoard();
 
-      apiCall('saveBatchGroupMessage', {
-        batchName: activeBatch,
-        messageId: newMsg.id,
-        id: newMsg.id,
-        authorId: newMsg.authorId,
-        senderId: newMsg.authorId,
-        authorName: newMsg.authorName,
-        senderName: newMsg.authorName,
-        authorRole: newMsg.authorRole,
-        senderRole: newMsg.authorRole,
-        visibility: newMsg.visibility,
-        recipientMonitorId: newMsg.recipientMonitorId,
-        recipientMonitorName: newMsg.recipientMonitorName,
-        studentUserId: newMsg.studentUserId,
-        studentUserName: newMsg.studentUserName,
-        tag: newMsg.tag,
-        msgType: newMsg.tag,
-        pinned: false,
-        isPinned: false,
-        message: newMsg.message,
-        messageText: newMsg.message,
-        targetWpm: newMsg.targetWpm,
-        targetAcc: newMsg.targetAcc,
-        targetDeadline: newMsg.targetDeadline
-      }, true);
+      watchCloudSyncPromise(
+        apiCall('saveBatchGroupMessage', {
+          batchName: activeBatch,
+          messageId: newMsg.id,
+          id: newMsg.id,
+          authorId: newMsg.authorId,
+          senderId: newMsg.authorId,
+          authorName: newMsg.authorName,
+          senderName: newMsg.authorName,
+          authorRole: newMsg.authorRole,
+          senderRole: newMsg.authorRole,
+          visibility: newMsg.visibility,
+          recipientMonitorId: newMsg.recipientMonitorId,
+          recipientMonitorName: newMsg.recipientMonitorName,
+          studentUserId: newMsg.studentUserId,
+          studentUserName: newMsg.studentUserName,
+          tag: newMsg.tag,
+          msgType: newMsg.tag,
+          pinned: false,
+          isPinned: false,
+          message: newMsg.message,
+          messageText: newMsg.message,
+          targetWpm: newMsg.targetWpm,
+          targetAcc: newMsg.targetAcc,
+          targetDeadline: newMsg.targetDeadline
+        }, true),
+        'Auto-nudge saved locally, but cloud sync failed',
+        showToast
+      );
 
       if (!silentToast) {
         showToast(`⚡ Private Auto-Nudge query sent directly to ${studentName} (${studentId})!`);
@@ -4716,7 +4747,11 @@ export function deleteBatchGroupMessageById(messageId, explicitBatch = '', skipC
       saveBatchGroupMessagesMap(allMsgsMap, true);
       renderDashboardBatchMonitoringHub();
       if (typeof renderAdminBatchDiscussionBoard === 'function') renderAdminBatchDiscussionBoard();
-      apiCall('deleteBatchGroupMessage', { batchName: targetBatch || 'ALL', messageId: messageId, msgId: messageId, id: messageId }, true);
+      watchCloudSyncPromise(
+        apiCall('deleteBatchGroupMessage', { batchName: targetBatch || 'ALL', messageId: messageId, msgId: messageId, id: messageId }, true),
+        'Message deleted locally, but cloud sync failed',
+        showToast
+      );
       showToast('🗑️ Message removed from Batch Discussion Hub.');
     }
 
@@ -4799,27 +4834,31 @@ export function postAdminBatchDiscussionMessage() {
         if (!Array.isArray(allMsgsMap[bName])) allMsgsMap[bName] = [];
         allMsgsMap[bName].unshift(msgObj);
 
-        apiCall('saveBatchGroupMessage', {
-          batchName: bName,
-          messageId: msgObj.id,
-          id: msgObj.id,
-          authorId: msgObj.authorId,
-          senderId: msgObj.authorId,
-          authorName: msgObj.authorName,
-          senderName: msgObj.authorName,
-          authorRole: msgObj.authorRole,
-          senderRole: msgObj.authorRole,
-          visibility: 'directive',
-          tag: msgObj.tag,
-          msgType: msgObj.tag,
-          pinned: msgObj.pinned,
-          isPinned: msgObj.pinned,
-          targetWpm: msgObj.targetWpm,
-          targetAcc: msgObj.targetAcc,
-          targetDeadline: msgObj.targetDeadline,
-          message: msgObj.message,
-          messageText: msgObj.message
-        }, true);
+        watchCloudSyncPromise(
+          apiCall('saveBatchGroupMessage', {
+            batchName: bName,
+            messageId: msgObj.id,
+            id: msgObj.id,
+            authorId: msgObj.authorId,
+            senderId: msgObj.authorId,
+            authorName: msgObj.authorName,
+            senderName: msgObj.authorName,
+            authorRole: msgObj.authorRole,
+            senderRole: msgObj.authorRole,
+            visibility: 'directive',
+            tag: msgObj.tag,
+            msgType: msgObj.tag,
+            pinned: msgObj.pinned,
+            isPinned: msgObj.pinned,
+            targetWpm: msgObj.targetWpm,
+            targetAcc: msgObj.targetAcc,
+            targetDeadline: msgObj.targetDeadline,
+            message: msgObj.message,
+            messageText: msgObj.message
+          }, true),
+          'Directive posted locally, but cloud sync failed',
+          showToast
+        );
       });
 
       saveBatchGroupMessagesMap(allMsgsMap, true);
@@ -5417,7 +5456,11 @@ export function deleteInstituteBatch(batchName, skipConfirm = false) {
       if (portalState.adminData?.feeConfig?.batchFees) delete portalState.adminData.feeConfig.batchFees[batchName];
       if (portalState.globalData?.feeConfig?.batchFees) delete portalState.globalData.feeConfig.batchFees[batchName];
       if (typeof apiCall === 'function') {
-        apiCall('saveInstituteBatches', { batches: list, batchValidityMap: nextVMap }, true);
+        watchCloudSyncPromise(
+          apiCall('saveInstituteBatches', { batches: list, batchValidityMap: nextVMap }, true),
+          'Batch removal saved locally, but cloud sync failed',
+          showToast
+        );
       }
       populateAllBatchSelectDropdowns();
       if (typeof window.renderAdminFeeBuildersOnly === 'function') {
@@ -5817,7 +5860,11 @@ export async function saveUserMultipleBatches(userId, batchesArray, userName = '
       populateAllBatchSelectDropdowns();
       renderAdminUsers();
       logPortalAction('ASSIGN_USER_BATCH', `Updated batches for ${userName || userId}: ${joinedBatchStr}`);
-      apiCall('updateUserBatch', { targetUserId: userId, batchName: joinedBatchStr, studentTabPermissions: resolvedBatchTabs }, true);
+      watchCloudSyncPromise(
+        apiCall('updateUserBatch', { targetUserId: userId, batchName: joinedBatchStr, studentTabPermissions: resolvedBatchTabs }, true),
+        'Batch assignment updated locally, but cloud sync failed',
+        showToast
+      );
     }
 
 export async function createManualBatchZeroInvoice(userId, batchName, userName = '', validityDate = '', opts = {}) {
@@ -6949,7 +6996,7 @@ export function openAdminMemberAccessModal(userId, userName, opts = {}) {
           const label = `${p.name || 'Member Plan'} (${cycleSummary})`;
           const batchesStr = Array.isArray(p.includedBatches) ? p.includedBatches.join(', ') : String(p.includedBatches || '');
           const modsStr = Array.isArray(p.allowedModules) && p.allowedModules.length > 0 ? p.allowedModules.join(',') : 'ALL';
-          return `<option value="${idx}" data-name="${String(p.name || '').replace(/"/g, '&quot;')}" data-days="${Number(opts.validityDays || optsList[0].validityDays || 365)}" data-scope="${String(p.accessScope || 'ALL_PAST_CURRENT_UPCOMING')}" data-batches="${batchesStr.replace(/"/g, '&quot;')}" data-modules="${modsStr.replace(/"/g, '&quot;')}" data-upcoming="${p.includeUpcoming ? '1' : '0'}">${label}</option>`;
+          return `<option value="${idx}" data-name="${escapeHtml(String(p.name || ''))}" data-days="${Number(opts.validityDays || optsList[0].validityDays || 365)}" data-scope="${escapeHtml(String(p.accessScope || 'ALL_PAST_CURRENT_UPCOMING'))}" data-batches="${escapeHtml(batchesStr)}" data-modules="${escapeHtml(modsStr)}" data-upcoming="${p.includeUpcoming ? '1' : '0'}">${escapeHtml(label)}</option>`;
         }).join('');
         const targetPlanName = String(opts.mainPlanName || opts.planName || u.MembershipPlan || u.membershipPlan || '').trim().toLowerCase();
         if (targetPlanName) {
@@ -6981,9 +7028,9 @@ export function openAdminMemberAccessModal(userId, userName, opts = {}) {
         } else {
           checklist.innerHTML = allBatches.map(b => {
             const checked = existingIncluded.includes(b.toLowerCase()) ? 'checked' : '';
-            const safeB = b.replace(/"/g, '&quot;');
+            const safeB = escapeHtml(b);
             return `<label style="display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:var(--surface); font-size:12px; font-weight:700; cursor:pointer;">
-              <input type="checkbox" class="adm-member-custom-batch-cb" value="${safeB}" ${checked}> ${b}
+              <input type="checkbox" class="adm-member-custom-batch-cb" value="${safeB}" ${checked}> ${safeB}
             </label>`;
           }).join('');
         }
@@ -8269,20 +8316,20 @@ export function refreshFreeHostQuotaBar(forceLive = false) {
 
     if (!res || !res.success) {
       if (verBadge) {
-        verBadge.textContent = 'Redeploy Code.gs needed';
+        verBadge.textContent = 'Update needed';
         verBadge.style.background = 'rgba(245,158,11,0.18)';
         verBadge.style.color = '#b45309';
       }
       if (mismatchBanner) mismatchBanner.style.display = 'flex';
       if (mismatchText) {
-        mismatchText.innerHTML = `<i class="fa-solid fa-code-branch" style="color: #d97706; margin-right: 6px;"></i>Apps Script backend needs redeploying as a new Web App version to match this portal.`;
+        mismatchText.innerHTML = `<i class="fa-solid fa-code-branch" style="color: #d97706; margin-right: 6px;"></i>Portal service needs updating to match this version.`;
       }
       return;
     }
     const mailRem = typeof res.mailRemainingQuota === 'number' && res.mailRemainingQuota >= 0 ? res.mailRemainingQuota : null;
     const mailLim = Number(res.emailDailyLimitHint) || (mailRem !== null && mailRem > 100 ? 1500 : 100);
     const mailStr = mailRem !== null ? ` · Email Quota: <strong>${mailRem}</strong>/~${mailLim} left` : '';
-    const cellStr = typeof res.cellUsagePct === 'number' ? ` · Sheet Cells: <strong>${res.cellUsagePct}%</strong>` : '';
+    const cellStr = typeof res.cellUsagePct === 'number' ? ` · Storage: <strong>${res.cellUsagePct}%</strong>` : '';
     const bkpStr = res.weeklyBackupTriggerActive
       ? ' · <span style="color:#047857;">Backup ✓</span>'
       : ' · <span style="color:#b45309;">Backup Trigger Off</span>';
@@ -8317,17 +8364,24 @@ export function refreshFreeHostQuotaBar(forceLive = false) {
     const actualVer = String(res.backendSchemaVersion || '');
     const matched = Boolean(expectedVer && actualVer && actualVer === expectedVer);
     if (verBadge) {
-      verBadge.textContent = matched ? `Backend: Up to date (${actualVer})` : `Redeploy Code.gs (${actualVer || 'old'})`;
+      verBadge.textContent = matched ? `System: Up to date (${actualVer})` : `Update available (${actualVer || 'old'})`;
       verBadge.style.background = matched ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.18)';
       verBadge.style.color = matched ? '#047857' : '#b45309';
     }
     if (mismatchBanner) {
       mismatchBanner.style.display = (!matched && expectedVer) ? 'flex' : 'none';
       if (!matched && mismatchText) {
-        mismatchText.innerHTML = `<i class="fa-solid fa-code-branch" style="color: #d97706; margin-right: 6px;"></i>Backend version mismatch: deployed <code>${escapeHtml(actualVer || 'old')}</code>, expected <code>${escapeHtml(expectedVer)}</code>. Redeploy <code>backend/Code.gs</code> as a new Web App version.`;
+        mismatchText.innerHTML = `<i class="fa-solid fa-code-branch" style="color: #d97706; margin-right: 6px;"></i>System version mismatch: active <code>${escapeHtml(actualVer || 'old')}</code>, expected <code>${escapeHtml(expectedVer)}</code>. Please update the portal service.`;
       }
     }
-  }).catch(() => {});
+  }).catch((err) => {
+    console.warn('Could not refresh portal health status:', err);
+    if (verBadge) {
+      verBadge.textContent = 'Status unavailable';
+      verBadge.style.background = 'rgba(239,68,68,0.12)';
+      verBadge.style.color = '#b91c1c';
+    }
+  });
 }
 
 const ADMIN_JOB_PRESETS = {
@@ -8477,7 +8531,7 @@ export async function loadStaffAttendanceLogs(force = false) {
   try {
     const res = await apiCall('getStaffAttendanceLogs', { limit: 60 }, true);
     if (!res || !res.success) {
-      if (box) box.innerHTML = `<div style="font-size:12px; color:#b45309; padding:10px; text-align:center;">${escapeHtml(res?.message || 'Unable to load staff shifts (redeploy Code.gs if needed).')}</div>`;
+      if (box) box.innerHTML = `<div style="font-size:12px; color:#b45309; padding:10px; text-align:center;">${escapeHtml(res?.message || 'Unable to load staff shifts right now.')}</div>`;
       return;
     }
     if (box) box.dataset.loaded = '1';
@@ -8626,18 +8680,12 @@ export async function submitStaffShiftAction(shiftAction = 'checkin', source = '
 export async function checkDeployedBackendUrl() {
   const out = document.getElementById('admin-backend-url-check-result');
   const verBadge = document.getElementById('admin-backend-version-badge');
-  const activeUrl = typeof resolveStandaloneBackendUrl === 'function' ? resolveStandaloneBackendUrl() : '';
-  const maskedUrl = activeUrl
-    ? activeUrl.replace(/(\/s\/[A-Za-z0-9_-]{8})[A-Za-z0-9_-]+([A-Za-z0-9_-]{6}\/exec)/, '$1…$2')
-    : 'Not configured';
   const originStr = typeof location !== 'undefined' ? location.origin : '';
   const isStatic = typeof isKnownStaticHost === 'function' && isKnownStaticHost();
-  const modeLabel = isStatic
-    ? 'Static / GitHub Pages (Direct Apps Script)'
-    : 'Local Preview Server (Apps Script)';
+  const modeLabel = isStatic ? 'Direct Cloud Mode' : 'Standard Portal Mode';
   if (out) {
     out.style.display = 'block';
-    out.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Checking <strong>${escapeHtml(maskedUrl)}</strong> &amp; GitHub Pages readiness…`;
+    out.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Checking live connection &amp; portal readiness…`;
   }
   const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   let manifestOk = false;
@@ -8672,7 +8720,7 @@ export async function checkDeployedBackendUrl() {
     const actualVer = String(res?.backendSchemaVersion || '');
     const matched = Boolean(expectedVer && actualVer && actualVer === expectedVer);
     if (verBadge) {
-      verBadge.textContent = matched ? `Backend: Up to date (${actualVer})` : `Redeploy Code.gs (${actualVer || 'old'})`;
+      verBadge.textContent = matched ? `System: Up to date (${actualVer})` : `Update available (${actualVer || 'old'})`;
       verBadge.style.background = matched ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.18)';
       verBadge.style.color = matched ? '#047857' : '#b45309';
     }
@@ -8681,15 +8729,15 @@ export async function checkDeployedBackendUrl() {
     const readyLine = ` · Origin: <code>${escapeHtml(originStr || 'n/a')}</code> · manifest.json: <strong style="color:${manifestOk ? '#047857' : '#b45309'};">${escapeHtml(manifestNote)}</strong> · 404.html: <strong style="color:${fallback404Ok ? '#047857' : '#b45309'};">${escapeHtml(fallback404Note)}</strong>`;
     if (out) {
       if (res && res.success) {
-        out.innerHTML = `<span style="color:${matched ? '#047857' : '#b45309'}; font-weight:700;">${matched ? '✅ Connected & Matched' : '⚠️ Connected — Redeploy Code.gs'}</span> · <strong>${ms} ms</strong> · Mode: ${escapeHtml(modeLabel)} · URL: <code>${escapeHtml(maskedUrl)}</code> · Schema: <strong>${escapeHtml(actualVer || 'unversioned')}</strong> (expected <code>${escapeHtml(expectedVer)}</code>)${readyLine}`;
+        out.innerHTML = `<span style="color:${matched ? '#047857' : '#b45309'}; font-weight:700;">${matched ? '✅ Connected & Synced' : '⚠️ Connected — Update Available'}</span> · <strong>${ms} ms</strong> · Mode: ${escapeHtml(modeLabel)} · Version: <strong>${escapeHtml(actualVer || 'unversioned')}</strong> (expected <code>${escapeHtml(expectedVer)}</code>)${readyLine}`;
       } else {
-        out.innerHTML = `<span style="color:#dc2626; font-weight:700;">❌ Backend Error (${ms} ms):</span> ${escapeHtml(res?.message || 'Unexpected response')} · URL: <code>${escapeHtml(maskedUrl)}</code>${readyLine}`;
+        out.innerHTML = `<span style="color:#dc2626; font-weight:700;">❌ Connection Error (${ms} ms):</span> ${escapeHtml(res?.message || 'Unexpected response')}${readyLine}`;
       }
     }
   } catch (err) {
     const ms = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0);
     if (out) {
-      out.innerHTML = `<span style="color:#dc2626; font-weight:700;">❌ Connection Failed (${ms} ms):</span> ${escapeHtml(err?.message || 'Network or CORS error')} · Check that Apps Script is deployed as "Anyone" Web App. URL: <code>${escapeHtml(maskedUrl)}</code> · Origin: <code>${escapeHtml(originStr || 'n/a')}</code> · manifest.json: ${escapeHtml(manifestNote)} · 404.html: ${escapeHtml(fallback404Note)}`;
+      out.innerHTML = `<span style="color:#dc2626; font-weight:700;">❌ Connection Failed (${ms} ms):</span> ${escapeHtml(err?.message || 'Network error')} · Please check your internet connection and try again.`;
     }
   }
 }
@@ -12917,8 +12965,9 @@ export async function deleteMaterialItem(id, skipConfirm = false) {
       }
       return rpWithActionLock(`del_mat_${String(id || '').trim()}`, null, async () => {
       const res = await apiCall('deleteMaterial', { id: id });
-      showToast(res.message || 'Material deleted.');
-      if (res && res.success) {
+      const outcome = resolveMutationOutcome(res, 'Material deleted.', 'Could not delete material.');
+      if (outcome.ok) {
+        showToast(outcome.message, 'success');
         const delId = String(id || '').trim();
         selectedAdminMaterialIds.delete(delId);
         if (portalState.adminData && Array.isArray(portalState.adminData.materials)) {
@@ -12935,6 +12984,8 @@ export async function deleteMaterialItem(id, skipConfirm = false) {
         saveAdminDataToFastCache(portalState.adminData);
         renderAdminMaterialsTable();
         loadAdminData(true, { forceFresh: true });
+      } else {
+        showToast(outcome.message, 'error');
       }
       });
     }
@@ -13221,8 +13272,9 @@ export async function confirmInlineEditSubtab(oldTypeArg, oldSubtabNameArg) {
         oldSubtabName: oldSubtabName,
         newSubtabName: newName
       });
-      showToast(res.message);
-      if (res && res.success) {
+      const outcome = resolveMutationOutcome(res, `Renamed subtab to "${newName}".`, 'Could not rename subtab.');
+      if (outcome.ok) {
+        showToast(outcome.message, 'success');
         const updateStbList = (arr) => {
           if (!Array.isArray(arr)) return;
           arr.forEach(s => {
@@ -13237,6 +13289,8 @@ export async function confirmInlineEditSubtab(oldTypeArg, oldSubtabNameArg) {
         renderAdminSubtabsTable();
         adjustAdminUploadForm();
         loadAdminData(true);
+      } else {
+        showToast(outcome.message, 'error');
       }
     }
 
@@ -13262,8 +13316,9 @@ export async function deleteSubtabItem(type, subtabName, skipConfirm = false) {
       }
       return rpWithActionLock(`del_subtab_${String(type || '')}_${String(subtabName || '')}`, null, async () => {
       const res = await apiCall('manageSubtab', { subAction: 'delete', type: type, subtabName: subtabName });
-      showToast(res.message || `Deleted subtab "${subtabName}".`);
-      if (res && res.success) {
+      const outcome = resolveMutationOutcome(res, `Deleted subtab "${subtabName}".`, `Could not delete subtab "${subtabName}".`);
+      if (outcome.ok) {
+        showToast(outcome.message, 'success');
         const filterStbList = (arr) => {
           if (!Array.isArray(arr)) return [];
           return arr.filter(s => !(String(s.Type || '').toLowerCase() === String(type || '').toLowerCase() && String(s.SubtabName || '').toLowerCase() === String(subtabName || '').toLowerCase()));
@@ -13278,6 +13333,8 @@ export async function deleteSubtabItem(type, subtabName, skipConfirm = false) {
         renderAdminSubtabsTable();
         adjustAdminUploadForm();
         loadAdminData(true);
+      } else {
+        showToast(outcome.message, 'error');
       }
       });
     }
@@ -13343,6 +13400,15 @@ export async function handleSaveBannerSettings() {
       };
 
       const res = await apiCall('updateBannerSettings', bannerPayload);
+      const outcome = resolveMutationOutcome(
+        res,
+        sameForBoth ? 'Same scrolling banner saved for both Logged-In & Logged-Out users.' : 'Logged-In & Logged-Out top banners updated successfully.',
+        'Could not save top banner settings.'
+      );
+      if (!outcome.ok) {
+        showToast(outcome.message, 'error');
+        return;
+      }
       // Mirror Logged-Out scrolling banner text + mode/schedule into dateSpecificBanners cloud store so getPublicStats delivers it on every device before login
       try {
         const dbMap = getDateSpecificBannersMap();
@@ -13365,11 +13431,12 @@ export async function handleSaveBannerSettings() {
       showToast(
         isExpired
           ? 'Stop Time has already passed — Banner automatically marked as Disabled.'
-          : (res.message || (sameForBoth ? 'Same scrolling banner saved for both Logged-In & Logged-Out users.' : 'Logged-In & Logged-Out top banners updated successfully.'))
+          : outcome.message,
+        'success'
       );
       if (!portalState.adminData) portalState.adminData = {};
       portalState.adminData.banner = bannerPayload;
-      portalState.globalData.banner = bannerPayload;
+      if (portalState.globalData) portalState.globalData.banner = bannerPayload;
       try { localStorage.setItem('steno_public_top_banner', JSON.stringify(bannerPayload)); } catch (e) {}
       // Clear input boxes after saving so saved banner values don't remain stuck in the composer
       if (startInput) startInput.value = '';
@@ -13568,6 +13635,11 @@ export async function deleteBannerItem(id, skipConfirm = false) {
       }
       const emptyBanner = { enabled: false, startTime: '', stopTime: '', text: '', loggedOutText: '' };
       const res = await apiCall('updateBannerSettings', emptyBanner);
+      const outcome = resolveMutationOutcome(res, 'Top Banners reset.', 'Could not reset top banner.');
+      if (!outcome.ok) {
+        showToast(outcome.message, 'error');
+        return;
+      }
       try {
         const dbMap = getDateSpecificBannersMap();
         if (dbMap['__LOGGED_OUT_BANNER__']) {
@@ -13575,7 +13647,7 @@ export async function deleteBannerItem(id, skipConfirm = false) {
           saveDateSpecificBannersMap(dbMap, true);
         }
       } catch (e) {}
-      showToast(res.message || 'Top Banners reset.');
+      showToast(outcome.message, 'success');
       if (!portalState.adminData) portalState.adminData = {};
       portalState.adminData.banner = emptyBanner;
       if (portalState.globalData) portalState.globalData.banner = emptyBanner;
@@ -14093,7 +14165,11 @@ export function handleSaveDashboardCustomBanner() {
         updatedAt: new Date().toISOString()
       };
       saveDashboardCustomBannerConfig(cfg);
-      apiCall('updateDashboardCustomBanner', cfg, true);
+      watchCloudSyncPromise(
+        apiCall('updateDashboardCustomBanner', cfg, true),
+        'Dashboard carousel saved locally, but cloud sync failed',
+        showToast
+      );
       if (typeof logPortalAction === 'function') {
         logPortalAction('DASHBOARD_BANNER_UPDATE', `Updated Dashboard Carousel (${slides.length} slides, ${autoScrollSeconds}s auto-scroll, Mode: ${mode})`);
       }
@@ -14123,7 +14199,11 @@ export function resetDashboardCustomBanner() {
       if (dashCancelBtn) dashCancelBtn.style.display = 'none';
       const emptyCfg = { mode: 'hidden', scheduleType: 'always', targetDate: '', autoScrollSeconds: 4, slides: [], title: '', text: '', imageUrl: '', ctaText: '', ctaLink: '' };
       saveDashboardCustomBannerConfig(emptyCfg);
-      apiCall('updateDashboardCustomBanner', emptyCfg, true);
+      watchCloudSyncPromise(
+        apiCall('updateDashboardCustomBanner', emptyCfg, true),
+        'Dashboard carousel cleared locally, but cloud sync failed',
+        showToast
+      );
       loadDashboardBannerIntoAdminForm();
       renderDashboardCustomBanner();
       renderAdminDashboardBannersTable();
@@ -15189,7 +15269,12 @@ window.renderAdminOutlineRepliesDesk = async function (fetchServer = false) {
                 _adminOutlineRequestsLastFetchedAt = Date.now();
               }
             })
-            .catch(() => {})
+            .catch((err) => {
+              console.warn('Outline requests fetch failed:', err);
+              if (fetchServer && typeof showToast === 'function') {
+                showToast('⚠️ Could not refresh outline requests. Showing saved entries.', 'warning');
+              }
+            })
             .finally(() => {
               if (_inFlightAdminOutlineFetch === reqPromise) _inFlightAdminOutlineFetch = null;
             });
@@ -15412,7 +15497,11 @@ window.saveBatchValidityMap = function (mapObj, syncToServer = true) {
     });
     try { localStorage.setItem(BATCH_VALIDITY_MAP_KEY, JSON.stringify(clean)); } catch (e) {}
     if (syncToServer && typeof apiCall === 'function') {
-      apiCall('saveBatchValidityMap', { batchValidityMap: clean }, true);
+      watchCloudSyncPromise(
+        apiCall('saveBatchValidityMap', { batchValidityMap: clean }, true),
+        'Batch validity saved locally, but cloud sync failed',
+        showToast
+      );
     }
   };
 
@@ -15467,8 +15556,13 @@ window.createNewInstituteBatch = function () {
           window.rpBatchMetaMap = { ...saveRes.batchMetaMap };
           if (portalState.adminData) portalState.adminData.batchMetaMap = window.rpBatchMetaMap;
           if (portalState.globalData) portalState.globalData.batchMetaMap = window.rpBatchMetaMap;
+        } else if (saveRes && saveRes.success === false) {
+          safeNotify(`⚠️ Batch "${newName}" added locally, but cloud save failed${saveRes.message ? ': ' + saveRes.message : '.'}`);
         }
-      }).catch(() => {});
+      }).catch((err) => {
+        console.warn('saveInstituteBatches failed:', err);
+        safeNotify(`⚠️ Batch "${newName}" added locally, but cloud save failed. Please check your connection.`);
+      });
     }
 
     if (nameInp) nameInp.value = '';
@@ -15480,7 +15574,7 @@ window.createNewInstituteBatch = function () {
     if (typeof logPortalAction === 'function') {
       logPortalAction('CREATE_BATCH', `Created batch "${newName}" with validity until ${validityDate}${admissionCloseDate ? `, admission closes ${admissionCloseDate}` : ''}`);
     }
-    safeNotify(`Created Batch "${newName}" (Valid until ${validityDate}${admissionCloseDate ? `, Adm Closes ${admissionCloseDate}` : ''}) & saved.`);
+    safeNotify(`Created Batch "${newName}" (Valid until ${validityDate}${admissionCloseDate ? `, Adm Closes ${admissionCloseDate}` : ''}) & syncing…`);
   };
 
 window.syncBulkAssignAndMonitorButtons = function () {

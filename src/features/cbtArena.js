@@ -3051,9 +3051,15 @@ export async function submitCbtExam(forceAutoSubmit = false) {
               timestamp: new Date().toISOString()
             });
           }
+        } else if (res && res.success === false) {
+          showToast(res.message ? `⚠️ CBT result saved locally, but cloud sync failed: ${res.message}` : '⚠️ CBT result saved locally, but cloud sync failed. Please stay online to finish syncing.', 'warning');
         }
         return res;
-      }).catch(() => ({ success: false })).finally(() => {
+      }).catch((cbtSyncErr) => {
+        console.warn('CBT cloud sync error:', cbtSyncErr);
+        showToast('⚠️ CBT result saved locally, but cloud sync failed. Please check your connection.', 'warning');
+        return { success: false };
+      }).finally(() => {
         if (typeof window.clearSlowBackendGuard === 'function') window.clearSlowBackendGuard('cbt-submit');
       });
 

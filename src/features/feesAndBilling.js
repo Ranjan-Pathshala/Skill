@@ -1391,7 +1391,9 @@ function _recordLocalPendingFeeRequest(uid, rec) {
     const arr = Array.isArray(prev) ? prev : [];
     arr.push({ ...rec, Status: 'Pending', createdAt: new Date().toISOString() });
     localStorage.setItem(key, JSON.stringify(arr.slice(-30)));
-  } catch (_e) {}
+  } catch (err) {
+    console.warn('Could not cache pending fee request locally:', err);
+  }
 }
 
 function _getMergedUserFeeReceiptsForCurrentUser() {
@@ -1417,7 +1419,9 @@ function _getMergedUserFeeReceiptsForCurrentUser() {
       });
       localStorage.setItem(_getPendingCacheKey(cu.userId), JSON.stringify(localRows));
     }
-  } catch (_e) {}
+  } catch (err) {
+    console.warn('Could not read local pending fee cache:', err);
+  }
   return [...serverRows, ...localRows];
 }
 

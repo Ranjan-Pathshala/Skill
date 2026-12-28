@@ -7400,15 +7400,29 @@ export async function handleUploadEvaluationRuleJsonFile(event) {
     if (typeof populateLiveTestMaterialOptions === 'function') populateLiveTestMaterialOptions();
     if (typeof populateUploadCbtEvalRulesDropdown === 'function') populateUploadCbtEvalRulesDropdown();
 
-    // Sync each imported rule to backend
+    // Sync each imported rule to cloud storage
+    let savedCount = 0;
+    let failedCount = 0;
     for (const item of importedKeys) {
-      await apiCall('saveEvaluationRules', {
-        ruleKey: item.key,
-        ruleJson: JSON.stringify(item.data)
-      }, true);
+      try {
+        const res = await apiCall('saveEvaluationRules', {
+          ruleKey: item.key,
+          ruleJson: JSON.stringify(item.data)
+        }, true);
+        if (res && res.success === false) failedCount++;
+        else savedCount++;
+      } catch (_syncErr) {
+        failedCount++;
+      }
     }
 
-    showToast(`✅ Uploaded & saved ${importedKeys.length} Evaluation Rule(s) (${firstImported.data.examDisplayName})!`);
+    if (failedCount === 0) {
+      showToast(`✅ Uploaded & saved ${savedCount} Evaluation Rule(s) (${firstImported.data.examDisplayName})!`);
+    } else if (savedCount > 0) {
+      showToast(`⚠️ Saved ${savedCount} Evaluation Rule(s), but ${failedCount} failed to sync. Please retry.`, 'warning');
+    } else {
+      showToast(`❌ Could not save imported Evaluation Rule(s) to cloud. Please check your connection.`, 'error');
+    }
   } catch (err) {
     showToast('❌ Failed to parse Evaluation Rule JSON file: ' + (err.message || 'Invalid JSON'));
   } finally {

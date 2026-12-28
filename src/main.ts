@@ -536,6 +536,7 @@ function initPwaAndMobileDateEnhancers(): void {
         const activeView = document.querySelector('.app-view.active, .app-view.active-view');
         syncDateInputs(activeView || document);
         shieldAutofillTargets(activeView || document);
+        enhancePortalAccessibility(activeView || document);
         if (revealHook) revealHook(null);
         return;
       }
@@ -558,6 +559,7 @@ function initPwaAndMobileDateEnhancers(): void {
         } else {
           syncDateInputs(el);
           shieldAutofillTargets(el);
+          enhancePortalAccessibility(el);
         }
       }
       if (revealHook && batch.length > 0) revealHook(batch);
@@ -601,3 +603,52 @@ function initPwaAndMobileDateEnhancers(): void {
 }
 
 initPwaAndMobileDateEnhancers();
+
+function enhancePortalAccessibility(root: ParentNode = document): void {
+  const icons = root.querySelectorAll('i.fa, i.fas, i.far, i.fab, i.fa-solid, i.fa-regular, i.fa-brands');
+  for (let i = 0; i < icons.length; i++) {
+    const ico = icons[i];
+    if (!ico.hasAttribute('aria-hidden') && !ico.hasAttribute('aria-label')) {
+      ico.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  const controls = root.querySelectorAll('input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]), textarea, select');
+  for (let i = 0; i < controls.length; i++) {
+    const el = controls[i] as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+    if (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby')) continue;
+    if (el.closest('label')) continue;
+    if (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)) continue;
+    const prevLabel = el.previousElementSibling?.tagName === 'LABEL'
+      ? (el.previousElementSibling.textContent || '').trim()
+      : '';
+    const parentPrevLabel = !prevLabel && el.parentElement?.previousElementSibling?.tagName === 'LABEL'
+      ? (el.parentElement.previousElementSibling.textContent || '').trim()
+      : '';
+    const selectFallback = el.tagName === 'SELECT'
+      ? ((el as HTMLSelectElement).options?.[0]?.textContent || '').replace(/^--+\s*|\s*--+$/g, '').trim()
+      : '';
+    const labelHint = (
+      el.getAttribute('placeholder') ||
+      el.getAttribute('title') ||
+      el.getAttribute('data-label') ||
+      prevLabel ||
+      parentPrevLabel ||
+      selectFallback ||
+      ''
+    ).replace(/\s+/g, ' ').trim();
+    if (labelHint) {
+      el.setAttribute('aria-label', labelHint);
+    }
+  }
+
+  const modals = root.querySelectorAll('.modal-backdrop');
+  for (let i = 0; i < modals.length; i++) {
+    const m = modals[i];
+    if (!m.hasAttribute('role')) m.setAttribute('role', 'dialog');
+    if (!m.hasAttribute('aria-modal')) m.setAttribute('aria-modal', 'true');
+  }
+}
+
+enhancePortalAccessibility(document);
+

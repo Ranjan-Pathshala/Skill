@@ -165,7 +165,7 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
 
 .brand { display: flex; align-items: center; gap: 10px; user-select: none; }
 
-.brand img { height: 38px; width: 38px; object-fit: contain; border-radius: 9px; background: #ffffff; padding: 2px; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.18); flex-shrink: 0; }
+.brand img { height: 40px; width: 40px; object-fit: contain; background: transparent; padding: 0; border-radius: 0; box-shadow: none; flex-shrink: 0; }
 
 .brand-title { font-size: 17px; font-weight: 800; color: var(--secondary); background: linear-gradient(135deg, var(--primary), #1e40af); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
 
@@ -599,7 +599,8 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
 
 .password-wrapper .form-control { padding-right: 40px; }
 
-.password-toggle { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--text-muted); z-index: 10; }
+.password-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--text-muted); z-index: 10; background: transparent; border: none; padding: 8px; min-width: 34px; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; }
+.password-toggle:hover, .password-toggle:focus-visible { color: var(--primary); background: rgba(37, 99, 235, 0.08); outline: none; }
 
 /* 👉 Guarantee clean visibility and flexible sizing inside active exam viewports */
     #test-user-input {

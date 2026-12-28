@@ -679,7 +679,18 @@ window.saveAdminDailyReportPrefsLocal = function(skipServerSync = false) {
                   DAILY_DIGEST_EMAIL_TIME: snap.emTimeVal,
                   DAILY_DIGEST_TG_ENABLED: snap.tgOn ? 'Yes' : 'No',
                   DAILY_DIGEST_EMAIL_ENABLED: snap.emOn ? 'Yes' : 'No'
-                }, true).catch(() => {});
+                }, true)
+                  .then((res) => {
+                    if (res && res.success === false && typeof showToast === 'function') {
+                      showToast(`⚠️ Could not save daily digest schedule${res.message ? ': ' + res.message : '.'}`, 'warning');
+                    }
+                  })
+                  .catch((err) => {
+                    console.warn('Daily digest prefs sync error:', err);
+                    if (typeof showToast === 'function') {
+                      showToast('⚠️ Could not sync daily digest schedule. Please check your connection.', 'warning');
+                    }
+                  });
               }, 600);
             }
         } catch (e) {}
@@ -2995,7 +3006,13 @@ window.clearAdminTelegramChannelConfig = function(skipConfirm = false) {
         chatId: '',
         autoSendEnabled: nextCfg.autoSendEnabled
       }, true).then((res) => {
+        if (res && res.success === false) {
+          if (typeof showToast === 'function') showToast(`⚠️ Telegram setting updated locally, but cloud sync failed${res.message ? ': ' + res.message : '.'}`, 'warning');
+          return;
+        }
         if (res && res.telegramConfig) window.hydrateTelegramConfigFromServer(res.telegramConfig);
+      }).catch(() => {
+        if (typeof showToast === 'function') showToast('⚠️ Telegram setting updated locally, but cloud sync failed. Please check your connection.', 'warning');
       });
     }
     window.cancelEditAdminTelegramChannelConfig();
@@ -5100,7 +5117,9 @@ window.clearActiveTypingExamDraft = function(explicitExamKey = '') {
       const banner = document.getElementById('rp-exam-crash-recovery-banner');
       if (banner) banner.remove();
       if (examKey && typeof apiCall === 'function' && portalState.currentUser) {
-        apiCall('clearExamDraft', { examKey }, true).catch(() => {});
+        apiCall('clearExamDraft', { examKey }, true).catch((err) => {
+          console.warn('Could not clear typing exam draft in cloud:', err);
+        });
       }
     } catch (_e) {}
   };
@@ -5127,7 +5146,9 @@ window.clearActiveCbtExamDraft = function(testIdOrKey = '') {
       const banner = document.getElementById('rp-exam-crash-recovery-banner');
       if (banner) banner.remove();
       if (examKey && typeof apiCall === 'function' && portalState.currentUser) {
-        apiCall('clearExamDraft', { examKey }, true).catch(() => {});
+        apiCall('clearExamDraft', { examKey }, true).catch((err) => {
+          console.warn('Could not clear CBT exam draft in cloud:', err);
+        });
       }
     } catch (_e) {}
   };

@@ -422,6 +422,10 @@ export async function loadAndRenderBookStore(silentBackground = false) {
       _bookStoreCatalogCache = booksRes.books.map(normalizeBookRecord).filter((b) => b.isActive);
       portalState.booksCatalog = _bookStoreCatalogCache;
       _lastBookStoreFetchedAt = Date.now();
+    } else if (!silentBackground && _bookStoreCatalogCache.length === 0 && booksRes && booksRes.success === false) {
+      if (typeof showToast === 'function') {
+        showToast(booksRes.message ? `⚠️ Could not load books: ${booksRes.message}` : '⚠️ Could not load books right now. Please try again.', 'warning');
+      }
     }
     if (booksRes && Array.isArray(booksRes.bookCoupons)) {
       _bookCouponsCache = booksRes.bookCoupons.map(normalizeBookCouponRecord).filter((c) => c.code);
@@ -443,6 +447,9 @@ export async function loadAndRenderBookStore(silentBackground = false) {
     }
   } catch (e) {
     console.warn('Book store fetch error:', e);
+    if (!silentBackground && _bookStoreCatalogCache.length === 0 && typeof showToast === 'function') {
+      showToast('⚠️ Could not load books. Please check your internet connection.', 'warning');
+    }
   }
   })().finally(() => {
     _inFlightBookStoreFetch = null;

@@ -15240,3 +15240,154 @@ body.dark-mode #cbt-active-interface.rp-cbt-theme-tcs .rp-cbt-legend-dot.rp-leg-
   color: var(--secondary, #f1f5f9) !important;
   border-color: var(--border, #475569) !important;
 }
+
+/* Accessible Skip Link */
+.rp-skip-link {
+  position: fixed;
+  top: -100px;
+  left: 12px;
+  z-index: 20000;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #1e40af;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.28);
+  transition: top 0.16s ease;
+}
+.rp-skip-link:focus,
+.rp-skip-link:focus-visible {
+  top: 12px;
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+/* Semantic Brand & Banner Close Button Resets */
+.rp-brand-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  min-width: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+.rp-brand-btn:focus-visible,
+button.active-tab-pill-indicator:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+  border-radius: 10px;
+}
+.rp-banner-close-btn {
+  background: rgba(15, 23, 42, 0.24);
+  border: none;
+  color: #ffffff;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  margin-left: 10px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 5;
+  flex-shrink: 0;
+  font-size: 13px;
+  transition: background-color 0.16s ease;
+}
+.rp-banner-close-btn:hover,
+.rp-banner-close-btn:focus-visible {
+  background: rgba(15, 23, 42, 0.48);
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 1px;
+}
+#announcement-banner .banner-marquee-wrapper {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* Brand Logo inside Loader Orbit Core */
+.rp-orbit-core {
+  overflow: hidden;
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.92) !important;
+}
+.rp-orbit-core-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 0;
+  display: block;
+}
+
+/* Clean Dark-Mode Logo (transparent, crisp contrast without white box) */
+[data-theme="dark"] #app-logo,
+body.dark-mode #app-logo {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+  filter: brightness(1.65) saturate(1.15) drop-shadow(0 0 2px rgba(255, 255, 255, 0.28));
+}
+
+/* Remove top-edge blue sliver artifact behind rainbow accent bar on auth card */
+.rp-vibrant-auth-card {
+  border-top: none !important;
+  background-clip: padding-box;
+}
+.rp-auth-card-accent-bar {
+  border-top-left-radius: 22px;
+  border-top-right-radius: 22px;
+  z-index: 2;
+}
+
+/* Align showcase track pills & scroll controls inline on desktop */
+@media (min-width: 1024px) {
+  .rp-showcase-filter-bar {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+  }
+  .rp-showcase-filter-pills {
+    width: auto;
+    flex-wrap: wrap;
+  }
+  .rp-showcase-scroll-controls {
+    margin-top: 0;
+    flex-shrink: 0;
+  }
+}
+
+/* Comfortable touch targets across auth & showcase controls */
+.rp-forgot-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 2px;
+}
+.rp-showcase-filter-btn,
+.rp-showcase-step-btn {
+  min-height: 36px;
+}
+#rp-auth-showcase-cta-btn,
+.auth-features-showcase-footer .btn {
+  min-height: 38px;
+}
+@media (max-width: 640px) {
+  .rp-showcase-filter-btn,
+  .rp-showcase-step-btn {
+    min-height: 38px;
+  }
+  .rp-forgot-link {
+    min-height: 36px;
+  }
+}
+

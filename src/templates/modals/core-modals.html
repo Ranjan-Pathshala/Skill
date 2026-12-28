@@ -50,7 +50,7 @@
       <div id="embedded-image-global-watermark" class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.04; z-index: 20; pointer-events: none; color: #0f172a;"></div>
       <div id="zoomable-image-wrapper" style="display: block; width: max-content; min-width: 100%; position: relative; z-index: 5; text-align: center; padding: 12px; box-sizing: border-box;">
         <span id="embedded-image-frame" style="position: relative; display: block; margin: 0 auto; max-width: none; overflow: visible; border-radius: 4px; box-sizing: border-box;">
-          <img id="embedded-modal-img" alt="Embedded study material preview" loading="lazy" decoding="async" draggable="false" referrerPolicy="no-referrer" oncontextmenu="return false;" style="width: auto; max-width: 100%; max-height: calc(100vh - 88px); object-fit: contain; display: block; margin: 0 auto; box-shadow: 0 4px 18px rgba(0,0,0,0.18); background: #fff; border-radius: 4px;">
+          <img id="embedded-modal-img" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Embedded study material preview" loading="lazy" decoding="async" draggable="false" referrerPolicy="no-referrer" oncontextmenu="return false;" style="width: auto; max-width: 100%; max-height: calc(100vh - 88px); object-fit: contain; display: block; margin: 0 auto; box-shadow: 0 4px 18px rgba(0,0,0,0.18); background: #fff; border-radius: 4px;">
         </span>
       </div>
     </div>
@@ -143,7 +143,7 @@
       </div>
 
       <!-- Hidden select preserved for backward compatibility -->
-      <select id="transcribe-exam-dropdown" class="form-control" style="display: none;" onchange="previewSelectedTranscribeExamRule()"></select>
+      <select id="transcribe-exam-dropdown" class="form-control" aria-label="Select exam evaluation rule" style="display: none;" onchange="previewSelectedTranscribeExamRule()"></select>
       <!-- Spacious Full-Height Rule Cards Grid (Full Rule expands ONLY inside each card when clicked) -->
       <div id="transcribe-exam-cards-grid" class="eval-rule-cards-grid rp-transcribe-rule-cards-grid rp-interactive-card-grid"></div>
       <div id="transcribe-exam-rule-preview" style="display: none;"></div>
@@ -157,8 +157,8 @@
       
 <div class="modal-header" id="active-test-modal-header" style="background: var(--surface); color: var(--secondary); border-bottom: 1px solid var(--border); padding: 4px 10px; min-height: 38px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; flex-shrink: 0; width: 100%; max-width: 100%; box-sizing: border-box;">
         <div style="display: flex; align-items: center; gap: 6px; flex: 1 1 140px; min-width: 0;">
-          <span style="font-size: 12.5px; font-weight: 800; color: var(--primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; min-width: 0;">
-            <i class="fa-solid fa-feather"></i> <span id="test-modal-title">RP Skill Exam Studio</span>
+          <span style="font-size: 12.5px; font-weight: 800; color: var(--primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 6px; min-width: 0;">
+            <img src="./logo.png" alt="" width="20" height="20" style="width: 20px; height: 20px; border-radius: 4px; object-fit: cover; flex-shrink: 0;"> <span id="test-modal-title">RP Skill | Ranjan Pathshala</span>
           </span>
         </div>
         <div id="active-test-header-right-controls" style="display: flex; align-items: center; gap: 6px; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; min-width: 0;">
@@ -352,7 +352,7 @@
         </div>
       </div>
       <div id="shorthand-pad-lightbox-stage" style="flex: 1; min-height: 0; overflow: auto; background: #0f172a; border-radius: 10px; padding: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box;">
-        <img id="shorthand-pad-lightbox-img" alt="Shorthand Notebook Page" loading="lazy" decoding="async" style="width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; transition: width 0.14s ease; display: block; margin: auto;">
+        <img id="shorthand-pad-lightbox-img" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Shorthand Notebook Page" loading="lazy" decoding="async" style="width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; transition: width 0.14s ease; display: block; margin: auto;">
       </div>
     </div>
   </div>
@@ -907,7 +907,7 @@
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
         <div>
           <h3 id="staff-my-shift-title" style="margin: 0; font-size: 16px; font-weight: 900; color: var(--secondary);"><i class="fa-solid fa-clock" style="color: #059669;"></i> My Duty Shift (Online / WFH)</h3>
-          <div style="font-size: 11.5px; color: var(--text-muted);">Log your remote (WFH) work shift &amp; daily task output in Google Sheets.</div>
+          <div style="font-size: 11.5px; color: var(--text-muted);">Log your remote (WFH) work shift &amp; daily task output in RP Skill | Ranjan Pathshala.</div>
         </div>
         <button type="button" class="btn btn-sm btn-secondary" onclick="window.closeMyStaffShiftModal && window.closeMyStaffShiftModal()" aria-label="Close My Shift modal">&times;</button>
       </div>

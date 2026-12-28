@@ -11,6 +11,7 @@ import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermiss
 import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
 import { DEFAULT_LOGO_URL, SITE_NAME, _inFlightDashboardSyncPromise, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, closeAllOpenPortalModalsOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialPayloadHydrated, isMaterialPublishedAndVisible, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, rpWithActionLock, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
+import { watchCloudSyncPromise } from '../utils/cloudSyncHelpers.ts';
 import { ensurePortalDataArrays, initLearningTypingTutor, renderVideoCourseView } from './videoAndTutor.js';
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
 import { buildAlphabetBar, checkMaterialAccessPermissions, getUniversalUrl, initTypingTestWizard, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
@@ -531,12 +532,16 @@ export function saveUserDailyPracticeGoal(customVal) {
       logPortalAction('SET_DAILY_GOAL', `Set Personal Daily Practice Goal to ${val} words`);
       if (portalState.currentUser && portalState.currentUser.userId) {
         portalState.currentUser.dailyGoalTarget = val;
-        apiCall('saveDailyGoalProgress', {
-          userId: portalState.currentUser.userId,
-          userName: portalState.currentUser.name || 'Student',
-          date: getLocalDateString(),
-          targetWords: val
-        }, true);
+        watchCloudSyncPromise(
+          apiCall('saveDailyGoalProgress', {
+            userId: portalState.currentUser.userId,
+            userName: portalState.currentUser.name || 'Student',
+            date: getLocalDateString(),
+            targetWords: val
+          }, true),
+          'Daily goal saved locally, but cloud sync failed',
+          showToast
+        );
         syncUserCloudStateToBackend({ dailyGoalTarget: val }, true);
       }
       showToast(`🎯 Daily Practice Goal updated to ${val} words & saved!`);
@@ -1353,7 +1358,11 @@ export function saveDateSpecificBannersMap(map, syncToServer = true) {
       } catch (e) {}
       if (syncToServer) {
         const bannersArr = Object.values(map || {});
-        apiCall('updateDateSpecificBanners', { banners: bannersArr }, true);
+        watchCloudSyncPromise(
+          apiCall('updateDateSpecificBanners', { banners: bannersArr }, true),
+          'Date-specific banners saved locally, but cloud sync failed',
+          showToast
+        );
       }
     }
 

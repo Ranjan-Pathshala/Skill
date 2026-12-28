@@ -9,6 +9,7 @@ import { apiCall, showToast, syncUserCloudStateToBackend } from './apiAndCore.js
 import { configureActiveTestModalChrome } from './mediaAndDictation.js';
 import { startTestTimer, updateLiveTypingStatusBar } from './typingAndEvaluation.js';
 import { escapeHtml, formatLocalDate } from '../utils/formatting.ts';
+import { watchCloudSyncPromise } from '../utils/cloudSyncHelpers.ts';
 import {
   classifyHistoryRecordStream,
   classifyWeakOutlineCanonicalSource,
@@ -2714,10 +2715,14 @@ export function saveStudyPlannerState(st) {
             localStorage.setItem(scopedKey, JSON.stringify(stamped));
         } catch (e) {}
         if (portalState.currentUser && portalState.currentUser.userId && portalState.currentUser.userId !== 'GUEST') {
-            apiCall('saveWeeklyStudyPlanner', {
-                userId: portalState.currentUser.userId,
-                planner: stamped
-            }, true);
+            watchCloudSyncPromise(
+                apiCall('saveWeeklyStudyPlanner', {
+                    userId: portalState.currentUser.userId,
+                    planner: stamped
+                }, true),
+                'Study planner saved locally, but cloud sync failed',
+                showToast
+            );
         }
         if (typeof syncUserCloudStateToBackend === 'function') {
             syncUserCloudStateToBackend({ weeklyStudyPlanner: stamped }, true);

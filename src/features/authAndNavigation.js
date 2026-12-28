@@ -1450,12 +1450,22 @@ export function switchAuthTab(type) {
 export function togglePasswordVisibility(fieldId, iconElem) {
   const field = document.getElementById(fieldId);
   if (!field) return;
+  const ico = iconElem && iconElem.tagName === 'I' ? iconElem : (iconElem && typeof iconElem.querySelector === 'function' ? iconElem.querySelector('i') : null);
+  const btn = iconElem && iconElem.tagName === 'BUTTON' ? iconElem : null;
   if (field.type === 'password') {
     field.type = 'text';
-    if (iconElem) iconElem.classList.replace('fa-eye', 'fa-eye-slash');
+    if (ico) ico.classList.replace('fa-eye', 'fa-eye-slash');
+    if (btn) {
+      btn.setAttribute('aria-pressed', 'true');
+      btn.setAttribute('aria-label', 'Hide password');
+    }
   } else {
     field.type = 'password';
-    if (iconElem) iconElem.classList.replace('fa-eye-slash', 'fa-eye');
+    if (ico) ico.classList.replace('fa-eye-slash', 'fa-eye');
+    if (btn) {
+      btn.setAttribute('aria-pressed', 'false');
+      btn.setAttribute('aria-label', 'Show password');
+    }
   }
 }
 
