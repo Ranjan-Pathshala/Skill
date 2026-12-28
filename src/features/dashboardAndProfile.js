@@ -1308,8 +1308,10 @@ export function renderDashboardFreeTierNotice() {
       const el = document.getElementById('dashboard-free-tier-notice');
       if (!el || !portalState.currentUser) return;
       const authExpiryBanner = document.getElementById('dashboard-plan-expiry-alert-banner');
+      const subExpiryBanner = document.getElementById('subscription-expiry-reminder-banner');
       if (authExpiryBanner && authExpiryBanner.style.display !== 'none' && authExpiryBanner.innerHTML.trim()) {
         el.style.display = 'none';
+        if (subExpiryBanner) subExpiryBanner.style.display = 'none';
         return;
       }
       const roleStr = String(portalState.currentUser.role || portalState.currentUser.Role || 'user').toLowerCase();
@@ -1326,8 +1328,9 @@ export function renderDashboardFreeTierNotice() {
         el.style.display = 'none';
         return;
       }
+      if (subExpiryBanner) subExpiryBanner.style.display = 'none';
       el.style.display = 'flex';
-      el.style.cssText = 'display:flex; margin-bottom:16px; padding:12px 16px; border-radius:12px; background:rgba(245,158,11,0.10); border:1px solid rgba(245,158,11,0.38); align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;';
+      el.style.cssText = 'display:flex; margin-bottom:14px; padding:12px 16px; border-radius:12px; background:rgba(245,158,11,0.10); border:1px solid rgba(245,158,11,0.38); align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;';
       const prevBatch = portalState.currentUser.previousBatch || (portalState.currentUser.preferences && portalState.currentUser.preferences.previousBatch) || '';
       el.innerHTML = `
         <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:240px;">

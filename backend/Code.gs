@@ -3510,11 +3510,12 @@ function offloadBase64ImageToDrive_(rawVal, subFolderName, filePrefix) {
   if (!s || s.indexOf('data:image/') !== 0) return s;
   if (typeof DriveApp === 'undefined') return '';
   try {
-    var match = s.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    var match = s.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([a-zA-Z0-9+/=\s]+)$/i);
     if (!match) return '';
-    var mimeType = match[1] || 'image/jpeg';
+    var rawMime = String(match[1] || 'image/jpeg').toLowerCase();
+    var mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
     var ext = mimeType.indexOf('png') !== -1 ? 'png' : (mimeType.indexOf('webp') !== -1 ? 'webp' : (mimeType.indexOf('gif') !== -1 ? 'gif' : 'jpg'));
-    var bytes = Utilities.base64Decode(match[2]);
+    var bytes = Utilities.base64Decode(match[2].replace(/\s+/g, ''));
     var safePrefix = String(filePrefix || 'Image').replace(/[^a-zA-Z0-9_-]/g, '_');
     var fileName = safePrefix + '_' + Date.now() + '.' + ext;
     var blob = Utilities.newBlob(bytes, mimeType, fileName);
@@ -3528,10 +3529,15 @@ function offloadBase64ImageToDrive_(rawVal, subFolderName, filePrefix) {
   }
 }
 
-function resolveStoredPaymentProofUrl_(payload, subFolderName, filePrefix) {
+function getIncomingPaymentProofRaw_(payload) {
   var raw = String((payload && (payload.paymentProofUrl || payload.PaymentProofUrl || payload.paymentProofDataUrl)) || '').trim();
-  if (!raw || raw === '-') return '';
-  if (raw.indexOf('data:image/') === 0) {
+  return (!raw || raw === '-') ? '' : raw;
+}
+
+function resolveStoredPaymentProofUrl_(payload, subFolderName, filePrefix) {
+  var raw = getIncomingPaymentProofRaw_(payload);
+  if (!raw) return '';
+  if (/^data:image\/(?:jpeg|jpg|png|webp);base64,[a-zA-Z0-9+/=\s]+$/i.test(raw)) {
     var uploaded = offloadBase64ImageToDrive_(raw, subFolderName || 'Payment_Proofs', filePrefix || 'PaymentProof');
     if (uploaded) return uploaded;
     // Compact JPEG/WEBP fallback only if within cell string limit
@@ -15502,6 +15508,12 @@ function handleReplyBatchGroupMessage(payload) {
       var targetThread = messagesList[m];
       var msgBatchName = String(targetThread.batchName || targetThread.batch || 'RP-Trail').trim();
       var msgBatchLower = msgBatchName.toLowerCase();
+      if (verifiedActorRole === 'admin') {
+        var replyAdminScope = resolveCallerAdminScopeFromPayload_(payload);
+        if (replyAdminScope.isRestricted && msgBatchLower !== 'all_batches' && !isBatchAllowedForRestrictedAdminServer_(replyAdminScope, msgBatchName)) {
+          return { success: false, unauthorized: true, message: 'Forbidden: Batch "' + msgBatchName + '" is outside your assigned Admin batch scope.' };
+        }
+      }
       var isMonitorOfMsgBatch = Boolean(replierId && isUserInBatchMonitorsList(findBatchMonitorsCaseInsensitive_(monitorsMap, msgBatchName), replierId));
       if (!isMonitorOfMsgBatch && replierId) {
         var monList = getMonitoredBatchesForUserId(replierId).map(function(b) { return String(b || '').toLowerCase().trim(); });
@@ -23209,9 +23221,11 @@ function handleSubmitStudentFeePayment(payload) {
     ? sanitizeInput(String(payload.validityDate || payload.validityUntil || 'Active (Assigned)').trim())
     : 'Pending Approval';
 
+  var incomingFeeProofRaw = isZeroFeeApprovedFlow ? '' : getIncomingPaymentProofRaw_(payload);
   var storedFeeProofUrl = isZeroFeeApprovedFlow
     ? ''
     : resolveStoredPaymentProofUrl_(payload, 'Payment_Proofs', 'FeeProof_' + receiptNo);
+  var feeProofDropped = Boolean(incomingFeeProofRaw && !storedFeeProofUrl);
 
   var rowMap = {
     'ReceiptNo': receiptNo,
@@ -23285,6 +23299,7 @@ function handleSubmitStudentFeePayment(payload) {
     remainingBalance: remainingBalance,
     discountAmount: discountAmount,
     paymentProofUrl: storedFeeProofUrl || '',
+    paymentProofDropped: feeProofDropped,
     message: gatewayAutoActivated
       ? ('Payment verified & access activated immediately (Receipt ' + receiptNo + ').')
       : (staffAutoApprove
@@ -23292,6 +23307,7 @@ function handleSubmitStudentFeePayment(payload) {
           : (isZeroFeeApprovedFlow
               ? ('₹0 Enrollment Request submitted (Receipt ' + receiptNo + '). Admin will review and approve access shortly!')
               : ('Payment submitted (Receipt ' + receiptNo + '). Admin will review your UTR and approve access shortly!')))
+      + (feeProofDropped ? ' Note: your screenshot attachment could not be saved automatically; please share it with Admin if requested.' : '')
   };
 }
 
@@ -27390,9 +27406,11 @@ function handleSubmitBookOrder(payload) {
     resolvedPayRef = cleanPayRef;
   }
   var bookInvoiceNo = generateNextBookInvoiceNo_();
+  var incomingBookProofRaw = netPrice > 0 ? getIncomingPaymentProofRaw_(payload) : '';
   var storedBookProofUrl = netPrice > 0
     ? resolveStoredPaymentProofUrl_(payload, 'Payment_Proofs', 'BookProof_' + orderId)
     : '';
+  var bookProofDropped = Boolean(incomingBookProofRaw && !storedBookProofUrl);
   var rowObj = {
     'OrderID': orderId,
     'UserID': uid,
@@ -27491,9 +27509,11 @@ function handleSubmitBookOrder(payload) {
       createdAt: nowIso,
       updatedAt: nowIso
     },
-    message: netPrice === 0
+    paymentProofDropped: bookProofDropped,
+    message: (netPrice === 0
       ? 'Book unlocked immediately!'
-      : 'Book order placed! Status will update once payment is verified.'
+      : 'Book order placed! Status will update once payment is verified.')
+      + (bookProofDropped ? ' Note: your screenshot attachment could not be saved automatically; please share it with Admin if requested.' : '')
   };
 }
 
@@ -28589,15 +28609,19 @@ function handleStaffCheckInOut(payload) {
   var now = new Date();
   var nowIso = now.toISOString();
   var today = Utilities.formatDate(now, 'Asia/Kolkata', 'yyyy-MM-dd');
-  var scriptLock = LockService.getScriptLock();
+  var hasOuterWriteLock = (typeof DbConnectionManager !== 'undefined' && DbConnectionManager.isWriteLocked && DbConnectionManager.isWriteLocked());
+  var scriptLock = null;
   var gotLock = false;
-  try {
-    gotLock = scriptLock.tryLock(10000);
-  } catch (_lkErr) {
-    gotLock = false;
-  }
-  if (!gotLock) {
-    return { success: false, message: 'Server busy recording another shift action. Please tap again in a second.' };
+  if (!hasOuterWriteLock) {
+    scriptLock = LockService.getScriptLock();
+    try {
+      gotLock = scriptLock.tryLock(10000);
+    } catch (_lkErr) {
+      gotLock = false;
+    }
+    if (!gotLock) {
+      return { success: false, message: 'Server busy recording another shift action. Please tap again in a second.' };
+    }
   }
   try {
     var sh = getOrCreateStaffAttendanceSheet_();
@@ -28664,7 +28688,7 @@ function handleStaffCheckInOut(payload) {
       message: 'Checked in as ' + workMode + ' (' + shiftTag + ').'
     };
   } finally {
-    try { if (gotLock) scriptLock.releaseLock(); } catch (_relErr) {}
+    try { if (!hasOuterWriteLock && gotLock && scriptLock) scriptLock.releaseLock(); } catch (_relErr) {}
   }
 }
 
@@ -28747,16 +28771,19 @@ function autoCloseStaleStaffShifts_(maxHours, optSheet) {
   var thresholdHours = Math.max(12, Number(maxHours || 16));
   var thresholdMin = thresholdHours * 60;
   var capMin = 720;
+  var hasOuterWriteLock = (typeof DbConnectionManager !== 'undefined' && DbConnectionManager.isWriteLocked && DbConnectionManager.isWriteLocked());
   var scriptLock = null;
   var gotLock = false;
-  try {
-    if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
-      scriptLock = LockService.getScriptLock();
-      gotLock = scriptLock.tryLock(3000);
-      if (!gotLock) return 0;
+  if (!hasOuterWriteLock) {
+    try {
+      if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
+        scriptLock = LockService.getScriptLock();
+        gotLock = scriptLock.tryLock(3000);
+        if (!gotLock) return 0;
+      }
+    } catch (_lkErr) {
+      return 0;
     }
-  } catch (_lkErr) {
-    return 0;
   }
   try {
     var sh = optSheet || getOrCreateStaffAttendanceSheet_();
@@ -28785,7 +28812,7 @@ function autoCloseStaleStaffShifts_(maxHours, optSheet) {
     }
     return closedCount;
   } finally {
-    try { if (gotLock && scriptLock) scriptLock.releaseLock(); } catch (_relErr) {}
+    try { if (!hasOuterWriteLock && gotLock && scriptLock) scriptLock.releaseLock(); } catch (_relErr) {}
   }
 }
 

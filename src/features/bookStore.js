@@ -1929,7 +1929,10 @@ export async function submitBookStoreOrder() {
       closeBookCheckoutModal();
       const ordersTab = document.querySelector('#books-format-filter-bar .subtab-btn[data-book-filter="orders"]');
       filterBookStoreCatalog('orders', ordersTab);
-      showToast(res.message || 'Book order submitted successfully!', 'success');
+      showToast(
+        res.message || 'Book order submitted successfully!',
+        res.paymentProofDropped ? 'warning' : 'success'
+      );
       loadAndRenderBookStore(true);
     } else {
       showToast(res?.message || res?.error || 'Could not place book order.', 'error');

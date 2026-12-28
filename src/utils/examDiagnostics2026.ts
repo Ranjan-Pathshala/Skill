@@ -42,7 +42,7 @@ export function computeKdphAndDestTarget(
   };
 }
 
-export type HindiLayoutCheckMode = 'mangal' | 'krutidev';
+export type HindiLayoutCheckMode = 'mangal' | 'remington' | 'krutidev';
 
 export interface HindiFontReadinessResult {
   layout: HindiLayoutCheckMode;
@@ -58,39 +58,57 @@ export const HINDI_SELFCHECK_SAMPLES: Record<
   { label: string; sample: string; altHint: string }
 > = {
   mangal: {
-    label: 'Mangal (Inscript / Remington)',
+    label: 'Mangal InScript (Unicode)',
     sample: 'भारत का संविधान',
-    altHint: 'Type using Windows Hindi Inscript or Mangal Remington IME',
+    altHint: 'Switch keyboard to Hindi InScript (Win + Space or Alt + Shift) and type Devanagari letters.',
+  },
+  remington: {
+    label: 'Remington Gail (Unicode / Mangal)',
+    sample: 'कार्यालय आदेश',
+    altHint: 'Turn ON Remington Gail IME (e.g. Hindi Indic Input 3) so keys output Unicode Devanagari.',
   },
   krutidev: {
     label: 'KrutiDev 010 (Legacy Court / SSC)',
     sample: 'Hkkjr dk lafo/kku',
-    altHint: 'Keep English keyboard ON and type KrutiDev ASCII keys (e.g. Hkkjr)',
+    altHint: 'Keep English keyboard ON and type KrutiDev ASCII keys (e.g. Hkkjr).',
   },
 };
 
+export function normalizeHindiLayoutCheckMode(raw: unknown): HindiLayoutCheckMode {
+  const low = String(raw ?? '').trim().toLowerCase();
+  if (low === 'krutidev') return 'krutidev';
+  if (low === 'remington') return 'remington';
+  return 'mangal';
+}
+
 /**
- * Verifies whether typed input contains valid Devanagari characters (for Mangal)
- * or expected KrutiDev ASCII stroke patterns before starting a Hindi exam.
+ * Verifies whether typed input contains valid Devanagari characters (for Mangal InScript
+ * or Remington Gail Unicode) or expected KrutiDev ASCII stroke patterns before starting a Hindi exam.
  */
 export function checkHindiFontGlyphReadiness(
   typedText: string,
   layout: HindiLayoutCheckMode = 'mangal',
 ): HindiFontReadinessResult {
   const clean = String(typedText ?? '').trim();
-  const mode: HindiLayoutCheckMode = layout === 'krutidev' ? 'krutidev' : 'mangal';
+  const mode: HindiLayoutCheckMode = normalizeHindiLayoutCheckMode(layout);
 
-  if (mode === 'mangal') {
+  if (mode === 'mangal' || mode === 'remington') {
     const devanagariMatches = clean.match(/[\u0900-\u097F]/g) || [];
     const latinMatches = clean.match(/[A-Za-z]/g) || [];
     const detectedChars = devanagariMatches.length;
+    const isRemington = mode === 'remington';
+    const layoutName = isRemington ? 'Remington Gail' : 'Mangal InScript';
+    const switchHint = isRemington
+      ? 'Switch to Remington Gail Unicode IME (Hindi Indic Input / Mangal Gail) before starting.'
+      : 'Press Win + Space or Alt + Shift to switch to Hindi Inscript (Mangal).';
+
     if (detectedChars >= 4) {
       return {
         layout: mode,
         ready: true,
         detectedChars,
         expectedMinChars: 4,
-        statusLabel: 'Devanagari IME Active & Ready',
+        statusLabel: `${layoutName} Active & Ready`,
         hint: `${detectedChars} Devanagari glyphs detected cleanly.`,
       };
     }
@@ -100,8 +118,8 @@ export function checkHindiFontGlyphReadiness(
         ready: false,
         detectedChars: 0,
         expectedMinChars: 4,
-        statusLabel: 'English Keyboard Detected — Switch to Hindi IME',
-        hint: 'Press Win + Space or Alt + Shift to switch to Hindi Inscript / Mangal.',
+        statusLabel: `English Keyboard Detected — Switch to ${layoutName}`,
+        hint: switchHint,
       };
     }
     return {
@@ -110,7 +128,9 @@ export function checkHindiFontGlyphReadiness(
       detectedChars,
       expectedMinChars: 4,
       statusLabel: 'Type Sample Words Above to Verify',
-      hint: 'Enter at least 4 Devanagari characters (e.g. भारत).',
+      hint: isRemington
+        ? 'Enter at least 4 Devanagari characters using Remington Gail (e.g. कार्यालय).'
+        : 'Enter at least 4 Devanagari characters using InScript (e.g. भारत).',
     };
   }
 

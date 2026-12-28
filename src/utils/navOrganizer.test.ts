@@ -86,7 +86,7 @@ describe('reorganized shell.html and admin.html structure', () => {
     assert.ok(!/class="nav-category-divider"[^>]*>.*\b[1-7]\.\s/.test(shellHtml), 'numbered prefixes should be removed from sidebar dividers');
   });
 
-  it('groups all 17 admin subtabs with data-admin-group, module search, and group tabs', () => {
+  it('consolidates 17 admin permissions into 14 focused module buttons with data-admin-group and hub coverage', () => {
     const adminHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/admin.html'), 'utf8');
     assert.ok(adminHtml.includes('id="admin-module-search-input"'));
     assert.ok(adminHtml.includes('name="rp_q_admin_module_search"'));
@@ -94,15 +94,24 @@ describe('reorganized shell.html and admin.html structure', () => {
     assert.ok(adminHtml.includes('id="admin-main-subtab-bar"'));
 
     const btnMatches = [...adminHtml.matchAll(/<button[^>]*data-admin-subtab="([^"]+)"[^>]*>/g)];
-    const seen = new Set<string>();
+    const topLevelSeen = new Set<string>();
+    const coveredKeys = new Set<string>();
     for (const m of btnMatches) {
       const sub = m[1];
       const tag = m[0];
-      seen.add(sub);
+      topLevelSeen.add(sub);
+      coveredKeys.add(sub);
       const grpMatch = tag.match(/data-admin-group="([^"]+)"/);
       assert.ok(grpMatch, `admin subtab "${sub}" missing data-admin-group`);
       assert.equal(grpMatch[1], getAdminModuleGroup(sub), `admin subtab "${sub}" group mismatch`);
+      const hubMatch = tag.match(/data-admin-hub-members="([^"]+)"/);
+      if (hubMatch) {
+        for (const member of hubMatch[1].split(',').map((s) => s.trim()).filter(Boolean)) {
+          coveredKeys.add(member);
+        }
+      }
     }
-    assert.equal(seen.size, 17, 'all 17 admin subtabs must remain present');
+    assert.equal(topLevelSeen.size, 14, 'top-level admin module bar should show 14 consolidated buttons');
+    assert.equal(coveredKeys.size, 17, 'all 17 admin subtab permissions must remain reachable');
   });
 });

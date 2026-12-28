@@ -1216,12 +1216,12 @@ window.checkAndRenderSubscriptionExpiryAutomation = function(overrideDaysRemaini
 
         let banner = document.getElementById('subscription-expiry-reminder-banner');
         if (!banner) {
-            const host = document.getElementById('view-dashboard') || document.querySelector('main');
+            const host = document.getElementById('dashboard-priority-notice-slot') || document.getElementById('view-dashboard') || document.querySelector('main');
             if (!host) return;
             banner = document.createElement('div');
             banner.id = 'subscription-expiry-reminder-banner';
             banner.style.marginBottom = '14px';
-            host.insertBefore(banner, host.firstChild);
+            host.appendChild(banner);
         }
 
         // Avoid showing two expiry banners on the same Dashboard: authoritative expiry or free-tier notices take precedence

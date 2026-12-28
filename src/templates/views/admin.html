@@ -45,7 +45,7 @@
       <div class="rp-admin-bar-title-group">
         <span class="rp-admin-bar-title-ico" aria-hidden="true"><i class="fa-solid fa-table-cells-large"></i></span>
         <span class="rp-admin-bar-kicker">Admin Workspace Modules</span>
-        <span class="rp-admin-bar-count" id="admin-main-subtab-count">17 Modules</span>
+        <span class="rp-admin-bar-count" id="admin-main-subtab-count">14 Modules</span>
       </div>
       <div class="rp-admin-search-wrap" role="search">
         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
@@ -54,11 +54,11 @@
       </div>
     </div>
     <div class="rp-admin-group-tabs" id="admin-module-group-tabs" role="tablist" aria-label="Filter admin modules by category">
-      <button type="button" class="rp-admin-group-btn active" data-admin-group-filter="all" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('all', this)">All <span class="rp-ag-count" data-ag-count="all">17</span></button>
+      <button type="button" class="rp-admin-group-btn active" data-admin-group-filter="all" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('all', this)">All <span class="rp-ag-count" data-ag-count="all">14</span></button>
       <button type="button" class="rp-admin-group-btn" data-admin-group-filter="content" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('content', this)">Content &amp; Exams <span class="rp-ag-count" data-ag-count="content">5</span></button>
       <button type="button" class="rp-admin-group-btn" data-admin-group-filter="students" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('students', this)">Students &amp; Fees <span class="rp-ag-count" data-ag-count="students">4</span></button>
-      <button type="button" class="rp-admin-group-btn" data-admin-group-filter="comms" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('comms', this)">Comms &amp; Support <span class="rp-ag-count" data-ag-count="comms">5</span></button>
-      <button type="button" class="rp-admin-group-btn" data-admin-group-filter="system" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('system', this)">System &amp; Ops <span class="rp-ag-count" data-ag-count="system">3</span></button>
+      <button type="button" class="rp-admin-group-btn" data-admin-group-filter="comms" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('comms', this)">Comms &amp; Support <span class="rp-ag-count" data-ag-count="comms">4</span></button>
+      <button type="button" class="rp-admin-group-btn" data-admin-group-filter="system" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('system', this)">System &amp; Ops <span class="rp-ag-count" data-ag-count="system">1</span></button>
     </div>
     <div class="rp-admin-scroll-shell">
       <button type="button" id="admin-subtabs-scroll-left" class="rp-admin-scroll-btn" onclick="scrollAdminSubtabsBy(-1)" title="Scroll Left" aria-label="Scroll admin modules left">
@@ -109,29 +109,17 @@
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-comments"></i></span>
           <span class="rp-atab-label">Batch Discussion</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="outline-replies" data-admin-group="comms" onclick="switchAdminTab('outline-replies', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-pen-nib"></i></span>
-          <span class="rp-atab-label">Outline Replies</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="feedback-admin" data-admin-group="comms" onclick="switchAdminTab('feedback-admin', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="feedback-admin" data-admin-group="comms" data-admin-hub-members="feedback-admin,outline-replies" onclick="switchAdminTab(this.dataset.activeHubTarget || 'feedback-admin', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-headset"></i></span>
-          <span class="rp-atab-label">Feedbacks</span>
+          <span class="rp-atab-label">Support &amp; Outlines</span>
         </button>
         <button type="button" class="subtab-btn" data-admin-subtab="banner" data-admin-group="comms" onclick="switchAdminTab('banner', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bullhorn"></i></span>
           <span class="rp-atab-label">Banners &amp; Promo</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="logs" data-admin-group="system" onclick="switchAdminTab('logs', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="logs" data-admin-group="system" data-admin-hub-members="logs,enterprise-ops,power-suite" onclick="switchAdminTab(this.dataset.activeHubTarget || 'logs', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></span>
-          <span class="rp-atab-label">Security &amp; Logs</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="enterprise-ops" data-admin-group="system" onclick="switchAdminTab('enterprise-ops', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-globe"></i></span>
-          <span class="rp-atab-label">Online Ops</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="power-suite" data-admin-group="system" onclick="switchAdminTab('power-suite', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-toolbox"></i></span>
-          <span class="rp-atab-label">Power Suite</span>
+          <span class="rp-atab-label">System, Ops &amp; Logs</span>
         </button>
       </div>
       <button type="button" id="admin-subtabs-scroll-right" class="rp-admin-scroll-btn" onclick="scrollAdminSubtabsBy(1)" title="Scroll Right" aria-label="Scroll admin modules right">
@@ -1854,6 +1842,10 @@
 
   <!-- DEDICATED ADMIN SUBTAB: OUTLINE REPLIES DESK (REPLIES TO STUDENT-ASKED WORDS) -->
   <div id="admin-sub-outline-replies" class="admin-tab-body" style="display: none;">
+    <div class="rp-admin-hub-bar" role="tablist" aria-label="Support and Outlines views">
+      <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="feedback-admin" onclick="switchAdminTab('feedback-admin', null)"><i class="fa-solid fa-headset" aria-hidden="true"></i> Feedbacks &amp; Tickets</button>
+      <button type="button" class="rp-admin-hub-btn active" data-admin-hub-target="outline-replies" onclick="switchAdminTab('outline-replies', null)"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i> Outline Replies</button>
+    </div>
     <div class="card" style="padding: 16px 18px; border-top: 3px solid #0d9488;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
         <div>
@@ -1879,6 +1871,11 @@
 
   <!-- 3. Admin Security & Audit Logs Tab (Records Every Action by Superadmin, Admin, Member & User + CSV Export) -->
   <div id="admin-sub-logs" class="admin-tab-body" style="display: none;">
+    <div class="rp-admin-hub-bar" role="tablist" aria-label="System, Ops and Logs views">
+      <button type="button" class="rp-admin-hub-btn active" data-admin-hub-target="logs" onclick="switchAdminTab('logs', null)"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Security &amp; Logs</button>
+      <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="enterprise-ops" onclick="switchAdminTab('enterprise-ops', null)"><i class="fa-solid fa-globe" aria-hidden="true"></i> Online Ops</button>
+      <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="power-suite" onclick="switchAdminTab('power-suite', null)"><i class="fa-solid fa-toolbox" aria-hidden="true"></i> Power Suite</button>
+    </div>
     <div class="card" style="margin-bottom: 14px;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px;">
         <div>
@@ -3408,6 +3405,10 @@
 
   <!-- 8. Admin Feedback Tab (Well Structured & Arranged with KPI Cards, Category Filter, Inline Reply Modal & CSV Export) -->
   <div id="admin-sub-feedback-admin" class="admin-tab-body" style="display: none;">
+    <div class="rp-admin-hub-bar" role="tablist" aria-label="Support and Outlines views">
+      <button type="button" class="rp-admin-hub-btn active" data-admin-hub-target="feedback-admin" onclick="switchAdminTab('feedback-admin', null)"><i class="fa-solid fa-headset" aria-hidden="true"></i> Feedbacks &amp; Tickets</button>
+      <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="outline-replies" onclick="switchAdminTab('outline-replies', null)"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i> Outline Replies</button>
+    </div>
     <div class="card" style="border-top: 4px solid #0d9488;">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
         <div>
@@ -3519,6 +3520,11 @@
 
       <!-- ADMIN SUBTAB 12: ONLINE OPERATIONS, BULK ONBOARDING, SHARING ALERTS & LIVE CLASSES -->
       <div id="admin-sub-enterprise-ops" class="admin-tab-body" style="display: none;">
+        <div class="rp-admin-hub-bar" role="tablist" aria-label="System, Ops and Logs views">
+          <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="logs" onclick="switchAdminTab('logs', null)"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Security &amp; Logs</button>
+          <button type="button" class="rp-admin-hub-btn active" data-admin-hub-target="enterprise-ops" onclick="switchAdminTab('enterprise-ops', null)"><i class="fa-solid fa-globe" aria-hidden="true"></i> Online Ops</button>
+          <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="power-suite" onclick="switchAdminTab('power-suite', null)"><i class="fa-solid fa-toolbox" aria-hidden="true"></i> Power Suite</button>
+        </div>
         <div class="section-subtab-bar" id="admin-enterprise-subtab-bar">
           <span class="subtab-title-label"><i class="fa-solid fa-globe" style="color: var(--primary); margin-right: 4px;"></i> Online Ops Center:</span>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn active" data-sub="onboarding" onclick="switchAdminInnerSubtab('enterprise', 'onboarding')"><i class="fa-solid fa-file-csv"></i> Bulk CSV Onboarding</button>
@@ -4121,6 +4127,11 @@
 
   <!-- DEDICATED ADMIN SUBTAB: POWER SUITE (UNIQUE HELPER TOOLS — DUPLICATES LIVE IN THEIR OWN ADMIN TABS) -->
   <div id="admin-sub-power-suite" class="admin-tab-body" style="display: none;">
+    <div class="rp-admin-hub-bar" role="tablist" aria-label="System, Ops and Logs views">
+      <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="logs" onclick="switchAdminTab('logs', null)"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Security &amp; Logs</button>
+      <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="enterprise-ops" onclick="switchAdminTab('enterprise-ops', null)"><i class="fa-solid fa-globe" aria-hidden="true"></i> Online Ops</button>
+      <button type="button" class="rp-admin-hub-btn active" data-admin-hub-target="power-suite" onclick="switchAdminTab('power-suite', null)"><i class="fa-solid fa-toolbox" aria-hidden="true"></i> Power Suite</button>
+    </div>
     <div class="card" style="border-top: 4px solid var(--primary); padding: 18px 20px; margin-bottom: 16px;">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--border);">
         <div>

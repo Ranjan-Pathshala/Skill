@@ -832,8 +832,14 @@ export function applyAdminTabPermissions() {
   bar.querySelectorAll('.subtab-btn').forEach(btn => {
     const tabKey = btn.getAttribute('data-admin-subtab');
     if (!tabKey) return;
-    const isPermitted = allowed.includes(tabKey);
+    const hubRaw = btn.getAttribute('data-admin-hub-members') || '';
+    const hubMembers = hubRaw ? hubRaw.split(',').map(s => s.trim()).filter(Boolean) : [tabKey];
+    const permittedMembers = hubMembers.filter(m => allowed.includes(m));
+    const isPermitted = permittedMembers.length > 0;
     btn.dataset.permHidden = isPermitted ? '0' : '1';
+    if (hubMembers.length > 1) {
+      btn.dataset.activeHubTarget = isPermitted ? permittedMembers[0] : tabKey;
+    }
     if (!btn.getAttribute('data-admin-group')) {
       btn.setAttribute('data-admin-group', getAdminModuleGroup(tabKey));
     }
@@ -842,10 +848,15 @@ export function applyAdminTabPermissions() {
       permittedCount++;
       permittedKeys.push(tabKey);
       if (!firstAllowedTab) {
-        firstAllowedTab = tabKey;
+        firstAllowedTab = permittedMembers[0];
         firstAllowedBtn = btn;
       }
     }
+  });
+  document.querySelectorAll('#view-admin .rp-admin-hub-btn[data-admin-hub-target]').forEach(hbtn => {
+    const targetKey = hbtn.getAttribute('data-admin-hub-target') || '';
+    const ok = role === 'superadmin' || allowed.includes(targetKey);
+    hbtn.style.display = ok ? 'inline-flex' : 'none';
   });
   const groupCounts = computeAdminGroupCounts(permittedKeys);
   bar.querySelectorAll('[data-ag-count]').forEach(span => {
@@ -929,7 +940,8 @@ window.filterAdminModuleTabs = function() {
       return;
     }
     totalPermitted += 1;
-    const label = String(btn.textContent || '').trim();
+    const hubMembers = String(btn.getAttribute('data-admin-hub-members') || '').trim().replace(/,/g, ' ');
+    const label = `${String(btn.textContent || '').trim()} ${hubMembers}`.trim();
     const matched = matchesAdminModuleFilter({
       subtabKey: key,
       label,
@@ -1126,18 +1138,29 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
   }
 
   let activeTabBtn = null;
+  const subtabBarTrack = document.querySelectorAll('#admin-main-subtab-bar .subtab-btn');
   if (btn && btn.parentElement) {
     btn.parentElement.querySelectorAll('.subtab-btn').forEach(sb => sb.classList.remove('active'));
     btn.classList.add('active');
     activeTabBtn = btn;
   } else {
-    const matchingBtn = document.querySelector(`#admin-main-subtab-bar .subtab-btn[data-admin-subtab="${normalizedSub}"]`);
+    let matchingBtn = document.querySelector(`#admin-main-subtab-bar .subtab-btn[data-admin-subtab="${normalizedSub}"]`);
+    if (!matchingBtn) {
+      matchingBtn = Array.from(subtabBarTrack).find(sb => {
+        const members = String(sb.getAttribute('data-admin-hub-members') || '').split(',').map(s => s.trim());
+        return members.includes(normalizedSub);
+      }) || null;
+    }
     if (matchingBtn && matchingBtn.parentElement) {
       matchingBtn.parentElement.querySelectorAll('.subtab-btn').forEach(sb => sb.classList.remove('active'));
       matchingBtn.classList.add('active');
       activeTabBtn = matchingBtn;
     }
   }
+  document.querySelectorAll('#view-admin .rp-admin-hub-btn[data-admin-hub-target]').forEach(hbtn => {
+    const t = hbtn.getAttribute('data-admin-hub-target');
+    hbtn.classList.toggle('active', t === normalizedSub);
+  });
   if (activeTabBtn && typeof activeTabBtn.scrollIntoView === 'function') {
     activeTabBtn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
   }

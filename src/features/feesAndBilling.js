@@ -1173,6 +1173,11 @@ window.renderDashboardExpiryRenewalAlert = function () {
     const safeBatch = escapeJsSingleQuoteArg(primary.batchName);
     const safePlan = escapeJsSingleQuoteArg(primary.planName);
 
+    const freeTierBanner = document.getElementById('dashboard-free-tier-notice');
+    const subExpiryBanner = document.getElementById('subscription-expiry-reminder-banner');
+    if (freeTierBanner) freeTierBanner.style.display = 'none';
+    if (subExpiryBanner) subExpiryBanner.style.display = 'none';
+
     banner.style.display = 'block';
     banner.innerHTML = `
       <div class="rp-expiry-renewal-banner ${isExpired ? 'is-expired' : 'is-expiring'}">
@@ -3726,9 +3731,13 @@ window.submitStudentFeeUtrPayment = async function () {
           UTR: utr,
           PaymentProofUrl: res.paymentProofUrl || ''
         });
-        safeNotify(res.message || (isZeroFeeRequest
-          ? '✅ ₹0 Enrollment Request Sent For Admin Approval! Track Status & Receipt In Fee Payment History.'
-          : '✅ Payment UTR Submitted! Track Approval In Fee Payment History.'));
+        if (res.paymentProofDropped) {
+          safeNotify(res.message || 'Payment UTR submitted, but the screenshot attachment could not be saved automatically. Please share it with Admin if requested.', 'warning');
+        } else {
+          safeNotify(res.message || (isZeroFeeRequest
+            ? '✅ ₹0 Enrollment Request Sent For Admin Approval! Track Status & Receipt In Fee Payment History.'
+            : '✅ Payment UTR Submitted! Track Approval In Fee Payment History.'));
+        }
         const panel = document.getElementById(_selectedStudentFeePlan.panelId || 'buy-plans-upi-checkout-panel');
         if (panel) panel.style.display = 'none';
         if (typeof window.switchBuyPlansSubtab === 'function' && document.getElementById('buy-plans-history-mount')) {

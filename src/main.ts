@@ -31,6 +31,7 @@ import './utils/studentPortalEnhancements.js';
 import './utils/adminSuite2026.js';
 import './utils/studentEnhancements2026.js';
 import { initOpsEnhancements } from './features/opsEnhancements.ts';
+import { initFreeSampleTypingFeature } from './features/freeSampleAndPlans.ts';
 
 mountPortalShell();
 bindStateToWindow();
@@ -41,6 +42,7 @@ installAntiNewTabMaterialGuards();
 initUniversalSearchableSelects();
 initGlobalUnsavedGuard();
 initOpsEnhancements();
+initFreeSampleTypingFeature();
 
 function initScrollRevealAnimations(): void {
   if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return;

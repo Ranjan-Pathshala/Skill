@@ -124,6 +124,27 @@ export function registerDefaultShellAndAuthActions(): void {
       if (mode === 'backdrop' && ev && ev.target !== _el) return;
       callWinFn('closeOnlinePolicyModal');
     },
+    'open-free-sample-test': (el) => {
+      callWinFn('openFreeSampleTypingModal', el);
+    },
+    'close-free-sample-test': (el, ev, mode) => {
+      if (mode === 'backdrop' && ev && ev.target !== el) return;
+      callWinFn('closeFreeSampleTypingModal');
+    },
+    'switch-free-sample-lang': (_el, _ev, lang) => {
+      callWinFn('switchFreeSampleLanguage', lang || 'english');
+    },
+    'restart-free-sample': () => {
+      callWinFn('restartFreeSampleTyping');
+    },
+    'finish-free-sample': () => {
+      callWinFn('finishFreeSampleTyping');
+    },
+    'sample-go-signup': () => {
+      callWinFn('closeFreeSampleTypingModal');
+      callWinFn('switchAuthTab', 'signup');
+      document.getElementById('view-auth')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
 
     // Safe declarative input sanitizers (zero eval)
     'input-lowercase': (el, _ev, hideBoxId) => {

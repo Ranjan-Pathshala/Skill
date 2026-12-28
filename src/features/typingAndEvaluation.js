@@ -25,7 +25,7 @@ import { aggregateMinuteTelemetryCheckpoints, computeCompletionRateSummary, comp
 import { hasPdfMagic, stampTopWatermarkOnImageBytes, stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 import { createSmoothSubmissionProgressController } from '../utils/submissionProgress.ts';
 import { getCachedMaterialBytes, putCachedMaterialBytes } from '../utils/materialCache.ts';
-import { HINDI_SELFCHECK_SAMPLES, applyTypingExamDisciplineOverrides, checkHindiFontGlyphReadiness, computeKdphAndDestTarget } from '../utils/examDiagnostics2026.ts';
+import { HINDI_SELFCHECK_SAMPLES, applyTypingExamDisciplineOverrides, checkHindiFontGlyphReadiness, computeKdphAndDestTarget, normalizeHindiLayoutCheckMode } from '../utils/examDiagnostics2026.ts';
 import { getHindiLayoutSummary, normalizeHindiKeyboardLayout, remapHindiKey } from '../utils/hindiKeyboardRemapper.ts';
 import { computeSscMistakeBreakdown } from '../utils/sscMistakeBreakdown.ts';
 import { computeScorecardPreviousDelta, formatSignedDelta } from '../utils/scorecardDelta.ts';
@@ -1058,7 +1058,7 @@ window.updateHindiFontSelfCheckSample = function() {
       const sampleEl = document.getElementById('typing-hindi-selfcheck-sample');
       const statusEl = document.getElementById('typing-hindi-selfcheck-status');
       const inp = document.getElementById('typing-hindi-selfcheck-input');
-      const mode = sel && sel.value === 'krutidev' ? 'krutidev' : 'mangal';
+      const mode = normalizeHindiLayoutCheckMode(sel ? sel.value : 'mangal');
       const spec = HINDI_SELFCHECK_SAMPLES[mode];
       if (sampleEl && spec) sampleEl.textContent = `Sample: ${spec.sample}`;
       if (inp) inp.value = '';
@@ -1073,7 +1073,7 @@ window.runHindiFontSelfCheck = function() {
       const inp = document.getElementById('typing-hindi-selfcheck-input');
       const statusEl = document.getElementById('typing-hindi-selfcheck-status');
       if (!inp || !statusEl) return;
-      const mode = sel && sel.value === 'krutidev' ? 'krutidev' : 'mangal';
+      const mode = normalizeHindiLayoutCheckMode(sel ? sel.value : 'mangal');
       const res = checkHindiFontGlyphReadiness(inp.value, mode);
       statusEl.style.color = res.ready ? '#059669' : '#b45309';
       statusEl.textContent = `${res.ready ? '✓' : '⚠'} ${res.statusLabel} — ${res.hint}`;
