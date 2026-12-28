@@ -1,11 +1,11 @@
 <section id="view-admin" class="app-view" style="display: none;">
   <div id="admin-role-permission-banner" style="background: var(--surface); border: 1px solid var(--border); padding: 12px 16px; border-radius: 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 12.5px; box-shadow: 0 2px 8px var(--shadow);">
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-      <strong style="color: var(--secondary);"><i class="fa-solid fa-shield-halved" style="color: var(--primary);"></i> Admin Control Center</strong>
+      <strong style="color: var(--secondary);"><i class="fa-solid fa-shield-halved" style="color: var(--primary);"></i> Admin Panel</strong>
       <span id="admin-current-role-badge" style="padding: 3px 10px; border-radius: 12px; font-weight: 800; background: rgba(37,99,235,0.12); color: var(--primary);">ADMIN</span>
     </div>
     <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-      <span id="admin-permission-summary-text" style="color: var(--text-muted); font-weight: 700;">Full Administrative Access (Can manage Admins &amp; Subtab Permissions)</span>
+      <span id="admin-permission-summary-text" style="color: var(--text-muted); font-weight: 600;">Full Owner Access — manage content, students, staff &amp; settings</span>
       <span id="admin-live-sync-pill" style="display: none; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(37,99,235,0.12); color: var(--primary);">
         <i class="fa-solid fa-arrows-rotate fa-spin"></i> <span id="admin-live-sync-pill-text">Syncing latest data…</span>
       </span>
@@ -41,92 +41,94 @@
   </div>
 
   <div class="subtab-bar" id="admin-main-subtab-bar">
-    <div class="rp-admin-bar-head">
-      <div class="rp-admin-bar-title-group">
-        <span class="rp-admin-bar-title-ico" aria-hidden="true"><i class="fa-solid fa-table-cells-large"></i></span>
-        <span class="rp-admin-bar-kicker">Admin Workspace Modules</span>
-        <span class="rp-admin-bar-count" id="admin-main-subtab-count">14 Modules</span>
+    <div class="rp-admin-toolbar-row">
+      <div class="rp-admin-group-tabs" id="admin-module-group-tabs" role="tablist" aria-label="Filter admin tools by category">
+        <button type="button" class="rp-admin-group-btn active" data-admin-group-filter="all" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('all', this)">All <span class="rp-ag-count" data-ag-count="all">14</span></button>
+        <button type="button" class="rp-admin-group-btn" data-admin-group-filter="content" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('content', this)">Content &amp; Books <span class="rp-ag-count" data-ag-count="content">5</span></button>
+        <button type="button" class="rp-admin-group-btn" data-admin-group-filter="students" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('students', this)">Students &amp; Fees <span class="rp-ag-count" data-ag-count="students">4</span></button>
+        <button type="button" class="rp-admin-group-btn" data-admin-group-filter="comms" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('comms', this)">Messages &amp; Help <span class="rp-ag-count" data-ag-count="comms">4</span></button>
+        <button type="button" class="rp-admin-group-btn" data-admin-group-filter="system" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('system', this)">Team &amp; Ops <span class="rp-ag-count" data-ag-count="system">1</span></button>
       </div>
-      <div class="rp-admin-search-wrap" role="search">
-        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-        <input type="text" id="admin-module-search-input" class="rp-admin-search-input" placeholder="Find module..." aria-label="Filter admin modules" oninput="window.filterAdminModuleTabs && window.filterAdminModuleTabs()" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_admin_module_search">
-        <button type="button" id="admin-module-search-clear" class="rp-admin-search-clear" aria-label="Clear module filter" onclick="const inp=document.getElementById('admin-module-search-input');if(inp){inp.value='';inp.focus();}window.filterAdminModuleTabs && window.filterAdminModuleTabs();" hidden>&times;</button>
+      <div class="rp-admin-toolbar-right">
+        <span class="rp-admin-bar-count" id="admin-main-subtab-count">14 Tools</span>
+        <div class="rp-admin-search-wrap" role="search">
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+          <input type="text" id="admin-module-search-input" class="rp-admin-search-input" placeholder="Search tools..." aria-label="Filter admin modules" oninput="window.filterAdminModuleTabs && window.filterAdminModuleTabs()" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_admin_module_search">
+          <button type="button" id="admin-module-search-clear" class="rp-admin-search-clear" aria-label="Clear module filter" onclick="const inp=document.getElementById('admin-module-search-input');if(inp){inp.value='';inp.focus();}window.filterAdminModuleTabs && window.filterAdminModuleTabs();" hidden>&times;</button>
+        </div>
       </div>
-    </div>
-    <div class="rp-admin-group-tabs" id="admin-module-group-tabs" role="tablist" aria-label="Filter admin modules by category">
-      <button type="button" class="rp-admin-group-btn active" data-admin-group-filter="all" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('all', this)">All <span class="rp-ag-count" data-ag-count="all">14</span></button>
-      <button type="button" class="rp-admin-group-btn" data-admin-group-filter="content" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('content', this)">Content &amp; Exams <span class="rp-ag-count" data-ag-count="content">5</span></button>
-      <button type="button" class="rp-admin-group-btn" data-admin-group-filter="students" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('students', this)">Students &amp; Fees <span class="rp-ag-count" data-ag-count="students">4</span></button>
-      <button type="button" class="rp-admin-group-btn" data-admin-group-filter="comms" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('comms', this)">Comms &amp; Support <span class="rp-ag-count" data-ag-count="comms">4</span></button>
-      <button type="button" class="rp-admin-group-btn" data-admin-group-filter="system" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('system', this)">System &amp; Ops <span class="rp-ag-count" data-ag-count="system">1</span></button>
     </div>
     <div class="rp-admin-scroll-shell">
-      <button type="button" id="admin-subtabs-scroll-left" class="rp-admin-scroll-btn" onclick="scrollAdminSubtabsBy(-1)" title="Scroll Left" aria-label="Scroll admin modules left">
+      <button type="button" id="admin-subtabs-scroll-left" class="rp-admin-scroll-btn" onclick="scrollAdminSubtabsBy(-1)" title="Scroll Left" aria-label="Scroll admin tools left">
         <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
       </button>
       <div class="rp-admin-tabs-grid" id="admin-main-subtabs-track">
-        <button type="button" class="subtab-btn active" data-admin-subtab="content" data-admin-group="content" onclick="switchAdminTab('content', this)">
+        <button type="button" class="subtab-btn active" data-admin-subtab="content" data-admin-group="content" title="Upload and edit tests, PDFs, videos, Pitman &amp; words" onclick="switchAdminTab('content', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-book-open"></i></span>
-          <span class="rp-atab-label">Content Uploaded</span>
+          <span class="rp-atab-label">Materials</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="livetests" data-admin-group="content" onclick="switchAdminTab('livetests', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="livetests" data-admin-group="content" title="Schedule and manage live contests and exams" onclick="switchAdminTab('livetests', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-tower-broadcast"></i></span>
           <span class="rp-atab-label">Live Tests</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="evaluation" data-admin-group="content" onclick="switchAdminTab('evaluation', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="evaluation" data-admin-group="content" title="Set mistake limits and exam scoring formulas" onclick="switchAdminTab('evaluation', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-scale-balanced"></i></span>
-          <span class="rp-atab-label">Evaluation Rules</span>
+          <span class="rp-atab-label">Scoring Rules</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="books" data-admin-group="content" onclick="switchAdminTab('books', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="books" data-admin-group="content" title="Manage e-books, printed books &amp; courier orders" onclick="switchAdminTab('books', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-book-bookmark"></i></span>
           <span class="rp-atab-label">Book Store</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="subtabs" data-admin-group="content" onclick="switchAdminTab('subtabs', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="subtabs" data-admin-group="content" title="Add, rename, or hide student practice tabs" onclick="switchAdminTab('subtabs', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span>
-          <span class="rp-atab-label">Subtab Manager</span>
+          <span class="rp-atab-label">Categories &amp; Tabs</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="users" data-admin-group="students" onclick="switchAdminTab('users', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="users" data-admin-group="students" title="Manage student accounts, roles &amp; staff permissions" onclick="switchAdminTab('users', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-users-gear"></i></span>
-          <span class="rp-atab-label">Users &amp; Access</span>
+          <span class="rp-atab-label">Students &amp; Roles</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="fees" data-admin-group="students" onclick="switchAdminTab('fees', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="fees" data-admin-group="students" title="Verify payments, batches &amp; plan validity" onclick="switchAdminTab('fees', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-indian-rupee-sign"></i></span>
           <span class="rp-atab-label">Fees &amp; Batches</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="attendance-matrix" data-admin-group="students" onclick="switchAdminTab('attendance-matrix', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="attendance-matrix" data-admin-group="students" title="Check student daily practice attendance" onclick="switchAdminTab('attendance-matrix', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-calendar-check"></i></span>
           <span class="rp-atab-label">Attendance</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="leaderboard" data-admin-group="students" onclick="switchAdminTab('leaderboard', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="leaderboard" data-admin-group="students" title="Review rankings and scores for all participants" onclick="switchAdminTab('leaderboard', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-trophy"></i></span>
-          <span class="rp-atab-label">Leaderboard</span>
+          <span class="rp-atab-label">Rankings</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="scheduled-alerts" data-admin-group="comms" onclick="switchAdminTab('scheduled-alerts', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="scheduled-alerts" data-admin-group="comms" title="Send email, Telegram alerts &amp; scheduled reports" onclick="switchAdminTab('scheduled-alerts', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bell"></i></span>
           <span class="rp-atab-label">Alerts &amp; Telegram</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="batch-discussion" data-admin-group="comms" onclick="switchAdminTab('batch-discussion', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="batch-discussion" data-admin-group="comms" title="Batch notices, copy checking &amp; monitor chat" onclick="switchAdminTab('batch-discussion', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-comments"></i></span>
-          <span class="rp-atab-label">Batch Discussion</span>
+          <span class="rp-atab-label">Batch Chat</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="feedback-admin" data-admin-group="comms" data-admin-hub-members="feedback-admin,outline-replies" onclick="switchAdminTab(this.dataset.activeHubTarget || 'feedback-admin', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="feedback-admin" data-admin-group="comms" data-admin-hub-members="feedback-admin,outline-replies" title="Reply to student help tickets and outline doubts" onclick="switchAdminTab(this.dataset.activeHubTarget || 'feedback-admin', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-headset"></i></span>
           <span class="rp-atab-label">Support &amp; Outlines</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="banner" data-admin-group="comms" onclick="switchAdminTab('banner', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="banner" data-admin-group="comms" title="Update dashboard notices, popups &amp; maintenance" onclick="switchAdminTab('banner', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bullhorn"></i></span>
-          <span class="rp-atab-label">Banners &amp; Promo</span>
+          <span class="rp-atab-label">Notices &amp; Banners</span>
         </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="logs" data-admin-group="system" data-admin-hub-members="logs,enterprise-ops,power-suite" onclick="switchAdminTab(this.dataset.activeHubTarget || 'logs', this)">
+        <button type="button" class="subtab-btn" data-admin-subtab="logs" data-admin-group="system" data-admin-hub-members="logs,enterprise-ops,power-suite" title="Security logs, staff shifts, trash bin &amp; backups" onclick="switchAdminTab(this.dataset.activeHubTarget || 'logs', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></span>
-          <span class="rp-atab-label">System, Ops &amp; Logs</span>
+          <span class="rp-atab-label">Team, Ops &amp; Logs</span>
         </button>
       </div>
-      <button type="button" id="admin-subtabs-scroll-right" class="rp-admin-scroll-btn" onclick="scrollAdminSubtabsBy(1)" title="Scroll Right" aria-label="Scroll admin modules right">
+      <button type="button" id="admin-subtabs-scroll-right" class="rp-admin-scroll-btn" onclick="scrollAdminSubtabsBy(1)" title="Scroll Right" aria-label="Scroll admin tools right">
         <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
       </button>
     </div>
-    <div id="admin-module-empty-msg" class="rp-admin-module-empty" style="display: none;">No matching admin modules found.</div>
+    <div id="admin-active-module-hint" class="rp-admin-active-hint" aria-live="polite">
+      <i class="fa-regular fa-lightbulb" aria-hidden="true"></i>
+      <span id="admin-active-module-hint-text">Upload and edit dictations, typing tests, PDFs, videos, Pitman exercises, and outlines.</span>
+    </div>
+    <div id="admin-module-empty-msg" class="rp-admin-module-empty" style="display: none;">No matching tools found. Try clearing the search box.</div>
   </div>
 
   <!-- DEDICATED ADMIN SUBTAB: UNIFIED SCHEDULED ALERTS, AUTO-REPORTS & BROADCAST CENTER -->

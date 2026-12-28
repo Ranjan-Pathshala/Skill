@@ -1089,8 +1089,6 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
         overlay.querySelector('#rp-cbt-inst-begin-btn')?.addEventListener('click', () => {
           const chosen = langPicker && langPicker.value === 'HI' ? 'HI' : 'EN';
           activeCbtLang = chosen;
-          const headerLangSel = document.getElementById('cbt-lang-select');
-          if (headerLangSel) headerLangSel.value = chosen === 'HI' ? 'hi' : 'en';
           if (typeof window.requestExamNativeFullscreen === 'function') {
             window.requestExamNativeFullscreen(true);
           }
@@ -1205,8 +1203,6 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
       beginBtn?.addEventListener('click', () => {
         const chosen = langPicker && langPicker.value === 'HI' ? 'HI' : 'EN';
         activeCbtLang = chosen;
-        const headerLangSel = document.getElementById('cbt-lang-select');
-        if (headerLangSel) headerLangSel.value = chosen === 'HI' ? 'hi' : 'en';
         if (typeof window.requestExamNativeFullscreen === 'function') {
           window.requestExamNativeFullscreen(true);
         }
@@ -2115,10 +2111,6 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
 }
 
 export function renderCurrentCbtQuestion() {
-      const langSelect = document.getElementById('cbt-lang-select');
-      if (langSelect) {
-        activeCbtLang = langSelect.value === 'hi' ? 'HI' : 'EN';
-      }
       renderCbtQuestion();
     }
 

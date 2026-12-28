@@ -77,7 +77,7 @@
             <span>Welcome Back, <span id="dash-user-name" class="rp-dash-hero-name-accent">Candidate</span></span>
           </h2>
           <p class="rp-dash-hero-desc">
-            Practice <strong>stenography dictations, typing tests, and All-India CBT mock exams</strong>. Track real-time WPM speed, transcription accuracy, and batch standings.
+            Pick a practice mode below to begin, track your speed and accuracy, and check your batch notices.
           </p>
         </div>
         <div class="rp-dash-hero-dock">
@@ -93,6 +93,47 @@
           </div>
         </div>
       </div>
+
+      <!-- Quick Start Practice Tiles — Clear One-Click Entry -->
+      <section id="rp-dash-quickstart-strip" class="rp-dash-quickstart-card" aria-label="Quick start practice">
+        <div class="rp-dash-quickstart-head">
+          <span class="rp-dash-quickstart-title"><i class="fa-solid fa-bolt" aria-hidden="true"></i> Start Practicing</span>
+          <div class="rp-dash-quickstart-links">
+            <button type="button" class="rp-dash-quick-link" onclick="navigateTo('livetests', true, true)">Live Tests &rarr;</button>
+            <button type="button" class="rp-dash-quick-link" onclick="navigateTo('test', true, true)">My Results &rarr;</button>
+          </div>
+        </div>
+        <div class="rp-dash-quickstart-grid">
+          <button type="button" class="rp-dash-qs-tile" data-qs="beginner" onclick="navigateTo('learningtyping', true, true)">
+            <span class="rp-dash-qs-ico is-teal" aria-hidden="true"><i class="fa-solid fa-graduation-cap"></i></span>
+            <span class="rp-dash-qs-copy">
+              <strong>Typing for Beginners</strong>
+              <span>Learn keys step by step</span>
+            </span>
+          </button>
+          <button type="button" class="rp-dash-qs-tile" data-qs="typing" onclick="navigateTo('typingtest', true, true)">
+            <span class="rp-dash-qs-ico is-blue" aria-hidden="true"><i class="fa-solid fa-keyboard"></i></span>
+            <span class="rp-dash-qs-copy">
+              <strong>Daily Typing Test</strong>
+              <span>Timed speed &amp; accuracy drill</span>
+            </span>
+          </button>
+          <button type="button" class="rp-dash-qs-tile" data-qs="steno" onclick="navigateTo('audio', true, true)">
+            <span class="rp-dash-qs-ico is-emerald" aria-hidden="true"><i class="fa-solid fa-headphones"></i></span>
+            <span class="rp-dash-qs-copy">
+              <strong>Stenography Test</strong>
+              <span>Audio dictation &amp; check</span>
+            </span>
+          </button>
+          <button type="button" class="rp-dash-qs-tile" data-qs="cbt" onclick="navigateTo('cbttest', true, true)">
+            <span class="rp-dash-qs-ico is-violet" aria-hidden="true"><i class="fa-solid fa-desktop"></i></span>
+            <span class="rp-dash-qs-copy">
+              <strong>Mock Exams (CBT)</strong>
+              <span>Exam-style MCQ practice</span>
+            </span>
+          </button>
+        </div>
+      </section>
 
       <!-- Daily Study Goal Ring & Continue Where You Left Off -->
       <div id="rp-dashboard-personal-hub" class="rp-dash-personal-hub">
@@ -145,7 +186,7 @@
 
       <!-- SECTION 01: PORTAL CONTENT & ACTIVITY OVERVIEW -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">01</span> Content &amp; Activity Overview</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">01</span> Your Library at a Glance</span>
         <div style="display: flex; gap: 6px; align-items: center;">
           <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 10px; min-height: 28px;" onclick="scrollDashboardCarousel('dashboard-stats-carousel', -1)" title="Scroll Left"><i class="fa-solid fa-chevron-left"></i></button>
           <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 10px; min-height: 28px;" onclick="scrollDashboardCarousel('dashboard-stats-carousel', 1)" title="Scroll Right"><i class="fa-solid fa-chevron-right"></i></button>
@@ -276,7 +317,7 @@
 
       <!-- SECTION 03: COMPACT TOP REPEATED MISTAKES (MY MISTAKES + OVERALL USERS) -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">03</span> Weekly Error Insights</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">03</span> Weekly Error Insights &middot; Common Mistakes</span>
         <span id="weekly-error-trend-sync-badge" class="rp-trend-window-tag"><i class="fa-regular fa-clock"></i> Last 7 Days</span>
       </div>
 
@@ -311,7 +352,7 @@
 
       <!-- SECTION 04: DAILY HOMEWORK & OFFICIAL NOTICE BOARD -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">04</span> Daily Homework &amp; Official Notice Board</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">04</span> Homework &amp; Notices</span>
       </div>
 
       <div id="dashboard-homework-announcements-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; margin-bottom: 18px; align-items: stretch;">
@@ -354,7 +395,7 @@
 
       <!-- SECTION 05: OFFICIAL TOPPERS STANDINGS -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">05</span> Official Toppers Standings</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">05</span> Toppers &amp; Rankings</span>
       </div>
 
       <div class="card" id="dashboard-toppers-leaderboard-card" style="margin-bottom: 18px;">

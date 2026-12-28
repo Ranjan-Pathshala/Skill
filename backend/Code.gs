@@ -719,7 +719,8 @@ function dispatchPortalAction(action, payload) {
       'manageSubtab': true,
       'revokeUnpaidStaffBatches': true,
       'resolveOverdueStaffShift': true,
-      'getTeamAccountabilitySummary': true
+      'getTeamAccountabilitySummary': true,
+      'emptyServerTrashBin': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
       'updateProfile': true,
@@ -896,7 +897,11 @@ function dispatchPortalAction(action, payload) {
               }
             }
           } catch (_permErr) {
-            callerPermStr = 'ALL';
+            return {
+              success: false,
+              unauthorized: true,
+              message: 'Unable to verify staff permissions right now. Please try again.'
+            };
           }
         }
         payload._verifiedAdminPerms = callerPermStr;
@@ -29141,8 +29146,8 @@ function handleRestoreServerTrashItem(payload) {
 function handleEmptyServerTrashBin(payload) {
   payload = payload || {};
   var roleLow = String(payload._verifiedRole || '').toLowerCase().trim();
-  if (roleLow !== 'admin' && roleLow !== 'superadmin') {
-    return { success: false, unauthorized: true, message: 'Forbidden: Administrator access required.' };
+  if (roleLow !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only the Owner (Superadmin) can permanently empty the trash bin.' };
   }
   upsertSettingsJsonKey('RP_SHARED_TRASH_V1', []);
   return { success: true, items: [] };

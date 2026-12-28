@@ -10800,10 +10800,17 @@ export function startExamHallSynth() {
         }
         portalState.isExamHallSoundActive = true;
 
-        const profileSel = document.getElementById('audio-exam-hall-noise-profile');
+        const profileSel = document.getElementById('exam-hall-noise-profile-select');
         if (profileSel && profileSel.value) window.examHallNoiseProfile = profileSel.value;
-        const volSlider = document.getElementById('audio-exam-hall-noise-volume');
-        if (volSlider && volSlider.value) window.examHallNoiseVolumePct = parseInt(volSlider.value, 10) || 45;
+        const volSlider = document.getElementById('exam-hall-noise-volume-select');
+        if (volSlider && volSlider.value) {
+          const parsedVol = parseFloat(volSlider.value);
+          if (!isNaN(parsedVol)) {
+            const pct = parsedVol <= 2.5 ? Math.round(Math.max(10, Math.min(100, parsedVol * 75))) : Math.round(Math.max(5, Math.min(100, parsedVol)));
+            window.examHallNoiseVolume = parsedVol <= 2.5 ? parsedVol : +(pct / 75).toFixed(2);
+            window.examHallNoiseVolumePct = pct;
+          }
+        }
 
         const userVol = Math.max(0.05, Math.min(2.0, (window.examHallNoiseVolumePct || 45) / 50));
         const profile = window.examHallNoiseProfile || 'full_mix';
@@ -10857,7 +10864,7 @@ export function startExamHallSynth() {
           }
         }, 95);
 
-        const masterChk = document.getElementById('audio-exam-hall-noise-Master-chk');
+        const masterChk = document.getElementById('exam-hall-noise-toggle');
         if (masterChk) masterChk.checked = true;
         return true;
       } catch (err) {
@@ -10885,7 +10892,7 @@ export function stopExamHallSynth(keepAudioCtxRunning = false) {
         examAudio.pause();
         examAudio.currentTime = 0;
       }
-      const masterChk = document.getElementById('audio-exam-hall-noise-Master-chk');
+      const masterChk = document.getElementById('exam-hall-noise-toggle');
       if (masterChk) masterChk.checked = false;
     }
 
@@ -15185,7 +15192,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
       if (_oldPausedOv) _oldPausedOv.remove();
       portalState.isTypingTimerStarted = false;
       portalState.testBackspaces = 0;
-      const keepNoiseOn = document.getElementById('audio-exam-hall-noise-Master-chk')?.checked;
+      const keepNoiseOn = document.getElementById('exam-hall-noise-toggle')?.checked;
       if (!keepNoiseOn) {
         stopExamHallSynth();
       }

@@ -535,15 +535,6 @@ if (typeof window !== 'undefined') {
 }
 
 function syncBookStoreMetaControls() {
-  const wishlistSet = readBookWishlistSet();
-  const unlockedCount = _bookStoreCatalogCache.filter((b) => !!getApprovedVirtualOrderForBook(b.bookId)).length;
-  const kpiTotal = document.getElementById('books-kpi-total');
-  const kpiUnlocked = document.getElementById('books-kpi-unlocked');
-  const kpiSaved = document.getElementById('books-kpi-saved');
-  if (kpiTotal) kpiTotal.textContent = String(_bookStoreCatalogCache.length);
-  if (kpiUnlocked) kpiUnlocked.textContent = String(unlockedCount);
-  if (kpiSaved) kpiSaved.textContent = String(wishlistSet.size);
-
   const catSel = document.getElementById('books-category-filter');
   if (catSel) {
     const prevVal = String(catSel.value || 'all');
@@ -602,12 +593,6 @@ export function renderBookStoreGrid() {
   const wishlistSet = readBookWishlistSet();
   const wishBadge = document.getElementById('books-wishlist-count');
   if (wishBadge) wishBadge.textContent = String(wishlistSet.size);
-  const kpiSaved = document.getElementById('books-kpi-saved');
-  if (kpiSaved) kpiSaved.textContent = String(wishlistSet.size);
-  const kpiTotal = document.getElementById('books-kpi-total');
-  if (kpiTotal) kpiTotal.textContent = String(_bookStoreCatalogCache.length);
-  const kpiUnlocked = document.getElementById('books-kpi-unlocked');
-  if (kpiUnlocked) kpiUnlocked.textContent = String(_bookStoreCatalogCache.filter((b) => !!getApprovedVirtualOrderForBook(b.bookId)).length);
 
   const restockBannerId = 'books-restock-alert-banner';
   let restockBanner = document.getElementById(restockBannerId);

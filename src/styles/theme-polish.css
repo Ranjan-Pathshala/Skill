@@ -15910,3 +15910,258 @@ body.dark-mode .rp-sample-word-err {
     flex: 1 1 auto;
   }
 }
+
+/* ==========================================================================
+ * FRIENDLY NAVIGATION, DASHBOARD QUICK START & ADMIN TOOL GRID (2026)
+ * ========================================================================== */
+
+/* Dashboard Quick Start Practice Card */
+.rp-dash-quickstart-card {
+  margin: 0 0 16px 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.rp-dash-quickstart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 11px;
+}
+.rp-dash-quickstart-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--secondary);
+}
+.rp-dash-quickstart-title i {
+  color: var(--primary);
+}
+.rp-dash-quickstart-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rp-dash-quick-link {
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rp-dash-quick-link:hover {
+  text-decoration: underline;
+}
+.rp-dash-quickstart-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.rp-dash-qs-tile {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  min-height: 62px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+.rp-dash-qs-tile:hover {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  background: var(--surface);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -10px rgba(15, 23, 42, 0.22);
+}
+.rp-dash-qs-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+.rp-dash-qs-ico.is-teal { background: rgba(13, 148, 136, 0.13); color: #0f766e; }
+.rp-dash-qs-ico.is-blue { background: rgba(37, 99, 235, 0.12); color: #1d4ed8; }
+.rp-dash-qs-ico.is-emerald { background: rgba(5, 150, 105, 0.13); color: #047857; }
+.rp-dash-qs-ico.is-violet { background: rgba(124, 58, 237, 0.12); color: #6d28d9; }
+[data-theme="dark"] .rp-dash-qs-ico.is-teal,
+body.dark-mode .rp-dash-qs-ico.is-teal { background: rgba(45, 212, 191, 0.18); color: #5eead4; }
+[data-theme="dark"] .rp-dash-qs-ico.is-blue,
+body.dark-mode .rp-dash-qs-ico.is-blue { background: rgba(96, 165, 250, 0.18); color: #93c5fd; }
+[data-theme="dark"] .rp-dash-qs-ico.is-emerald,
+body.dark-mode .rp-dash-qs-ico.is-emerald { background: rgba(52, 211, 153, 0.18); color: #6ee7b7; }
+[data-theme="dark"] .rp-dash-qs-ico.is-violet,
+body.dark-mode .rp-dash-qs-ico.is-violet { background: rgba(167, 139, 250, 0.18); color: #c4b5fd; }
+.rp-dash-qs-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rp-dash-qs-copy strong {
+  font-size: 12.8px;
+  font-weight: 800;
+  color: var(--secondary);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rp-dash-qs-copy span {
+  font-size: 11.2px;
+  color: var(--text-muted);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 980px) {
+  .rp-dash-quickstart-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .rp-dash-quickstart-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Unified Single-Row Admin Toolbar + Equal-Width Tool Grid */
+#view-admin #admin-main-subtab-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px 14px !important;
+}
+#view-admin #admin-main-subtab-bar .rp-admin-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+#view-admin #admin-main-subtab-bar .rp-admin-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 280px;
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-end;
+}
+#view-admin #admin-main-subtab-bar .rp-admin-group-tabs {
+  flex: 0 1 auto;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+}
+#view-admin #admin-main-subtab-bar .rp-admin-bar-count {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#view-admin #admin-main-subtab-bar .rp-admin-search-wrap {
+  flex: 1 1 175px;
+  min-width: 130px;
+  max-width: 220px;
+}
+
+@media (min-width: 768px) {
+  #view-admin #admin-main-subtab-bar .rp-admin-tabs-grid {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+  #view-admin #admin-main-subtab-bar .rp-admin-tabs-grid .subtab-btn {
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 42px;
+    padding: 7px 11px !important;
+  }
+  #view-admin #admin-main-subtab-bar .rp-admin-tabs-grid .rp-atab-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 767px) {
+  #view-admin #admin-main-subtab-bar .rp-admin-toolbar-right {
+    width: 100%;
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+  #view-admin #admin-main-subtab-bar .rp-admin-search-wrap {
+    max-width: none;
+    flex: 1 1 auto;
+  }
+}
+
+/* Friendly One-Line Active Admin Tool Hint */
+#view-admin #admin-main-subtab-bar .rp-admin-active-hint {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  align-self: stretch;
+  width: 100%;
+  text-align: left;
+  box-sizing: border-box;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+#view-admin #admin-main-subtab-bar .rp-admin-active-hint i {
+  color: var(--primary);
+  flex-shrink: 0;
+  font-size: 12.5px;
+}
+[data-theme="dark"] #view-admin #admin-main-subtab-bar .rp-admin-active-hint,
+body.dark-mode #view-admin #admin-main-subtab-bar .rp-admin-active-hint {
+  background: rgba(30, 41, 59, 0.56);
+  color: #cbd5e1;
+}
+
+/* Student Sidebar Calm Breathing Room */
+#menu-authenticated-tabs-list .nav-category-divider {
+  margin-top: 10px;
+  margin-bottom: 3px;
+  padding-top: 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+}
+#menu-authenticated-tabs-list .nav-tab-btn {
+  min-height: 38px;
+  border-radius: 9px;
+}
+

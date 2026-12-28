@@ -652,10 +652,6 @@ export function applyAppTheme(theme) {
           label.textContent = normalized === 'dark' ? 'Light' : 'Dark';
         }
       });
-      const statusPill = document.getElementById('menu-theme-status-pill');
-      if (statusPill) {
-        statusPill.textContent = normalized === 'dark' ? 'Dark' : 'Light';
-      }
       const metaTheme = document.getElementById('meta-theme-color');
       if (metaTheme) {
         metaTheme.setAttribute('content', normalized === 'dark' ? '#0b1120' : '#1d4ed8');
@@ -691,8 +687,6 @@ export function syncPublicHeaderThemeToggle(themeName) {
       if (menuLabel) menuLabel.textContent = isDark ? 'Dark Theme' : 'Light Theme';
       const menuThemeBtn = document.getElementById('menu-theme-toggle-btn');
       if (menuThemeBtn) menuThemeBtn.setAttribute('aria-checked', isDark ? 'true' : 'false');
-      const statusPill = document.getElementById('menu-theme-status-pill');
-      if (statusPill) statusPill.textContent = isDark ? 'Dark' : 'Light';
     }
 
 export function toggleAppTheme() {

@@ -966,12 +966,14 @@ body.dark-mode .rp-att-matrix-table .rp-att-sticky-col,
   border-bottom: 2px solid #059669;
 }
 
-/* 3. Edge fades on 16-module Admin horizontal subtab strip */
-#view-admin #admin-main-subtab-bar .rp-admin-tabs-grid {
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18px, #000 calc(100% - 18px), transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 18px, #000 calc(100% - 18px), transparent 100%);
-  padding-left: 16px !important;
-  padding-right: 16px !important;
+/* 3. Edge fades on Admin horizontal subtab strip (mobile scroll only) */
+@media (max-width: 767px) {
+  #view-admin #admin-main-subtab-bar .rp-admin-tabs-grid {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 14px, #000 calc(100% - 14px), transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0%, #000 14px, #000 calc(100% - 14px), transparent 100%);
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+  }
 }
 
 /* 4. Clean 2x2 Banner/Maintenance Card Selector Grid */

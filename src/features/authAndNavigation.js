@@ -1348,10 +1348,6 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
       clearInput('history-end-date');
       const timeUsedChk = document.getElementById('toggle-time-used');
       if (timeUsedChk) timeUsedChk.checked = false;
-      const testRes = document.getElementById('test-result-container');
-      if (testRes && previousTab !== nextTab) {
-        testRes.style.display = 'none';
-      }
       portalState.currentHistoryPage = 1;
       window.currentHistoryPage = 1;
     } else if (nextTab === 'livetests') {
@@ -1389,8 +1385,6 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
       clearInput('fb-subject');
       clearInput('fb-message');
       if (typeof window.clearFeedbackAttachment === 'function') window.clearFeedbackAttachment();
-      const fbStatus = document.getElementById('fb-status-msg');
-      if (fbStatus) { fbStatus.style.display = 'none'; fbStatus.textContent = ''; }
     } else if (nextTab === 'admin') {
       if (typeof window.cancelEditingMaterial === 'function') {
         try { window.cancelEditingMaterial(true, true); } catch (_) {}

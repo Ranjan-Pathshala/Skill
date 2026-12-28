@@ -62,6 +62,7 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'revokeUnpaidStaffBatches',
   'resolveOverdueStaffShift',
   'getTeamAccountabilitySummary',
+  'emptyServerTrashBin',
 ]);
 
 /**
@@ -130,7 +131,6 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'getServerTrashBin',
   'pushServerTrashItem',
   'restoreServerTrashItem',
-  'emptyServerTrashBin',
   'getSharedQuickReplies',
   'saveSharedQuickReplies',
   'getPeriodicEmailSettings',

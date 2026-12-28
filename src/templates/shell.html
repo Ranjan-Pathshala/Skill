@@ -130,7 +130,7 @@
                     <span style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; min-width: 0;">
                       <span id="header-user-name" style="font-weight: 700; font-size: 13px; color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">User</span>
                     </span>
-                    <span style="font-size: 10.5px; font-weight: 700; color: var(--primary); margin-top: 2px; line-height: 1.25; white-space: normal;">Manage Profile &amp; Buy Batches &rarr;</span>
+                    <span style="font-size: 10.5px; font-weight: 700; color: var(--primary); margin-top: 2px; line-height: 1.25; white-space: normal;">Profile, Plans &amp; Batches &rarr;</span>
                   </div>
                 </div>
                 <span id="header-user-role" class="role-badge" style="font-size: 10px; font-weight: 700; flex-shrink: 0;">User</span>
@@ -164,32 +164,32 @@
           </li>
 
           <li class="nav-category-divider"><i class="fa-solid fa-compass"></i> Overview</li>
-          <li><button type="button" class="nav-tab-btn active" data-tab="dashboard" data-rp-click="navigate-to" data-rp-arg="dashboard"><i class="fa-solid fa-house rp-nav-ico"></i><span>Dashboard</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="livetests" data-rp-click="navigate-to" data-rp-arg="livetests"><i class="fa-solid fa-tower-broadcast rp-nav-ico"></i><span>Live Tests &amp; Contests</span></button></li>
+          <li><button type="button" class="nav-tab-btn active" data-tab="dashboard" data-rp-click="navigate-to" data-rp-arg="dashboard" title="Your home page, daily goal &amp; notices"><i class="fa-solid fa-house rp-nav-ico"></i><span>Dashboard</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="livetests" data-rp-click="navigate-to" data-rp-arg="livetests" title="Scheduled live tests and contests"><i class="fa-solid fa-tower-broadcast rp-nav-ico"></i><span>Live Tests &amp; Contests</span></button></li>
 
           <li class="nav-category-divider"><i class="fa-solid fa-pen-ruler"></i> Practice &amp; Exams</li>
-          <li><button type="button" class="nav-tab-btn" data-tab="audio" data-rp-click="navigate-to" data-rp-arg="audio"><i class="fa-solid fa-headphones rp-nav-ico"></i><span>Stenography Test</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="pitman" data-rp-click="navigate-to" data-rp-arg="pitman"><i class="fa-solid fa-book-open rp-nav-ico"></i><span>Pitman Book</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="words" data-rp-click="navigate-to" data-rp-arg="words"><i class="fa-solid fa-pen-nib rp-nav-ico"></i><span>Words &amp; Outlines</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="cbttest" data-rp-click="navigate-to" data-rp-arg="cbttest"><i class="fa-solid fa-desktop rp-nav-ico"></i><span>Mock Exams (CBT)</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="learningtyping" data-rp-click="navigate-to" data-rp-arg="learningtyping"><i class="fa-solid fa-graduation-cap rp-nav-ico"></i><span>Typing for Beginners</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="typingtest" data-rp-click="navigate-to" data-rp-arg="typingtest"><i class="fa-solid fa-keyboard rp-nav-ico"></i><span>Daily Typing Test</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="learningtyping" data-rp-click="navigate-to" data-rp-arg="learningtyping" title="Start here: learn keys &amp; finger placement"><i class="fa-solid fa-graduation-cap rp-nav-ico"></i><span>Typing for Beginners</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="typingtest" data-rp-click="navigate-to" data-rp-arg="typingtest" title="Daily timed typing speed &amp; accuracy tests"><i class="fa-solid fa-keyboard rp-nav-ico"></i><span>Daily Typing Test</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="audio" data-rp-click="navigate-to" data-rp-arg="audio" title="Audio dictation &amp; transcription skill tests"><i class="fa-solid fa-headphones rp-nav-ico"></i><span>Stenography Test</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="pitman" data-rp-click="navigate-to" data-rp-arg="pitman" title="Pitman shorthand book exercises"><i class="fa-solid fa-book-open rp-nav-ico"></i><span>Pitman Book</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="words" data-rp-click="navigate-to" data-rp-arg="words" title="Important words and shorthand outlines"><i class="fa-solid fa-pen-nib rp-nav-ico"></i><span>Words &amp; Outlines</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="cbttest" data-rp-click="navigate-to" data-rp-arg="cbttest" title="Full exam-style CBT mock tests"><i class="fa-solid fa-desktop rp-nav-ico"></i><span>Mock Exams (CBT)</span></button></li>
 
           <li class="nav-category-divider"><i class="fa-solid fa-chart-line"></i> Progress &amp; Batch</li>
-          <li><button type="button" class="nav-tab-btn" data-tab="test" data-rp-click="navigate-to" data-rp-arg="test"><i class="fa-solid fa-award rp-nav-ico"></i><span>Results &amp; History</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="weak-vault" data-tab-group="weak-vault,cbt-revision,planner-goals" data-nav-keywords="mistake bank weak outlines saved mcqs study planner revision goals" data-rp-click="navigate-to" data-rp-arg="weak-vault"><i class="fa-solid fa-layer-group rp-nav-ico"></i><span>Revision &amp; Planner</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="attendance-matrix" data-rp-click="navigate-to" data-rp-arg="attendance-matrix"><i class="fa-solid fa-calendar-check rp-nav-ico"></i><span>Attendance &amp; Streak</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="batch-leaderboard" data-rp-click="navigate-to" data-rp-arg="batch-leaderboard"><i class="fa-solid fa-trophy rp-nav-ico"></i><span>Batch Leaderboard</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="batchhub" data-rp-click="navigate-to" data-rp-arg="batchhub"><i class="fa-solid fa-people-group rp-nav-ico"></i><span>Batch Monitor &amp; Communication</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="test" data-rp-click="navigate-to" data-rp-arg="test" title="Your past test scores, errors &amp; certificates"><i class="fa-solid fa-award rp-nav-ico"></i><span>Results &amp; History</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="weak-vault" data-tab-group="weak-vault,cbt-revision,planner-goals" data-nav-keywords="mistake bank weak outlines saved mcqs study planner revision goals" data-rp-click="navigate-to" data-rp-arg="weak-vault" title="Revise mistakes, saved MCQs &amp; study goals"><i class="fa-solid fa-layer-group rp-nav-ico"></i><span>Revision &amp; Planner</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="attendance-matrix" data-rp-click="navigate-to" data-rp-arg="attendance-matrix" title="Your daily practice streak &amp; attendance"><i class="fa-solid fa-calendar-check rp-nav-ico"></i><span>Attendance &amp; Streak</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="batch-leaderboard" data-rp-click="navigate-to" data-rp-arg="batch-leaderboard" title="Rankings across your batch and portal"><i class="fa-solid fa-trophy rp-nav-ico"></i><span>Batch Leaderboard</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="batchhub" data-rp-click="navigate-to" data-rp-arg="batchhub" title="Batch notices, copy checking &amp; monitor chat"><i class="fa-solid fa-people-group rp-nav-ico"></i><span>Batch Monitor &amp; Communication</span></button></li>
 
           <li class="nav-category-divider"><i class="fa-solid fa-book-open-reader"></i> Library &amp; Support</li>
-          <li><button type="button" class="nav-tab-btn" data-tab="videocourse" data-rp-click="navigate-to" data-rp-arg="videocourse"><i class="fa-solid fa-clapperboard rp-nav-ico"></i><span>Video Courses</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="pdf" data-rp-click="navigate-to" data-rp-arg="pdf"><i class="fa-solid fa-file-pdf rp-nav-ico"></i><span>PDF Library</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="books" data-rp-click="navigate-to" data-rp-arg="books"><i class="fa-solid fa-book-bookmark rp-nav-ico"></i><span>RP Book Store</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="feedback" data-rp-click="navigate-to" data-rp-arg="feedback"><i class="fa-solid fa-headset rp-nav-ico"></i><span>Help Desk &amp; Contacts</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="videocourse" data-rp-click="navigate-to" data-rp-arg="videocourse" title="Recorded video lessons for your batches"><i class="fa-solid fa-clapperboard rp-nav-ico"></i><span>Video Courses</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="pdf" data-rp-click="navigate-to" data-rp-arg="pdf" title="Notes, magazines and downloadable PDFs"><i class="fa-solid fa-file-pdf rp-nav-ico"></i><span>PDF Library</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="books" data-rp-click="navigate-to" data-rp-arg="books" title="Order e-books and printed courier books"><i class="fa-solid fa-book-bookmark rp-nav-ico"></i><span>RP Book Store</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="feedback" data-rp-click="navigate-to" data-rp-arg="feedback" title="Ask for help, report an issue or contact us"><i class="fa-solid fa-headset rp-nav-ico"></i><span>Help Desk &amp; Contacts</span></button></li>
 
           <li class="nav-category-divider" id="admin-nav-category-divider" style="display: none;"><i class="fa-solid fa-shield-halved"></i> Administration</li>
-          <li id="admin-nav-item" style="display: none;"><button type="button" class="nav-tab-btn" data-tab="admin" data-rp-click="navigate-to" data-rp-arg="admin"><i class="fa-solid fa-shield-halved rp-nav-ico"></i><span>Admin Control Center</span></button></li>
+          <li id="admin-nav-item" style="display: none;"><button type="button" class="nav-tab-btn" data-tab="admin" data-rp-click="navigate-to" data-rp-arg="admin" title="Manage content, students, staff &amp; settings"><i class="fa-solid fa-shield-halved rp-nav-ico"></i><span>Admin Panel</span></button></li>
 
           <li id="nav-menu-search-empty" class="rp-nav-search-empty" style="display: none;">No matching pages found.</li>
         </div>
