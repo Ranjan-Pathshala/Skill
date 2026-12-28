@@ -2181,7 +2181,6 @@ const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
   'sendScorecardPdf',
   'sendCommunityJoinInvites',
   'recordLiveClassJoin',
-  'acceptStaffConfidentialityPledge',
   'claimCopyForReview',
   'releaseCopyReviewClaim',
 ]);
@@ -2198,6 +2197,7 @@ const GAS_USER_SHARED_MUTATIONS = new Set<string>([
   'saveShorthandPadAnnotation',
   'reviewShorthandPad',
   'deleteShorthandPad',
+  'acceptStaffConfidentialityPledge',
   'submitOutlineRequest',
   'resolveOutlineRequest',
   'replyWordOutlineRequest',

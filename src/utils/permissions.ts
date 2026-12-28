@@ -677,6 +677,7 @@ export function parseAdminPermissionConfig(rawPermsStr: unknown): ParsedAdminPer
   let matMemberSecsSeg = '';
   let matBatchesSeg = '';
   let matBlockedSeg = '';
+  let hasDutyFlagSeg = false;
 
   for (const seg of segments) {
     const upper = seg.toUpperCase();
@@ -694,6 +695,15 @@ export function parseAdminPermissionConfig(rawPermsStr: unknown): ParsedAdminPer
       matBatchesSeg = seg.slice(12).trim();
     } else if (upper.startsWith('MAT_BLOCKED=')) {
       matBlockedSeg = seg.slice(12).trim();
+    } else if (
+      upper.startsWith('DUTY_UPLOAD_STAFF=') ||
+      upper.startsWith('DUTY_MONITOR_COPY=') ||
+      upper.startsWith('REQUIRE_DRAFT_APPROVAL=') ||
+      upper.startsWith('ALLOW_STUDENT_PII=') ||
+      upper.startsWith('DUTY_FREE_ACCESS=') ||
+      upper.startsWith('DUTY_PAUSED=')
+    ) {
+      hasDutyFlagSeg = true;
     } else if (!subtabsSegment) {
       subtabsSegment = seg;
     }
@@ -711,7 +721,9 @@ export function parseAdminPermissionConfig(rawPermsStr: unknown): ParsedAdminPer
     return items;
   };
 
-  const subtabs = parseListOrAll(subtabsSegment || 'ALL', true);
+  const subtabs = !subtabsSegment && hasDutyFlagSeg
+    ? []
+    : parseListOrAll(subtabsSegment || 'ALL', true);
   const uploadTypesRaw = parseListOrAll(typesSegment || 'ALL', true);
   const uploadTypes =
     uploadTypesRaw === 'ALL'

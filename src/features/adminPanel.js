@@ -657,7 +657,7 @@ export function getEffectiveAdminRawPermissionsString(userObj = null) {
   if (!u) return 'ALL';
   const uid = String(u.userId || u.UserID || '').trim();
   const baseRaw = String(u.adminPermissions ?? u.AdminPermissions ?? '').trim();
-  const hasExplicitUploadScope = /;(TYPES|BATCHES|MAT_FREE|MAT_MEMBER|MAT_MEMBER_SECS|MAT_BATCHES|MAT_BLOCKED)=/i.test(baseRaw);
+  const hasExplicitUploadScope = /;(TYPES|BATCHES|MAT_FREE|MAT_MEMBER|MAT_MEMBER_SECS|MAT_BATCHES|MAT_BLOCKED|DUTY_UPLOAD_STAFF|DUTY_MONITOR_COPY|REQUIRE_DRAFT_APPROVAL|ALLOW_STUDENT_PII|DUTY_FREE_ACCESS|DUTY_PAUSED)=/i.test(baseRaw) || /^(DUTY_UPLOAD_STAFF|DUTY_MONITOR_COPY|REQUIRE_DRAFT_APPROVAL|ALLOW_STUDENT_PII|DUTY_FREE_ACCESS|DUTY_PAUSED)=/i.test(baseRaw);
   if (hasExplicitUploadScope) return baseRaw;
 
   // Merge explicit separate fields if backend returns them
@@ -665,6 +665,7 @@ export function getEffectiveAdminRawPermissionsString(userObj = null) {
   const explicitBatches = u.adminUploadBatches ?? u.AdminUploadBatches;
   if (explicitTypes || explicitBatches) {
     const parsedBase = parseAdminPermissionConfig(baseRaw || 'ALL');
+    const preservedDuty = serializeDutyGovernanceFlags(parseDutyGovernanceFlags(baseRaw));
     const typesVal = (!explicitTypes || String(explicitTypes).toUpperCase() === 'ALL')
       ? 'ALL'
       : String(explicitTypes).split(',').map(s => s.trim()).filter(Boolean);
@@ -677,7 +678,7 @@ export function getEffectiveAdminRawPermissionsString(userObj = null) {
       matMemberSections: parsedBase.matMemberSections,
       matBatches: parsedBase.matBatches,
       matBlockedBatches: parsedBase.matBlockedBatches
-    });
+    }, preservedDuty);
   }
 
   // Fallback to locally stored Superadmin granular upload scope only when server permissions are absent
@@ -7697,12 +7698,13 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
           dutyFreeAccess: Boolean(document.getElementById('duty-flag-free-access')?.checked),
           dutyPaused: Boolean(document.getElementById('duty-flag-paused')?.checked),
         });
+        const liveMonitorsMap = portalState.adminData?.batchMonitorsMap || portalState.globalData?.batchMonitorsMap || portalState.adminData?.batchMonitors || null;
         const resolved = resolveUserMultiRoles({
           userId,
           role: roleLower,
           adminPermissions: previewPerms,
           isBatchMonitor: Boolean(matchedUserRec?.isBatchMonitor || matchedUserRec?.isMonitor),
-        }, portalState.batchMonitors || null);
+        }, liveMonitorsMap);
         previewEl.textContent = `Active single-login roles: ${resolved.dutyTags.join(' + ')} · Included in rankings: Yes`;
       };
       ['duty-flag-upload-staff', 'duty-flag-monitor-copy', 'duty-flag-require-draft', 'duty-flag-allow-pii', 'duty-flag-free-access', 'duty-flag-paused'].forEach(cid => {
@@ -16286,8 +16288,15 @@ window.renderTeamCopyRubricChips = renderTeamCopyRubricChips;
 export function openStaffTrashBinShortcut() {
   if (typeof window.switchAdminTab === 'function') window.switchAdminTab('power-suite', null);
   setTimeout(() => {
-    if (typeof window.loadServerTrashBin === 'function') window.loadServerTrashBin();
-  }, 120);
+    if (typeof window.asJumpToSuiteTool === 'function') {
+      window.asJumpToSuiteTool('helpdesk-safety', 'Soft-Delete Trash Bin');
+    } else if (typeof window.renderAdminPowerSuite === 'function') {
+      window.renderAdminPowerSuite('helpdesk-safety');
+    }
+    if (typeof window.asRefreshPowerSuiteCloudSync === 'function') {
+      window.asRefreshPowerSuiteCloudSync();
+    }
+  }, 150);
 }
 window.openStaffTrashBinShortcut = openStaffTrashBinShortcut;
 

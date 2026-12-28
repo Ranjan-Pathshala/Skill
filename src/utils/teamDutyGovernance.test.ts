@@ -245,3 +245,39 @@ test('User override invariants: physical books kept, owner permissions, no mode 
     assert.ok(!html.includes('2003aranjan@gmail.com'));
   }
 });
+
+test('Deep audit regression fixes: duty-only permissions, flag preservation, backend enforcement & real sheet columns', () => {
+  // 1. Duty-only string in parseAdminPermissionConfig must NOT treat flag as subtab or elevate to ALL
+  const dutyOnlyParsed = parseAdminPermissionConfig('DUTY_UPLOAD_STAFF=1;DUTY_MONITOR_COPY=1');
+  assert.deepEqual(dutyOnlyParsed.subtabs, []);
+
+  // 2. Mixed admin subtabs + duty flags still preserves subtabs cleanly
+  const mixedParsed = parseAdminPermissionConfig('content,outline-replies;DUTY_PAUSED=1');
+  assert.deepEqual(mixedParsed.subtabs, ['content', 'outline-replies']);
+
+  const adminJs = fs.readFileSync(path.join(ROOT, 'src/features/adminPanel.js'), 'utf8');
+  const serverTs = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  const codeGs = fs.readFileSync(path.join(ROOT, 'backend/Code.gs'), 'utf8');
+
+  // 3. adminPanel.js preserves duty keys, uses real batchMonitorsMap & real Power Suite Trash Bin tool
+  assert.ok(adminJs.includes('serializeDutyGovernanceFlags(parseDutyGovernanceFlags(baseRaw))'));
+  assert.ok(!adminJs.includes('portalState.batchMonitors || null'));
+  assert.ok(adminJs.includes("asJumpToSuiteTool('helpdesk-safety', 'Soft-Delete Trash Bin')"));
+  assert.ok(!adminJs.includes('window.loadServerTrashBin'));
+
+  // 4. server.ts invalidates shared Owner Accountability cache on pledge accept
+  const sharedSection = serverTs.slice(serverTs.indexOf('const GAS_USER_SHARED_MUTATIONS'));
+  assert.ok(sharedSection.includes("'acceptStaffConfidentialityPledge'"));
+
+  // 5. backend/Code.gs enforces DUTY_PAUSED, REQUIRE_DRAFT_APPROVAL, verified actorId, claim/edit locks, and ACTIVITY_LOGS
+  assert.ok(codeGs.includes('hasDutyOnlyKey ? {} : { __ALL__: true }'));
+  assert.ok(codeGs.includes('OWNER_DRAFT_PUBLISH_AT_ISO'));
+  assert.ok(codeGs.includes('userId: String(payload._verifiedUserId ||'));
+  assert.ok(codeGs.includes('updDutyAccess.isPaused'));
+  assert.ok(codeGs.includes("var padFound = false;"));
+  assert.ok(codeGs.includes("var logs = getSheetData('ACTIVITY_LOGS') || [];"));
+  assert.ok(codeGs.includes('pledgeByLow['));
+  assert.ok(codeGs.includes('releaseCopyClaimQuietly_(padId)'));
+  assert.ok(codeGs.includes('checkShorthandReviewGovernanceServer_('));
+});
+

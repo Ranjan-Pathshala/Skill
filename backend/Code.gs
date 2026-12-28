@@ -8310,10 +8310,15 @@ function checkServerAdminUploadScope(payload, materialType, targetBatchRaw) {
   var segments = rawPerms.split(';').map(function(s) { return s.trim(); }).filter(Boolean);
   var typesSeg = '';
   var batchesSeg = '';
+  var dutyPausedFlag = false;
   for (var s = 0; s < segments.length; s++) {
     var up = segments[s].toUpperCase();
     if (up.indexOf('TYPES=') === 0) typesSeg = segments[s].slice(6).trim();
     else if (up.indexOf('BATCHES=') === 0) batchesSeg = segments[s].slice(8).trim();
+    else if (up === 'DUTY_PAUSED=1' || up === 'DUTY_PAUSED=TRUE' || up === 'DUTY_PAUSED=YES' || up === 'DUTY_PAUSED=ON') dutyPausedFlag = true;
+  }
+  if (dutyPausedFlag) {
+    return { allowed: false, reason: 'Your upload and editing duty access is currently paused by the Owner.' };
   }
 
   if (typesSeg && typesSeg.toUpperCase() !== 'ALL' && typesSeg !== '*') {
@@ -8401,6 +8406,12 @@ function handleUploadMaterial(payload) {
   } catch (dupErr) {}
 
   var resolvedSchedule = resolveIncomingMaterialSchedule_(payload, nowMs);
+  var uploaderAccess = resolveUserDutyAccessServer_(payload._verifiedUserId, payload._verifiedRole);
+  var requiresDraftApproval = Boolean(!uploaderAccess.isSuperadmin && uploaderAccess.flags && uploaderAccess.flags.requireDraftApproval);
+  var OWNER_DRAFT_PUBLISH_AT_ISO = '2099-12-31T23:59:59.000Z';
+  if (requiresDraftApproval) {
+    resolvedSchedule.PublishAt = OWNER_DRAFT_PUBLISH_AT_ISO;
+  }
   if (normalizedType === 'homework') {
     appendMappedSheetRow(sheet, 'HOMEWORK', {
       'ID': id,
@@ -8461,6 +8472,11 @@ function handleUploadMaterial(payload) {
         }).join(' | ')
       : '-';
     var notesSummary = [];
+    if (requiresDraftApproval) {
+      metaObj.PublishAt = OWNER_DRAFT_PUBLISH_AT_ISO;
+      metaObj.PendingOwnerApproval = true;
+      notesSummary.push('[DRAFT - Pending Owner Approval]');
+    }
     if (metaObj.HardWords) notesSummary.push('HardWords: ' + String(metaObj.HardWords).slice(0, 300));
     var additionalNotesStr = notesSummary.length ? notesSummary.join(' | ') : '-';
 
@@ -8556,13 +8572,13 @@ function handleUploadMaterial(payload) {
 
   invalidateSheetCache(sheetName);
   handleLogActivity({
-    userId: payload.actorId || 'ADMIN',
-    userName: payload.actorName || 'Admin/Superadmin',
+    userId: String(payload._verifiedUserId || payload.actorId || 'ADMIN'),
+    userName: sanitizeInput(String(payload.actorName || payload.requesterName || payload._verifiedUserId || 'Admin/Superadmin')),
     activityType: 'MATERIAL_UPLOAD',
-    details: 'Uploaded [' + (payload.materialType || sheetName) + '] "' + (payload.title || '-') + '" (Access: ' + (payload.accessLevel || 'public') + ')'
+    details: (requiresDraftApproval ? '[DRAFT] ' : '') + 'Uploaded [' + (payload.materialType || sheetName) + '] "' + (payload.title || '-') + '" (Access: ' + (payload.accessLevel || 'public') + ')'
   });
 
-  if (payload.skipTelegramPing !== true) {
+  if (payload.skipTelegramPing !== true && !requiresDraftApproval) {
     var targetBatchForTg = String(payload.targetBatch || 'ALL_BATCHES').trim() || 'ALL_BATCHES';
     var tgTitleSnap = String(payload.title || '');
     var tgContentSnap = String(payload.contentOrUrl || payload.content || '');
@@ -8664,6 +8680,18 @@ function handleUpdateMaterial(payload) {
           delete payload.AutoDeleteDays;
           delete payload.autoDeleteAt;
           delete payload.AutoDeleteAt;
+          var updDutyAccess = resolveUserDutyAccessServer_(payload._verifiedUserId, updCallerRole);
+          if (updDutyAccess.isPaused) {
+            return { success: false, unauthorized: true, message: 'Your upload and editing duty access is currently paused by the Owner.' };
+          }
+          if (updDutyAccess.flags && updDutyAccess.flags.requireDraftApproval) {
+            var updPubIdx = updHdrs.indexOf('publishat');
+            var curPubVal = String(updPubIdx >= 0 ? data[i][updPubIdx] : '').trim();
+            if (curPubVal.indexOf('2099-') === 0) {
+              payload.publishAt = '2099-12-31T23:59:59.000Z';
+              payload.PublishAt = '2099-12-31T23:59:59.000Z';
+            }
+          }
         }
         if (updCallerRole === 'admin') {
           var existingType = sheetNames[s] === 'HOMEWORK' ? 'homework' : (sheetNames[s] === 'ANNOUNCEMENTS' ? 'announcement' : String(updTypeIdx >= 0 ? data[i][updTypeIdx] : ''));
@@ -19791,6 +19819,11 @@ function handleReviewShorthandPad(payload) {
   var reviewerId = String(payload._verifiedUserId || '').trim();
   var role = String(payload._verifiedRole || 'user').toLowerCase().trim();
   var isAdminOrSuper = (role === 'admin' || role === 'superadmin');
+  var reviewerDutyAccess = resolveUserDutyAccessServer_(reviewerId, role);
+  if (!reviewerDutyAccess.isSuperadmin && reviewerDutyAccess.isPaused) {
+    return { success: false, unauthorized: true, message: 'Your copy-checking duty access is currently paused by the Owner.' };
+  }
+  var hasDutyMonitorFlag = Boolean(reviewerDutyAccess.flags && reviewerDutyAccess.flags.dutyMonitorCopy);
   var monitoredBatchesLower = getMonitoredBatchesForUserId(reviewerId).map(function(b) { return b.toLowerCase(); });
 
   var padId = String(payload.padId || '').trim();
@@ -19817,9 +19850,8 @@ function handleReviewShorthandPad(payload) {
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0] || '').trim() === padId) {
       var targetStudentUid = String(data[i][1] || '').trim();
-      if (reviewerId && targetStudentUid && reviewerId.toLowerCase() === targetStudentUid.toLowerCase() && role !== 'superadmin') {
-        return { success: false, selfConflict: true, message: 'Integrity guard: You cannot review or grade your own shorthand pad submission. Ask another Admin or Monitor to review it.' };
-      }
+      var govErr = checkShorthandReviewGovernanceServer_(padId, data[0], data[i], usersList, reviewerId, role, reviewerDutyAccess);
+      if (govErr) return govErr;
       var targetStudentName = String(data[i][2] || 'Student').trim();
       var targetMaterialTitle = String(data[i][5] || 'Shorthand Dictation').trim();
       var targetBatchRawStr = String(data[i][3] || 'RP-Trail');
@@ -19837,7 +19869,7 @@ function handleReviewShorthandPad(payload) {
           break;
         }
       }
-      if (!isAdminOrSuper && !isMonitorForTarget) {
+      if (!isAdminOrSuper && !isMonitorForTarget && !hasDutyMonitorFlag) {
         return { success: false, message: 'Only the assigned Batch Monitor, Admin, or Superadmin can review this shorthand submission.' };
       }
 
@@ -19851,6 +19883,7 @@ function handleReviewShorthandPad(payload) {
         'ReviewedAt': nowIso
       });
       invalidateSheetCache('SHORTHAND_PADS');
+      releaseCopyClaimQuietly_(padId);
 
       // Queue the student review email asynchronously so the write lock releases immediately (sync fallback if queue unavailable)
       var studentEmailSent = false;
@@ -29218,7 +29251,10 @@ function parseAdminPermissionSubtabsServer_(rawPerms) {
     }
     subtabParts.push(segs[si]);
   }
-  if (subtabParts.length === 0) return { __ALL__: true };
+  if (subtabParts.length === 0) {
+    var hasDutyOnlyKey = /(?:^|;)\s*(DUTY_UPLOAD_STAFF|DUTY_MONITOR_COPY|REQUIRE_DRAFT_APPROVAL|ALLOW_STUDENT_PII|DUTY_FREE_ACCESS|DUTY_PAUSED)=/i.test(str);
+    return hasDutyOnlyKey ? {} : { __ALL__: true };
+  }
   var joined = subtabParts.join(',');
   var joinedUp = joined.toUpperCase().trim();
   if (!joinedUp || joinedUp === 'ALL' || joinedUp === '*') return { __ALL__: true };
@@ -30693,24 +30729,53 @@ function handleClaimCopyForReview(payload) {
 
   var targetUid = '';
   var targetEmail = '';
+  var targetBatchRaw = 'RP-Trail';
   var reviewStatus = '';
   var reviewedAtMs = 0;
+  var padFound = false;
   try {
     var pads = getSheetData('SHORTHAND_PADS') || [];
     for (var i = 0; i < pads.length; i++) {
       var pid = String(pads[i].PadID || pads[i].ID || '').trim();
       if (pid === padId) {
+        padFound = true;
         targetUid = String(pads[i].UserID || '').trim();
-        targetEmail = String(pads[i].Email || '').toLowerCase().trim();
+        targetBatchRaw = String(pads[i].Batch || 'RP-Trail').trim();
         reviewStatus = String(pads[i].ReviewStatus || '').toUpperCase().trim();
         var revRaw = pads[i].ReviewedAt;
         if (revRaw) reviewedAtMs = revRaw instanceof Date ? revRaw.getTime() : (Date.parse(String(revRaw)) || 0);
         break;
       }
     }
+    if (padFound && targetUid) {
+      var allUsersClaim = getSheetData('USERS') || [];
+      for (var cu = 0; cu < allUsersClaim.length; cu++) {
+        if (String(allUsersClaim[cu].UserID || '').trim().toLowerCase() === targetUid.toLowerCase()) {
+          targetEmail = String(allUsersClaim[cu].Email || '').toLowerCase().trim();
+          break;
+        }
+      }
+    }
   } catch (_pdErr) {}
 
+  if (!padFound) {
+    return { success: false, message: 'Shorthand pad submission not found.' };
+  }
+
   if (!access.isSuperadmin) {
+    if (role === 'admin') {
+      var claimScope = resolveCallerAdminScopeFromPayload_(payload);
+      if (claimScope.isRestricted && !isBatchAllowedForRestrictedAdminServer_(claimScope, targetBatchRaw)) {
+        return { success: false, unauthorized: true, message: 'Forbidden: This shorthand pad is outside your assigned Admin batch scope.' };
+      }
+    } else if (!access.flags.dutyMonitorCopy) {
+      var claimMonBatches = getMonitoredBatchesForUserId(uid).map(function(b) { return b.toLowerCase(); });
+      var claimTargetBatches = targetBatchRaw.split(',').map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+      var inMonBatch = claimTargetBatches.some(function(b) { return claimMonBatches.indexOf(b) !== -1; });
+      if (!inMonBatch) {
+        return { success: false, unauthorized: true, message: 'Forbidden: You are not assigned to monitor this batch.' };
+      }
+    }
     if ((targetUid && targetUid.toLowerCase() === uid.toLowerCase()) ||
         (access.email && targetEmail && targetEmail === access.email)) {
       return { success: false, message: 'Self-check blocked: you cannot claim or review your own uploaded copy.' };
@@ -30787,14 +30852,15 @@ function handleGetTeamAccountabilitySummary(payload) {
   }
 
   try {
-    var mats = getSheetData('MATERIALS') || [];
-    for (var m = 0; m < mats.length; m++) {
-      var upBy = String(mats[m].UploadedBy || mats[m].CreatedBy || '').trim();
+    var logs = getSheetData('ACTIVITY_LOGS') || [];
+    for (var l = 0; l < logs.length; l++) {
+      if (String(logs[l].ActivityType || '').toUpperCase().trim() !== 'MATERIAL_UPLOAD') continue;
+      var upBy = String(logs[l].UserID || '').trim();
       if (!upBy || upBy === '-') continue;
-      var tsRaw = mats[m].UploadDate || mats[m].Timestamp || mats[m].Date || '';
+      var tsRaw = logs[l].Timestamp || '';
       var tsMs = tsRaw instanceof Date ? tsRaw.getTime() : Date.parse(String(tsRaw || ''));
       if (!isNaN(tsMs) && tsMs > 0 && tsMs < cutoffMs) continue;
-      var mRow = ensureActor(upBy, mats[m].UploadedByName || upBy);
+      var mRow = ensureActor(upBy, logs[l].UserName || upBy);
       mRow.uploadsCount += 1;
       var iso = !isNaN(tsMs) && tsMs > 0 ? new Date(tsMs).toISOString() : '';
       if (iso && (!mRow.lastActiveIso || iso > mRow.lastActiveIso)) mRow.lastActiveIso = iso;
@@ -30819,12 +30885,24 @@ function handleGetTeamAccountabilitySummary(payload) {
   } catch (_pAccErr) {}
 
   var pledges = readJsonPropMap_('RP_STAFF_PLEDGE_LOG_V1');
+  var pledgeByLow = {};
+  for (var pk in pledges) {
+    if (!Object.prototype.hasOwnProperty.call(pledges, pk)) continue;
+    var pRec = pledges[pk];
+    if (pRec && String(pRec.version || '') === RP_STAFF_PLEDGE_VERSION_) {
+      pledgeByLow[String(pk).toLowerCase()] = true;
+      if (pRec.userId) pledgeByLow[String(pRec.userId).toLowerCase()] = true;
+      if (pRec.name) pledgeByLow[String(pRec.name).toLowerCase()] = true;
+    }
+  }
   var rows = [];
   for (var ak in map) {
     if (!Object.prototype.hasOwnProperty.call(map, ak)) continue;
     var item = map[ak];
-    var pl = pledges[item.actorId];
-    item.pledgeAccepted = Boolean(pl && String(pl.version || '') === RP_STAFF_PLEDGE_VERSION_);
+    item.pledgeAccepted = Boolean(
+      pledgeByLow[String(item.actorId || '').toLowerCase()] ||
+      pledgeByLow[String(item.actorName || '').toLowerCase()]
+    );
     rows.push(item);
   }
   rows.sort(function(a, b) {
@@ -30837,6 +30915,54 @@ function handleGetTeamAccountabilitySummary(payload) {
     pledgeVersion: RP_STAFF_PLEDGE_VERSION_,
     rows: rows
   };
+}
+
+function checkShorthandReviewGovernanceServer_(padId, headerRow, padRow, usersList, reviewerId, role, reviewerDutyAccess) {
+  var targetUid = String(padRow[1] || '').trim();
+  var targetEmail = '';
+  for (var eu = 0; eu < usersList.length; eu++) {
+    if (String(usersList[eu].UserID || '').trim().toLowerCase() === targetUid.toLowerCase()) {
+      targetEmail = String(usersList[eu].Email || '').toLowerCase().trim();
+      break;
+    }
+  }
+  var isSelfUid = Boolean(reviewerId && targetUid && reviewerId.toLowerCase() === targetUid.toLowerCase());
+  var isSelfEmail = Boolean(reviewerDutyAccess.email && targetEmail && reviewerDutyAccess.email === targetEmail);
+  if ((isSelfUid || isSelfEmail) && role !== 'superadmin') {
+    return { success: false, selfConflict: true, message: 'Integrity guard: You cannot review or grade your own shorthand pad submission. Ask another Admin or Monitor to review it.' };
+  }
+  if (reviewerDutyAccess.isSuperadmin) return null;
+
+  var hdrsLow = (headerRow || []).map(function(h) { return String(h || '').trim().toLowerCase(); });
+  var revStatCol = hdrsLow.indexOf('reviewstatus');
+  var revAtCol = hdrsLow.indexOf('reviewedat');
+  var curStatus = String((revStatCol >= 0 ? padRow[revStatCol] : '') || '').toUpperCase().trim();
+  var curAtRaw = revAtCol >= 0 ? padRow[revAtCol] : '';
+  var curAtMs = curAtRaw instanceof Date ? curAtRaw.getTime() : (Date.parse(String(curAtRaw || '')) || 0);
+  var isResolved = (curStatus === 'REVIEWED' || curStatus === 'APPROVED' || curStatus === 'REJECTED');
+  if (isResolved && curAtMs > 0 && (Date.now() - curAtMs > RP_COPY_EDIT_LOCK_MS_)) {
+    return { success: false, message: 'Review edit window (2 hours) has closed. Ask the Owner to reopen if a change is needed.' };
+  }
+  var claimsMap = readJsonPropMap_('RP_COPY_REVIEW_CLAIMS_V1');
+  var claim = claimsMap[padId];
+  if (claim && claim.claimedBy && String(claim.claimedBy).toLowerCase() !== reviewerId.toLowerCase()) {
+    var ageMs = Date.now() - Number(claim.claimedAtMs || 0);
+    if (ageMs < RP_COPY_CLAIM_LOCK_MS_) {
+      var minsLeft = Math.max(1, Math.ceil((RP_COPY_CLAIM_LOCK_MS_ - ageMs) / 60000));
+      return { success: false, claimedByOther: true, message: 'Copy is currently locked by ' + (claim.claimedByName || 'another monitor') + ' (' + minsLeft + ' min left).' };
+    }
+  }
+  return null;
+}
+
+function releaseCopyClaimQuietly_(padId) {
+  try {
+    var claims = readJsonPropMap_('RP_COPY_REVIEW_CLAIMS_V1');
+    if (claims[padId]) {
+      delete claims[padId];
+      writeJsonPropMap_('RP_COPY_REVIEW_CLAIMS_V1', claims);
+    }
+  } catch (_relErr) {}
 }
 
 
