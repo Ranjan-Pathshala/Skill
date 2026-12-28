@@ -37,6 +37,7 @@ import {
   getCbtLanguageButtonLabel,
   formatCbtQuestionDisplay,
 } from '../utils/cbtBilingualHelper.ts';
+import { evaluateExamQualification } from '../utils/scorecardQualification.ts';
 
 const renderCbtSectionsBar = (...args) => (typeof window.renderCbtSectionsBar === 'function' ? window.renderCbtSectionsBar(...args) : undefined);
 const renderCbtPalette = (...args) => (typeof window.renderCbtPalette === 'function' ? window.renderCbtPalette(...args) : undefined);
@@ -2930,6 +2931,15 @@ export async function submitCbtExam(forceAutoSubmit = false) {
                 <strong style="color:var(--primary); font-size:14px;">#${percentileInfo.allIndiaRank} across ${percentileInfo.allIndiaTotal} personal attempt(s)</strong>
               </div>
             </div>`;
+          const liveCbtQual = evaluateExamQualification({
+            examName: portalState.activeCbtTest?.title || 'CBT Mock Exam',
+            examCategory: 'cbt',
+            status: isPassedCbt ? 'PASSED' : 'COMPLETED',
+            marksObtained: netScore,
+            totalMarks: maxMarks,
+            accuracyPct: accuracy,
+            isCbt: true
+          });
           resSec.innerHTML = `
             <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:30px 22px; text-align:center; background:var(--surface); border:1.5px solid var(--border); border-radius:16px; gap:12px;">
               <div style="width:58px; height:58px; border-radius:50%; background:rgba(16,185,129,0.14); color:#059669; display:flex; align-items:center; justify-content:center; font-size:26px;">
@@ -2937,6 +2947,13 @@ export async function submitCbtExam(forceAutoSubmit = false) {
               </div>
               <h3 style="margin:0; color:var(--secondary);">${safeTestTitle} — Submitted!</h3>
               <div style="font-size:14px; font-weight:800; color:var(--primary);">Score: ${netScore} / ${maxMarks} Marks • Correct: ${correct} • Wrong: ${wrong} • Unattempted: ${unattempted}</div>
+              <div class="rp-qual-banner ${liveCbtQual.qualified ? 'is-qualified' : 'is-needs-practice'}" style="width:100%; max-width:680px; text-align:left;">
+                <span class="rp-qual-status-label">
+                  <i class="fa-solid ${liveCbtQual.qualified ? 'fa-circle-check' : 'fa-circle-exclamation'}" aria-hidden="true"></i>
+                  <span>${escapeHtml(liveCbtQual.badgeTitle)}</span>
+                </span>
+                <span class="rp-qual-benchmark-meta">${escapeHtml(liveCbtQual.benchmarkLabel)} · ${escapeHtml(liveCbtQual.detailText)}</span>
+              </div>
               ${percentileHtml}
               ${secTableHtml}
               <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:4px;">

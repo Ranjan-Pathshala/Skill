@@ -17,8 +17,10 @@ import {
 import {
   getResolvedFeeConfig,
   buildUpiPaymentLink,
-  buildQrCodeImgSrc
+  buildQrCodeImgSrc,
+  registerPaymentProofForPreview
 } from './feesAndBilling.js';
+import { compressPaymentProofFile, extractPaymentProofUrlFromRecord } from '../utils/paymentProof.ts';
 import {
   computeComboBundleDiscount,
   computeCouponUsageAnalytics,
@@ -56,6 +58,7 @@ let _activeBookCoupon = null;
 let _feeConfigLoadedForBooks = false;
 let _lastBookStoreFetchedAt = 0;
 let _inFlightBookStoreFetch = null;
+let _bookCheckoutProofDataUrl = '';
 
 function readBookWishlistSet() {
   try {
@@ -1719,6 +1722,7 @@ export function openBookCheckoutModal(bookId, preferredFormat = '') {
   if (phoneEl && !phoneEl.value) phoneEl.value = portalState.currentUser?.mobile || portalState.currentUser?.phone || '';
   const utrEl = document.getElementById('book-checkout-utr');
   if (utrEl) utrEl.value = '';
+  clearBookCheckoutProofUpload();
   const policyChk = document.getElementById('book-checkout-policy-consent-chk');
   if (policyChk) policyChk.checked = false;
 
@@ -1768,7 +1772,54 @@ export function onBookCheckoutFormatChange(fmtKey, bookId) {
   updateBookCheckoutTotalDisplay(book || null);
 }
 
+export function clearBookCheckoutProofUpload() {
+  _bookCheckoutProofDataUrl = '';
+  const inputEl = document.getElementById('book-checkout-proof-file');
+  const previewRow = document.getElementById('book-checkout-proof-preview-row');
+  const clearBtn = document.getElementById('book-checkout-proof-clear-btn');
+  const thumbEl = document.getElementById('book-checkout-proof-thumb');
+  if (inputEl) inputEl.value = '';
+  if (thumbEl) thumbEl.removeAttribute('src');
+  if (previewRow) previewRow.style.display = 'none';
+  if (clearBtn) clearBtn.style.display = 'none';
+}
+window.clearBookCheckoutProofUpload = clearBookCheckoutProofUpload;
+
+export async function handleBookCheckoutProofChange(inputEl) {
+  const file = inputEl && inputEl.files ? inputEl.files[0] : null;
+  const previewRow = document.getElementById('book-checkout-proof-preview-row');
+  const thumbEl = document.getElementById('book-checkout-proof-thumb');
+  const statusEl = document.getElementById('book-checkout-proof-status');
+  const clearBtn = document.getElementById('book-checkout-proof-clear-btn');
+  if (!file) {
+    clearBookCheckoutProofUpload();
+    return;
+  }
+  if (statusEl) statusEl.textContent = 'Compressing screenshot...';
+  if (previewRow) previewRow.style.display = 'flex';
+  const res = await compressPaymentProofFile(file);
+  if (!res.ok || !res.dataUrl) {
+    _bookCheckoutProofDataUrl = '';
+    if (inputEl) inputEl.value = '';
+    if (previewRow) previewRow.style.display = 'none';
+    if (clearBtn) clearBtn.style.display = 'none';
+    showToast(res.reason || 'Could not process payment screenshot.', 'error');
+    return;
+  }
+  _bookCheckoutProofDataUrl = res.dataUrl;
+  registerPaymentProofForPreview('active_book_checkout', res.dataUrl);
+  if (thumbEl) thumbEl.src = res.dataUrl;
+  if (previewRow) previewRow.style.display = 'flex';
+  if (clearBtn) clearBtn.style.display = 'inline-flex';
+  if (statusEl) {
+    const kb = Math.max(1, Math.round((Number(res.compressedBytes || 0) || res.dataUrl.length * 0.75) / 1024));
+    statusEl.textContent = `Screenshot attached (${kb} KB) — click thumbnail to enlarge`;
+  }
+}
+window.handleBookCheckoutProofChange = handleBookCheckoutProofChange;
+
 export function closeBookCheckoutModal() {
+  clearBookCheckoutProofUpload();
   const modal = document.getElementById('book-checkout-modal');
   if (modal) modal.style.display = 'none';
 }
@@ -1865,7 +1916,8 @@ export async function submitBookStoreOrder() {
       state: shippingState,
       shippingState,
       pincode: shippingPincode,
-      shippingPincode
+      shippingPincode,
+      paymentProofUrl: netPrice > 0 ? (_bookCheckoutProofDataUrl || '') : ''
     });
     if (res && res.success) {
       if (res.order && typeof res.order === 'object') {
@@ -2123,7 +2175,13 @@ export function filterAdminBookOrders() {
           const warn = dupIds && dupIds.length > 1
             ? `<div style="font-size:10px; font-weight:800; color:#dc2626; margin-top:2px;">⚠️ Duplicate UTR (${dupIds.length} orders)</div>`
             : '';
-          return `${escapeHtml(refRaw)}${warn}`;
+          const proofUrl = extractPaymentProofUrlFromRecord(o);
+          const proofKey = proofUrl ? `book_ord_${oid}` : '';
+          if (proofKey) registerPaymentProofForPreview(proofKey, proofUrl);
+          const proofBtn = proofKey
+            ? `<div><button type="button" class="rp-proof-view-btn" onclick="window.openPaymentProofPreviewModal('${escapeJsSingleQuoteArg(proofKey)}', 'Book Order Proof · ${escapeJsSingleQuoteArg(oid)}')"><i class="fa-regular fa-image"></i> View Proof</button></div>`
+            : '';
+          return `${escapeHtml(refRaw)}${warn}${proofBtn}`;
         })()}</td>
         <td style="font-size:11px; max-width:240px;">
           ${isPhys ? `

@@ -15088,20 +15088,27 @@ export function renderBannerPromoCardSelectionState() {
       maintenance: 'admin-banner-maintenance-card',
       automation: 'admin-banner-automation-card'
     };
+    const labelMap = {
+      topbanner: 'Top Banners & Dates',
+      dashpromo: 'Dashboard Carousel',
+      maintenance: 'Maintenance Mode',
+      automation: 'Backup & Archive'
+    };
 
+    if (bannerSelectedCards.size === 0) {
+      bannerSelectedCards.add('topbanner');
+    }
+
+    let activeKey = 'topbanner';
     Object.keys(map).forEach((key) => {
       const isSelected = bannerSelectedCards.has(key);
+      if (isSelected) activeKey = key;
       const cardBtn = document.getElementById(`banner-select-card-${key}`);
       const panelEl = document.getElementById(map[key]);
       if (cardBtn) {
-        cardBtn.style.borderColor = isSelected ? 'var(--primary)' : 'var(--border)';
-        cardBtn.style.background = isSelected ? 'rgba(37, 99, 235, 0.06)' : 'var(--surface)';
+        cardBtn.classList.toggle('is-active', isSelected);
         cardBtn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-        const checkEl = cardBtn.querySelector('.rp-banner-card-check');
-        if (checkEl) {
-          checkEl.textContent = isSelected ? '✓ Selected' : 'Click to Open';
-          checkEl.style.color = isSelected ? 'var(--primary)' : 'var(--text-muted)';
-        }
+        cardBtn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
       }
       if (panelEl) {
         panelEl.style.display = isSelected ? 'block' : 'none';
@@ -15112,19 +15119,18 @@ export function renderBannerPromoCardSelectionState() {
       loadAdminSystemAutomationStatus(true);
     }
 
-    const emptyPrompt = document.getElementById('admin-banner-empty-selection-prompt');
-    if (emptyPrompt) {
-      emptyPrompt.style.display = bannerSelectedCards.size === 0 ? 'block' : 'none';
-    }
     const countEl = document.getElementById('admin-banner-selected-count');
     if (countEl) {
-      countEl.textContent = bannerSelectedCards.size === 0 ? 'None Selected (Pick 1 Card)' : '1 Card Active';
+      countEl.textContent = labelMap[activeKey] || 'Top Banners';
     }
   }
 
 window.toggleBannerPromoCardSelection = function (cardKey, _bypassUnsavedGuard = false) {
     if (!['dashpromo', 'topbanner', 'maintenance', 'automation'].includes(cardKey)) return;
-    const wasSelected = bannerSelectedCards.has(cardKey);
+    if (bannerSelectedCards.has(cardKey) && bannerSelectedCards.size === 1) {
+      renderBannerPromoCardSelectionState();
+      return;
+    }
     if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
       const panelMap = {
         dashpromo: 'admin-banner-dashpromo-card',
@@ -15133,7 +15139,7 @@ window.toggleBannerPromoCardSelection = function (cardKey, _bypassUnsavedGuard =
         automation: 'admin-banner-automation-card'
       };
       const dirtyPanelKey = Array.from(bannerSelectedCards).find((k) => {
-        if (!wasSelected && k === cardKey) return false;
+        if (k === cardKey) return false;
         const pEl = document.getElementById(panelMap[k]);
         return pEl && pEl.style.display !== 'none' && typeof window.getDirtyScopesInside === 'function' && window.getDirtyScopesInside(pEl, true).length > 0;
       });
@@ -15144,16 +15150,14 @@ window.toggleBannerPromoCardSelection = function (cardKey, _bypassUnsavedGuard =
         if (!ok) return;
       }
     }
-    // Single-select rule: only ONE card can be active at a time (or 0 when deselected)
     bannerSelectedCards.clear();
-    if (!wasSelected) {
-      bannerSelectedCards.add(cardKey);
-    }
+    bannerSelectedCards.add(cardKey);
     renderBannerPromoCardSelectionState();
   };
 
 window.resetBannerPromoCardSelection = function () {
     bannerSelectedCards.clear();
+    bannerSelectedCards.add('topbanner');
     renderBannerPromoCardSelectionState();
   };
 

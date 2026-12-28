@@ -2733,7 +2733,8 @@ var SHEET_SCHEMAS = {
     'OrderID', 'UserID', 'UserName', 'UserEmail', 'UserMobile', 'BookID', 'BookTitle',
     'FormatChosen', 'AmountPaid', 'PaymentRef', 'ShippingAddress', 'City', 'Pincode',
     'Status', 'AdminNote', 'CreatedAt', 'UpdatedAt', 'CouponCode', 'DiscountAmount', 'ValidUntil',
-    'CourierPartner', 'TrackingNumber', 'RefundStatus', 'RefundReason', 'RefundNote', 'InvoiceNo'
+    'CourierPartner', 'TrackingNumber', 'RefundStatus', 'RefundReason', 'RefundNote', 'InvoiceNo',
+    'PaymentProofUrl'
   ],
   'BOOK_REVIEWS': [
     'ReviewID', 'BookID', 'UserID', 'UserName', 'Rating', 'Comment', 'VerifiedBuyer', 'CreatedAt'
@@ -2810,7 +2811,7 @@ var SHEET_SCHEMAS = {
     'AmountPaid', 'PaymentMode', 'ValidityUntil', 'IssuedBy', 'Timestamp',
     'FeeType', 'PlanName', 'ValidityDays', 'UTR', 'Status', 'Remarks', 'ReviewedBy', 'ReviewedAt',
     'CouponCode', 'DiscountAmount', 'TotalPlanFee', 'InstallmentLabel', 'RemainingBalance',
-    'IncludedBooks', 'ShippingAddress', 'City', 'Pincode'
+    'IncludedBooks', 'ShippingAddress', 'City', 'Pincode', 'PaymentProofUrl'
   ],
   'STAFF_ATTENDANCE': ['LogID', 'Date', 'UserID', 'Name', 'Role', 'WorkMode', 'ShiftTag', 'CheckInAt', 'CheckOutAt', 'DurationMinutes', 'Status', 'Notes'],
   'SHORTHAND_PADS': ['PadID', 'UserID', 'UserName', 'Batch', 'MaterialID', 'MaterialTitle', 'DiagnosisTag', 'Notes', 'ImageDataOrUrl', 'SubmittedAt', 'ReviewStatus', 'ReviewedBy', 'ReviewerRole', 'ReviewerRemarks', 'ReviewedAt'],
@@ -3525,6 +3526,21 @@ function offloadBase64ImageToDrive_(rawVal, subFolderName, filePrefix) {
   } catch (err) {
     return '';
   }
+}
+
+function resolveStoredPaymentProofUrl_(payload, subFolderName, filePrefix) {
+  var raw = String((payload && (payload.paymentProofUrl || payload.PaymentProofUrl || payload.paymentProofDataUrl)) || '').trim();
+  if (!raw || raw === '-') return '';
+  if (raw.indexOf('data:image/') === 0) {
+    var uploaded = offloadBase64ImageToDrive_(raw, subFolderName || 'Payment_Proofs', filePrefix || 'PaymentProof');
+    if (uploaded) return uploaded;
+    // Compact JPEG/WEBP fallback only if within cell string limit
+    return raw.length <= 46000 ? raw : '';
+  }
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(raw)) {
+    return raw.slice(0, 1000);
+  }
+  return '';
 }
 
 // Clean Tabular Storage for CBT Questions (Zero JSON stored inside MATERIALS sheet)
@@ -23193,6 +23209,10 @@ function handleSubmitStudentFeePayment(payload) {
     ? sanitizeInput(String(payload.validityDate || payload.validityUntil || 'Active (Assigned)').trim())
     : 'Pending Approval';
 
+  var storedFeeProofUrl = isZeroFeeApprovedFlow
+    ? ''
+    : resolveStoredPaymentProofUrl_(payload, 'Payment_Proofs', 'FeeProof_' + receiptNo);
+
   var rowMap = {
     'ReceiptNo': receiptNo,
     'UserID': userId,
@@ -23219,7 +23239,8 @@ function handleSubmitStudentFeePayment(payload) {
     'IncludedBooks': serializePlanIncludedBooksServer_(matchedPlanBooks),
     'ShippingAddress': hasPhysicalBundledBook ? (shipAddrFee || '-') : '-',
     'City': hasPhysicalBundledBook ? (shipCityFee || '-') : '-',
-    'Pincode': hasPhysicalBundledBook ? (shipPinFee || '-') : '-'
+    'Pincode': hasPhysicalBundledBook ? (shipPinFee || '-') : '-',
+    'PaymentProofUrl': storedFeeProofUrl || '-'
   };
   appendMappedSheetRow(sheet, 'FEE_LEDGER', rowMap);
   invalidateSheetCache('FEE_LEDGER');
@@ -23263,6 +23284,7 @@ function handleSubmitStudentFeePayment(payload) {
     autoActivated: gatewayAutoActivated,
     remainingBalance: remainingBalance,
     discountAmount: discountAmount,
+    paymentProofUrl: storedFeeProofUrl || '',
     message: gatewayAutoActivated
       ? ('Payment verified & access activated immediately (Receipt ' + receiptNo + ').')
       : (staffAutoApprove
@@ -27368,6 +27390,9 @@ function handleSubmitBookOrder(payload) {
     resolvedPayRef = cleanPayRef;
   }
   var bookInvoiceNo = generateNextBookInvoiceNo_();
+  var storedBookProofUrl = netPrice > 0
+    ? resolveStoredPaymentProofUrl_(payload, 'Payment_Proofs', 'BookProof_' + orderId)
+    : '';
   var rowObj = {
     'OrderID': orderId,
     'UserID': uid,
@@ -27389,7 +27414,8 @@ function handleSubmitBookOrder(payload) {
     'CouponCode': appliedCouponCode,
     'DiscountAmount': discountAmount,
     'ValidUntil': computedValidUntil,
-    'InvoiceNo': bookInvoiceNo
+    'InvoiceNo': bookInvoiceNo,
+    'PaymentProofUrl': storedBookProofUrl || '-'
   };
   var orderSheet = getOrCreateSheet('BOOK_ORDERS');
   appendMappedSheetRow(orderSheet, 'BOOK_ORDERS', rowObj);
@@ -27461,6 +27487,7 @@ function handleSubmitBookOrder(payload) {
       shippingPincode: needsShipping ? pincode : '',
       status: initialStatus,
       validUntil: computedValidUntil === '-' ? '' : computedValidUntil,
+      paymentProofUrl: storedBookProofUrl || '',
       createdAt: nowIso,
       updatedAt: nowIso
     },
@@ -27541,6 +27568,8 @@ function handleGetBookOrders(payload) {
       validUntil: validUntilVal,
       invoiceNumber: String(r.InvoiceNo || '') === '-' ? '' : String(r.InvoiceNo || ''),
       InvoiceNo: String(r.InvoiceNo || '') === '-' ? '' : String(r.InvoiceNo || ''),
+      paymentProofUrl: String(r.PaymentProofUrl || '') === '-' ? '' : String(r.PaymentProofUrl || ''),
+      PaymentProofUrl: String(r.PaymentProofUrl || '') === '-' ? '' : String(r.PaymentProofUrl || ''),
       createdAt: String(r.CreatedAt || ''),
       updatedAt: String(r.UpdatedAt || '')
     });

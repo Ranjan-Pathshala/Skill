@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { diagnoseGasNonJsonResponse, normalizeProxyCachePayload } from './src/utils/performanceHelpers.ts';
 import { extractExpectedRangeChunkBytes, isCompleteUpstreamPayload } from './src/utils/mediaProxy.ts';
+import { resolvePublicOriginFromHeaders, rewriteHtmlSocialShareUrls } from './src/utils/socialMeta.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2915,6 +2916,35 @@ async function startServer(): Promise<void> {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.use(async (req: Request, res: Response, next) => {
+      if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      const acceptHdr = String(req.headers.accept || '');
+      const isHtmlDocReq = req.path === '/' || req.path === '/index.html' || (!path.extname(req.path) && acceptHdr.includes('text/html'));
+      if (!isHtmlDocReq) {
+        next();
+        return;
+      }
+      try {
+        const rawTpl = await fs.promises.readFile(path.resolve(__dirname, 'index.html'), 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTpl);
+        const origin = resolvePublicOriginFromHeaders({
+          envSiteUrl: process.env.PUBLIC_SITE_URL || process.env.APP_URL,
+          forwardedProto: String(req.headers['x-forwarded-proto'] || ''),
+          forwardedHost: String(req.headers['x-forwarded-host'] || ''),
+          host: String(req.headers.host || ''),
+          protocol: req.protocol,
+        });
+        const rewritten = rewriteHtmlSocialShareUrls(transformed, origin, req.path);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.status(200).end(req.method === 'HEAD' ? undefined : rewritten);
+      } catch (err) {
+        next(err);
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
@@ -3046,59 +3076,45 @@ async function startServer(): Promise<void> {
       contentType: 'text/html; charset=utf-8',
       cacheControl: 'no-cache',
     };
+    const rewrittenHtmlCache = new Map<string, { html: Buffer; br?: Buffer; gz?: Buffer }>();
     app.get('*', (req: Request, res: Response) => {
       const indexPath = path.join(distDir, 'index.html');
       const acceptEnc = String(req.headers['accept-encoding'] || '').toLowerCase();
-      if (acceptEnc.includes('br') && indexEntry.br) {
-        sendCompressedBuf(req, res, indexEntry, 'br', indexEntry.br);
-        return;
-      }
-      if (acceptEnc.includes('gzip') && indexEntry.gz) {
-        sendCompressedBuf(req, res, indexEntry, 'gzip', indexEntry.gz);
-        return;
-      }
+      const origin = resolvePublicOriginFromHeaders({
+        envSiteUrl: process.env.PUBLIC_SITE_URL || process.env.APP_URL,
+        forwardedProto: String(req.headers['x-forwarded-proto'] || ''),
+        forwardedHost: String(req.headers['x-forwarded-host'] || ''),
+        host: String(req.headers.host || ''),
+        protocol: req.protocol,
+      });
+      const cacheKey = `${origin}|${req.path === '/' ? '/' : req.path}`;
       (async () => {
         try {
+          let cached = rewrittenHtmlCache.get(cacheKey);
+          if (!cached) {
+            const rawHtml = await fs.promises.readFile(indexPath, 'utf8');
+            const rewritten = rewriteHtmlSocialShareUrls(rawHtml, origin, req.path);
+            cached = { html: Buffer.from(rewritten, 'utf8') };
+            if (rewrittenHtmlCache.size >= 120) rewrittenHtmlCache.clear();
+            rewrittenHtmlCache.set(cacheKey, cached);
+          }
           if (acceptEnc.includes('br')) {
-            if (!indexEntry.brInFlight) {
-              indexEntry.brInFlight = (async () => {
-                try {
-                  const raw = await fs.promises.readFile(indexPath);
-                  const buf = await compressBrotliAsync(raw);
-                  if (buf) indexEntry.br = buf;
-                  return buf;
-                } catch {
-                  return undefined;
-                } finally {
-                  indexEntry.brInFlight = undefined;
-                }
-              })();
+            if (!cached.br) cached.br = await compressBrotliAsync(cached.html);
+            if (cached.br) {
+              sendCompressedBuf(req, res, indexEntry, 'br', cached.br);
+              return;
             }
-            const buf = indexEntry.br || await indexEntry.brInFlight;
-            if (buf) { sendCompressedBuf(req, res, indexEntry, 'br', buf); return; }
           }
           if (acceptEnc.includes('gzip')) {
-            if (!indexEntry.gzInFlight) {
-              indexEntry.gzInFlight = (async () => {
-                try {
-                  const raw = await fs.promises.readFile(indexPath);
-                  const buf = await compressGzipAsync(raw);
-                  if (buf) indexEntry.gz = buf;
-                  return buf;
-                } catch {
-                  return undefined;
-                } finally {
-                  indexEntry.gzInFlight = undefined;
-                }
-              })();
+            if (!cached.gz) cached.gz = await compressGzipAsync(cached.html);
+            if (cached.gz) {
+              sendCompressedBuf(req, res, indexEntry, 'gzip', cached.gz);
+              return;
             }
-            const buf = indexEntry.gz || await indexEntry.gzInFlight;
-            if (buf) { sendCompressedBuf(req, res, indexEntry, 'gzip', buf); return; }
           }
-          const raw = await fs.promises.readFile(indexPath);
           res.setHeader('Cache-Control', 'no-cache');
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
-          res.status(200).end(req.method === 'HEAD' ? undefined : raw);
+          res.status(200).end(req.method === 'HEAD' ? undefined : cached.html);
         } catch {
           res.status(404).send('Build output not found.');
         }

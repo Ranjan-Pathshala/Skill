@@ -560,16 +560,11 @@ test('4 Structured Training Tracks prevent card/track/pill clipping and non-admi
   const dashHtml = read('src/templates/views/dashboard.html');
   const permsTs = read('src/utils/permissions.ts');
 
-  // 1. 4 Structured Training Tracks: full text wrapping, dynamic card width metrics, status bar, keyboard nav, no edge clipping
-  assert.ok(authHtml.includes('id="rp-showcase-status-bar"'));
-  assert.ok(authHtml.includes('Batch monitor discussions'));
-  assert.ok(!authHtml.includes('Batch monitor comms'));
-  assert.ok(authJs.includes('function _syncShowcaseCardMetrics('));
-  assert.ok(authJs.includes('function _getShowcaseCardStep('));
-  assert.ok(authJs.includes("e.key === 'ArrowLeft'") && authJs.includes("e.key === 'ArrowRight'"));
-  assert.ok(polishCss.includes('white-space: normal;\n    overflow: visible;\n    text-overflow: clip;'));
-  assert.ok(polishCss.includes('--rp-showcase-card-w'));
-  assert.ok(polishCss.includes('scroll-snap-align: center;'));
+  // 1. Decluttered 6-card static showcase on login view (zero scrolling marquee loops, crisp text wrapping)
+  assert.ok(authHtml.includes('rp-auth-highlights-grid'));
+  assert.ok(authHtml.includes('Batch Hub, Live Contests &amp; Digital Library'));
+  assert.ok(!authHtml.includes('id="rp-showcase-marquee-rail"'));
+  assert.ok(polishCss.includes('.rp-auth-highlights-grid'));
   assert.ok(viewsCss.includes('overflow: visible;') && viewsCss.includes('overflow-wrap: break-word;'));
 
   // 2. Non-admin grammar, punctuation, and label consistency fixes

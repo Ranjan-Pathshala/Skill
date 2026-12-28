@@ -87,11 +87,8 @@ test('round-2 deep bug fixes: DRM keydown fast-path, pre-submit Escape cleanup, 
   );
 
   const auth = readText('src/features/authAndNavigation.js');
-  assert.ok(auth.includes('let _showcaseResizeRaf = 0;'), 'auth showcase resize listener should be RAF-throttled');
-  assert.ok(
-    auth.includes("if (!authView || authView.style.display === 'none') return;"),
-    'auth showcase resize listener should skip work when #view-auth is hidden'
-  );
+  assert.ok(!auth.includes('_ensureShowcaseAutoScrollLoop'), 'auth showcase marquee RAF loop should be removed after static card declutter');
+  assert.ok(!auth.includes('setInterval(() => {\n    if (!_isShowcaseMobileSnapMode())'), 'auth showcase mobile auto-advance timer should be removed');
 
   assert.equal(fs.existsSync(path.resolve(process.cwd(), 'public/sw.js')), false, 'offline sw.js must be removed for online-only hosting');
 

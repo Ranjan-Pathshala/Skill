@@ -175,13 +175,9 @@
           <li><button type="button" class="nav-tab-btn" data-tab="learningtyping" data-rp-click="navigate-to" data-rp-arg="learningtyping"><i class="fa-solid fa-graduation-cap rp-nav-ico"></i><span>Typing for Beginners</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="typingtest" data-rp-click="navigate-to" data-rp-arg="typingtest"><i class="fa-solid fa-keyboard rp-nav-ico"></i><span>Daily Typing Test</span></button></li>
 
-          <li class="nav-category-divider"><i class="fa-solid fa-bookmark"></i> Revision Vault</li>
-          <li><button type="button" class="nav-tab-btn" data-tab="weak-vault" data-rp-click="navigate-to" data-rp-arg="weak-vault"><i class="fa-solid fa-vault rp-nav-ico"></i><span>Mistake Bank</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="cbt-revision" data-rp-click="navigate-to" data-rp-arg="cbt-revision"><i class="fa-solid fa-bookmark rp-nav-ico"></i><span>Saved MCQs</span></button></li>
-
           <li class="nav-category-divider"><i class="fa-solid fa-chart-line"></i> Progress &amp; Batch</li>
           <li><button type="button" class="nav-tab-btn" data-tab="test" data-rp-click="navigate-to" data-rp-arg="test"><i class="fa-solid fa-award rp-nav-ico"></i><span>Results &amp; History</span></button></li>
-          <li><button type="button" class="nav-tab-btn" data-tab="planner-goals" data-rp-click="navigate-to" data-rp-arg="planner-goals"><i class="fa-solid fa-calendar-week rp-nav-ico"></i><span>Study Planner</span></button></li>
+          <li><button type="button" class="nav-tab-btn" data-tab="weak-vault" data-tab-group="weak-vault,cbt-revision,planner-goals" data-nav-keywords="mistake bank weak outlines saved mcqs study planner revision goals" data-rp-click="navigate-to" data-rp-arg="weak-vault"><i class="fa-solid fa-layer-group rp-nav-ico"></i><span>Revision &amp; Planner</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="attendance-matrix" data-rp-click="navigate-to" data-rp-arg="attendance-matrix"><i class="fa-solid fa-calendar-check rp-nav-ico"></i><span>Attendance &amp; Streak</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="batch-leaderboard" data-rp-click="navigate-to" data-rp-arg="batch-leaderboard"><i class="fa-solid fa-trophy rp-nav-ico"></i><span>Batch Leaderboard</span></button></li>
           <li><button type="button" class="nav-tab-btn" data-tab="batchhub" data-rp-click="navigate-to" data-rp-arg="batchhub"><i class="fa-solid fa-people-group rp-nav-ico"></i><span>Batch Monitor &amp; Communication</span></button></li>
@@ -225,8 +221,15 @@
       <span aria-hidden="true" style="opacity: 0.35;">·</span>
       <span style="white-space:nowrap;">Visits: <strong id="footer-total-visits" style="color: var(--primary);">—</strong></span>
     </div>
-    <div class="footer-right">
-      &copy; 2026-27 RP Skill | Ranjan Pathshala. All Rights Reserved.
+    <div class="footer-right rp-footer-right-group">
+      <nav class="rp-footer-legal-nav" aria-label="Policies and Terms">
+        <button type="button" class="rp-footer-legal-link" data-rp-click="open-online-policy" data-rp-arg="terms">Terms</button>
+        <span aria-hidden="true" class="rp-footer-sep">·</span>
+        <button type="button" class="rp-footer-legal-link" data-rp-click="open-online-policy" data-rp-arg="privacy">Privacy</button>
+        <span aria-hidden="true" class="rp-footer-sep">·</span>
+        <button type="button" class="rp-footer-legal-link" data-rp-click="open-online-policy" data-rp-arg="refund">Refund Policy</button>
+      </nav>
+      <span class="rp-footer-copyright">&copy; 2026-27 RP Skill | Ranjan Pathshala. All Rights Reserved.</span>
     </div>
   </footer>
 

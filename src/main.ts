@@ -41,21 +41,6 @@ installAntiNewTabMaterialGuards();
 initUniversalSearchableSelects();
 initGlobalUnsavedGuard();
 initOpsEnhancements();
-const _hasWarmAuthUser = (() => {
-  try {
-    const cu = (window as unknown as Record<string, unknown>).portalState as { currentUser?: { userId?: string; token?: string; role?: string } } | undefined;
-    const u = cu?.currentUser;
-    if (!u) return false;
-    const roleLow = String(u.role || '').toLowerCase().trim();
-    const uidUp = String(u.userId || '').toUpperCase().trim();
-    return roleLow !== 'guest' && uidUp !== 'GUEST' && Boolean(u.userId || u.token);
-  } catch {
-    return false;
-  }
-})();
-if (!_hasWarmAuthUser && typeof (window as unknown as Record<string, unknown>).buildAuthShowcaseMarquee === 'function') {
-  ((window as unknown as Record<string, unknown>).buildAuthShowcaseMarquee as (k?: string) => void)('all');
-}
 
 function initScrollRevealAnimations(): void {
   if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return;
@@ -74,7 +59,7 @@ function initScrollRevealAnimations(): void {
   );
 
   const UNBOUND_SELECTOR =
-    '.auth-user-feature-card:not([data-rp-reveal-bound="1"]):not(.rp-marquee-feature-card):not(.rp-showcase-tracks-source .auth-user-feature-card), .rp-quick-launch-tile:not([data-rp-reveal-bound="1"]), .stat-card:not([data-rp-reveal-bound="1"])';
+    '.rp-auth-highlight-card:not([data-rp-reveal-bound="1"]), .auth-user-feature-card:not([data-rp-reveal-bound="1"]), .rp-quick-launch-tile:not([data-rp-reveal-bound="1"]), .stat-card:not([data-rp-reveal-bound="1"])';
 
   const observeTargets = (root: ParentNode = document) => {
     const els = root.querySelectorAll(UNBOUND_SELECTOR);

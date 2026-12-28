@@ -888,7 +888,7 @@ test('Daily Homework Tracker always defaults to todayDate unless user explicitly
   assert.ok(dashJs.includes('resolveHomeworkDateSelection({'), 'renderHomework must use resolveHomeworkDateSelection');
   assert.ok(dashJs.includes('export function stopDashboardAutoTimers()'), 'dashboardAndProfile.js must export stopDashboardAutoTimers for logout cleanup');
   assert.ok(apiCore.includes("window.stopDashboardAutoTimers === 'function'"), 'cleanupAllAuthAndSessionResources must invoke stopDashboardAutoTimers');
-  assert.ok(authJs.includes('!isAuthVisible || document.hidden || _showcaseAutoScrollPaused'), 'Showcase marquee RAF loop must stop when auth view is hidden');
+  assert.ok(!authJs.includes('requestAnimationFrame(tick)'), 'Legacy showcase marquee RAF loop must remain removed');
 });
 
 test('Planner, Attendance Calendar, History Table, and Detailed Scorecard math & layout refactors', () => {

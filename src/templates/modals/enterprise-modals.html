@@ -329,6 +329,20 @@
           <div style="font-size: 11px; color: var(--text-muted); margin-top: 5px; line-height: 1.45;">
             <i class="fa-solid fa-circle-info" style="color: var(--primary);"></i> Open your payment receipt in your UPI app and copy the 12-digit <strong>UTR / UPI Ref No.</strong> (GPay: <em>UPI transaction ID</em> · PhonePe: <em>UTR</em> · Paytm: <em>UPI Ref No</em>).
           </div>
+          <div id="book-checkout-proof-group" class="rp-proof-upload-box" style="margin-top: 10px;">
+            <label class="rp-proof-upload-label" for="book-checkout-proof-file">
+              <span><i class="fa-solid fa-image" style="color: var(--primary);"></i> Payment Screenshot (Optional)</span>
+              <span class="rp-proof-upload-hint">Auto-compressed · Faster approval</span>
+            </label>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <input type="file" id="book-checkout-proof-file" accept="image/jpeg,image/png,image/webp" class="form-control" style="flex: 1 1 180px; padding: 5px 8px; font-size: 12px; margin: 0;" onchange="if(typeof window.handleBookCheckoutProofChange==='function') window.handleBookCheckoutProofChange(this)">
+              <button type="button" id="book-checkout-proof-clear-btn" class="btn btn-secondary btn-sm" style="display: none;" onclick="if(typeof window.clearBookCheckoutProofUpload==='function') window.clearBookCheckoutProofUpload()">Remove</button>
+            </div>
+            <div id="book-checkout-proof-preview-row" class="rp-proof-thumb-row" style="display: none;">
+              <img id="book-checkout-proof-thumb" class="rp-proof-thumb-img" alt="Selected Book Payment Proof Preview" onclick="if(typeof window.openPaymentProofPreviewModal==='function') window.openPaymentProofPreviewModal('active_book_checkout', 'Book Order Payment Proof')">
+              <span id="book-checkout-proof-status" style="font-size: 11.5px; font-weight: 700; color: #047857;"></span>
+            </div>
+          </div>
         </div>
 
         <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 11.5px; line-height: 1.45; color: var(--secondary); padding: 8px 10px; border-radius: 9px; background: var(--background); border: 1px solid var(--border); cursor: pointer; margin: 0;">

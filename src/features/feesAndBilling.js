@@ -15,6 +15,63 @@ import { applyStudentPortalTabPermissions, closeAllDeviceNavMenu, navigateTo } f
 import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, rpWithActionLock, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
 import { computeGstInvoiceBreakdown } from '../utils/enterpriseHelpers.ts';
 import { formatInr, sanitizePdfText } from '../utils/portalStats.ts';
+import { compressPaymentProofFile, extractPaymentProofUrlFromRecord, sanitizePaymentProofUrl } from '../utils/paymentProof.ts';
+
+let _selectedFeeProofDataUrl = '';
+const _paymentProofPreviewRegistry = new Map();
+
+export function registerPaymentProofForPreview(key, rawUrl) {
+  const cleanUrl = sanitizePaymentProofUrl(rawUrl);
+  const k = String(key || '').trim();
+  if (!k || !cleanUrl) return '';
+  _paymentProofPreviewRegistry.set(k, cleanUrl);
+  return cleanUrl;
+}
+
+export function openPaymentProofPreviewModal(urlOrKey, titleLabel = 'UPI Payment Proof') {
+  const rawKey = String(urlOrKey || '').trim();
+  const resolved = _paymentProofPreviewRegistry.get(rawKey) || sanitizePaymentProofUrl(rawKey);
+  if (!resolved) {
+    showToast('Payment screenshot is not available for this record.');
+    return;
+  }
+  let modal = document.getElementById('rp-payment-proof-viewer-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'rp-payment-proof-viewer-modal';
+    modal.className = 'modal-backdrop';
+    modal.style.cssText = 'display:none; z-index:10890;';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.innerHTML = `
+      <div class="modal-content" style="max-width:620px; width:min(94vw, 620px); padding:16px;" onclick="event.stopPropagation()">
+        <div class="modal-header" style="margin-bottom:12px;">
+          <span id="rp-payment-proof-viewer-title" style="font-weight:800; color:var(--secondary);">UPI Payment Proof</span>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="const m=document.getElementById('rp-payment-proof-viewer-modal'); if(m) m.style.display='none';">
+            <i class="fa-solid fa-xmark"></i> Close
+          </button>
+        </div>
+        <div style="text-align:center; background:var(--background); border:1px solid var(--border); border-radius:10px; padding:12px;">
+          <img id="rp-payment-proof-viewer-img" alt="Payment Proof Screenshot" style="max-width:100%; max-height:70vh; object-fit:contain; border-radius:8px; display:block; margin:0 auto;" />
+        </div>
+      </div>
+    `;
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.style.display = 'none';
+    });
+    document.body.appendChild(modal);
+  }
+  const titleEl = document.getElementById('rp-payment-proof-viewer-title');
+  const imgEl = document.getElementById('rp-payment-proof-viewer-img');
+  if (titleEl) titleEl.textContent = String(titleLabel || 'UPI Payment Proof');
+  if (imgEl) imgEl.src = resolved;
+  modal.style.display = 'flex';
+}
+
+if (typeof window !== 'undefined') {
+  window.openPaymentProofPreviewModal = openPaymentProofPreviewModal;
+  window.registerPaymentProofForPreview = registerPaymentProofForPreview;
+}
 
 function getBatchAdmissionStateClient(batchName) {
   const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
@@ -3317,6 +3374,7 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
       discountAmount: 0,
       installmentLabel: isBalanceMode ? 'Installment 2 of 2 (Balance)' : 'Full Payment'
     };
+    _selectedFeeProofDataUrl = '';
 
     const checkoutBatchInfo = normFeeType === 'member'
       ? resolvePlanIncludedBatches({
@@ -3429,6 +3487,20 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
                 <option value="Bank Transfer">NEFT / IMPS / Bank Transfer</option>
               </select>
             </div>
+            <div class="rp-proof-upload-box">
+              <label class="rp-proof-upload-label" for="student-fee-proof-file">
+                <span><i class="fa-solid fa-image" style="color:var(--primary);"></i> Payment Screenshot (Optional)</span>
+                <span class="rp-proof-upload-hint">Auto-compressed · Faster verification</span>
+              </label>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <input type="file" id="student-fee-proof-file" accept="image/jpeg,image/png,image/webp" class="form-control" style="flex:1 1 180px; padding:5px 8px; font-size:12px; margin:0;" onchange="window.handleStudentFeeProofFileChange && window.handleStudentFeeProofFileChange(this)">
+                <button type="button" id="student-fee-proof-clear-btn" class="btn btn-secondary btn-sm" style="display:none;" onclick="window.clearStudentFeeProofUpload && window.clearStudentFeeProofUpload()">Remove</button>
+              </div>
+              <div id="student-fee-proof-preview-row" class="rp-proof-thumb-row" style="display:none;">
+                <img id="student-fee-proof-thumb" class="rp-proof-thumb-img" alt="Selected Payment Proof Preview" onclick="window.openPaymentProofPreviewModal && window.openPaymentProofPreviewModal('active_fee_checkout', 'Selected Fee Payment Proof')">
+                <span id="student-fee-proof-status" style="font-size:11.5px; font-weight:700; color:#047857;"></span>
+              </div>
+            </div>
           </div>
           <div class="form-group" style="margin:0;">
             <label style="font-size:12px; font-weight:700;">Remarks (Optional)</label>
@@ -3456,6 +3528,50 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
     recomputeCheckoutPayableAndQr();
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+window.handleStudentFeeProofFileChange = async function (inputEl) {
+  const file = inputEl && inputEl.files ? inputEl.files[0] : null;
+  const previewRow = document.getElementById('student-fee-proof-preview-row');
+  const thumbEl = document.getElementById('student-fee-proof-thumb');
+  const statusEl = document.getElementById('student-fee-proof-status');
+  const clearBtn = document.getElementById('student-fee-proof-clear-btn');
+  if (!file) {
+    window.clearStudentFeeProofUpload();
+    return;
+  }
+  if (statusEl) statusEl.textContent = 'Compressing screenshot...';
+  if (previewRow) previewRow.style.display = 'flex';
+  const res = await compressPaymentProofFile(file);
+  if (!res.ok || !res.dataUrl) {
+    _selectedFeeProofDataUrl = '';
+    if (inputEl) inputEl.value = '';
+    if (previewRow) previewRow.style.display = 'none';
+    if (clearBtn) clearBtn.style.display = 'none';
+    safeNotify(res.reason || 'Could not process payment screenshot.');
+    return;
+  }
+  _selectedFeeProofDataUrl = res.dataUrl;
+  registerPaymentProofForPreview('active_fee_checkout', res.dataUrl);
+  if (thumbEl) thumbEl.src = res.dataUrl;
+  if (previewRow) previewRow.style.display = 'flex';
+  if (clearBtn) clearBtn.style.display = 'inline-flex';
+  if (statusEl) {
+    const kb = Math.max(1, Math.round((Number(res.compressedBytes || 0) || res.dataUrl.length * 0.75) / 1024));
+    statusEl.textContent = `Screenshot attached (${kb} KB) — click thumbnail to enlarge`;
+  }
+};
+
+window.clearStudentFeeProofUpload = function () {
+  _selectedFeeProofDataUrl = '';
+  const inputEl = document.getElementById('student-fee-proof-file');
+  const previewRow = document.getElementById('student-fee-proof-preview-row');
+  const clearBtn = document.getElementById('student-fee-proof-clear-btn');
+  const thumbEl = document.getElementById('student-fee-proof-thumb');
+  if (inputEl) inputEl.value = '';
+  if (thumbEl) thumbEl.removeAttribute('src');
+  if (previewRow) previewRow.style.display = 'none';
+  if (clearBtn) clearBtn.style.display = 'none';
+};
 
 let _submittingStudentFeeUtr = false;
 
@@ -3575,7 +3691,8 @@ window.submitStudentFeeUtrPayment = async function () {
         shippingPhone: shipPhone,
         shippingAddress: shipAddress,
         city: shipCity,
-        pincode: shipPincode
+        pincode: shipPincode,
+        paymentProofUrl: isZeroFeeRequest ? '' : (_selectedFeeProofDataUrl || '')
       };
 
       // Re-validate coupon usage limit & batch scope immediately prior to submitting payment
@@ -3595,6 +3712,7 @@ window.submitStudentFeeUtrPayment = async function () {
       let res = await apiCall('submitStudentFeePayment', basePayload);
 
       if (res && res.success) {
+        if (typeof window.clearStudentFeeProofUpload === 'function') window.clearStudentFeeProofUpload();
         if (_selectedStudentFeePlan.couponCode) {
           recordCouponRedemptionUsage(_selectedStudentFeePlan.couponCode);
         }
@@ -3605,7 +3723,8 @@ window.submitStudentFeeUtrPayment = async function () {
           Batch: _selectedStudentFeePlan.batchName,
           PlanName: _selectedStudentFeePlan.planName,
           AmountPaid: basePayload.amountPaid,
-          UTR: utr
+          UTR: utr,
+          PaymentProofUrl: res.paymentProofUrl || ''
         });
         safeNotify(res.message || (isZeroFeeRequest
           ? '✅ ₹0 Enrollment Request Sent For Admin Approval! Track Status & Receipt In Fee Payment History.'
@@ -4965,6 +5084,12 @@ export function renderAdminLedgerRowsOnly() {
       const staffBadge = staffRole
         ? ` <span style="display:inline-block; margin-left:4px; padding:1px 6px; border-radius:4px; font-size:9.5px; font-weight:800; letter-spacing:0.3px; background:rgba(124,58,237,0.14); color:#6d28d9;">STAFF · ${escapeHtml(staffRole.toUpperCase())}</span>`
         : '';
+      const proofUrl = extractPaymentProofUrlFromRecord(r);
+      const proofKey = proofUrl ? `fee_ledger_${receiptNo}` : '';
+      if (proofKey) registerPaymentProofForPreview(proofKey, proofUrl);
+      const proofBtnHtml = proofKey
+        ? `<div><button type="button" class="rp-proof-view-btn" onclick="window.openPaymentProofPreviewModal('${escapeJsSingleQuoteArg(proofKey)}', 'Fee Proof · ${escapeJsSingleQuoteArg(receiptNo)}')"><i class="fa-regular fa-image"></i> View Proof</button></div>`
+        : '';
       return `
         <tr>
           <td class="mono-num" style="font-weight:700; white-space:nowrap;">${escapeHtml(receiptNo)}</td>
@@ -4979,7 +5104,7 @@ export function renderAdminLedgerRowsOnly() {
               ? `<div style="font-size:10.5px; color:#b45309; font-weight:700;">Bal ₹${remBal.toLocaleString('en-IN')}</div>`
               : (effAmt === 0 && !hasCoupon ? `<div style="font-size:10.5px; color:#047857; font-weight:700;">Free Waiver</div>` : '')}
           </td>
-          <td class="mono-num">${escapeHtml(r.UTR || r.PaymentMode || '-')}</td>
+          <td class="mono-num">${escapeHtml(r.UTR || r.PaymentMode || '-')}${proofBtnHtml}</td>
           <td>${renderFeeStatusBadgeHtml(r.Status)}</td>
           <td class="mono-num" style="font-size:11.5px; color:var(--text-muted); white-space:nowrap;">${escapeHtml(formatReadableFeeDate(r.Timestamp || r.PaymentDate || '-'))}</td>
           <td>${isApproved ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px; font-size:11px; white-space:nowrap;" onclick="window.openPrintableFeeReceipt('${safeRid}')"><i class="fa-solid fa-file-pdf"></i> Receipt</button>` : '—'}</td>
@@ -5189,6 +5314,12 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
             ? `<div style="font-size:10.5px; color:#b45309; margin-top:2px;"><i class="fa-solid fa-truck-fast"></i> ${escapeHtml([shipAddr !== '-' ? shipAddr : '', shipCity !== '-' ? shipCity : '', shipPin !== '-' ? shipPin : ''].filter(Boolean).join(', '))}</div>`
             : '';
           const rejectReasonId = `adm-reject-reason-${pIdx}`;
+          const pendingProofUrl = extractPaymentProofUrlFromRecord(r);
+          const pendingProofKey = pendingProofUrl ? `fee_pending_${rid || pIdx}` : '';
+          if (pendingProofKey) registerPaymentProofForPreview(pendingProofKey, pendingProofUrl);
+          const pendingProofHtml = pendingProofKey
+            ? `<div><button type="button" class="rp-proof-view-btn" onclick="window.openPaymentProofPreviewModal('${escapeJsSingleQuoteArg(pendingProofKey)}', 'UPI Proof · ${escapeJsSingleQuoteArg(rid)}')"><i class="fa-regular fa-image"></i> View Proof</button></div>`
+            : '';
 
           return `
             <tr>
@@ -5208,7 +5339,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
                   ? `<div style="font-size:10.5px; color:#b45309; font-weight:700;">Bal ₹${remBal.toLocaleString('en-IN')}</div>`
                   : (effAmt === 0 ? `<div style="font-size:10.5px; color:#047857; font-weight:700;">₹0 Paid (Free / Coupon)</div>` : '')}
               </td>
-              <td class="mono-num"><strong>${escapeHtml(r.UTR || '-')}</strong><div style="font-size:11px; color:var(--text-muted);">${escapeHtml(cleanRem)}</div>${shipLineHtml}</td>
+              <td class="mono-num"><strong>${escapeHtml(r.UTR || '-')}</strong><div style="font-size:11px; color:var(--text-muted);">${escapeHtml(cleanRem)}</div>${pendingProofHtml}${shipLineHtml}</td>
               <td class="mono-num" style="font-size:11.5px;">${escapeHtml(formatReadableFeeDate(r.Timestamp || r.PaymentDate || '-'))}</td>
               <td style="min-width:190px;">
                 <div style="display:flex; flex-direction:column; gap:5px;">

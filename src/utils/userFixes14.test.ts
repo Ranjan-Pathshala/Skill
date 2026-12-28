@@ -171,11 +171,10 @@ test('Public Landing, Alert Drawer, Auth Card, Tracks Carousel & RP-Trial spelli
   assert.ok(!authHtml.includes('rp-auth-intro-ico'));
   assert.ok(polishCss.includes('.rp-vibrant-auth-tabs .auth-tab-btn'));
 
-  // 3. Training Tracks mobile snap-to-card slider & horizontal pill strip
-  assert.ok(authHtml.includes('rp-showcase-filter-pills'));
-  assert.ok(authJs.includes('function _isShowcaseMobileSnapMode()'));
-  assert.ok(polishCss.includes('scroll-snap-type: x mandatory;'));
-  assert.ok(polishCss.includes('.rp-showcase-marquee-group[aria-hidden="true"]'));
+  // 3. Decluttered 6-card static feature highlights on auth page
+  assert.ok(authHtml.includes('rp-auth-highlights-grid'));
+  assert.equal((authHtml.match(/class="rp-auth-highlight-card"/g) || []).length, 6);
+  assert.ok(polishCss.includes('.rp-auth-highlights-grid'));
 
   // 4. RP-Trial spelling & clean bottom CTA button (no upward arrow)
   assert.ok(authHtml.includes('<strong>RP-Trial</strong>'));

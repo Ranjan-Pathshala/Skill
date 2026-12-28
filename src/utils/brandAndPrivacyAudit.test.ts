@@ -64,10 +64,12 @@ test('Site name is unified to RP Skill | Ranjan Pathshala and logo.png replaces 
   const indexHtml = read('index.html');
   assert.match(indexHtml, /<title>RP Skill \| Ranjan Pathshala<\/title>/);
   assert.match(indexHtml, /<meta property="og:title" content="RP Skill \| Ranjan Pathshala" \/>/);
-  assert.match(indexHtml, /<meta property="og:image" content="\.\/og-banner\.jpg" \/>/);
+  assert.match(indexHtml, /<meta property="og:url" content="https:\/\/[^"]+\/" \/>/);
+  assert.match(indexHtml, /<meta property="og:image" content="https:\/\/[^"]+\/og-banner\.jpg" \/>/);
   assert.match(indexHtml, /<meta property="og:image:type" content="image\/jpeg" \/>/);
   assert.match(indexHtml, /<meta property="og:image:alt" content="RP Skill \| Ranjan Pathshala/);
-  assert.match(indexHtml, /<meta name="twitter:image" content="\.\/og-banner\.jpg" \/>/);
+  assert.match(indexHtml, /<meta name="twitter:image" content="https:\/\/[^"]+\/og-banner\.jpg" \/>/);
+  assert.match(indexHtml, /<link rel="canonical" href="https:\/\/[^"]+\/" \/>/);
   assert.ok(fs.existsSync(path.resolve(process.cwd(), 'public/og-banner.jpg')));
 
   const manifest = JSON.parse(read('public/manifest.json')) as { theme_color?: string };
@@ -77,6 +79,9 @@ test('Site name is unified to RP Skill | Ranjan Pathshala and logo.png replaces 
   assert.match(shellHtml, /<span class="brand-title">RP Skill \| Ranjan Pathshala<\/span>/);
   assert.match(shellHtml, /class="rp-orbit-core"><img src="\.\/logo\.png"/);
   assert.match(shellHtml, /RP Skill \| Ranjan Pathshala\. All Rights Reserved\./);
+  assert.match(shellHtml, /data-rp-click="open-online-policy" data-rp-arg="terms"/);
+  assert.match(shellHtml, /data-rp-click="open-online-policy" data-rp-arg="privacy"/);
+  assert.match(shellHtml, /data-rp-click="open-online-policy" data-rp-arg="refund"/);
   assert.match(shellHtml, /class="rp-skip-link"/);
 
   const authHtml = read('src/templates/views/auth.html');

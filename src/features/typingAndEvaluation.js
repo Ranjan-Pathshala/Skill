@@ -37,6 +37,7 @@ import {
   computeWarmupSprintStats,
   findSimilarDictionaryWords,
 } from '../utils/featurePack2026B.ts';
+import { evaluateExamQualification } from '../utils/scorecardQualification.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -7451,6 +7452,16 @@ export function renderTestHistoryTable() {
       const cbtTotalMarks = h.TotalMarks ?? h.totalMarks ?? cbtTotalQ;
       const cbtDurLabel = escapeHtml(h.TimeDuration || h.timeDuration || '20 Mins');
       const statusBg = (status === 'PASSED' || status === 'COMPLETED') ? 'var(--success)' : 'var(--danger)';
+      const cbtRowQual = evaluateExamQualification({
+        examName,
+        examCategory: 'cbt',
+        status,
+        marksObtained: cbtMarksObt,
+        totalMarks: cbtTotalMarks,
+        accuracyPct: accuracy,
+        isCbt: true
+      });
+      const cbtRowQualHtml = `<div class="rp-qual-history-line ${cbtRowQual.qualified ? 'is-qualified' : 'is-needs-practice'}" title="${escapeHtml(cbtRowQual.detailText)}">${escapeHtml(cbtRowQual.label)}</div>`;
       html += `
         <tr style="background: rgba(124, 58, 237, 0.03);">
           <td>${dateCellHtml}</td>
@@ -7471,7 +7482,7 @@ export function renderTestHistoryTable() {
             </span>
           </td>
           <td style="white-space:nowrap;"><strong style="color:#7c3aed;">${escapeHtml(cbtMarksObt)} / ${escapeHtml(cbtTotalMarks)}</strong></td>
-          <td style="white-space:nowrap;"><span class="role-badge" style="background: ${statusBg};">${safeStatus}</span></td>
+          <td style="white-space:nowrap;"><span class="role-badge" style="background: ${statusBg};">${safeStatus}</span>${cbtRowQualHtml}</td>
           <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary rp-view-material-btn" style="background:#7c3aed; white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})"><i class="fa-solid fa-square-poll-vertical"></i> View Scorecard</button></td>
         </tr>
       `;
@@ -7523,6 +7534,17 @@ export function renderTestHistoryTable() {
       ? `<span class="mono-num" title="vs previous attempt on same passage" style="display:inline-flex; align-items:center; gap:2px; margin-left:5px; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:800; background:${rowHistDelta.isWpmImproved ? 'rgba(16,185,129,0.14)' : 'rgba(239,68,68,0.12)'}; color:${rowHistDelta.isWpmImproved ? '#047857' : '#b91c1c'};">${rowHistDelta.isWpmImproved ? '▲' : '▼'} ${escapeHtml(formatSignedDelta(rowHistDelta.wpmDelta, ''))}</span>`
       : '';
 
+    const rowQual = evaluateExamQualification({
+      examName,
+      examCategory: h.ExamCategory || h.examCategory || h.tabType || '',
+      status,
+      netWpm: useTimeToggle ? dualSpeed.userNetWpm : dualSpeed.adminNetWpm,
+      grossWpm: useTimeToggle ? dualSpeed.userGrossWpm : dualSpeed.adminGrossWpm,
+      accuracyPct: accuracy,
+      errorPct: h.ErrorPercentage ?? h.errorPercentage
+    });
+    const rowQualHtml = `<div class="rp-qual-history-line ${rowQual.qualified ? 'is-qualified' : 'is-needs-practice'}" title="${escapeHtml(rowQual.benchmarkLabel + ' — ' + rowQual.detailText)}">${escapeHtml(rowQual.label)}</div>`;
+
     const stBg = status === 'PASSED' ? 'var(--success)' : 'var(--danger)';
     html += `
       <tr>
@@ -7534,7 +7556,7 @@ export function renderTestHistoryTable() {
         <td style="white-space:nowrap;"><strong style="color: var(--success);">${escapeHtml(correctWords)}</strong> / ${escapeHtml(totalWords || '-')}</td>
         <td>${combinedSpeedCell}${rowTrendBadge}</td>
         <td style="white-space:nowrap;"><strong>${escapeHtml(accuracy)}%</strong></td>
-        <td style="white-space:nowrap;"><span class="role-badge" style="background: ${stBg};">${safeStatus}</span></td>
+        <td style="white-space:nowrap;"><span class="role-badge" style="background: ${stBg};">${safeStatus}</span>${rowQualHtml}</td>
         <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary rp-view-material-btn" style="white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})">View Scorecard</button></td>
       </tr>
     `;
@@ -7916,6 +7938,15 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       }
     };
 
+    const cbtQual = evaluateExamQualification({
+      examName: examNameVal,
+      examCategory: 'cbt',
+      status,
+      marksObtained: historyItem.MarksObtained ?? historyItem.marksObtained ?? cbtCorrect,
+      totalMarks: historyItem.TotalMarks ?? historyItem.totalMarks ?? cbtTotalQ,
+      accuracyPct: accuracy,
+      isCbt: true
+    });
     window._lastEvaluatedSheetExportData = {
       isCbtExam: true,
       examNameVal,
@@ -7932,6 +7963,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       cbtTotalQ,
       marksObtained: historyItem.MarksObtained ?? historyItem.marksObtained ?? cbtCorrect,
       totalMarks: historyItem.TotalMarks ?? historyItem.totalMarks ?? cbtTotalQ,
+      qualification: cbtQual,
       candidateName: historyItem.UserName || historyItem.userName || historyItem.StudentName || historyItem.Name || (portalState.currentUser ? (portalState.currentUser.name || 'Candidate') : 'Candidate'),
       candidateId: historyItem.UserID || historyItem.userId || historyItem.StudentID || (portalState.currentUser ? (portalState.currentUser.userId || 'RP-STD') : 'RP-STD'),
       candidateBatch: historyItem.Batch || historyItem.batch || (portalState.currentUser ? (portalState.currentUser.batch || 'General') : 'General'),
@@ -7959,6 +7991,13 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       body.scrollTop = 0;
       body.innerHTML = `
         <div class="rp-comparison-inner-shell" style="display: flex; flex-direction: column; flex: 0 0 auto; gap: 18px; padding: 20px 22px 44px; width: 100%; max-width: 1320px; min-width: 0; height: auto; margin: 0 auto; box-sizing: border-box; overflow: visible; background: var(--background); color: var(--text); isolation: isolate;">
+          <div class="rp-qual-banner ${cbtQual.qualified ? 'is-qualified' : 'is-needs-practice'}">
+            <span class="rp-qual-status-label">
+              <i class="fa-solid ${cbtQual.qualified ? 'fa-circle-check' : 'fa-circle-exclamation'}" aria-hidden="true"></i>
+              <span>${escapeHtml(cbtQual.badgeTitle)}</span>
+            </span>
+            <span class="rp-qual-benchmark-meta">${escapeHtml(cbtQual.benchmarkLabel)} · ${escapeHtml(cbtQual.detailText)}</span>
+          </div>
           <div class="rp-sc-studio-hero">
             <div class="rp-sc-studio-hero-top" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; position: relative; z-index: 1; min-width: 0; max-width: 100%;">
               <div style="min-width: 0; max-width: 100%; flex: 1 1 min(100%, 240px);">
@@ -9147,6 +9186,16 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       ? 'Up to Last Reached'
       : (compHasExplicitWordLimit ? 'Target Limit' : 'Full Passage');
     window._lastEvaluatedSheetExportData.scScoredWordsLabel = `${fmtMetricNum(scScoredWords)}/${totalWordsMaterial} net`;
+    const scQualification = evaluateExamQualification({
+      examName: displayExamTitle,
+      examCategory: isPitmanComparison ? 'pitman' : (isStrictAudioComparison ? 'audio' : String(historyItem.examCategory || historyItem.tabType || 'typing')),
+      status,
+      netWpm: netAdmin,
+      grossWpm: grossAdmin,
+      accuracyPct: scAccNum,
+      passingCutoffPct
+    });
+    window._lastEvaluatedSheetExportData.qualification = scQualification;
 
     body.scrollTop = 0;
     body.innerHTML = `
@@ -9209,6 +9258,14 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
               </button>
             ` : ''}
           </div>
+        </div>
+
+        <div class="rp-qual-banner ${scQualification.qualified ? 'is-qualified' : 'is-needs-practice'}">
+          <span class="rp-qual-status-label">
+            <i class="fa-solid ${scQualification.qualified ? 'fa-circle-check' : 'fa-circle-exclamation'}" aria-hidden="true"></i>
+            <span>${escapeHtml(scQualification.badgeTitle)}</span>
+          </span>
+          <span class="rp-qual-benchmark-meta">${escapeHtml(scQualification.benchmarkLabel)} · ${escapeHtml(scQualification.detailText)}</span>
         </div>
 
         <!-- 2. HIGH-CONTRAST PRIMARY KPI DECK (Balanced 3x2 Non-Overlapping Grid) -->
@@ -10310,11 +10367,29 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     }).join('');
     const cbtMarksVal = d.marksObtained ?? d.cbtCorrect ?? 0;
     const cbtTotalMarksVal = d.totalMarks ?? d.cbtTotalQ ?? 0;
-    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CBT Official Scorecard - ${escapeHtml(d.examNameVal || 'Exam')}</title><style>*{box-sizing:border-box;-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important}body{font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#0f172a;margin:0;padding:16px;line-height:1.5;background:#fff}.hdr{background:linear-gradient(135deg,#1e1b4b,#1d4ed8,#7c3aed);color:#fff;padding:16px 18px;border-radius:12px;margin-bottom:12px}.kpi-tbl{width:100%;border-collapse:separate;border-spacing:6px;table-layout:fixed;margin:0 0 14px}.kpi-tbl td{width:25%;padding:9px 6px;background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #2563eb;border-radius:8px;text-align:center}.q-card{border:1px solid #cbd5e1;border-radius:9px;padding:10px 12px;margin-bottom:10px;background:#fff;break-inside:avoid;page-break-inside:avoid}.q-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:7px}.q-title{font-size:12px;font-weight:800;color:#0f172a;flex:1;word-break:break-word}.sec-chip{display:inline-block;font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:#eef2ff;color:#4338ca;margin-left:5px}.st-pill{font-size:9.5px;font-weight:900;padding:2px 8px;border-radius:999px;white-space:nowrap}.opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:7px}.opt-item{font-size:11px;padding:5px 8px;border-radius:6px;border:1px solid #e2e8f0;background:#f8fafc;color:#1e293b;word-break:break-word}.opt-correct{background:#ecfdf5;border-color:#10b981;color:#065f46;font-weight:700}.opt-wrong{background:#fef2f2;border-color:#ef4444;color:#991b1b;font-weight:700}.opt-tag{font-size:9.5px;font-weight:800}.ans-meta{font-size:10.8px;color:#334155;padding-top:4px;border-top:1px dashed #e2e8f0}.exp-box{margin-top:6px;padding:6px 9px;background:#eff6ff;border-left:3px solid #2563eb;border-radius:5px;font-size:10.8px;color:#1e3a8a;word-break:break-word}@media print{@page{size:A4 portrait;margin:10mm}body{padding:0}}</style></head><body><div class="hdr"><h1 style="margin:0;font-size:17px;">RP SKILL | RANJAN PATHSHALA — OFFICIAL CBT SCORECARD</h1><div style="font-size:11.5px;margin-top:6px;">Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong> | Batch: <strong>${escapeHtml(candidateBatch)}</strong><br>Exam: <strong>${escapeHtml(d.examNameVal || '-')}</strong> | Category: <strong>${escapeHtml(d.passageTitle || '-')}</strong> | Date: <strong>${escapeHtml(d.submittedTimeStr || d.dateVal || '-')}</strong></div></div><table class="kpi-tbl"><tr><td><div style="font-size:9.5px;color:#64748b;font-weight:700;">STATUS</div><div style="font-size:14.5px;font-weight:900;color:${d.status === 'PASSED' || d.status === 'COMPLETED' ? '#059669' : '#dc2626'};">${escapeHtml(d.status || '-')}</div></td><td><div style="font-size:9.5px;color:#64748b;font-weight:700;">MARKS OBTAINED</div><div style="font-size:14.5px;font-weight:900;color:#7c3aed;">${escapeHtml(cbtMarksVal)} / ${escapeHtml(cbtTotalMarksVal)}</div></td><td><div style="font-size:9.5px;color:#64748b;font-weight:700;">CORRECT / TOTAL</div><div style="font-size:14.5px;font-weight:900;color:#059669;">${escapeHtml(d.cbtCorrect || 0)} / ${escapeHtml(d.cbtTotalQ || 0)}</div></td><td><div style="font-size:9.5px;color:#64748b;font-weight:700;">WRONG / SKIPPED</div><div style="font-size:14.5px;font-weight:900;color:#dc2626;">${escapeHtml(d.cbtWrong || 0)} / ${escapeHtml(d.cbtSkipped || 0)}</div></td></tr></table>${revCardsHtml ? `<h3 style="color:#1e3a8a;margin:10px 0 8px;font-size:13px;">Complete Question-by-Question Answer Key, Options &amp; Explanations (${cbtItems.length} Questions)</h3>${revCardsHtml}` : ''}</body></html>`;
+    const cbtPdfQual = d.qualification || evaluateExamQualification({
+      examName: d.examNameVal || 'CBT Mock Exam',
+      examCategory: 'cbt',
+      status: d.status,
+      marksObtained: cbtMarksVal,
+      totalMarks: cbtTotalMarksVal,
+      accuracyPct: d.accuracy,
+      isCbt: true
+    });
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CBT Official Scorecard - ${escapeHtml(d.examNameVal || 'Exam')}</title><style>*{box-sizing:border-box;-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important}body{font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#0f172a;margin:0;padding:16px;line-height:1.5;background:#fff}.hdr{background:linear-gradient(135deg,#1e1b4b,#1d4ed8,#7c3aed);color:#fff;padding:16px 18px;border-radius:12px;margin-bottom:10px}.qual-bar{border:1px solid ${cbtPdfQual.qualified ? '#a7f3d0' : '#fecaca'};background:${cbtPdfQual.qualified ? '#ecfdf5' : '#fef2f2'};color:${cbtPdfQual.qualified ? '#047857' : '#b91c1c'};border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:11px;font-weight:700}.kpi-tbl{width:100%;border-collapse:separate;border-spacing:6px;table-layout:fixed;margin:0 0 14px}.kpi-tbl td{width:25%;padding:9px 6px;background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #2563eb;border-radius:8px;text-align:center}.q-card{border:1px solid #cbd5e1;border-radius:9px;padding:10px 12px;margin-bottom:10px;background:#fff;break-inside:avoid;page-break-inside:avoid}.q-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:7px}.q-title{font-size:12px;font-weight:800;color:#0f172a;flex:1;word-break:break-word}.sec-chip{display:inline-block;font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:#eef2ff;color:#4338ca;margin-left:5px}.st-pill{font-size:9.5px;font-weight:900;padding:2px 8px;border-radius:999px;white-space:nowrap}.opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:7px}.opt-item{font-size:11px;padding:5px 8px;border-radius:6px;border:1px solid #e2e8f0;background:#f8fafc;color:#1e293b;word-break:break-word}.opt-correct{background:#ecfdf5;border-color:#10b981;color:#065f46;font-weight:700}.opt-wrong{background:#fef2f2;border-color:#ef4444;color:#991b1b;font-weight:700}.opt-tag{font-size:9.5px;font-weight:800}.ans-meta{font-size:10.8px;color:#334155;padding-top:4px;border-top:1px dashed #e2e8f0}.exp-box{margin-top:6px;padding:6px 9px;background:#eff6ff;border-left:3px solid #2563eb;border-radius:5px;font-size:10.8px;color:#1e3a8a;word-break:break-word}@media print{@page{size:A4 portrait;margin:10mm}body{padding:0}}</style></head><body><div class="hdr"><h1 style="margin:0;font-size:17px;">RP SKILL | RANJAN PATHSHALA — OFFICIAL CBT SCORECARD</h1><div style="font-size:11.5px;margin-top:6px;">Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong> | Batch: <strong>${escapeHtml(candidateBatch)}</strong><br>Exam: <strong>${escapeHtml(d.examNameVal || '-')}</strong> | Category: <strong>${escapeHtml(d.passageTitle || '-')}</strong> | Date: <strong>${escapeHtml(d.submittedTimeStr || d.dateVal || '-')}</strong></div></div><div class="qual-bar"><strong>${escapeHtml(cbtPdfQual.badgeTitle)}</strong> — ${escapeHtml(cbtPdfQual.benchmarkLabel)} · ${escapeHtml(cbtPdfQual.detailText)}</div><table class="kpi-tbl"><tr><td><div style="font-size:9.5px;color:#64748b;font-weight:700;">STATUS</div><div style="font-size:14.5px;font-weight:900;color:${d.status === 'PASSED' || d.status === 'COMPLETED' ? '#059669' : '#dc2626'};">${escapeHtml(cbtPdfQual.label)}</div></td><td><div style="font-size:9.5px;color:#64748b;font-weight:700;">MARKS OBTAINED</div><div style="font-size:14.5px;font-weight:900;color:#7c3aed;">${escapeHtml(cbtMarksVal)} / ${escapeHtml(cbtTotalMarksVal)}</div></td><td><div style="font-size:9.5px;color:#64748b;font-weight:700;">CORRECT / TOTAL</div><div style="font-size:14.5px;font-weight:900;color:#059669;">${escapeHtml(d.cbtCorrect || 0)} / ${escapeHtml(d.cbtTotalQ || 0)}</div></td><td><div style="font-size:9.5px;color:#64748b;font-weight:700;">WRONG / SKIPPED</div><div style="font-size:14.5px;font-weight:900;color:#dc2626;">${escapeHtml(d.cbtWrong || 0)} / ${escapeHtml(d.cbtSkipped || 0)}</div></td></tr></table>${revCardsHtml ? `<h3 style="color:#1e3a8a;margin:10px 0 8px;font-size:13px;">Complete Question-by-Question Answer Key, Options &amp; Explanations (${cbtItems.length} Questions)</h3>${revCardsHtml}` : ''}</body></html>`;
   }
 
   const scAccNum = Math.max(0, Math.min(100, parseFloat(d.accuracy) || 0));
   const scIsPassed = String(d.status || '').toUpperCase() === 'PASSED';
+  const htmlQual = d.qualification || evaluateExamQualification({
+    examName: d.ruleName || d.examNameVal || 'Typing / Steno Test',
+    examCategory: d.isPitmanExam ? 'pitman' : (d.isAudioExam ? 'audio' : 'typing'),
+    status: d.status,
+    netWpm: d.netAdmin,
+    grossWpm: d.grossAdmin,
+    accuracyPct: scAccNum,
+    passingCutoffPct: d.passingCutoffPct
+  });
   const scCompletionLabel = d.completionLabel || (
     Number(d.totalWordsMaterial) > 0
       ? `${Math.min(100, Math.round((Number(d.totalWordsUser || 0) / Number(d.totalWordsMaterial)) * 100))}%`
@@ -10510,6 +10585,9 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
       </table>
       <div class="meter-track"><div class="meter-fill"></div></div>
     </div>
+  </div>
+  <div style="border:1px solid ${htmlQual.qualified ? '#a7f3d0' : '#fecaca'};background:${htmlQual.qualified ? '#ecfdf5' : '#fef2f2'};color:${htmlQual.qualified ? '#047857' : '#b91c1c'};border-radius:8px;padding:7px 11px;margin-bottom:8px;font-size:10.5px;font-weight:700;">
+    <strong>${escapeHtml(htmlQual.badgeTitle)}</strong> — ${escapeHtml(htmlQual.benchmarkLabel)} · ${escapeHtml(htmlQual.detailText)}
   </div>
 
   <!-- Primary 6-Card KPI Deck (1:1 match with Detailed Scorecard) -->

@@ -2867,61 +2867,33 @@
     </div>
   </div>
 
-  <!-- 6. Admin Banner, Multi-Image Dashboard Carousel & Maintenance Control Studio (Selectable Card Format — Initially Nothing Selected) -->
+  <!-- 6. Admin Banner, Multi-Image Dashboard Carousel & Maintenance Control Studio -->
   <div id="admin-sub-banner" class="admin-tab-body" style="display: none;">
     <div style="max-width: 980px; margin: 0 auto 16px auto;">
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
         <div>
-          <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);">Banner, Dashboard Promo &amp; Maintenance Studio</h4>
-          <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Card 1 opens by default so you can edit immediately. Select any card below to switch modules.</p>
+          <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);">Banner, Promo &amp; Maintenance Studio</h4>
+          <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Switch between announcement banners, carousel slides, maintenance locks, and backup schedules.</p>
         </div>
-        <div style="display: flex; gap: 8px; align-items: center;">
-          <span id="admin-banner-selected-count" style="font-size: 12px; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums;">1 Card Active</span>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.resetBannerPromoCardSelection==='function') window.resetBannerPromoCardSelection()">Clear Selection</button>
-        </div>
+        <span id="admin-banner-selected-count" style="font-size: 12px; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums;">Top Banners</span>
       </div>
 
-      <div id="admin-banner-card-selector-grid" class="rp-banner-cards-2x2">
-        <button type="button" class="rp-banner-select-card" id="banner-select-card-topbanner" data-banner-card="topbanner" onclick="if(typeof window.toggleBannerPromoCardSelection==='function') window.toggleBannerPromoCardSelection('topbanner')" style="text-align: left; padding: 14px; border-radius: 12px; border: 1.5px solid var(--primary); background: rgba(37, 99, 235, 0.06); cursor: pointer; display: flex; flex-direction: column; gap: 5px; transition: border-color 0.15s, background 0.15s;">
-          <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-            <span style="font-size: 12px; font-weight: 700; color: #0d9488;"><i class="fa-solid fa-bullhorn"></i> Card 1</span>
-            <span class="rp-banner-card-check" style="font-size: 11.5px; font-weight: 700; color: var(--primary);">✓ Selected</span>
-          </div>
-          <strong style="font-size: 14px; color: var(--secondary);">Top Scrolling Banners (Logged-In &amp; Logged-Out)</strong>
-          <span style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">Set separate top scrolling banner text for Logged-Out visitors &amp; Logged-In students, schedule, and date banners.</span>
+      <div id="admin-banner-card-selector-grid" class="rp-banner-segmented-bar" role="tablist" aria-label="Banner and Maintenance Studio Modules">
+        <button type="button" class="rp-banner-select-card is-active" id="banner-select-card-topbanner" data-banner-card="topbanner" onclick="if(typeof window.toggleBannerPromoCardSelection==='function') window.toggleBannerPromoCardSelection('topbanner')">
+          <i class="fa-solid fa-bullhorn"></i><span>Top Banners &amp; Dates</span>
         </button>
 
-        <button type="button" class="rp-banner-select-card" id="banner-select-card-dashpromo" data-banner-card="dashpromo" onclick="if(typeof window.toggleBannerPromoCardSelection==='function') window.toggleBannerPromoCardSelection('dashpromo')" style="text-align: left; padding: 14px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); cursor: pointer; display: flex; flex-direction: column; gap: 5px; transition: border-color 0.15s, background 0.15s;">
-          <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-            <span style="font-size: 12px; font-weight: 700; color: var(--primary);"><i class="fa-solid fa-images"></i> Card 2</span>
-            <span class="rp-banner-card-check" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">Click to Open</span>
-          </div>
-          <strong style="font-size: 14px; color: var(--secondary);">Dashboard Multi-Image Carousel</strong>
-          <span style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">Upload multiple promotional slides, set captions, CTA buttons, and auto-scroll interval.</span>
+        <button type="button" class="rp-banner-select-card" id="banner-select-card-dashpromo" data-banner-card="dashpromo" onclick="if(typeof window.toggleBannerPromoCardSelection==='function') window.toggleBannerPromoCardSelection('dashpromo')">
+          <i class="fa-solid fa-images"></i><span>Dashboard Carousel</span>
         </button>
 
-        <button type="button" class="rp-banner-select-card" id="banner-select-card-maintenance" data-banner-card="maintenance" onclick="if(typeof window.toggleBannerPromoCardSelection==='function') window.toggleBannerPromoCardSelection('maintenance')" style="text-align: left; padding: 14px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); cursor: pointer; display: flex; flex-direction: column; gap: 5px; transition: border-color 0.15s, background 0.15s;">
-          <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-            <span style="font-size: 12px; font-weight: 700; color: #d97706;"><i class="fa-solid fa-screwdriver-wrench"></i> Card 3</span>
-            <span class="rp-banner-card-check" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">Click to Open</span>
-          </div>
-          <strong style="font-size: 14px; color: var(--secondary);">Site &amp; Per-Tab Maintenance Mode</strong>
-          <span style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">Enable full-site maintenance or restrict specific student tabs with a custom notice.</span>
+        <button type="button" class="rp-banner-select-card" id="banner-select-card-maintenance" data-banner-card="maintenance" onclick="if(typeof window.toggleBannerPromoCardSelection==='function') window.toggleBannerPromoCardSelection('maintenance')">
+          <i class="fa-solid fa-screwdriver-wrench"></i><span>Maintenance Mode</span>
         </button>
 
-        <button type="button" class="rp-banner-select-card" id="banner-select-card-automation" data-banner-card="automation" onclick="if(typeof window.toggleBannerPromoCardSelection==='function') window.toggleBannerPromoCardSelection('automation')" style="text-align: left; padding: 14px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); cursor: pointer; display: flex; flex-direction: column; gap: 5px; transition: border-color 0.15s, background 0.15s;">
-          <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-            <span style="font-size: 12px; font-weight: 700; color: #0284c7;"><i class="fa-solid fa-cloud-arrow-up"></i> Card 4</span>
-            <span class="rp-banner-card-check" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">Click to Open</span>
-          </div>
-          <strong style="font-size: 14px; color: var(--secondary);">Cloud Backup &amp; Data Archival</strong>
-          <span style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">Run or auto-schedule cloud backups and 90-day record archival.</span>
+        <button type="button" class="rp-banner-select-card" id="banner-select-card-automation" data-banner-card="automation" onclick="if(typeof window.toggleBannerPromoCardSelection==='function') window.toggleBannerPromoCardSelection('automation')">
+          <i class="fa-solid fa-cloud-arrow-up"></i><span>Backup &amp; Archive</span>
         </button>
-      </div>
-
-      <div id="admin-banner-empty-selection-prompt" class="card" style="display: none; margin-top: 14px; padding: 24px 20px; text-align: center; border: 1.5px dashed var(--border); background: var(--background);">
-        <div style="font-size: 14px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">No Banner or Promo Module Selected Yet</div>
-        <div style="font-size: 12.5px; color: var(--text-muted);">Click any card above to open its configuration panel.</div>
       </div>
     </div>
 

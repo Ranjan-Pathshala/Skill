@@ -75,7 +75,6 @@ describe('reorganized shell.html and admin.html structure', () => {
     const expectedGroups = [
       'Overview',
       'Practice &amp; Exams',
-      'Revision Vault',
       'Progress &amp; Batch',
       'Library &amp; Support',
       'Administration',
@@ -83,6 +82,7 @@ describe('reorganized shell.html and admin.html structure', () => {
     for (const grp of expectedGroups) {
       assert.ok(shellHtml.includes(`> ${grp}</li>`), `missing semantic nav group: ${grp}`);
     }
+    assert.ok(shellHtml.includes('<span>Revision &amp; Planner</span>'));
     assert.ok(!/class="nav-category-divider"[^>]*>.*\b[1-7]\.\s/.test(shellHtml), 'numbered prefixes should be removed from sidebar dividers');
   });
 

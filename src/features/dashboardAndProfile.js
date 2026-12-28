@@ -6122,8 +6122,10 @@ export function setupDedicatedTabsAndMoveSections() {
       };
 
       insertNavLiAfter('batchhub', 'fa-solid fa-people-group', 'Batch Monitor & Communication', 'livetests');
-      insertNavLiAfter('weak-vault', 'fa-solid fa-vault', 'Mistake Bank', 'words');
-      insertNavLiAfter('cbt-revision', 'fa-solid fa-bookmark', 'Saved MCQs', 'cbttest');
+      if (!authTabsList.querySelector('[data-tab-group*="weak-vault"]')) {
+        insertNavLiAfter('weak-vault', 'fa-solid fa-vault', 'Mistake Bank', 'words');
+        insertNavLiAfter('cbt-revision', 'fa-solid fa-bookmark', 'Saved MCQs', 'cbttest');
+      }
 
       ['official-contacts'].forEach(rem => {
         const obsoleteBtn = authTabsList.querySelector(`[data-tab="${rem}"]`);
@@ -6164,6 +6166,17 @@ export function setupDedicatedTabsAndMoveSections() {
       vaultSec.style.display = 'none';
       vaultSec.innerHTML = `
         <div style="max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px;">
+          <div class="rp-rev-hub-bar" role="tablist" aria-label="Revision and Study Planner Switcher">
+            <button type="button" class="rp-rev-hub-btn active" data-rev-tab="weak-vault" data-rp-click="navigate-to" data-rp-arg="weak-vault">
+              <i class="fa-solid fa-vault"></i><span>Mistake Bank</span>
+            </button>
+            <button type="button" class="rp-rev-hub-btn" data-rev-tab="cbt-revision" data-rp-click="navigate-to" data-rp-arg="cbt-revision">
+              <i class="fa-solid fa-bookmark"></i><span>Saved MCQs</span>
+            </button>
+            <button type="button" class="rp-rev-hub-btn" data-rev-tab="planner-goals" data-rp-click="navigate-to" data-rp-arg="planner-goals">
+              <i class="fa-solid fa-calendar-week"></i><span>Study Planner</span>
+            </button>
+          </div>
           <div class="card" style="padding: 18px 20px;">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
               <div>
@@ -6432,6 +6445,17 @@ export function setupDedicatedTabsAndMoveSections() {
       revSec.style.display = 'none';
       revSec.innerHTML = `
         <div style="max-width: 1240px; margin: 0 auto; display:flex; flex-direction:column; gap:16px;">
+          <div class="rp-rev-hub-bar" role="tablist" aria-label="Revision and Study Planner Switcher">
+            <button type="button" class="rp-rev-hub-btn" data-rev-tab="weak-vault" data-rp-click="navigate-to" data-rp-arg="weak-vault">
+              <i class="fa-solid fa-vault"></i><span>Mistake Bank</span>
+            </button>
+            <button type="button" class="rp-rev-hub-btn active" data-rev-tab="cbt-revision" data-rp-click="navigate-to" data-rp-arg="cbt-revision">
+              <i class="fa-solid fa-bookmark"></i><span>Saved MCQs</span>
+            </button>
+            <button type="button" class="rp-rev-hub-btn" data-rev-tab="planner-goals" data-rp-click="navigate-to" data-rp-arg="planner-goals">
+              <i class="fa-solid fa-calendar-week"></i><span>Study Planner</span>
+            </button>
+          </div>
           <div class="card" style="padding: 18px 20px;">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
               <div>

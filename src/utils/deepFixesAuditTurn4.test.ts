@@ -107,12 +107,11 @@ describe('Turn 4 deep bug fixes & website/admin speed optimizations', () => {
     );
   });
 
-  it('src/main.ts avoids eager hidden marquee build for warm users and cuts table-row observer churn', () => {
+  it('src/main.ts avoids eager marquee animation startup and cuts table-row observer churn', () => {
     const mainTs = read('src/main.ts');
     assert.ok(
-      mainTs.includes('const _hasWarmAuthUser = (() => {') &&
-        mainTs.includes("if (!_hasWarmAuthUser && typeof (window as unknown as Record<string, unknown>).buildAuthShowcaseMarquee === 'function')"),
-      'main.ts must skip building hidden auth marquee when a warm authenticated user exists'
+      !mainTs.includes('buildAuthShowcaseMarquee('),
+      'main.ts must not eagerly invoke legacy marquee builder on boot'
     );
     assert.ok(
       mainTs.includes("if (!inp.classList.contains('rp-date-input-visible')) {"),
