@@ -11,6 +11,7 @@ import { closeAllDeviceNavMenu, isActionBlockedByUnverifiedEmail, navigateTo, so
 import { createInlineDataLoadStatusEl, getThumbnailUrl, isCbtSectionAutoLockActive, streamRenderCardsToContainer } from './dashboardAndProfile.js';
 import { applyCatalogEnrollmentFilter, checkMaterialAccessPermissions, getAttemptSummaryForItem, getBatchEnrollPreviewHint, getEnrollmentFilterBucket, getUniversalUrl, renderCatalogEmptyState, renderTestHistoryTable } from './typingAndEvaluation.js';
 import { escapeHtml, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
+import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
 import { autoCalculateWordsAndStrokes, checkAndTriggerHighScoreNotification, pushAdminRealtimeNotification } from './adminPanel.js';
 import { CBT_BOOKMARKS_STORAGE_KEY, CBT_MISTAKES_STORAGE_KEY } from './weakVaultAndPlanner.js';
@@ -803,7 +804,7 @@ export function renderCbtTestCatalog() {
                 ? `<button class="btn btn-secondary btn-sm" style="width: 100%; font-size: 12px; padding: 8px 12px; margin-top: 4px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeCbtRoleJs}')">
                     <i class="fa-solid fa-lock"></i> Faculty Only
                   </button>`
-                : `<div style="margin-top:4px;">${getBatchEnrollPreviewHint(cbtPerms.targetBatch, cbtPerms.requiredRoleLabel)}<button type="button" class="btn btn-primary btn-sm" style="width: 100%; font-size: 12px; padding: 8px 12px; font-weight: 800;" onclick="openEnrollForBatch('${String(cbtPerms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', '${safeCbtRoleJs}')">
+                : `<div style="margin-top:4px;">${getBatchEnrollPreviewHint(cbtPerms.targetBatch, cbtPerms.requiredRoleLabel)}<button type="button" class="btn btn-primary btn-sm" style="width: 100%; font-size: 12px; padding: 8px 12px; font-weight: 800;" onclick="openEnrollForBatch('${escapeJsSingleQuoteArg(cbtPerms.targetBatch || '')}', '${safeCbtRoleJs}')">
                     <i class="fa-solid fa-graduation-cap"></i> Enroll
                   </button></div>`)}
         </div>

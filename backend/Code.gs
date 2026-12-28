@@ -7363,7 +7363,8 @@ function handleGetDashboardData(payload) {
       dashCacheKey = 'RP_DASH_RESP_V1_' + ssTagDash + '_' + dashVer + '_' + matVerDash + '_' + userDashVer + '_' + verifiedRoleFast + '_' + uidDashKeyPart + '_lt3';
       var cachedDashRaw = cacheGetChunked(dashCache, dashCacheKey);
       if (cachedDashRaw) {
-        var parsedDashCached = JSON.parse(cachedDashRaw);
+        var parsedDashCached = null;
+        try { parsedDashCached = JSON.parse(cachedDashRaw); } catch (_dcParseErr) { parsedDashCached = null; }
         if (parsedDashCached && parsedDashCached.success) {
           try {
             if (!parsedDashCached.stats || typeof parsedDashCached.stats !== 'object') {

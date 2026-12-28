@@ -2320,9 +2320,10 @@ export function applyUserCloudStateFromBackend(cloudState) {
             }
           } catch (_e) {}
         }
-        if (cloudState.videoResumeMap && typeof cloudState.videoResumeMap === 'object') {
+        if (cloudState.videoResumeMap && typeof cloudState.videoResumeMap === 'object' && !Array.isArray(cloudState.videoResumeMap)) {
           try {
-            const locVr = JSON.parse(localStorage.getItem('rp_video_resume_v1') || '{}') || {};
+            const rawVr = JSON.parse(localStorage.getItem('rp_video_resume_v1') || '{}');
+            const locVr = (rawVr && typeof rawVr === 'object' && !Array.isArray(rawVr)) ? rawVr : {};
             const mergedVr = { ...cloudState.videoResumeMap, ...locVr };
             Object.keys(cloudState.videoResumeMap).forEach((k) => {
               mergedVr[k] = Math.max(Number(cloudState.videoResumeMap[k] || 0), Number(locVr[k] || 0));
@@ -2330,9 +2331,10 @@ export function applyUserCloudStateFromBackend(cloudState) {
             localStorage.setItem('rp_video_resume_v1', JSON.stringify(Object.fromEntries(Object.entries(mergedVr).slice(-60))));
           } catch (_e) {}
         }
-        if (cloudState.pdfLastPageMap && typeof cloudState.pdfLastPageMap === 'object') {
+        if (cloudState.pdfLastPageMap && typeof cloudState.pdfLastPageMap === 'object' && !Array.isArray(cloudState.pdfLastPageMap)) {
           try {
-            const locPp = JSON.parse(localStorage.getItem('rp_pdf_last_page_v1') || '{}') || {};
+            const rawPp = JSON.parse(localStorage.getItem('rp_pdf_last_page_v1') || '{}');
+            const locPp = (rawPp && typeof rawPp === 'object' && !Array.isArray(rawPp)) ? rawPp : {};
             const mergedPp = { ...cloudState.pdfLastPageMap, ...locPp };
             localStorage.setItem('rp_pdf_last_page_v1', JSON.stringify(Object.fromEntries(Object.entries(mergedPp).slice(-60))));
           } catch (_e) {}

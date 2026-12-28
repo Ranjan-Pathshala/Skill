@@ -7,6 +7,7 @@
 import { portalState } from '../core/state.ts';
 import { onDomReady, onWindowLoad } from '../core/domReady.ts';
 import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
+import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { getRestrictedAdminBatchScope, shouldTriggerAntiScreenshotCurtain } from '../utils/permissions.ts';
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
 import { getBatchGroupMessagesMap, getInstituteBatchesList, getUserAssignedBatchesList, getUserBatchAssignmentsMap, getUserMonitorBatchesList, isUserMonitorForBatch, loadAdminData, renderAdminUsers, renderDashboardBatchMonitoringHub, saveBatchGroupMessagesMap, saveUserBatchAssignmentsMap, userHasBatchAssigned } from './adminPanel.js';
@@ -2074,6 +2075,19 @@ window.checkAndSubmitWordOutlineRequest = async function(optionalWord, sourceCon
       return { exists: true, item: res.existingItem };
     }
 
+    if (!res || !res.success) {
+      const errMsg = (res && (res.message || res.error)) ? (res.message || res.error) : `Could not submit outline request for "${wordVal}". Please try again.`;
+      if (typeof showToast === 'function') showToast(errMsg, 'error');
+      if (statusBox) {
+        statusBox.style.display = 'block';
+        statusBox.style.background = 'rgba(239, 68, 68, 0.12)';
+        statusBox.style.border = '1px solid #ef4444';
+        statusBox.style.color = '#991b1b';
+        statusBox.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i> ${window.escapeHtml ? window.escapeHtml(errMsg) : errMsg}`;
+      }
+      return { exists: false, sentToServer: false, error: errMsg };
+    }
+
     const okMsg = (res && res.message) ? res.message : `Request for "${wordVal}" sent to Admin Feedback & Batch Monitor Desk.`;
     const routedTo = (res && res.routedTo) ? res.routedTo : 'Admin Panel → Feedback Inbox (Outline Query) & Batch Monitor Queue';
     const answeredBy = (res && res.answeredBy) ? res.answeredBy : 'Admin, Superadmin, or your Batch Monitor';
@@ -2155,7 +2169,7 @@ window.loadAndRenderOutlineRequestsTracker = async function(toggleVisibility = f
       const safeIdJs = window.escapeHtml(rawReqId.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
       const safeWord = window.escapeHtml(String(req.word || ''));
       return `
-        <div style="background:var(--background); border:1px solid var(--border); border-left:4px solid ${isAnswered ? '#10b981' : '#f59e0b'}; border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; gap:8px;">
+        <div data-outline-status="${isAnswered ? 'answered' : 'pending'}" style="background:var(--background); border:1px solid var(--border); border-left:4px solid ${isAnswered ? '#10b981' : '#f59e0b'}; border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; gap:8px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <strong style="font-size:14px; color:var(--secondary);">${safeWord}</strong>
@@ -2192,6 +2206,9 @@ window.loadAndRenderOutlineRequestsTracker = async function(toggleVisibility = f
         </div>
       `;
     }).join('');
+    if (typeof window.renderOutlineRepliesFiltered === 'function') {
+      window.renderOutlineRepliesFiltered();
+    }
   };
 
 window.submitInlineOutlineRequestAnswer = async function(requestId) {
@@ -3140,12 +3157,21 @@ window.deleteAdminBatchTelegramChannel = async function(channelId, skipConfirm =
       return;
     }
     const cur = window._rpTelegramChannelConfig || {};
-    const remaining = (Array.isArray(cur.batchChannels) ? cur.batchChannels : []).filter(c => String(c.id) !== String(channelId));
+    const prevChannels = Array.isArray(cur.batchChannels) ? cur.batchChannels.slice() : [];
+    const remaining = prevChannels.filter(c => String(c.id) !== String(channelId));
     cur.batchChannels = remaining;
     window._rpTelegramChannelConfig = cur;
     try { localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(cur)); } catch (e) {}
     if (typeof apiCall === 'function') {
       const res = await apiCall('saveTelegramWebhookConfig', { deleteBatchChannelId: channelId }, true);
+      if (res && res.success === false) {
+        cur.batchChannels = prevChannels;
+        window._rpTelegramChannelConfig = cur;
+        try { localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(cur)); } catch (e) {}
+        window.renderSavedTelegramConfigSummary();
+        if (typeof showToast === 'function') showToast(res.message || 'Could not delete batch Telegram channel on server.', 'error');
+        return;
+      }
       if (res && res.telegramConfig) {
         window.hydrateTelegramConfigFromServer(res.telegramConfig);
       }
@@ -4172,12 +4198,13 @@ window.createNewBatchPoll = async function() {
         pollOptions: opts.map((o, i) => ({ id: 'OPT-' + (i + 1), text: o.text, votes: [] }))
       }, true);
 
-      if (serverRes && serverRes.success === false && String(serverRes.message || '').toLowerCase().includes('only')) {
-        showToast(serverRes.message);
+      if (!serverRes || serverRes.success === false) {
+        showToast((serverRes && serverRes.message) || 'Could not publish batch poll. Please try again.', 'error');
         return;
       }
-      if (serverRes && serverRes.savedMessage && serverRes.savedMessage.id) {
-        newPoll.id = String(serverRes.savedMessage.id);
+      const canonicalPollId = (serverRes.newMessage && serverRes.newMessage.id) || (serverRes.savedMessage && serverRes.savedMessage.id);
+      if (canonicalPollId) {
+        newPoll.id = String(canonicalPollId);
       }
 
       const polls = window.getBatchPollsList().filter(p => String(p.id) !== String(newPoll.id));
@@ -4363,7 +4390,7 @@ window.renderBatchPollsWidget = function() {
               const votedByMe = Array.isArray(opt.voters) && opt.voters.includes(uid);
               const barWidth = canSeeBatchTotals ? pct : (votedByMe ? 100 : 0);
               return `
-                <button type="button" ${timeStatus.canVote ? '' : 'disabled'} onclick="window.voteInBatchPoll('${window.escapeHtml(String(poll.id)).replace(/'/g, "\\'")}', ${idx})" style="position:relative; overflow:hidden; text-align:left; padding:8px 12px; border-radius:8px; border:1.5px solid ${votedByMe ? '#0284c7' : 'var(--border)'}; background:var(--surface); cursor:${timeStatus.canVote ? 'pointer' : 'not-allowed'}; opacity:${timeStatus.canVote ? '1' : '0.72'};">
+                <button type="button" ${timeStatus.canVote ? '' : 'disabled'} onclick="window.voteInBatchPoll('${escapeJsSingleQuoteArg(poll.id)}', ${idx})" style="position:relative; overflow:hidden; text-align:left; padding:8px 12px; border-radius:8px; border:1.5px solid ${votedByMe ? '#0284c7' : 'var(--border)'}; background:var(--surface); cursor:${timeStatus.canVote ? 'pointer' : 'not-allowed'}; opacity:${timeStatus.canVote ? '1' : '0.72'};">
                   <div style="position:absolute; left:0; top:0; bottom:0; width:${barWidth}%; background:${votedByMe ? 'rgba(14,165,233,0.22)' : 'rgba(14,165,233,0.1)'}; transition:width 0.3s ease;"></div>
                   <div style="position:relative; z-index:1; display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; font-weight:700; color:var(--secondary);">
                     <span>${votedByMe ? '✓ ' : ''}${window.escapeHtml(opt.text)}</span>

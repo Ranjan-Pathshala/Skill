@@ -769,7 +769,7 @@ function buildHelpdeskSafetySection() {
         <input type="text" id="as-canned-body" class="form-control" placeholder="Reply message..." style="margin:0; min-height:34px; font-size:12px;">
         <button type="button" class="btn btn-primary btn-sm" onclick="window.asAddCannedReply()">Save Reply</button>
       </div>` : ''}
-      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:8px;">
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap:8px;">
         ${canned.map((c) => `
           <div style="padding:9px; border-radius:8px; background:var(--background); border:1px solid var(--border); font-size:11.5px; display:flex; flex-direction:column; gap:5px;">
             <div style="display:flex; justify-content:space-between; gap:6px;"><strong>${esc(c.title)}</strong><span style="color:var(--primary); font-weight:800;">${esc(c.category)}</span></div>
@@ -1221,8 +1221,8 @@ window.openStudent360Drawer = function (query) {
   const uid = String(match.UserID || match.userId || match.Email || match.email || '').trim();
   const uidLow = uid.toLowerCase();
   const userTests = getAllHistory().filter((h) => String(h.userId || h.UserID || '').toLowerCase() === uidLow);
-  const avgWpm = userTests.length ? (userTests.reduce((s, t) => s + Number(t.netSpeed ?? t.NetSpeed ?? t.wpm ?? 0), 0) / userTests.length).toFixed(1) : '0.0';
-  const avgAcc = userTests.length ? (userTests.reduce((s, t) => s + Number(t.accuracyPercentage ?? t.AccuracyPercentage ?? 0), 0) / userTests.length).toFixed(1) : '0.0';
+  const avgWpm = userTests.length ? (userTests.reduce((s, t) => s + (Number(t.netSpeed ?? t.NetSpeed ?? t.wpm ?? 0) || 0), 0) / userTests.length).toFixed(1) : '0.0';
+  const avgAcc = userTests.length ? (userTests.reduce((s, t) => s + (Number(t.accuracyPercentage ?? t.AccuracyPercentage ?? 0) || 0), 0) / userTests.length).toFixed(1) : '0.0';
   const userFees = getAllFees().filter((f) => String(f.UserID || f.userId || f.Email || '').toLowerCase() === uidLow);
   const userOrders = getAllBookOrders().filter((o) => String(o.UserID || o.userId || o.Email || '').toLowerCase() === uidLow);
   const userTickets = getAllFeedback().filter((f) => String(f.UserID || f.userId || f.Email || '').toLowerCase() === uidLow);
@@ -1242,7 +1242,7 @@ window.openStudent360Drawer = function (query) {
       <div style="padding:10px; border-radius:9px; background:var(--background); border:1px solid var(--border);"><div style="font-size:10.5px; color:var(--text-muted);">Avg Acc</div><div style="font-size:18px; font-weight:800; color:#059669;">${avgAcc}%</div></div>
     </div>
     <h5 style="margin:12px 0 6px; font-size:13px;">Recent Tests (${userTests.length})</h5>
-    ${userTests.slice(0, 6).map((t) => `<div style="padding:6px 8px; border-radius:7px; background:var(--background); border:1px solid var(--border); font-size:11.5px; margin-bottom:4px;"><strong>${esc(t.examName || t.ExamName || 'Test')}</strong> — ${Number(t.netSpeed ?? t.NetSpeed ?? 0).toFixed(1)} WPM · ${Number(t.accuracyPercentage ?? t.AccuracyPercentage ?? 0).toFixed(1)}%</div>`).join('') || '<div style="font-size:12px; color:var(--text-muted);">No tests recorded.</div>'}
+    ${userTests.slice(0, 6).map((t) => `<div style="padding:6px 8px; border-radius:7px; background:var(--background); border:1px solid var(--border); font-size:11.5px; margin-bottom:4px;"><strong>${esc(t.examName || t.ExamName || 'Test')}</strong> — ${(Number(t.netSpeed ?? t.NetSpeed ?? 0) || 0).toFixed(1)} WPM · ${(Number(t.accuracyPercentage ?? t.AccuracyPercentage ?? 0) || 0).toFixed(1)}%</div>`).join('') || '<div style="font-size:12px; color:var(--text-muted);">No tests recorded.</div>'}
     <h5 style="margin:12px 0 6px; font-size:13px;">Fees (${userFees.length}) · Book Orders (${userOrders.length}) · Tickets (${userTickets.length})</h5>
     <div style="font-size:12px; color:var(--text-muted);">All linked billing, order, and support records are consolidated under this student profile.</div>
   </div>`;

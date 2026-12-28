@@ -472,7 +472,7 @@
             <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
               <label style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin: 0;">
                 OTP Reserve:
-                <input type="number" id="periodic-email-reserve-input" class="form-control" min="5" max="200" value="25" style="width: 64px; display: inline-block; min-height: 28px; padding: 2px 6px; margin-left: 4px; font-size: 11.5px;">
+                <input type="number" id="periodic-email-reserve-input" class="form-control" min="5" max="200" value="25" style="width: 76px; min-width: 72px; display: inline-block; min-height: 28px; padding: 2px 6px; margin-left: 4px; font-size: 11.5px;">
               </label>
               <button type="button" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; font-weight: 800;" onclick="if(typeof window.processEmailQueueBatchNow==='function') window.processEmailQueueBatchNow()">
                 <i class="fa-solid fa-play"></i> Send Queued Batch Now
@@ -1083,7 +1083,7 @@
           <div id="group-adm-audio-vault-upload" style="display: none; margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border);">
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
               <div style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-cloud-arrow-up" style="color: #2563eb;"></i> Direct Cloud Audio Vault Upload (Fast Streaming Link)</div>
-              <div style="font-size: 11px; color: var(--text-muted);">Uploads single dictation audio directly to secure cloud storage and auto-fills the direct streaming URL above.</div>
+              <div style="font-size: 11px; color: var(--text-muted);">Uploads primary audio (Voice 1 / Part 1) directly to secure cloud storage and auto-fills the direct streaming URL above.</div>
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <input type="file" id="adm-drive-audio-file-input" accept="audio/*" class="form-control" style="flex: 1; min-width: min(100%, 200px); margin: 0; padding: 6px;">
                 <button type="button" id="adm-drive-audio-upload-btn" class="btn btn-primary btn-sm" onclick="if(typeof window.uploadSelectedAudioToDriveVault==='function') window.uploadSelectedAudioToDriveVault()">
@@ -1091,6 +1091,19 @@
                 </button>
               </div>
               <div id="adm-drive-audio-upload-status" style="font-size: 11.5px; color: var(--text-muted);"></div>
+            </div>
+
+            <div id="group-adm-audio-merged-tracks" style="margin-top: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                <div>
+                  <div style="font-size: 12.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-layer-group" style="color: var(--primary);"></i> Multi-Voice / Multi-Part Sequential Audio (Optional)</div>
+                  <div style="font-size: 11px; color: var(--text-muted);">Part 1 uses the main Audio URL above. Add extra voice tracks below — all parts play one after another automatically at the exact same speed (WPM).</div>
+                </div>
+                <button type="button" id="adm-add-merged-track-btn" class="btn btn-secondary btn-sm" onclick="if(typeof window.addAdminMergedAudioTrackRow==='function') window.addAdminMergedAudioTrackRow()">
+                  <i class="fa-solid fa-plus"></i> Add Voice / Part
+                </button>
+              </div>
+              <div id="adm-merged-tracks-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
             </div>
           </div>
         </div>
@@ -1820,7 +1833,7 @@
   <div id="admin-sub-attendance-matrix" class="admin-tab-body" style="display: none;">
     <div class="card" id="admin-users-attendance-section" style="margin-bottom: 16px; padding: 16px 18px; border-top: 3px solid #059669;">
       <div class="rp-att-toolbar-single" style="margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
-        <div style="min-width: 220px;">
+        <div style="min-width: 220px; max-width: 100%;">
           <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-table-cells" style="color: #059669;"></i> Student Online Practice Attendance &amp; Streak Matrix</h4>
           <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Daily online practice grid, streaks, and monthly consistency across batches.</p>
         </div>

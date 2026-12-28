@@ -1849,7 +1849,7 @@
       grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     }
 
-    .modal-backdrop:not(#active-test-modal):not(#reader-modal):not(#embedded-image-modal):not(#reference-video-modal):not(#today-full-leaderboard-modal) > .modal-content {
+    .modal-backdrop:not(#active-test-modal):not(#reader-modal):not(#embedded-image-modal):not(#reference-video-modal):not(#transcribe-exam-select-modal):not(#today-full-leaderboard-modal) > .modal-content {
       width: calc(100vw - 20px) !important;
       max-width: 100% !important;
       max-height: 92vh !important;
@@ -4316,7 +4316,7 @@
     .card {
       padding: 12px !important;
     }
-    .modal-content:not(.rp-full-lb-modal) {
+    .modal-backdrop:not(#active-test-modal):not(#reader-modal):not(#embedded-image-modal):not(#reference-video-modal):not(#transcribe-exam-select-modal):not(#today-full-leaderboard-modal) > .modal-content:not(.rp-full-lb-modal) {
       width: calc(100vw - 12px) !important;
       max-width: calc(100vw - 12px) !important;
     }
@@ -8076,6 +8076,39 @@ body.dark-mode .rp-book-format-option.is-selected {
 .rp-dictation-studio-shell.is-live-exam-mode .rp-dictation-optional-bar {
   grid-template-columns: minmax(0, 1fr) !important;
 }
+.rp-dictation-transport-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.rp-dictation-voice-speed-grid {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.rp-dictation-control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+}
+.rp-dictation-mini-label {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  line-height: 1.1;
+}
 @media (max-width: 900px) {
   .rp-dictation-step1-title-block {
     flex: 0 0 auto !important;
@@ -8088,6 +8121,9 @@ body.dark-mode .rp-book-format-option.is-selected {
   }
   .rp-dictation-step1-title {
     font-size: 15px;
+  }
+  .rp-dictation-control-group {
+    flex: 1 1 100%;
   }
 }
 
@@ -9167,6 +9203,7 @@ body.dark-mode input[type="datetime-local"].rp-date-input-visible {
   #reader-modal,
   #reference-video-modal,
   #active-test-modal,
+  #transcribe-exam-select-modal,
   #today-full-leaderboard-modal {
     padding: 0 !important;
   }
@@ -9174,6 +9211,7 @@ body.dark-mode input[type="datetime-local"].rp-date-input-visible {
   #reader-modal > .modal-content,
   #reference-video-modal > .modal-content,
   #active-test-modal > .modal-content,
+  #transcribe-exam-select-modal > .modal-content,
   #today-full-leaderboard-modal > .modal-content {
     max-height: var(--rp-vvh, 100dvh) !important;
     height: var(--rp-vvh, 100dvh) !important;
@@ -9459,6 +9497,10 @@ body.dark-mode .rp-enroll-badge.is-faculty {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
@@ -9721,7 +9763,10 @@ body.dark-mode .rp-search-clear-btn {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
+  box-sizing: border-box;
 }
 @media (max-width: 640px) {
   .rp-search-kbd-hint {
@@ -13094,6 +13139,10 @@ body.dark-mode .table-container > table td:first-child {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .rp-full-lb-cat-row {
@@ -13265,7 +13314,7 @@ main {
   }
 
   /* Non-fullscreen modals fit comfortably and scroll internally */
-  .modal-content:not([style*="100dvh"]),
+  .modal-backdrop:not(#active-test-modal):not(#reader-modal):not(#embedded-image-modal):not(#reference-video-modal):not(#transcribe-exam-select-modal):not(#today-full-leaderboard-modal) > .modal-content:not([style*="100dvh"]),
   .rp-pro-modal-card {
     max-height: 92dvh !important;
     max-width: calc(100vw - 16px) !important;
@@ -13301,15 +13350,19 @@ main {
   }
 
   /* Prevent orphaned single buttons in filter bars & toolbars */
+  .rp-catalog-search-row > .rp-search-wrap,
   .rp-catalog-search-row > input,
   .rp-catalog-search-row > select,
+  .rp-books-filter-controls > .rp-search-wrap,
   .rp-books-filter-controls > input,
   .rp-books-filter-controls > select,
+  .rp-batch-lb-controls > .rp-search-wrap,
   .rp-batch-lb-controls > input,
   .rp-batch-lb-controls > select {
-    flex: 1 1 100%;
-    width: 100%;
-    min-width: 0;
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
   }
 
   .rp-catalog-search-row > .btn,
@@ -13536,8 +13589,8 @@ main {
     word-break: break-word;
   }
 
-  /* Keep modal forms and pinned headers safely inside small viewports */
-  .modal-content,
+  /* Keep non-fullscreen modal forms and pinned headers safely inside small viewports */
+  .modal-backdrop:not(#active-test-modal):not(#reader-modal):not(#embedded-image-modal):not(#reference-video-modal):not(#transcribe-exam-select-modal):not(#today-full-leaderboard-modal) > .modal-content,
   .rp-pro-modal-card {
     width: calc(100vw - 16px) !important;
     max-width: calc(100vw - 16px) !important;

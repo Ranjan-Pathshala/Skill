@@ -1582,7 +1582,7 @@ export function renderAdminPerformanceDashboard() {
           <td class="mono-num" style="font-weight:700; color:#059669;">${avgAcc}%</td>
           <td class="mono-num" style="color:${expiredCount > 0 ? '#d97706' : 'var(--text-muted)'}; font-weight:${expiredCount > 0 ? '700' : '500'};">${expiredCount}</td>
           <td>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:11px;" onclick="const s=document.getElementById('admin-analytics-batch-filter'); if(s){s.value='${bName.replace(/'/g, "\\'")}'; renderAdminPerformanceDashboard();}">
+            <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:11px;" onclick="const s=document.getElementById('admin-analytics-batch-filter'); if(s){s.value='${escapeJsSingleQuoteArg(bName)}'; renderAdminPerformanceDashboard();}">
               <i class="fa-solid fa-filter"></i> Focus
             </button>
           </td>
@@ -4340,11 +4340,11 @@ export function renderDashboardBatchMonitoringHub() {
                   ${canDelete ? `
                     <div class="rp-batch-msg-actions">
                       ${isMonitorForActiveBatch ? `
-                        <button type="button" class="btn btn-sm btn-secondary rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Pin / Unpin Directive" onclick="togglePinBatchGroupMessage('${window.escapeHtml(String(m.id)).replace(/'/g, "\\'")}', '${window.escapeHtml(activeBatch).replace(/'/g, "\\'")}')">
+                        <button type="button" class="btn btn-sm btn-secondary rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Pin / Unpin Directive" onclick="togglePinBatchGroupMessage('${escapeJsSingleQuoteArg(m.id)}', '${escapeJsSingleQuoteArg(activeBatch)}')">
                           <i class="fa-solid fa-thumbtack"></i>
                         </button>
                       ` : ''}
-                      <button type="button" class="btn btn-sm btn-danger rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Delete Directive" onclick="deleteBatchGroupMessageById('${window.escapeHtml(String(m.id)).replace(/'/g, "\\'")}', '${window.escapeHtml(activeBatch).replace(/'/g, "\\'")}')">
+                      <button type="button" class="btn btn-sm btn-danger rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Delete Directive" onclick="deleteBatchGroupMessageById('${escapeJsSingleQuoteArg(m.id)}', '${escapeJsSingleQuoteArg(activeBatch)}')">
                         <i class="fa-solid fa-trash"></i>
                       </button>
                     </div>
@@ -4392,7 +4392,7 @@ export function renderDashboardBatchMonitoringHub() {
                   </div>
                   ${canDelete ? `
                     <div class="rp-batch-msg-actions">
-                      <button type="button" class="btn btn-sm btn-danger rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Delete Query Thread" onclick="deleteBatchGroupMessageById('${window.escapeHtml(String(m.id)).replace(/'/g, "\\'")}', '${window.escapeHtml(activeBatch).replace(/'/g, "\\'")}')">
+                      <button type="button" class="btn btn-sm btn-danger rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Delete Query Thread" onclick="deleteBatchGroupMessageById('${escapeJsSingleQuoteArg(m.id)}', '${escapeJsSingleQuoteArg(activeBatch)}')">
                         <i class="fa-solid fa-trash"></i>
                       </button>
                     </div>
@@ -9227,16 +9227,182 @@ export function syncAdminUploadSubmitButtonState() {
       const hwDate = String(document.getElementById('adm-upload-date')?.value || '').trim();
       const audioPassage = String(document.getElementById('adm-upload-audio-passage')?.value || '').trim();
       const batchVal = getAdminUploadSelectedBatchesValue();
+      const extraTracksCount = (type === 'audio' && typeof window.getNormalizedAdminMergedAudioTracks === 'function')
+        ? window.getNormalizedAdminMergedAudioTracks().length
+        : 0;
 
       let ready = Boolean(type && title);
       if (ready && type === 'homework' && !hwDate) ready = false;
-      if (ready && type === 'audio' && !url && !audioPassage) ready = false;
+      if (ready && type === 'audio' && !url && !audioPassage && extraTracksCount === 0) ready = false;
       if (ready && !['homework', 'announcement', 'announcements', 'audio'].includes(type) && !url) ready = false;
       if (ready && !batchVal) ready = false;
 
       btn.disabled = !ready;
     }
 window.syncAdminUploadSubmitButtonState = syncAdminUploadSubmitButtonState;
+
+window.admMergedAudioTracksDraft = Array.isArray(window.admMergedAudioTracksDraft) ? window.admMergedAudioTracksDraft : [];
+
+window._parseMergedAudioTracksArray = function(raw) {
+      let arr = [];
+      if (Array.isArray(raw)) {
+        arr = raw;
+      } else if (typeof raw === 'string') {
+        const s = raw.trim();
+        if (s.startsWith('[')) {
+          try {
+            const parsed = JSON.parse(s);
+            if (Array.isArray(parsed)) arr = parsed;
+          } catch (_e) {}
+        }
+      }
+      return arr.filter(t => t && typeof t === 'object');
+    };
+
+window.syncAdminMergedAudioTracksFromDom = function() {
+      const container = document.getElementById('adm-merged-tracks-list');
+      if (!container) return window.admMergedAudioTracksDraft;
+      const rows = Array.from(container.querySelectorAll('.adm-merged-track-row'));
+      window.admMergedAudioTracksDraft = rows.map((row, idx) => {
+        const title = String(row.querySelector('[data-field="title"]')?.value || `Voice ${idx + 2}`).trim();
+        const url = String(row.querySelector('[data-field="url"]')?.value || '').trim();
+        const startTime = normalizeMediaClipTimeValue(row.querySelector('[data-field="startTime"]')?.value || '') || '';
+        const endTime = normalizeMediaClipTimeValue(row.querySelector('[data-field="endTime"]')?.value || '') || '';
+        return { title, url, startTime, endTime };
+      });
+      return window.admMergedAudioTracksDraft;
+    };
+
+window.getNormalizedAdminMergedAudioTracks = function() {
+      if (document.getElementById('adm-merged-tracks-list')) {
+        window.syncAdminMergedAudioTracksFromDom();
+      }
+      const raw = Array.isArray(window.admMergedAudioTracksDraft) ? window.admMergedAudioTracksDraft : [];
+      return raw
+        .map((tr, idx) => ({
+          title: String(tr?.title || `Voice ${idx + 2}`).trim() || `Voice ${idx + 2}`,
+          url: String(tr?.url || '').trim(),
+          startTime: normalizeMediaClipTimeValue(tr?.startTime || '') || '',
+          endTime: normalizeMediaClipTimeValue(tr?.endTime || '') || ''
+        }))
+        .filter((tr) => tr.url && (/^https?:\/\//i.test(tr.url) || tr.url.startsWith('data:audio') || tr.url.startsWith('blob:')));
+    };
+
+window.renderAdminMergedAudioTracksEditor = function() {
+      const container = document.getElementById('adm-merged-tracks-list');
+      if (!container) return;
+      const list = Array.isArray(window.admMergedAudioTracksDraft) ? window.admMergedAudioTracksDraft : [];
+      if (list.length === 0) {
+        container.innerHTML = `<div style="font-size: 11.5px; color: var(--text-muted); padding: 8px 10px; border: 1px dashed var(--border); border-radius: 8px; background: var(--background);">Only 1 voice/part currently. Click <strong>+ Add Voice / Part</strong> above to chain multiple voices back-to-back at the same speed.</div>`;
+        return;
+      }
+      container.innerHTML = list.map((tr, idx) => {
+        const partNum = idx + 2;
+        return `
+          <div class="adm-merged-track-row" data-track-idx="${idx}" style="display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--background);">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;">
+              <strong style="font-size: 11.5px; color: var(--primary);">Part ${partNum} (plays after Part ${partNum - 1})</strong>
+              <div style="display: inline-flex; gap: 4px; align-items: center;">
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; min-height: 26px; font-size: 11px;" ${idx === 0 ? 'disabled' : ''} onclick="window.moveAdminMergedAudioTrackRow(${idx}, -1)" title="Move up"><i class="fa-solid fa-arrow-up"></i></button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; min-height: 26px; font-size: 11px;" ${idx === list.length - 1 ? 'disabled' : ''} onclick="window.moveAdminMergedAudioTrackRow(${idx}, 1)" title="Move down"><i class="fa-solid fa-arrow-down"></i></button>
+                <button type="button" class="btn btn-danger btn-sm" style="padding: 2px 7px; min-height: 26px; font-size: 11px;" onclick="window.removeAdminMergedAudioTrackRow(${idx})" title="Remove voice track"><i class="fa-solid fa-trash"></i></button>
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 6px;">
+              <input type="text" data-field="title" class="form-control" value="${escapeHtml(tr.title || `Voice ${partNum}`)}" placeholder="Speaker / Part Label (e.g. Voice 2)" oninput="window.syncAdminMergedAudioTracksFromDom()" style="margin: 0; font-size: 12px; min-height: 32px;">
+              <input type="text" data-field="url" class="form-control" value="${escapeHtml(tr.url || '')}" placeholder="Direct MP3 / Drive / YouTube URL" oninput="window.syncAdminMergedAudioTracksFromDom(); window.syncAdminUploadSubmitButtonState && window.syncAdminUploadSubmitButtonState();" style="margin: 0; font-size: 12px; min-height: 32px;">
+              <input type="text" data-field="startTime" class="form-control" value="${escapeHtml(tr.startTime || '')}" placeholder="Start MM:SS (opt)" oninput="window.syncAdminMergedAudioTracksFromDom()" style="margin: 0; font-size: 12px; min-height: 32px;">
+              <input type="text" data-field="endTime" class="form-control" value="${escapeHtml(tr.endTime || '')}" placeholder="End MM:SS (opt)" oninput="window.syncAdminMergedAudioTracksFromDom()" style="margin: 0; font-size: 12px; min-height: 32px;">
+            </div>
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <input type="file" id="adm-merged-track-file-${idx}" accept="audio/*" class="form-control" style="flex: 1; min-width: min(100%, 180px); margin: 0; padding: 4px 6px; font-size: 11px;">
+              <button type="button" id="adm-merged-track-upload-btn-${idx}" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="window.uploadExtraVoiceTrackToDriveVault(${idx})">
+                <i class="fa-solid fa-cloud-arrow-up"></i> Upload Voice ${partNum}
+              </button>
+              <span id="adm-merged-track-status-${idx}" style="font-size: 11px; color: var(--text-muted);"></span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    };
+
+window.addAdminMergedAudioTrackRow = function() {
+      window.syncAdminMergedAudioTracksFromDom();
+      const nextNum = (window.admMergedAudioTracksDraft?.length || 0) + 2;
+      window.admMergedAudioTracksDraft.push({
+        title: `Voice ${nextNum}`,
+        url: '',
+        startTime: '',
+        endTime: ''
+      });
+      window.renderAdminMergedAudioTracksEditor();
+      syncAdminUploadSubmitButtonState();
+    };
+
+window.removeAdminMergedAudioTrackRow = function(idx) {
+      window.syncAdminMergedAudioTracksFromDom();
+      if (idx >= 0 && idx < window.admMergedAudioTracksDraft.length) {
+        window.admMergedAudioTracksDraft.splice(idx, 1);
+      }
+      window.renderAdminMergedAudioTracksEditor();
+      syncAdminUploadSubmitButtonState();
+    };
+
+window.moveAdminMergedAudioTrackRow = function(idx, delta) {
+      window.syncAdminMergedAudioTracksFromDom();
+      const targetIdx = idx + delta;
+      if (idx < 0 || idx >= window.admMergedAudioTracksDraft.length) return;
+      if (targetIdx < 0 || targetIdx >= window.admMergedAudioTracksDraft.length) return;
+      const arr = window.admMergedAudioTracksDraft;
+      const tmp = arr[idx];
+      arr[idx] = arr[targetIdx];
+      arr[targetIdx] = tmp;
+      window.renderAdminMergedAudioTracksEditor();
+    };
+
+window.uploadExtraVoiceTrackToDriveVault = async function(idx) {
+      const fileInput = document.getElementById(`adm-merged-track-file-${idx}`);
+      const statusEl = document.getElementById(`adm-merged-track-status-${idx}`);
+      const btn = document.getElementById(`adm-merged-track-upload-btn-${idx}`);
+      const fileObj = fileInput && fileInput.files && fileInput.files[0];
+      if (!fileObj) {
+        showToast('Please choose an audio file (MP3 / WAV / M4A / OGG) for this voice track first.', true);
+        return;
+      }
+      const maxBytes = Math.round(10.5 * 1024 * 1024);
+      if (fileObj.size > maxBytes) {
+        showToast('Audio file exceeds the 10.5 MB direct upload limit.', true);
+        return;
+      }
+      if (btn) btn.disabled = true;
+      if (statusEl) statusEl.innerHTML = `<span style="color:var(--primary); font-weight:700;"><i class="fa-solid fa-spinner fa-spin"></i> Uploading...</span>`;
+      try {
+        const base64Data = await readFileAsDataUrlSafe(fileObj);
+        const titleBase = document.getElementById('adm-upload-title')?.value?.trim() || 'Dictation';
+        const res = await apiCall('uploadAudioToDrive', {
+          base64Data,
+          fileName: fileObj.name || `voice_${idx + 2}_${Date.now()}.mp3`,
+          mimeType: fileObj.type || 'audio/mpeg',
+          title: `${titleBase} - Part ${idx + 2}`
+        }, true);
+        if (res && res.success && res.streamUrl) {
+          window.syncAdminMergedAudioTracksFromDom();
+          if (window.admMergedAudioTracksDraft[idx]) {
+            window.admMergedAudioTracksDraft[idx].url = res.streamUrl;
+          }
+          window.renderAdminMergedAudioTracksEditor();
+          syncAdminUploadSubmitButtonState();
+          showToast(`Voice Part ${idx + 2} uploaded and added to sequence!`);
+        } else {
+          throw new Error((res && res.message) || 'Upload failed');
+        }
+      } catch (err) {
+        if (statusEl) statusEl.innerHTML = `<span style="color:#dc2626; font-weight:700;">Failed: ${escapeHtml(err?.message || err)}</span>`;
+        showToast('Voice upload failed: ' + (err?.message || err), true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
 
 export function adjustAdminUploadForm() {
       applyAdminUploadScopeRestrictions();
@@ -9343,7 +9509,12 @@ export function adjustAdminUploadForm() {
 
       if (groupAudioPassage) groupAudioPassage.style.display = (normalizedType === 'audio') ? 'block' : 'none';
       if (groupMediaClipMerge) groupMediaClipMerge.style.display = isAudioOrVideoType ? 'block' : 'none';
-      if (groupAudioVaultUpload) groupAudioVaultUpload.style.display = (normalizedType === 'audio') ? 'block' : 'none';
+      if (groupAudioVaultUpload) {
+        groupAudioVaultUpload.style.display = (normalizedType === 'audio') ? 'block' : 'none';
+        if (normalizedType === 'audio' && typeof window.renderAdminMergedAudioTracksEditor === 'function') {
+          window.renderAdminMergedAudioTracksEditor();
+        }
+      }
       if (groupLogo) groupLogo.style.display = (normalizedType === 'pitman') ? 'block' : 'none';
       if (groupVideoPdf) groupVideoPdf.style.display = ['videocourse', 'video', 'videos'].includes(normalizedType) ? 'block' : 'none';
       if (groupLearningStudioCfg) groupLearningStudioCfg.style.display = (normalizedType === 'learningtyping') ? 'block' : 'none';
@@ -9882,16 +10053,25 @@ export async function handleAdminMaterialUpload() {
           (Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials.find(matchByEditId) : null) ||
           (Array.isArray(portalState.materialsData) ? portalState.materialsData.find(matchByEditId) : null);
         if (prevEditMat) {
-          if (Array.isArray(prevEditMat.MergedAudioTracks)) preservedMergedTracks = prevEditMat.MergedAudioTracks;
-          else {
+          const parsedDirectTracks = window._parseMergedAudioTracksArray(prevEditMat.MergedAudioTracks);
+          if (parsedDirectTracks.length > 0) {
+            preservedMergedTracks = parsedDirectTracks;
+          } else {
             try {
-              const pm = prevEditMat.ExtraMetaJson && prevEditMat.ExtraMetaJson !== '-' ? JSON.parse(String(prevEditMat.ExtraMetaJson)) : {};
-              if (Array.isArray(pm.MergedAudioTracks)) preservedMergedTracks = pm.MergedAudioTracks;
+              const pm = prevEditMat.ExtraMetaJson && prevEditMat.ExtraMetaJson !== '-'
+                ? (typeof prevEditMat.ExtraMetaJson === 'object' ? prevEditMat.ExtraMetaJson : JSON.parse(String(prevEditMat.ExtraMetaJson)))
+                : {};
+              const parsedMetaTracks = window._parseMergedAudioTracksArray(pm && pm.MergedAudioTracks);
+              if (parsedMetaTracks.length > 0) preservedMergedTracks = parsedMetaTracks;
             } catch (_e) {}
           }
         }
       }
-      const mergedAudioTracksVal = preservedMergedTracks;
+      const isAudioUploadSubmit = String(type || '').toLowerCase().replace(/[-_\s]/g, '').trim() === 'audio';
+      const editedMergedTracks = (isAudioUploadSubmit && typeof window.getNormalizedAdminMergedAudioTracks === 'function')
+        ? window.getNormalizedAdminMergedAudioTracks()
+        : null;
+      const mergedAudioTracksVal = Array.isArray(editedMergedTracks) ? editedMergedTracks : preservedMergedTracks;
       const origSnap = (editIdSnapshot && window.__rpEditingOriginalMaterial && String(window.__rpEditingOriginalMaterial.ID || window.__rpEditingOriginalMaterial.id || '').trim() === editIdSnapshot)
         ? window.__rpEditingOriginalMaterial
         : null;
@@ -9899,7 +10079,10 @@ export async function handleAdminMaterialUpload() {
         const s = String(v ?? '').trim();
         return (!s || s === '-') ? '' : s;
       };
-      const resolvedContentOrUrl = safeClean(rawContentVal) || (origSnap ? safeClean(origSnap.ContentOrUrl || origSnap.MasterPassage || origSnap.ReferenceText || origSnap.Passage) : '') || rawContentVal;
+      const promotedPrimaryFromExtra = (isAudioUploadSubmit && !safeClean(rawContentVal) && mergedAudioTracksVal.length > 0)
+        ? String(mergedAudioTracksVal[0].url || '').trim()
+        : '';
+      const resolvedContentOrUrl = safeClean(rawContentVal) || promotedPrimaryFromExtra || (origSnap ? safeClean(origSnap.ContentOrUrl || origSnap.MasterPassage || origSnap.ReferenceText || origSnap.Passage) : '') || rawContentVal;
       const resolvedThumbOrPassage = (type.toLowerCase() === 'audio')
         ? (safeClean(audioPassage) || (origSnap ? safeClean(origSnap.ThumbnailUrl || origSnap.MasterPassage || origSnap.ReferenceText || origSnap.Passage) : '') || audioPassage)
         : (safeClean(rawThumbInput) || (origSnap ? safeClean(origSnap.ThumbnailUrl) : '') || DEFAULT_LOGO_URL);
@@ -10469,6 +10652,35 @@ export function editMaterialItem(id) {
         editAudioBaseWpmEl.value = (Number.isFinite(wpmRaw) && wpmRaw >= 40 && wpmRaw <= 250) ? String(Math.round(wpmRaw * 100) / 100) : '';
       }
 
+      const directEditTracks = window._parseMergedAudioTracksArray(item.MergedAudioTracks);
+      const existingMergedTracks = directEditTracks.length > 0
+        ? directEditTracks
+        : window._parseMergedAudioTracksArray(parsedMeta && parsedMeta.MergedAudioTracks);
+      const primaryAudioUrlForDedup = String(urlEl ? urlEl.value : (item.VoiceUrl || item.AudioUrl || item.ContentOrUrl || '')).trim().toLowerCase();
+      const primaryStartForDedup = normalizeMediaClipTimeValue(item.MediaStartTime || parsedMeta.MediaStartTime) || '';
+      const primaryEndForDedup = normalizeMediaClipTimeValue(item.MediaEndTime || parsedMeta.MediaEndTime) || '';
+      const filteredExistingMergedTracks = existingMergedTracks.filter((tr, idx) => {
+        if (!tr || !tr.url) return false;
+        const trUrl = String(tr.url || '').trim().toLowerCase();
+        const trStart = normalizeMediaClipTimeValue(tr.startTime !== undefined && tr.startTime !== '' ? tr.startTime : tr.startSec) || '';
+        const trEnd = normalizeMediaClipTimeValue(tr.endTime !== undefined && tr.endTime !== '' ? tr.endTime : tr.endSec) || '';
+        if (idx === 0 && primaryAudioUrlForDedup && trUrl === primaryAudioUrlForDedup && trStart === primaryStartForDedup && trEnd === primaryEndForDedup) {
+          return false;
+        }
+        return true;
+      });
+      window.admMergedAudioTracksDraft = isAudioType
+        ? filteredExistingMergedTracks.map((tr, idx) => ({
+            title: String(tr.title || `Voice ${idx + 2}`).trim(),
+            url: String(tr.url || '').trim(),
+            startTime: normalizeMediaClipTimeValue(tr.startTime !== undefined && tr.startTime !== '' ? tr.startTime : tr.startSec) || '',
+            endTime: normalizeMediaClipTimeValue(tr.endTime !== undefined && tr.endTime !== '' ? tr.endTime : tr.endSec) || ''
+          }))
+        : [];
+      if (isAudioType && typeof window.renderAdminMergedAudioTracksEditor === 'function') {
+        window.renderAdminMergedAudioTracksEditor();
+      }
+
       const submitBtn = document.getElementById('adm-upload-submit-btn');
       if (submitBtn) submitBtn.innerText = 'Update Material';
       const cancelBtn = document.getElementById('adm-upload-cancel-btn');
@@ -10659,6 +10871,8 @@ export function cancelEditingMaterial(silent = false, _bypassUnsavedGuard = fals
       if (document.getElementById('adm-drive-content-upload-status')) document.getElementById('adm-drive-content-upload-status').innerHTML = '';
       if (document.getElementById('adm-drive-thumb-file-input')) document.getElementById('adm-drive-thumb-file-input').value = '';
       if (document.getElementById('adm-drive-thumb-upload-status')) document.getElementById('adm-drive-thumb-upload-status').innerHTML = '';
+      window.admMergedAudioTracksDraft = [];
+      if (typeof window.renderAdminMergedAudioTracksEditor === 'function') window.renderAdminMergedAudioTracksEditor();
       const submitBtn = document.getElementById('adm-upload-submit-btn');
       if (submitBtn) submitBtn.innerText = 'Upload Item';
       const cancelBtn = document.getElementById('adm-upload-cancel-btn');
@@ -10771,7 +10985,9 @@ window.verifyAndBindCbtJsonLink = async function() {
         if (!rawText && driveMatch && driveMatch[1] && typeof apiCall === 'function') {
           const gasRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl, fileId: driveMatch[1] }, true);
           if (gasRes && gasRes.success && gasRes.base64) {
-            const binStr = atob(gasRes.base64);
+            let cleanB64 = String(gasRes.base64 || '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+            while (cleanB64.length % 4 !== 0) cleanB64 += '=';
+            const binStr = atob(cleanB64);
             const bytes = Uint8Array.from(binStr, (c) => c.charCodeAt(0));
             rawText = new TextDecoder('utf-8').decode(bytes);
           }
@@ -11051,11 +11267,13 @@ window.resolveMaterialMediaClipConfig = function(rawUrl, title, explicitItem) {
       const rawEndSec = window.parseMediaClipTimeSec(rawEnd);
       const startSec = (rawStartSec !== null && rawStartSec > 0) ? rawStartSec : null;
       const endSec = (rawEndSec !== null && rawEndSec > (startSec || 0)) ? rawEndSec : null;
-      const rawTracks = (item && Array.isArray(item.MergedAudioTracks))
-        ? item.MergedAudioTracks
-        : (Array.isArray(extraMeta.MergedAudioTracks) ? extraMeta.MergedAudioTracks : []);
+      const directClipTracks = window._parseMergedAudioTracksArray(item && item.MergedAudioTracks);
+      const rawTracks = directClipTracks.length > 0
+        ? directClipTracks
+        : window._parseMergedAudioTracksArray(extraMeta && extraMeta.MergedAudioTracks);
 
       const primaryUrl = String(rawUrl || (item && (item.VoiceUrl || item.AudioUrl || item.ContentOrUrl)) || '').trim();
+      const primaryUrlNorm = primaryUrl.toLowerCase();
       const tracks = [];
       const isPrimaryUrlValid = /^https?:\/\//i.test(primaryUrl) || primaryUrl.startsWith('data:audio') || primaryUrl.startsWith('blob:');
       if (isPrimaryUrlValid) {
@@ -11068,6 +11286,7 @@ window.resolveMaterialMediaClipConfig = function(rawUrl, title, explicitItem) {
           endLabel: endSec !== null ? window.formatMediaClipSec(endSec) : ''
         });
       }
+      let primaryTrackDeduped = false;
       rawTracks.forEach((tr) => {
         const u = String(tr && tr.url || '').trim();
         if (!u) return;
@@ -11077,8 +11296,23 @@ window.resolveMaterialMediaClipConfig = function(rawUrl, title, explicitItem) {
         const parsedTEnd = window.parseMediaClipTimeSec(rawTEnd);
         const tStart = (parsedTStart !== null && parsedTStart > 0) ? parsedTStart : null;
         const tEnd = (parsedTEnd !== null && parsedTEnd > (tStart || 0)) ? parsedTEnd : null;
+        const customTitle = String(tr.title || '').trim();
+        if (
+          !primaryTrackDeduped &&
+          isPrimaryUrlValid &&
+          tracks.length > 0 &&
+          u.toLowerCase() === primaryUrlNorm &&
+          tStart === startSec &&
+          tEnd === endSec
+        ) {
+          primaryTrackDeduped = true;
+          if (customTitle) {
+            tracks[0].title = customTitle;
+          }
+          return;
+        }
         tracks.push({
-          title: String(tr.title || `Part ${tracks.length + 1}`).trim(),
+          title: customTitle || `Part ${tracks.length + 1}`,
           url: u,
           startSec: tStart,
           endSec: tEnd,
@@ -11939,7 +12173,9 @@ window.previewAdminMaterialItem = async function (id) {
           if (!remoteText && (window._rpTabActionEpoch || 0) === startTabEpoch && driveMatch && driveMatch[1] && typeof apiCall === 'function') {
             const gasRes = await apiCall('getDriveFileBase64', { fileUrl: primaryMediaUrl, url: primaryMediaUrl, fileId: driveMatch[1] }, true);
             if (gasRes && gasRes.success && gasRes.base64) {
-              const binStr = atob(gasRes.base64);
+              let cleanB64 = String(gasRes.base64 || '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+              while (cleanB64.length % 4 !== 0) cleanB64 += '=';
+              const binStr = atob(cleanB64);
               const bytes = Uint8Array.from(binStr, (c) => c.charCodeAt(0));
               remoteText = new TextDecoder('utf-8').decode(bytes);
             }
@@ -12544,7 +12780,13 @@ export async function quickUpdateAdminMaterialDownloadPerm(id, newSpec) {
             found.ExtraMetaJson = metaJsonOverride;
           } else {
             try {
-              const metaObj = (found.ExtraMetaJson && found.ExtraMetaJson !== '-') ? JSON.parse(String(found.ExtraMetaJson)) : {};
+              const rawMetaVal = found.ExtraMetaJson;
+              const parsedMetaObj = (rawMetaVal && rawMetaVal !== '-')
+                ? (typeof rawMetaVal === 'object' ? { ...rawMetaVal } : JSON.parse(String(rawMetaVal)))
+                : {};
+              const metaObj = (parsedMetaObj && typeof parsedMetaObj === 'object' && !Array.isArray(parsedMetaObj))
+                ? parsedMetaObj
+                : {};
               metaObj.PdfDownloadable = specVal;
               found.ExtraMetaJson = JSON.stringify(metaObj);
             } catch (_e) {}
@@ -14033,6 +14275,10 @@ export async function handleSaveMaintenanceSettings() {
       renderAdminMaintenanceStatusTable();
 
       const res = await apiCall('updateMaintenanceSettings', cfg);
+      if (res && res.success === false) {
+        showToast(res.message || 'Could not save maintenance settings to the server.', 'error');
+        return;
+      }
       logPortalAction('MAINTENANCE_SETTINGS_UPDATE', `Updated Maintenance Mode: ${cfg.enabled ? 'ACTIVE (' + mode + ')' : 'SCHEDULED/OFF'}${scheduledStart ? ' [' + scheduledStart + ' -> ' + (scheduledEnd || 'open') + ']' : ''}`);
       showToast(res && res.message ? res.message : (cfg.enabled ? '🚧 Maintenance settings saved & active!' : (scheduledStart ? '🗓️ Scheduled maintenance window saved!' : '✅ Maintenance Mode disabled!')));
       });
@@ -14051,9 +14297,13 @@ export async function resetMaintenanceSettings() {
         workingTabs: ['dashboard'],
         maintenanceTabs: []
       };
+      const res = await apiCall('updateMaintenanceSettings', cfg);
+      if (res && res.success === false) {
+        showToast(res.message || 'Could not reset maintenance settings on the server.', 'error');
+        return;
+      }
       saveMaintenanceConfigToStorage(cfg, true);
       loadMaintenanceSettingsIntoAdminForm();
-      await apiCall('updateMaintenanceSettings', cfg);
       showToast('✅ Maintenance Mode & scheduled windows cleared — All tabs are now working normally!');
     }
 
@@ -14849,7 +15099,7 @@ window.switchWordsSubtab = function (sub, _bypassUnsavedGuard = false) {
     if (bodyRep) bodyRep.style.display = isReplies ? 'block' : 'none';
 
     if (isReplies && typeof window.loadAndRenderOutlineRequestsTracker === 'function') {
-      window.loadAndRenderOutlineRequestsTracker(true);
+      window.loadAndRenderOutlineRequestsTracker(false, true);
     }
   };
 
@@ -15004,7 +15254,7 @@ window.renderAdminOutlineRepliesDesk = async function (fetchServer = false) {
       const batch = r.batch || r.Batch || 'RP-Trail';
       const existingNote = String(r.replyNote || r.ReplyNote || r.answer || '');
       const existingImg = String(r.outlineImageUrl || r.OutlineImageUrl || '');
-      const safeId = escapeHtml(rid).replace(/'/g, "\\'");
+      const safeId = escapeJsSingleQuoteArg(rid);
 
       return `
         <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px;">

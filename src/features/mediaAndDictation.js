@@ -11,6 +11,7 @@ import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst 
 import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, getCbtResolvedTimerAndSectionsMeta, startCbtMockTest } from './cbtArena.js';
 import { PAD_ANNOTATIONS_KEY, getEffectiveAdminRawPermissionsString, getInstituteBatchesList, getUserAssignedBatch, getUserMonitorBatchesList, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
 import { escapeHtml, formatHumanReadableDate, formatLiveTestCountdown, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
+import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { checkMaterialAccessPermissions, getUniversalUrl, handleTypingInputProgress, isElementVisibleInDom, preparePassageForInitialWordsRule, renderMaterialsList, renderPitmanList, renderWords, startPitmanTest, startTestTimer, startTypingExam, toggleMobileExamFocusMode, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, renderVideoCourseList, updateLearningDisplayAndKeyHighlight, updateLearningStudioCompleteRules } from './videoAndTutor.js';
 import { countMasterPassageStrokes, countMasterPassageWords, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
@@ -2880,8 +2881,8 @@ function _resolveDurationFromStageOrTest(catKey, ruleObj, ovObj, ltObj, matObj) 
           };
           const startSec = parseClipSec(ov.mediaStartTime ?? lt.mediaStartTime);
           const endSec = parseClipSec(ov.mediaEndTime ?? lt.mediaEndTime);
-          if (isFinite(startSec) && isFinite(endSec) && endSec > startSec) {
-            const baseWpm = Number((mat && (mat.BaseWpm || mat.baseWpm)) || 80) || 80;
+          if (isFinite(startSec) && isFinite(endSec) && endSec > startSec && audioSpeedWpm > 0) {
+            const baseWpm = Math.max(40, Number((mat && (mat.BaseWpm || mat.baseWpm)) || 80) || 80);
             audioPlayMins = Math.max(0, Number((((endSec - startSec) / 60) * (baseWpm / audioSpeedWpm)).toFixed(1)));
           }
         }
@@ -4341,7 +4342,7 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
   const buildAlertCardHtml = (alertObj, compact = false) => {
     const { lt, phase, sMs, eMs, secsUntilStart, secsLeftInExam } = alertObj;
     const isLive = phase === 'live_now';
-    const safeId = escapeHtml(lt.id).replace(/'/g, "\\'");
+    const safeId = escapeJsSingleQuoteArg(lt.id);
     const safeTitle = escapeHtml(lt.title || 'Live Test');
     const safeCat = escapeHtml((lt.category === 'pitman' ? 'PITMAN' : (lt.category || 'LIVE TEST')).toUpperCase());
     const meta = typeof _resolveLiveTestCardMeta === 'function' ? _resolveLiveTestCardMeta(lt) : { evalRuleName: '', isMaterialReady: true };
@@ -6819,12 +6820,13 @@ export function updateSyncAudioWpmUI() {
 
 export function toggleSyncAudioSpeedWithWpm(isChecked, sourceEl = null) {
       window.isAudioSpeedSyncedWithWpm = Boolean(isChecked);
-      const baseWpm = window.detectedSourceAudioBaseWpm || 80;
-      const targetWpm = typeof currentDictationWpm !== 'undefined' && currentDictationWpm ? currentDictationWpm : baseWpm;
+      const _rawBase = Number(window.detectedSourceAudioBaseWpm || 80);
+      const baseWpm = Number.isFinite(_rawBase) && _rawBase >= 40 ? Math.min(250, Math.round(_rawBase * 100) / 100) : 80;
+      const targetWpm = typeof currentDictationWpm !== 'undefined' && currentDictationWpm && Number.isFinite(Number(currentDictationWpm)) ? Number(currentDictationWpm) : baseWpm;
       updateSyncAudioWpmUI();
 
       if (window.isAudioSpeedSyncedWithWpm) {
-        const rate = Number((targetWpm / baseWpm).toFixed(4));
+        const rate = Math.max(0.45, Math.min(4.0, Number((targetWpm / baseWpm).toFixed(4)) || 1.0));
         setAudioSpeed(rate, null, targetWpm);
         showToast(`✅ Sync Audio Speed with WPM enabled (${targetWpm} WPM aligned to ${baseWpm} WPM base)`);
       } else {
@@ -6853,6 +6855,9 @@ export function setSyncedTargetWpmPace(wpmVal) {
         : Number((targetWpm / 80).toFixed(4));
       setAudioSpeed(rate, null, targetWpm);
       updateSyncAudioWpmUI();
+      if (typeof window.refreshDictationMultiTrackQueueUI === 'function') {
+        window.refreshDictationMultiTrackQueueUI();
+      }
     }
 
 export function sendYouTubeAudioCommand(funcName, argsArray = [], targetIframe = null) {
@@ -6971,6 +6976,9 @@ export function _reapplyAuthoritativeDictationSpeed(_reason = '') {
       if (typeof window.updateDictationClipDurationDisplay === 'function') {
         window.updateDictationClipDurationDisplay();
       }
+      if (typeof window.refreshDictationMultiTrackQueueUI === 'function') {
+        window.refreshDictationMultiTrackQueueUI();
+      }
       window.__rpLastActualPlaybackState = {
         ...(window.__rpLastActualPlaybackState || {}),
         requestedWpm: computedWpm,
@@ -7014,7 +7022,10 @@ if (typeof window !== 'undefined' && !window.__rpAudioVisibilityGuardBound) {
 
 export function setAudioSpeed(rate, btn, wpmLabel = null, opts = {}) {
       const silent = Boolean(opts && opts.silent);
-      const baseWpm = (window.isAudioSpeedSyncedWithWpm !== false && window.detectedSourceAudioBaseWpm) ? window.detectedSourceAudioBaseWpm : 80;
+      const _rawSyncBase = Number(window.detectedSourceAudioBaseWpm || 80);
+      const baseWpm = (window.isAudioSpeedSyncedWithWpm !== false && Number.isFinite(_rawSyncBase) && _rawSyncBase >= 40)
+        ? Math.min(250, Math.round(_rawSyncBase * 100) / 100)
+        : 80;
       const parsedWpmLabel = (wpmLabel !== null && wpmLabel !== undefined && wpmLabel !== '') ? parseFloat(String(wpmLabel)) : NaN;
       const rawComputedWpm = (Number.isFinite(parsedWpmLabel) && parsedWpmLabel > 0)
         ? parsedWpmLabel
@@ -7908,7 +7919,10 @@ function _createPdfRangeTransport(totalBytes, initialData, proxyUrl, onChunkFata
     }
 
 function _decodeBase64ToUint8Array(b64) {
-      const binStr = atob(String(b64 || ''));
+      let clean = String(b64 || '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+      if (!clean) return new Uint8Array(0);
+      while (clean.length % 4 !== 0) clean += '=';
+      const binStr = atob(clean);
       const bytes = new Uint8Array(binStr.length);
       for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
       return bytes;
@@ -11942,7 +11956,9 @@ window.setDictationAudioLoadingState = function(isLoading, labelText, pct) {
         }
       }
       if (playBtn && !isLiveLocked) {
-        if (loading && !isActivelyPlaying) {
+        const currentVoiceMode = document.getElementById('tts-voice-mode-select')?.value || 'cloud_url';
+        const isTtsModeActive = currentVoiceMode === 'human' || currentVoiceMode === 'computer';
+        if (loading && !isActivelyPlaying && !isTtsModeActive) {
           playBtn.disabled = true;
           playBtn.className = 'btn btn-secondary btn-sm';
           playBtn.innerHTML = safePct !== null && safePct > 0 && safePct < 100
@@ -14302,9 +14318,13 @@ export async function tryLoadDriveAudioIntoElement(rawUrl, audioElementId, opts 
                 rangeOk = false;
                 break;
               }
-              const binStr = atob(chunkRes.base64);
-              const u8 = new Uint8Array(binStr.length);
-              for (let bi = 0; bi < binStr.length; bi += 1) u8[bi] = binStr.charCodeAt(bi);
+              let u8;
+              try {
+                u8 = _decodeBase64ToUint8Array(chunkRes.base64);
+              } catch (_b64Err) {
+                rangeOk = false;
+                break;
+              }
               parts.push(u8);
               if (u8.length === 0) {
                 rangeOk = false;
@@ -15367,22 +15387,33 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
               </div>
               <div id="stenoshala-yt-prewarm-mount" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden;"></div>
 
-              <!-- Transport + Voice + WPM Pace Row -->
-              <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; width: 100%; min-width: 0;">
-                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  <button type="button" id="stenoshala-play-pause-toggle-btn" class="btn ${requiresAudioPreload ? 'btn-secondary' : 'btn-success'} btn-sm" style="min-width: 112px; font-weight: 800;" ${requiresAudioPreload ? 'disabled' : ''} onclick="window.toggleStenoshalaDictationPlayPause()"><i class="fa-solid ${requiresAudioPreload ? 'fa-spinner fa-spin' : 'fa-play'}"></i> ${requiresAudioPreload ? 'Loading Audio...' : 'Play'}</button>
-                  <button type="button" id="stenoshala-stop-btn" class="btn btn-danger btn-sm" style="min-width: 68px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('stop')"><i class="fa-solid fa-stop"></i> Stop</button>
-                  <button type="button" id="stenoshala-replay-btn" class="btn btn-secondary btn-sm" onclick="playOrVerifyStenoshalaDictationAudio('replay')" title="Restart from 00:00"><i class="fa-solid fa-rotate-right"></i></button>
-                  <button type="button" id="stenoshala-rewind-3s-btn" class="btn btn-secondary btn-sm" onclick="rewindAudioDictationByPedal(3)" title="Rewind 3s (Alt+Left / F7)">-3s</button>
-                  <button type="button" id="stenoshala-test-audio-btn" class="btn btn-secondary btn-sm" onclick="window.triggerRpAudioSelfCheck && window.triggerRpAudioSelfCheck()" title="Play a short chime to test speakers/headphones"><i class="fa-solid fa-headphones"></i> Test Audio</button>
-                </div>
+              <!-- Row A: Transport Controls -->
+              <div class="rp-dictation-transport-row">
+                <button type="button" id="stenoshala-play-pause-toggle-btn" class="btn ${requiresAudioPreload ? 'btn-secondary' : 'btn-success'} btn-sm" style="min-width: 112px; font-weight: 800;" ${requiresAudioPreload ? 'disabled' : ''} onclick="window.toggleStenoshalaDictationPlayPause()"><i class="fa-solid ${requiresAudioPreload ? 'fa-spinner fa-spin' : 'fa-play'}"></i> ${requiresAudioPreload ? 'Loading Audio...' : 'Play'}</button>
+                <button type="button" id="stenoshala-stop-btn" class="btn btn-danger btn-sm" style="min-width: 68px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('stop')"><i class="fa-solid fa-stop"></i> Stop</button>
+                <button type="button" id="stenoshala-replay-btn" class="btn btn-secondary btn-sm" onclick="playOrVerifyStenoshalaDictationAudio('replay')" title="Restart from 00:00"><i class="fa-solid fa-rotate-right"></i></button>
+                <button type="button" id="stenoshala-rewind-3s-btn" class="btn btn-secondary btn-sm" onclick="rewindAudioDictationByPedal(3)" title="Rewind 3s (Alt+Left / F7)">-3s</button>
+                <button type="button" id="stenoshala-test-audio-btn" class="btn btn-secondary btn-sm" onclick="window.triggerRpAudioSelfCheck && window.triggerRpAudioSelfCheck()" title="Play a short chime to test speakers/headphones"><i class="fa-solid fa-headphones"></i> Test Audio</button>
+              </div>
 
-                <div id="rp-dictation-speed-voice-controls" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 100%; min-width: 0;">
+              <!-- Row B: Voice Source + Installed Voice Picker + Target Speed + Ramp -->
+              <div id="rp-dictation-speed-voice-controls" class="rp-dictation-voice-speed-grid">
+                <div class="rp-dictation-control-group">
+                  <label for="tts-voice-mode-select" class="rp-dictation-mini-label">Voice Source</label>
                   <select id="tts-voice-mode-select" onchange="handlePassageSynthSourceModeChange(this.value)" style="margin: 0; font-size: 11.5px; font-weight: 700; padding: 5px 8px; min-height: 34px; width: auto; max-width: 100%;" title="Select Dictation Voice Source">
                     <option value="cloud_url" selected>Official Audio</option>
                     <option value="human">Human Voice (TTS)</option>
                     <option value="computer">Computer Voice (TTS)</option>
                   </select>
+                </div>
+                <div id="tts-voice-picker-wrap" class="rp-dictation-control-group" style="display: none; flex: 1 1 180px;">
+                  <label for="tts-voice-picker-select" class="rp-dictation-mini-label">Clear Voice</label>
+                  <select id="tts-voice-picker-select" onchange="window.onSelectPreferredTtsVoice && window.onSelectPreferredTtsVoice(this.value)" style="margin: 0; font-size: 11.5px; font-weight: 700; padding: 5px 8px; min-height: 34px; width: 100%; max-width: 100%;" title="Pick the clearest voice installed on your device">
+                    <option value="">Auto-Select Clearest Voice</option>
+                  </select>
+                </div>
+                <div class="rp-dictation-control-group">
+                  <span class="rp-dictation-mini-label">Target Speed</span>
                   <div id="rp-dictation-wpm-stepper-box" style="display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; background: var(--background); padding: 3px 6px; border-radius: 8px; border: 1px solid var(--border); max-width: 100%;">
                     <input type="checkbox" id="audio-tab-sync-wpm-toggle" ${window.isAudioSpeedSyncedWithWpm !== false ? 'checked' : ''} onchange="toggleSyncAudioSpeedWithWpm(this.checked)" style="width: 14px; height: 14px; accent-color: var(--primary); margin: 0;" title="Sync playback speed to Target WPM">
                     <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(-5)" style="padding: 3px 7px; min-height: 28px; font-size: 11px; font-weight: 800;">-5</button>
@@ -15392,19 +15423,19 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
                     <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(5)" style="padding: 3px 7px; min-height: 28px; font-size: 11px; font-weight: 800;">+5</button>
                     <span id="audio-wpm-sync-status-pill" class="mono-num" style="display: none;">${currentDictationWpm} WPM</span>
                   </div>
-                  <div id="rp-dictation-ramp-inline-box" style="display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; background: var(--background); padding: 3px 7px; border-radius: 8px; border: 1px solid var(--border); max-width: 100%;" title="Dynamic speed fluctuation & ±15 WPM ramp around target WPM">
-                    <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0; white-space: nowrap;">
-                      <input type="checkbox" id="dict-var-speed-chk" ${window.isVariableSpeedDictationEnabled ? 'checked' : ''} onchange="toggleVariableSpeedDictationMode(this.checked)" style="width: 14px; height: 14px; accent-color: #4f46e5; margin: 0;">
-                      <span>Ramp</span>
-                    </label>
-                    <select id="var-speed-fluctuation-profile" onchange="updateVariableSpeedDictationConfig({ autoEnable: true })" style="width: auto; min-width: 112px; margin: 0; padding: 3px 6px; font-size: 11px; font-weight: 700; min-height: 28px;">
-                      <option value="realistic_5" ${(window.varSpeedFluctuationProfile || 'realistic_5') === 'realistic_5' ? 'selected' : ''}>±5 WPM Hall</option>
-                      <option value="court_10" ${window.varSpeedFluctuationProfile === 'court_10' ? 'selected' : ''}>±10 WPM Court</option>
-                      <option value="swing_15" ${window.varSpeedFluctuationProfile === 'swing_15' ? 'selected' : ''}>±15 WPM Ramp</option>
-                      <option value="progressive_ramp" ${window.varSpeedFluctuationProfile === 'progressive_ramp' ? 'selected' : ''}>+15 WPM Ramp Up</option>
-                    </select>
-                    <span id="var-speed-live-readout-badge" class="mono-num" style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); padding: 2px 6px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border); white-space: nowrap;">STEADY</span>
-                  </div>
+                </div>
+                <div id="rp-dictation-ramp-inline-box" style="display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; background: var(--background); padding: 3px 7px; border-radius: 8px; border: 1px solid var(--border); max-width: 100%; align-self: flex-end;" title="Dynamic speed fluctuation & ±15 WPM ramp around target WPM">
+                  <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0; white-space: nowrap;">
+                    <input type="checkbox" id="dict-var-speed-chk" ${window.isVariableSpeedDictationEnabled ? 'checked' : ''} onchange="toggleVariableSpeedDictationMode(this.checked)" style="width: 14px; height: 14px; accent-color: #4f46e5; margin: 0;">
+                    <span>Ramp</span>
+                  </label>
+                  <select id="var-speed-fluctuation-profile" onchange="updateVariableSpeedDictationConfig({ autoEnable: true })" style="width: auto; min-width: 112px; margin: 0; padding: 3px 6px; font-size: 11px; font-weight: 700; min-height: 28px;">
+                    <option value="realistic_5" ${(window.varSpeedFluctuationProfile || 'realistic_5') === 'realistic_5' ? 'selected' : ''}>±5 WPM Hall</option>
+                    <option value="court_10" ${window.varSpeedFluctuationProfile === 'court_10' ? 'selected' : ''}>±10 WPM Court</option>
+                    <option value="swing_15" ${window.varSpeedFluctuationProfile === 'swing_15' ? 'selected' : ''}>±15 WPM Ramp</option>
+                    <option value="progressive_ramp" ${window.varSpeedFluctuationProfile === 'progressive_ramp' ? 'selected' : ''}>+15 WPM Ramp Up</option>
+                  </select>
+                  <span id="var-speed-live-readout-badge" class="mono-num" style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); padding: 2px 6px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border); white-space: nowrap;">STEADY</span>
                 </div>
               </div>
 
@@ -15425,6 +15456,25 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
                     <input type="range" id="stenoshala-trimmed-scrub-bar" min="0" max="1000" value="0" onpointerdown="window.__rpDictationScrubbing=true" onpointerup="window.__rpDictationScrubbing=false" onpointercancel="window.__rpDictationScrubbing=false" onchange="window.__rpDictationScrubbing=false; seekDictationTrimmedTimeBar(this.value)" oninput="seekDictationTrimmedTimeBar(this.value)" style="position: relative; z-index: 2; width: 100%; margin: 0; accent-color: #2563eb; cursor: pointer; background: transparent;">
                   </div>
                   <span id="stenoshala-clip-total-clock" class="mono-num" style="font-size: 11.5px; font-weight: 800; color: var(--text-muted); min-width: 40px; text-align: right;">--:--</span>
+                </div>
+              </div>
+
+              <!-- Multi-Voice / Multi-Part Sequential Queue Bar (shown automatically when 2+ tracks exist) -->
+              <div id="rp-dictation-multitrack-bar" style="display: ${window.activeDictationTrackQueue.length > 1 ? 'flex' : 'none'}; flex-direction: column; gap: 6px; background: var(--background); border: 1px solid rgba(37,99,235,0.28); border-radius: 10px; padding: 8px 11px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;">
+                    <i class="fa-solid fa-layer-group" style="color: var(--primary); font-size: 12px;"></i>
+                    <strong id="stenoshala-active-track-label" style="font-size: 11.5px; color: var(--secondary);">${escapeHtml(`Part 1 of ${window.activeDictationTrackQueue.length}: ${activeTrack.title || 'Part 1'}`)}</strong>
+                    <span id="stenoshala-active-clip-badge" class="mono-num" style="font-size: 10px; font-weight: 700; color: var(--primary); background: rgba(37,99,235,0.1); padding: 1px 6px; border-radius: 6px;">${(activeTrack.startSec !== null || activeTrack.endSec !== null) ? escapeHtml(`${activeTrack.startLabel || '00:00'} – ${activeTrack.endLabel || 'End'}`) : 'Full Track'}</span>
+                  </div>
+                  <span id="stenoshala-track-speed-sync-pill" class="mono-num" style="font-size: 10.5px; font-weight: 800; color: #059669;">Auto-plays sequentially · ${currentDictationWpm} WPM</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                  <button type="button" id="stenoshala-prev-track-btn" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 28px; font-size: 11px; font-weight: 800;" onclick="window.switchDictationMergedTrack && window.switchDictationMergedTrack(Math.max(0, (window.activeDictationTrackIndex||0)-1), Boolean(window.__rpDictationUserWantsPlaying), 0, { preserveWordState: true })"><i class="fa-solid fa-backward-step"></i> Prev</button>
+                  <select id="stenoshala-track-queue-select" onchange="window.switchDictationMergedTrack && window.switchDictationMergedTrack(Number(this.value)||0, Boolean(window.__rpDictationUserWantsPlaying), 0, { preserveWordState: true })" style="flex: 1; min-width: min(100%, 160px); margin: 0; font-size: 11.5px; font-weight: 700; min-height: 28px; padding: 3px 7px;">
+                    ${window.activeDictationTrackQueue.map((t, i) => `<option value="${i}" ${i === 0 ? 'selected' : ''}>Part ${i + 1}: ${escapeHtml(t.title || `Voice ${i + 1}`)}</option>`).join('')}
+                  </select>
+                  <button type="button" id="stenoshala-next-track-btn" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 28px; font-size: 11px; font-weight: 800;" onclick="window.switchDictationMergedTrack && window.switchDictationMergedTrack((window.activeDictationTrackIndex||0)+1, Boolean(window.__rpDictationUserWantsPlaying), 0, { preserveWordState: true })">Next <i class="fa-solid fa-forward-step"></i></button>
                 </div>
               </div>
 
@@ -15520,7 +15570,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
                         <span>Multi-Speaker Voice</span>
                       </label>
                     </div>
-                    <select id="var-speed-speaker-mode" onchange="window.varSpeedSpeakerMode=this.value; window.isMultiSpeakerDictationEnabled=(this.value!=='single'); updateVariableSpeedDictationConfig();" style="width: 100%; margin: 0; padding: 4px 6px; font-size: 11px; min-height: 28px;">
+                    <select id="var-speed-speaker-mode" onchange="window.varSpeedSpeakerMode=this.value; window.isMultiSpeakerDictationEnabled=(this.value!=='single'); var msChk=document.getElementById('dict-multi-speaker-chk'); if(msChk){msChk.checked=(this.value!=='single');} updateVariableSpeedDictationConfig();" style="width: 100%; margin: 0; padding: 4px 6px; font-size: 11px; min-height: 28px;">
                       <option value="multi" ${(window.varSpeedSpeakerMode || 'multi') === 'multi' ? 'selected' : ''}>Parliament Dual</option>
                       <option value="dual_examiner" ${window.varSpeedSpeakerMode === 'dual_examiner' ? 'selected' : ''}>Indian English</option>
                       <option value="hindi_parliament" ${window.varSpeedSpeakerMode === 'hindi_parliament' ? 'selected' : ''}>Hindi / Bilingual</option>
@@ -16052,6 +16102,12 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
       if (savedAudioSession && savedAudioSession.trackIndex > 0 && Array.isArray(window.activeDictationTrackQueue) && savedAudioSession.trackIndex < window.activeDictationTrackQueue.length && typeof window.switchDictationMergedTrack === 'function') {
         window.switchDictationMergedTrack(savedAudioSession.trackIndex, false, Math.max(0, Number(savedAudioSession.currentTimeSec || 0)), { preserveWordState: true });
       }
+      if (typeof window.refreshDictationMultiTrackQueueUI === 'function') {
+        window.refreshDictationMultiTrackQueueUI();
+      }
+      if (typeof window.populateTtsVoicePicker === 'function') {
+        window.populateTtsVoicePicker();
+      }
     
   try { portalHooks.emit('afterAudioDictationStart', ...arguments); } catch (_hk) {}
       } finally {
@@ -16061,6 +16117,43 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
         }
       }
 }
+
+window.refreshDictationMultiTrackQueueUI = function() {
+      const queue = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
+      const curIdx = Math.max(0, Math.min(Math.max(0, queue.length - 1), Number(window.activeDictationTrackIndex || 0)));
+      const bar = document.getElementById('rp-dictation-multitrack-bar');
+      if (bar) bar.style.display = queue.length > 1 ? 'flex' : 'none';
+      const labelEl = document.getElementById('stenoshala-active-track-label');
+      const clipBadge = document.getElementById('stenoshala-active-clip-badge');
+      const syncPill = document.getElementById('stenoshala-track-speed-sync-pill');
+      const qSel = document.getElementById('stenoshala-track-queue-select');
+      const prevBtn = document.getElementById('stenoshala-prev-track-btn');
+      const nextBtn = document.getElementById('stenoshala-next-track-btn');
+      const tr = queue[curIdx] || null;
+      if (labelEl && tr) {
+        labelEl.textContent = `Part ${curIdx + 1} of ${queue.length}: ${tr.title || ('Part ' + (curIdx + 1))}`;
+      }
+      if (clipBadge && tr) {
+        clipBadge.textContent = (tr.startSec !== null || tr.endSec !== null)
+          ? `${tr.startLabel || '00:00'} – ${tr.endLabel || 'End'}`
+          : 'Full Track';
+      }
+      if (syncPill) {
+        const rawWpm = Number(currentDictationWpm || window.detectedSourceAudioBaseWpm || 80);
+        const wpmNow = Math.max(40, Math.min(320, Number.isFinite(rawWpm) && rawWpm > 0 ? rawWpm : 80));
+        syncPill.textContent = `Auto-plays sequentially · ${wpmNow} WPM`;
+      }
+      if (qSel && queue.length > 1) {
+        const optsSig = queue.map((t, i) => `${i}:${t.title || ''}`).join('|');
+        if (qSel.dataset.queueSig !== optsSig) {
+          qSel.innerHTML = queue.map((t, i) => `<option value="${i}">Part ${i + 1}: ${escapeHtml(t.title || ('Voice ' + (i + 1)))}</option>`).join('');
+          qSel.dataset.queueSig = optsSig;
+        }
+        qSel.value = String(curIdx);
+      }
+      if (prevBtn) prevBtn.disabled = curIdx <= 0;
+      if (nextBtn) nextBtn.disabled = curIdx >= queue.length - 1;
+    };
 
 window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOffsetWithinTrackSec = 0, switchOpts = {}) {
       const queue = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
@@ -16101,7 +16194,10 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
       const clipBadge = document.getElementById('stenoshala-active-clip-badge');
       const statusBadge = document.getElementById('stenoshala-audio-verify-status');
       if (labelEl) labelEl.textContent = `Part ${nextIdx + 1} of ${queue.length}: ${tr.title || ('Part ' + (nextIdx + 1))}`;
-      if (clipBadge) clipBadge.textContent = (tr.startSec !== null || tr.endSec !== null) ? `✂️ ${tr.startLabel || '00:00'} – ${tr.endLabel || 'End'}` : 'Full Track';
+      if (clipBadge) clipBadge.textContent = (tr.startSec !== null || tr.endSec !== null) ? `${tr.startLabel || '00:00'} – ${tr.endLabel || 'End'}` : 'Full Track';
+      if (typeof window.refreshDictationMultiTrackQueueUI === 'function') {
+        window.refreshDictationMultiTrackQueueUI();
+      }
 
       const mediaInfo = classifyAndConvertVoiceMediaUrl(tr.url);
       const effTrackStart = (tr.startSec !== null && tr.startSec > 0 ? tr.startSec : 0) + Math.max(0, effectiveRelOffset);
@@ -16323,6 +16419,13 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
                 const recovered = await tryLoadDriveAudioIntoElement(tr.url, 'stenoshala-dictation-audio', { forceReplaceOnError: true });
                 if (recovered) return;
               }
+              if (isAutoAdvance && window.activeDictationTrackIndex + 1 < queue.length) {
+                showToast(`Skipping unavailable Part ${window.activeDictationTrackIndex + 1} — advancing to Part ${window.activeDictationTrackIndex + 2}...`, true);
+                setTimeout(() => {
+                  window.switchDictationMergedTrack(window.activeDictationTrackIndex + 1, true, 0, { preserveWordState: true, isAutoAdvance: true });
+                }, 450);
+                return;
+              }
               window.__rpDictationUserWantsPlaying = false;
               if (typeof window.setDictationAudioLoadingState === 'function') {
                 window.setDictationAudioLoadingState(false, 'Audio Error — Retry', 0);
@@ -16445,8 +16548,15 @@ export function handlePassageSynthSourceModeChange(mode, options = {}) {
       const skipReloadIfCloudReady = Boolean(options && options.skipReloadIfCloudReady);
       const cloudPanel = document.getElementById('synth-cloud-url-panel');
       const micPanel = document.getElementById('synth-record-mic-panel');
+      const voicePickerWrap = document.getElementById('tts-voice-picker-wrap');
+      const voiceSelEl = document.getElementById('tts-voice-mode-select');
+      if (voiceSelEl && mode && voiceSelEl.value !== mode) {
+        voiceSelEl.value = mode;
+      }
+      const playBtn = document.getElementById('stenoshala-play-pause-toggle-btn');
       if (cloudPanel) cloudPanel.style.display = mode === 'cloud_url' ? 'flex' : 'none';
       if (micPanel) micPanel.style.display = mode === 'record_mic' ? 'flex' : 'none';
+      if (voicePickerWrap) voicePickerWrap.style.display = (mode === 'human' || mode === 'computer') ? 'flex' : 'none';
       const statusBadge = document.getElementById('tts-live-status-badge');
       const existingDictAudio = document.getElementById('stenoshala-dictation-audio');
       const wasAlreadyPlaying = Boolean(
@@ -16458,14 +16568,41 @@ export function handlePassageSynthSourceModeChange(mode, options = {}) {
         const labels = {
           human: 'Human Voice Ready',
           computer: 'Computer Voice Ready',
-          cloud_url: shouldAutoPlayCloud ? 'Playing Admin Cloud Audio' : 'Admin Cloud Audio Ready',
+          cloud_url: shouldAutoPlayCloud ? 'Playing Official Audio' : 'Official Audio Ready',
           record_mic: 'Mic Recorder Ready'
         };
         statusBadge.innerText = labels[mode] || 'Ready';
+        statusBadge.style.display = (mode === 'human' || mode === 'computer') ? 'inline-flex' : 'none';
+        statusBadge.style.cssText += (mode === 'human' || mode === 'computer')
+          ? ';align-items:center;gap:4px;font-size:10.5px;font-weight:800;color:#059669;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);padding:2px 8px;border-radius:999px;'
+          : '';
+      }
+      if (mode === 'human' || mode === 'computer') {
+        try {
+          if (existingDictAudio && !existingDictAudio.paused) existingDictAudio.pause();
+          const ytIframe = document.getElementById('stenoshala-youtube-audio');
+          if (ytIframe) sendYouTubeAudioCommand('pauseVideo', [], ytIframe);
+        } catch (_stErr) {}
+        if (playBtn) {
+          playBtn.disabled = false;
+          playBtn.classList.remove('btn-secondary');
+          playBtn.classList.add('btn-success');
+          if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') {
+            window.syncStenoshalaPlayPauseButtonUI(false);
+          } else {
+            playBtn.innerHTML = '<i class="fa-solid fa-play"></i> Play';
+          }
+        }
+        if (typeof window.populateTtsVoicePicker === 'function') {
+          window.populateTtsVoicePicker();
+        }
       }
       // Load Uploaded Cloud Audio without auto-playing until user clicks Play (unless already actively playing)
       if (mode === 'cloud_url') {
         if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        if (typeof window.refreshDictationMultiTrackQueueUI === 'function') {
+          window.refreshDictationMultiTrackQueueUI();
+        }
         if (skipReloadIfCloudReady) {
           const existingEl = document.getElementById('stenoshala-dictation-audio') || document.getElementById('stenoshala-youtube-audio');
           if (existingEl) {
@@ -16617,6 +16754,13 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
               if (mediaInfo.isDrive && audioEl.dataset.rpDriveTriedOnError !== 'true') {
                 audioEl.dataset.rpDriveTriedOnError = 'true';
                 tryLoadDriveAudioIntoElement(rawUrl, 'stenoshala-dictation-audio', { forceReplaceOnError: true });
+                return;
+              }
+              const q = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
+              const curIdx = Number(window.activeDictationTrackIndex || 0);
+              if (window.__rpDictationUserWantsPlaying && q.length > 1 && curIdx + 1 < q.length && typeof window.switchDictationMergedTrack === 'function') {
+                if (typeof showToast === 'function') showToast(`Part ${curIdx + 1} failed to load. Advancing to Part ${curIdx + 2}...`);
+                window.switchDictationMergedTrack(curIdx + 1, true, 0, { preserveWordState: true, isAutoAdvance: true });
               }
             };
             window.ensureDictationProgressTicker();
@@ -16692,21 +16836,154 @@ export let currentDictationWpm = 80;
 
 export let activeTtsUtterance = null;
 
-function _splitTtsTextIntoSafeChunks(passageText, maxWordsPerChunk = 13) {
-      const sentences = String(passageText || '').trim().match(/[^.!?।\n]+[.!?।]*|\S[^.!?।\n]*/g) || [String(passageText || '')];
+const _LOW_QUALITY_TTS_VOICE_RE = /espeak|festival|mbrola|bad news|good news|boing|bubbles|cellos|deranged|hysterical|organ|trinoids|whisper|zarvox|albert|bells|fred|junior|kathy|princess|ralph/i;
+
+function _getTtsVoicesListSafe() {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+      try {
+        const all = window.speechSynthesis.getVoices() || [];
+        return Array.isArray(all) ? all.filter(Boolean) : [];
+      } catch (_e) {
+        return [];
+      }
+    }
+
+function _scoreTtsVoiceForClarity(voice, voiceMode, hasDevanagari) {
+      if (!voice) return -999;
+      const name = String(voice.name || '');
+      const lang = String(voice.lang || '').toLowerCase();
+      let score = 0;
+      const wantHi = Boolean(hasDevanagari);
+      if (wantHi) {
+        if (lang.startsWith('hi-in')) score += 60;
+        else if (lang.startsWith('hi')) score += 40;
+        else if (lang.startsWith('en-in')) score += 10;
+        else score -= 40;
+      } else {
+        if (lang.startsWith('en-in')) score += 55;
+        else if (lang.startsWith('en-gb')) score += 45;
+        else if (lang.startsWith('en-us')) score += 42;
+        else if (lang.startsWith('en')) score += 28;
+        else score -= 50;
+      }
+      if (_LOW_QUALITY_TTS_VOICE_RE.test(name)) score -= 80;
+      const isNatural = /natural|neural|online|premium|enhanced|wavenet|studio|google|microsoft (neerja|prabhat|aria|jenny|guy|sonia|ryan|swara|madhur)|samantha|daniel|rishi|veena|lekha|moira|karen|tessa/i.test(name);
+      const isOfflineLocal = Boolean(voice.localService);
+      if (voiceMode === 'human') {
+        if (isNatural) score += 50;
+        if (voice.default) score += 6;
+      } else {
+        if (isOfflineLocal && !/natural|online/i.test(name)) score += 35;
+        if (/google|microsoft|samantha|daniel|alex|rishi|karen|david|zira|mark|hazel/i.test(name)) score += 22;
+        if (isNatural) score += 15;
+      }
+      return score;
+    }
+
+function _selectBestClearTtsVoice(voices, voiceMode, hasDevanagari) {
+      const list = Array.isArray(voices) ? voices : _getTtsVoicesListSafe();
+      if (!list.length) return null;
+      const preferredUri = String(window._rpPreferredTtsVoiceUri || '').trim();
+      if (preferredUri) {
+        const picked = list.find(v => v.voiceURI === preferredUri || v.name === preferredUri);
+        if (picked) return picked;
+      }
+      const ranked = list
+        .map(v => ({ v, score: _scoreTtsVoiceForClarity(v, voiceMode, hasDevanagari) }))
+        .sort((a, b) => b.score - a.score);
+      return ranked[0] ? ranked[0].v : list[0];
+    }
+
+window.onSelectPreferredTtsVoice = function(voiceUri) {
+      window._rpPreferredTtsVoiceUri = String(voiceUri || '').trim();
+      try {
+        if (window._rpPreferredTtsVoiceUri) localStorage.setItem('rp_preferred_tts_voice_uri', window._rpPreferredTtsVoiceUri);
+        else localStorage.removeItem('rp_preferred_tts_voice_uri');
+      } catch (_e) {}
+    };
+
+window.populateTtsVoicePicker = function() {
+      const sel = document.getElementById('tts-voice-picker-select');
+      if (!sel) return;
+      const voices = _getTtsVoicesListSafe();
+      const passageNow = String(portalState.currentReferenceText || '');
+      const hasDev = /[\u0900-\u097F]/.test(passageNow);
+      const modeSel = document.getElementById('tts-voice-mode-select');
+      const vMode = modeSel ? modeSel.value : 'human';
+      if (!window._rpPreferredTtsVoiceUri) {
+        try { window._rpPreferredTtsVoiceUri = localStorage.getItem('rp_preferred_tts_voice_uri') || ''; } catch (_e) {}
+      }
+      const langPrefix = hasDev ? 'hi' : 'en';
+      const relevant = voices
+        .filter(v => String(v.lang || '').toLowerCase().startsWith(langPrefix) && !_LOW_QUALITY_TTS_VOICE_RE.test(String(v.name || '')))
+        .sort((a, b) => _scoreTtsVoiceForClarity(b, vMode, hasDev) - _scoreTtsVoiceForClarity(a, vMode, hasDev));
+      const displayList = relevant.length > 0 ? relevant : voices.slice(0, 12);
+      const saved = String(window._rpPreferredTtsVoiceUri || '');
+      const optsHtml = `<option value="">Auto-Select Clearest Voice</option>` +
+        displayList.map(v => {
+          const val = String(v.voiceURI || v.name || '');
+          const label = `${v.name} (${v.lang})`;
+          return `<option value="${escapeHtml(val)}" ${val === saved ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+        }).join('');
+      if (sel.dataset.voiceCount !== String(displayList.length) || sel.dataset.lastSaved !== saved) {
+        sel.innerHTML = optsHtml;
+        sel.dataset.voiceCount = String(displayList.length);
+        sel.dataset.lastSaved = saved;
+      }
+    };
+
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.getVoices();
+        if (typeof window.speechSynthesis.addEventListener === 'function') {
+          window.speechSynthesis.addEventListener('voiceschanged', () => {
+            if (typeof window.populateTtsVoicePicker === 'function') window.populateTtsVoicePicker();
+          });
+        }
+      } catch (_vErr) {}
+    }
+
+function _splitTtsTextIntoSafeChunks(passageText, maxWordsPerChunk = 16) {
+      const normalized = String(passageText || '').replace(/\r\n/g, '\n').trim();
+      const sentences = normalized.match(/[^.!?।\n]+[.!?।]*|\S[^.!?।\n]*/g) || [normalized];
       const chunks = [];
       sentences.forEach((rawS) => {
         const s = String(rawS || '').trim();
         if (!s) return;
         const words = s.split(/\s+/).filter(Boolean);
-        if (words.length <= maxWordsPerChunk) {
+        if (words.length <= maxWordsPerChunk && s.length <= 170) {
           chunks.push({ text: s, wordCount: words.length });
-        } else {
-          for (let i = 0; i < words.length; i += maxWordsPerChunk) {
-            const sub = words.slice(i, i + maxWordsPerChunk);
-            if (sub.length > 0) chunks.push({ text: sub.join(' '), wordCount: sub.length });
-          }
+          return;
         }
+        // Prefer clause boundaries (, ; : — –) so TTS sounds natural instead of chopping mid-phrase
+        const clauses = s.split(/(?<=[,;:—–])\s+/).map(c => c.trim()).filter(Boolean);
+        let buf = '';
+        let bufWords = 0;
+        const flush = () => {
+          if (buf.trim()) {
+            chunks.push({ text: buf.trim(), wordCount: bufWords });
+            buf = '';
+            bufWords = 0;
+          }
+        };
+        clauses.forEach((cl) => {
+          const clWords = cl.split(/\s+/).filter(Boolean);
+          if (clWords.length > maxWordsPerChunk || cl.length > 170) {
+            flush();
+            for (let i = 0; i < clWords.length; i += maxWordsPerChunk) {
+              const sub = clWords.slice(i, i + maxWordsPerChunk);
+              if (sub.length > 0) chunks.push({ text: sub.join(' '), wordCount: sub.length });
+            }
+          } else if (bufWords > 0 && (bufWords + clWords.length > maxWordsPerChunk || (buf.length + cl.length + 1) > 170)) {
+            flush();
+            buf = cl;
+            bufWords = clWords.length;
+          } else {
+            buf = buf ? `${buf} ${cl}` : cl;
+            bufWords += clWords.length;
+          }
+        });
+        flush();
       });
       return chunks;
     }
@@ -16843,25 +17120,25 @@ function _speakPassageInSafeChunks(passageText, cfg = {}) {
         lastObservedSpeakMs = Date.now();
 
         const utter = new SpeechSynthesisUtterance(chunkObj.text);
-        utter.lang = hasDevanagari ? 'hi-IN' : 'en-IN';
         const role = isMultiSpeaker && roles.length > 0 ? roles[qState.index % roles.length] : null;
-        if (enVoices.length > 0) {
-          if (role) {
-            utter.voice = enVoices[role.voiceIdx % enVoices.length] || enVoices[0];
-          } else if (voiceMode === 'human') {
-            utter.voice = enVoices.find(v => /natural|neural|google|online|premium|india|uk/i.test(v.name)) || enVoices[0];
+        if (voices.length > 0) {
+          if (role && enVoices.length > 1) {
+            const clearPool = enVoices.filter(v => !_LOW_QUALITY_TTS_VOICE_RE.test(String(v.name || '')));
+            const pool = clearPool.length > 0 ? clearPool : enVoices;
+            utter.voice = pool[role.voiceIdx % pool.length] || pool[0];
           } else {
-            utter.voice = enVoices.find(v => !/natural|neural|online/i.test(v.name)) || enVoices[enVoices.length - 1];
+            utter.voice = _selectBestClearTtsVoice(enVoices.length > 0 ? enVoices : voices, voiceMode, hasDevanagari);
           }
         }
+        utter.lang = (utter.voice && utter.voice.lang) ? utter.voice.lang : (hasDevanagari ? 'hi-IN' : 'en-IN');
 
         const liveBaseWpm = Math.max(40, Math.min(250, Number(currentDictationWpm || baseWpm || 80)));
         const surgeDelta = window.isVariableSpeedDictationEnabled ? (Number(window._activeSurgeWpmDelta) || 0) : 0;
         const roleDelta = (role && window.isVariableSpeedDictationEnabled) ? role.speedDelta : 0;
         const chunkWpm = Math.max(40, Math.min(250, liveBaseWpm + surgeDelta + roleDelta));
-        // Calibrated Chromium Web Speech rate (standard 1.0x reads ~125 WPM) so ALL speeds 40..250 WPM stay reliable & never hang
-        utter.rate = Math.max(0.42, Math.min(2.35, Number((chunkWpm / 125).toFixed(2))));
-        utter.pitch = role ? role.pitch : (voiceMode === 'human' ? 1.02 : 0.92);
+        // Calibrated Web Speech rate (~135 WPM at 1.0x) with neutral pitch for clear articulation
+        utter.rate = Math.max(0.45, Math.min(2.1, Number((chunkWpm / 135).toFixed(2))));
+        utter.pitch = role ? role.pitch : (voiceMode === 'human' ? 1.0 : 0.98);
 
         const chunkStartWords = qState.spokenWords;
         let chunkBoundaryWords = 0;
@@ -17013,7 +17290,8 @@ function _speakPassageInSafeChunks(passageText, cfg = {}) {
         }
         if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
           lastObservedSpeakMs = Date.now();
-          if (!document.hidden && window.speechSynthesis.speaking && Date.now() - lastResumePulseMs > 11000) {
+          // Only pulse pause/resume on genuinely long single utterances (>13.5s) to prevent mid-word stutters
+          if (!document.hidden && window.speechSynthesis.speaking && Date.now() - speakDispatchedAt > 13500 && Date.now() - lastResumePulseMs > 12000) {
             lastResumePulseMs = Date.now();
             try {
               window.speechSynthesis.pause();
@@ -17154,7 +17432,7 @@ export function startTtsDictationSpeech(options = {}) {
         return out;
       };
       const passage = formatPassageForPunctuationMode(rawPassage);
-      const isMultiSpeaker = Boolean(window.isMultiSpeakerDictationEnabled || (window.varSpeedSpeakerMode && window.varSpeedSpeakerMode !== 'single'));
+      const isMultiSpeaker = Boolean(window.isMultiSpeakerDictationEnabled);
       const roles = window.varSpeedSpeakerMode === 'dual_examiner'
         ? [
             { label: '🎙️ Chief Examiner', pitch: 0.96, speedDelta: 0, voiceIdx: 0 },
@@ -18711,7 +18989,7 @@ window.uploadShorthandPadToServer = async function() {
                 const storedInDrive = Boolean(res.driveFileId || (res.photoUrl && String(res.photoUrl).includes('drive.google.com')));
                 const resolvedPadUrl = String(res.photoUrl || res.imageUrl || res.driveUrl || cleanDataUrl || '').trim();
                 const liveObj = window.activeScheduledLiveTestObj || null;
-                const padIdVal = res.padId || res.id || ('PAD-' + Date.now());
+                const padIdVal = (res.pad && (res.pad.PadID || res.pad.padId)) || res.padId || res.id || ('PAD-' + Date.now());
                 const nowMs = Date.now();
                 const padRecord = {
                     ID: padIdVal,

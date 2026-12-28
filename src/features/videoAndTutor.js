@@ -13,6 +13,7 @@ import { probeYouTubeVideoDuration } from './adminPanel.js';
 import { applyCatalogEnrollmentFilter, checkMaterialAccessPermissions, getAttemptSummaryForItem, getBatchEnrollPreviewHint, getEnrollmentFilterBucket, preparePassageForInitialWordsRule, renderCatalogEmptyState, startTestTimer, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { buildProtectedMediaProxyUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { escapeHtml, formatHumanReadableDate, rpSanitizeUrl } from '../utils/formatting.ts';
+import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 import { formatTimestampMmSs, readVideoWatchProgress } from '../utils/featurePack2026.ts';
 import { VIDEO_AUTOPLAY_NEXT_KEY } from '../utils/featurePack2026B.ts';
@@ -760,7 +761,7 @@ export function renderLearningUploadedExercisesGrid() {
                   ? `<button type="button" class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:6px 8px; background:var(--border); color:var(--text-muted); justify-content:center;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
                       <i class="fa-solid fa-lock"></i> Faculty Only
                     </button>`
-                  : `${getBatchEnrollPreviewHint(perms.targetBatch, perms.requiredRoleLabel)}<button type="button" class="btn btn-primary btn-sm" style="flex:1; width:100%; font-size:11px; padding:6px 8px; font-weight:700; justify-content:center;" onclick="openEnrollForBatch('${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', '${safeRoleJs}')">
+                  : `${getBatchEnrollPreviewHint(perms.targetBatch, perms.requiredRoleLabel)}<button type="button" class="btn btn-primary btn-sm" style="flex:1; width:100%; font-size:11px; padding:6px 8px; font-weight:700; justify-content:center;" onclick="openEnrollForBatch('${escapeJsSingleQuoteArg(perms.targetBatch || '')}', '${safeRoleJs}')">
                       <i class="fa-solid fa-graduation-cap"></i> Enroll
                     </button>`)}
             </div>

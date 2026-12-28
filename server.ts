@@ -917,7 +917,12 @@ function extractDriveConfirmUrlFromHtml(html: string, driveId: string): string |
   const base = actionMatch && actionMatch[1]
     ? actionMatch[1].replace(/&amp;/g, '&')
     : 'https://drive.usercontent.google.com/download';
-  const u = new URL(base);
+  let u: URL;
+  try {
+    u = new URL(base);
+  } catch {
+    u = new URL('https://drive.usercontent.google.com/download');
+  }
   u.searchParams.set('id', driveId);
   u.searchParams.set('export', 'download');
   u.searchParams.set('confirm', (confirmMatch && confirmMatch[1]) ? confirmMatch[1] : 't');

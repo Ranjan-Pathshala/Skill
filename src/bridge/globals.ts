@@ -7,6 +7,7 @@
  */
 
 import { resolveStandaloneBackendUrl, isKnownStaticHost } from '../core/config.ts';
+import { portalState } from '../core/state.ts';
 import { escapeHtml, rpSanitizeUrl, getLocalDateString, formatLocalDate, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { rpRetryCardBoundary } from '../utils/cardErrorBoundary.ts';
 import { readFileAsDataUrlSafe, readFileAsTextSafe } from '../utils/fileReadHelpers.ts';
@@ -142,6 +143,7 @@ export function bindPortalGlobals(): void {
     }
   }
 
+  win.portalState = portalState;
   win.ensureBookStoreLoaded = ensureBookStoreLoaded;
   for (const fnName of LAZY_BOOK_STORE_ENTRYPOINTS) {
     if (typeof win[fnName] !== 'function') {

@@ -3176,9 +3176,9 @@ window.togglePyramidSpeedRampMode = function() {
         if (st.active) {
             st.baseWpm = startWpm;
             const direction = st.direction || 'up';
-            const targetWpm = Math.max(35, Math.min(effMaxWpm, Number(st.targetWpm || st.maxWpm || (direction === 'down' ? startWpm - 20 : startWpm + 30))));
-            const stepInc = Math.max(2, Math.min(50, Number(st.stepIncrementWpm || 10)));
-            const intervalSec = Math.max(10, Math.min(600, Number(st.stepIntervalSec || 60)));
+            const targetWpm = Math.max(35, Math.min(effMaxWpm, Number(st.targetWpm || st.maxWpm) || (direction === 'down' ? startWpm - 20 : startWpm + 30)));
+            const stepInc = Math.max(2, Math.min(50, Number(st.stepIncrementWpm) || 10));
+            const intervalSec = Math.max(10, Math.min(600, Number(st.stepIntervalSec) || 60));
             st.targetWpm = targetWpm;
             st.maxWpm = targetWpm;
             st.stepIncrementWpm = stepInc;

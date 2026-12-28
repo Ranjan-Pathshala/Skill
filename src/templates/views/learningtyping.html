@@ -108,8 +108,8 @@
                 <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; display: block; margin-bottom: 4px;">
                   <i class="fa-solid fa-delete-left" style="color: #dc2626;"></i> Backspace Evaluation Rule
                 </label>
-                <div style="display: flex; gap: 6px; align-items: center;">
-                  <select id="learning-backspace-select" class="form-control" style="margin: 0; font-size: 12.5px; font-weight: 700; flex: 1;" onchange="updateLearningStudioCompleteRules()">
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+                  <select id="learning-backspace-select" class="form-control" style="margin: 0; font-size: 12.5px; font-weight: 700; flex: 1 1 180px; min-width: 0; max-width: 100%;" onchange="updateLearningStudioCompleteRules()">
                     <option value="on" selected>Backspace: ON (Unlimited)</option>
                     <option value="until_space">Current Word Only (Before Space)</option>
                     <option value="off">Backspace: OFF (Strict Exam)</option>
@@ -117,7 +117,7 @@
                     <option value="limited_25">Limited (Max 25 Backspaces)</option>
                     <option value="limited_custom">Limited (Custom Count)</option>
                   </select>
-                  <input type="number" id="learning-studio-bs-limit-input" min="1" max="500" value="" placeholder="Limit" title="Custom Backspace Limit" style="display: none; width: 68px; margin: 0; padding: 6px; font-size: 12px; font-weight: 800; text-align: center;" onchange="updateLearningStudioCompleteRules()">
+                  <input type="number" id="learning-studio-bs-limit-input" class="form-control" min="1" max="500" value="" placeholder="Limit" title="Custom Backspace Limit" style="display: none; width: 78px; min-width: 72px; margin: 0; padding: 6px; font-size: 12px; font-weight: 800; text-align: center;" onchange="updateLearningStudioCompleteRules()">
                 </div>
               </div>
 

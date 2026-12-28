@@ -406,7 +406,7 @@ export function registerPortalHooks() {
                             .replace(/'/g, "\\'")
                             .replace(/"/g, '&quot;');
 
-                        const baseWpm = Math.max(15, parseFloat(item.WPM || item.wpm || item.NetSpeed || item.netSpeed || 40));
+                        const baseWpm = Math.max(15, parseFloat(item.WPM || item.wpm || item.NetSpeed || item.netSpeed) || 40);
                         const parsedTakenMins = parseDurationMinutesFromLabel(item.TimeTaken || item.timeTaken || item.TimeUsed || item.timeUsed);
                         const parsedRuleMins = parseDurationMinutesFromLabel(item.TimeDuration || item.timeDuration);
                         const targetMinutesCount = Math.max(

@@ -9,6 +9,7 @@ import { portalHooks } from '../core/hooks.ts';
 import { buildComparisonHeatmapHtml, countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI, renderDashboardUI, streamRenderCardsToContainer, updateTypingWizardStepPills } from './dashboardAndProfile.js';
 import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, acquireMaterialOpenLock, apiCall, filterRecordsForCurrentUser, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialPublishedAndVisible, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, releaseMaterialOpenLock, renderGlobalWatermark, resolveOrHydrateMaterialRecord, saveFastPortalCache, showToast } from './apiAndCore.js';
 import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
+import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { configureActiveTestModalChrome, getActiveEvaluationRules, getScheduledLiveTestsList, openPdfModal, stopExamHallSynth, triggerRuleReadingTimeBeforeTest } from './mediaAndDictation.js';
 import { checkAndTriggerHighScoreNotification, getEffectiveAdminRawPermissionsString, pushAdminRealtimeNotification, userHasBatchAssigned } from './adminPanel.js';
@@ -428,8 +429,8 @@ export function renderTypingRuleQuickPresets() {
       box.innerHTML = presets.map((p) => {
         const safeName = escapeHtml(p.displayName);
         const safeSum = escapeHtml(p.summary);
-        const argName = escapeHtml(p.displayName).replace(/'/g, '&#39;');
-        const argMed = escapeHtml(p.medium).replace(/'/g, '&#39;');
+        const argName = escapeJsSingleQuoteArg(p.displayName);
+        const argMed = escapeJsSingleQuoteArg(p.medium);
         return `<button type="button" class="btn btn-secondary btn-sm" style="padding:5px 10px; font-size:11px; font-weight:800; display:inline-flex; flex-direction:column; align-items:flex-start; gap:1px; line-height:1.25; border-color:rgba(37,99,235,0.28);" onclick="window.applyTypingRuleQuickPreset('${argName}', '${argMed}')" title="Use your configured rule: ${safeName} (${safeSum})">
           <span style="color:var(--secondary);">${safeName}</span>
           <span style="font-size:10px; font-weight:600; color:var(--text-muted);">${safeSum}</span>
@@ -3344,7 +3345,7 @@ function _getMemoizedSortedWords() {
         const m = mats[i];
         if (!m || !isMaterialPublishedAndVisible(m) || String(m.Type || '').toLowerCase() !== 'word') continue;
         onlyWords.push(m);
-        catSet.add(m.Category || 'General');
+        catSet.add(String(m.Category || 'General').trim() || 'General');
       }
       _rpWordsSortedCache = sortMaterialsLatestFirst(onlyWords);
       _rpWordsCategoriesCache = Array.from(catSet).filter(Boolean);
@@ -3426,8 +3427,9 @@ export function renderWords(debounced = false, preserveWindow = false) {
 
     let words = _getMemoizedSortedWords();
     const alpha = portalState.selectedAlphabet || 'ALL';
-    const catFilter = portalState.selectedCategoryFilter && portalState.selectedCategoryFilter !== 'ALL'
-      ? portalState.selectedCategoryFilter.toLowerCase()
+    const catFilterRaw = String(portalState.selectedCategoryFilter ?? '').trim();
+    const catFilter = catFilterRaw && catFilterRaw.toUpperCase() !== 'ALL'
+      ? catFilterRaw.toLowerCase()
       : '';
 
     const filterSig = `${alpha}|${catFilter}|${search}`;
@@ -3499,7 +3501,7 @@ export function renderWords(debounced = false, preserveWindow = false) {
       try {
         const rawSb = JSON.parse(localStorage.getItem('rp_saved_bookmarks_v1') || '[]');
         const savedWordsCount = Array.isArray(rawSb)
-          ? rawSb.filter((k) => String(k || '').startsWith('words:')).length
+          ? rawSb.filter((k) => String(k || '').startsWith('words::')).length
           : 0;
         wordsSavedBtn.innerHTML = `<i class="fa-solid fa-bookmark"></i> Saved${savedWordsCount > 0 ? ` (${savedWordsCount})` : ''}`;
       } catch (_sbErr) {}
@@ -3607,8 +3609,9 @@ export function renderWords(debounced = false, preserveWindow = false) {
         card.classList.add('rp-word-jump-highlight');
       }
 
-      const displayTitle = w.Title || w.Word || '-';
-      const safeTitle = displayTitle.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+      const displayTitle = String(w.Title ?? w.Word ?? '-').trim() || '-';
+      const safeTitleHtml = escapeHtml(displayTitle);
+      const safeTitle = escapeJsSingleQuoteArg(displayTitle);
       const accessLevel = entry.accessLevel;
       const perms = entry.perms;
       const canView = perms.canView;
@@ -3681,7 +3684,7 @@ export function renderWords(debounced = false, preserveWindow = false) {
           : `
           <div class="rp-mat-card-actions" style="display:flex; flex-direction:column; margin-top: auto; padding-top:4px; position: relative; z-index: 1;">
             ${getBatchEnrollPreviewHint(perms.targetBatch, perms.requiredRoleLabel)}
-            <button type="button" class="btn btn-primary btn-sm" style="flex: 1; width: 100%; padding: 5px 8px; font-size: 11px; font-weight: 700;" onclick="openEnrollForBatch('${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', '${safeRoleJs}')">
+            <button type="button" class="btn btn-primary btn-sm" style="flex: 1; width: 100%; padding: 5px 8px; font-size: 11px; font-weight: 700;" onclick="openEnrollForBatch('${escapeJsSingleQuoteArg(perms.targetBatch || '')}', '${safeRoleJs}')">
               <i class="fa-solid fa-graduation-cap"></i> Enroll
             </button>
           </div>
@@ -3696,7 +3699,7 @@ export function renderWords(debounced = false, preserveWindow = false) {
           <span class="subtab-badge" style="font-size: 9.5px; padding: 1px 6px; margin-left:auto;">${escapeHtml(w.Category || 'General')}</span>
           ${typeof window.renderSaveBookmarkButtonHtml === 'function' ? window.renderSaveBookmarkButtonHtml('words', w.ID || w.id) : ''}
         </div>
-        <strong style="font-size: 13px; margin-bottom: 3px; line-height: 1.32; min-height: 34px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; position: relative; z-index: 1; color: var(--secondary);">${safeTitle}</strong>
+        <strong style="font-size: 13px; margin-bottom: 3px; line-height: 1.32; min-height: 34px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; position: relative; z-index: 1; color: var(--secondary);">${safeTitleHtml}</strong>
         ${wordBatchMetaHtml}
         ${actionBtnHtml}
       `;
@@ -6065,7 +6068,7 @@ export async function submitStenoTest(event) {
   const staminaFinalWords = is5StrokeForStamina ? Number((submitTypedCharsCount / 5).toFixed(1)) : submitTypedWordsCount;
   finalizeTypingStaminaSummary(staminaFinalWords, submitTypedCharsCount, timeElapsedSeconds, [activeAttemptToken], submissionTimeFormatted);
 
-  const adminDurationMins = Math.max(1, parseFloat(portalState.testDurationMinutes || rules.timeLimit || 5));
+  const adminDurationMins = Math.max(1, parseFloat(portalState.testDurationMinutes || rules.timeLimit) || 5);
 
   let paraNotChangedCount = 0;
   if (rules.ignoreParagraphChange === 'no') {

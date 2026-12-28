@@ -151,7 +151,7 @@ function renderPlanIncludedBooksSelectorHtml(prefixCls, selectedBooks) {
     ...missingManual.map((m) => ({ bookId: m.bookId, title: m.title, formatType: 'both', stockQty: 0, virtualAvailable: true }))
   ];
   return `
-    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:8px;">
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap:8px;">
       ${combined.map((bk) => {
         const sel = selectedById[bk.bookId.toLowerCase()];
         const isChecked = Boolean(sel);
@@ -1112,9 +1112,9 @@ window.renderDashboardExpiryRenewalAlert = function () {
         ? `Expires Today (${formattedValidUntil})`
         : `Expires in ${primary.daysLeft} day${primary.daysLeft === 1 ? '' : 's'} (${formattedValidUntil})`;
 
-    const safeType = escapeHtml(primary.feeType).replace(/'/g, "\\'");
-    const safeBatch = escapeHtml(primary.batchName).replace(/'/g, "\\'");
-    const safePlan = escapeHtml(primary.planName).replace(/'/g, "\\'");
+    const safeType = escapeJsSingleQuoteArg(primary.feeType);
+    const safeBatch = escapeJsSingleQuoteArg(primary.batchName);
+    const safePlan = escapeJsSingleQuoteArg(primary.planName);
 
     banner.style.display = 'block';
     banner.innerHTML = `
@@ -1559,7 +1559,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             <div style="font-size:11.5px; font-weight:800; color:var(--secondary); margin-bottom:8px;"><i class="fa-solid fa-ticket" style="color:#059669;"></i> Active Promo Coupons (Click Copy and apply at checkout)</div>
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap:8px;">
               ${activeCoupons.map((cp) => {
-                const safeCode = escapeHtml(cp.code).replace(/'/g, "\\'");
+                const safeCode = escapeJsSingleQuoteArg(cp.code);
                 const discText = cp.discountType === 'PERCENT' ? `${cp.value}% OFF` : `₹${Number(cp.value || 0).toLocaleString('en-IN')} OFF`;
                 const scopeText = cp.appliesTo === 'MEMBER' ? 'Member Plans' : (cp.appliesTo === 'BATCH' ? (cp.targetBatches?.length ? cp.targetBatches.join(', ') : 'Batch Plans') : 'All Paid Plans');
                 const expText = cp.validUntil ? `Valid till ${formatReadableFeeDate(cp.validUntil)}` : 'No expiry';
@@ -1632,11 +1632,11 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       const batchInfo = resolvePlanIncludedBatches(mp, allBatchNames);
       const tierTheme = memberTierThemes[mIdx % memberTierThemes.length];
       const fullFirstTitle = opts.length > 1 ? `${mp.name} — ${firstOpt.label}` : mp.name;
-      const safeFullTitle = escapeHtml(fullFirstTitle).replace(/'/g, "\\'");
-      const safeMainName = escapeHtml(mp.name).replace(/'/g, "\\'");
-      const safeCycle = escapeHtml(firstOpt.cycle || firstOpt.label).replace(/'/g, "\\'");
-      const safeScope = escapeHtml(mp.accessScope || 'ALL_PAST_CURRENT_UPCOMING').replace(/'/g, "\\'");
-      const safeIncBatches = escapeHtml(mp.includedBatches || '').replace(/'/g, "\\'");
+      const safeFullTitle = escapeJsSingleQuoteArg(fullFirstTitle);
+      const safeMainName = escapeJsSingleQuoteArg(mp.name);
+      const safeCycle = escapeJsSingleQuoteArg(firstOpt.cycle || firstOpt.label);
+      const safeScope = escapeJsSingleQuoteArg(mp.accessScope || 'ALL_PAST_CURRENT_UPCOMING');
+      const safeIncBatches = escapeJsSingleQuoteArg(mp.includedBatches || '');
       const cleanFirstNote = formatCleanPlanCopy(firstOpt.note || mp.description || '');
       return `
         <div class="rp-plan-card is-member-tier" data-plan-category="member" data-buy-member-card="${mIdx}" data-plan-title="${escapeHtml(String(mp.name || '').toLowerCase())}" data-min-price="${minOptPrice}" data-sort-order="${mIdx}" style="--plan-accent:${tierTheme.accent}; --plan-gradient:${tierTheme.gradient};">
@@ -1887,11 +1887,11 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         const effModsSet = new Set(effMods);
         const pendingMemberReq = window.getPendingFeeRequestForTarget('member', 'ALL_BATCHES', mp.name);
         const fullFirstTitle = opts.length > 1 ? `${mp.name} — ${firstOpt.label}` : mp.name;
-        const safeFullTitle = escapeHtml(fullFirstTitle).replace(/'/g, "\\'");
-        const safeMainName = escapeHtml(mp.name).replace(/'/g, "\\'");
-        const safeCycle = escapeHtml(firstOpt.cycle || firstOpt.label).replace(/'/g, "\\'");
-        const safeScope = escapeHtml(mp.accessScope || 'ALL_PAST_CURRENT_UPCOMING').replace(/'/g, "\\'");
-        const safeIncBatches = escapeHtml(mp.includedBatches || '').replace(/'/g, "\\'");
+        const safeFullTitle = escapeJsSingleQuoteArg(fullFirstTitle);
+        const safeMainName = escapeJsSingleQuoteArg(mp.name);
+        const safeCycle = escapeJsSingleQuoteArg(firstOpt.cycle || firstOpt.label);
+        const safeScope = escapeJsSingleQuoteArg(mp.accessScope || 'ALL_PAST_CURRENT_UPCOMING');
+        const safeIncBatches = escapeJsSingleQuoteArg(mp.includedBatches || '');
         const cyclesHtml = opts.map((o) => {
           const savePct = computeCycleSavingsPercent(o, opts);
           return `<div class="tabular-nums">${escapeHtml(formatCleanPlanCopy(o.label || o.cycle))}: <strong>${Number(o.amount || 0) > 0 ? '₹' + Number(o.amount || 0).toLocaleString('en-IN') : '₹0'}</strong> <span style="color:var(--text-muted);">(${o.validityDays}d)</span>${savePct > 0 ? ` <span class="rp-cycle-save-pill">Save ${savePct}%</span>` : ''}</div>`;
@@ -2225,8 +2225,8 @@ export function renderStudentInstallmentTrackerBanner() {
           const remBalNum = Math.max(0, Number(b?.remainingBalance || 0) || 0);
           const valDaysNum = Math.max(0, Number(b?.validityDays || 0) || 0);
           const pct = totalFeeNum > 0 ? Math.min(100, Math.round((totalPaidNum / totalFeeNum) * 100)) : 50;
-          const safeB = escapeHtml(b?.batchName || '').replace(/'/g, "\\'");
-          const safeP = escapeHtml(b?.planName || '').replace(/'/g, "\\'");
+          const safeB = escapeJsSingleQuoteArg(b?.batchName || '');
+          const safeP = escapeJsSingleQuoteArg(b?.planName || '');
           return `
             <div class="rp-installment-bar">
               <div style="flex:1; min-width:min(100%, 220px);">
@@ -2335,7 +2335,7 @@ export function renderStudentFeeHistoryRowsOnly() {
 
     tbody.innerHTML = filtered.map((r) => {
       const receiptNo = String(r.ReceiptNo || r.ReceiptID || '-');
-      const safeRid = escapeHtml(receiptNo).replace(/'/g, "\\'");
+      const safeRid = escapeJsSingleQuoteArg(receiptNo);
       const isMem = String(r.FeeType || '').toLowerCase().includes('member');
       const planTitle = r.PlanName || (isMem ? 'Member Pass' : (r.Batch || 'Batch Fee'));
       const batchSub = isMem ? 'Membership Tier' : (r.Batch || 'Batch');
@@ -2941,7 +2941,7 @@ window.renderProfileFeesSection = async function (forceRefresh = false) {
     const enrolledCardsHtml = userBatches.map((batchName, idx) => {
       const bStr = String(batchName || '').trim();
       const isFreeTrail = bStr.toLowerCase() === 'rp-trail';
-      const safeB = escapeHtml(bStr).replace(/'/g, "\\'");
+      const safeB = escapeJsSingleQuoteArg(bStr);
       const grad = cardGradients[idx % cardGradients.length];
       const balInfo = installmentMap[bStr];
       const hasBalanceDue = balInfo && Number(balInfo.remainingBalance || 0) > 0;
@@ -3156,7 +3156,7 @@ export function buildCheckoutAvailableCouponsHtml(cfg, feeType, couponBaseAmt, t
         <div style="font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Available Active Coupons (${activeCoupons.length}) — Tap to Apply</div>
         <div style="display:flex; flex-wrap:wrap; gap:6px;">
           ${activeCoupons.map((cp) => {
-            const safeCode = escapeHtml(cp.code).replace(/'/g, "\\'");
+            const safeCode = escapeJsSingleQuoteArg(cp.code);
             const borderCol = cp.eligibleNow ? 'rgba(16,185,129,0.45)' : 'var(--border)';
             const bgCol = cp.eligibleNow ? 'rgba(16,185,129,0.08)' : 'var(--background)';
             const batchHint = Array.isArray(cp.targetBatches) && cp.targetBatches.length > 0
@@ -3345,7 +3345,7 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
         <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('${targetPanelId}').style.display='none'"><i class="fa-solid fa-xmark"></i> Close</button>
       </div>
 
-      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:18px; align-items:start;">
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap:18px; align-items:start;">
         <div id="checkout-qr-column" style="display:flex; flex-direction:column; align-items:center; gap:10px; padding:14px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
           <img id="checkout-qr-img" src="${escapeHtml(initialQrSrc)}" alt="UPI Payment QR Code" style="display:${initialQrSrc && !isInitiallyZero ? 'block' : 'none'}; width:196px; height:196px; object-fit:contain; border-radius:8px; border:1px solid var(--border); background:#fff; padding:6px;">
           <div id="checkout-upi-payee-meta" style="display:${isInitiallyZero ? 'none' : 'block'}; text-align:center;">
@@ -4715,7 +4715,7 @@ export function renderAdminFeeBuildersOnly() {
             <span style="font-size:12px; color:var(--text-muted); font-weight:700;">Configure / Edit Batch Pricing:</span>
             ${allAvailableBatches.map((bName) => {
               const count = (_adminFeeBuilderState.batchPlans[bName] || []).length;
-              const safeB = escapeHtml(bName).replace(/'/g, "\\'");
+              const safeB = escapeJsSingleQuoteArg(bName);
               return `<button type="button" class="btn btn-secondary btn-sm" style="min-height:30px; font-size:11.5px;" onclick="window.focusEditAdminFeePlan('batch', '${safeB}')"><i class="fa-solid fa-pen-to-square"></i> ${escapeHtml(bName)} <span class="mono-num" style="opacity:0.75;">(${count})</span></button>`;
             }).join('')}
           </div>
@@ -4939,7 +4939,7 @@ export function renderAdminLedgerRowsOnly() {
 
     tbody.innerHTML = pageRows.map((r) => {
       const receiptNo = String(r.ReceiptNo || r.ReceiptID || '-');
-      const safeRid = escapeHtml(receiptNo).replace(/'/g, "\\'");
+      const safeRid = escapeJsSingleQuoteArg(receiptNo);
       const stName = r.StudentName || r.UserName || r.UserID || '-';
       const isMem = String(r.FeeType || '').toLowerCase().includes('member');
       const rawPlanName = String(r.PlanName || '').trim();
@@ -5159,14 +5159,14 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
     const pendingQueueHtml = pendingRows.length > 0
       ? pendingRows.map((r, pIdx) => {
           const rid = String(r.ReceiptNo || r.ReceiptID || '');
-          const safeRid = escapeHtml(rid).replace(/'/g, "\\'");
+          const safeRid = escapeJsSingleQuoteArg(rid);
           const uid = String(r.UserID || '');
-          const safeUid = escapeHtml(uid).replace(/'/g, "\\'");
+          const safeUid = escapeJsSingleQuoteArg(uid);
           const stName = r.StudentName || r.UserName || uid;
-          const safeName = escapeHtml(stName).replace(/'/g, "\\'");
+          const safeName = escapeJsSingleQuoteArg(stName);
           const isMem = String(r.FeeType || '').toLowerCase().includes('member');
           const planLabel = r.PlanName || (isMem ? 'Member Plan' : (r.Batch || 'Batch Fee'));
-          const safePlan = escapeHtml(planLabel).replace(/'/g, "\\'");
+          const safePlan = escapeJsSingleQuoteArg(planLabel);
           const vDays = Number(r.ValidityDays || (isMem ? 365 : 90)) || 90;
           const instLabel = String(r.InstallmentLabel || r.InstallmentNo || 'Full Payment').trim();
           const couponCode = String(r.CouponCode || '').trim();

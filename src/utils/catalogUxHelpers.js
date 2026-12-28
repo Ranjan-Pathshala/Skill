@@ -34,6 +34,11 @@ function _safeReadJson(key, fallback) {
   }
 }
 
+function _safeReadObject(key) {
+  const parsed = _safeReadJson(key, {});
+  return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+}
+
 function _safeWriteJson(key, value) {
   try {
     if (typeof localStorage !== 'undefined') {
@@ -125,7 +130,8 @@ export function toggleCatalogItemSaved(tabKey, itemId, btnEl) {
   if (String(tabKey || '').toLowerCase().trim() === 'words') {
     const wordsSavedBtn = document.getElementById('words-saved-toggle-btn');
     if (wordsSavedBtn) {
-      const savedCnt = _safeReadJson(SAVED_KEY, []).filter((k) => String(k || '').startsWith('words:')).length;
+      const savedArr = _safeReadJson(SAVED_KEY, []);
+      const savedCnt = Array.isArray(savedArr) ? savedArr.filter((k) => String(k || '').startsWith('words::')).length : 0;
       wordsSavedBtn.innerHTML = `<i class="fa-solid fa-bookmark"></i> Saved${savedCnt > 0 ? ` (${savedCnt})` : ''}`;
     }
   }
@@ -143,14 +149,14 @@ export function renderSaveBookmarkButtonHtml(tabKey, itemId) {
 }
 
 export function isSavedOnlyFilterActive(tabKey) {
-  const map = _safeReadJson(SAVED_FILTER_KEY, {});
-  return Boolean(map && map[String(tabKey || '').toLowerCase().trim()]);
+  const map = _safeReadObject(SAVED_FILTER_KEY);
+  return Boolean(map[String(tabKey || '').toLowerCase().trim()]);
 }
 
 export function toggleSavedOnlyFilter(tabKey, btnEl) {
   const key = String(tabKey || '').toLowerCase().trim();
-  const map = _safeReadJson(SAVED_FILTER_KEY, {});
-  const next = !Boolean(map && map[key]);
+  const map = _safeReadObject(SAVED_FILTER_KEY);
+  const next = !Boolean(map[key]);
   map[key] = next;
   _safeWriteJson(SAVED_FILTER_KEY, map);
   if (btnEl) {
@@ -164,14 +170,14 @@ export function toggleSavedOnlyFilter(tabKey, btnEl) {
  * #1 UNATTEMPTED-ONLY FILTER TOGGLE
  * ========================================================= */
 export function isUnattemptedOnlyFilterActive(tabKey) {
-  const map = _safeReadJson(UNATTEMPTED_KEY, {});
-  return Boolean(map && map[String(tabKey || '').toLowerCase().trim()]);
+  const map = _safeReadObject(UNATTEMPTED_KEY);
+  return Boolean(map[String(tabKey || '').toLowerCase().trim()]);
 }
 
 export function toggleUnattemptedOnlyFilter(tabKey, btnEl) {
   const key = String(tabKey || '').toLowerCase().trim();
-  const map = _safeReadJson(UNATTEMPTED_KEY, {});
-  const next = !Boolean(map && map[key]);
+  const map = _safeReadObject(UNATTEMPTED_KEY);
+  const next = !Boolean(map[key]);
   map[key] = next;
   _safeWriteJson(UNATTEMPTED_KEY, map);
   if (btnEl) {
@@ -183,10 +189,10 @@ export function toggleUnattemptedOnlyFilter(tabKey, btnEl) {
 
 export function clearExtraCatalogToggleFilters(tabKey) {
   const key = String(tabKey || '').toLowerCase().trim();
-  const uMap = _safeReadJson(UNATTEMPTED_KEY, {});
-  if (uMap && uMap[key]) { uMap[key] = false; _safeWriteJson(UNATTEMPTED_KEY, uMap); }
-  const sMap = _safeReadJson(SAVED_FILTER_KEY, {});
-  if (sMap && sMap[key]) { sMap[key] = false; _safeWriteJson(SAVED_FILTER_KEY, sMap); }
+  const uMap = _safeReadObject(UNATTEMPTED_KEY);
+  if (uMap[key]) { uMap[key] = false; _safeWriteJson(UNATTEMPTED_KEY, uMap); }
+  const sMap = _safeReadObject(SAVED_FILTER_KEY);
+  if (sMap[key]) { sMap[key] = false; _safeWriteJson(SAVED_FILTER_KEY, sMap); }
   syncExtraFilterButtonsUI(key);
 }
 
@@ -291,15 +297,15 @@ export function renderMobileActiveFilterChips(tabKey) {
   if (key === 'words') {
     subVal = document.getElementById('words-category-filter')?.value || 'ALL';
     if (subVal && subVal !== 'ALL') {
-      chips.push({ label: subVal, action: `var c=document.getElementById('words-category-filter');if(c){c.value='ALL';}window.renderWords&&window.renderWords();` });
+      chips.push({ label: subVal, action: `var c=document.getElementById('words-category-filter');if(c){c.value='ALL';}if(window.portalState){window.portalState.selectedCategoryFilter='ALL';}window.renderWords&&window.renderWords();` });
     }
     if (portalState.selectedAlphabet && portalState.selectedAlphabet !== 'ALL') {
-      chips.push({ label: `Letter: ${portalState.selectedAlphabet}`, action: `window.portalState.selectedAlphabet='ALL';document.querySelectorAll('#alphabet-bar .alpha-btn').forEach(function(b){b.classList.toggle('active',(b.textContent||'').trim().toUpperCase()==='ALL');});window.renderWords&&window.renderWords();` });
+      chips.push({ label: `Letter: ${portalState.selectedAlphabet}`, action: `if(window.portalState){window.portalState.selectedAlphabet='ALL';}document.querySelectorAll('#alphabet-bar .alpha-btn').forEach(function(b){b.classList.toggle('active',(b.textContent||'').trim().toUpperCase()==='ALL');});window.renderWords&&window.renderWords();` });
     }
   } else if (key === 'learningtyping') {
     subVal = String(window.__activeLearningPassagesSubtab || 'ALL');
     if (subVal !== 'ALL') {
-      chips.push({ label: subVal, action: `window.__activeLearningPassagesSubtab='ALL';window.renderLearningUploadedExercisesGrid&&window.renderLearningUploadedExercisesGrid();` });
+      chips.push({ label: subVal, action: `window.__activeLearningPassagesSubtab='ALL';document.querySelectorAll('#learning-passages-subtabs .subtab-pill').forEach(function(b){b.classList.toggle('active',(b.textContent||'').trim().toUpperCase()==='ALL');});window.renderLearningUploadedExercisesGrid&&window.renderLearningUploadedExercisesGrid();` });
     }
   } else if (key === 'cbttest') {
     subVal = String(window.__activeCbtCategoryFilter || portalState.currentSubtabFilter?.cbttest || 'ALL');
@@ -318,8 +324,8 @@ export function renderMobileActiveFilterChips(tabKey) {
   }
   host.style.display = '';
   host.innerHTML = chips.map((c) => (
-    `<button type="button" class="rp-active-filter-chip" onclick="${c.action}" aria-label="Remove filter ${escapeHtml(c.label)}"><span>${escapeHtml(c.label)}</span><span aria-hidden="true">&times;</span></button>`
-  )).join('') + (chips.length >= 2 ? `<button type="button" class="rp-active-filter-chip is-clear-all" onclick="window.resetCatalogFilters&&window.resetCatalogFilters('${key}')">Clear all</button>` : '');
+    `<button type="button" class="rp-active-filter-chip" onclick="${escapeHtml(c.action)}" aria-label="Remove filter ${escapeHtml(c.label)}"><span>${escapeHtml(c.label)}</span><span aria-hidden="true">&times;</span></button>`
+  )).join('') + (chips.length >= 2 ? `<button type="button" class="rp-active-filter-chip is-clear-all" onclick="window.resetCatalogFilters&&window.resetCatalogFilters('${escapeHtml(key)}')">Clear all</button>` : '');
 }
 
 /* =========================================================
