@@ -61,6 +61,7 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'saveStaffSecuritySettings',
   'revokeUnpaidStaffBatches',
   'resolveOverdueStaffShift',
+  'getTeamAccountabilitySummary',
 ]);
 
 /**

@@ -426,7 +426,10 @@ var WRITE_ACTIONS = {
   'queuePeriodicStudentReports': true,
   'processEmailQueueBatch': true,
   'saveShiftHandoverNote': true,
-  'saveStudentFxPrefs': true
+  'saveStudentFxPrefs': true,
+  'acceptStaffConfidentialityPledge': true,
+  'claimCopyForReview': true,
+  'releaseCopyReviewClaim': true
 };
 
 var _rpPostLockTasks = [];
@@ -689,7 +692,8 @@ function dispatchPortalAction(action, payload) {
       'getSheetHealthStats': true,
       'checkMediaLinksHealth': true,
       'saveShiftHandoverNote': true,
-      'getShiftHandoverNotes': true
+      'getShiftHandoverNotes': true,
+      'getTeamAccountabilitySummary': true
     };
     var SUPERADMIN_ONLY_ACTIONS = {
       'createSpreadsheetBackup': true,
@@ -714,7 +718,8 @@ function dispatchPortalAction(action, payload) {
       'saveBookCoupons': true,
       'manageSubtab': true,
       'revokeUnpaidStaffBatches': true,
-      'resolveOverdueStaffShift': true
+      'resolveOverdueStaffShift': true,
+      'getTeamAccountabilitySummary': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
       'updateProfile': true,
@@ -1370,6 +1375,21 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'getShiftHandoverNotes':
         response = handleGetShiftHandoverNotes(payload);
+        break;
+      case 'acceptStaffConfidentialityPledge':
+        response = handleAcceptStaffConfidentialityPledge(payload);
+        break;
+      case 'getStaffConfidentialityPledge':
+        response = handleGetStaffConfidentialityPledge(payload);
+        break;
+      case 'claimCopyForReview':
+        response = handleClaimCopyForReview(payload);
+        break;
+      case 'releaseCopyReviewClaim':
+        response = handleReleaseCopyReviewClaim(payload);
+        break;
+      case 'getTeamAccountabilitySummary':
+        response = handleGetTeamAccountabilitySummary(payload);
         break;
       case 'staffCheckInOut':
         response = handleStaffCheckInOut(payload);
@@ -29186,7 +29206,13 @@ function parseAdminPermissionSubtabsServer_(rawPerms) {
       up.indexOf('MAT_MEMBER=') === 0 ||
       up.indexOf('MAT_MEMBER_SECS=') === 0 ||
       up.indexOf('MAT_BATCHES=') === 0 ||
-      up.indexOf('MAT_BLOCKED=') === 0
+      up.indexOf('MAT_BLOCKED=') === 0 ||
+      up.indexOf('DUTY_UPLOAD_STAFF=') === 0 ||
+      up.indexOf('DUTY_MONITOR_COPY=') === 0 ||
+      up.indexOf('REQUIRE_DRAFT_APPROVAL=') === 0 ||
+      up.indexOf('ALLOW_STUDENT_PII=') === 0 ||
+      up.indexOf('DUTY_FREE_ACCESS=') === 0 ||
+      up.indexOf('DUTY_PAUSED=') === 0
     ) {
       continue;
     }
@@ -30477,6 +30503,342 @@ function pruneOldResolvedShorthandPadMedia_(retentionDays) {
   } catch (_padCleanErr) {}
   return cleaned;
 }
+
+// ============================================================================
+// MULTI-ROLE DUTY GOVERNANCE: PLEDGE, COPY CLAIM LOCKS & OWNER ACCOUNTABILITY
+// ============================================================================
+var RP_STAFF_PLEDGE_VERSION_ = '2026.1';
+var RP_COPY_CLAIM_LOCK_MS_ = 30 * 60 * 1000;
+var RP_COPY_EDIT_LOCK_MS_ = 2 * 60 * 60 * 1000;
+
+function readJsonPropMap_(propKey) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var raw = props ? String(props.getProperty(propKey) || '').trim() : '';
+    if (!raw) return {};
+    var parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch (_jpErr) {
+    return {};
+  }
+}
+
+function writeJsonPropMap_(propKey, obj) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    if (!props) return false;
+    var serialized = JSON.stringify(obj || {});
+    if (serialized.length > 8500) {
+      var keys = Object.keys(obj || {});
+      while (serialized.length > 8000 && keys.length > 1) {
+        var drop = keys.shift();
+        delete obj[drop];
+        serialized = JSON.stringify(obj);
+      }
+    }
+    props.setProperty(propKey, serialized);
+    return true;
+  } catch (_wpErr) {
+    return false;
+  }
+}
+
+function parseDutyFlagsServer_(rawPerms) {
+  var out = {
+    dutyUploadStaff: false,
+    dutyMonitorCopy: false,
+    requireDraftApproval: false,
+    allowStudentPii: false,
+    dutyFreeAccess: false,
+    dutyPaused: false
+  };
+  var str = String(rawPerms || '').trim();
+  if (!str) return out;
+  var segs = str.split(';');
+  for (var i = 0; i < segs.length; i++) {
+    var clean = String(segs[i] || '').trim();
+    var eq = clean.indexOf('=');
+    if (eq <= 0) continue;
+    var k = clean.slice(0, eq).trim().toUpperCase();
+    var v = clean.slice(eq + 1).trim().toLowerCase();
+    var flag = (v === '1' || v === 'true' || v === 'yes' || v === 'on');
+    if (k === 'DUTY_UPLOAD_STAFF') out.dutyUploadStaff = flag;
+    else if (k === 'DUTY_MONITOR_COPY') out.dutyMonitorCopy = flag;
+    else if (k === 'REQUIRE_DRAFT_APPROVAL') out.requireDraftApproval = flag;
+    else if (k === 'ALLOW_STUDENT_PII') out.allowStudentPii = flag;
+    else if (k === 'DUTY_FREE_ACCESS') out.dutyFreeAccess = flag;
+    else if (k === 'DUTY_PAUSED') out.dutyPaused = flag;
+  }
+  return out;
+}
+
+function resolveUserDutyAccessServer_(userId, verifiedRole) {
+  var roleLow = String(verifiedRole || 'user').toLowerCase().trim();
+  var uid = String(userId || '').trim();
+  var rawPerms = '';
+  var userEmail = '';
+  var isListedMonitor = false;
+  try {
+    var users = getSheetData('USERS') || [];
+    for (var i = 0; i < users.length; i++) {
+      if (String(users[i].UserID || '').trim() === uid) {
+        rawPerms = String(users[i].AdminPermissions || '');
+        userEmail = String(users[i].Email || '').toLowerCase().trim();
+        break;
+      }
+    }
+    var settingsRows = getSheetData('SETTINGS') || [];
+    var monMap = parseBatchMonitorsSettings(settingsRows) || {};
+    var uidLow = uid.toLowerCase();
+    for (var bKey in monMap) {
+      if (!Object.prototype.hasOwnProperty.call(monMap, bKey)) continue;
+      var entries = Array.isArray(monMap[bKey]) ? monMap[bKey] : [monMap[bKey]];
+      for (var ei = 0; ei < entries.length; ei++) {
+        var en = entries[ei];
+        if (!en) continue;
+        if (typeof en === 'string' && en.trim().toLowerCase() === uidLow) {
+          isListedMonitor = true;
+          break;
+        }
+        var enUid = String(en.userId || en.UserID || '').trim().toLowerCase();
+        var enMail = String(en.email || en.Email || '').trim().toLowerCase();
+        if ((uidLow && enUid === uidLow) || (userEmail && enMail && enMail === userEmail)) {
+          isListedMonitor = true;
+          break;
+        }
+      }
+      if (isListedMonitor) break;
+    }
+  } catch (_duErr) {}
+  var flags = parseDutyFlagsServer_(rawPerms);
+  var isSuper = roleLow === 'superadmin';
+  var isPaused = !isSuper && flags.dutyPaused;
+  return {
+    role: roleLow,
+    email: userEmail,
+    flags: flags,
+    isSuperadmin: isSuper,
+    isPaused: isPaused,
+    canUploadStaff: isSuper || (!isPaused && (roleLow === 'admin' || flags.dutyUploadStaff)),
+    canCheckCopy: isSuper || (!isPaused && (roleLow === 'admin' || flags.dutyMonitorCopy || isListedMonitor))
+  };
+}
+
+function handleGetStaffConfidentialityPledge(payload) {
+  var uid = String((payload && payload._verifiedUserId) || '').trim();
+  if (!uid) return { success: false, unauthorized: true, message: 'Sign in required.' };
+  var map = readJsonPropMap_('RP_STAFF_PLEDGE_LOG_V1');
+  var rec = map[uid] || null;
+  var isCurrent = Boolean(rec && String(rec.version || '') === RP_STAFF_PLEDGE_VERSION_ && rec.acceptedAt);
+  return {
+    success: true,
+    currentVersion: RP_STAFF_PLEDGE_VERSION_,
+    accepted: isCurrent,
+    record: rec
+  };
+}
+
+function handleAcceptStaffConfidentialityPledge(payload) {
+  payload = payload || {};
+  var uid = String(payload._verifiedUserId || '').trim();
+  var role = String(payload._verifiedRole || 'user').toLowerCase().trim();
+  if (!uid) return { success: false, unauthorized: true, message: 'Sign in required.' };
+  var access = resolveUserDutyAccessServer_(uid, role);
+  if (!access.canUploadStaff && !access.canCheckCopy) {
+    return {
+      success: false,
+      unauthorized: true,
+      message: 'Only assigned Staff Uploaders, Batch Monitors, Admins, or the Owner need to sign this pledge.'
+    };
+  }
+  var nowIso = new Date().toISOString();
+  var map = readJsonPropMap_('RP_STAFF_PLEDGE_LOG_V1');
+  var rec = {
+    userId: uid,
+    name: sanitizeInput(String(payload.actorName || payload.requesterName || uid)).slice(0, 80),
+    role: role,
+    version: RP_STAFF_PLEDGE_VERSION_,
+    acceptedAt: nowIso
+  };
+  map[uid] = rec;
+  writeJsonPropMap_('RP_STAFF_PLEDGE_LOG_V1', map);
+  try {
+    handleLogActivity({
+      userId: uid,
+      userName: rec.name,
+      activityType: 'STAFF_PLEDGE_ACCEPTED',
+      details: 'Accepted online confidentiality & student-privacy pledge v' + RP_STAFF_PLEDGE_VERSION_
+    });
+  } catch (_plLogErr) {}
+  return { success: true, accepted: true, currentVersion: RP_STAFF_PLEDGE_VERSION_, record: rec, message: 'Confidentiality pledge recorded.' };
+}
+
+function handleClaimCopyForReview(payload) {
+  payload = payload || {};
+  var uid = String(payload._verifiedUserId || '').trim();
+  var role = String(payload._verifiedRole || 'user').toLowerCase().trim();
+  var padId = sanitizeInput(String(payload.padId || payload.copyId || '').trim()).slice(0, 80);
+  if (!uid || !padId) return { success: false, message: 'Copy ID and login are required.' };
+
+  var access = resolveUserDutyAccessServer_(uid, role);
+  if (!access.canCheckCopy) {
+    return {
+      success: false,
+      unauthorized: true,
+      message: access.isPaused
+        ? 'Your copy-checking duty access is currently paused by the Owner.'
+        : 'Only assigned Batch Monitors, Admins, or the Owner can claim copies for review.'
+    };
+  }
+
+  var targetUid = '';
+  var targetEmail = '';
+  var reviewStatus = '';
+  var reviewedAtMs = 0;
+  try {
+    var pads = getSheetData('SHORTHAND_PADS') || [];
+    for (var i = 0; i < pads.length; i++) {
+      var pid = String(pads[i].PadID || pads[i].ID || '').trim();
+      if (pid === padId) {
+        targetUid = String(pads[i].UserID || '').trim();
+        targetEmail = String(pads[i].Email || '').toLowerCase().trim();
+        reviewStatus = String(pads[i].ReviewStatus || '').toUpperCase().trim();
+        var revRaw = pads[i].ReviewedAt;
+        if (revRaw) reviewedAtMs = revRaw instanceof Date ? revRaw.getTime() : (Date.parse(String(revRaw)) || 0);
+        break;
+      }
+    }
+  } catch (_pdErr) {}
+
+  if (!access.isSuperadmin) {
+    if ((targetUid && targetUid.toLowerCase() === uid.toLowerCase()) ||
+        (access.email && targetEmail && targetEmail === access.email)) {
+      return { success: false, message: 'Self-check blocked: you cannot claim or review your own uploaded copy.' };
+    }
+    var isResolved = (reviewStatus === 'REVIEWED' || reviewStatus === 'APPROVED' || reviewStatus === 'REJECTED');
+    if (isResolved && reviewedAtMs > 0 && (Date.now() - reviewedAtMs > RP_COPY_EDIT_LOCK_MS_)) {
+      return { success: false, message: 'Review edit window (2 hours) has closed. Ask the Owner to reopen if needed.' };
+    }
+  }
+
+  var claims = readJsonPropMap_('RP_COPY_REVIEW_CLAIMS_V1');
+  var existing = claims[padId];
+  var nowMs = Date.now();
+  if (!access.isSuperadmin && existing && existing.claimedBy && String(existing.claimedBy).toLowerCase() !== uid.toLowerCase()) {
+    var ageMs = nowMs - Number(existing.claimedAtMs || 0);
+    if (ageMs < RP_COPY_CLAIM_LOCK_MS_) {
+      var minsLeft = Math.max(1, Math.ceil((RP_COPY_CLAIM_LOCK_MS_ - ageMs) / 60000));
+      return {
+        success: false,
+        claimedByOther: true,
+        message: 'Copy is locked by ' + (existing.claimedByName || 'another monitor') + ' (' + minsLeft + ' min left).'
+      };
+    }
+  }
+
+  claims[padId] = {
+    padId: padId,
+    claimedBy: uid,
+    claimedByName: sanitizeInput(String(payload.actorName || payload.requesterName || uid)).slice(0, 60),
+    claimedAtMs: nowMs,
+    expiresAtMs: nowMs + RP_COPY_CLAIM_LOCK_MS_
+  };
+  writeJsonPropMap_('RP_COPY_REVIEW_CLAIMS_V1', claims);
+  return { success: true, claim: claims[padId], message: 'Copy locked for your review for 30 minutes.' };
+}
+
+function handleReleaseCopyReviewClaim(payload) {
+  payload = payload || {};
+  var uid = String(payload._verifiedUserId || '').trim();
+  var role = String(payload._verifiedRole || 'user').toLowerCase().trim();
+  var padId = sanitizeInput(String(payload.padId || payload.copyId || '').trim()).slice(0, 80);
+  if (!uid || !padId) return { success: false, message: 'Copy ID and login are required.' };
+
+  var claims = readJsonPropMap_('RP_COPY_REVIEW_CLAIMS_V1');
+  var existing = claims[padId];
+  if (!existing) return { success: true, message: 'No active claim lock found.' };
+  if (role !== 'superadmin' && String(existing.claimedBy || '').toLowerCase() !== uid.toLowerCase()) {
+    return { success: false, unauthorized: true, message: 'Only the monitor holding this lock or the Owner can release it.' };
+  }
+  delete claims[padId];
+  writeJsonPropMap_('RP_COPY_REVIEW_CLAIMS_V1', claims);
+  return { success: true, message: 'Copy review lock released.' };
+}
+
+function handleGetTeamAccountabilitySummary(payload) {
+  var days = Math.min(90, Math.max(1, parseInt((payload && payload.windowDays) || 30, 10) || 30));
+  var cutoffMs = Date.now() - days * 86400000;
+  var map = {};
+
+  function ensureActor(idRaw, nameRaw) {
+    var id = String(idRaw || 'unknown').trim() || 'unknown';
+    var key = id.toLowerCase();
+    if (!map[key]) {
+      map[key] = {
+        actorId: id,
+        actorName: String(nameRaw || id).trim() || id,
+        uploadsCount: 0,
+        copiesCheckedCount: 0,
+        lastActiveIso: '',
+        pledgeAccepted: false
+      };
+    }
+    return map[key];
+  }
+
+  try {
+    var mats = getSheetData('MATERIALS') || [];
+    for (var m = 0; m < mats.length; m++) {
+      var upBy = String(mats[m].UploadedBy || mats[m].CreatedBy || '').trim();
+      if (!upBy || upBy === '-') continue;
+      var tsRaw = mats[m].UploadDate || mats[m].Timestamp || mats[m].Date || '';
+      var tsMs = tsRaw instanceof Date ? tsRaw.getTime() : Date.parse(String(tsRaw || ''));
+      if (!isNaN(tsMs) && tsMs > 0 && tsMs < cutoffMs) continue;
+      var mRow = ensureActor(upBy, mats[m].UploadedByName || upBy);
+      mRow.uploadsCount += 1;
+      var iso = !isNaN(tsMs) && tsMs > 0 ? new Date(tsMs).toISOString() : '';
+      if (iso && (!mRow.lastActiveIso || iso > mRow.lastActiveIso)) mRow.lastActiveIso = iso;
+    }
+  } catch (_mAccErr) {}
+
+  try {
+    var pads = getSheetData('SHORTHAND_PADS') || [];
+    for (var p = 0; p < pads.length; p++) {
+      var st = String(pads[p].ReviewStatus || '').toUpperCase().trim();
+      if (st !== 'REVIEWED' && st !== 'APPROVED' && st !== 'REJECTED') continue;
+      var revBy = String(pads[p].ReviewedBy || '').trim();
+      if (!revBy || revBy === '-') continue;
+      var rRaw = pads[p].ReviewedAt || pads[p].SubmittedAt || '';
+      var rMs = rRaw instanceof Date ? rRaw.getTime() : Date.parse(String(rRaw || ''));
+      if (!isNaN(rMs) && rMs > 0 && rMs < cutoffMs) continue;
+      var pRow = ensureActor(revBy, revBy);
+      pRow.copiesCheckedCount += 1;
+      var rIso = !isNaN(rMs) && rMs > 0 ? new Date(rMs).toISOString() : '';
+      if (rIso && (!pRow.lastActiveIso || rIso > pRow.lastActiveIso)) pRow.lastActiveIso = rIso;
+    }
+  } catch (_pAccErr) {}
+
+  var pledges = readJsonPropMap_('RP_STAFF_PLEDGE_LOG_V1');
+  var rows = [];
+  for (var ak in map) {
+    if (!Object.prototype.hasOwnProperty.call(map, ak)) continue;
+    var item = map[ak];
+    var pl = pledges[item.actorId];
+    item.pledgeAccepted = Boolean(pl && String(pl.version || '') === RP_STAFF_PLEDGE_VERSION_);
+    rows.push(item);
+  }
+  rows.sort(function(a, b) {
+    return (b.uploadsCount + b.copiesCheckedCount) - (a.uploadsCount + a.copiesCheckedCount);
+  });
+
+  return {
+    success: true,
+    windowDays: days,
+    pledgeVersion: RP_STAFF_PLEDGE_VERSION_,
+    rows: rows
+  };
+}
+
 
 
 

@@ -2160,6 +2160,8 @@ const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = 
   getSharedHolidays: { ttlMs: 90000, swrMs: 900000 },
   getServerTrashBin: { ttlMs: 45000, swrMs: 300000 },
   getSharedQuickReplies: { ttlMs: 60000, swrMs: 300000 },
+  getStaffConfidentialityPledge: { ttlMs: 60000, swrMs: 300000 },
+  getTeamAccountabilitySummary: { ttlMs: 60000, swrMs: 300000 },
 };
 
 // User-private writes only invalidate that caller's scoped cache (never stalling other active students)
@@ -2179,6 +2181,9 @@ const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
   'sendScorecardPdf',
   'sendCommunityJoinInvites',
   'recordLiveClassJoin',
+  'acceptStaffConfidentialityPledge',
+  'claimCopyForReview',
+  'releaseCopyReviewClaim',
 ]);
 
 // Student/admin actions that affect shared admin/leaderboard/order/pad views without wiping public stats, sessions, or material catalogs

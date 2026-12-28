@@ -36,6 +36,13 @@ import {
 } from '../utils/onlineOpsHelpers.ts';
 import { evaluateEmailQuotaAlert } from '../utils/uxEnhancements.ts';
 import { computeAdminGroupCounts, getAdminModuleGroup, matchesAdminModuleFilter } from '../utils/navOrganizer.ts';
+import {
+  COPY_CHECK_RUBRIC_TAGS,
+  parseDutyGovernanceFlags,
+  resolveUserMultiRoles,
+  serializeDutyGovernanceFlags,
+  validateOnlineMediaLinkBasic
+} from '../utils/teamDutyGovernance.ts';
 
 const loadShorthandPadsFromServer = (...args) => (typeof window.loadShorthandPadsFromServer === 'function' ? window.loadShorthandPadsFromServer(...args) : undefined);
 
@@ -1305,6 +1312,7 @@ export function triggerAdminRenderer(subTab, isBackgroundRefresh = false) {
     if (typeof window.loadShiftHandoverNotesUI === 'function') {
       try { window.loadShiftHandoverNotesUI(); } catch (_e) {}
     }
+    try { renderTeamCopyRubricChips(); } catch (_e) {}
   }
   if (subTab === 'power-suite') {
     if (typeof window.renderAdminPowerSuite === 'function') {
@@ -7660,6 +7668,49 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
         chk.disabled = (roleLower === 'superadmin');
       });
 
+      // 6. Populate Multi-Role & Duty Governance Controls (Owner Only — visible for ALL roles)
+      const dutyFlags = parseDutyGovernanceFlags(mergedRawPerms);
+      const dutyBox = document.getElementById('superadmin-duty-governance-box');
+      if (dutyBox) dutyBox.style.display = 'block';
+      const setDutyChk = (id, val, dis) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.checked = Boolean(val);
+        el.disabled = Boolean(dis);
+      };
+      const isSuperTarget = roleLower === 'superadmin';
+      setDutyChk('duty-flag-upload-staff', isSuperTarget ? true : dutyFlags.dutyUploadStaff, isSuperTarget);
+      setDutyChk('duty-flag-monitor-copy', isSuperTarget ? true : dutyFlags.dutyMonitorCopy, isSuperTarget);
+      setDutyChk('duty-flag-require-draft', isSuperTarget ? false : dutyFlags.requireDraftApproval, isSuperTarget);
+      setDutyChk('duty-flag-allow-pii', isSuperTarget ? true : dutyFlags.allowStudentPii, isSuperTarget);
+      setDutyChk('duty-flag-free-access', isSuperTarget ? true : dutyFlags.dutyFreeAccess, isSuperTarget);
+      setDutyChk('duty-flag-paused', isSuperTarget ? false : dutyFlags.dutyPaused, isSuperTarget);
+
+      const updateDutyPreview = () => {
+        const previewEl = document.getElementById('superadmin-duty-badges-preview');
+        if (!previewEl) return;
+        const previewPerms = serializeDutyGovernanceFlags({
+          dutyUploadStaff: Boolean(document.getElementById('duty-flag-upload-staff')?.checked),
+          dutyMonitorCopy: Boolean(document.getElementById('duty-flag-monitor-copy')?.checked),
+          requireDraftApproval: Boolean(document.getElementById('duty-flag-require-draft')?.checked),
+          allowStudentPii: Boolean(document.getElementById('duty-flag-allow-pii')?.checked),
+          dutyFreeAccess: Boolean(document.getElementById('duty-flag-free-access')?.checked),
+          dutyPaused: Boolean(document.getElementById('duty-flag-paused')?.checked),
+        });
+        const resolved = resolveUserMultiRoles({
+          userId,
+          role: roleLower,
+          adminPermissions: previewPerms,
+          isBatchMonitor: Boolean(matchedUserRec?.isBatchMonitor || matchedUserRec?.isMonitor),
+        }, portalState.batchMonitors || null);
+        previewEl.textContent = `Active single-login roles: ${resolved.dutyTags.join(' + ')} · Included in rankings: Yes`;
+      };
+      ['duty-flag-upload-staff', 'duty-flag-monitor-copy', 'duty-flag-require-draft', 'duty-flag-allow-pii', 'duty-flag-free-access', 'duty-flag-paused'].forEach(cid => {
+        const el = document.getElementById(cid);
+        if (el) el.onchange = updateDutyPreview;
+      });
+      updateDutyPreview();
+
       modal.style.display = 'flex';
     }
 
@@ -7761,11 +7812,23 @@ export async function saveSuperadminPermissionsModal() {
         matBlockedBatches: matBatchMode === 'EXCLUDE_BLOCKED' ? checkedMatBatches : []
       };
 
+      const dutyExtraSegments = roleLower === 'superadmin'
+        ? ''
+        : serializeDutyGovernanceFlags({
+            dutyUploadStaff: Boolean(document.getElementById('duty-flag-upload-staff')?.checked),
+            dutyMonitorCopy: Boolean(document.getElementById('duty-flag-monitor-copy')?.checked),
+            requireDraftApproval: Boolean(document.getElementById('duty-flag-require-draft')?.checked),
+            allowStudentPii: Boolean(document.getElementById('duty-flag-allow-pii')?.checked),
+            dutyFreeAccess: Boolean(document.getElementById('duty-flag-free-access')?.checked),
+            dutyPaused: Boolean(document.getElementById('duty-flag-paused')?.checked),
+          });
+
       const studentPermsStr = selectedStudentTabs.length >= totalStudentCheckboxes ? 'ALL' : selectedStudentTabs.join(',');
       const subtabsArg = selectedAdminSubtabs.length >= totalAdminCheckboxes ? 'ALL' : selectedAdminSubtabs;
+      const nonAdminBase = selectedAdminSubtabs.length > 0 ? selectedAdminSubtabs.join(',') : '';
       const adminPermsStr = (roleLower === 'admin' || roleLower === 'superadmin')
-        ? encodeAdminPermissionConfig(subtabsArg, uploadTypesArg, uploadBatchesArg, materialScopeArg)
-        : (selectedAdminSubtabs.length > 0 ? selectedAdminSubtabs.join(',') : '');
+        ? encodeAdminPermissionConfig(subtabsArg, uploadTypesArg, uploadBatchesArg, materialScopeArg, dutyExtraSegments)
+        : [nonAdminBase, dutyExtraSegments].filter(Boolean).join(';');
 
       const uploadTypesStr = uploadTypesArg === 'ALL' ? 'ALL' : (uploadTypesArg.join(',') || 'NONE');
       const uploadBatchesStr = uploadBatchesArg === 'ALL' ? 'ALL' : (uploadBatchesArg.join(',') || 'NONE');
@@ -16191,3 +16254,160 @@ export function toggleInstructorBannerExpand(btnEl) {
   }
 }
 window.toggleInstructorBannerExpand = toggleInstructorBannerExpand;
+
+// ============================================================================
+// ONLINE TEAM GOVERNANCE & COPY-CHECK QUEUE UI HANDLERS
+// ============================================================================
+function renderTeamCopyRubricChips() {
+  const container = document.getElementById('team-copy-rubric-chips');
+  if (!container || container.dataset.rendered === '1') return;
+  container.dataset.rendered = '1';
+  container.innerHTML = COPY_CHECK_RUBRIC_TAGS.map(tag => (
+    `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:3px 8px;" data-rubric-remark="${escapeHtml(tag.remark)}">${escapeHtml(tag.label)}</button>`
+  )).join('');
+  container.addEventListener('click', (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-rubric-remark]') : null;
+    if (!btn) return;
+    const remark = btn.getAttribute('data-rubric-remark') || '';
+    if (!remark) return;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(remark)
+        .then(() => showToast('Copied rubric remark to clipboard.'))
+        .catch(() => showToast(`Remark: ${remark}`));
+    } else {
+      showToast(`Remark: ${remark}`);
+    }
+  });
+}
+
+onDomReady(renderTeamCopyRubricChips);
+window.renderTeamCopyRubricChips = renderTeamCopyRubricChips;
+
+export function openStaffTrashBinShortcut() {
+  if (typeof window.switchAdminTab === 'function') window.switchAdminTab('power-suite', null);
+  setTimeout(() => {
+    if (typeof window.loadServerTrashBin === 'function') window.loadServerTrashBin();
+  }, 120);
+}
+window.openStaffTrashBinShortcut = openStaffTrashBinShortcut;
+
+export async function checkTeamConfidentialityPledgeUI() {
+  const el = document.getElementById('team-pledge-status-text');
+  if (el) el.textContent = 'Checking pledge status…';
+  try {
+    const res = await apiCall('getStaffConfidentialityPledge', {}, false);
+    if (!el) return;
+    if (res && res.success && res.accepted && res.record) {
+      el.innerHTML = `<strong style="color:#059669;">Accepted (v${escapeHtml(res.currentVersion || '2026.1')})</strong> on ${escapeHtml(String(res.record.acceptedAt || '').slice(0, 10))}.`;
+    } else if (res && res.success) {
+      el.innerHTML = `<strong style="color:#d97706;">Pending signature (v${escapeHtml(res.currentVersion || '2026.1')})</strong> · Click Accept Pledge.`;
+    } else {
+      el.textContent = (res && res.message) || 'Could not load pledge status.';
+    }
+  } catch (_err) {
+    if (el) el.textContent = 'Could not check pledge status right now.';
+  }
+}
+window.checkTeamConfidentialityPledgeUI = checkTeamConfidentialityPledgeUI;
+
+export async function acceptTeamConfidentialityPledgeUI() {
+  const el = document.getElementById('team-pledge-status-text');
+  const actorName = portalState.currentUser?.name || portalState.currentUser?.Name || '';
+  try {
+    const res = await apiCall('acceptStaffConfidentialityPledge', { actorName }, false);
+    if (res && res.success) {
+      if (el) el.innerHTML = `<strong style="color:#059669;">Accepted (v${escapeHtml(res.currentVersion || '2026.1')})</strong> · Thank you.`;
+      showToast('Confidentiality pledge recorded.');
+    } else {
+      showToast((res && res.message) || 'Could not record pledge.', true);
+    }
+  } catch (_err) {
+    showToast('Network error while recording pledge.', true);
+  }
+}
+window.acceptTeamConfidentialityPledgeUI = acceptTeamConfidentialityPledgeUI;
+
+export function checkTeamMediaLinkUI() {
+  const inp = document.getElementById('team-link-sanity-input');
+  const out = document.getElementById('team-link-sanity-result');
+  if (!inp || !out) return;
+  const check = validateOnlineMediaLinkBasic(inp.value);
+  if (!check.valid) {
+    out.innerHTML = `<span style="color:#dc2626; font-weight:700;">${escapeHtml(check.warning)}</span>`;
+  } else if (check.warning) {
+    out.innerHTML = `<span style="color:#d97706; font-weight:700;">Valid (${escapeHtml(check.hostKind.toUpperCase())}) · ${escapeHtml(check.warning)}</span>`;
+  } else {
+    out.innerHTML = `<span style="color:#059669; font-weight:700;">Valid ${escapeHtml(check.hostKind.toUpperCase())} link — ready to publish.</span>`;
+  }
+}
+window.checkTeamMediaLinkUI = checkTeamMediaLinkUI;
+
+export async function claimCopyForReviewUI() {
+  const padId = String(document.getElementById('team-copy-claim-padid')?.value || '').trim();
+  const statusEl = document.getElementById('team-copy-claim-status');
+  if (!padId) {
+    showToast('Enter a Pad ID to lock for review.', true);
+    return;
+  }
+  const actorName = portalState.currentUser?.name || portalState.currentUser?.Name || '';
+  try {
+    const res = await apiCall('claimCopyForReview', { padId, actorName }, false);
+    if (statusEl) statusEl.textContent = (res && res.message) || '';
+    showToast((res && res.message) || 'Updated lock status.', !(res && res.success));
+  } catch (_err) {
+    showToast('Could not lock copy right now.', true);
+  }
+}
+window.claimCopyForReviewUI = claimCopyForReviewUI;
+
+export async function releaseCopyReviewClaimUI() {
+  const padId = String(document.getElementById('team-copy-claim-padid')?.value || '').trim();
+  const statusEl = document.getElementById('team-copy-claim-status');
+  if (!padId) {
+    showToast('Enter a Pad ID to release.', true);
+    return;
+  }
+  try {
+    const res = await apiCall('releaseCopyReviewClaim', { padId }, false);
+    if (statusEl) statusEl.textContent = (res && res.message) || '';
+    showToast((res && res.message) || 'Lock released.', !(res && res.success));
+  } catch (_err) {
+    showToast('Could not release copy lock right now.', true);
+  }
+}
+window.releaseCopyReviewClaimUI = releaseCopyReviewClaimUI;
+
+export async function loadTeamAccountabilityUI() {
+  const tableEl = document.getElementById('team-accountability-table');
+  if (!tableEl) return;
+  tableEl.textContent = 'Loading 30-day team accountability…';
+  try {
+    const res = await apiCall('getTeamAccountabilitySummary', { windowDays: 30 }, false);
+    if (!res || !res.success) {
+      tableEl.innerHTML = `<span style="color:#d97706;">${escapeHtml((res && res.message) || 'Owner access required to view accountability report.')}</span>`;
+      return;
+    }
+    const rows = Array.isArray(res.rows) ? res.rows : [];
+    if (rows.length === 0) {
+      tableEl.textContent = 'No uploads or checked copies recorded in the last 30 days.';
+      return;
+    }
+    tableEl.innerHTML = `<table style="width:100%; border-collapse:collapse; font-size:11.5px;">
+      <thead><tr style="text-align:left; border-bottom:1px solid var(--border);">
+        <th style="padding:5px 6px;">Team Member</th>
+        <th style="padding:5px 6px;">Uploads</th>
+        <th style="padding:5px 6px;">Copies Checked</th>
+        <th style="padding:5px 6px;">Pledge</th>
+      </tr></thead>
+      <tbody>${rows.map(r => `<tr style="border-bottom:1px solid var(--border);">
+        <td style="padding:5px 6px; font-weight:700;">${escapeHtml(r.actorName || r.actorId)}</td>
+        <td style="padding:5px 6px;">${Number(r.uploadsCount || 0)}</td>
+        <td style="padding:5px 6px;">${Number(r.copiesCheckedCount || 0)}</td>
+        <td style="padding:5px 6px; color:${r.pledgeAccepted ? '#059669' : '#d97706'}; font-weight:700;">${r.pledgeAccepted ? 'Signed' : 'Pending'}</td>
+      </tr>`).join('')}</tbody>
+    </table>`;
+  } catch (_err) {
+    tableEl.textContent = 'Failed to load accountability summary.';
+  }
+}
+window.loadTeamAccountabilityUI = loadTeamAccountabilityUI;

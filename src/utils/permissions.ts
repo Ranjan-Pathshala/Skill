@@ -852,6 +852,7 @@ export function encodeAdminPermissionConfig(
   uploadTypes: 'ALL' | string[] = 'ALL',
   uploadBatches: 'ALL' | string[] = 'ALL',
   materialScope?: AdminMaterialViewScopeInput,
+  dutyExtraSegments?: string,
 ): string {
   const subPart =
     subtabs === 'ALL'
@@ -907,8 +908,13 @@ export function encodeAdminPermissionConfig(
     ? materialScope!.matBlockedBatches.map((b) => String(b).trim()).filter(Boolean)
     : [];
   const matBlockedPart = matBlockedArr.length > 0 ? `MAT_BLOCKED=${matBlockedArr.join(',')}` : '';
+  const extraPart = String(dutyExtraSegments || '')
+    .split(';')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join(';');
 
-  return [subPart, typePart, batchPart, matFreePart, matMemberPart, matMemberSecsPart, matBatchesPart, matBlockedPart]
+  return [subPart, typePart, batchPart, matFreePart, matMemberPart, matMemberSecsPart, matBatchesPart, matBlockedPart, extraPart]
     .filter(Boolean)
     .join(';');
 }

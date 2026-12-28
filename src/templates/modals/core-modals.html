@@ -649,6 +649,43 @@
         </div>
         </div>
       </details>
+
+      <!-- SECTION 6: Multi-Role & Duty Governance Controls (Owner Only — Visible for ALL Roles) -->
+      <details id="superadmin-duty-governance-box" class="rp-perm-accordion" open>
+        <summary><i class="fa-solid fa-user-check" style="color: #0f766e;"></i> 6. Multi-Role &amp; Duty Governance Controls (Owner Only)</summary>
+        <div class="rp-perm-accordion-body">
+          <p style="font-size: 11.5px; color: var(--text-muted); margin: 0 0 10px 0; line-height: 1.45;">
+            One login can hold <strong>Student + Staff Uploader + Batch Monitor</strong> duties together — no switcher needed. Every account (including Staff &amp; Superadmin) stays in test rankings &amp; leaderboards.
+          </p>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 8px;">
+            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);">
+              <input type="checkbox" id="duty-flag-upload-staff" style="margin-top: 2px;">
+              <span>Staff Material Uploader <small style="display:block; font-weight: 500; color: var(--text-muted);">Can prepare &amp; upload study material</small></span>
+            </label>
+            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);">
+              <input type="checkbox" id="duty-flag-monitor-copy" style="margin-top: 2px;">
+              <span>Batch Monitor Copy-Checker <small style="display:block; font-weight: 500; color: var(--text-muted);">Can claim &amp; check student copies</small></span>
+            </label>
+            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);">
+              <input type="checkbox" id="duty-flag-require-draft" style="margin-top: 2px;">
+              <span>Require Owner Approval <small style="display:block; font-weight: 500; color: var(--text-muted);">Uploads stay Draft until Owner publishes</small></span>
+            </label>
+            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);">
+              <input type="checkbox" id="duty-flag-allow-pii" style="margin-top: 2px;">
+              <span>Allow Student Contact Info (PII) <small style="display:block; font-weight: 500; color: var(--text-muted);">Off by default: masks email &amp; phone</small></span>
+            </label>
+            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);">
+              <input type="checkbox" id="duty-flag-free-access" style="margin-top: 2px;">
+              <span>Free Personal Access to Duty Batches <small style="display:block; font-weight: 500; color: var(--text-muted);">Lets student-helpers practice assigned batches</small></span>
+            </label>
+            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; font-weight: 700; cursor: pointer; padding: 8px 10px; border-radius: 8px; background: rgba(220,38,38,0.06); border: 1px solid rgba(220,38,38,0.28);">
+              <input type="checkbox" id="duty-flag-paused" style="margin-top: 2px; accent-color: #dc2626;">
+              <span style="color: #b91c1c;">Pause Duty Access (Keep Student Study) <small style="display:block; font-weight: 500; color: var(--text-muted);">Suspends upload/copy-check duties only</small></span>
+            </label>
+          </div>
+          <div id="superadmin-duty-badges-preview" style="margin-top: 8px; font-size: 11px; font-weight: 700; color: var(--text-muted);"></div>
+        </div>
+      </details>
       </div>
 
       <div class="rp-perm-sticky-footer">

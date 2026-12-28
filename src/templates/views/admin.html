@@ -3713,11 +3713,11 @@
                 <div style="font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center;">Click Refresh to load staff shifts.</div>
               </div>
 
-              <!-- Remote Shift Handover Notes -->
+              <!-- Async Team Task & Copy-Check Notes (keeps staff-shift-handover-card ID) -->
               <div id="staff-shift-handover-card" style="margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 12px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
                   <div style="font-size: 13px; font-weight: 800; color: var(--secondary);">
-                    <i class="fa-solid fa-handshake" style="color: #7c3aed;"></i> Remote Shift Handover Notes
+                    <i class="fa-solid fa-handshake" style="color: #7c3aed;"></i> Async Team Task &amp; Copy-Check Notes
                   </div>
                   <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 26px;" onclick="if(typeof window.loadShiftHandoverNotesUI==='function') window.loadShiftHandoverNotesUI()">
                     <i class="fa-solid fa-rotate"></i> Refresh Notes
@@ -3725,12 +3725,85 @@
                 </div>
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-bottom: 8px;">
                   <input type="text" id="staff-handover-pending-input" class="form-control" placeholder="Pending items (e.g. 4 book orders, 7 shorthand pads)" style="margin: 0; min-height: 34px; font-size: 12px;">
-                  <input type="text" id="staff-handover-notes-input" class="form-control" placeholder="Handover note for next shift staff..." style="margin: 0; min-height: 34px; font-size: 12px;">
+                  <input type="text" id="staff-handover-notes-input" class="form-control" placeholder="Handover note for remote staff or monitors..." style="margin: 0; min-height: 34px; font-size: 12px;">
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed; font-weight: 800; margin-bottom: 8px;" onclick="if(typeof window.saveShiftHandoverNoteUI==='function') window.saveShiftHandoverNoteUI()">
                   <i class="fa-solid fa-paper-plane"></i> Save Handover Note
                 </button>
                 <div id="staff-handover-notes-list" style="max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;"></div>
+              </div>
+
+              <!-- Online Team Governance & Copy-Check Queue Card -->
+              <div id="as-team-governance-card" style="margin-top: 14px; border-top: 1px solid var(--border); padding-top: 14px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                  <div>
+                    <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
+                      <i class="fa-solid fa-scale-balanced" style="color: #0f766e;"></i> Online Team Governance &amp; Copy-Check Controls
+                    </div>
+                    <div style="font-size: 11px; color: var(--text-muted);">Confidentiality pledge, 30-min copy claim lock, quick-remark rubric, link check &amp; owner accountability.</div>
+                  </div>
+                  <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                    <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px;" onclick="if(typeof window.openStaffTrashBinShortcut==='function') window.openStaffTrashBinShortcut();">
+                      <i class="fa-solid fa-trash-arrow-up"></i> 30-Day Trash Bin
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px;" onclick="if(typeof window.loadTeamAccountabilityUI==='function') window.loadTeamAccountabilityUI();">
+                      <i class="fa-solid fa-chart-column"></i> Accountability Report
+                    </button>
+                  </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; margin-bottom: 10px;">
+                  <!-- Confidentiality Pledge -->
+                  <div style="padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border);">
+                    <div style="font-size: 12px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">
+                      <i class="fa-solid fa-file-signature" style="color: #0284c7;"></i> Staff &amp; Monitor Confidentiality Pledge
+                    </div>
+                    <div id="team-pledge-status-text" style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">Version 2026.1 · Protect student data &amp; never share paid content.</div>
+                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                      <button type="button" class="btn btn-primary btn-sm" style="font-size: 11px; background: #0f766e; border-color: #0f766e;" onclick="if(typeof window.acceptTeamConfidentialityPledgeUI==='function') window.acceptTeamConfidentialityPledgeUI();">
+                        <i class="fa-solid fa-check"></i> Accept Pledge
+                      </button>
+                      <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px;" onclick="if(typeof window.checkTeamConfidentialityPledgeUI==='function') window.checkTeamConfidentialityPledgeUI();">
+                        Check Status
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Pre-Publish Online Media Link Check -->
+                  <div style="padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border);">
+                    <div style="font-size: 12px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">
+                      <i class="fa-solid fa-link" style="color: #2563eb;"></i> Pre-Publish Media Link Check
+                    </div>
+                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                      <input type="url" id="team-link-sanity-input" class="form-control" placeholder="Paste Drive, YouTube, or Meet link..." style="flex: 1 1 160px; min-height: 30px; font-size: 11.5px; margin: 0;">
+                      <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px;" onclick="if(typeof window.checkTeamMediaLinkUI==='function') window.checkTeamMediaLinkUI();">Verify</button>
+                    </div>
+                    <div id="team-link-sanity-result" style="font-size: 11px; margin-top: 6px; color: var(--text-muted);"></div>
+                  </div>
+                </div>
+
+                <!-- Copy-Check Claim Lock & Rubric Quick-Remark Chips -->
+                <div style="padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); margin-bottom: 10px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">
+                    <span style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-lock" style="color: #d97706;"></i> Copy-Check Claim Lock (30-min, Blocks Self-Check)</span>
+                    <span id="team-copy-claim-status" style="font-size: 11px; font-weight: 700; color: var(--text-muted);"></span>
+                  </div>
+                  <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px;">
+                    <input type="text" id="team-copy-claim-padid" class="form-control" placeholder="Enter Pad ID to lock/unlock..." style="flex: 1 1 180px; min-height: 30px; font-size: 11.5px; margin: 0;">
+                    <button type="button" class="btn btn-primary btn-sm" style="font-size: 11px;" onclick="if(typeof window.claimCopyForReviewUI==='function') window.claimCopyForReviewUI();">Lock for 30 Min</button>
+                    <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px;" onclick="if(typeof window.releaseCopyReviewClaimUI==='function') window.releaseCopyReviewClaimUI();">Release Lock</button>
+                  </div>
+                  <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-bottom: 5px;">Quick Copy-Check Rubric Tags (click to copy remark):</div>
+                  <div id="team-copy-rubric-chips" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+                </div>
+
+                <!-- Owner Accountability Summary Table -->
+                <div id="team-accountability-wrap" style="padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); overflow-x: auto;">
+                  <div style="font-size: 12px; font-weight: 800; color: var(--secondary); margin-bottom: 6px;">
+                    <i class="fa-solid fa-ranking-star" style="color: #7c3aed;"></i> Owner Accountability Summary (Last 30 Days)
+                  </div>
+                  <div id="team-accountability-table" style="font-size: 11.5px; color: var(--text-muted);">Click "Accountability Report" above to load uploads &amp; copies checked per team member (Owner only).</div>
+                </div>
               </div>
             </div>
           </div>

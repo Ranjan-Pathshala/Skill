@@ -320,7 +320,10 @@ export const QUEUEABLE_WRITE_ACTIONS = {
   'updateMaintenanceSettings': true,
   'submitFeedback': true,
   'adminReplyFeedback': true,
-  'syncUserCloudState': true
+  'syncUserCloudState': true,
+  'acceptStaffConfidentialityPledge': true,
+  'claimCopyForReview': true,
+  'releaseCopyReviewClaim': true
 };
 
 
