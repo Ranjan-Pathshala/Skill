@@ -13,33 +13,61 @@
           sessionStorage.removeItem('rp_preload_reload_once');
         }
       } catch (_rf) {}
-      try {
-        if ('caches' in window) {
-          setTimeout(go, 400);
-          caches
-            .keys()
-            .then(function (ks) {
-              return Promise.all(
-                ks.map(function (k) {
-                  return caches.delete(k);
-                })
-              );
-            })
-            .then(go, go);
-        } else {
+      var finalizeCleanup = function () {
+        var tasks = [];
+        try {
+          if ('caches' in window && typeof caches.keys === 'function') {
+            tasks.push(
+              caches.keys().then(function (ks) {
+                return Promise.all(
+                  ks.map(function (k) {
+                    return caches.delete(k);
+                  })
+                );
+              })
+            );
+          }
+        } catch (_ce) {}
+        try {
+          if (navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
+            tasks.push(
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(
+                  regs.map(function (r) {
+                    return r.unregister();
+                  })
+                );
+              })
+            );
+          }
+        } catch (_swe) {}
+        if (tasks.length === 0) {
           go();
+          return;
         }
+        setTimeout(go, 600);
+        Promise.all(tasks).then(go, go);
+      };
+      try {
+        finalizeCleanup();
       } catch (_e) {
         go();
       }
     };
 
-    var showRecovery = function () {
+    var showRecovery = function (customMsg) {
       var s = document.getElementById('rp-boot-splash');
       if (!s || s.style.display === 'none') return;
       var existing = document.getElementById('rp-boot-recovery-box');
       if (existing) {
         existing.style.display = 'block';
+        if (customMsg && !existing.dataset.rpMsgSet) {
+          var firstNode = existing.firstChild;
+          if (firstNode && firstNode.nodeType === 3) {
+            firstNode.textContent = customMsg;
+            existing.dataset.rpMsgSet = '1';
+          }
+        }
         var exBtn = document.getElementById('rp-boot-recover-btn');
         if (exBtn && !exBtn.dataset.rpBound) {
           exBtn.dataset.rpBound = '1';
@@ -54,7 +82,7 @@
       b.style.cssText =
         'margin-top:12px;max-width:340px;padding:12px 14px;border-radius:10px;border:1px solid #cbd5e1;background:rgba(255,255,255,0.94);color:#0f172a;font-size:12.5px;line-height:1.45;';
       var msg = document.createElement('span');
-      msg.textContent = 'Taking longer than usual to load. Check your internet connection or refresh the cache.';
+      msg.textContent = customMsg || 'Taking longer than usual to load. Check your internet connection or refresh the cache.';
       var br = document.createElement('br');
       var btn = document.createElement('button');
       btn.type = 'button';
@@ -71,24 +99,47 @@
       s.appendChild(b);
     };
 
+    var isBootSplashActive = function () {
+      var s = document.getElementById('rp-boot-splash');
+      return Boolean(s && s.style.display !== 'none');
+    };
+
     window.addEventListener(
       'error',
       function (ev) {
         try {
           var t = ev && ev.target;
-          if (!t || (t.tagName !== 'SCRIPT' && t.tagName !== 'LINK')) return;
-          var u = String(t.src || t.href || '');
-          if (!/(?:^|\/)assets\/.+\.(?:js|css)(?:\?|$)/i.test(u)) return;
-          if (!sessionStorage.getItem('rp_entry_recover_once')) {
-            sessionStorage.setItem('rp_entry_recover_once', '1');
-            clearAndReload();
-          } else {
-            showRecovery();
+          if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+            var u = String(t.src || t.href || '');
+            if (!/(?:^|\/)assets\/.+\.(?:js|css)(?:\?|$)/i.test(u)) return;
+            if (!sessionStorage.getItem('rp_entry_recover_once')) {
+              sessionStorage.setItem('rp_entry_recover_once', '1');
+              clearAndReload();
+            } else {
+              showRecovery();
+            }
+            return;
+          }
+          if (isBootSplashActive() && ev && ev.message) {
+            var msgLow = String(ev.message).toLowerCase();
+            if (msgLow.indexOf('resizeobserver') === -1 && msgLow !== 'script error.') {
+              showRecovery('A startup error stopped the page from finishing. Reload to clear cached files safely.');
+            }
           }
         } catch (_e2) {}
       },
       true
     );
+
+    window.addEventListener('unhandledrejection', function (ev) {
+      try {
+        if (!isBootSplashActive()) return;
+        var reason = ev && ev.reason;
+        var msg = typeof reason === 'string' ? reason : String((reason && reason.message) || '');
+        if (/abort|resizeobserver|websocket/i.test(msg)) return;
+        showRecovery('Startup hit an unexpected error. Reload to clear cached files safely.');
+      } catch (_e3) {}
+    });
 
     setTimeout(showRecovery, 10000);
   } catch (_e) {}

@@ -159,9 +159,10 @@
   #view-auth {
     background: transparent;
     min-height: calc(100vh - 118px);
-    padding: 24px 16px;
+    padding: 20px 24px 44px;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
+    gap: 40px;
   }
   [data-theme="dark"] #view-auth {
     background: transparent;
@@ -4914,35 +4915,15 @@ body.dark-mode .rp-studio-loader-card {
   animation-delay: -7s;
 }
 
-.rp-auth-spectrum-strip {
-  display: flex;
-  gap: 6px;
-  margin-top: 22px;
-}
-
-.rp-auth-spectrum-strip span {
-  height: 4px;
-  flex: 1;
-  border-radius: 999px;
-  opacity: 0.9;
-}
-
 .rp-vibrant-auth-card {
   position: relative;
   overflow: hidden;
-  border-radius: 22px !important;
-  padding: 28px 30px !important;
-  border: 1px solid var(--border) !important;
-  box-shadow: 0 24px 54px -18px rgba(15, 23, 42, 0.22) !important;
-}
-
-.rp-auth-card-accent-bar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: linear-gradient(90deg, #2563eb 0%, #06b6d4 25%, #10b981 50%, #f59e0b 75%, #8b5cf6 100%);
+  border-radius: 0 !important;
+  padding: 34px 36px !important;
+  border: none !important;
+  border-left: 1px solid var(--border) !important;
+  box-shadow: none !important;
+  background: var(--surface);
 }
 
 .rp-vibrant-auth-tabs {
@@ -13904,10 +13885,13 @@ body.dark-mode #admin-live-tests-table-container .table-responsive > table thead
 @media (max-width: 900px) {
   .rp-saas-auth-shell .rp-vibrant-auth-card {
     order: -1;
+    border-left: none !important;
+    border-bottom: 1px solid var(--border) !important;
+    padding: 24px 20px !important;
   }
   .rp-saas-auth-shell .rp-vibrant-auth-hero {
     min-height: 0 !important;
-    padding: 24px 20px !important;
+    padding: 26px 20px !important;
   }
   .rp-auth-orb {
     animation: none !important;
@@ -14826,15 +14810,9 @@ body.dark-mode #app-logo {
   filter: brightness(1.65) saturate(1.15) drop-shadow(0 0 2px rgba(255, 255, 255, 0.28));
 }
 
-/* Remove top-edge blue sliver artifact behind rainbow accent bar on auth card */
+/* Clean top-edge alignment on split auth card */
 .rp-vibrant-auth-card {
-  border-top: none !important;
   background-clip: padding-box;
-}
-.rp-auth-card-accent-bar {
-  border-top-left-radius: 22px;
-  border-top-right-radius: 22px;
-  z-index: 2;
 }
 
 /* Comfortable touch targets across auth controls */
@@ -15230,26 +15208,27 @@ body.dark-mode .rp-admin-hub-btn.active {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin: 18px 0 6px 0;
+  margin: 22px 0 0 0;
 }
 .rp-sample-trigger-btn,
 .rp-plans-jump-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   min-height: 42px;
-  padding: 9px 16px;
+  padding: 9px 15px;
   border-radius: 10px;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
   transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 .rp-sample-trigger-btn {
   background: #ffffff;
   color: #0f172a;
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.92);
 }
 .rp-sample-trigger-btn:hover {
   background: #f1f5f9;
@@ -15265,9 +15244,14 @@ body.dark-mode .rp-admin-hub-btn.active {
 }
 
 /* Public Plans & Batch Overview */
+#auth-user-features-showcase,
+#auth-public-plans-section,
+#auth-public-faq-section {
+  scroll-margin-top: 84px;
+}
 .rp-public-plans-wrap {
-  margin-top: 26px;
-  padding-top: 22px;
+  margin-top: 44px;
+  padding-top: 38px;
   border-top: 1px solid var(--border);
 }
 .rp-public-plans-head {
@@ -15632,7 +15616,9 @@ body.dark-mode .rp-sample-word-err {
 
 /* Public FAQ Accordion (native details/summary, zero JS overhead) */
 .rp-public-faq-wrap {
-  margin-top: 28px;
+  margin-top: 44px;
+  padding-top: 38px;
+  border-top: 1px solid var(--border);
 }
 .rp-faq-list {
   display: grid;
@@ -15765,5 +15751,12 @@ body.dark-mode .rp-sample-word-err {
 @media (max-width: 720px) {
   .rp-faq-list {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .rp-faq-item summary {
+    min-height: 44px;
+  }
+  .rp-auth-hero-actions .rp-sample-trigger-btn,
+  .rp-auth-hero-actions .rp-plans-jump-btn {
+    flex: 1 1 auto;
   }
 }

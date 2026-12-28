@@ -528,7 +528,12 @@ export function runOptional321CueThen(onDone) {
       _playSoftTone(st.freq, st.done ? 0.24 : 0.14, vol);
       if (statusBadge && !st.done) {
         statusBadge.style.color = '#d97706';
-        statusBadge.innerHTML = `<i class="fa-solid fa-bell"></i> Get ready: ${st.label}`;
+        statusBadge.textContent = '';
+        const bellIcon = document.createElement('i');
+        bellIcon.className = 'fa-solid fa-bell';
+        bellIcon.setAttribute('aria-hidden', 'true');
+        statusBadge.appendChild(bellIcon);
+        statusBadge.appendChild(document.createTextNode(` Get ready: ${st.label}`));
       }
       if (st.done) {
         _runtime.cueActive = false;

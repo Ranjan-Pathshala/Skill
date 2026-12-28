@@ -2119,7 +2119,7 @@ window.renderKeystrokeRhythmHeatmap = function() {
         border = 'rgba(245,158,11,0.4)';
         col = '#d97706';
       }
-      const dispKey = k === ' ' ? 'SPACE' : k.toUpperCase();
+      const dispKey = k === ' ' ? 'SPACE' : escapeHtml(String(k).toUpperCase());
       return `<span style="padding:3px 8px; border-radius:6px; background:${bg}; border:1px solid ${border}; color:${col}; font-weight:800; font-size:11px; font-family:monospace;">${dispKey}: ${avgMs}ms</span>`;
     }).join('');
   };

@@ -128,11 +128,12 @@ test('30s dictation preview helpers compute pace intervals, speech rates, and wo
   assert.ok(getSpeechRateForDictationWpm(60) < getSpeechRateForDictationWpm(100));
 });
 
-test('Public FAQ, contact email, dictation preview button, live URLs, and dead-route cleanup are intact', () => {
+test('Public FAQ, support bar, dictation preview button, live URLs, and dead-route cleanup are intact', () => {
   const authHtml = read('src/templates/views/auth.html');
   assert.ok(authHtml.includes('id="auth-public-faq-section"'));
   assert.ok(authHtml.includes('id="auth-public-contact-bar"'));
-  assert.ok(authHtml.includes('mailto:ranjan21104@gmail.com'));
+  assert.ok(!authHtml.includes('ranjan21104@gmail.com'), 'personal workspace email must not appear in public auth.html');
+  assert.ok(!authHtml.includes('2003aranjan@gmail.com'), 'owner-only superadmin email must not appear in public auth.html');
   assert.ok(authHtml.includes('data-rp-click="open-free-dictation-preview"'));
 
   const codeGs = read('backend/Code.gs');

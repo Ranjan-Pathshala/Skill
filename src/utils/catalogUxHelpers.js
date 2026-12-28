@@ -570,10 +570,24 @@ function initBackToTopButton() {
     const hideInExam = document.body.classList.contains('immersive-fullscreen-lock') ||
       document.body.classList.contains('cbt-exam-fullscreen-lock') ||
       document.body.classList.contains('rp-modal-scroll-locked');
-    const longTab = ['audio', 'pdf', 'pitman', 'words', 'learningtyping', 'cbttest', 'videocourse', 'dashboard'].includes(String(portalState.activeTab || '').toLowerCase());
+    const authView = document.getElementById('view-auth');
+    const onAuthPage = Boolean(
+      authView &&
+      !authView.classList.contains('hidden') &&
+      window.getComputedStyle(authView).display !== 'none'
+    );
+    const longTab = !onAuthPage && ['audio', 'pdf', 'pitman', 'words', 'learningtyping', 'cbttest', 'videocourse', 'dashboard'].includes(String(portalState.activeTab || '').toLowerCase());
     const threshold = Math.max(520, (window.innerHeight || 700) * 1.4);
     const show = !hideInExam && longTab && (window.scrollY || 0) > threshold;
     btn.classList.toggle('is-visible', show);
+    if (show) {
+      const footer = document.querySelector('footer');
+      const fRect = footer ? footer.getBoundingClientRect() : null;
+      const overlap = fRect ? Math.max(0, (window.innerHeight || 0) - fRect.top) : 0;
+      btn.style.bottom = overlap > 0 ? `${Math.round(overlap + 14)}px` : '';
+    } else if (btn.style.bottom) {
+      btn.style.bottom = '';
+    }
   };
   window.addEventListener('scroll', () => {
     if (!ticking) {
