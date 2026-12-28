@@ -112,3 +112,43 @@ test('Public plans, free sample modal CTA, and static GitHub Pages SEO files exi
   assert.ok(sitemap.includes('<urlset'));
   assert.ok(sitemap.includes('<loc>'));
 });
+
+test('30s dictation preview helpers compute pace intervals, speech rates, and word lists cleanly', async () => {
+  const {
+    DICTATION_PREVIEW_PASSAGES,
+    getDictationWordIntervalMs,
+    getSpeechRateForDictationWpm,
+    splitDictationPreviewWords,
+  } = await import('./freeSampleDictation.ts');
+
+  assert.ok(splitDictationPreviewWords(DICTATION_PREVIEW_PASSAGES.english.text).length >= 25);
+  assert.ok(splitDictationPreviewWords(DICTATION_PREVIEW_PASSAGES.hindi.text).length >= 20);
+  assert.ok(getDictationWordIntervalMs(60) > getDictationWordIntervalMs(80));
+  assert.ok(getDictationWordIntervalMs(80) > getDictationWordIntervalMs(100));
+  assert.ok(getSpeechRateForDictationWpm(60) < getSpeechRateForDictationWpm(100));
+});
+
+test('Public FAQ, contact email, dictation preview button, live URLs, and dead-route cleanup are intact', () => {
+  const authHtml = read('src/templates/views/auth.html');
+  assert.ok(authHtml.includes('id="auth-public-faq-section"'));
+  assert.ok(authHtml.includes('id="auth-public-contact-bar"'));
+  assert.ok(authHtml.includes('mailto:ranjan21104@gmail.com'));
+  assert.ok(authHtml.includes('data-rp-click="open-free-dictation-preview"'));
+
+  const codeGs = read('backend/Code.gs');
+  assert.ok(!codeGs.includes("case 'getExamDraft':"), 'unused external getExamDraft route must be removed');
+  assert.ok(codeGs.includes('function handleGetExamDraft('), 'internal handleGetExamDraft helper must remain for getDashboardData');
+
+  const indexHtml = read('index.html');
+  const robots = read('public/robots.txt');
+  const sitemap = read('public/sitemap.xml');
+  assert.ok(!indexHtml.includes('ais-pre-'), 'index.html should use canonical live URL instead of preview URL');
+  assert.ok(!robots.includes('ais-pre-'), 'robots.txt should use canonical live URL instead of preview URL');
+  assert.ok(!sitemap.includes('ais-pre-'), 'sitemap.xml should use canonical live URL instead of preview URL');
+
+  const css = read('src/styles/theme-polish.css');
+  assert.ok(!css.includes('.rp-dash-quick-launch-grid'));
+  assert.ok(!css.includes('.rp-weekly-trend-empty'));
+  assert.ok(!css.includes('.rp-combined-presets-bar'));
+  assert.ok(css.includes('content-visibility: auto'));
+});

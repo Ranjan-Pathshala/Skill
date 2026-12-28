@@ -740,7 +740,6 @@ function dispatchPortalAction(action, payload) {
       'saveWeeklyErrorTrend': true,
       'getWeeklyErrorTrend': true,
       'saveExamDraft': true,
-      'getExamDraft': true,
       'clearExamDraft': true,
       'submitBookOrder': true,
       'requestBookRefund': true,
@@ -770,7 +769,6 @@ function dispatchPortalAction(action, payload) {
       'saveWeeklyErrorTrend': true,
       'getWeeklyErrorTrend': true,
       'saveExamDraft': true,
-      'getExamDraft': true,
       'clearExamDraft': true,
       'submitBookOrder': true,
       'requestBookRefund': true,
@@ -926,9 +924,6 @@ function dispatchPortalAction(action, payload) {
     switch (action) {
       case 'saveExamDraft':
         response = handleSaveExamDraft(payload);
-        break;
-      case 'getExamDraft':
-        response = handleGetExamDraft(payload);
         break;
       case 'clearExamDraft':
         response = handleClearExamDraft(payload);

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Update loc URLs to your final GitHub Pages or custom domain URL before publishing. -->
+<!-- Replace with your custom domain if you connect one later. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://ais-pre-7siwwjeleakayhbnwurnhj-683734814322.asia-east1.run.app/</loc>
+    <loc>https://ranjanpathshala.github.io/</loc>
     <lastmod>2026-12-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>

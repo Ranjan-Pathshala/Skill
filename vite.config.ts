@@ -8,7 +8,7 @@ export default defineConfig(() => {
     plugins: [
       {
         name: 'stamp-online-build-id',
-        apply: 'build',
+        apply: 'build' as const,
         closeBundle(error?: Error): void {
           if (error) return;
           const distIndex = path.resolve(import.meta.dirname, 'dist', 'index.html');
@@ -32,7 +32,7 @@ export default defineConfig(() => {
       emptyOutDir: true,
       target: 'es2022',
       sourcemap: false,
-      minify: 'oxc',
+      minify: 'oxc' as const,
       cssMinify: true,
       cssCodeSplit: true,
       chunkSizeWarningLimit: 1200,
@@ -58,6 +58,12 @@ export default defineConfig(() => {
               id.includes('node_modules/canvg')
             ) {
               return 'vendor-html2canvas';
+            }
+            if (
+              id.includes('/src/features/freeDictationPreview') ||
+              id.includes('/src/utils/freeSampleDictation')
+            ) {
+              return 'chunk-dictation-preview';
             }
             if (id.includes('/src/features/feesAndBilling')) return 'chunk-fees';
             if (
@@ -85,7 +91,7 @@ export default defineConfig(() => {
     server: {
       host: '0.0.0.0',
       port: 3000,
-      allowedHosts: true,
+      allowedHosts: true as const,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

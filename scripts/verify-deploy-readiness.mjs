@@ -37,6 +37,7 @@ check('No stale Mobile Verification reminder label', !/Bulk Email &amp; Mobile V
 check('Periodic student emails UI present', adminHtml.includes('id="admin-alerts-periodic-reports-card"'));
 check('Email Queue status UI present', adminHtml.includes('id="admin-email-queue-status-box"'));
 check('Sheet Health Monitor UI present', adminHtml.includes('id="as-sheet-health-card"'));
+check('Public social share banner present', fs.existsSync(path.join(ROOT, 'public/og-banner.jpg')));
 
 // 4. Verify Code.gs has required actions
 for (const action of [

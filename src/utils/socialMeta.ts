@@ -4,8 +4,7 @@
  * crawlers always receive absolute `https://` public URLs.
  */
 
-export const DEFAULT_PUBLIC_SITE_URL =
-  'https://ais-pre-7siwwjeleakayhbnwurnhj-683734814322.asia-east1.run.app';
+export const DEFAULT_PUBLIC_SITE_URL = 'https://ranjanpathshala.github.io';
 
 export interface RequestOriginHints {
   envSiteUrl?: string;

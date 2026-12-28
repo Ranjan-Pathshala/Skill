@@ -142,8 +142,32 @@ export function registerDefaultShellAndAuthActions(): void {
     },
     'sample-go-signup': () => {
       callWinFn('closeFreeSampleTypingModal');
+      void import('../features/freeDictationPreview.ts').then((m) => m.closeDictationPreviewModal()).catch(() => {});
       callWinFn('switchAuthTab', 'signup');
       document.getElementById('view-auth')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    'open-free-dictation-preview': (el) => {
+      callWinFn('closeFreeSampleTypingModal');
+      void import('../features/freeDictationPreview.ts').then((m) => m.openDictationPreviewModal(el)).catch(() => {});
+    },
+    'close-free-dictation-preview': (el, ev, mode) => {
+      if (mode === 'backdrop' && ev && ev.target !== el) return;
+      void import('../features/freeDictationPreview.ts').then((m) => m.closeDictationPreviewModal()).catch(() => {});
+    },
+    'switch-dictation-preview-lang': (_el, _ev, lang) => {
+      void import('../features/freeDictationPreview.ts').then((m) => m.switchDictationPreviewLang(lang || 'english')).catch(() => {});
+    },
+    'switch-dictation-preview-speed': (_el, _ev, speed) => {
+      void import('../features/freeDictationPreview.ts').then((m) => m.switchDictationPreviewSpeed(speed || '80')).catch(() => {});
+    },
+    'toggle-dictation-preview-play': () => {
+      void import('../features/freeDictationPreview.ts').then((m) => m.toggleDictationPreviewPlay()).catch(() => {});
+    },
+    'reset-dictation-preview': () => {
+      void import('../features/freeDictationPreview.ts').then((m) => m.resetDictationPreview()).catch(() => {});
+    },
+    'toggle-dictation-preview-text': () => {
+      void import('../features/freeDictationPreview.ts').then((m) => m.toggleDictationPreviewText()).catch(() => {});
     },
 
     // Safe declarative input sanitizers (zero eval)

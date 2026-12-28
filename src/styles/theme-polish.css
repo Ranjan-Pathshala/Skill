@@ -564,13 +564,7 @@
     background: var(--primary);
   }
 
-  /* Quick-Launch Action Strip inside Dashboard */
-  .rp-dash-quick-launch-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-    gap: 12px;
-    margin-bottom: 20px;
-  }
+  /* Quick-Launch Action Tiles inside Dashboard */
 
   .rp-quick-launch-tile {
     display: flex;
@@ -598,30 +592,6 @@
     transform: scale(0.985);
   }
 
-  .rp-quick-launch-ico {
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 15px;
-    flex-shrink: 0;
-  }
-
-  .rp-quick-launch-title {
-    font-size: 13px;
-    font-weight: 800;
-    color: var(--secondary);
-    line-height: 1.25;
-  }
-
-  .rp-quick-launch-sub {
-    font-size: 11px;
-    color: var(--text-muted);
-    margin-top: 2px;
-    line-height: 1.3;
-  }
 
   .rp-dash-section-head {
     display: flex;
@@ -1597,10 +1567,6 @@
     .rp-menu-theme-btn,
     .rp-auth-theme-btn {
       min-height: 38px;
-    }
-
-    .rp-dash-quick-launch-grid {
-      grid-template-columns: 1fr;
     }
 
     .grid-cards:not([style*="grid-template-columns"]) {
@@ -2823,43 +2789,6 @@
     min-height: 28px !important;
   }
 
-  .rp-weekly-trend-empty {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 12px;
-    padding: 14px 16px;
-    border-radius: 12px;
-    border: 1px dashed var(--border-strong);
-    background: var(--surface-subtle);
-  }
-
-  .rp-weekly-trend-empty-ico {
-    width: 42px;
-    height: 42px;
-    border-radius: 12px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 18px;
-    background: var(--tint-emerald);
-    color: var(--accent-emerald);
-    flex-shrink: 0;
-  }
-
-  .rp-weekly-trend-empty-title {
-    font-size: 13.5px;
-    font-weight: 800;
-    color: var(--text-main);
-  }
-
-  .rp-weekly-trend-empty-desc {
-    font-size: 12px;
-    color: var(--text-muted);
-    margin-top: 2px;
-    line-height: 1.45;
-  }
 
   /* ==========================================================================
      WEBSITE-WIDE MULTICOLOR PROFESSIONAL IDENTITY & FULL LIGHT/DARK VISIBILITY
@@ -7968,23 +7897,6 @@ body.dark-mode .rp-book-format-option.is-selected {
   font-weight: 800;
   cursor: pointer;
 }
-.rp-instructor-banner-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  flex-shrink: 0;
-}
-.rp-instructor-act-directives {
-  border-color: #0d9488 !important;
-  color: #0d9488 !important;
-  font-weight: 800 !important;
-}
-.rp-instructor-act-queries {
-  border-color: #7c3aed !important;
-  color: #7c3aed !important;
-  font-weight: 800 !important;
-}
 @media (max-width: 768px) {
   .rp-instructor-banner {
     flex-direction: column;
@@ -7993,19 +7905,6 @@ body.dark-mode .rp-book-format-option.is-selected {
   .rp-instructor-banner-main {
     flex: 1 1 auto;
     width: 100%;
-  }
-  .rp-instructor-banner-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%;
-    gap: 8px;
-  }
-  .rp-instructor-banner-actions .btn {
-    width: 100%;
-    min-width: 0 !important;
-    padding: 8px 10px !important;
-    font-size: 11.5px !important;
-    justify-content: center;
   }
 }
 
@@ -8028,22 +7927,7 @@ body.dark-mode .rp-book-format-option.is-selected {
   flex-wrap: wrap;
   gap: 10px;
 }
-.rp-combined-presets-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-.rp-combined-presets-label {
-  font-size: 11px;
-  font-weight: 800;
-  color: #4f46e5;
-  margin-right: 4px;
-}
+
 .rp-combined-pipeline-summary {
   padding: 9px 12px;
   border-radius: 10px;
@@ -10415,25 +10299,6 @@ body.dark-mode .rp-best-score-chip {
 @media (max-width: 640px) {
   main {
     padding: 12px 10px !important;
-  }
-  .rp-dash-live-strip-card {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-    padding: 8px 10px;
-  }
-  .rp-dash-live-strip-main {
-    flex: 0 0 auto !important;
-    width: 100%;
-    height: auto !important;
-  }
-  .rp-dash-live-strip-actions {
-    width: 100%;
-    justify-content: flex-start;
-  }
-  .rp-books-hero-top {
-    flex-direction: column;
-    align-items: flex-start;
   }
   .rp-books-refresh-btn {
     width: 100%;
@@ -15757,5 +15622,148 @@ body.dark-mode .rp-sample-word-err {
   }
 }
 
+/* Below-the-fold rendering optimization for instant initial paint */
+#auth-user-features-showcase,
+#auth-public-plans-section,
+#auth-public-faq-section {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 640px;
+}
 
+/* Public FAQ Accordion (native details/summary, zero JS overhead) */
+.rp-public-faq-wrap {
+  margin-top: 28px;
+}
+.rp-faq-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.rp-faq-item {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 0;
+  overflow: hidden;
+  transition: border-color 160ms ease;
+}
+.rp-faq-item[open] {
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+}
+.rp-faq-item summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 13px 15px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--secondary);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.rp-faq-item summary::-webkit-details-marker {
+  display: none;
+}
+.rp-faq-item summary::after {
+  content: "+";
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--primary);
+  flex-shrink: 0;
+}
+.rp-faq-item[open] summary::after {
+  content: "\2212";
+}
+.rp-faq-item p {
+  margin: 0;
+  padding: 0 15px 14px 15px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
 
+/* Public Support Contact Strip */
+.rp-public-contact-bar {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.rp-public-contact-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rp-public-contact-copy strong {
+  font-size: 13.5px;
+  color: var(--secondary);
+  font-weight: 800;
+}
+.rp-public-contact-copy span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.rp-public-contact-actions .btn {
+  text-decoration: none;
+  min-height: 38px;
+}
+
+/* 30s Audio Dictation Preview Player */
+.rp-dict-player-box {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--background);
+}
+.rp-dict-player-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.rp-dict-status-text {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--secondary);
+}
+.rp-dict-timer-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.rp-dict-timer-meta strong {
+  font-size: 15px;
+  color: var(--primary);
+  font-weight: 800;
+}
+.rp-dict-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.rp-dict-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--primary);
+  transition: width 180ms linear;
+}
+@media (max-width: 720px) {
+  .rp-faq-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

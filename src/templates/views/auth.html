@@ -36,6 +36,10 @@
                 <i class="fa-solid fa-keyboard" aria-hidden="true"></i>
                 Try a Free 60s Typing Sample
               </button>
+              <button type="button" class="rp-plans-jump-btn" data-rp-click="open-free-dictation-preview">
+                <i class="fa-solid fa-headphones" aria-hidden="true"></i>
+                30s Dictation Preview
+              </button>
               <button type="button" class="rp-plans-jump-btn" data-rp-click="scroll-to-element" data-rp-arg="auth-public-plans-section">
                 View Plans &amp; Batches
               </button>
@@ -365,11 +369,53 @@
           </div>
         </section>
 
+        <!-- Frequently Asked Questions (Native zero-JS accordion for instant load) -->
+        <section id="auth-public-faq-section" class="rp-public-faq-wrap" aria-label="Frequently Asked Questions">
+          <div class="rp-public-plans-head">
+            <div class="rp-section-kicker">Quick Answers</div>
+            <h3>Frequently Asked Questions</h3>
+          </div>
+          <div class="rp-faq-list">
+            <details class="rp-faq-item">
+              <summary>Is the RP-Trial account really free?</summary>
+              <p>Yes. Every new candidate starts on <strong>RP-Trial</strong> at ₹0 with no expiry, unlocking sample dictations, typing drills, starter outlines, and instant speed scorecards.</p>
+            </details>
+            <details class="rp-faq-item">
+              <summary>Which Hindi typing layouts are supported?</summary>
+              <p>The typing studio and pre-test checker support <strong>Mangal (InScript)</strong>, <strong>Remington Gail</strong>, and <strong>KrutiDev 010</strong> alongside English commission-pattern skill tests.</p>
+            </details>
+            <details class="rp-faq-item">
+              <summary>How do batch fees and approval work?</summary>
+              <p>Current batch fees, validity periods, and coupon offers appear live inside your account after sign-in. Submit your payment reference and attach a receipt screenshot; access activates once verified by the Admin.</p>
+            </details>
+            <details class="rp-faq-item">
+              <summary>Can I practice on both mobile and desktop?</summary>
+              <p>Yes. You can listen to dictations, attempt CBT mocks, review mistakes, and check leaderboards on mobile. For timed shorthand transcription and typing tests, a desktop or physical keyboard is recommended.</p>
+            </details>
+          </div>
+        </section>
+
+        <!-- Public Support Contact Bar -->
+        <div id="auth-public-contact-bar" class="rp-public-contact-bar" aria-label="Support Contact">
+          <div class="rp-public-contact-copy">
+            <strong>Need help with signup, batches, or fee verification?</strong>
+            <span>Email support directly — enrolled students can also message coordinators inside the Batch Hub after sign-in.</span>
+          </div>
+          <div class="rp-public-contact-actions">
+            <a href="mailto:ranjan21104@gmail.com?subject=RP%20Skill%20Support%20Inquiry" class="btn btn-secondary btn-sm">
+              <i class="fa-solid fa-envelope" aria-hidden="true"></i> ranjan21104@gmail.com
+            </a>
+          </div>
+        </div>
+
         <div class="rp-showcase-bottom-cta">
-          <span>Want to test your speed before creating an account?</span>
+          <span>Want to test your speed or listen to a dictation before signing up?</span>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn btn-secondary btn-sm" data-rp-click="open-free-sample-test">
               <i class="fa-solid fa-keyboard" aria-hidden="true"></i> Try Free Sample
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" data-rp-click="open-free-dictation-preview">
+              <i class="fa-solid fa-headphones" aria-hidden="true"></i> 30s Audio Preview
             </button>
             <button type="button" class="btn btn-primary btn-sm" data-rp-click="scroll-to-element" data-rp-arg="view-auth">
               Sign In / Create Free Account
