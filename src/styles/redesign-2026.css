@@ -4650,7 +4650,8 @@ body.dark-mode .rp-draft-restore-pill {
   #view-auth {
     padding-bottom: 72px;
   }
-  /* Hide sticky bar automatically when mobile on-screen keyboard opens */
+  /* Hide sticky auth bar when signed in or when mobile on-screen keyboard opens */
+  body.rp-authenticated .rp-mobile-sticky-auth-cta,
   body.rp-vkb-open .rp-mobile-sticky-auth-cta {
     display: none !important;
   }

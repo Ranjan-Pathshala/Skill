@@ -185,6 +185,9 @@ export async function ensureAdminViewMounted(): Promise<boolean> {
       if (mountedEl && typeof w.refreshAllDateInputStates === 'function') {
         try { (w.refreshAllDateInputStates as (root?: ParentNode) => void)(mountedEl); } catch { /* ignore */ }
       }
+      if (typeof w.rpMountUiPolishPack === 'function') {
+        try { (w.rpMountUiPolishPack as () => void)(); } catch { /* ignore */ }
+      }
       return true;
     } catch (err) {
       console.warn('[RP Skill] Lazy admin view mount failed:', err);
@@ -246,6 +249,9 @@ export function ensureStudentViewsMounted(): boolean {
   }
   if (typeof w.refreshAllDateInputStates === 'function') {
     try { (w.refreshAllDateInputStates as (root?: ParentNode) => void)(viewport); } catch { /* ignore */ }
+  }
+  if (typeof w.rpMountUiPolishPack === 'function') {
+    try { (w.rpMountUiPolishPack as () => void)(); } catch { /* ignore */ }
   }
   return true;
 }

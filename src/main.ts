@@ -36,6 +36,7 @@ import { initVisualDepth3d } from './features/visualDepth3d.ts';
 import { initRoleExperienceEnhancements } from './features/roleExperienceEnhancements.ts';
 import { initCompleteOpsPack } from './features/completeOpsPack.ts';
 import { initOnlineInstitutePack } from './features/onlineInstitutePack.ts';
+import { initPortalUiPolishPack } from './features/portalUiPolishPack.ts';
 
 mountPortalShell();
 bindStateToWindow();
@@ -51,6 +52,7 @@ initVisualDepth3d();
 initRoleExperienceEnhancements();
 initCompleteOpsPack();
 initOnlineInstitutePack();
+initPortalUiPolishPack();
 
 function initScrollRevealAnimations(): void {
   if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return;

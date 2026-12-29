@@ -77,7 +77,7 @@
           </button>
           <button type="button" class="subtab-btn" data-admin-subtab="leaderboard" data-admin-group="students" title="Review rankings and scores for all participants" onclick="switchAdminTab('leaderboard', this)">
             <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-trophy"></i></span>
-            <span class="rp-atab-label">Rankings</span>
+            <span class="rp-atab-label">Batch Leaderboard</span>
           </button>
         </div>
 
@@ -89,11 +89,11 @@
           </button>
           <button type="button" class="subtab-btn" data-admin-subtab="batch-discussion" data-admin-group="comms" title="Batch notices, copy checking &amp; monitor chat" onclick="switchAdminTab('batch-discussion', this)">
             <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-comments"></i></span>
-            <span class="rp-atab-label">Batch Chat</span>
+            <span class="rp-atab-label">Batch Monitor &amp; Chat</span>
           </button>
           <button type="button" class="subtab-btn" data-admin-subtab="feedback-admin" data-admin-group="comms" title="Reply to student help tickets and feedback" onclick="switchAdminTab('feedback-admin', this)">
             <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-headset"></i></span>
-            <span class="rp-atab-label">Support Tickets</span>
+            <span class="rp-atab-label">Help Desk Tickets</span>
           </button>
           <button type="button" class="subtab-btn" data-admin-subtab="outline-replies" data-admin-group="comms" title="Reply to student shorthand outline requests" onclick="switchAdminTab('outline-replies', this)">
             <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-pen-nib"></i></span>
@@ -172,11 +172,11 @@
         </button>
         <button type="button" class="rp-admin-qjump-btn" data-admin-quick-subtab="feedback-admin" onclick="switchAdminTab('feedback-admin')">
           <span class="rp-admin-qjump-ico" aria-hidden="true"><i class="fa-solid fa-headset"></i></span>
-          <span class="rp-admin-qjump-copy"><strong>Support Tickets</strong><span>Reply to students</span></span>
+          <span class="rp-admin-qjump-copy"><strong>Help Desk Tickets</strong><span>Reply to students</span></span>
         </button>
         <button type="button" class="rp-admin-qjump-btn" data-admin-quick-subtab="scheduled-alerts" onclick="switchAdminTab('scheduled-alerts')">
           <span class="rp-admin-qjump-ico" aria-hidden="true"><i class="fa-solid fa-bell"></i></span>
-          <span class="rp-admin-qjump-copy"><strong>Alerts &amp; Reports</strong><span>Email &amp; Telegram</span></span>
+          <span class="rp-admin-qjump-copy"><strong>Alerts &amp; Telegram</strong><span>Email &amp; reports</span></span>
         </button>
       </div>
 
@@ -560,7 +560,7 @@
               <i class="fa-solid fa-floppy-disk"></i> Save Role Alert Rules
             </button>
           </div>
-          <div id="admin-role-alerts-readonly-note" style="display: none; margin-bottom: 10px; padding: 7px 10px; border-radius: 8px; background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.35); color: #92400e; font-size: 11.5px; font-weight: 700;">
+          <div id="admin-role-alerts-readonly-note" style="display: none; margin-bottom: 10px; padding: 7px 10px; border-radius: 8px; background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.35); color: var(--rp-warn-fg, #92400e); font-size: 11.5px; font-weight: 700;">
             <i class="fa-solid fa-lock"></i> Only Superadmin can change global role-based alert rules.
           </div>
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px;">
@@ -1958,7 +1958,7 @@
       <div id="admin-free-host-quota-bar" style="margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(16,185,129,0.07); border: 1px solid rgba(16,185,129,0.28); font-size: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
         <span id="admin-free-host-quota-summary" style="font-weight: 700; color: var(--secondary);"><i class="fa-solid fa-gauge-high" style="color: #059669;"></i> Service Health Monitor: Loading live counts...</span>
         <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
-          <span id="admin-backend-version-badge" style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 6px; background: rgba(100,116,139,0.12); color: #475569;">System: checking…</span>
+          <span id="admin-backend-version-badge" style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 6px; background: rgba(100,116,139,0.14); color: var(--text-muted);">System: checking…</span>
           <button type="button" class="btn btn-outline btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 26px;" onclick="checkDeployedBackendUrl()" title="Check live portal connection speed and sync status">
             <i class="fa-solid fa-plug-circle-check"></i> Check Connection
           </button>
