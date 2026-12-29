@@ -631,8 +631,13 @@ function syncAdminActionInbox(): void {
       <button type="button" data-admin-jump="enterprise-ops" data-admin-jump-sub="security">Sharing Alerts</button>
       <button type="button" data-admin-jump="enterprise-ops" data-admin-jump-sub="staff-shifts">Staff Shifts</button>
       <button type="button" data-admin-jump="power-suite">Trash &amp; Health</button>
+      <button type="button" id="rp-pj-pii-toggle" class="rp-apj-toggle">Mask PII: ${isOwner ? 'OFF' : 'ON'}</button>
+      ${isOwner ? `<button type="button" id="rp-pj-archive-csv" class="rp-apj-archive">Export Loaded Logs CSV</button>` : ''}
     </div>
   `;
+  if (typeof w.__rpSyncCompleteOpsPack === 'function') {
+    (w.__rpSyncCompleteOpsPack as () => void)();
+  }
 }
 
 /* --------------------------------------------------------------------------

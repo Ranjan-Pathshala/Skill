@@ -406,6 +406,7 @@ var WRITE_ACTIONS = {
   'bulkPromoteBatchUsers': true,
   'saveBookOrderTracking': true,
   'bulkSaveBookOrderTracking': true,
+  'saveBlockedPinZones': true,
   'requestBookRefund': true,
   'reviewBookRefund': true,
   'saveBookReview': true,
@@ -666,6 +667,7 @@ function dispatchPortalAction(action, payload) {
       'bulkPromoteBatchUsers': true,
       'saveBookOrderTracking': true,
       'bulkSaveBookOrderTracking': true,
+      'saveBlockedPinZones': true,
       'reviewBookRefund': true,
       'saveAdminSuitePrefs': true,
       'getAdminSuitePrefs': true,
@@ -1341,6 +1343,12 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'updateBookOrderStatus':
         response = handleUpdateBookOrderStatus(payload);
+        break;
+      case 'getBlockedPinZones':
+        response = handleGetBlockedPinZones();
+        break;
+      case 'saveBlockedPinZones':
+        response = handleSaveBlockedPinZones(payload);
         break;
       case 'saveStudentFxPrefs':
         response = handleSaveStudentFxPrefs(payload);
@@ -27636,6 +27644,18 @@ function handleGetBookOrders(payload) {
   }
   var rows = [];
   try { rows = getSheetData('BOOK_ORDERS') || []; } catch (_goErr) { rows = []; }
+  var shouldMaskOrderPii = false;
+  if (role === 'admin' && callerUid) {
+    try {
+      var orderCallerDuty = resolveUserDutyAccessServer_(callerUid, role);
+      if (orderCallerDuty && !orderCallerDuty.isSuperadmin && !(orderCallerDuty.flags && orderCallerDuty.flags.allowStudentPii)) {
+        shouldMaskOrderPii = true;
+      }
+    } catch (_piiErr) {
+      shouldMaskOrderPii = true;
+    }
+  }
+  var blockedPinZones = readBlockedPinPrefixesServer_();
   var out = [];
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i] || {};
@@ -27656,14 +27676,18 @@ function handleGetBookOrders(payload) {
     }
     var courierVal = String(r.CourierPartner || r.CourierName || '').trim();
     if (courierVal === '-') courierVal = '';
+    var rawEmail = String(r.UserEmail || '');
+    var rawPhone = String(r.UserMobile || '');
+    var rawAddr = String(r.ShippingAddress || '') === '-' ? '' : String(r.ShippingAddress || '');
+    var maskRow = shouldMaskOrderPii && rowUid !== callerUid;
     out.push({
       orderId: oid,
       userId: rowUid,
       userName: String(r.UserName || ''),
       shippingName: String(r.UserName || ''),
-      userEmail: String(r.UserEmail || ''),
-      userMobile: String(r.UserMobile || ''),
-      shippingPhone: String(r.UserMobile || ''),
+      userEmail: maskRow ? maskEmailServer_(rawEmail) : rawEmail,
+      userMobile: maskRow ? maskPhoneServer_(rawPhone) : rawPhone,
+      shippingPhone: maskRow ? maskPhoneServer_(rawPhone) : rawPhone,
       bookId: String(r.BookID || ''),
       bookTitle: String(r.BookTitle || ''),
       formatChosen: fmtVal,
@@ -27673,7 +27697,7 @@ function handleGetBookOrders(payload) {
       couponCode: cCode === '-' ? '' : cCode,
       discountAmount: Number(r.DiscountAmount || 0) || 0,
       paymentRef: String(r.PaymentRef || ''),
-      shippingAddress: String(r.ShippingAddress || '') === '-' ? '' : String(r.ShippingAddress || ''),
+      shippingAddress: maskRow ? maskAddressServer_(rawAddr) : rawAddr,
       city: String(r.City || '') === '-' ? '' : String(r.City || ''),
       pincode: pinVal === '-' ? '' : pinVal,
       shippingPincode: pinVal === '-' ? '' : pinVal,
@@ -27692,11 +27716,67 @@ function handleGetBookOrders(payload) {
       PaymentProofUrl: String(r.PaymentProofUrl || '') === '-' ? '' : String(r.PaymentProofUrl || ''),
       packingProofUrl: (String(r.PackingProofUrl || '').trim() && /^https:\/\//i.test(String(r.PackingProofUrl || '').trim())) ? String(r.PackingProofUrl || '').trim() : '',
       PackingProofUrl: (String(r.PackingProofUrl || '').trim() && /^https:\/\//i.test(String(r.PackingProofUrl || '').trim())) ? String(r.PackingProofUrl || '').trim() : '',
+      piiMasked: maskRow,
       createdAt: String(r.CreatedAt || ''),
       updatedAt: String(r.UpdatedAt || '')
     });
   }
-  return { success: true, orders: out };
+  return { success: true, orders: out, blockedPinPrefixes: blockedPinZones, piiMasked: shouldMaskOrderPii };
+}
+
+function maskEmailServer_(rawEmail) {
+  var s = String(rawEmail || '').trim();
+  var at = s.indexOf('@');
+  if (at <= 0) return s ? '***' : '';
+  var local = s.slice(0, at);
+  var domain = s.slice(at + 1);
+  return local.slice(0, 1) + (local.length > 1 ? '***' : '*') + '@' + domain;
+}
+
+function maskPhoneServer_(rawPhone) {
+  var digits = String(rawPhone || '').replace(/\D/g, '');
+  if (digits.length < 4) return digits ? '******' : '';
+  return 'XXXXXX' + digits.slice(-4);
+}
+
+function maskAddressServer_(rawAddr) {
+  var s = String(rawAddr || '').trim();
+  if (!s) return '';
+  if (s.length <= 10) return 'Hidden (PII restricted)';
+  return s.slice(0, 8) + '… (hidden)';
+}
+
+function readBlockedPinPrefixesServer_() {
+  try {
+    var rows = getSheetData('SETTINGS') || [];
+    for (var i = 0; i < rows.length; i++) {
+      var k = String(rows[i].Key || rows[i].key || '').toUpperCase().trim();
+      if (k === 'BLOCKED_PIN_PREFIXES') {
+        var raw = String(rows[i].Value || rows[i].value || '').trim();
+        if (!raw || raw === '-') return '';
+        return raw.split(/[,\s;]+/).map(function(p) { return p.replace(/\D/g, '').slice(0, 6); }).filter(function(p) { return p.length >= 2; }).slice(0, 80).join(', ');
+      }
+    }
+  } catch (_bpErr) {}
+  return '';
+}
+
+function handleGetBlockedPinZones() {
+  return { success: true, blockedPinPrefixes: readBlockedPinPrefixesServer_() };
+}
+
+function handleSaveBlockedPinZones(payload) {
+  payload = payload || {};
+  var role = String(payload._verifiedRole || 'user').toLowerCase().trim();
+  if (role !== 'superadmin' && role !== 'admin') {
+    return { success: false, unauthorized: true, message: 'Admin permission required.' };
+  }
+  var raw = String(payload.blockedPinPrefixes || payload.prefixes || '').trim();
+  var cleaned = raw
+    ? raw.split(/[,\s;]+/).map(function(p) { return p.replace(/\D/g, '').slice(0, 6); }).filter(function(p) { return p.length >= 2; }).slice(0, 80).join(', ')
+    : '';
+  upsertSettingsScalarMap({ 'BLOCKED_PIN_PREFIXES': cleaned || '-' });
+  return { success: true, blockedPinPrefixes: cleaned };
 }
 
 function handleUpdateBookOrderStatus(payload) {
@@ -29264,6 +29344,7 @@ var ADMIN_ACTION_REQUIRED_PERMS_ = {
   updateBookOrderStatus: ['books'],
   saveBookOrderTracking: ['books'],
   bulkSaveBookOrderTracking: ['books'],
+  saveBlockedPinZones: ['books'],
   reviewBookRefund: ['books', 'fees'],
   saveLiveClasses: ['enterprise-ops', 'livetests'],
   getStaffSecuritySettings: ['logs', 'users'],

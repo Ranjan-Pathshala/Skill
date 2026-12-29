@@ -8004,6 +8004,8 @@ export function renderAdminLogs() {
       const logsFrag = document.createDocumentFragment();
       paginatedLogs.forEach(l => {
         const tr = document.createElement('tr');
+        const logActorId = String(l.UserID || l.userId || '').trim();
+        if (logActorId) tr.dataset.rpActorId = logActorId;
         const tsDisplay = fmtSafeLogTs(l.Timestamp);
         let rawName = String(l.UserName || '').trim();
         let roleLabel = String(l.UserRole || l.Role || '').trim().toUpperCase();
@@ -8906,6 +8908,17 @@ export function renderAdminFeedback() {
     const safeIdJs = escapeHtml(feedbackId.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
 
     const tr = document.createElement('tr');
+    const fbUid = String(f.UserID || f.userId || '').trim().toLowerCase();
+    const fbEmail = String(f.Email || f.email || f.UserEmail || '').trim().toLowerCase();
+    const fbUsers = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [];
+    const fbUserMatch = fbUsers.find((u) => {
+      const uid = String(u.UserID || u.userId || '').trim().toLowerCase();
+      const em = String(u.Email || u.email || '').trim().toLowerCase();
+      return (fbUid && uid && uid === fbUid) || (fbEmail && em && em === fbEmail);
+    });
+    const fbPhone = String(f.Mobile || f.Phone || f.UserMobile || fbUserMatch?.Mobile || fbUserMatch?.mobile || fbUserMatch?.Phone || '').trim();
+    if (fbPhone) tr.dataset.rpPhone = fbPhone;
+    tr.dataset.rpName = userName;
     tr.style.borderBottom = '1px solid var(--border)';
     tr.innerHTML = `
       <td class="mono-num" style="padding:10px; font-weight:700; color:var(--secondary);">

@@ -116,6 +116,7 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'updateBookOrderStatus',
   'saveBookOrderTracking',
   'bulkSaveBookOrderTracking',
+  'saveBlockedPinZones',
   'reviewBookRefund',
   'saveLiveClasses',
   'bulkPromoteBatchUsers',

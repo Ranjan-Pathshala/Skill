@@ -116,11 +116,25 @@ function applyThemePreference(pref: ThemePreference): void {
   } catch {
     // ignore storage errors
   }
-  document.documentElement.setAttribute('data-theme', eff);
-  document.body.classList.toggle('dark-mode', eff === 'dark');
-  const btn = document.getElementById('rp-auto-theme-btn');
-  if (btn) {
-    btn.textContent = pref === 'auto' ? `Auto (${eff === 'dark' ? 'Dark' : 'Light'})` : pref === 'dark' ? 'Dark' : 'Light';
+  const w = window as unknown as {
+    applyAppTheme?: (t: string) => void;
+    syncPublicHeaderThemeToggle?: (t: string) => void;
+  };
+  if (typeof w.applyAppTheme === 'function') {
+    w.applyAppTheme(eff);
+  } else {
+    document.documentElement.setAttribute('data-theme', eff);
+    document.body.classList.toggle('dark-mode', eff === 'dark');
+  }
+  if (typeof w.syncPublicHeaderThemeToggle === 'function') {
+    w.syncPublicHeaderThemeToggle(eff);
+  }
+  const autoBtn = document.getElementById('rp-auto-theme-btn');
+  if (autoBtn) {
+    const isAuto = pref === 'auto';
+    autoBtn.classList.toggle('is-active', isAuto);
+    autoBtn.setAttribute('aria-pressed', isAuto ? 'true' : 'false');
+    autoBtn.textContent = isAuto ? 'Auto ✓' : 'Auto';
   }
 }
 
@@ -142,19 +156,20 @@ function applyUiLanguageLabels(lang: UiLanguage): void {
   const langBtn = document.getElementById('rp-lang-toggle-btn');
   if (langBtn) langBtn.textContent = lang === 'hi' ? 'हिंदी / EN' : 'EN / हिंदी';
 
-  const map: Record<string, string> = {
-    'nav-btn-dashboard': 'dashboard',
-    'nav-btn-audio': 'audio_dictations',
-    'nav-btn-typing': 'typing_tests',
-    'nav-btn-livetests': 'live_tests',
-    'nav-btn-leaderboard': 'leaderboard',
-    'nav-btn-books': 'book_store',
-    'nav-btn-feedback': 'help_desk',
+  // Target real sidebar buttons via data-tab attributes in shell.html
+  const tabKeyMap: Record<string, string> = {
+    dashboard: 'dashboard',
+    audio: 'audio_dictations',
+    typingtest: 'typing_tests',
+    livetests: 'live_tests',
+    'batch-leaderboard': 'leaderboard',
+    books: 'book_store',
+    feedback: 'help_desk',
   };
-  Object.entries(map).forEach(([id, key]) => {
-    const el = document.getElementById(id);
+  Object.entries(tabKeyMap).forEach(([tab, key]) => {
+    const el = document.querySelector(`.nav-tab-btn[data-tab="${tab}"]`);
     if (!el) return;
-    const lbl = el.querySelector('.nav-label, span:last-child');
+    const lbl = el.querySelector('span:last-child');
     if (lbl && lbl.children.length === 0) {
       lbl.textContent = translatePracticeLabel(key, lang);
     }
@@ -162,65 +177,72 @@ function applyUiLanguageLabels(lang: UiLanguage): void {
 
   const shortcutsBtn = document.getElementById('rp-open-shortcuts-btn');
   if (shortcutsBtn) {
-    shortcutsBtn.innerHTML = `<i class="fa-regular fa-keyboard" aria-hidden="true"></i> <span>${esc(translatePracticeLabel('shortcuts', lang))} (?)</span>`;
+    shortcutsBtn.innerHTML = `<i class="fa-solid fa-keyboard" aria-hidden="true"></i> <span>${esc(translatePracticeLabel('shortcuts', lang))} (?)</span>`;
   }
 }
 
 function injectUtilityControls(): void {
-  const bar = document.getElementById('menu-bottom-utility-bar');
-  if (!bar) return;
-
-  if (!document.getElementById('rp-auto-theme-btn')) {
-    const btn = document.createElement('button');
-    btn.id = 'rp-auto-theme-btn';
-    btn.type = 'button';
-    btn.className = 'btn btn-secondary btn-sm rp-util-pill-btn';
-    btn.title = 'Cycle theme: Light / Dark / Auto (match device)';
+  // Bind the single inline Auto theme pill right beside #menu-theme-toggle-btn (no duplicate theme row)
+  const autoBtn = document.getElementById('rp-auto-theme-btn');
+  if (autoBtn && autoBtn.dataset.rpBound !== '1') {
+    autoBtn.dataset.rpBound = '1';
     const saved = (() => {
       try {
-        const v = window.localStorage.getItem(THEME_PREF_KEY);
-        return v === 'auto' || v === 'dark' || v === 'light' ? v : 'light';
+        return window.localStorage.getItem(THEME_PREF_KEY) === 'auto' ? 'auto' : 'manual';
       } catch {
-        return 'light';
+        return 'manual';
       }
-    })() as ThemePreference;
-    btn.textContent = saved === 'auto' ? 'Auto' : saved === 'dark' ? 'Dark' : 'Light';
-    btn.addEventListener('click', () => {
-      const cur = (() => {
-        try {
-          const v = window.localStorage.getItem(THEME_PREF_KEY);
-          return v === 'auto' || v === 'dark' || v === 'light' ? v : 'light';
-        } catch {
-          return 'light';
-        }
-      })() as ThemePreference;
-      const next: ThemePreference = cur === 'light' ? 'dark' : cur === 'dark' ? 'auto' : 'light';
-      applyThemePreference(next);
+    })();
+    if (saved === 'auto') applyThemePreference('auto');
+    autoBtn.addEventListener('click', () => {
+      let curAuto = false;
+      try {
+        curAuto = window.localStorage.getItem(THEME_PREF_KEY) === 'auto';
+      } catch {
+        curAuto = false;
+      }
+      if (curAuto) {
+        const eff = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+        applyThemePreference(eff);
+      } else {
+        applyThemePreference('auto');
+      }
     });
-    bar.appendChild(btn);
+    // Clear Auto mode cleanly when the user flips the main Light/Dark switch directly
+    const mainThemeSwitch = document.getElementById('menu-theme-toggle-btn');
+    if (mainThemeSwitch && mainThemeSwitch.dataset.rpAutoSync !== '1') {
+      mainThemeSwitch.dataset.rpAutoSync = '1';
+      mainThemeSwitch.addEventListener('click', () => {
+        try {
+          window.localStorage.removeItem(THEME_PREF_KEY);
+        } catch {
+          // ignore
+        }
+        autoBtn.classList.remove('is-active');
+        autoBtn.setAttribute('aria-pressed', 'false');
+        autoBtn.textContent = 'Auto';
+      });
+    }
   }
 
-  if (!document.getElementById('rp-lang-toggle-btn')) {
-    const btn = document.createElement('button');
-    btn.id = 'rp-lang-toggle-btn';
-    btn.type = 'button';
-    btn.className = 'btn btn-secondary btn-sm rp-util-pill-btn';
-    btn.title = 'Switch practice UI labels between English and Hindi';
-    btn.textContent = getCurrentUiLang() === 'hi' ? 'हिंदी / EN' : 'EN / हिंदी';
-    btn.addEventListener('click', () => {
+  // Keep drawer footer compact: one slim 2-column row for EN/HI & Custom Typing
+  const bar = document.getElementById('menu-bottom-utility-bar');
+  if (bar && !document.getElementById('rp-util-compact-row')) {
+    const row = document.createElement('div');
+    row.id = 'rp-util-compact-row';
+    row.className = 'rp-util-compact-row';
+    row.innerHTML = `
+      <button type="button" id="rp-lang-toggle-btn" class="btn btn-secondary btn-sm rp-util-pill-btn" title="Switch navigation labels between English and Hindi">${getCurrentUiLang() === 'hi' ? 'हिंदी / EN' : 'EN / हिंदी'}</button>
+      <button type="button" id="rp-open-custom-typing-btn" class="btn btn-secondary btn-sm rp-util-pill-btn" title="Private browser-only custom passage typing drill"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> <span>Custom Type</span></button>
+    `;
+    const shortcutsBtn = document.getElementById('rp-open-shortcuts-btn');
+    if (shortcutsBtn) bar.insertBefore(row, shortcutsBtn);
+    else bar.appendChild(row);
+
+    row.querySelector('#rp-lang-toggle-btn')?.addEventListener('click', () => {
       applyUiLanguageLabels(getCurrentUiLang() === 'hi' ? 'en' : 'hi');
     });
-    bar.appendChild(btn);
-  }
-
-  if (!document.getElementById('rp-open-custom-typing-btn')) {
-    const btn = document.createElement('button');
-    btn.id = 'rp-open-custom-typing-btn';
-    btn.type = 'button';
-    btn.className = 'btn btn-secondary btn-sm rp-util-pill-btn';
-    btn.innerHTML = `<i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> <span>Custom Typing</span>`;
-    btn.addEventListener('click', openCustomTypingModal);
-    bar.appendChild(btn);
+    row.querySelector('#rp-open-custom-typing-btn')?.addEventListener('click', openCustomTypingModal);
   }
 
   applyUiLanguageLabels(getCurrentUiLang());
@@ -524,55 +546,37 @@ function syncAdminOpsPack(): void {
     ).forEach((el) => el.classList.add('rp-owner-only-hidden'));
   }
 
-  // #29 Top Pinned Admin Quick-Jump Strip (Pending Fees, Book Orders, Batches, Tickets)
-  const anchor = document.getElementById('rp-owner-backup-reminder') || document.getElementById('rp-admin-action-inbox') || document.getElementById('admin-role-permission-banner');
-  if (anchor && anchor.parentElement && !document.getElementById('rp-admin-pinned-jumps')) {
-    const strip = document.createElement('div');
-    strip.id = 'rp-admin-pinned-jumps';
-    strip.className = 'rp-admin-pinned-jumps';
-    strip.innerHTML = `
-      <span class="rp-apj-label"><i class="fa-solid fa-bolt" aria-hidden="true"></i> Quick Access:</span>
-      <button type="button" data-pj="fees">Pending Fees</button>
-      <button type="button" data-pj="books">Book Orders</button>
-      <button type="button" data-pj="users">Batches &amp; Roles</button>
-      <button type="button" data-pj="feedback-admin">Support Tickets</button>
-      <button type="button" id="rp-pj-pii-toggle" class="rp-apj-toggle">Mask PII: ${isOwner ? 'OFF' : 'ON'}</button>
-      ${isOwner ? `<button type="button" id="rp-pj-archive-csv" class="rp-apj-archive">Export Old-Year CSV</button>` : ''}
-    `;
-    anchor.insertAdjacentElement('afterend', strip);
-
-    strip.querySelectorAll('[data-pj]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = (btn as HTMLElement).dataset.pj || '';
-        const navBtn = document.querySelector(`[data-admin-subtab="${target}"]`) as HTMLElement | null;
-        if (navBtn) navBtn.click();
-      });
-    });
-
-    // #2 Default PII Masking Toggle
+  // Bind merged Action Inbox controls (#rp-pj-pii-toggle & #rp-pj-archive-csv) — no duplicate top Quick Access bar!
+  const piiBtn = document.getElementById('rp-pj-pii-toggle');
+  if (piiBtn && piiBtn.dataset.rpBound !== '1') {
+    piiBtn.dataset.rpBound = '1';
     let piiMasked = !isOwner;
     const applyPiiMask = () => {
-      const cells = viewAdmin.querySelectorAll<HTMLElement>('td, .rp-pii-cell');
+      // Mask strictly explicit .rp-pii-cell elements and email addresses (never UTRs or Order IDs!)
+      const cells = viewAdmin.querySelectorAll<HTMLElement>('.rp-pii-cell, td');
       cells.forEach((cell) => {
+        const isMarked = cell.classList.contains('rp-pii-cell');
         const txt = (cell.dataset.rpOrigText ?? cell.textContent ?? '').trim();
         if (!txt) return;
         const looksEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(txt);
-        const looksPhone = /^(?:\+?91[\s-]?)?[6-9]\d{9}$/.test(txt.replace(/\s+/g, ''));
+        const looksPhone = isMarked && /^(?:\+?91[\s-]?)?[6-9]\d{9}$/.test(txt.replace(/\s+/g, ''));
         if (!looksEmail && !looksPhone) return;
         if (!cell.dataset.rpOrigText) cell.dataset.rpOrigText = txt;
         cell.textContent = piiMasked ? (looksEmail ? maskContactEmail(txt) : maskContactPhone(txt)) : cell.dataset.rpOrigText;
       });
-      const tg = document.getElementById('rp-pj-pii-toggle');
-      if (tg) tg.textContent = `Mask PII: ${piiMasked ? 'ON' : 'OFF'}`;
+      piiBtn.textContent = `Mask PII: ${piiMasked ? 'ON' : 'OFF'}`;
     };
-    strip.querySelector('#rp-pj-pii-toggle')?.addEventListener('click', () => {
+    piiBtn.addEventListener('click', () => {
       piiMasked = !piiMasked;
       applyPiiMask();
     });
     if (piiMasked) applyPiiMask();
+  }
 
-    // #20 One-click Export Old Year CSV Archive Helper (Owner-only)
-    strip.querySelector('#rp-pj-archive-csv')?.addEventListener('click', () => {
+  const csvBtn = document.getElementById('rp-pj-archive-csv');
+  if (csvBtn && csvBtn.dataset.rpBound !== '1') {
+    csvBtn.dataset.rpBound = '1';
+    csvBtn.addEventListener('click', () => {
       const state = getState();
       const ad = (state.adminData || {}) as Record<string, unknown>;
       const logs = (Array.isArray(ad.logs) ? ad.logs : []) as Array<Record<string, unknown>>;
@@ -581,11 +585,12 @@ function syncAdminOpsPack(): void {
       const exportRows = oldLogs.length > 0 ? oldLogs : logs;
       if (exportRows.length === 0) {
         const showToast = (window as unknown as { showToast?: (m: string, t?: string) => void }).showToast;
-        if (showToast) showToast('No log rows available in memory to export yet.', 'warning');
+        if (showToast) showToast('No loaded log rows available to export yet.', 'warning');
         return;
       }
       const csv = rowsToCsvString(exportRows);
-      triggerCsvDownload(`rp-archive-pre-${curYr}.csv`, csv);
+      const fname = oldLogs.length > 0 ? `rp-archive-pre-${curYr}.csv` : `rp-loaded-logs-${curYr}.csv`;
+      triggerCsvDownload(fname, csv);
     });
   }
 
@@ -614,19 +619,23 @@ function syncAdminOpsPack(): void {
     syncPauseLabel();
   }
 
-  // #4 Staff Handover Checklist Template
-  const handoverTa = document.querySelector<HTMLTextAreaElement>('textarea[id*="handover" i], textarea[id*="shift-note" i]');
-  if (handoverTa && !handoverTa.dataset.rpChecklistBound) {
-    handoverTa.dataset.rpChecklistBound = '1';
+  // #4 Staff Handover Checklist Template (real input id: #staff-handover-notes-input)
+  const handoverInp = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('#staff-handover-notes-input, textarea[id*="handover" i]');
+  if (handoverInp && !handoverInp.dataset.rpChecklistBound) {
+    handoverInp.dataset.rpChecklistBound = '1';
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-secondary btn-sm rp-checklist-btn';
     btn.textContent = 'Insert Shift Checklist';
     btn.addEventListener('click', () => {
-      handoverTa.value = handoverTa.value.trim() ? `${handoverTa.value.trim()}\n\n${STAFF_HANDOVER_CHECKLIST_TEMPLATE}` : STAFF_HANDOVER_CHECKLIST_TEMPLATE;
-      handoverTa.dispatchEvent(new Event('input'));
+      const isSingleLine = handoverInp.tagName === 'INPUT';
+      const tpl = isSingleLine
+        ? STAFF_HANDOVER_CHECKLIST_TEMPLATE.replace(/\s*\n+\s*/g, ' | ')
+        : STAFF_HANDOVER_CHECKLIST_TEMPLATE;
+      handoverInp.value = handoverInp.value.trim() ? `${handoverInp.value.trim()}${isSingleLine ? ' | ' : '\n\n'}${tpl}` : tpl;
+      handoverInp.dispatchEvent(new Event('input'));
     });
-    handoverTa.insertAdjacentElement('beforebegin', btn);
+    handoverInp.insertAdjacentElement('beforebegin', btn);
   }
 
   // #23 Telegram Bulk Alert Routing Tip (NO Daily Owner Digest!)
@@ -639,24 +648,36 @@ function syncAdminOpsPack(): void {
     alertsPanel.prepend(tip);
   }
 
-  // #7, #8, #9, #10 Book Orders Ops Bar (PIN zones, RTO count, Invoice preview, Bulk A4 labels)
-  const bookOrdersTable = document.querySelector('#admin-book-orders-tbody, #admin-book-orders-table tbody');
-  if (bookOrdersTable && !document.getElementById('rp-book-ops-toolbar')) {
+  // #7, #8, #9, #10 Book Orders Ops Bar (REAL tbody id: #admin-book-orders-table-body)
+  const bookOrdersTable = document.getElementById('admin-book-orders-table-body');
+  if (bookOrdersTable) {
     const state = getState();
     const ad = (state.adminData || {}) as Record<string, unknown>;
     const orders = (Array.isArray(ad.bookOrders) ? ad.bookOrders : []) as Array<Record<string, unknown>>;
     const rto = computeRtoSummary(orders);
     const nextInv = formatSequentialInvoiceNo('RPS-B', orders.length + 1);
-    let blockedStr = '';
-    try {
-      blockedStr = window.localStorage.getItem(BLOCKED_PIN_KEY) || '';
-    } catch {
-      blockedStr = '';
+    let blockedStr = typeof state.blockedPinPrefixes === 'string' ? state.blockedPinPrefixes : '';
+    if (!blockedStr) {
+      try {
+        blockedStr = window.localStorage.getItem(BLOCKED_PIN_KEY) || '';
+      } catch {
+        blockedStr = '';
+      }
     }
 
-    const bar = document.createElement('div');
-    bar.id = 'rp-book-ops-toolbar';
-    bar.className = 'rp-book-ops-toolbar';
+    let bar = document.getElementById('rp-book-ops-toolbar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'rp-book-ops-toolbar';
+      bar.className = 'rp-book-ops-toolbar';
+      const tableWrap = bookOrdersTable.closest('table')?.parentElement || bookOrdersTable.closest('table');
+      tableWrap?.insertAdjacentElement('beforebegin', bar);
+    }
+
+    const activePinEl = document.getElementById('rp-blocked-pins-inp') as HTMLInputElement | null;
+    const isEditingPins = activePinEl && document.activeElement === activePinEl;
+    const preservedPins = isEditingPins ? activePinEl.value : blockedStr;
+
     bar.innerHTML = `
       <div class="rp-bot-stats mono-num">
         <span>Pending: <strong>${rto.pendingCount}</strong></span>
@@ -666,27 +687,46 @@ function syncAdminOpsPack(): void {
         <span class="is-inv">Next Invoice: <strong>${esc(nextInv)}</strong></span>
       </div>
       <div class="rp-bot-actions">
-        <input id="rp-blocked-pins-inp" class="form-control rp-bot-pin-inp" placeholder="Blocked PIN zones (e.g. 799, 190)" value="${esc(blockedStr)}" />
+        <input id="rp-blocked-pins-inp" class="form-control rp-bot-pin-inp" placeholder="Blocked PIN zones (e.g. 799, 190)" value="${esc(preservedPins)}" />
         <button type="button" class="btn btn-secondary btn-sm" id="rp-save-blocked-pins">Save Zones</button>
         <button type="button" class="btn btn-primary btn-sm" id="rp-print-a4-labels">Print A4 Labels (4-up)</button>
       </div>
     `;
-    const tableWrap = bookOrdersTable.closest('table')?.parentElement || bookOrdersTable.closest('table');
-    tableWrap?.insertAdjacentElement('beforebegin', bar);
 
-    bar.querySelector('#rp-save-blocked-pins')?.addEventListener('click', () => {
-      const v = (bar.querySelector('#rp-blocked-pins-inp') as HTMLInputElement).value;
+    bar.querySelector('#rp-save-blocked-pins')?.addEventListener('click', async () => {
+      const v = (bar?.querySelector('#rp-blocked-pins-inp') as HTMLInputElement | null)?.value || '';
+      const showToast = (window as unknown as { showToast?: (m: string, t?: string) => void }).showToast;
       try {
         window.localStorage.setItem(BLOCKED_PIN_KEY, v);
       } catch {
         // ignore
       }
-      const showToast = (window as unknown as { showToast?: (m: string, t?: string) => void }).showToast;
-      if (showToast) showToast('Courier PIN zone filter saved.', 'success');
+      const apiCallFn = (window as unknown as { apiCall?: (a: string, p?: Record<string, unknown>) => Promise<Record<string, unknown>> }).apiCall;
+      if (typeof apiCallFn === 'function') {
+        try {
+          const res = await apiCallFn('saveBlockedPinZones', { blockedPinPrefixes: v });
+          if (res && res.success) {
+            const st = getState();
+            st.blockedPinPrefixes = String(res.blockedPinPrefixes ?? v);
+            try {
+              window.localStorage.setItem(BLOCKED_PIN_KEY, String(res.blockedPinPrefixes ?? v));
+            } catch {
+              // ignore
+            }
+            if (showToast) showToast('Courier PIN zones saved to Google Sheet!', 'success');
+            return;
+          }
+        } catch {
+          // fallback toast below
+        }
+      }
+      if (showToast) showToast('Saved locally. Redeploy backend to sync PIN zones for all students.', 'warning');
     });
 
     bar.querySelector('#rp-print-a4-labels')?.addEventListener('click', () => {
-      const approvedPhys: DispatchLabelOrder[] = orders
+      const latestAd = (getState().adminData || {}) as Record<string, unknown>;
+      const latestOrders = (Array.isArray(latestAd.bookOrders) ? latestAd.bookOrders : []) as Array<Record<string, unknown>>;
+      const approvedPhys: DispatchLabelOrder[] = latestOrders
         .filter((o) => {
           const st = String(o.status ?? o.Status ?? '').toUpperCase();
           const fmt = String(o.formatChosen ?? o.formatType ?? '').toLowerCase();
@@ -725,8 +765,10 @@ function syncAdminOpsPack(): void {
     });
   }
 
-  // #21 Pre-Save Broken-Link & Duplicate URL Warning on Upload + #22 "Preview as Student"
-  const urlInputs = viewAdmin.querySelectorAll<HTMLInputElement>('input[id*="upload" i][id*="url" i], input[id*="mat-url" i], input[id*="audio-url" i]');
+  // #21 Pre-Save Broken-Link & Duplicate URL Warning on real Upload fields (textarea #adm-upload-url + PDF/media inputs)
+  const urlInputs = viewAdmin.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+    '#adm-upload-url, #adm-upload-attached-pdf, #adm-upload-logo, #adm-upload-thumb'
+  );
   urlInputs.forEach((inp) => {
     if (inp.dataset.rpUrlCheckBound === '1') return;
     inp.dataset.rpUrlCheckBound = '1';
@@ -734,10 +776,17 @@ function syncAdminOpsPack(): void {
     hint.className = 'rp-inline-ops-hint';
     inp.insertAdjacentElement('afterend', hint);
     inp.addEventListener('input', () => {
+      const val = inp.value.trim();
+      // Skip non-URL prose passages typed inside #adm-upload-url
+      if (inp.id === 'adm-upload-url' && val && !/^https?:\/\//i.test(val) && /\s/.test(val)) {
+        hint.textContent = '';
+        hint.className = 'rp-inline-ops-hint';
+        return;
+      }
       const state = getState();
       const gd = (state.globalData || {}) as Record<string, unknown>;
       const mats = (Array.isArray(gd.materials) ? gd.materials : []) as Array<{ title?: string; url?: string; audioUrl?: string }>;
-      const res = checkUploadMaterialUrl(inp.value, mats);
+      const res = checkUploadMaterialUrl(val, mats);
       hint.textContent = res.message;
       hint.className =
         res.status === 'ok'
@@ -750,18 +799,20 @@ function syncAdminOpsPack(): void {
     });
   });
 
-  const uploadSubmitBtn = viewAdmin.querySelector('#admin-upload-btn, button[onclick*="handleUploadMaterial"]');
+  // #22 "Preview as Student" next to real submit button #adm-upload-submit-btn
+  const uploadSubmitBtn = viewAdmin.querySelector('#adm-upload-submit-btn');
   if (uploadSubmitBtn && !document.getElementById('rp-preview-as-student-btn')) {
     const prevBtn = document.createElement('button');
     prevBtn.id = 'rp-preview-as-student-btn';
     prevBtn.type = 'button';
     prevBtn.className = 'btn btn-secondary btn-sm';
     prevBtn.style.marginLeft = '8px';
-    prevBtn.innerHTML = `<i class="fa-regular fa-eye" aria-hidden="true"></i> Preview as Student`;
+    prevBtn.innerHTML = `<i class="fa-solid fa-eye" aria-hidden="true"></i> Preview as Student`;
     prevBtn.addEventListener('click', () => {
-      const title = (viewAdmin.querySelector('input[id*="title" i]') as HTMLInputElement | null)?.value || 'Untitled Material';
-      const batch = (viewAdmin.querySelector('select[id*="batch" i], input[id*="batch" i]') as HTMLInputElement | null)?.value || 'Selected Batch';
-      const urlVal = sanitizeHttpsProofUrl((viewAdmin.querySelector('input[id*="url" i]') as HTMLInputElement | null)?.value || '');
+      const title = (document.getElementById('adm-upload-title') as HTMLInputElement | null)?.value || 'Untitled Material';
+      const batch = (document.getElementById('adm-upload-batch') as HTMLInputElement | null)?.value || 'Selected Batch';
+      const rawUrl = (document.getElementById('adm-upload-url') as HTMLTextAreaElement | null)?.value || '';
+      const urlVal = sanitizeHttpsProofUrl(rawUrl);
       const modal = document.createElement('div');
       modal.className = 'rp-re-modal-backdrop';
       modal.innerHTML = `
@@ -773,7 +824,7 @@ function syncAdminOpsPack(): void {
           <div class="rp-preview-student-card">
             <span class="rp-ps-batch">${esc(batch)}</span>
             <h4>${esc(title)}</h4>
-            <p>${urlVal ? `Linked Resource: ${esc(urlVal)}` : 'No valid HTTPS link entered yet.'}</p>
+            <p>${urlVal ? `Linked Resource: ${esc(urlVal)}` : (rawUrl.trim() ? 'Text passage content ready for practice.' : 'No link or content entered yet.')}</p>
             <button type="button" class="btn btn-primary btn-sm" disabled>Open / Practice</button>
           </div>
         </div>
@@ -784,25 +835,27 @@ function syncAdminOpsPack(): void {
     uploadSubmitBtn.insertAdjacentElement('afterend', prevBtn);
   }
 
-  // #5 Highlight "Own Account" rows inside Admin Audit Log table
-  const auditRows = viewAdmin.querySelectorAll<HTMLTableRowElement>('#admin-activity-logs-tbody tr, #admin-logs-tbody tr');
+  // #5 Highlight "Own Account" rows inside Admin Audit Log table using EXACT data-rp-actor-id
+  const ownUid = String(user.userId || user.UserID || '').trim().toLowerCase();
+  const auditRows = viewAdmin.querySelectorAll<HTMLTableRowElement>('#admin-logs-tbody tr');
   auditRows.forEach((tr) => {
     if (tr.dataset.rpOwnChecked === '1') return;
     tr.dataset.rpOwnChecked = '1';
-    const uid = String(user.userId || user.UserID || '').trim();
-    if (uid && isOwnAccountAuditRow({ UserID: uid, Details: tr.textContent || '' })) {
+    const actorId = String(tr.dataset.rpActorId || '').trim().toLowerCase();
+    if (ownUid && actorId && actorId === ownUid && isOwnAccountAuditRow({ UserID: actorId, Details: tr.textContent || '' })) {
       tr.classList.add('rp-audit-own-row');
     }
   });
 
-  // #6 Free WhatsApp (wa.me) buttons in Fee Ledger & Support Ticket rows
+  // #6 Free WhatsApp (wa.me) buttons in Fee Ledger & Support Ticket rows using STRICT data-rp-phone & data-rp-name
   const feeAndTicketRows = viewAdmin.querySelectorAll<HTMLTableRowElement>('#admin-fee-ledger-tbody tr, #admin-feedback-tbody tr');
   feeAndTicketRows.forEach((tr) => {
     if (tr.dataset.rpWaInjected === '1') return;
-    const phoneMatch = (tr.dataset.rpOrigText || tr.textContent || '').match(/(?:\+?91[\s-]?)?([6-9]\d{9})/);
-    if (!phoneMatch) return;
+    const explicitPhone = String(tr.dataset.rpPhone || '').trim();
+    if (!explicitPhone) return;
+    const studentName = String(tr.dataset.rpName || 'Student').trim() || 'Student';
     const isTicket = Boolean(tr.closest('#admin-feedback-tbody'));
-    const waUrl = buildWhatsAppChatUrl(phoneMatch[1], isTicket ? 'ticket_reply' : 'fee_approved', { name: 'Student' });
+    const waUrl = buildWhatsAppChatUrl(explicitPhone, isTicket ? 'ticket_reply' : 'fee_approved', { name: studentName });
     if (!waUrl) return;
     tr.dataset.rpWaInjected = '1';
     const actionCell = tr.lastElementChild;
@@ -831,16 +884,37 @@ function attachBookCheckoutExtras(): void {
     if (note) note.insertAdjacentElement('afterend', up);
   }
 
+  // Fetch shared blocked PIN zones from Google Sheet when checkout opens
+  if (modal && !(modal as HTMLElement).dataset.rpPinFetched) {
+    (modal as HTMLElement).dataset.rpPinFetched = '1';
+    const apiCallFn = (window as unknown as { apiCall?: (a: string, p?: Record<string, unknown>) => Promise<Record<string, unknown>> }).apiCall;
+    if (typeof apiCallFn === 'function') {
+      apiCallFn('getBlockedPinZones').then((res) => {
+        if (res && res.success && typeof res.blockedPinPrefixes === 'string') {
+          getState().blockedPinPrefixes = res.blockedPinPrefixes;
+          try {
+            window.localStorage.setItem(BLOCKED_PIN_KEY, res.blockedPinPrefixes);
+          } catch {
+            // ignore
+          }
+        }
+      }).catch(() => {});
+    }
+  }
+
   document.querySelectorAll<HTMLInputElement>('input[id*="pincode" i]').forEach((inp) => {
     if (inp.dataset.rpZoneBound === '1') return;
     inp.dataset.rpZoneBound = '1';
     inp.addEventListener('input', () => {
-      let blocked: string[] = [];
-      try {
-        blocked = parseBlockedPinPrefixes(window.localStorage.getItem(BLOCKED_PIN_KEY) || '');
-      } catch {
-        blocked = [];
+      let rawZones = typeof getState().blockedPinPrefixes === 'string' ? (getState().blockedPinPrefixes as string) : '';
+      if (!rawZones) {
+        try {
+          rawZones = window.localStorage.getItem(BLOCKED_PIN_KEY) || '';
+        } catch {
+          rawZones = '';
+        }
       }
+      const blocked = parseBlockedPinPrefixes(rawZones);
       if (blocked.length === 0 || inp.value.replace(/\D/g, '').length < 6) return;
       const check = checkPincodeServiceability(inp.value, blocked);
       const nextHint = inp.nextElementSibling;
@@ -907,7 +981,10 @@ function initTrashRestorePreviewGuard(): void {
   document.addEventListener(
     'click',
     (ev) => {
-      const btn = (ev.target as HTMLElement | null)?.closest('button[onclick*="restore"], button[data-trash-restore]') as HTMLElement | null;
+      // Strictly target genuine Trash Bin restore buttons — NEVER Exam Crash Recovery ("Resume Test Now")!
+      const btn = (ev.target as HTMLElement | null)?.closest(
+        'button[data-trash-restore], button[onclick*="restoreServerTrashItem"], button[onclick*="restoreTrashItem"]'
+      ) as HTMLElement | null;
       if (!btn || btn.dataset.rpPreviewApproved === '1') return;
       ev.preventDefault();
       ev.stopPropagation();

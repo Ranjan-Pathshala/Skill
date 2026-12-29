@@ -5090,8 +5090,16 @@ export function renderAdminLedgerRowsOnly() {
       const proofBtnHtml = proofKey
         ? `<div><button type="button" class="rp-proof-view-btn" onclick="window.openPaymentProofPreviewModal('${escapeJsSingleQuoteArg(proofKey)}', 'Fee Proof · ${escapeJsSingleQuoteArg(receiptNo)}')"><i class="fa-regular fa-image"></i> View Proof</button></div>`
         : '';
+      const feeUid = String(r.UserID || r.userId || '').trim().toLowerCase();
+      const feeEmail = String(r.Email || r.email || r.UserEmail || '').trim().toLowerCase();
+      const feeUserMatch = usersList.find((u) => {
+        const uid = String(u.UserID || u.userId || '').trim().toLowerCase();
+        const em = String(u.Email || u.email || '').trim().toLowerCase();
+        return (feeUid && uid && uid === feeUid) || (feeEmail && em && em === feeEmail);
+      });
+      const feePhone = String(r.Mobile || r.Phone || r.UserMobile || feeUserMatch?.Mobile || feeUserMatch?.mobile || feeUserMatch?.Phone || '').trim();
       return `
-        <tr>
+        <tr data-rp-phone="${escapeHtml(feePhone)}" data-rp-name="${escapeHtml(stName)}">
           <td class="mono-num" style="font-weight:700; white-space:nowrap;">${escapeHtml(receiptNo)}</td>
           <td><strong>${escapeHtml(stName)}</strong>${staffBadge} <span class="mono-num" style="font-size:11px; color:var(--text-muted);">(${escapeHtml(r.UserID || '-')})</span></td>
           <td>

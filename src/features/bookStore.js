@@ -2157,11 +2157,11 @@ export function filterAdminBookOrders() {
       ? ` <span style="display:inline-block; margin-left:4px; padding:1px 6px; border-radius:4px; font-size:9.5px; font-weight:800; letter-spacing:0.3px; background:rgba(124,58,237,0.14); color:#6d28d9;">STAFF · ${escapeHtml(staffRole.toUpperCase())}</span>`
       : '';
     return `
-      <tr>
+      <tr data-rp-phone="${escapeHtml(shipPhone)}" data-rp-name="${escapeHtml(shipName)}">
         <td class="mono-num" style="font-size:11.5px; font-weight:700;">${escapeHtml(oid)}</td>
         <td>
           <strong>${escapeHtml(o.userName || o.UserName || '')}</strong>${staffBadge}
-          <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(o.userEmail || o.UserEmail || '')}</div>
+          <div class="rp-pii-cell" style="font-size:11px; color:var(--text-muted);">${escapeHtml(o.userEmail || o.UserEmail || '')}</div>
         </td>
         <td>
           <strong>${escapeHtml(o.bookTitle || o.BookTitle || '')}</strong>
@@ -2213,6 +2213,9 @@ export function filterAdminBookOrders() {
         </td>
       </tr>`;
   }).join('');
+  if (typeof window.__rpSyncCompleteOpsPack === 'function') {
+    window.setTimeout(() => window.__rpSyncCompleteOpsPack(), 40);
+  }
 }
 window.filterAdminBookOrders = filterAdminBookOrders;
 
@@ -2708,6 +2711,12 @@ export async function renderAdminBooksManager(silentBackground = false) {
           }
           if (ordersOk) {
             _adminBookOrdersList = oRes.orders;
+            if (!portalState.adminData || typeof portalState.adminData !== 'object') portalState.adminData = {};
+            portalState.adminData.bookOrders = oRes.orders;
+            if (typeof oRes.blockedPinPrefixes === 'string') {
+              portalState.blockedPinPrefixes = oRes.blockedPinPrefixes;
+              try { localStorage.setItem('rp_blocked_pin_prefixes_v1', oRes.blockedPinPrefixes); } catch (_e) {}
+            }
           }
           const rawCoupons = (cRes && cRes.success && Array.isArray(cRes.coupons))
             ? cRes.coupons
