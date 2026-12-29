@@ -153,6 +153,33 @@
         </div>
       </div>
 
+      <div id="rp-admin-quick-jump-strip" class="rp-admin-quick-jump-strip" role="navigation" aria-label="Frequent Admin Tools">
+        <button type="button" class="rp-admin-qjump-btn is-active" data-admin-quick-subtab="content" onclick="switchAdminTab('content')">
+          <span class="rp-admin-qjump-ico" aria-hidden="true"><i class="fa-solid fa-cloud-arrow-up"></i></span>
+          <span class="rp-admin-qjump-copy"><strong>Materials</strong><span>Upload &amp; edit</span></span>
+        </button>
+        <button type="button" class="rp-admin-qjump-btn" data-admin-quick-subtab="fees" onclick="switchAdminTab('fees')">
+          <span class="rp-admin-qjump-ico" aria-hidden="true"><i class="fa-solid fa-indian-rupee-sign"></i></span>
+          <span class="rp-admin-qjump-copy"><strong>Fees &amp; Batches</strong><span>Verify payments</span></span>
+        </button>
+        <button type="button" class="rp-admin-qjump-btn" data-admin-quick-subtab="users" onclick="switchAdminTab('users')">
+          <span class="rp-admin-qjump-ico" aria-hidden="true"><i class="fa-solid fa-users-gear"></i></span>
+          <span class="rp-admin-qjump-copy"><strong>Students &amp; Roles</strong><span>Accounts &amp; staff</span></span>
+        </button>
+        <button type="button" class="rp-admin-qjump-btn" data-admin-quick-subtab="livetests" onclick="switchAdminTab('livetests')">
+          <span class="rp-admin-qjump-ico" aria-hidden="true"><i class="fa-solid fa-tower-broadcast"></i></span>
+          <span class="rp-admin-qjump-copy"><strong>Live Tests</strong><span>Schedule contests</span></span>
+        </button>
+        <button type="button" class="rp-admin-qjump-btn" data-admin-quick-subtab="feedback-admin" onclick="switchAdminTab('feedback-admin')">
+          <span class="rp-admin-qjump-ico" aria-hidden="true"><i class="fa-solid fa-headset"></i></span>
+          <span class="rp-admin-qjump-copy"><strong>Support Tickets</strong><span>Reply to students</span></span>
+        </button>
+        <button type="button" class="rp-admin-qjump-btn" data-admin-quick-subtab="scheduled-alerts" onclick="switchAdminTab('scheduled-alerts')">
+          <span class="rp-admin-qjump-ico" aria-hidden="true"><i class="fa-solid fa-bell"></i></span>
+          <span class="rp-admin-qjump-copy"><strong>Alerts &amp; Reports</strong><span>Email &amp; Telegram</span></span>
+        </button>
+      </div>
+
       <div id="admin-data-error-banner" role="alert" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.38); padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 12.5px; color: var(--secondary);">
         <span id="admin-data-error-banner-text" style="font-weight: 700;"><i class="fa-solid fa-triangle-exclamation" style="color: #dc2626; margin-right: 6px;"></i>Unable to sync latest Admin data. Check your internet connection and retry.</span>
         <div style="display: flex; align-items: center; gap: 8px;">

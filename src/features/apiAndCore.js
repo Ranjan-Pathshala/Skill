@@ -988,8 +988,11 @@ export function registerPwaServiceWorker() {
             const now = Date.now();
             if ((now - lastBuildCheckAt) < 300000) return;
             lastBuildCheckAt = now;
-            fetch(`./index.html?v=${now}`, { cache: 'no-store' })
+            const buildCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const buildTimer = buildCtrl ? setTimeout(() => { try { buildCtrl.abort(); } catch (_a) {} }, 8000) : null;
+            fetch(`./index.html?v=${now}`, { cache: 'no-store', ...(buildCtrl ? { signal: buildCtrl.signal } : {}) })
               .then((r) => (r.ok ? r.text() : ''))
+              .finally(() => { if (buildTimer) clearTimeout(buildTimer); })
               .then((html) => {
                 const m = html && html.match(/name=["']rp-build-id["']\s+content=["']([^"']+)["']/i);
                 const remoteBuildId = m && m[1] ? String(m[1]).trim() : '';
@@ -5159,7 +5162,8 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         syncUserCloudState: true,
         saveWeeklyStudyPlanner: true,
         getWeeklyStudyPlanner: true,
-        saveDailyPracticeGoal: true
+        saveDailyPracticeGoal: true,
+        getBlockedPinZones: true
       };
       const isExplicitSilent = Boolean(
         silent === true ||

@@ -772,7 +772,7 @@ function startTypingHallAmbience(prefs) {
         if (!typingAmbCtx) return;
         try {
           if (document.hidden && typingAmbCtx.state === 'running') typingAmbCtx.suspend();
-          else if (!document.hidden && typingAmbCtx.state === 'suspended') typingAmbCtx.resume();
+          else if (!document.hidden && typingAmbCtx.state === 'suspended' && getTypingHallPrefs().enabled) typingAmbCtx.resume();
         } catch {}
       });
     }

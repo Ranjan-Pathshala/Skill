@@ -2034,8 +2034,7 @@ body.reading-time-fullscreen-lock header,
     inset: 0 !important;
     padding: 14px !important;
     z-index: 99998 !important;
-    background: rgba(15, 23, 42, 0.58) !important;
-    backdrop-filter: blur(4px);
+    background: rgba(15, 23, 42, 0.72) !important;
     align-items: center !important;
     justify-content: center !important;
     overflow-y: auto !important;
@@ -2477,9 +2476,7 @@ body.immersive-fullscreen-lock #typing-step2-selected-rule-all-details {
     position: absolute;
     inset: 0;
     z-index: 950;
-    background: rgba(15, 23, 42, 0.92);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: rgba(15, 23, 42, 0.96);
     display: none;
     align-items: center;
     justify-content: center;
@@ -2518,8 +2515,7 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
   position: fixed;
   inset: 0;
   z-index: 99998;
-  background: rgba(15, 23, 42, 0.84);
-  backdrop-filter: blur(6px);
+  background: rgba(15, 23, 42, 0.92);
   display: none;
   align-items: center;
   justify-content: center;
@@ -3810,8 +3806,7 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
   position: fixed;
   inset: 0;
   z-index: 2147483640;
-  background: rgba(15, 23, 42, 0.68);
-  backdrop-filter: blur(8px);
+  background: rgba(15, 23, 42, 0.78);
   display: flex;
   align-items: center;
   justify-content: center;

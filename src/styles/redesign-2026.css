@@ -845,29 +845,8 @@ body.dark-mode .auth-container.rp-saas-auth-shell {
 }
 
 .rp-auth-highlights-grid {
-  gap: 24px 30px !important;
-  margin-top: 22px !important;
-}
-
-.rp-auth-highlights-grid .rp-auth-highlight-card {
-  border: none !important;
-  border-top: 2px solid var(--border-strong) !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  padding: 18px 4px 10px 0 !important;
-}
-
-.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(1) { border-top-color: #2563eb !important; }
-.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(2) { border-top-color: #d97706 !important; }
-.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(3) { border-top-color: #059669 !important; }
-.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(4) { border-top-color: #4f46e5 !important; }
-.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(5) { border-top-color: #e11d48 !important; }
-.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(6) { border-top-color: #0891b2 !important; }
-
-.rp-auth-highlights-grid .rp-auth-highlight-card:hover {
-  transform: none !important;
-  box-shadow: none !important;
+  gap: 20px !important;
+  margin-top: 26px !important;
 }
 
 .rp-auth-highlight-card .auth-user-feature-icon {
@@ -1502,6 +1481,8 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
+  contain: strict;
+  transform: translateZ(0);
   background:
     radial-gradient(62vw 46vh at 6% 4%, rgba(29, 78, 216, 0.11), transparent 62%),
     radial-gradient(50vw 42vh at 94% 10%, rgba(13, 148, 136, 0.10), transparent 60%),
@@ -1558,8 +1539,6 @@ body.dark-mode header {
 
 header::before {
   background: linear-gradient(90deg, #1d4ed8 0%, #0d9488 34%, #6366f1 66%, #d97706 100%);
-  background-size: 200% 100%;
-  animation: rpSpectrumDrift 12s ease-in-out infinite;
 }
 
 header .brand img {
@@ -1906,11 +1885,11 @@ body.dark-mode .auth-form-box.rp-vibrant-auth-card {
   .rp-book-card,
   #dashboard-stats-carousel .stat-card,
   .rp-auth-highlight-card {
-    transform-style: preserve-3d;
     transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms ease, border-color 180ms ease !important;
   }
 
   .rp-3d-active {
+    transform-style: preserve-3d;
     transform: perspective(1050px) rotateX(var(--rp-rx, 0deg)) rotateY(var(--rp-ry, 0deg)) translateY(-3px) !important;
     will-change: transform;
   }
@@ -3590,9 +3569,7 @@ body.dark-mode .rp-admin-inbox-card {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(2, 6, 23, 0.62);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(2, 6, 23, 0.74);
 }
 
 .rp-re-modal-card {
@@ -3777,7 +3754,7 @@ body.dark-mode .rp-admin-inbox-card {
   margin-bottom: 3px;
 }
 
-.rp-trust-tile span {
+.rp-trust-tile > div > span {
   display: block;
   font-size: 11.5px;
   line-height: 1.45;
@@ -3785,16 +3762,23 @@ body.dark-mode .rp-admin-inbox-card {
 }
 
 .rp-trust-ico {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
-  color: #fff;
+  color: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  font-size: 14px;
-  box-shadow: 0 3px 0 rgba(15, 23, 42, 0.2);
+  font-size: 15px;
+  line-height: 1;
+  box-shadow: 0 3px 0 rgba(15, 23, 42, 0.22), 0 1px 0 rgba(255, 255, 255, 0.35) inset;
+}
+
+.rp-trust-ico i {
+  color: #ffffff;
+  font-size: 15px;
+  line-height: 1;
 }
 
 .rp-trust-ico.is-blue { background: linear-gradient(145deg, #3b82f6, #1d4ed8); }
@@ -4654,9 +4638,7 @@ body.dark-mode .rp-draft-restore-pill {
     align-items: center;
     gap: 8px;
     padding: 9px 12px calc(9px + env(safe-area-inset-bottom, 0px));
-    background: color-mix(in srgb, var(--surface) 94%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background: color-mix(in srgb, var(--surface) 97%, transparent);
     border-top: 1px solid var(--border);
     box-shadow: 0 -10px 26px -14px rgba(15, 23, 42, 0.35);
   }
@@ -4904,8 +4886,8 @@ body.dark-mode .rp-onboarding-step-btn.is-done {
   .rp-sample-modal-backdrop,
   #session-termination-alert-modal,
   #existing-user-verify-modal {
-    backdrop-filter: blur(4px) !important;
-    -webkit-backdrop-filter: blur(4px) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
   .rp-auth-highlight-card,
   .auth-user-feature-card,
@@ -4917,12 +4899,16 @@ body.dark-mode .rp-onboarding-step-btn.is-done {
 }
 
 /* Fast initial paint: defer off-screen static landing section layout work */
+.rp-public-plans-wrap,
+.rp-public-proof-section,
+.rp-public-trust-wrap,
+.rp-public-faq-wrap,
 .rp-auth-landing-plans,
 .rp-auth-faq-section,
 .rp-delivery-section,
 .rp-sample-score-section {
   content-visibility: auto;
-  contain-intrinsic-size: auto 320px;
+  contain-intrinsic-size: auto 340px;
 }
 
 /* Prevent hidden overlays from painting or leaking icons during boot */

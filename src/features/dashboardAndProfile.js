@@ -1524,7 +1524,7 @@ export function renderPromoBanner() {
         bannerElem.style.borderBottom = '1px solid rgba(52, 211, 153, 0.3)';
       }
 
-      // Render ALL active banners continuously on ONE single line with seamless dual-track looping
+      // Render active banners cleanly without continuous marquee repainting or mobile clipping
       if (bannerTextElem) {
         const itemsHtml = activeTopBanners
           .map((txt, idx) => {
@@ -1536,31 +1536,13 @@ export function renderPromoBanner() {
           .join('');
         const singleTrackHtml = `<span class="rp-banner-marquee-group">${itemsHtml}</span>`;
         const loopTrackHtml = `${itemsHtml}<span class="rp-banner-marquee-sep" aria-hidden="true">◆</span>`;
-        bannerTextElem.innerHTML = `<span class="rp-banner-marquee-group">${loopTrackHtml}</span><span class="rp-banner-marquee-group" aria-hidden="true">${loopTrackHtml}</span>`;
+        bannerTextElem.innerHTML = `<span class="rp-banner-marquee-group">${singleTrackHtml}</span><span class="rp-banner-marquee-group" aria-hidden="true">${loopTrackHtml}</span>`;
 
-        const marqueeWrapper = bannerElem.querySelector('.banner-marquee-wrapper');
         const marqueeContainer = bannerElem.querySelector('.banner-marquee-container');
         if (marqueeContainer) {
-          const totalChars = activeTopBanners.reduce((acc, s) => acc + s.length, 0) + (activeTopBanners.length - 1) * 18;
-          const durationSec = Math.max(16, Math.min(72, Math.round(totalChars * 0.22)));
-          marqueeContainer.classList.remove('rp-banner-marquee-static');
-          marqueeContainer.style.animationDuration = `${durationSec}s`;
-          marqueeContainer.style.animationDelay = '0s';
-
-          if (activeTopBanners.length === 1 && typeof window.requestAnimationFrame === 'function') {
-            window.requestAnimationFrame(() => {
-              if (!marqueeWrapper || !bannerTextElem.isConnected) return;
-              const firstGroup = bannerTextElem.querySelector('.rp-banner-marquee-group');
-              const groupW = firstGroup ? firstGroup.getBoundingClientRect().width : 0;
-              const wrapW = marqueeWrapper.clientWidth || 0;
-              if (groupW > 0 && wrapW > 0 && (groupW + 24) <= wrapW) {
-                bannerTextElem.innerHTML = singleTrackHtml;
-                marqueeContainer.classList.add('rp-banner-marquee-static');
-                marqueeContainer.style.animationDuration = '';
-                marqueeContainer.style.animationDelay = '';
-              }
-            });
-          }
+          marqueeContainer.classList.add('rp-banner-marquee-static');
+          marqueeContainer.style.animationDuration = '';
+          marqueeContainer.style.animationDelay = '';
         }
       }
     }

@@ -1,0 +1,1083 @@
+/* ============================================================================
+ * RP Skill | Studio 3D Mixed-Color Refresh (Zero-Lag Compositor Edition)
+ * - Harmonious multi-color 3D bevels, subtle depth shadows, & smooth GPU motion
+ * - Works crisply in both Light & Dark themes on Desktop, Tablet & Mobile
+ * - Strictly compositor-only animations (transform / opacity) — zero blur stalls
+ * - Honors prefers-reduced-motion and locked active exam sessions
+ * ============================================================================ */
+
+:root {
+  --rp-mix-sapphire: #2563eb;
+  --rp-mix-indigo: #4f46e5;
+  --rp-mix-teal: #0d9488;
+  --rp-mix-emerald: #059669;
+  --rp-mix-amber: #d97706;
+  --rp-mix-rose: #e11d48;
+  --rp-mix-cyan: #0284c7;
+  --rp-mix-violet: #7c3aed;
+
+  --rp-studio-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --rp-card-rim-light: 0 1px 0 rgba(255, 255, 255, 0.85) inset, 0 4px 0 rgba(15, 23, 42, 0.05), 0 14px 28px -18px rgba(15, 23, 42, 0.22);
+  --rp-card-rim-dark: 0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 4px 0 rgba(0, 0, 0, 0.42), 0 16px 32px -18px rgba(0, 0, 0, 0.72);
+}
+
+/* 1. Smooth GPU-only View & Subtab Entrances (Zero blank flash, zero reflow) */
+@keyframes rpStudioViewRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.app-view[style*="display: block"],
+.app-view[style*="display: flex"],
+#view-admin .admin-tab-body[style*="display: block"] {
+  animation: rpStudioViewRise 220ms var(--rp-studio-ease) both;
+}
+
+/* 2. Calm Zero-Lag Announcement Strip (Zero marquee frame thrashing or mobile slicing) */
+#announcement-banner {
+  background: linear-gradient(90deg, #0f172a 0%, #1e3a8a 38%, #0f766e 72%, #312e81 100%) !important;
+  border-bottom: 1px solid rgba(125, 211, 252, 0.28) !important;
+  color: #f8fafc !important;
+  padding: 7px 14px !important;
+  min-height: 36px;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+#announcement-banner .banner-marquee-wrapper {
+  justify-content: center !important;
+  overflow: visible !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  height: auto !important;
+}
+
+#announcement-banner .banner-marquee-container {
+  animation: none !important;
+  transform: none !important;
+  will-change: auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
+  white-space: normal !important;
+  flex-wrap: wrap !important;
+  justify-content: center !important;
+  text-align: center !important;
+}
+
+#announcement-banner .banner-marquee-container.rp-banner-marquee-static .rp-banner-marquee-group[aria-hidden="true"] {
+  display: none !important;
+}
+
+#announcement-banner .rp-banner-marquee-group {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: center !important;
+  white-space: normal !important;
+  max-width: 100% !important;
+  flex-shrink: 1 !important;
+  gap: 2px 4px !important;
+}
+
+#announcement-banner #banner-text-content {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  justify-content: center !important;
+  align-items: center !important;
+  gap: 2px 6px !important;
+  white-space: normal !important;
+  max-width: 100% !important;
+  font-size: 12.5px !important;
+  line-height: 1.38 !important;
+}
+
+#announcement-banner .rp-banner-marquee-item {
+  display: inline !important;
+  white-space: normal !important;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em;
+}
+
+#announcement-banner .rp-banner-marquee-sep {
+  padding: 0 6px !important;
+  color: #fde68a !important;
+  opacity: 0.9 !important;
+}
+
+@media (max-width: 640px) {
+  #announcement-banner {
+    padding: 7px 10px !important;
+    gap: 8px !important;
+    align-items: center !important;
+  }
+  #announcement-banner #banner-text-content,
+  #announcement-banner .rp-banner-marquee-group {
+    font-size: 11px !important;
+    line-height: 1.32 !important;
+    text-align: center !important;
+    justify-content: center !important;
+  }
+  #announcement-banner .rp-banner-marquee-sep {
+    padding: 0 4px !important;
+    font-size: 8px !important;
+  }
+  #center-toast {
+    top: auto !important;
+    bottom: 78px !important;
+    transform: translateX(-50%) !important;
+    font-size: 12.5px !important;
+    padding: 10px 18px !important;
+  }
+}
+
+/* 3. Clean Single-Row Quick Jump Strip on Landing Page (Friendly for all guests) */
+.rp-auth-quick-nav-strip {
+  max-width: 1280px;
+  width: 100%;
+  margin: 0 auto 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.06) 0%, rgba(13, 148, 136, 0.06) 50%, rgba(217, 119, 6, 0.06) 100%);
+  border: 1px solid var(--border);
+  box-shadow: var(--rp-card-rim-light);
+}
+
+[data-theme="dark"] .rp-auth-quick-nav-strip,
+body.dark-mode .rp-auth-quick-nav-strip {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.14) 0%, rgba(13, 148, 136, 0.12) 50%, rgba(124, 58, 237, 0.12) 100%);
+  box-shadow: var(--rp-card-rim-dark);
+}
+
+.rp-auth-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(15, 23, 42, 0.06), 0 1px 0 rgba(255, 255, 255, 0.7) inset;
+  transition: transform 160ms var(--rp-studio-ease), border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+}
+
+[data-theme="dark"] .rp-auth-quick-chip,
+body.dark-mode .rp-auth-quick-chip {
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+}
+
+.rp-auth-quick-chip:hover {
+  transform: translate3d(0, -2px, 0);
+  border-color: var(--rp-chip-accent, var(--rp-mix-sapphire));
+  color: var(--rp-chip-accent, var(--rp-mix-sapphire));
+}
+
+.rp-auth-quick-chip:active {
+  transform: translate3d(0, 1px, 0);
+}
+
+.rp-auth-quick-chip i {
+  color: var(--rp-chip-accent, var(--rp-mix-sapphire));
+}
+
+.rp-auth-quick-chip.is-sapphire { --rp-chip-accent: #2563eb; }
+.rp-auth-quick-chip.is-emerald { --rp-chip-accent: #059669; }
+.rp-auth-quick-chip.is-amber { --rp-chip-accent: #d97706; }
+.rp-auth-quick-chip.is-violet { --rp-chip-accent: #7c3aed; }
+.rp-auth-quick-chip.is-rose { --rp-chip-accent: #e11d48; }
+
+[data-theme="dark"] .rp-auth-quick-chip.is-sapphire,
+body.dark-mode .rp-auth-quick-chip.is-sapphire { --rp-chip-accent: #60a5fa; }
+[data-theme="dark"] .rp-auth-quick-chip.is-emerald,
+body.dark-mode .rp-auth-quick-chip.is-emerald { --rp-chip-accent: #34d399; }
+[data-theme="dark"] .rp-auth-quick-chip.is-amber,
+body.dark-mode .rp-auth-quick-chip.is-amber { --rp-chip-accent: #fbbf24; }
+[data-theme="dark"] .rp-auth-quick-chip.is-violet,
+body.dark-mode .rp-auth-quick-chip.is-violet { --rp-chip-accent: #a78bfa; }
+[data-theme="dark"] .rp-auth-quick-chip.is-rose,
+body.dark-mode .rp-auth-quick-chip.is-rose { --rp-chip-accent: #fb7185; }
+
+/* Fix crisp rounded corners on Auth Login Card (removes jagged border-top bevel edge) */
+.auth-form-box.rp-vibrant-auth-card {
+  position: relative;
+  overflow: hidden;
+  border-top: 1px solid var(--border) !important;
+  border-radius: 18px !important;
+}
+
+.auth-form-box.rp-vibrant-auth-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background: linear-gradient(90deg, #2563eb 0%, #0d9488 38%, #6366f1 70%, #f59e0b 100%);
+  pointer-events: none;
+}
+
+/* Mobile Auth Landing: keep Brand Hero & Try Free CTA visible first above Login, clean compact spacing */
+@media (max-width: 900px) {
+  #view-auth {
+    padding-top: 14px !important;
+    gap: 26px !important;
+  }
+  .auth-container.rp-saas-auth-shell {
+    gap: 18px !important;
+  }
+  .auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero {
+    padding: 24px 20px !important;
+    order: 1;
+  }
+  .auth-form-box.rp-vibrant-auth-card {
+    padding: 22px 18px !important;
+    order: 2;
+  }
+  .rp-auth-quick-nav-strip {
+    margin: 0 auto 0 auto;
+    padding: 10px 10px;
+    gap: 7px;
+    justify-content: flex-start;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+  .rp-auth-quick-nav-strip::-webkit-scrollbar {
+    display: none;
+  }
+  .rp-auth-quick-chip {
+    flex-shrink: 0;
+    font-size: 11.5px;
+    padding: 6px 11px;
+    min-height: 32px;
+  }
+}
+
+/* 4. Mixed-Color 3D Studio Cards for the 6 Core Preparation Modules */
+.rp-auth-highlights-grid {
+  gap: 18px !important;
+}
+
+.rp-auth-highlight-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px !important;
+  border: 1px solid var(--border) !important;
+  padding: 20px 20px 22px !important;
+  background: var(--surface) !important;
+  box-shadow: var(--rp-card-rim-light) !important;
+  transition: transform 200ms var(--rp-studio-ease), border-color 180ms ease !important;
+}
+
+[data-theme="dark"] .rp-auth-highlight-card,
+body.dark-mode .rp-auth-highlight-card {
+  box-shadow: var(--rp-card-rim-dark) !important;
+}
+
+.rp-auth-highlight-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--rp-mod-grad, linear-gradient(90deg, #2563eb, #06b6d4));
+}
+
+.rp-auth-highlight-card:nth-child(1) { --rp-mod-grad: linear-gradient(90deg, #2563eb 0%, #0ea5e9 100%); --rp-mod-tint: rgba(37, 99, 235, 0.055); --rp-mod-ico-bg: linear-gradient(145deg, #3b82f6, #1d4ed8); }
+.rp-auth-highlight-card:nth-child(2) { --rp-mod-grad: linear-gradient(90deg, #d97706 0%, #f59e0b 100%); --rp-mod-tint: rgba(217, 119, 6, 0.055); --rp-mod-ico-bg: linear-gradient(145deg, #f59e0b, #b45309); }
+.rp-auth-highlight-card:nth-child(3) { --rp-mod-grad: linear-gradient(90deg, #059669 0%, #14b8a6 100%); --rp-mod-tint: rgba(5, 150, 105, 0.055); --rp-mod-ico-bg: linear-gradient(145deg, #10b981, #047857); }
+.rp-auth-highlight-card:nth-child(4) { --rp-mod-grad: linear-gradient(90deg, #4f46e5 0%, #7c3aed 100%); --rp-mod-tint: rgba(79, 70, 229, 0.055); --rp-mod-ico-bg: linear-gradient(145deg, #6366f1, #4338ca); }
+.rp-auth-highlight-card:nth-child(5) { --rp-mod-grad: linear-gradient(90deg, #e11d48 0%, #f97316 100%); --rp-mod-tint: rgba(225, 29, 72, 0.055); --rp-mod-ico-bg: linear-gradient(145deg, #f43f5e, #be123c); }
+.rp-auth-highlight-card:nth-child(6) { --rp-mod-grad: linear-gradient(90deg, #0891b2 0%, #2563eb 100%); --rp-mod-tint: rgba(8, 145, 178, 0.055); --rp-mod-ico-bg: linear-gradient(145deg, #06b6d4, #0369a1); }
+
+.rp-auth-highlight-card {
+  background-image: linear-gradient(160deg, var(--rp-mod-tint, transparent) 0%, transparent 56%) !important;
+}
+
+.rp-auth-highlight-card .auth-user-feature-icon {
+  background: var(--rp-mod-ico-bg) !important;
+  color: #ffffff !important;
+  border-radius: 12px !important;
+  width: 40px !important;
+  height: 40px !important;
+  font-size: 16px !important;
+  box-shadow: 0 3px 0 rgba(15, 23, 42, 0.2), 0 1px 0 rgba(255, 255, 255, 0.42) inset !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rp-auth-highlight-card:hover {
+    transform: translate3d(0, -4px, 0);
+    border-color: rgba(37, 99, 235, 0.36) !important;
+  }
+}
+
+/* 5. Plans, Proof, Trust & FAQ Mixed-Color 3D Polish */
+#auth-plans-section,
+#auth-proof-section,
+#auth-trust-section,
+#auth-faq-section,
+.rp-public-plans-wrap,
+.rp-public-proof-section,
+.rp-public-trust-wrap,
+.rp-public-faq-wrap {
+  scroll-margin-top: 84px;
+}
+
+.rp-public-plan-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px !important;
+  box-shadow: var(--rp-card-rim-light) !important;
+}
+
+[data-theme="dark"] .rp-public-plan-card,
+body.dark-mode .rp-public-plan-card {
+  box-shadow: var(--rp-card-rim-dark) !important;
+}
+
+.rp-public-plan-card:not(.is-featured)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #059669, #14b8a6);
+}
+
+.rp-public-plan-card:nth-child(3):not(.is-featured)::before {
+  background: linear-gradient(90deg, #7c3aed, #2563eb);
+}
+
+.rp-public-plan-card.is-featured {
+  background: linear-gradient(155deg, #0f172a 0%, #1e3a8a 48%, #0f766e 100%) !important;
+  border: 1px solid rgba(125, 211, 252, 0.42) !important;
+  color: #f8fafc !important;
+}
+
+.rp-public-plan-card.is-featured h4,
+.rp-public-plan-card.is-featured .rp-plan-price-line strong {
+  color: #ffffff !important;
+}
+
+.rp-public-plan-card.is-featured .rp-plan-tier-label {
+  color: #fde68a !important;
+}
+
+.rp-public-plan-card.is-featured .rp-plan-price-line span,
+.rp-public-plan-card.is-featured .rp-plan-feature-list li {
+  color: rgba(226, 232, 240, 0.92) !important;
+}
+
+.rp-public-plan-card.is-featured .rp-plan-feature-list i {
+  color: #34d399 !important;
+}
+
+.rp-proof-card,
+.rp-trust-tile,
+.rp-dispatch-card,
+.rp-faq-item {
+  border-radius: 16px !important;
+  box-shadow: var(--rp-card-rim-light) !important;
+  transition: transform 180ms var(--rp-studio-ease), border-color 180ms ease;
+}
+
+[data-theme="dark"] .rp-proof-card,
+[data-theme="dark"] .rp-trust-tile,
+[data-theme="dark"] .rp-dispatch-card,
+[data-theme="dark"] .rp-faq-item,
+body.dark-mode .rp-proof-card,
+body.dark-mode .rp-trust-tile,
+body.dark-mode .rp-dispatch-card,
+body.dark-mode .rp-faq-item {
+  box-shadow: var(--rp-card-rim-dark) !important;
+}
+
+.rp-proof-card.rp-proof-scorecard { border-top: 4px solid #059669 !important; }
+.rp-proof-card.rp-proof-bookstore { border-top: 4px solid #d97706 !important; }
+.rp-trust-tile:nth-child(1) { border-top: 3px solid #2563eb !important; }
+.rp-trust-tile:nth-child(2) { border-top: 3px solid #059669 !important; }
+.rp-trust-tile:nth-child(3) { border-top: 3px solid #d97706 !important; }
+.rp-trust-tile:nth-child(4) { border-top: 3px solid #7c3aed !important; }
+.rp-dispatch-card:nth-child(1) { border-top: 3px solid #2563eb !important; }
+.rp-dispatch-card:nth-child(2) { border-top: 3px solid #059669 !important; }
+.rp-dispatch-card:nth-child(3) { border-top: 3px solid #d97706 !important; }
+
+.rp-public-contact-bar,
+.rp-showcase-bottom-cta {
+  border-radius: 16px !important;
+  border: 1px solid rgba(37, 99, 235, 0.24) !important;
+  background: linear-gradient(125deg, rgba(37, 99, 235, 0.07) 0%, rgba(13, 148, 136, 0.06) 52%, rgba(217, 119, 6, 0.06) 100%) !important;
+  box-shadow: var(--rp-card-rim-light) !important;
+}
+
+[data-theme="dark"] .rp-public-contact-bar,
+[data-theme="dark"] .rp-showcase-bottom-cta,
+body.dark-mode .rp-public-contact-bar,
+body.dark-mode .rp-showcase-bottom-cta {
+  background: linear-gradient(125deg, rgba(37, 99, 235, 0.16) 0%, rgba(13, 148, 136, 0.14) 52%, rgba(124, 58, 237, 0.14) 100%) !important;
+  box-shadow: var(--rp-card-rim-dark) !important;
+}
+
+/* 6. Rearranged Student Dashboard Top Command Grid (Hero + 2x2 Quick Start side by side) */
+.rp-dash-command-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+  align-items: stretch;
+}
+
+@media (min-width: 1120px) {
+  .rp-dash-command-grid {
+    grid-template-columns: minmax(0, 1.28fr) minmax(360px, 1fr);
+    gap: 18px;
+  }
+}
+
+.rp-dash-command-grid .dashboard-welcome.rp-saas-dash-hero,
+.rp-dash-command-grid #rp-dash-quickstart-strip.rp-dash-quickstart-card {
+  margin: 0 !important;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 18px !important;
+}
+
+.rp-dash-command-grid #rp-dash-quickstart-strip.rp-dash-quickstart-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 16px 15px !important;
+  border: 1px solid var(--border) !important;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(155deg, rgba(37, 99, 235, 0.04) 0%, var(--surface) 48%, rgba(13, 148, 136, 0.04) 100%) !important;
+  box-shadow: var(--rp-card-rim-light) !important;
+}
+
+.rp-dash-command-grid #rp-dash-quickstart-strip.rp-dash-quickstart-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #0d9488 0%, #2563eb 40%, #7c3aed 74%, #f59e0b 100%);
+}
+
+[data-theme="dark"] .rp-dash-command-grid #rp-dash-quickstart-strip.rp-dash-quickstart-card,
+body.dark-mode .rp-dash-command-grid #rp-dash-quickstart-strip.rp-dash-quickstart-card {
+  background: linear-gradient(155deg, rgba(37, 99, 235, 0.12) 0%, #0f172a 54%, rgba(13, 148, 136, 0.1) 100%) !important;
+  box-shadow: var(--rp-card-rim-dark) !important;
+}
+
+.rp-dash-command-grid .rp-dash-quickstart-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+  flex: 1;
+}
+
+@media (max-width: 520px) {
+  .rp-dash-command-grid .rp-dash-quickstart-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+.rp-dash-qs-tile {
+  border-radius: 14px !important;
+  border: 1px solid var(--border) !important;
+  transition: transform 180ms var(--rp-studio-ease), border-color 180ms ease !important;
+}
+
+.rp-dash-qs-tile[data-qs="beginner"] { border-left: 3px solid #0d9488 !important; }
+.rp-dash-qs-tile[data-qs="typing"] { border-left: 3px solid #2563eb !important; }
+.rp-dash-qs-tile[data-qs="steno"] { border-left: 3px solid #059669 !important; }
+.rp-dash-qs-tile[data-qs="cbt"] { border-left: 3px solid #7c3aed !important; }
+
+/* Mixed-color 3D section accents across Student Dashboard */
+#rp-dashboard-personal-hub .rp-hub-card:nth-child(1) { border-top: 4px solid #2563eb !important; border-radius: 16px !important; }
+#rp-dashboard-personal-hub .rp-hub-card:nth-child(2) { border-top: 4px solid #059669 !important; border-radius: 16px !important; }
+#student-exam-ready-tracker-card { border-top: 4px solid #0d9488 !important; border-radius: 16px !important; }
+#dashboard-live-tests-overview-section { border-left: 4px solid #e11d48 !important; border-radius: 12px !important; }
+#dashboard-weekly-error-trend-card { border-top: 4px solid #6366f1 !important; border-radius: 16px !important; }
+#dashboard-homework-announcements-row > .card:nth-child(1) { border-top: 4px solid #0284c7 !important; border-radius: 16px !important; }
+#dashboard-homework-announcements-row > .card:nth-child(2) { border-top: 4px solid #d97706 !important; border-radius: 16px !important; }
+#dashboard-toppers-leaderboard-card { border-top: 4px solid #f59e0b !important; border-radius: 16px !important; }
+
+#dashboard-stats-carousel .stat-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px !important;
+  box-shadow: var(--rp-card-rim-light) !important;
+}
+
+[data-theme="dark"] #dashboard-stats-carousel .stat-card,
+body.dark-mode #dashboard-stats-carousel .stat-card {
+  box-shadow: var(--rp-card-rim-dark) !important;
+}
+
+#dashboard-stats-carousel .stat-card:nth-child(1) { border-top: 3px solid #059669 !important; }
+#dashboard-stats-carousel .stat-card:nth-child(2) { border-top: 3px solid #d97706 !important; }
+#dashboard-stats-carousel .stat-card:nth-child(3) { border-top: 3px solid #0891b2 !important; }
+#dashboard-stats-carousel .stat-card:nth-child(4) { border-top: 3px solid #7c3aed !important; }
+#dashboard-stats-carousel .stat-card:nth-child(5) { border-top: 3px solid #0d9488 !important; }
+#dashboard-stats-carousel .stat-card:nth-child(6) { border-top: 3px solid #db2777 !important; }
+#dashboard-stats-carousel .stat-card:nth-child(7) { border-top: 3px solid #dc2626 !important; }
+#dashboard-stats-carousel .stat-card:nth-child(8) { border-top: 3px solid #2563eb !important; }
+#dashboard-stats-carousel .stat-card:nth-child(9) { border-top: 3px solid #4f46e5 !important; }
+
+/* 7. Rearranged Admin Panel — Color-Coded Quick Action Strip & 3D Studio Cards */
+.rp-admin-quick-jump-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 16px 0;
+}
+
+@media (max-width: 1220px) {
+  .rp-admin-quick-jump-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .rp-admin-quick-jump-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+.rp-admin-qjump-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--rp-qa-color, #2563eb);
+  background: var(--surface);
+  color: var(--secondary);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--rp-card-rim-light);
+  transition: transform 170ms var(--rp-studio-ease), border-color 170ms ease, background-color 170ms ease;
+}
+
+[data-theme="dark"] .rp-admin-qjump-btn,
+body.dark-mode .rp-admin-qjump-btn {
+  background: linear-gradient(180deg, #13203a 0%, #0f172a 100%);
+  box-shadow: var(--rp-card-rim-dark);
+}
+
+.rp-admin-qjump-btn:hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: var(--rp-qa-color, #2563eb);
+}
+
+.rp-admin-qjump-btn:active {
+  transform: translate3d(0, 1px, 0);
+}
+
+.rp-admin-qjump-btn.is-active {
+  background: linear-gradient(135deg, var(--rp-qa-soft, rgba(37, 99, 235, 0.12)) 0%, var(--surface) 100%);
+  border-color: var(--rp-qa-color, #2563eb);
+}
+
+[data-theme="dark"] .rp-admin-qjump-btn.is-active,
+body.dark-mode .rp-admin-qjump-btn.is-active {
+  background: linear-gradient(135deg, var(--rp-qa-soft-dark, rgba(59, 130, 246, 0.24)) 0%, #0f172a 100%);
+}
+
+.rp-admin-qjump-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 14px;
+  flex-shrink: 0;
+  background: var(--rp-qa-grad, linear-gradient(145deg, #3b82f6, #1d4ed8));
+  box-shadow: 0 3px 0 rgba(15, 23, 42, 0.2), 0 1px 0 rgba(255, 255, 255, 0.35) inset;
+}
+
+.rp-admin-qjump-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.22;
+}
+
+.rp-admin-qjump-copy strong {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rp-admin-qjump-copy span {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.rp-admin-qjump-btn[data-admin-quick-subtab="content"] { --rp-qa-color: #2563eb; --rp-qa-grad: linear-gradient(145deg, #3b82f6, #1d4ed8); --rp-qa-soft: rgba(37, 99, 235, 0.12); --rp-qa-soft-dark: rgba(59, 130, 246, 0.26); }
+.rp-admin-qjump-btn[data-admin-quick-subtab="fees"] { --rp-qa-color: #059669; --rp-qa-grad: linear-gradient(145deg, #10b981, #047857); --rp-qa-soft: rgba(5, 150, 105, 0.12); --rp-qa-soft-dark: rgba(16, 185, 129, 0.26); }
+.rp-admin-qjump-btn[data-admin-quick-subtab="users"] { --rp-qa-color: #4f46e5; --rp-qa-grad: linear-gradient(145deg, #6366f1, #4338ca); --rp-qa-soft: rgba(79, 70, 229, 0.12); --rp-qa-soft-dark: rgba(99, 102, 241, 0.26); }
+.rp-admin-qjump-btn[data-admin-quick-subtab="livetests"] { --rp-qa-color: #e11d48; --rp-qa-grad: linear-gradient(145deg, #f43f5e, #be123c); --rp-qa-soft: rgba(225, 29, 72, 0.12); --rp-qa-soft-dark: rgba(244, 63, 94, 0.26); }
+.rp-admin-qjump-btn[data-admin-quick-subtab="feedback-admin"] { --rp-qa-color: #d97706; --rp-qa-grad: linear-gradient(145deg, #f59e0b, #b45309); --rp-qa-soft: rgba(217, 119, 6, 0.12); --rp-qa-soft-dark: rgba(245, 158, 11, 0.26); }
+.rp-admin-qjump-btn[data-admin-quick-subtab="scheduled-alerts"] { --rp-qa-color: #0284c7; --rp-qa-grad: linear-gradient(145deg, #0ea5e9, #0369a1); --rp-qa-soft: rgba(2, 132, 199, 0.12); --rp-qa-soft-dark: rgba(14, 165, 233, 0.26); }
+
+/* Color-keyed Admin sidebar icon accents so all 4 groups are instantly scannable */
+#view-admin #admin-main-subtab-bar [data-admin-group-section="content"] .subtab-btn:not(.active) .rp-atab-ico { color: #60a5fa !important; }
+#view-admin #admin-main-subtab-bar [data-admin-group-section="students"] .subtab-btn:not(.active) .rp-atab-ico { color: #34d399 !important; }
+#view-admin #admin-main-subtab-bar [data-admin-group-section="comms"] .subtab-btn:not(.active) .rp-atab-ico { color: #fbbf24 !important; }
+#view-admin #admin-main-subtab-bar [data-admin-group-section="system"] .subtab-btn:not(.active) .rp-atab-ico { color: #c084fc !important; }
+
+/* Color-keyed 3D top strips per Admin module body */
+#view-admin #admin-sub-content > .card { border-top: 4px solid #2563eb !important; }
+#view-admin #admin-sub-livetests > .card { border-top: 4px solid #e11d48 !important; }
+#view-admin #admin-sub-evaluation > .card { border-top: 4px solid #0284c7 !important; }
+#view-admin #admin-sub-books > .card { border-top: 4px solid #0d9488 !important; }
+#view-admin #admin-sub-subtabs > .card { border-top: 4px solid #4f46e5 !important; }
+#view-admin #admin-sub-users > .card { border-top: 4px solid #4f46e5 !important; }
+#view-admin #admin-sub-fees > .card { border-top: 4px solid #059669 !important; }
+#view-admin #admin-sub-attendance-matrix > .card { border-top: 4px solid #0d9488 !important; }
+#view-admin #admin-sub-leaderboard > .card { border-top: 4px solid #f59e0b !important; }
+#view-admin #admin-sub-scheduled-alerts > .card { border-top: 4px solid #0284c7 !important; }
+#view-admin #admin-sub-batch-discussion > .card { border-top: 4px solid #2563eb !important; }
+#view-admin #admin-sub-feedback-admin > .card { border-top: 4px solid #d97706 !important; }
+#view-admin #admin-sub-outline-replies > .card { border-top: 4px solid #ec4899 !important; }
+#view-admin #admin-sub-banner > .card { border-top: 4px solid #f59e0b !important; }
+#view-admin #admin-sub-logs > .card { border-top: 4px solid #dc2626 !important; }
+#view-admin #admin-sub-enterprise-ops > .card { border-top: 4px solid #7c3aed !important; }
+#view-admin #admin-sub-power-suite > .card { border-top: 4px solid #6366f1 !important; }
+
+/* 8. Mixed-Color 3D Accent Bands Across Secondary Student Views */
+#view-audio .rp-catalog-header-card,
+#view-audio > .card:first-child { border-top: 4px solid #059669 !important; }
+#view-pitman .rp-catalog-header-card,
+#view-pitman > .card:first-child { border-top: 4px solid #d97706 !important; }
+#view-words .rp-catalog-header-card,
+#view-words > .card:first-child { border-top: 4px solid #0891b2 !important; }
+#view-typingtest .rp-catalog-header-card,
+#view-typingtest > .card:first-child { border-top: 4px solid #2563eb !important; }
+#view-learningtyping .rp-catalog-header-card,
+#view-learningtyping > .card:first-child { border-top: 4px solid #0d9488 !important; }
+#view-cbttest .rp-catalog-header-card,
+#view-cbttest > .card:first-child { border-top: 4px solid #4f46e5 !important; }
+#view-videocourse .rp-catalog-header-card,
+#view-videocourse > .card:first-child { border-top: 4px solid #e11d48 !important; }
+#view-pdf .rp-catalog-header-card,
+#view-pdf > .card:first-child { border-top: 4px solid #dc2626 !important; }
+#view-feedback > .card:first-child { border-top: 4px solid #0284c7 !important; }
+#view-planner-goals > .card:first-child { border-top: 4px solid #7c3aed !important; }
+#view-attendance-matrix > .card:first-child { border-top: 4px solid #059669 !important; }
+#view-test > .card:first-child { border-top: 4px solid #4f46e5 !important; }
+
+/* Color-coded sidebar nav drawer icons for instant visual recognition */
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="dashboard"]:not(.active) .rp-nav-ico { color: #2563eb; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="livetests"]:not(.active) .rp-nav-ico { color: #e11d48; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="learningtyping"]:not(.active) .rp-nav-ico { color: #0d9488; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="typingtest"]:not(.active) .rp-nav-ico { color: #2563eb; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="audio"]:not(.active) .rp-nav-ico { color: #059669; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="pitman"]:not(.active) .rp-nav-ico { color: #d97706; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="words"]:not(.active) .rp-nav-ico { color: #0891b2; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="cbttest"]:not(.active) .rp-nav-ico { color: #4f46e5; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="test"]:not(.active) .rp-nav-ico { color: #7c3aed; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="weak-vault"]:not(.active) .rp-nav-ico { color: #e11d48; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="attendance-matrix"]:not(.active) .rp-nav-ico { color: #059669; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="batch-leaderboard"]:not(.active) .rp-nav-ico { color: #d97706; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="batchhub"]:not(.active) .rp-nav-ico { color: #0284c7; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="videocourse"]:not(.active) .rp-nav-ico { color: #dc2626; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="pdf"]:not(.active) .rp-nav-ico { color: #b91c1c; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="books"]:not(.active) .rp-nav-ico { color: #0d9488; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="feedback"]:not(.active) .rp-nav-ico { color: #2563eb; }
+#menu-authenticated-tabs-list .nav-tab-btn[data-tab="admin"]:not(.active) .rp-nav-ico { color: #7c3aed; }
+
+[data-theme="dark"] #menu-authenticated-tabs-list .nav-tab-btn[data-tab="dashboard"]:not(.active) .rp-nav-ico,
+body.dark-mode #menu-authenticated-tabs-list .nav-tab-btn[data-tab="dashboard"]:not(.active) .rp-nav-ico { color: #60a5fa; }
+[data-theme="dark"] #menu-authenticated-tabs-list .nav-tab-btn[data-tab="admin"]:not(.active) .rp-nav-ico,
+body.dark-mode #menu-authenticated-tabs-list .nav-tab-btn[data-tab="admin"]:not(.active) .rp-nav-ico { color: #c4b5fd; }
+
+/* 9. Accessibility & Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  .app-view[style*="display: block"],
+  .app-view[style*="display: flex"],
+  #view-admin .admin-tab-body[style*="display: block"] {
+    animation: none !important;
+  }
+  .rp-auth-quick-chip,
+  .rp-admin-qjump-btn,
+  .rp-auth-highlight-card,
+  .rp-dash-qs-tile,
+  .rp-public-plan-card {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* ============================================================================
+ * 10. Signature Visual Elevation Pass (Crisp Studio Hierarchy & Polish)
+ * - Pure CSS polish: zero blur, zero layout thrash, GPU transform-only motion
+ * ============================================================================ */
+
+/* A. Signature Brand Header Strip & Logo Frame */
+header {
+  border-bottom: 2px solid transparent !important;
+  background-image:
+    linear-gradient(var(--surface), var(--surface)),
+    linear-gradient(90deg, #2563eb 0%, #0d9488 32%, #6366f1 68%, #f59e0b 100%) !important;
+  background-origin: border-box !important;
+  background-clip: padding-box, border-box !important;
+}
+
+header .brand-logo-wrap,
+header .logo-wrap,
+header .header-logo-img,
+header img.brand-logo {
+  border-radius: 12px !important;
+  box-shadow: 0 2px 0 rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(37, 99, 235, 0.14) !important;
+}
+
+[data-theme="dark"] header,
+body.dark-mode header {
+  background-image:
+    linear-gradient(#0b1220, #0b1220),
+    linear-gradient(90deg, #3b82f6 0%, #14b8a6 34%, #818cf8 68%, #f59e0b 100%) !important;
+}
+
+/* B. Executive Vertical Rhythm & Floating Quick-Jump Dock */
+.rp-auth-quick-nav-strip {
+  max-width: fit-content !important;
+  margin: 10px auto 34px auto !important;
+  padding: 10px 14px !important;
+  border-radius: 16px !important;
+  gap: 8px !important;
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 5px 0 rgba(15, 23, 42, 0.045), 0 16px 32px -20px rgba(15, 23, 42, 0.24) !important;
+}
+
+[data-theme="dark"] .rp-auth-quick-nav-strip,
+body.dark-mode .rp-auth-quick-nav-strip {
+  background: linear-gradient(180deg, #121d33 0%, #0d1628 100%) !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 5px 0 rgba(0, 0, 0, 0.44), 0 16px 34px -20px rgba(0, 0, 0, 0.78) !important;
+}
+
+@media (max-width: 900px) {
+  .rp-auth-quick-nav-strip {
+    max-width: 100% !important;
+    margin: 4px auto 22px auto !important;
+    padding: 9px 10px !important;
+  }
+}
+
+/* C. Editorial Section Kickers with Subtle Side Hairlines */
+.rp-section-kicker {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 10px !important;
+  font-size: 11.5px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase !important;
+  margin-bottom: 6px !important;
+}
+
+.rp-section-kicker::before,
+.rp-section-kicker::after {
+  content: "";
+  width: 24px;
+  height: 2px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, transparent, currentColor);
+  opacity: 0.45;
+}
+
+.rp-section-kicker::after {
+  background: linear-gradient(90deg, currentColor, transparent);
+}
+
+.rp-proof-card .rp-section-kicker {
+  justify-content: flex-start !important;
+  gap: 8px !important;
+}
+
+.rp-proof-card .rp-section-kicker::before {
+  display: none !important;
+}
+
+.auth-features-showcase-header {
+  margin-top: 8px !important;
+  margin-bottom: 24px !important;
+}
+
+.auth-features-showcase-header h3,
+.rp-public-plans-head h3 {
+  letter-spacing: -0.025em !important;
+  line-height: 1.18 !important;
+}
+
+/* D. Full 3D Studio Elevation for the 6 Core Preparation Module Cards */
+.rp-auth-highlights-grid {
+  gap: 20px !important;
+  margin-top: 10px !important;
+}
+
+.rp-auth-highlights-grid .rp-auth-highlight-card {
+  position: relative !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+  padding: 24px 22px 24px !important;
+  border-radius: 18px !important;
+  border: 1px solid var(--border) !important;
+  background-color: var(--surface) !important;
+  background-image: linear-gradient(155deg, var(--rp-mod-tint, rgba(37, 99, 235, 0.06)) 0%, transparent 58%) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 5px 0 rgba(15, 23, 42, 0.05), 0 16px 30px -20px rgba(15, 23, 42, 0.24) !important;
+  transition: transform 200ms var(--rp-studio-ease), border-color 180ms ease !important;
+}
+
+[data-theme="dark"] .rp-auth-highlights-grid .rp-auth-highlight-card,
+body.dark-mode .rp-auth-highlights-grid .rp-auth-highlight-card {
+  background-color: #0f172a !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+  background-image: linear-gradient(155deg, var(--rp-mod-tint-dark, rgba(59, 130, 246, 0.16)) 0%, rgba(15, 23, 42, 0) 62%) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 5px 0 rgba(0, 0, 0, 0.48), 0 18px 34px -20px rgba(0, 0, 0, 0.8) !important;
+}
+
+.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(1) { --rp-mod-accent: #2563eb; --rp-mod-tint-dark: rgba(37, 99, 235, 0.18); }
+.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(2) { --rp-mod-accent: #d97706; --rp-mod-tint-dark: rgba(217, 119, 6, 0.16); }
+.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(3) { --rp-mod-accent: #059669; --rp-mod-tint-dark: rgba(5, 150, 105, 0.18); }
+.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(4) { --rp-mod-accent: #4f46e5; --rp-mod-tint-dark: rgba(79, 70, 229, 0.18); }
+.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(5) { --rp-mod-accent: #e11d48; --rp-mod-tint-dark: rgba(225, 29, 72, 0.16); }
+.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(6) { --rp-mod-accent: #0891b2; --rp-mod-tint-dark: rgba(8, 145, 178, 0.18); }
+
+.rp-auth-highlights-grid .rp-auth-highlight-card .rp-auth-highlight-meta {
+  color: var(--rp-mod-accent, var(--primary)) !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase !important;
+}
+
+[data-theme="dark"] .rp-auth-highlights-grid .rp-auth-highlight-card .rp-auth-highlight-meta,
+body.dark-mode .rp-auth-highlights-grid .rp-auth-highlight-card .rp-auth-highlight-meta {
+  filter: brightness(1.38);
+}
+
+.rp-auth-highlights-grid .rp-auth-highlight-card h4 {
+  font-size: 16px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.015em !important;
+  line-height: 1.3 !important;
+  margin: 4px 0 0 0 !important;
+}
+
+.rp-auth-highlights-grid .rp-auth-highlight-card p {
+  font-size: 13px !important;
+  line-height: 1.6 !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rp-auth-highlights-grid .rp-auth-highlight-card:hover {
+    transform: translate3d(0, -5px, 0) !important;
+    border-color: var(--rp-mod-accent, #2563eb) !important;
+  }
+}
+
+/* E. Polished Hero, Mobile Hero Spacing & Tactile Login Card */
+.auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero {
+  border-radius: 22px !important;
+  border: 1px solid rgba(125, 211, 252, 0.24) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14) inset, 0 8px 0 rgba(15, 23, 42, 0.16), 0 26px 46px -26px rgba(15, 23, 42, 0.55) !important;
+}
+
+.auth-form-box.rp-vibrant-auth-card {
+  border-radius: 22px !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 8px 0 rgba(15, 23, 42, 0.055), 0 26px 46px -26px rgba(15, 23, 42, 0.26) !important;
+}
+
+[data-theme="dark"] .auth-form-box.rp-vibrant-auth-card,
+body.dark-mode .auth-form-box.rp-vibrant-auth-card {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 8px 0 rgba(0, 0, 0, 0.48), 0 26px 46px -26px rgba(0, 0, 0, 0.85) !important;
+}
+
+.auth-form-box.rp-vibrant-auth-card input[type="text"],
+.auth-form-box.rp-vibrant-auth-card input[type="email"],
+.auth-form-box.rp-vibrant-auth-card input[type="password"],
+.auth-form-box.rp-vibrant-auth-card input[type="tel"],
+.auth-form-box.rp-vibrant-auth-card select {
+  border-radius: 12px !important;
+  transition: border-color 150ms ease, box-shadow 150ms ease !important;
+}
+
+.auth-form-box.rp-vibrant-auth-card input:focus,
+.auth-form-box.rp-vibrant-auth-card select:focus {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16) !important;
+  outline: none !important;
+}
+
+/* Tactile 3D lip on primary CTAs across auth, dashboard & admin */
+.auth-form-box .btn-primary,
+#view-admin .btn-primary,
+#view-dashboard .btn-primary,
+.rp-public-contact-bar .btn-primary,
+.rp-showcase-bottom-cta .btn-primary {
+  border-radius: 12px !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.28) inset, 0 3px 0 rgba(15, 23, 42, 0.22) !important;
+  transition: transform 140ms var(--rp-studio-ease), filter 140ms ease !important;
+}
+
+.auth-form-box .btn-primary:hover,
+#view-admin .btn-primary:hover,
+#view-dashboard .btn-primary:hover {
+  transform: translate3d(0, -1px, 0);
+  filter: brightness(1.04);
+}
+
+.auth-form-box .btn-primary:active,
+#view-admin .btn-primary:active,
+#view-dashboard .btn-primary:active {
+  transform: translate3d(0, 2px, 0);
+}
+
+@media (max-width: 640px) {
+  .auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero {
+    padding: 20px 18px 20px !important;
+  }
+  .auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero h1,
+  .auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero h2 {
+    font-size: 1.55rem !important;
+    line-height: 1.15 !important;
+    margin-bottom: 8px !important;
+  }
+  .auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero p {
+    font-size: 13px !important;
+    line-height: 1.48 !important;
+    margin-bottom: 12px !important;
+  }
+  .auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero .feature-list,
+  .auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero .rp-auth-hero-bullets {
+    gap: 8px !important;
+    margin-bottom: 14px !important;
+  }
+}
+
+/* F. Elevated 3-Tier Plans Grid (Balanced Weight + Featured Lift) */
+.rp-public-plans-wrap {
+  margin-top: 48px !important;
+}
+
+.rp-public-plans-grid {
+  align-items: stretch !important;
+  gap: 20px !important;
+}
+
+.rp-public-plan-card {
+  display: flex !important;
+  flex-direction: column !important;
+  padding: 26px 24px 24px !important;
+  border-radius: 20px !important;
+  transition: transform 200ms var(--rp-studio-ease), border-color 180ms ease !important;
+}
+
+.rp-public-plan-card:nth-child(1):not(.is-featured) {
+  background-image: linear-gradient(180deg, rgba(5, 150, 105, 0.055) 0%, transparent 38%) !important;
+}
+
+.rp-public-plan-card:nth-child(3):not(.is-featured) {
+  background-image: linear-gradient(180deg, rgba(124, 58, 237, 0.055) 0%, transparent 38%) !important;
+}
+
+.rp-public-plan-card .rp-plan-cta-btn {
+  margin-top: auto !important;
+  border-radius: 12px !important;
+  min-height: 44px !important;
+  font-weight: 800 !important;
+}
+
+@media (min-width: 960px) {
+  .rp-public-plan-card.is-featured {
+    transform: translate3d(0, -8px, 0);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.16) inset, 0 8px 0 rgba(15, 23, 42, 0.24), 0 26px 42px -22px rgba(30, 58, 138, 0.55) !important;
+  }
+  .rp-public-plan-card.is-featured:hover {
+    transform: translate3d(0, -12px, 0);
+  }
+  .rp-public-plan-card:not(.is-featured):hover {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+/* G. Dashboard & Admin Micro-Craft (Tabular Numerals & Crisp Active Sidebar Rail) */
+#dashboard-stats-carousel .stat-card .stat-value,
+#dashboard-stats-carousel .stat-card .stat-num,
+#dashboard-stats-carousel .stat-card strong {
+  font-variant-numeric: tabular-nums !important;
+  font-size: 24px !important;
+  font-weight: 900 !important;
+  letter-spacing: -0.025em !important;
+}
+
+#dashboard-stats-carousel .stat-card {
+  transition: transform 170ms var(--rp-studio-ease), border-color 170ms ease !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #dashboard-stats-carousel .stat-card:hover {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+#view-admin #admin-main-subtab-bar .subtab-btn.active {
+  box-shadow:
+    inset 3px 0 0 #38bdf8,
+    0 1px 0 rgba(255, 255, 255, 0.18) inset,
+    0 6px 14px -6px rgba(14, 165, 233, 0.55) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rp-public-plan-card.is-featured,
+  .rp-public-plan-card.is-featured:hover,
+  .rp-public-plan-card:not(.is-featured):hover,
+  .rp-auth-highlights-grid .rp-auth-highlight-card:hover,
+  #dashboard-stats-carousel .stat-card:hover {
+    transform: none !important;
+  }
+}
+

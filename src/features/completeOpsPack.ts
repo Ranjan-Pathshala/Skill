@@ -944,12 +944,18 @@ function attachBookCheckoutExtras(): void {
     if (note) note.insertAdjacentElement('afterend', up);
   }
 
-  // Fetch shared blocked PIN zones from Google Sheet when checkout opens
-  if (modal && !(modal as HTMLElement).dataset.rpPinFetched) {
+  // Fetch shared blocked PIN zones silently only when the checkout modal is actually open
+  const modalRoot = modal ? modal.closest('.modal-backdrop, .modal') as HTMLElement | null : null;
+  const isModalVisible = Boolean(
+    modalRoot &&
+    window.getComputedStyle(modalRoot).display !== 'none' &&
+    window.getComputedStyle(modalRoot).visibility !== 'hidden'
+  );
+  if (modal && isModalVisible && !(modal as HTMLElement).dataset.rpPinFetched) {
     (modal as HTMLElement).dataset.rpPinFetched = '1';
-    const apiCallFn = (window as unknown as { apiCall?: (a: string, p?: Record<string, unknown>) => Promise<Record<string, unknown>> }).apiCall;
+    const apiCallFn = (window as unknown as { apiCall?: (a: string, p?: Record<string, unknown>, s?: boolean) => Promise<Record<string, unknown>> }).apiCall;
     if (typeof apiCallFn === 'function') {
-      apiCallFn('getBlockedPinZones').then((res) => {
+      apiCallFn('getBlockedPinZones', {}, true).then((res) => {
         if (res && res.success && typeof res.blockedPinPrefixes === 'string') {
           getState().blockedPinPrefixes = res.blockedPinPrefixes;
           try {
@@ -1190,7 +1196,7 @@ export function initCompleteOpsPack(): void {
   portalHooks.on('afterAdminTabSwitch', () => window.setTimeout(syncAll, 60));
   document.addEventListener('click', (ev) => {
     const t = ev.target as HTMLElement | null;
-    if (t?.closest('[data-rp-click="navigate-to"], .nav-tab-btn, [data-admin-subtab], #admin-manual-refresh-btn')) {
+    if (t?.closest('[data-rp-click="navigate-to"], .nav-tab-btn, [data-admin-subtab], #admin-manual-refresh-btn, [data-book-buy], [onclick*="openBookOrder"], [data-rp-click*="book-order"]')) {
       window.setTimeout(syncAll, 320);
       window.setTimeout(syncAll, 1100);
     }

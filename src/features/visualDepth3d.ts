@@ -28,6 +28,10 @@ const TILT_TARGETS = [
   { selector: '.rp-book-card', maxDeg: 3.8 },
   { selector: '#dashboard-stats-carousel .stat-card', maxDeg: 3.6 },
   { selector: '.rp-auth-highlight-card', maxDeg: 3.0 },
+  { selector: '.rp-admin-qjump-btn', maxDeg: 4.0 },
+  { selector: '.rp-proof-card', maxDeg: 2.2 },
+  { selector: '.rp-trust-tile', maxDeg: 2.8 },
+  { selector: '.rp-dispatch-card', maxDeg: 2.8 },
 ] as const;
 
 const COMBINED_SELECTOR = TILT_TARGETS.map((t) => t.selector).join(', ');

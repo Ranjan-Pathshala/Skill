@@ -876,6 +876,17 @@ export function applyAdminTabPermissions() {
   if (countBadge) {
     countBadge.innerText = `${permittedCount} Tool${permittedCount === 1 ? '' : 's'}`;
   }
+  const quickStrip = document.getElementById('rp-admin-quick-jump-strip');
+  if (quickStrip) {
+    let quickVisible = 0;
+    quickStrip.querySelectorAll('[data-admin-quick-subtab]').forEach(qBtn => {
+      const qKey = qBtn.getAttribute('data-admin-quick-subtab') || '';
+      const ok = Boolean(qKey && allowed.includes(qKey));
+      qBtn.style.display = ok ? 'flex' : 'none';
+      if (ok) quickVisible++;
+    });
+    quickStrip.style.display = quickVisible > 0 ? '' : 'none';
+  }
   if (banner && role === 'admin' && permittedCount === 0) {
     const summaryEl = document.getElementById('admin-permission-summary-text');
     const hintEl = document.getElementById('admin-active-module-hint-text');
@@ -1063,6 +1074,12 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
       matchingBtn.classList.add('active');
       activeTabBtn = matchingBtn;
     }
+  }
+  const quickStripActive = document.getElementById('rp-admin-quick-jump-strip');
+  if (quickStripActive) {
+    quickStripActive.querySelectorAll('[data-admin-quick-subtab]').forEach(qBtn => {
+      qBtn.classList.toggle('is-active', qBtn.getAttribute('data-admin-quick-subtab') === normalizedSub);
+    });
   }
   const ADMIN_GROUP_LABELS = {
     content: 'Content & Store',

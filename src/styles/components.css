@@ -18,7 +18,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: all 0.2s ease;
+      transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
       white-space: nowrap;
     }
 
@@ -74,10 +74,12 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       display: inline-flex;
       flex-wrap: nowrap;
       align-items: center;
+      justify-content: center;
       white-space: nowrap;
       padding-left: 0;
-      animation: marqueeRightToLeft 22s linear 0s infinite;
-      will-change: transform;
+      width: 100%;
+      animation: none;
+      will-change: auto;
     }
 
 .banner-marquee-container.rp-banner-marquee-static {
@@ -130,11 +132,13 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       }
       .banner-marquee-container {
         padding-left: 0;
-        white-space: nowrap;
-        flex-wrap: nowrap;
+        white-space: normal;
+        flex-wrap: wrap;
+        justify-content: center;
+        text-align: center;
       }
       .rp-banner-marquee-sep {
-        padding: 0 20px;
+        padding: 0 10px;
       }
     }
 
@@ -218,8 +222,7 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
 .nav-menu-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.42);
-      backdrop-filter: blur(2px);
+      background: rgba(15, 23, 42, 0.56);
       z-index: 3400;
       display: none;
     }
@@ -356,8 +359,7 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       gap: 4px;
       padding: 4px;
       border-radius: 10px;
-      background: rgba(15, 23, 42, 0.86);
-      backdrop-filter: blur(8px);
+      background: rgba(15, 23, 42, 0.94);
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
     }
 
@@ -445,7 +447,7 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       border: none;
       cursor: pointer;
       box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
-      transition: all 0.2s ease;
+      transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
     }
 
 .all-device-menu-trigger:hover {
@@ -525,8 +527,7 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
         position: fixed;
         inset: 0;
         z-index: 10005;
-        background: rgba(15, 23, 42, 0.80);
-        backdrop-filter: blur(6px);
+        background: rgba(15, 23, 42, 0.82);
         align-items: center;
         justify-content: center;
         padding: 16px;
@@ -773,7 +774,7 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       }
     }
 
-.btn { padding: 9px 16px; border: none; border-radius: 10px; font-weight: 700; font-size: 13px; line-height: 1.25; height: auto; max-width: 100%; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; justify-content: center; text-align: center; transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1); }
+.btn { padding: 9px 16px; border: none; border-radius: 10px; font-weight: 700; font-size: 13px; line-height: 1.25; height: auto; max-width: 100%; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; justify-content: center; text-align: center; transition: background-color 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease, color 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease; }
 
 .btn:active { transform: scale(0.98); }
 
@@ -851,7 +852,7 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
 
 .subtab-bar { display: flex; gap: 8px; border-bottom: 2px solid var(--border); margin-bottom: 14px; overflow-x: auto; padding: 4px 2px 9px 2px; flex-wrap: wrap; -webkit-overflow-scrolling: touch; width: 100%; }
 
-.subtab-btn { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; white-space: nowrap; font-size: 12px; font-weight: 700; transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1); flex-shrink: 0; box-shadow: 0 1px 3px var(--shadow); }
+.subtab-btn { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; white-space: nowrap; font-size: 12px; font-weight: 700; transition: background-color 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, color 0.2s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease; flex-shrink: 0; box-shadow: 0 1px 3px var(--shadow); }
 
 .subtab-btn:hover { border-color: var(--primary); color: var(--primary); transform: translateY(-1px); }
 
@@ -1010,7 +1011,7 @@ table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
       align-items: center;
       justify-content: space-between;
       box-shadow: 0 3px 10px var(--shadow);
-      transition: all 0.2s ease;
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
     }
 
 .stat-card:hover { transform: translateY(-2px); box-shadow: 0 5px 14px var(--shadow); }
@@ -1020,7 +1021,7 @@ table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
       display: flex; align-items: center; justify-content: center; color: var(--primary); font-size: 16px;
     }
 
-.modal-backdrop { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 6500; display: none; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(4px); box-sizing: border-box; }
+.modal-backdrop { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.72); z-index: 6500; display: none; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; }
 
 .modal-content { background: var(--surface); width: 100%; max-width: 600px; border-radius: var(--radius); max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 40px var(--shadow); position: relative; }
 
@@ -1029,8 +1030,8 @@ table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
 .modal-body { padding: 16px; overflow-y: auto; flex: 1; position: relative; z-index: 2; }
 
 #global-loader {
-      position: fixed; inset: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5);
-      z-index: 10000; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 10px; backdrop-filter: blur(2px); color: #fff;
+      position: fixed; inset: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.62);
+      z-index: 10000; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: #fff;
     }
 
 .spinner { width: 36px; height: 36px; border: 3px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; }
@@ -1161,7 +1162,7 @@ img { max-width: 100%; height: auto; }
       background: #ffffff;
       color: #334155;
       cursor: pointer;
-      transition: all 0.18s ease;
+      transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -1374,9 +1375,7 @@ input, textarea, [contenteditable="true"], #complete-user-typed-passage-panel {
       inset: 0;
       width: 100%;
       height: 100dvh;
-      background: rgba(15, 23, 42, 0.98);
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
+      background: rgba(15, 23, 42, 0.99);
       z-index: 2147483646;
       display: none;
       flex-direction: column;
@@ -1477,7 +1476,7 @@ input, textarea, [contenteditable="true"], #complete-user-typed-passage-panel {
     border-radius: 10px;
     padding: 10px 12px;
     cursor: pointer;
-    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: background-color 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -1542,7 +1541,7 @@ input, textarea, [contenteditable="true"], #complete-user-typed-passage-panel {
     background: var(--background, #f8fafc);
     color: var(--secondary, #0f172a);
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
     display: inline-flex;
     align-items: center;
     gap: 5px;

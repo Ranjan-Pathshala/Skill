@@ -659,8 +659,7 @@ body.dark-mode #view-admin #admin-main-subtab-bar .subtab-btn.active .rp-atab-ic
     display: block;
     position: fixed;
     inset: 0;
-    background: rgba(15, 23, 42, 0.45);
-    backdrop-filter: blur(2px);
+    background: rgba(15, 23, 42, 0.62);
     z-index: 4100 !important;
   }
 
@@ -1496,8 +1495,7 @@ body.dark-mode .rp-action-menu-list button.is-danger,
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(2px);
+  background: rgba(15, 23, 42, 0.68);
 }
 .rp-batch-modal-card {
   width: min(560px, 100%);

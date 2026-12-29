@@ -75,10 +75,8 @@ header {
     }
 
 header.rp-header-scrolled {
-      background-color: color-mix(in srgb, var(--surface) 94%, transparent);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      box-shadow: 0 6px 20px -8px rgba(15, 23, 42, 0.16);
+      background-color: var(--surface);
+      box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.2);
     }
 
 .nav-tabs {
