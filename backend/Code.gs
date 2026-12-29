@@ -530,10 +530,11 @@ function dispatchPortalAction(action, payload) {
       };
     }
     var reqDedupId = String((payload && payload._requestId) || '').trim();
+    var dedupUserScope = String(_rpCurrentRequestUserId || 'anon').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32) || 'anon';
     var dedupCacheKey = (reqDedupId && WRITE_ACTIONS[action] && !NO_DEDUP_ACTIONS[action])
-      ? ('REQ_DEDUP_' + action + '_' + reqDedupId.slice(0, 64))
+      ? ('REQ_DEDUP_' + dedupUserScope + '_' + action + '_' + reqDedupId.slice(0, 64))
       : '';
-    var inProgCacheKey = dedupCacheKey ? ('REQ_INPROG_' + action + '_' + reqDedupId.slice(0, 64)) : '';
+    var inProgCacheKey = dedupCacheKey ? ('REQ_INPROG_' + dedupUserScope + '_' + action + '_' + reqDedupId.slice(0, 64)) : '';
     if (dedupCacheKey) {
       try {
         var dedupCache = DbConnectionManager.getCache();
@@ -6685,7 +6686,7 @@ function handleVerifySessionToken(payload) {
         }
         var expectedTok = activeSessRam || String((meta && meta.token) || '').trim();
         var expectedDev = activeDevRam || String((meta && meta.deviceId) || '').trim();
-        if (meta && meta.status === 'active' && !meta.allDevicesLocked && expectedTok && expectedTok === token) {
+        if (meta && meta.status === 'active' && !meta.allDevicesLocked && expectedTok && timingSafeEqualStr_(expectedTok, token)) {
           // Mobile IP switches (Wi-Fi <-> 4G/5G) are tolerated; only explicit hardware/browser deviceId changes lock sessions.
           var devMismatch = Boolean(deviceId && expectedDev && expectedDev !== 'WEB-PRIMARY' && expectedDev !== deviceId);
           if (devMismatch) {
@@ -31416,9 +31417,11 @@ function handleGetParentProgressSnapshot(payload) {
   var history = getSheetData('TEST_HISTORY') || [];
   var mine = [];
   var daySet = {};
+  var totalTests = 0;
   for (var hi = history.length - 1; hi >= 0; hi--) {
     var hr = history[hi];
     if (String(hr.UserID || '').trim() !== uid) continue;
+    totalTests++;
     var dIso = String(hr.Date || hr.Timestamp || '').slice(0, 10);
     if (dIso) daySet[dIso] = true;
     if (mine.length < 5) {
@@ -31431,10 +31434,6 @@ function handleGetParentProgressSnapshot(payload) {
         status: String(hr.Status || '-')
       });
     }
-  }
-  var totalTests = 0;
-  for (var hi2 = 0; hi2 < history.length; hi2++) {
-    if (String(history[hi2].UserID || '').trim() === uid) totalTests++;
   }
   var uPrefs = readUserSettingsFromRow(targetUser, false);
   return {

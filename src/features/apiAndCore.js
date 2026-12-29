@@ -3984,7 +3984,17 @@ export function registerSingleDeviceSession(userObj) {
         userObj.token = userObj.sessionToken;
       }
       if (!userObj.token) {
-        userObj.token = 'SESS_' + userObj.userId + '_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
+        let randPart = '';
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+          randPart = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+        } else if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+          const buf = new Uint32Array(2);
+          crypto.getRandomValues(buf);
+          randPart = Array.from(buf, (n) => n.toString(36)).join('');
+        } else {
+          randPart = Math.random().toString(36).substring(2, 10);
+        }
+        userObj.token = 'SESS_' + userObj.userId + '_' + Date.now() + '_' + randPart;
       }
       if (!userObj.sessionToken) {
         userObj.sessionToken = userObj.token;

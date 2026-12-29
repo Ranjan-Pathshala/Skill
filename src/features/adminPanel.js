@@ -6766,8 +6766,14 @@ export function closeAdminEditUserModal(_bypassUnsavedGuard = false) {
 
 export function generateAdminUserTempPassword() {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+      const randBytes = new Uint32Array(7);
+      if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+        window.crypto.getRandomValues(randBytes);
+      } else {
+        for (let i = 0; i < randBytes.length; i++) randBytes[i] = Math.floor(Math.random() * 0xffffffff);
+      }
       let out = 'RP@';
-      for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      for (let i = 0; i < randBytes.length; i++) out += chars[randBytes[i] % chars.length];
       const passInput = document.getElementById('admin-edit-user-password');
       if (passInput) {
         passInput.value = out;
@@ -12682,7 +12688,7 @@ export function renderAdminMaterialsTable() {
         }
         container.innerHTML = window.buildRpEmptyStateHtml(
           'No materials match filters',
-          search ? `No materials matched "${escapeHtml(search)}". Clear or reset filters to view all items.` : 'Upload your first audio dictation, typing passage, PDF, Pitman plate, Video Course, or CBT exam above.',
+          search ? `No materials matched "${search}". Clear or reset filters to view all items.` : 'Upload your first audio dictation, typing passage, PDF, Pitman plate, Video Course, or CBT exam above.',
           'Reset Filters',
           'window.resetAdminMaterialsFilters && window.resetAdminMaterialsFilters()'
         );

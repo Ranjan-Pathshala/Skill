@@ -24,10 +24,11 @@ const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
 const SERVER_DEFAULT_APPS_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbxXal1BoqRmOJpAYUpg6g-wQeFm-vkpbJddk0dhVNB64mA-q_CuROyYTJlyVK__0dRMMw/exec';
 
-let serverEnvGasEndpointBroken = false;
+let serverEnvGasFallbackUntilMs = 0;
+const SERVER_ENV_FALLBACK_COOLDOWN_MS = 5 * 60 * 1000;
 
 function resolveGasEndpoint(): string {
-  if (serverEnvGasEndpointBroken) return SERVER_DEFAULT_APPS_SCRIPT_URL;
+  if (serverEnvGasFallbackUntilMs > Date.now()) return SERVER_DEFAULT_APPS_SCRIPT_URL;
   const envUrl = String(process.env.APPS_SCRIPT_URL || process.env.VITE_APPS_SCRIPT_URL || '').trim();
   if (/^https?:\/\//i.test(envUrl)) return envUrl;
   return SERVER_DEFAULT_APPS_SCRIPT_URL;
@@ -108,7 +109,8 @@ function parseSignedPortalSid(token: string): VerifiedPortalSidInfo {
   const nonce = parts[1];
   if (!ts || !nonce || !sig) return { valid: false, userId: '', role: '' };
   const issuedMs = parseInt(ts, 36);
-  if (!Number.isFinite(issuedMs) || Date.now() - issuedMs > 7 * 24 * 60 * 60 * 1000) {
+  const nowMs = Date.now();
+  if (!Number.isFinite(issuedMs) || issuedMs > nowMs + 5 * 60 * 1000 || nowMs - issuedMs > 7 * 24 * 60 * 60 * 1000) {
     return { valid: false, userId: '', role: '' };
   }
   const body = parts.slice(0, -1).join('.');
@@ -1057,7 +1059,7 @@ function buildSafeAttachmentHeader(rawName: string, contentType: string, kind = 
     .slice(0, 120) || 'RP_Skill_Material';
   // Never allow a PDF/media download to end with .html or .htm
   const cleaned = cleanedRaw.replace(/\.(html?|shtml)$/i, '') || 'RP_Skill_Material';
-  const hasExt = /\.[a-z0-9]{2,5}$/i.test(cleaned);
+  const hasExt = /\.([a-z][a-z0-9]{1,4}|[0-9]+[a-z][a-z0-9]{0,3})$/i.test(cleaned);
   let ext = '';
   if (!hasExt) {
     const ct = String(contentType || '').toLowerCase();
@@ -1372,7 +1374,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
                 if (!res.headersSent) res.status(502).end();
                 else if (!res.writableEnded) res.end();
               });
-              req.on('close', () => {
+              res.on('close', () => {
                 if (!res.writableEnded) rStream.destroy();
               });
               return;
@@ -1503,6 +1505,8 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
             sawDrivePrivateHtml = true;
           }
         } catch {}
+      } else {
+        try { await resp.body?.cancel(); } catch {}
       }
     } catch {
       clearTimeout(reqTimer);
@@ -1616,11 +1620,18 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
             const wEnc = String(wResp.headers.get('content-encoding') || '').toLowerCase();
             const wLen = Number(wResp.headers.get('content-length') || 0) || warmTotal;
             ws = fs.createWriteStream(warmTmpPath);
+            let warmWriteFailed = false;
+            ws.on('error', () => {
+              warmWriteFailed = true;
+              try { warmCtrl.abort(); } catch {}
+              try { if (fs.existsSync(warmTmpPath)) fs.unlinkSync(warmTmpPath); } catch {}
+            });
             let written = 0;
             let checked = false;
             const wStream = Readable.fromWeb(wResp.body as Parameters<typeof Readable.fromWeb>[0]);
             armWarmStallTimer();
             for await (const chunk of wStream) {
+              if (warmWriteFailed) return null;
               armWarmStallTimer();
               const b = chunk as Buffer;
               if (!checked) {
@@ -2352,22 +2363,22 @@ function buildGasProxyCacheInfo(rawBody: string, gasUrl: string): {
   }
 }
 
-const SESSION_VERIFY_CACHE = new Map<string, { valid: boolean; role: string; adminPermissions: string; batch: string; isMemberAllAccess?: boolean; memberIncludedBatches?: string; expiresAt: number }>();
+const CROSS_USER_AFFECTED_ACTIONS = new Set<string>([
+  'verifyFeePayment',
+  'adminReplyFeedback',
+  'reviewShorthandPad',
+  'deleteShorthandPad',
+  'resolveOutlineRequest',
+  'replyWordOutlineRequest',
+  'updateBookOrderStatus',
+  'saveBookOrderTracking',
+  'bulkSaveBookOrderTracking',
+  'reviewBookRefund',
+  'updateUserRoleStatus',
+  'updateUserBatch',
+]);
 
-function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_shared' | 'global', tokHash: string, action?: string, userIdHint?: string): void {
-  if (action && GAS_SESSION_INVALIDATING_MUTATIONS.has(action)) {
-    SESSION_VERIFY_CACHE.clear();
-  } else if (action === 'logout' || action === 'login' || action === 'verifyMfaOtp') {
-    const cleanUid = String(userIdHint || '').toLowerCase().trim();
-    if (cleanUid) {
-      const uidPrefix = `${cleanUid}::`;
-      for (const sKey of Array.from(SESSION_VERIFY_CACHE.keys())) {
-        if (sKey.startsWith(uidPrefix)) {
-          SESSION_VERIFY_CACHE.delete(sKey);
-        }
-      }
-    }
-  }
+function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_shared' | 'global', tokHash: string, action?: string): void {
   if (action === 'signup') {
     gasCacheGeneration += 1;
     for (const key of Array.from(GAS_PROXY_READ_CACHE.keys())) {
@@ -2382,6 +2393,7 @@ function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_share
     GAS_PROXY_READ_CACHE.clear();
     return;
   }
+  const affectsOtherUsers = Boolean(action && CROSS_USER_AFFECTED_ACTIONS.has(action));
   if (scope === 'user_shared') {
     gasCacheGeneration += 1;
   }
@@ -2404,7 +2416,8 @@ function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_share
         key.includes('::getFeeInstallmentLedger::') ||
         key.includes('::getFeedbackHistory::') ||
         key.includes('::getBookOrders::') ||
-        key.includes('::getBookReviews::')
+        key.includes('::getBookReviews::') ||
+        (affectsOtherUsers && key.includes('::getDashboardData::'))
       ) {
         GAS_PROXY_READ_CACHE.delete(key);
       }
@@ -2505,7 +2518,9 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
       // Inject verified HttpOnly cookie token server-side when client omits headers/token
       if (!targetPayload.authSessionToken && !targetPayload.sessionToken) {
         const cookieTok = getPortalSessionTokenCookie(req);
-        if (cookieTok.valid && cookieTok.userId && cookieTok.sessionToken) {
+        const requestedUid = String(targetPayload.authUserId || '').trim().toLowerCase();
+        const cookieMatchesUser = !requestedUid || requestedUid === cookieTok.userId.toLowerCase();
+        if (cookieTok.valid && cookieTok.userId && cookieTok.sessionToken && cookieMatchesUser) {
           if (!targetPayload.authUserId) targetPayload.authUserId = cookieTok.userId;
           targetPayload.authSessionToken = cookieTok.sessionToken;
           if (!targetPayload.sessionToken) targetPayload.sessionToken = cookieTok.sessionToken;
@@ -2554,7 +2569,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
       try {
         const fallbackRes = await postToGas(SERVER_DEFAULT_APPS_SCRIPT_URL);
         if (fallbackRes.isJson) {
-          serverEnvGasEndpointBroken = true;
+          serverEnvGasFallbackUntilMs = Date.now() + SERVER_ENV_FALLBACK_COOLDOWN_MS;
           return fallbackRes;
         }
       } catch {
@@ -2678,32 +2693,22 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
 
     if (cacheInfo.mutationScope !== 'none' || cacheInfo.action === 'logActivity') {
       let mutationSucceeded = true;
-      let userIdHint = '';
       try {
-        const parsedReply = JSON.parse(result.text) as { success?: boolean; user?: { userId?: string; UserID?: string }; userId?: string };
+        const parsedReply = JSON.parse(result.text) as { success?: boolean };
         if (parsedReply && parsedReply.success === false && cacheInfo.action !== 'logout') {
           mutationSucceeded = false;
         }
-        userIdHint = String(parsedReply?.user?.userId || parsedReply?.user?.UserID || parsedReply?.userId || '');
       } catch {
         // Keep default true if JSON lacks success field
       }
-      if (!userIdHint) {
-        try {
-          const reqParsed = JSON.parse(forwardedBody) as { payload?: { authUserId?: string; userId?: string; requesterId?: string } };
-          userIdHint = String(reqParsed?.payload?.authUserId || reqParsed?.payload?.userId || reqParsed?.payload?.requesterId || '');
-        } catch {
-          // Ignore malformed request hint
-        }
-      }
       if (mutationSucceeded) {
-        invalidateGasCacheForScope(cacheInfo.mutationScope, cacheInfo.tokHash, cacheInfo.action, userIdHint);
+        invalidateGasCacheForScope(cacheInfo.mutationScope, cacheInfo.tokHash, cacheInfo.action);
       }
     } else if (cacheInfo.cacheKey) {
       storeCacheResult(cacheInfo.cacheKey, cacheInfo.ttlMs, cacheInfo.swrMs, result, reqCacheGen);
     }
 
-    syncPortalSessionCookieFromGas(req, res, rawBody, result.text);
+    syncPortalSessionCookieFromGas(req, res, forwardedBody, result.text);
     sendJsonWithOptionalGzip(req, res, result.status, result.text);
   } catch (err) {
     if (trackInflight && cacheInfo.cacheKey && GAS_PROXY_INFLIGHT.get(cacheInfo.cacheKey) === upstreamPromise) {
@@ -2814,7 +2819,7 @@ async function startServer(): Promise<void> {
           try {
             const fbRes = await fetchWarmOnce(SERVER_DEFAULT_APPS_SCRIPT_URL);
             if (fbRes.isJson) {
-              serverEnvGasEndpointBroken = true;
+              serverEnvGasFallbackUntilMs = Date.now() + SERVER_ENV_FALLBACK_COOLDOWN_MS;
               finalRes = fbRes;
               resolvedUrl = SERVER_DEFAULT_APPS_SCRIPT_URL;
             }
@@ -2834,6 +2839,10 @@ async function startServer(): Promise<void> {
                 ttlMs: cfg.ttlMs,
                 swrMs: cfg.swrMs,
               });
+              if (GAS_PROXY_READ_CACHE.size > GAS_PROXY_CACHE_MAX_ENTRIES) {
+                const oldestKey = GAS_PROXY_READ_CACHE.keys().next().value;
+                if (oldestKey) GAS_PROXY_READ_CACHE.delete(oldestKey);
+              }
             }
           } catch {
             // skip caching malformed payload
@@ -3007,6 +3016,7 @@ async function startServer(): Promise<void> {
     };
     app.use((req: Request, res: Response, next) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') { next(); return; }
+      if (req.headers.range) { next(); return; }
       const acceptEnc = String(req.headers['accept-encoding'] || '').toLowerCase();
       const wantsBr = acceptEnc.includes('br');
       const wantsGz = acceptEnc.includes('gzip');

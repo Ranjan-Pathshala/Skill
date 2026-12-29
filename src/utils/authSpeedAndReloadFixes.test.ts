@@ -73,12 +73,13 @@ test('server.ts classifies all client read, pref, and outbound send/dispatch act
   assert.ok(sliceShr.includes("'dispatchLiveTestAutoReminder'"), 'dispatchLiveTestAutoReminder must be shared mutation');
 });
 
-test('server.ts scopes session cache eviction to affected user and only invalidates on successful mutations', () => {
+test('server.ts scopes cache eviction to affected keys and only invalidates on successful mutations', () => {
   const serverTs = read('server.ts');
 
   assert.ok(serverTs.includes('const GAS_SESSION_INVALIDATING_MUTATIONS = new Set<string>('));
-  assert.ok(serverTs.includes("const cleanUid = String(userIdHint || '').toLowerCase().trim();"));
-  assert.ok(serverTs.includes('const uidPrefix = `${cleanUid}::`;'));
+  assert.ok(serverTs.includes('const CROSS_USER_AFFECTED_ACTIONS = new Set<string>('));
+  assert.ok(serverTs.includes("key.includes('::getDashboardData::')"));
+  assert.ok(serverTs.includes('const userMarker = tokHash ? `::usr::${tokHash}::` : \'\';'));
   assert.ok(serverTs.includes('if (mutationSucceeded) {'));
   assert.ok(serverTs.includes('}, 150);\n    if (typeof bootWarmTimer.unref'));
 });

@@ -60,7 +60,7 @@ export function computeDiscountedFee(
   nowMs: number = Date.now(),
   targetBatchName?: string | null,
 ): DiscountBreakdown {
-  const safeBase = Math.max(0, Math.round(baseAmount));
+  const safeBase = Number.isFinite(baseAmount) ? Math.max(0, Math.round(baseAmount)) : 0;
   if (!coupon) {
     return { baseAmount: safeBase, discountAmount: 0, finalAmount: safeBase, appliedCode: null };
   }
@@ -74,7 +74,8 @@ export function computeDiscountedFee(
     };
   }
   if (coupon.expiresAt) {
-    const exp = Date.parse(coupon.expiresAt);
+    const rawExp = String(coupon.expiresAt).trim();
+    const exp = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(rawExp) ? `${rawExp}T23:59:59.999Z` : rawExp);
     if (!Number.isNaN(exp) && nowMs > exp) {
       return {
         baseAmount: safeBase,
@@ -114,12 +115,13 @@ export function computeDiscountedFee(
     };
   }
 
+  const safeCouponVal = Number.isFinite(coupon.value) ? coupon.value : 0;
   let discount =
     coupon.type === 'percent'
-      ? Math.round((safeBase * Math.max(0, Math.min(100, coupon.value))) / 100)
-      : Math.round(Math.max(0, coupon.value));
+      ? Math.round((safeBase * Math.max(0, Math.min(100, safeCouponVal))) / 100)
+      : Math.round(Math.max(0, safeCouponVal));
 
-  if (coupon.maxDiscount !== undefined && coupon.maxDiscount > 0) {
+  if (coupon.maxDiscount !== undefined && Number.isFinite(coupon.maxDiscount) && coupon.maxDiscount > 0) {
     discount = Math.min(discount, Math.round(coupon.maxDiscount));
   }
   discount = Math.min(discount, safeBase);
@@ -152,7 +154,8 @@ export function buildUpiPaymentUri(params: {
 }): string {
   const pa = encodeURIComponent(params.upiId.trim());
   const pn = encodeURIComponent(params.payeeName.trim());
-  const am = Math.max(0, Number(params.amount) || 0).toFixed(2);
+  const numericAmount = Number(params.amount);
+  const am = Number.isFinite(numericAmount) ? Math.max(0, numericAmount).toFixed(2) : '0.00';
   const tn = encodeURIComponent((params.note || 'RP Skill Portal Fee').trim());
   return `upi://pay?pa=${pa}&pn=${pn}&am=${am}&cu=INR&tn=${tn}`;
 }

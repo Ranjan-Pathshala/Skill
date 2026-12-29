@@ -30,7 +30,6 @@ export const HOMOPHONE_GROUPS: readonly (readonly string[])[] = [
   ['dual', 'duel'],
   ['ensure', 'insure', 'assure'],
   ['fair', 'fare'],
-  ['hear', 'here'],
   ['loose', 'lose'],
   ['passed', 'past'],
   ['plain', 'plane'],
@@ -148,8 +147,29 @@ export function computeWordDiff(referenceText: string, typedText: string): DiffP
   const m = refWords.length;
   const n = typedWords.length;
 
-  // Build DP table using flat Int32Array for memory efficiency
+  // Guard against OOM crashes when comparing abnormally huge pasted passages
   const cols = n + 1;
+  if ((m + 1) * cols > 25_000_000) {
+    const ops: DiffPair[] = [];
+    const minLen = Math.min(m, n);
+    for (let k = 0; k < minLen; k++) {
+      if (refWords[k] === typedWords[k]) {
+        ops.push({ type: 'match', expected: refWords[k], typed: typedWords[k] });
+      } else {
+        ops.push({
+          type: 'substitution',
+          expected: refWords[k],
+          typed: typedWords[k],
+          isHomophone: areHomophones(refWords[k], typedWords[k]),
+        });
+      }
+    }
+    for (let k = minLen; k < m; k++) ops.push({ type: 'omission', expected: refWords[k] });
+    for (let k = minLen; k < n; k++) ops.push({ type: 'addition', typed: typedWords[k] });
+    return ops;
+  }
+
+  // Build DP table using flat Int32Array for memory efficiency
   const dp = new Int32Array((m + 1) * cols);
 
   for (let i = m - 1; i >= 0; i--) {

@@ -38,7 +38,7 @@ export function escapeJsSingleQuoteArg(value: unknown): string {
  */
 export function sanitizeUrlHref(rawUrl: unknown, allowRasterDataImage = false): string {
   const cleaned = String(rawUrl ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim();
-  if (!cleaned) return '';
+  if (!cleaned || cleaned.startsWith('//')) return '';
   if (cleaned.startsWith('/') || cleaned.startsWith('./') || cleaned.startsWith('../') || cleaned.startsWith('#')) {
     return cleaned;
   }
