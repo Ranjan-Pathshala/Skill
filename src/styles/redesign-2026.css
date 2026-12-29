@@ -4888,10 +4888,49 @@ body.dark-mode .rp-onboarding-step-btn.is-done {
   .rp-recommended-drill-bar,
   .rp-theme-auto-pill,
   .rp-dispatch-card,
-  .rp-exam-countdown-card {
+  .rp-exam-countdown-card,
+  .banner-marquee-container,
+  .banner-marquee-track {
     transition: none !important;
     transform: none !important;
     animation: none !important;
   }
 }
 
+/* Low-end mobile & zero-flicker paint optimizations */
+@media (max-width: 768px) {
+  .modal-backdrop,
+  .rp-pro-modal-backdrop,
+  .rp-sample-modal-backdrop,
+  #session-termination-alert-modal,
+  #existing-user-verify-modal {
+    backdrop-filter: blur(4px) !important;
+    -webkit-backdrop-filter: blur(4px) !important;
+  }
+  .rp-auth-highlight-card,
+  .auth-user-feature-card,
+  .rp-books-hero,
+  .dashboard-welcome.rp-saas-dash-hero {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* Fast initial paint: defer off-screen static landing section layout work */
+.rp-auth-landing-plans,
+.rp-auth-faq-section,
+.rp-delivery-section,
+.rp-sample-score-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+
+/* Prevent hidden overlays from painting or leaking icons during boot */
+.modal-backdrop.hidden,
+.rp-pro-modal-backdrop.hidden,
+#session-termination-alert-modal.hidden,
+#existing-user-verify-modal.hidden,
+#ghost-race-live-banner.hidden {
+  display: none !important;
+  visibility: hidden !important;
+}

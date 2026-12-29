@@ -108,11 +108,13 @@ export function installSafeStorageGlobals(): void {
         Storage.prototype.setItem = function rpSafeSetItem(key: string, value: string): void {
           try {
             nativeSetItem.call(this, key, value);
-          } catch {
+          } catch (firstErr) {
             try {
               if (this === window.localStorage) {
                 evictNonCriticalCaches(String(key));
                 nativeSetItem.call(this, key, value);
+              } else {
+                warnStorageFailure(String(key), firstErr);
               }
             } catch (retryErr) {
               warnStorageFailure(String(key), retryErr);

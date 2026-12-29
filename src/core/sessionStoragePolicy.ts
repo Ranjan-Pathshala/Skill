@@ -268,10 +268,12 @@ export function hydratePortalUserFromStorage(deps?: SessionPolicyDeps): StoredPo
   if (isStatic) {
     const resolved = readStaticTokenValue(ls, ss, nowMs);
     if (resolved.expired) {
-      delete parsed.sessionToken;
-      delete parsed.token;
-      delete parsed.authSessionToken;
-      return parsed;
+      try {
+        ls.removeItem(PORTAL_USER_STORAGE_KEY);
+      } catch {
+        // ignore storage errors
+      }
+      return null;
     }
     if (resolved.token) {
       if (resolved.migratedFromSession) {

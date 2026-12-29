@@ -6687,8 +6687,8 @@ function handleVerifySessionToken(payload) {
         var expectedTok = activeSessRam || String((meta && meta.token) || '').trim();
         var expectedDev = activeDevRam || String((meta && meta.deviceId) || '').trim();
         if (meta && meta.status === 'active' && !meta.allDevicesLocked && expectedTok && timingSafeEqualStr_(expectedTok, token)) {
-          // Mobile IP switches (Wi-Fi <-> 4G/5G) are tolerated; only explicit hardware/browser deviceId changes lock sessions.
-          var devMismatch = Boolean(deviceId && expectedDev && expectedDev !== 'WEB-PRIMARY' && expectedDev !== deviceId);
+          // Mobile IP switches (Wi-Fi <-> 4G/5G) are tolerated; only explicit hardware/browser deviceId locks are enforced.
+          var devMismatch = Boolean(expectedDev && expectedDev !== 'WEB-PRIMARY' && (!deviceId || expectedDev !== deviceId));
           if (devMismatch) {
             return {
               success: true,
@@ -6783,7 +6783,7 @@ function handleVerifySessionToken(payload) {
           message: 'Your session has expired or been logged out. Please sign in again.'
         };
       }
-      var tokenMatchesActive = Boolean(token && ((validCached && validCached === token) || (validDb && validDb === token)));
+      var tokenMatchesActive = Boolean(token && ((validCached && timingSafeEqualStr_(validCached, token)) || (validDb && timingSafeEqualStr_(validDb, token))));
       if (token && authoritativeToken && !tokenMatchesActive) {
         return {
           success: true,
@@ -6795,7 +6795,7 @@ function handleVerifySessionToken(payload) {
         };
       }
       var cachedDev = (cache ? cache.get('ACTIVE_DEV_' + userId) : null) || (uPrefs && uPrefs.activeDeviceId ? String(uPrefs.activeDeviceId) : '');
-      if (deviceId && cachedDev && cachedDev !== 'WEB-PRIMARY' && cachedDev !== deviceId) {
+      if (cachedDev && cachedDev !== 'WEB-PRIMARY' && (!deviceId || cachedDev !== deviceId)) {
         return {
           success: true,
           valid: false,

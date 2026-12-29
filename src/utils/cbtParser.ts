@@ -144,7 +144,7 @@ function normalizeQuestionObject(q: Record<string, unknown>): Record<string, unk
         q = { ...q, correctIndex: letterIdx };
       } else if (/^\d+$/.test(t)) {
         const n = parseInt(t, 10);
-        q = { ...q, correctIndex: n >= 1 && n <= 4 ? n - 1 : n };
+        q = { ...q, correctIndex: n >= 1 && n <= 5 ? n - 1 : n };
       }
     } else if (typeof ansRaw === 'number' && !isNaN(ansRaw)) {
       q = { ...q, correctIndex: ansRaw };

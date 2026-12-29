@@ -2880,6 +2880,12 @@ async function startServer(): Promise<void> {
     warmPublicCatalogCaches(gasUrl);
   };
 
+  app.get('/healthz', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(200).json({ ok: true, status: 'healthy', ts: Date.now() });
+  });
+
   app.get('/api/gas-warm', (_req: Request, res: Response) => {
     const gasUrl = resolveGasEndpoint();
     const now = Date.now();
@@ -3212,7 +3218,9 @@ process.on('unhandledRejection', (reason) => {
 });
 
 process.on('uncaughtException', (err) => {
-  console.error('[RP Skill Server] Uncaught exception:', err?.message || String(err));
+  console.error('[RP Skill Server] Uncaught exception; exiting for clean restart:', err?.message || String(err));
+  const exitTimer = setTimeout(() => process.exit(1), 500);
+  if (typeof exitTimer.unref === 'function') exitTimer.unref();
 });
 
 startServer().catch((err) => {

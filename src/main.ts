@@ -654,3 +654,76 @@ function enhancePortalAccessibility(root: ParentNode = document): void {
 
 enhancePortalAccessibility(document);
 
+function initGlobalModalEscapeAndFocusRestore(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const w = window as unknown as Record<string, unknown>;
+  if (w.__rpGlobalModalEscapeBound) return;
+  w.__rpGlobalModalEscapeBound = true;
+
+  const PROTECTED_IDS = new Set([
+    'active-test-modal',
+    'cbt-active-interface',
+    'session-termination-alert-modal',
+    'existing-user-verify-modal',
+    'mandatory-reading-phase-banner',
+    'rp-test-submit-progress-overlay',
+    'global-loader',
+    'transcribe-exam-select-modal',
+  ]);
+
+  let lastTriggerEl: HTMLElement | null = null;
+  document.addEventListener(
+    'pointerdown',
+    (ev) => {
+      const t = ev.target as HTMLElement | null;
+      if (t && !t.closest('.modal-backdrop, .rp-pro-modal-backdrop')) {
+        lastTriggerEl = t.closest('button, a, [tabindex]') as HTMLElement | null;
+      }
+    },
+    { passive: true, capture: true },
+  );
+
+  document.addEventListener('keydown', (ev: KeyboardEvent) => {
+    if (ev.key !== 'Escape' || ev.defaultPrevented) return;
+    if (
+      document.body.classList.contains('immersive-fullscreen-lock') ||
+      document.body.classList.contains('cbt-exam-fullscreen-lock')
+    ) {
+      return;
+    }
+    const candidates = Array.from(
+      document.querySelectorAll<HTMLElement>('.modal-backdrop, .rp-pro-modal-backdrop'),
+    ).filter((el) => {
+      if (PROTECTED_IDS.has(el.id)) return false;
+      if (el.classList.contains('hidden')) return false;
+      const st = window.getComputedStyle(el);
+      return st.display !== 'none' && st.visibility !== 'hidden';
+    });
+    if (candidates.length === 0) return;
+
+    candidates.sort((a, b) => {
+      const za = parseInt(window.getComputedStyle(a).zIndex || '0', 10) || 0;
+      const zb = parseInt(window.getComputedStyle(b).zIndex || '0', 10) || 0;
+      return zb - za;
+    });
+    const topModal = candidates[0];
+    const closeBtn = topModal.querySelector<HTMLElement>(
+      '[data-rp-click*="close"], button[aria-label*="Close" i], button[title*="Close" i], .modal-close-btn',
+    );
+    if (closeBtn) {
+      closeBtn.click();
+    } else {
+      topModal.style.display = 'none';
+    }
+    if (lastTriggerEl && lastTriggerEl.isConnected && typeof lastTriggerEl.focus === 'function') {
+      try {
+        lastTriggerEl.focus({ preventScroll: true });
+      } catch {
+        // ignore focus failures
+      }
+      lastTriggerEl = null;
+    }
+  });
+}
+
+initGlobalModalEscapeAndFocusRestore();
