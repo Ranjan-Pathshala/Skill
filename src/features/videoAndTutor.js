@@ -528,7 +528,7 @@ export function renderLearningUploadedExercisesGrid() {
       const searchEl = document.getElementById('learning-passages-search-input') || document.getElementById('learning-uploaded-search-input');
       const q = searchEl ? searchEl.value.toLowerCase().trim() : '';
       const sortOrder = document.getElementById('learning-passages-sort-select')?.value || 'asc';
-      const langSelect = document.getElementById('learning-passages-lang-filter');
+      const langSelect = document.getElementById('learning-passages-category-select');
 
       if (!window.isPortalDataLoading) {
         const syncToast = document.getElementById('bg-sync-status-pill');
@@ -608,39 +608,47 @@ export function renderLearningUploadedExercisesGrid() {
       }
 
       if (subtabBar) {
-        const prevScrollLeft = subtabBar.scrollLeft || 0;
-        const subtabShell = subtabBar.parentElement && subtabBar.parentElement.classList.contains('rp-subtabs-scroll-shell')
-          ? subtabBar.parentElement
-          : null;
-        subtabBar.innerHTML = '';
-        if (subtabList.length > 1 || allExercises.length > 0) {
-          if (subtabShell) subtabShell.style.display = 'flex';
-          subtabBar.style.display = 'flex';
-          subtabList.forEach(stName => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = `subtab-btn ${activeSt.toLowerCase() === stName.toLowerCase() ? 'active' : ''}`;
-            const countInSt = stName === 'ALL'
-              ? allExercises.length
-              : (countBySubLower.get(stName.toLowerCase()) || 0);
-            btn.innerHTML = `${stName === 'ALL' ? 'All Passages' : escapeHtml(stName)} <span style="opacity:0.75; font-size:10px; margin-left:3px;">(${countInSt})</span>`;
-            btn.onclick = () => {
-              window.__activeLearningPassagesSubtab = stName;
-              const gEl = document.getElementById('learning-uploaded-exercises-grid');
-              if (gEl) {
-                delete gEl.dataset.renderedSig;
-                delete gEl.dataset.renderedCount;
-                gEl.dataset.activeSubtab = stName;
-              }
-              renderLearningUploadedExercisesGrid();
-            };
-            subtabBar.appendChild(btn);
-          });
-          subtabBar.scrollLeft = prevScrollLeft;
-          enhanceScrollableSubtabStrip(subtabBar);
-        } else {
+        if (subtabBar.hasAttribute('hidden')) {
           subtabBar.style.display = 'none';
-          if (subtabShell) subtabShell.style.display = 'none';
+          const hiddenShell = subtabBar.parentElement && subtabBar.parentElement.classList.contains('rp-subtabs-scroll-shell')
+            ? subtabBar.parentElement
+            : null;
+          if (hiddenShell) hiddenShell.style.display = 'none';
+        } else {
+          const prevScrollLeft = subtabBar.scrollLeft || 0;
+          const subtabShell = subtabBar.parentElement && subtabBar.parentElement.classList.contains('rp-subtabs-scroll-shell')
+            ? subtabBar.parentElement
+            : null;
+          subtabBar.innerHTML = '';
+          if (subtabList.length > 1 || allExercises.length > 0) {
+            if (subtabShell) subtabShell.style.display = 'flex';
+            subtabBar.style.display = 'flex';
+            subtabList.forEach(stName => {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = `subtab-btn ${activeSt.toLowerCase() === stName.toLowerCase() ? 'active' : ''}`;
+              const countInSt = stName === 'ALL'
+                ? allExercises.length
+                : (countBySubLower.get(stName.toLowerCase()) || 0);
+              btn.innerHTML = `${stName === 'ALL' ? 'All Passages' : escapeHtml(stName)} <span style="opacity:0.75; font-size:10px; margin-left:3px;">(${countInSt})</span>`;
+              btn.onclick = () => {
+                window.__activeLearningPassagesSubtab = stName;
+                const gEl = document.getElementById('learning-uploaded-exercises-grid');
+                if (gEl) {
+                  delete gEl.dataset.renderedSig;
+                  delete gEl.dataset.renderedCount;
+                  gEl.dataset.activeSubtab = stName;
+                }
+                renderLearningUploadedExercisesGrid();
+              };
+              subtabBar.appendChild(btn);
+            });
+            subtabBar.scrollLeft = prevScrollLeft;
+            enhanceScrollableSubtabStrip(subtabBar);
+          } else {
+            subtabBar.style.display = 'none';
+            if (subtabShell) subtabShell.style.display = 'none';
+          }
         }
       }
 

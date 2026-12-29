@@ -1,0 +1,2914 @@
+/* ============================================================================
+   RP SKILL | RANJAN PATHSHALA — VIBRANT STUDIO REDESIGN (ALL DEVICES + ADMIN)
+   Harmonious Royal Sapphire, Emerald Teal, Deep Indigo & Warm Amber Palette.
+   Complete multi-device redesign across Desktop (1440px), Tablet (768px),
+   Mobile (390px), Light & Dark Themes, Practice Catalogs, and Admin Studio.
+   ============================================================================ */
+
+/* 1. COLOR TOKENS & TYPOGRAPHY SYSTEM */
+:root,
+[data-theme="light"] {
+  --rp-font-display: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --rp-font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --rp-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --background: #f4f6fb;
+  --surface: #ffffff;
+  --surface-subtle: #edf1f8;
+  --border: #dce3ef;
+  --border-strong: #c2cde0;
+
+  --primary: #1d4ed8;
+  --primary-text: #1d4ed8;
+  --primary-dark: #1e40af;
+  --primary-btn: #1d4ed8;
+  --primary-soft: rgba(29, 78, 216, 0.09);
+
+  --accent: #0d9488;
+  --accent-indigo: #4f46e5;
+  --accent-amber: #d97706;
+  --accent-emerald: #059669;
+  --accent-rose: #e11d48;
+
+  --secondary: #0f172a;
+  --text: #334155;
+  --text-main: #0f172a;
+  --text-muted: #52627a;
+
+  --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 14px 32px -16px rgba(29, 78, 216, 0.16), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+  --shadow-lg: 0 24px 52px -18px rgba(15, 23, 42, 0.22);
+  --ring-primary: 0 0 0 3px rgba(29, 78, 216, 0.2);
+}
+
+[data-theme="dark"],
+body.dark-mode {
+  --background: #070b14;
+  --surface: #0f172a;
+  --surface-subtle: #162238;
+  --border: #22324d;
+  --border-strong: #344a6e;
+
+  --primary: #2563eb;
+  --primary-text: #93c5fd;
+  --primary-dark: #1d4ed8;
+  --primary-btn: #2563eb;
+  --primary-soft: rgba(59, 130, 246, 0.18);
+
+  --accent: #2dd4bf;
+  --accent-indigo: #818cf8;
+  --accent-amber: #fbbf24;
+  --accent-emerald: #34d399;
+  --accent-rose: #fb7185;
+
+  --secondary: #f8fafc;
+  --text: #dbe5f3;
+  --text-main: #ffffff;
+  --text-muted: #94a3b8;
+
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.42);
+  --shadow-md: 0 16px 36px -14px rgba(0, 0, 0, 0.7);
+  --shadow-lg: 0 26px 56px -18px rgba(0, 0, 0, 0.85);
+  --ring-primary: 0 0 0 3px rgba(96, 165, 250, 0.28);
+}
+
+body {
+  font-family: var(--rp-font-body);
+  background-color: var(--background);
+  color: var(--text);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+[data-theme="dark"] body,
+body.dark-mode {
+  letter-spacing: 0.005em;
+}
+
+h1, h2, h3, h4,
+.brand-title,
+.rp-auth-headline,
+.rp-dash-hero-title,
+.rp-books-title,
+.rp-admin-crumb-active {
+  font-family: var(--rp-font-display);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.mono-num,
+.rp-stat-val,
+.rp-footer-stat-item strong,
+.rp-books-admin-kpi-val,
+#test-timer,
+#cbt-timer-display,
+table td,
+table th {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono-num,
+.rp-stat-val,
+.rp-footer-stat-item strong,
+.rp-books-admin-kpi-val,
+#test-timer,
+#cbt-timer-display {
+  font-family: var(--rp-font-mono);
+}
+
+/* Crisp Single-Elevation Cards With Subtle Color Tinted Borders on Hover */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Expressive Tactile Buttons */
+.btn {
+  border-radius: 9px;
+  font-weight: 700;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 55%, #0284c7 100%) !important;
+  border: 1px solid #1d4ed8 !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px -6px rgba(29, 78, 216, 0.42) !important;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #1e40af 0%, #1d4ed8 55%, #0369a1 100%) !important;
+  box-shadow: 0 10px 22px -8px rgba(29, 78, 216, 0.5) !important;
+}
+
+.btn-secondary {
+  background: var(--surface) !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--secondary) !important;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  border-color: var(--primary) !important;
+  background: var(--primary-soft) !important;
+  color: var(--primary-text) !important;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn:focus-visible,
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.form-control:focus,
+select.form-control:focus,
+textarea.form-control:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: var(--ring-primary);
+}
+
+/* 2. BRANDED TOP HEADER, COLOR SPECTRUM ACCENT & NAVIGATION RAIL */
+header {
+  background: var(--surface) !important;
+  border-top: none !important;
+  border-image: none !important;
+  border-bottom: 1px solid var(--border) !important;
+  box-shadow: 0 4px 14px -8px rgba(15, 23, 42, 0.12) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transform: none !important;
+}
+
+header::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #1d4ed8 0%, #0d9488 52%, #d97706 100%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+header > .nav-container {
+  max-width: 1480px;
+  min-height: 54px;
+  padding: 5px 20px;
+}
+
+header .brand-title {
+  background: linear-gradient(125deg, #0f172a 15%, #1d4ed8 72%, #0d9488 100%) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+  font-size: 16.5px;
+  font-weight: 800;
+}
+
+[data-theme="dark"] header .brand-title,
+body.dark-mode header .brand-title {
+  background: linear-gradient(125deg, #ffffff 20%, #93c5fd 75%, #5eead4 100%) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+header .brand img {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.2);
+}
+
+#all-device-menu-btn {
+  height: 35px;
+  min-height: 35px;
+  padding: 0 13px;
+  border-radius: 9px;
+  border: 1px solid rgba(29, 78, 216, 0.28) !important;
+  background: rgba(29, 78, 216, 0.08) !important;
+  color: #1e40af !important;
+  font-size: 12.5px;
+  font-weight: 800;
+  box-shadow: none !important;
+}
+
+[data-theme="dark"] #all-device-menu-btn,
+body.dark-mode #all-device-menu-btn {
+  border-color: rgba(96, 165, 250, 0.35) !important;
+  background: rgba(37, 99, 235, 0.18) !important;
+  color: #dbeafe !important;
+}
+
+#all-device-menu-btn.menu-is-open,
+body.rp-authenticated #all-device-menu-btn.menu-is-open {
+  background: linear-gradient(135deg, #1d4ed8 0%, #0284c7 100%) !important;
+  border-color: #1d4ed8 !important;
+  color: #ffffff !important;
+}
+
+#active-tab-header-badge.active-tab-pill-indicator {
+  height: 35px;
+  padding: 0 13px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+#active-tab-header-badge.active-tab-pill-indicator:hover {
+  border-color: var(--primary);
+  color: var(--primary-text);
+  background: var(--primary-soft);
+}
+
+/* Vibrant Studio Notification Bell */
+#header-notification-bell-btn.rp-notif-bell-btn {
+  width: 35px !important;
+  height: 35px !important;
+  min-width: 35px !important;
+  min-height: 35px !important;
+  border-radius: 9px !important;
+  border: 1px solid rgba(217, 119, 6, 0.3) !important;
+  background: rgba(245, 158, 11, 0.1) !important;
+  color: #b45309 !important;
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+[data-theme="dark"] #header-notification-bell-btn.rp-notif-bell-btn,
+body.dark-mode #header-notification-bell-btn.rp-notif-bell-btn {
+  border-color: rgba(251, 191, 36, 0.34) !important;
+  background: rgba(245, 158, 11, 0.14) !important;
+  color: #fde68a !important;
+}
+
+#header-notification-bell-btn.rp-notif-bell-btn::before {
+  display: none !important;
+}
+
+#header-notification-bell-btn.rp-notif-bell-btn .rp-notif-icon {
+  width: 17px;
+  height: 17px;
+  filter: none !important;
+}
+
+#header-notification-bell-btn.rp-notif-bell-btn .rp-notif-icon path[fill="#FFFFFF"] {
+  fill: var(--secondary);
+}
+
+#header-notification-bell-btn.rp-notif-bell-btn .rp-notif-icon path[fill="#FDE047"] {
+  fill: #d97706;
+}
+
+#header-notification-bell-btn.rp-notif-bell-btn:hover {
+  transform: none !important;
+  border-color: #d97706 !important;
+  background: rgba(245, 158, 11, 0.2) !important;
+}
+
+#header-notification-bell-btn.rp-notif-bell-btn #header-notification-badge {
+  background: #dc2626 !important;
+  animation: none !important;
+  box-shadow: none !important;
+  border: 2px solid var(--surface);
+}
+
+#nav-public-theme-toggle-btn.rp-nav-public-theme-btn {
+  height: 35px;
+  min-height: 35px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Vibrant Deep Sapphire-Slate Announcement Ticker */
+#announcement-banner {
+  background: linear-gradient(90deg, #0f172a 0%, #1e293b 52%, #0f3a4a 100%) !important;
+  color: #f8fafc !important;
+  border-radius: 0 !important;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+  padding: 7px 16px !important;
+  margin-bottom: 0 !important;
+  box-shadow: none !important;
+  font-size: 12.5px;
+}
+
+/* Student Workspace Sidebar Drawer */
+.nav-tabs {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+
+#main-nav-tabs .user-profile-menu {
+  background: linear-gradient(135deg, rgba(29, 78, 216, 0.08) 0%, rgba(13, 148, 136, 0.07) 100%) !important;
+  border: 1px solid rgba(29, 78, 216, 0.2) !important;
+  border-radius: 12px !important;
+}
+
+[data-theme="dark"] #main-nav-tabs .user-profile-menu,
+body.dark-mode #main-nav-tabs .user-profile-menu {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.16) 0%, rgba(13, 148, 136, 0.14) 100%) !important;
+  border-color: rgba(96, 165, 250, 0.28) !important;
+}
+
+#menu-authenticated-tabs-list .nav-tab-btn {
+  border-radius: 9px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+#menu-authenticated-tabs-list .nav-tab-btn:hover:not(.active) {
+  background: var(--surface-subtle);
+  color: var(--primary-text);
+}
+
+#menu-authenticated-tabs-list .nav-tab-btn.active {
+  background: linear-gradient(135deg, rgba(29, 78, 216, 0.16) 0%, rgba(13, 148, 136, 0.1) 100%) !important;
+  color: #1e40af !important;
+  font-weight: 800;
+  border: 1px solid rgba(29, 78, 216, 0.22) !important;
+  box-shadow:
+    0 2px 0 rgba(29, 78, 216, 0.14),
+    0 1px 0 rgba(255, 255, 255, 0.72) inset !important;
+}
+
+[data-theme="dark"] #menu-authenticated-tabs-list .nav-tab-btn.active,
+body.dark-mode #menu-authenticated-tabs-list .nav-tab-btn.active {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.34) 0%, rgba(13, 148, 136, 0.2) 100%) !important;
+  color: #dbeafe !important;
+  border: 1px solid rgba(96, 165, 250, 0.34) !important;
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.45),
+    0 1px 0 rgba(255, 255, 255, 0.16) inset !important;
+}
+
+/* Single-Rail Admin Mode Preservation */
+@media (min-width: 1024px) {
+  body.rp-in-admin-view:not(.immersive-fullscreen-lock) main#app-viewport {
+    margin-left: auto !important;
+    margin-right: auto !important;
+    width: 100% !important;
+    max-width: 1480px !important;
+    padding-left: 24px !important;
+    padding-right: 24px !important;
+  }
+  body.rp-in-admin-view:not(.immersive-fullscreen-lock) footer {
+    margin-left: 0 !important;
+    width: 100% !important;
+  }
+  body.rp-in-admin-view #main-nav-tabs.menu-open {
+    z-index: 3650 !important;
+    box-shadow: 16px 0 42px rgba(15, 23, 42, 0.34) !important;
+  }
+  body.rp-in-admin-view .nav-menu-backdrop.show {
+    display: block !important;
+    z-index: 3580 !important;
+  }
+}
+
+/* 3. COMPLETE EXECUTIVE DARK-STUDIO ADMIN PANEL REDESIGN (ALL DEVICES) */
+#view-admin #admin-main-subtab-bar.rp-admin-sidebar {
+  background: linear-gradient(180deg, #0b1120 0%, #111b33 55%, #0e1e30 100%) !important;
+  border: 1px solid rgba(59, 130, 246, 0.24) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 18px 40px -18px rgba(15, 23, 42, 0.45) !important;
+  color: #e2e8f0 !important;
+}
+
+#view-admin #admin-main-subtab-bar .rp-admin-sidebar-title {
+  color: #ffffff !important;
+}
+
+#view-admin #admin-main-subtab-bar .rp-admin-bar-count {
+  background: rgba(59, 130, 246, 0.2) !important;
+  border: 1px solid rgba(96, 165, 250, 0.32) !important;
+  color: #bfdbfe !important;
+}
+
+#view-admin #admin-main-subtab-bar .rp-admin-sidebar-close {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border-color: rgba(148, 163, 184, 0.3) !important;
+  color: #f8fafc !important;
+}
+
+#view-admin .rp-admin-back-portal-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(251, 191, 36, 0.38) !important;
+  background: rgba(245, 158, 11, 0.14) !important;
+  color: #fde68a !important;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+#view-admin .rp-admin-back-portal-btn:hover {
+  background: rgba(245, 158, 11, 0.24) !important;
+  border-color: #fbbf24 !important;
+  color: #ffffff !important;
+}
+
+#view-admin #admin-main-subtab-bar .rp-admin-search-input {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  color: #f8fafc !important;
+}
+
+#view-admin #admin-main-subtab-bar .rp-admin-search-input::placeholder {
+  color: #94a3b8 !important;
+}
+
+#view-admin #admin-main-subtab-bar .rp-admin-search-wrap > i {
+  color: #94a3b8 !important;
+}
+
+#view-admin #admin-main-subtab-bar .rp-admin-nav-heading {
+  color: #94a3b8 !important;
+  border-top-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+#view-admin #admin-main-subtab-bar [data-admin-group-section="content"] .rp-admin-nav-heading {
+  color: #60a5fa !important;
+}
+
+#view-admin #admin-main-subtab-bar [data-admin-group-section="students"] .rp-admin-nav-heading {
+  color: #34d399 !important;
+}
+
+#view-admin #admin-main-subtab-bar [data-admin-group-section="comms"] .rp-admin-nav-heading {
+  color: #fbbf24 !important;
+}
+
+#view-admin #admin-main-subtab-bar [data-admin-group-section="system"] .rp-admin-nav-heading {
+  color: #c084fc !important;
+}
+
+#view-admin #admin-main-subtab-bar.rp-admin-sidebar .subtab-btn {
+  color: #cbd5e1 !important;
+  border-radius: 9px !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+
+#view-admin #admin-main-subtab-bar.rp-admin-sidebar .subtab-btn .rp-atab-ico {
+  color: #94a3b8 !important;
+}
+
+#view-admin #admin-main-subtab-bar.rp-admin-sidebar .subtab-btn:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff !important;
+}
+
+#view-admin #admin-main-subtab-bar.rp-admin-sidebar .subtab-btn:hover:not(.active) .rp-atab-ico {
+  color: #93c5fd !important;
+}
+
+#view-admin #admin-main-subtab-bar.rp-admin-sidebar .subtab-btn.active,
+#view-admin #admin-main-subtab-bar.rp-admin-sidebar .subtab-btn.active .rp-atab-ico {
+  background: linear-gradient(135deg, #2563eb 0%, #0284c7 100%) !important;
+  border-color: rgba(147, 197, 253, 0.4) !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  box-shadow: 0 8px 18px -8px rgba(37, 99, 235, 0.65) !important;
+}
+
+/* Admin Mobile & Tablet Command Bar (< 1024px) */
+#view-admin .rp-admin-mobile-picker-btn {
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%) !important;
+  border: 1px solid rgba(59, 130, 246, 0.4) !important;
+  color: #ffffff !important;
+  border-radius: 12px !important;
+  box-shadow: 0 10px 24px -12px rgba(15, 23, 42, 0.45) !important;
+}
+
+#view-admin .rp-admin-mobile-picker-left > i {
+  color: #fbbf24 !important;
+}
+
+#view-admin .rp-admin-mobile-kicker {
+  color: #93c5fd !important;
+}
+
+#view-admin .rp-admin-mobile-picker-meta strong,
+#view-admin .rp-admin-mobile-picker-action {
+  color: #ffffff !important;
+}
+
+/* Admin Breadcrumb Desk Topbar & Tables */
+#view-admin #admin-role-permission-banner.rp-admin-topbar,
+#view-admin .rp-admin-topbar {
+  border: 1px solid var(--border) !important;
+  border-top: 3px solid #2563eb !important;
+  border-radius: 14px !important;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.04) 0%, var(--surface) 60%) !important;
+  box-shadow: var(--shadow-sm) !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+#view-admin .rp-admin-topbar-actions {
+  flex: 0 1 auto !important;
+  flex-shrink: 1 !important;
+  flex-wrap: wrap !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+#view-admin .rp-admin-role-badge {
+  background: linear-gradient(135deg, #4f46e5 0%, #1d4ed8 100%) !important;
+  color: #ffffff !important;
+  border: none !important;
+  padding: 5px 11px !important;
+  border-radius: 7px !important;
+}
+
+#view-admin .admin-tab-body > .card {
+  border-radius: 14px !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+#view-admin table thead th,
+.rp-admin-clean-table thead th {
+  background: rgba(29, 78, 216, 0.05) !important;
+  color: var(--primary-text) !important;
+  border-bottom: 1.5px solid var(--border-strong) !important;
+}
+
+[data-theme="dark"] #view-admin table thead th,
+body.dark-mode #view-admin table thead th,
+[data-theme="dark"] .rp-admin-clean-table thead th,
+body.dark-mode .rp-admin-clean-table thead th {
+  background: rgba(59, 130, 246, 0.1) !important;
+  color: #93c5fd !important;
+}
+
+/* Unified Vibrant Underline Tabs (Admin Subtabs + Student Catalogs) */
+.subtab-bar:not(#admin-main-subtab-bar) .subtab-btn.active,
+.rp-segmented-bar .rp-segmented-btn.active,
+.section-subtab-bar .section-subtab-btn.active,
+.rp-prof-tabbar .rp-prof-tab-btn.active,
+.rp-rev-hub-bar .rp-rev-hub-btn.active,
+.rp-books-subtabs .subtab-btn.active,
+.rp-batchhub-segmented .rp-batchhub-seg-btn.active,
+#view-admin .section-subtab-bar .section-subtab-btn.active,
+#view-admin #admin-users-subtab-bar .rp-segmented-btn.active,
+#view-admin .rp-books-admin-tabs .rp-books-ws-btn.is-active,
+#view-admin .rp-books-admin-tabs .rp-books-ws-btn.active,
+#view-admin #admin-banner-card-selector-grid .rp-banner-select-card.is-active {
+  color: var(--primary-text) !important;
+  border-bottom: 2.5px solid var(--primary) !important;
+  background: rgba(29, 78, 216, 0.06) !important;
+  border-radius: 8px 8px 0 0 !important;
+}
+
+[data-theme="dark"] .subtab-bar:not(#admin-main-subtab-bar) .subtab-btn.active,
+[data-theme="dark"] #view-admin .section-subtab-bar .section-subtab-btn.active,
+[data-theme="dark"] #view-admin #admin-users-subtab-bar .rp-segmented-btn.active,
+[data-theme="dark"] .rp-prof-tabbar .rp-prof-tab-btn.active,
+[data-theme="dark"] .rp-rev-hub-bar .rp-rev-hub-btn.active,
+body.dark-mode .subtab-bar:not(#admin-main-subtab-bar) .subtab-btn.active,
+body.dark-mode #view-admin .section-subtab-bar .section-subtab-btn.active,
+body.dark-mode #view-admin #admin-users-subtab-bar .rp-segmented-btn.active,
+body.dark-mode .rp-prof-tabbar .rp-prof-tab-btn.active,
+body.dark-mode .rp-rev-hub-bar .rp-rev-hub-btn.active {
+  color: #93c5fd !important;
+  border-bottom-color: #60a5fa !important;
+  background: rgba(59, 130, 246, 0.14) !important;
+}
+
+/* 4. LANDING & AUTH (#view-auth) — RICH MULTI-TONE HERO, BRIGHT GOLD CTA & VIBRANT FEATURE COLUMNS */
+#view-auth {
+  padding-top: 26px !important;
+  gap: 44px !important;
+}
+
+.auth-container.rp-saas-auth-shell {
+  max-width: 1280px !important;
+  width: 100%;
+  margin: 0 auto 24px auto !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+  display: grid !important;
+  grid-template-columns: 1.32fr minmax(390px, 430px);
+  gap: 28px !important;
+  align-items: stretch;
+}
+
+[data-theme="dark"] .auth-container.rp-saas-auth-shell,
+body.dark-mode .auth-container.rp-saas-auth-shell {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero {
+  background: linear-gradient(138deg, #0f172a 0%, #1e1b4b 36%, #1d4ed8 72%, #0f766e 100%) !important;
+  border: 1px solid rgba(147, 197, 253, 0.24) !important;
+  border-radius: 18px !important;
+  padding: 38px 38px !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+
+.rp-auth-hero-scrim {
+  background:
+    radial-gradient(460px 280px at 88% 12%, rgba(251, 191, 36, 0.16), transparent 70%),
+    radial-gradient(360px 260px at 14% 90%, rgba(16, 185, 129, 0.22), transparent 72%),
+    linear-gradient(160deg, rgba(15, 23, 42, 0.34) 0%, rgba(15, 23, 42, 0.2) 100%) !important;
+}
+
+.rp-auth-kicker {
+  display: inline-block;
+  padding: 0 0 8px 0;
+  border: none;
+  border-bottom: 2px solid rgba(251, 191, 36, 0.55);
+  border-radius: 0;
+  background: transparent;
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: none;
+  margin-bottom: 14px;
+}
+
+.rp-auth-headline {
+  font-size: clamp(1.9rem, 3.1vw, 2.65rem) !important;
+  font-weight: 800 !important;
+  line-height: 1.1 !important;
+  color: #ffffff !important;
+  margin-bottom: 12px !important;
+}
+
+.rp-auth-lead {
+  font-size: 14.5px !important;
+  line-height: 1.6 !important;
+  color: #e2e8f0 !important;
+  max-width: 52ch !important;
+  margin-bottom: 24px !important;
+}
+
+.rp-saas-auth-hero .rp-auth-highlights {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 14px 20px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.rp-saas-auth-hero .rp-auth-highlights li {
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 10px !important;
+  padding: 12px 0 4px 0 !important;
+  border: none !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  color: #f1f5f9 !important;
+  font-size: 13px !important;
+  line-height: 1.45 !important;
+}
+
+.rp-saas-auth-hero .rp-auth-highlights li:nth-child(1) i { color: #38bdf8 !important; }
+.rp-saas-auth-hero .rp-auth-highlights li:nth-child(2) i { color: #34d399 !important; }
+.rp-saas-auth-hero .rp-auth-highlights li:nth-child(3) i { color: #fbbf24 !important; }
+.rp-saas-auth-hero .rp-auth-highlights li:nth-child(4) i { color: #c4b5fd !important; }
+
+.rp-sample-trigger-btn {
+  background: #fbbf24 !important;
+  color: #0f172a !important;
+  border: 1px solid #f59e0b !important;
+  border-radius: 9px !important;
+  font-weight: 800 !important;
+  box-shadow: 0 10px 24px -10px rgba(251, 191, 36, 0.65) !important;
+}
+
+.rp-sample-trigger-btn:hover {
+  background: #fcd34d !important;
+  transform: translateY(-1px);
+}
+
+.rp-plans-jump-btn {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.36) !important;
+  border-radius: 9px !important;
+}
+
+.rp-plans-jump-btn:hover {
+  background: rgba(255, 255, 255, 0.22) !important;
+}
+
+/* Auth Form Card With Top Accent Band */
+.auth-form-box.rp-vibrant-auth-card {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  border-top: 4px solid #1d4ed8 !important;
+  border-radius: 16px !important;
+  box-shadow: var(--shadow-md) !important;
+  padding: 32px 32px !important;
+}
+
+.rp-vibrant-auth-tabs {
+  background: var(--surface-subtle) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+  padding: 4px !important;
+}
+
+.rp-vibrant-auth-tabs .auth-tab-btn {
+  border-radius: 7px !important;
+  font-size: 13px !important;
+  min-height: 38px;
+  color: var(--text-muted);
+}
+
+.rp-vibrant-auth-tabs .auth-tab-btn.active {
+  background: linear-gradient(135deg, #1d4ed8 0%, #0284c7 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px -4px rgba(29, 78, 216, 0.45) !important;
+}
+
+.rp-auth-cta-login {
+  background: linear-gradient(135deg, #1d4ed8 0%, #4338ca 100%) !important;
+  border: none !important;
+  color: #ffffff !important;
+  border-radius: 10px !important;
+  box-shadow: 0 10px 22px -10px rgba(29, 78, 216, 0.55) !important;
+  min-height: 44px;
+}
+
+.rp-auth-cta-signup {
+  background: linear-gradient(135deg, #059669 0%, #0d9488 100%) !important;
+  border: none !important;
+  color: #ffffff !important;
+  border-radius: 10px !important;
+  box-shadow: 0 10px 22px -10px rgba(5, 150, 105, 0.55) !important;
+  min-height: 44px;
+}
+
+.rp-auth-cta-forget {
+  background: linear-gradient(135deg, #6d28d9 0%, #1d4ed8 100%) !important;
+  border: none !important;
+  color: #ffffff !important;
+  border-radius: 10px !important;
+  min-height: 44px;
+}
+
+.rp-vibrant-auth-card .form-control {
+  min-height: 42px;
+  border-radius: 9px;
+}
+
+/* Color-Coded Editorial Showcase Columns */
+.auth-features-showcase-wrap {
+  max-width: 1280px !important;
+  padding-top: 12px !important;
+}
+
+.rp-section-kicker {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--primary-text);
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+.rp-auth-highlights-grid {
+  gap: 24px 30px !important;
+  margin-top: 22px !important;
+}
+
+.rp-auth-highlights-grid .rp-auth-highlight-card {
+  border: none !important;
+  border-top: 2px solid var(--border-strong) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 18px 4px 10px 0 !important;
+}
+
+.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(1) { border-top-color: #2563eb !important; }
+.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(2) { border-top-color: #d97706 !important; }
+.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(3) { border-top-color: #059669 !important; }
+.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(4) { border-top-color: #4f46e5 !important; }
+.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(5) { border-top-color: #e11d48 !important; }
+.rp-auth-highlights-grid .rp-auth-highlight-card:nth-child(6) { border-top-color: #0891b2 !important; }
+
+.rp-auth-highlights-grid .rp-auth-highlight-card:hover {
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.rp-auth-highlight-card .auth-user-feature-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+
+.rp-auth-highlight-meta {
+  font-family: var(--rp-font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+/* Vibrant 3-Tier Plans Comparison */
+.rp-public-plans-wrap {
+  margin-top: 44px;
+  padding-top: 38px;
+  border-top: 1px solid var(--border);
+}
+
+.rp-public-plans-grid {
+  gap: 18px !important;
+  align-items: stretch;
+}
+
+.rp-public-plan-card {
+  border-radius: 14px !important;
+  border: 1px solid var(--border) !important;
+  border-top: 4px solid #0d9488 !important;
+  background: var(--surface) !important;
+  box-shadow: var(--shadow-sm) !important;
+  padding: 24px 22px !important;
+}
+
+.rp-public-plan-card:nth-child(3) {
+  border-top-color: #4f46e5 !important;
+}
+
+.rp-public-plan-card.is-featured {
+  border: 1px solid #1d4ed8 !important;
+  border-top: 4px solid #fbbf24 !important;
+  background: linear-gradient(150deg, #17153b 0%, #1d4ed8 65%, #0f766e 100%) !important;
+  color: #ffffff !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+
+.rp-public-plan-card.is-featured .rp-plan-tier-label {
+  color: #fde68a !important;
+}
+
+.rp-public-plan-card.is-featured h4,
+.rp-public-plan-card.is-featured .rp-plan-price-line strong {
+  color: #ffffff !important;
+}
+
+.rp-public-plan-card.is-featured .rp-plan-price-line span,
+.rp-public-plan-card.is-featured .rp-plan-feature-list {
+  color: #e2e8f0 !important;
+}
+
+.rp-public-plan-card.is-featured .rp-plan-price-line {
+  border-bottom-color: rgba(255, 255, 255, 0.2) !important;
+}
+
+.rp-public-plan-card.is-featured .rp-plan-feature-list i {
+  color: #34d399 !important;
+}
+
+.rp-public-plan-card.is-featured .rp-plan-cta-btn {
+  background: #fbbf24 !important;
+  border-color: #f59e0b !important;
+  color: #0f172a !important;
+  font-weight: 800 !important;
+}
+
+.rp-public-plan-card.is-featured .rp-plan-cta-btn:hover {
+  background: #fcd34d !important;
+}
+
+/* 5. STUDENT DASHBOARD (#view-dashboard) — BENTO GRID + COLOR-CODED LAUNCH DOCK */
+@media (min-width: 1180px) {
+  #view-dashboard[style*="display: block"],
+  #view-dashboard[style*="display:block"] {
+    display: grid !important;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  #view-dashboard > * {
+    grid-column: 1 / -1;
+    margin-bottom: 0 !important;
+  }
+
+  #view-dashboard > .dashboard-welcome.rp-saas-dash-hero {
+    grid-column: 1 / 7;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    gap: 16px !important;
+    text-align: left !important;
+    margin-bottom: 0 !important;
+  }
+
+  #view-dashboard > .dashboard-welcome.rp-saas-dash-hero .rp-dash-hero-main {
+    flex: 0 0 auto !important;
+    width: 100%;
+    align-items: flex-start !important;
+    text-align: left !important;
+  }
+
+  #view-dashboard > .dashboard-welcome.rp-saas-dash-hero .rp-dash-hero-eyebrow,
+  #view-dashboard > .dashboard-welcome.rp-saas-dash-hero .rp-dash-hero-dock,
+  #view-dashboard > .dashboard-welcome.rp-saas-dash-hero .rp-dash-dock-meta {
+    flex: 0 0 auto !important;
+    justify-content: flex-start !important;
+    align-items: flex-start !important;
+  }
+
+  #view-dashboard > #rp-dash-quickstart-strip {
+    grid-column: 7 / -1;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    gap: 12px !important;
+    margin-bottom: 0 !important;
+  }
+
+  #view-dashboard > #rp-dash-quickstart-strip .rp-dash-quickstart-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    flex: 0 0 auto !important;
+  }
+}
+
+.dashboard-welcome.rp-saas-dash-hero {
+  background: linear-gradient(135deg, #17153b 0%, #1d4ed8 58%, #0d9488 100%) !important;
+  border: 1px solid rgba(147, 197, 253, 0.25) !important;
+  border-radius: 16px !important;
+  padding: 22px 24px !important;
+  box-shadow: var(--shadow-md) !important;
+}
+
+.dashboard-welcome.rp-saas-dash-hero::before {
+  display: none !important;
+}
+
+.rp-dash-hero-scrim {
+  background:
+    radial-gradient(340px 200px at 90% 10%, rgba(251, 191, 36, 0.16), transparent 70%),
+    linear-gradient(115deg, rgba(15, 23, 42, 0.35) 0%, rgba(15, 23, 42, 0.12) 100%) !important;
+}
+
+.rp-dash-hero-kicker {
+  color: #fde68a !important;
+}
+
+.rp-dash-hero-name-accent {
+  background: none !important;
+  -webkit-text-fill-color: currentColor !important;
+  color: #ffffff !important;
+}
+
+.rp-dash-streak-badge {
+  background: rgba(251, 191, 36, 0.18) !important;
+  border-color: rgba(251, 191, 36, 0.5) !important;
+  color: #fde68a !important;
+}
+
+/* Color-Coded Quick-Launch Practice Studio */
+.rp-dash-quickstart-card {
+  border: 1px solid var(--border) !important;
+  border-radius: 16px !important;
+  background: var(--surface) !important;
+  padding: 16px 18px !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+.rp-dash-quick-link {
+  color: var(--primary-text) !important;
+}
+
+.rp-dash-qs-tile {
+  border-radius: 11px !important;
+  min-height: 56px !important;
+  padding: 10px 12px !important;
+  box-shadow: none !important;
+}
+
+.rp-dash-qs-tile[data-qs="beginner"] {
+  background: rgba(13, 148, 136, 0.08) !important;
+  border: 1px solid rgba(13, 148, 136, 0.24) !important;
+}
+
+.rp-dash-qs-tile[data-qs="typing"] {
+  background: rgba(37, 99, 235, 0.08) !important;
+  border: 1px solid rgba(37, 99, 235, 0.24) !important;
+}
+
+.rp-dash-qs-tile[data-qs="steno"] {
+  background: rgba(5, 150, 105, 0.08) !important;
+  border: 1px solid rgba(5, 150, 105, 0.24) !important;
+}
+
+.rp-dash-qs-tile[data-qs="cbt"] {
+  background: rgba(109, 40, 217, 0.08) !important;
+  border: 1px solid rgba(109, 40, 217, 0.24) !important;
+}
+
+[data-theme="dark"] .rp-dash-qs-tile[data-qs="beginner"],
+body.dark-mode .rp-dash-qs-tile[data-qs="beginner"] {
+  background: rgba(20, 184, 166, 0.14) !important;
+  border-color: rgba(45, 212, 191, 0.28) !important;
+}
+
+[data-theme="dark"] .rp-dash-qs-tile[data-qs="typing"],
+body.dark-mode .rp-dash-qs-tile[data-qs="typing"] {
+  background: rgba(59, 130, 246, 0.14) !important;
+  border-color: rgba(96, 165, 250, 0.3) !important;
+}
+
+[data-theme="dark"] .rp-dash-qs-tile[data-qs="steno"],
+body.dark-mode .rp-dash-qs-tile[data-qs="steno"] {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(52, 211, 153, 0.28) !important;
+}
+
+[data-theme="dark"] .rp-dash-qs-tile[data-qs="cbt"],
+body.dark-mode .rp-dash-qs-tile[data-qs="cbt"] {
+  background: rgba(139, 92, 246, 0.14) !important;
+  border-color: rgba(167, 139, 250, 0.3) !important;
+}
+
+.rp-dash-qs-tile:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm) !important;
+}
+
+.rp-dash-qs-copy span {
+  white-space: normal !important;
+  line-height: 1.3 !important;
+}
+
+/* Color-Tinted Metrics Inside Exam Ready Tracker */
+#student-exam-ready-metrics-grid > div {
+  border-radius: 10px !important;
+}
+
+#student-exam-ready-metrics-grid > div:nth-child(1) {
+  background: rgba(37, 99, 235, 0.06) !important;
+  border-color: rgba(37, 99, 235, 0.22) !important;
+}
+#student-exam-ready-metrics-grid > div:nth-child(2) {
+  background: rgba(217, 119, 6, 0.06) !important;
+  border-color: rgba(217, 119, 6, 0.22) !important;
+}
+#student-exam-ready-metrics-grid > div:nth-child(3) {
+  background: rgba(5, 150, 105, 0.06) !important;
+  border-color: rgba(5, 150, 105, 0.22) !important;
+}
+#student-exam-ready-metrics-grid > div:nth-child(4) {
+  background: rgba(109, 40, 217, 0.06) !important;
+  border-color: rgba(109, 40, 217, 0.22) !important;
+}
+
+/* Section Headings */
+.rp-dash-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 6px 0;
+  padding-bottom: 8px;
+  border-bottom: 1.5px solid var(--border);
+}
+
+.rp-dash-section-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--rp-font-display);
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--secondary);
+  letter-spacing: -0.015em;
+}
+
+.rp-dash-section-num {
+  display: inline;
+  min-width: auto;
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--primary-text);
+  font-family: var(--rp-font-mono);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.rp-dash-section-num::after {
+  content: " /";
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Personal Hub */
+.rp-dash-personal-hub {
+  gap: 16px !important;
+}
+
+.rp-hub-card {
+  border-radius: 14px !important;
+  box-shadow: var(--shadow-sm) !important;
+  padding: 18px 20px !important;
+}
+
+.rp-hub-head i {
+  color: var(--primary-text) !important;
+}
+
+.rp-resume-list {
+  gap: 0 !important;
+}
+
+.rp-resume-item-btn {
+  border: none !important;
+  border-bottom: 1px solid var(--border) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 10px 6px !important;
+}
+
+.rp-resume-item-btn:last-child {
+  border-bottom: none !important;
+}
+
+.rp-resume-item-btn:hover {
+  background: var(--primary-soft) !important;
+}
+
+/* Connected Library Ledger Strip With Vivid Module Tops */
+.single-row-carousel-wrap {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+#dashboard-stats-carousel {
+  padding: 0 !important;
+  gap: 0 !important;
+}
+
+#dashboard-stats-carousel .stat-card {
+  border: none !important;
+  border-top: 3px solid var(--primary) !important;
+  border-right: 1px solid var(--border) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 16px 18px !important;
+  min-width: 196px !important;
+  flex: 0 0 210px !important;
+}
+
+#dashboard-stats-carousel .stat-card:nth-child(1) { border-top-color: #059669 !important; }
+#dashboard-stats-carousel .stat-card:nth-child(2) { border-top-color: #d97706 !important; }
+#dashboard-stats-carousel .stat-card:nth-child(3) { border-top-color: #0891b2 !important; }
+#dashboard-stats-carousel .stat-card:nth-child(4) { border-top-color: #7c3aed !important; }
+#dashboard-stats-carousel .stat-card:nth-child(5) { border-top-color: #0d9488 !important; }
+#dashboard-stats-carousel .stat-card:nth-child(6) { border-top-color: #db2777 !important; }
+#dashboard-stats-carousel .stat-card:nth-child(7) { border-top-color: #dc2626 !important; }
+#dashboard-stats-carousel .stat-card:nth-child(8) { border-top-color: #2563eb !important; }
+#dashboard-stats-carousel .stat-card:nth-child(9) { border-top-color: #4f46e5 !important; border-right: none !important; }
+
+#dashboard-stats-carousel .stat-card:hover {
+  background: var(--surface-subtle) !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+#dashboard-stats-carousel .rp-stat-val {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--secondary);
+  margin-top: 4px;
+}
+
+#dash-live-classes-card {
+  border-top: 1px solid var(--border) !important;
+}
+
+/* 6. ALL STUDENT CATALOGS, PROFILE HERO, TYPING WIZARD & BOOK STORE */
+.rp-catalog-header-card {
+  border: 1px solid var(--border) !important;
+  border-top: 3px solid #1d4ed8 !important;
+  border-radius: 14px !important;
+  background: linear-gradient(180deg, rgba(29, 78, 216, 0.04) 0%, var(--surface) 55%) !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+.rp-catalog-header-card[data-catalog-tab="audio"] { border-top-color: #059669 !important; }
+.rp-catalog-header-card[data-catalog-tab="pitman"] { border-top-color: #d97706 !important; }
+.rp-catalog-header-card[data-catalog-tab="words"] { border-top-color: #0891b2 !important; }
+.rp-catalog-header-card[data-catalog-tab="cbttest"] { border-top-color: #4f46e5 !important; }
+.rp-catalog-header-card[data-catalog-tab="videocourse"] { border-top-color: #dc2626 !important; }
+
+#view-livetests > .card:first-child,
+#view-test > .card:first-child,
+#view-batch-leaderboard > .card:first-child,
+#view-planner-goals > .card:nth-of-type(1) {
+  border: 1px solid var(--border) !important;
+  border-top: 3px solid #2563eb !important;
+  border-radius: 14px !important;
+}
+
+#typing-wizard-card-container {
+  border-top: 4px solid #4f46e5 !important;
+  border-radius: 16px !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+/* Student Profile Banner */
+#view-profile .rp-prof-hero {
+  background: linear-gradient(135deg, #17153b 0%, #1d4ed8 58%, #0d9488 100%) !important;
+  border: 1px solid rgba(147, 197, 253, 0.25) !important;
+  border-radius: 16px !important;
+  color: #ffffff !important;
+  box-shadow: var(--shadow-md) !important;
+}
+
+#view-profile .rp-prof-hero-name {
+  color: #ffffff !important;
+}
+
+#view-profile .rp-prof-hero-meta {
+  color: #dbeafe !important;
+}
+
+/* RP Book Store — Unboxed Shell + Emerald-Indigo Hero */
+#view-books .card.rp-books-shell-card {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.rp-books-hero {
+  background: linear-gradient(135deg, #064e3b 0%, #0f172a 48%, #1e3a8a 100%) !important;
+  border: 1px solid rgba(52, 211, 153, 0.28) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--shadow-md) !important;
+  padding: 24px 26px !important;
+}
+
+.rp-books-hero::before {
+  display: none !important;
+}
+
+.rp-books-eyebrow {
+  text-transform: none !important;
+  letter-spacing: 0.02em !important;
+  font-size: 12px !important;
+  color: #6ee7b7 !important;
+}
+
+.grid-cards > .card,
+.rp-book-card {
+  border: 1px solid var(--border) !important;
+  border-radius: 14px !important;
+  background: var(--surface) !important;
+  box-shadow: var(--shadow-sm) !important;
+  transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease !important;
+}
+
+.grid-cards > .card:hover,
+.rp-book-card:hover {
+  border-color: var(--primary) !important;
+  box-shadow: var(--shadow-md) !important;
+}
+
+/* 7. DISTRACTION-FREE EXAM, TRANSCRIPTION & BEGINNER STUDIO */
+#active-test-modal > .modal-content {
+  background: var(--background) !important;
+}
+
+#active-test-modal #active-test-modal-header {
+  background: linear-gradient(90deg, #0b1120 0%, #172554 100%) !important;
+  color: #f8fafc !important;
+  border-bottom: 1px solid rgba(96, 165, 250, 0.24) !important;
+  min-height: 46px !important;
+  padding: 6px 16px !important;
+}
+
+#active-test-modal #active-test-modal-header #test-modal-title {
+  color: #f8fafc !important;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+#active-test-modal #test-timer-pill-wrap {
+  background: rgba(251, 191, 36, 0.18) !important;
+  border: 1px solid rgba(251, 191, 36, 0.5) !important;
+  color: #fde68a !important;
+  border-radius: 8px !important;
+  padding: 4px 11px !important;
+}
+
+#cbt-active-interface .rp-cbt-top-header {
+  background: linear-gradient(90deg, #0b1120 0%, #172554 100%) !important;
+  color: #f8fafc !important;
+  border-bottom: 1px solid rgba(96, 165, 250, 0.24) !important;
+}
+
+#learning-studio-screen-practice #learning-target-display {
+  border: 1.5px solid var(--primary) !important;
+  background: var(--surface) !important;
+  border-radius: 12px !important;
+  line-height: 1.78 !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+/* Footer */
+footer.rp-site-footer {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+/* 8. COMPLETE RESPONSIVE RULES (DESKTOP / TABLET / MOBILE) */
+@media (max-width: 1023px) {
+  .auth-container.rp-saas-auth-shell {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 20px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  #view-profile .rp-prof-hero {
+    padding: 18px 16px !important;
+  }
+  #typing-wizard-card-container {
+    padding: 16px 14px !important;
+  }
+  #view-admin .rp-admin-workspace-main,
+  #view-admin .admin-tab-body,
+  #view-admin .admin-tab-body > .card {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  #view-admin .admin-tab-body > .card {
+    padding: 15px 14px !important;
+  }
+  #view-admin #admin-role-permission-banner.rp-admin-topbar,
+  #view-admin .rp-admin-topbar {
+    padding: 14px 14px !important;
+    gap: 10px !important;
+  }
+  #view-admin .rp-admin-topbar-left {
+    flex: 1 1 100% !important;
+  }
+  #view-admin .rp-admin-topbar-actions {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    gap: 6px !important;
+  }
+  #view-admin #admin-live-sync-pill {
+    max-width: 100% !important;
+    white-space: normal !important;
+  }
+  #view-admin .rp-admin-topbar-btn {
+    min-height: 36px !important;
+    height: auto !important;
+    padding: 5px 11px !important;
+    font-size: 12px !important;
+    flex-shrink: 1 !important;
+  }
+}
+
+@media (max-width: 640px) {
+  header > .nav-container {
+    min-height: 50px;
+    padding: 5px 10px;
+  }
+  header .brand-title {
+    font-size: 14.5px;
+  }
+  .auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero {
+    padding: 24px 18px !important;
+  }
+  .rp-saas-auth-hero .rp-auth-highlights {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px !important;
+  }
+  .auth-form-box.rp-vibrant-auth-card {
+    padding: 22px 16px !important;
+  }
+  .dashboard-welcome.rp-saas-dash-hero {
+    padding: 18px 16px !important;
+  }
+  .rp-books-hero {
+    padding: 18px 16px !important;
+  }
+}
+
+/* ============================================================================
+   9. FLAGSHIP 3D STUDIO LAYER — DEPTH, LIGHTING, SPECULAR GLASS & MOTION
+   GPU-composited 3D perspective, tactile beveled controls, ambient mesh depth,
+   bespoke 3D architectural hero renders, and Executive 3D Admin Command Center.
+   ============================================================================ */
+
+/* 9A. Ambient Studio Depth Canvas (subtle multi-tone volumetric lighting) */
+html {
+  background-color: var(--background);
+}
+
+body {
+  position: relative;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(62vw 46vh at 6% 4%, rgba(29, 78, 216, 0.11), transparent 62%),
+    radial-gradient(50vw 42vh at 94% 10%, rgba(13, 148, 136, 0.10), transparent 60%),
+    radial-gradient(48vw 42vh at 86% 92%, rgba(79, 70, 229, 0.08), transparent 64%),
+    radial-gradient(44vw 38vh at 10% 90%, rgba(217, 119, 6, 0.07), transparent 62%);
+}
+
+[data-theme="dark"] body::before,
+body.dark-mode::before {
+  background:
+    radial-gradient(60vw 44vh at 8% 4%, rgba(37, 99, 235, 0.20), transparent 62%),
+    radial-gradient(48vw 40vh at 92% 10%, rgba(20, 184, 166, 0.15), transparent 60%),
+    radial-gradient(46vw 42vh at 82% 92%, rgba(99, 102, 241, 0.16), transparent 62%),
+    radial-gradient(42vw 36vh at 10% 88%, rgba(245, 158, 11, 0.10), transparent 60%);
+}
+
+/* 9B. Top Scroll-Progress Prism Hairline */
+#rp-scroll-progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 5000;
+  pointer-events: none;
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  background: linear-gradient(90deg, #3b82f6 0%, #14b8a6 45%, #fbbf24 78%, #f43f5e 100%);
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.55);
+  transition: opacity 180ms ease;
+}
+
+/* 9C. Animated Spectrum Header Strip & Sculpted 3D Header Surface */
+@keyframes rpSpectrumDrift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+header {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.65) inset,
+    0 12px 28px -18px rgba(15, 23, 42, 0.28),
+    0 2px 6px rgba(15, 23, 42, 0.05) !important;
+}
+
+[data-theme="dark"] header,
+body.dark-mode header {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.08) inset,
+    0 16px 34px -18px rgba(0, 0, 0, 0.85) !important;
+}
+
+header::before {
+  background: linear-gradient(90deg, #1d4ed8 0%, #0d9488 34%, #6366f1 66%, #d97706 100%);
+  background-size: 200% 100%;
+  animation: rpSpectrumDrift 12s ease-in-out infinite;
+}
+
+header .brand img {
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 3px 0 rgba(29, 78, 216, 0.22),
+    0 8px 18px -6px rgba(29, 78, 216, 0.38);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+header .brand:hover img {
+  transform: translateY(-1px) rotate(-3deg) scale(1.04);
+}
+
+#all-device-menu-btn,
+#header-notification-bell-btn.rp-notif-bell-btn,
+#nav-public-theme-toggle-btn.rp-nav-public-theme-btn,
+#active-tab-header-badge.active-tab-pill-indicator {
+  box-shadow:
+    0 2px 0 rgba(15, 23, 42, 0.08),
+    0 1px 0 rgba(255, 255, 255, 0.65) inset !important;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 150ms ease, background-color 150ms ease, border-color 150ms ease !important;
+}
+
+[data-theme="dark"] #all-device-menu-btn,
+[data-theme="dark"] #header-notification-bell-btn.rp-notif-bell-btn,
+[data-theme="dark"] #nav-public-theme-toggle-btn.rp-nav-public-theme-btn,
+[data-theme="dark"] #active-tab-header-badge.active-tab-pill-indicator,
+body.dark-mode #all-device-menu-btn,
+body.dark-mode #header-notification-bell-btn.rp-notif-bell-btn,
+body.dark-mode #nav-public-theme-toggle-btn.rp-nav-public-theme-btn,
+body.dark-mode #active-tab-header-badge.active-tab-pill-indicator {
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.52),
+    0 1px 0 rgba(255, 255, 255, 0.1) inset !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #all-device-menu-btn:hover,
+  #header-notification-bell-btn.rp-notif-bell-btn:hover,
+  #nav-public-theme-toggle-btn.rp-nav-public-theme-btn:hover {
+    transform: translateY(-1px) !important;
+  }
+}
+
+/* 9D. Tactile 3D Extruded Bevel Buttons */
+.btn-primary,
+.rp-auth-cta-login {
+  box-shadow:
+    0 4px 0 #1e3a8a,
+    0 10px 22px -6px rgba(29, 78, 216, 0.5),
+    0 1px 0 rgba(255, 255, 255, 0.35) inset !important;
+  position: relative;
+}
+
+.rp-auth-cta-signup {
+  box-shadow:
+    0 4px 0 #065f46,
+    0 10px 22px -6px rgba(5, 150, 105, 0.5),
+    0 1px 0 rgba(255, 255, 255, 0.35) inset !important;
+}
+
+.rp-auth-cta-forget {
+  box-shadow:
+    0 4px 0 #4c1d95,
+    0 10px 22px -6px rgba(109, 40, 217, 0.48),
+    0 1px 0 rgba(255, 255, 255, 0.35) inset !important;
+}
+
+.rp-sample-trigger-btn,
+.rp-public-plan-card.is-featured .rp-plan-cta-btn {
+  box-shadow:
+    0 4px 0 #b45309,
+    0 12px 26px -8px rgba(251, 191, 36, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.62) inset !important;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms ease, background-color 140ms ease !important;
+}
+
+.btn-secondary {
+  box-shadow:
+    0 2px 0 rgba(15, 23, 42, 0.08),
+    0 1px 0 rgba(255, 255, 255, 0.7) inset !important;
+}
+
+[data-theme="dark"] .btn-secondary,
+body.dark-mode .btn-secondary {
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.48),
+    0 1px 0 rgba(255, 255, 255, 0.08) inset !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled),
+  .rp-auth-cta-login:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow:
+      0 6px 0 #1e3a8a,
+      0 16px 30px -8px rgba(29, 78, 216, 0.58),
+      0 1px 0 rgba(255, 255, 255, 0.42) inset !important;
+  }
+  .rp-auth-cta-signup:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow:
+      0 6px 0 #065f46,
+      0 16px 30px -8px rgba(5, 150, 105, 0.56),
+      0 1px 0 rgba(255, 255, 255, 0.42) inset !important;
+  }
+  .rp-sample-trigger-btn:hover,
+  .rp-public-plan-card.is-featured .rp-plan-cta-btn:hover {
+    transform: translateY(-2px);
+    box-shadow:
+      0 6px 0 #b45309,
+      0 16px 32px -8px rgba(251, 191, 36, 0.75),
+      0 1px 0 rgba(255, 255, 255, 0.7) inset !important;
+  }
+  .btn-secondary:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+}
+
+.btn-primary:active:not(:disabled),
+.rp-auth-cta-login:active:not(:disabled),
+.rp-auth-cta-signup:active:not(:disabled),
+.rp-auth-cta-forget:active:not(:disabled),
+.rp-sample-trigger-btn:active,
+.rp-public-plan-card.is-featured .rp-plan-cta-btn:active {
+  transform: translateY(2px) !important;
+  box-shadow:
+    0 1px 0 rgba(15, 23, 42, 0.45),
+    0 4px 10px -4px rgba(15, 23, 42, 0.38) !important;
+}
+
+/* 9E. Bespoke 3D Studio Hero Renders (Auth, Dashboard, Book Store) */
+.auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero {
+  position: relative;
+  overflow: hidden !important;
+  background-color: #0b1120 !important;
+  background-image:
+    linear-gradient(122deg, rgba(8, 14, 34, 0.88) 0%, rgba(15, 23, 62, 0.72) 44%, rgba(13, 52, 86, 0.42) 100%),
+    url("../assets/images/hero_auth_3d_studio_1798535452544.jpg") !important;
+  background-size: cover !important;
+  background-position: right center !important;
+  border: 1px solid rgba(147, 197, 253, 0.32) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.28) inset,
+    0 32px 64px -22px rgba(15, 23, 42, 0.58),
+    0 12px 28px -12px rgba(29, 78, 216, 0.35) !important;
+}
+
+.auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero .rp-hero-art-svg {
+  opacity: 0.24 !important;
+}
+
+.auth-features.rp-saas-auth-hero.rp-vibrant-auth-hero .rp-auth-hero-scrim {
+  background:
+    radial-gradient(460px 260px at 88% 12%, rgba(251, 191, 36, 0.14), transparent 68%),
+    linear-gradient(96deg, rgba(7, 11, 24, 0.68) 0%, rgba(7, 11, 24, 0.34) 56%, rgba(7, 11, 24, 0.08) 100%) !important;
+}
+
+.dashboard-welcome.rp-saas-dash-hero {
+  position: relative;
+  overflow: hidden !important;
+  background-color: #0b1120 !important;
+  background-image:
+    linear-gradient(112deg, rgba(9, 15, 36, 0.90) 0%, rgba(19, 34, 84, 0.72) 52%, rgba(15, 68, 90, 0.38) 100%),
+    url("../assets/images/hero_dash_3d_studio_1798535454180.jpg") !important;
+  background-size: cover !important;
+  background-position: right center !important;
+  border: 1px solid rgba(125, 211, 252, 0.32) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.25) inset,
+    0 24px 48px -18px rgba(15, 23, 42, 0.5),
+    0 8px 20px -10px rgba(29, 78, 216, 0.32) !important;
+}
+
+.dashboard-welcome.rp-saas-dash-hero .rp-hero-art-svg {
+  opacity: 0.2 !important;
+}
+
+.dashboard-welcome.rp-saas-dash-hero .rp-dash-hero-scrim {
+  background:
+    radial-gradient(320px 180px at 90% 10%, rgba(251, 191, 36, 0.14), transparent 70%),
+    linear-gradient(100deg, rgba(7, 11, 24, 0.62) 0%, rgba(7, 11, 24, 0.2) 60%, transparent 100%) !important;
+}
+
+/* Book Store Hero: frame strictly the right-side hardcover book stack (zero text from backdrop) */
+.rp-books-hero {
+  position: relative !important;
+  overflow: hidden !important;
+  background: linear-gradient(128deg, #052e23 0%, #0b172c 54%, #152b5e 100%) !important;
+  border: 1px solid rgba(110, 231, 183, 0.32) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.24) inset,
+    0 24px 48px -18px rgba(6, 78, 59, 0.45),
+    0 8px 20px -10px rgba(15, 23, 42, 0.38) !important;
+}
+
+.rp-books-hero::before {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: auto !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 172px !important;
+  max-width: 42% !important;
+  height: 100% !important;
+  background-image: url("../assets/images/hero_books_3d_studio_1798535455247.jpg") !important;
+  background-position: right 44% !important;
+  background-size: auto 150% !important;
+  background-repeat: no-repeat !important;
+  opacity: 0.92 !important;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.45) 14%, #000 32%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.45) 14%, #000 32%, #000 100%);
+  pointer-events: none !important;
+  z-index: 0 !important;
+}
+
+.rp-books-hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+.rp-books-refresh-btn {
+  background: rgba(15, 23, 42, 0.62) !important;
+  border: 1px solid rgba(110, 231, 183, 0.45) !important;
+  color: #ecfdf5 !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow:
+    0 3px 0 rgba(4, 120, 87, 0.45),
+    0 1px 0 rgba(255, 255, 255, 0.24) inset !important;
+}
+
+.rp-books-refresh-btn:hover {
+  background: rgba(5, 150, 105, 0.72) !important;
+  border-color: #6ee7b7 !important;
+  color: #ffffff !important;
+}
+
+.rp-books-hero-emblem {
+  background: linear-gradient(145deg, rgba(16, 185, 129, 0.32), rgba(29, 78, 216, 0.28)) !important;
+  border: 1px solid rgba(110, 231, 183, 0.45) !important;
+  box-shadow:
+    0 4px 0 rgba(4, 120, 87, 0.45),
+    0 12px 24px -8px rgba(0, 0, 0, 0.45),
+    0 1px 0 rgba(255, 255, 255, 0.4) inset !important;
+}
+
+@media (max-width: 768px) {
+  .rp-books-hero::before {
+    width: 140px !important;
+    max-width: 38% !important;
+    opacity: 0.34 !important;
+  }
+}
+
+/* 9F. Sculpted 3D Glass Surfaces, Elevated Cards & Specular Spotlight */
+.card,
+.rp-hub-card,
+.rp-dash-quickstart-card,
+#student-exam-ready-tracker-card,
+.rp-catalog-header-card,
+#typing-wizard-card-container,
+.auth-form-box.rp-vibrant-auth-card,
+.rp-public-plan-card,
+.rp-book-card,
+.grid-cards > .card {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.85) inset,
+    0 16px 34px -22px rgba(15, 23, 42, 0.22),
+    0 4px 10px -4px rgba(15, 23, 42, 0.06) !important;
+}
+
+[data-theme="dark"] .card,
+[data-theme="dark"] .rp-hub-card,
+[data-theme="dark"] .rp-dash-quickstart-card,
+[data-theme="dark"] #student-exam-ready-tracker-card,
+[data-theme="dark"] .rp-catalog-header-card,
+[data-theme="dark"] #typing-wizard-card-container,
+[data-theme="dark"] .auth-form-box.rp-vibrant-auth-card,
+[data-theme="dark"] .rp-public-plan-card,
+[data-theme="dark"] .rp-book-card,
+[data-theme="dark"] .grid-cards > .card,
+body.dark-mode .card,
+body.dark-mode .rp-hub-card,
+body.dark-mode .rp-dash-quickstart-card,
+body.dark-mode #student-exam-ready-tracker-card,
+body.dark-mode .rp-catalog-header-card,
+body.dark-mode #typing-wizard-card-container,
+body.dark-mode .auth-form-box.rp-vibrant-auth-card,
+body.dark-mode .rp-public-plan-card,
+body.dark-mode .rp-book-card,
+body.dark-mode .grid-cards > .card {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.09) inset,
+    0 20px 42px -20px rgba(0, 0, 0, 0.78),
+    0 4px 12px -4px rgba(0, 0, 0, 0.42) !important;
+}
+
+.auth-form-box.rp-vibrant-auth-card {
+  background: linear-gradient(180deg, #ffffff 0%, #f8faff 100%) !important;
+  border-top: 4px solid #1d4ed8 !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.95) inset,
+    0 6px 0 rgba(29, 78, 216, 0.14),
+    0 28px 56px -22px rgba(29, 78, 216, 0.28) !important;
+}
+
+[data-theme="dark"] .auth-form-box.rp-vibrant-auth-card,
+body.dark-mode .auth-form-box.rp-vibrant-auth-card {
+  background: linear-gradient(180deg, #111c34 0%, #0d1527 100%) !important;
+  border-top: 4px solid #3b82f6 !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.12) inset,
+    0 6px 0 rgba(37, 99, 235, 0.24),
+    0 30px 60px -22px rgba(0, 0, 0, 0.85) !important;
+}
+
+.rp-public-plan-card.is-featured {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.28) inset,
+    0 8px 0 rgba(15, 23, 42, 0.32),
+    0 32px 60px -20px rgba(29, 78, 216, 0.5) !important;
+}
+
+/* Interactive Desktop 3D Perspective Tilt + Specular Cursor Spotlight */
+@media (hover: hover) and (pointer: fine) {
+  .rp-vibrant-auth-hero,
+  .rp-vibrant-auth-card,
+  .dashboard-welcome.rp-saas-dash-hero,
+  .rp-books-hero,
+  #view-profile .rp-prof-hero,
+  #view-profile .rp-prof-card,
+  #view-admin #admin-role-permission-banner.rp-admin-topbar,
+  #view-livetests > .card:first-child,
+  #view-batch-leaderboard > .card:first-child,
+  #dedicated-livetests-grid > .card,
+  .rp-catalog-header-card,
+  #student-attendance-matrix-card,
+  #daily-practice-goal-card,
+  #help-section-feedback-card,
+  .rp-dash-qs-tile,
+  .rp-public-plan-card,
+  .rp-book-card,
+  #dashboard-stats-carousel .stat-card,
+  .rp-auth-highlight-card {
+    transform-style: preserve-3d;
+    transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms ease, border-color 180ms ease !important;
+  }
+
+  .rp-3d-active {
+    transform: perspective(1050px) rotateX(var(--rp-rx, 0deg)) rotateY(var(--rp-ry, 0deg)) translateY(-3px) !important;
+    will-change: transform;
+  }
+
+  .rp-vibrant-auth-hero::after,
+  .dashboard-welcome.rp-saas-dash-hero::after,
+  .rp-books-hero::after,
+  #view-profile .rp-prof-hero::after,
+  #view-livetests > .card:first-child::after,
+  #view-batch-leaderboard > .card:first-child::after,
+  .rp-public-plan-card::after,
+  .rp-dash-qs-tile::after,
+  .rp-book-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(320px circle at var(--rp-mx, 50%) var(--rp-my, 50%), rgba(255, 255, 255, 0.16), transparent 64%);
+    transition: opacity 220ms ease;
+    z-index: 2;
+  }
+
+  .rp-vibrant-auth-hero.rp-3d-active::after,
+  .dashboard-welcome.rp-saas-dash-hero.rp-3d-active::after,
+  .rp-books-hero.rp-3d-active::after,
+  #view-profile .rp-prof-hero.rp-3d-active::after,
+  #view-livetests > .card:first-child.rp-3d-active::after,
+  #view-batch-leaderboard > .card:first-child.rp-3d-active::after,
+  .rp-public-plan-card.rp-3d-active::after,
+  .rp-dash-qs-tile.rp-3d-active::after,
+  .rp-book-card.rp-3d-active::after {
+    opacity: 1;
+  }
+
+  .rp-dash-qs-tile,
+  .rp-public-plan-card,
+  .rp-book-card,
+  #view-profile .rp-prof-hero {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .rp-dash-qs-tile > *,
+  .rp-public-plan-card > *,
+  .rp-book-card > * {
+    position: relative;
+    z-index: 3;
+  }
+}
+
+/* 9G. Glossy 3D Sculpted Icon Tiles (Student Portal + Dashboard + Auth) */
+.rp-dash-qs-tile {
+  box-shadow:
+    0 3px 0 rgba(15, 23, 42, 0.08),
+    0 1px 0 rgba(255, 255, 255, 0.78) inset !important;
+}
+
+[data-theme="dark"] .rp-dash-qs-tile,
+body.dark-mode .rp-dash-qs-tile {
+  box-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.45),
+    0 1px 0 rgba(255, 255, 255, 0.12) inset !important;
+}
+
+.rp-dash-qs-ico {
+  border-radius: 11px !important;
+  box-shadow:
+    0 3px 0 rgba(15, 23, 42, 0.16),
+    0 1px 0 rgba(255, 255, 255, 0.48) inset,
+    0 8px 16px -6px rgba(15, 23, 42, 0.28) !important;
+  color: #ffffff !important;
+}
+
+.rp-dash-qs-ico.is-teal {
+  background: linear-gradient(145deg, #14b8a6 0%, #0f766e 100%) !important;
+}
+.rp-dash-qs-ico.is-blue {
+  background: linear-gradient(145deg, #3b82f6 0%, #1d4ed8 100%) !important;
+}
+.rp-dash-qs-ico.is-emerald {
+  background: linear-gradient(145deg, #10b981 0%, #047857 100%) !important;
+}
+.rp-dash-qs-ico.is-violet {
+  background: linear-gradient(145deg, #8b5cf6 0%, #5b21b6 100%) !important;
+}
+
+#dashboard-stats-carousel .stat-icon {
+  border-radius: 11px !important;
+  box-shadow:
+    0 3px 0 rgba(15, 23, 42, 0.1),
+    0 1px 0 rgba(255, 255, 255, 0.72) inset !important;
+}
+
+.rp-auth-highlight-card .auth-user-feature-icon {
+  box-shadow:
+    0 3px 0 rgba(15, 23, 42, 0.12),
+    0 1px 0 rgba(255, 255, 255, 0.6) inset !important;
+}
+
+/* Profile Hero 3D Sheen */
+#view-profile .rp-prof-hero {
+  background:
+    radial-gradient(360px 220px at 88% 18%, rgba(251, 191, 36, 0.18), transparent 66%),
+    linear-gradient(132deg, #0b1120 0%, #1e1b4b 36%, #1d4ed8 74%, #0f766e 100%) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.24) inset,
+    0 6px 0 rgba(15, 23, 42, 0.25),
+    0 24px 48px -18px rgba(29, 78, 216, 0.45) !important;
+}
+
+/* 9H. Executive 3D Command-Center Admin Panel (All Devices + Light/Dark) */
+#view-admin #admin-main-subtab-bar.rp-admin-sidebar {
+  background:
+    radial-gradient(280px 220px at 18% 0%, rgba(56, 189, 248, 0.18), transparent 68%),
+    radial-gradient(240px 220px at 90% 100%, rgba(16, 185, 129, 0.14), transparent 70%),
+    linear-gradient(180deg, #070d1a 0%, #0f1b35 55%, #0c1f30 100%) !important;
+  border: 1px solid rgba(96, 165, 250, 0.3) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.12) inset,
+    0 26px 52px -22px rgba(2, 6, 23, 0.72),
+    4px 0 24px -14px rgba(37, 99, 235, 0.28) !important;
+}
+
+#view-admin #admin-main-subtab-bar .rp-admin-nav-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+#view-admin #admin-main-subtab-bar .rp-admin-nav-heading::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, currentColor, transparent);
+  opacity: 0.28;
+}
+
+#view-admin #admin-main-subtab-bar.rp-admin-sidebar .subtab-btn {
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease, box-shadow 150ms ease, color 150ms ease !important;
+}
+
+#view-admin #admin-main-subtab-bar.rp-admin-sidebar .subtab-btn:hover:not(.active) {
+  transform: translateX(3px);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.04) 100%) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset !important;
+}
+
+#view-admin #admin-main-subtab-bar.rp-admin-sidebar .subtab-btn.active {
+  background: linear-gradient(135deg, #2563eb 0%, #0284c7 68%, #0d9488 100%) !important;
+  box-shadow:
+    0 3px 0 rgba(12, 74, 110, 0.72),
+    0 1px 0 rgba(255, 255, 255, 0.32) inset,
+    0 10px 20px -8px rgba(37, 99, 235, 0.7) !important;
+}
+
+#view-admin .rp-admin-back-portal-btn {
+  box-shadow:
+    0 3px 0 rgba(146, 64, 14, 0.55),
+    0 1px 0 rgba(254, 243, 199, 0.22) inset !important;
+}
+
+#view-admin .rp-admin-back-portal-btn:hover {
+  transform: translateY(-1px);
+}
+
+#view-admin .rp-admin-mobile-picker-btn {
+  background: linear-gradient(135deg, #070d1a 0%, #1e3a8a 62%, #0f766e 100%) !important;
+  box-shadow:
+    0 4px 0 rgba(15, 23, 42, 0.5),
+    0 1px 0 rgba(255, 255, 255, 0.22) inset,
+    0 14px 28px -12px rgba(29, 78, 216, 0.48) !important;
+}
+
+#view-admin #admin-role-permission-banner.rp-admin-topbar,
+#view-admin .rp-admin-topbar {
+  background:
+    radial-gradient(360px 140px at 96% 0%, rgba(56, 189, 248, 0.1), transparent 68%),
+    linear-gradient(180deg, rgba(37, 99, 235, 0.05) 0%, var(--surface) 62%) !important;
+  border-top: 3px solid #2563eb !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.72) inset,
+    0 4px 0 rgba(29, 78, 216, 0.08),
+    0 16px 32px -20px rgba(15, 23, 42, 0.2) !important;
+}
+
+[data-theme="dark"] #view-admin #admin-role-permission-banner.rp-admin-topbar,
+[data-theme="dark"] #view-admin .rp-admin-topbar,
+body.dark-mode #view-admin #admin-role-permission-banner.rp-admin-topbar,
+body.dark-mode #view-admin .rp-admin-topbar {
+  background:
+    radial-gradient(360px 140px at 96% 0%, rgba(56, 189, 248, 0.14), transparent 68%),
+    linear-gradient(180deg, #13213e 0%, #0f172a 70%) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.1) inset,
+    0 4px 0 rgba(0, 0, 0, 0.45),
+    0 20px 38px -20px rgba(0, 0, 0, 0.8) !important;
+}
+
+#view-admin .rp-admin-role-badge {
+  background: linear-gradient(135deg, #4f46e5 0%, #2563eb 65%, #0284c7 100%) !important;
+  box-shadow:
+    0 3px 0 #312e81,
+    0 1px 0 rgba(255, 255, 255, 0.34) inset,
+    0 6px 14px -4px rgba(79, 70, 229, 0.55) !important;
+}
+
+#view-admin .admin-tab-body > .card {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.78) inset,
+    0 4px 0 rgba(15, 23, 42, 0.05),
+    0 18px 36px -22px rgba(15, 23, 42, 0.22) !important;
+}
+
+[data-theme="dark"] #view-admin .admin-tab-body > .card,
+body.dark-mode #view-admin .admin-tab-body > .card {
+  background: linear-gradient(180deg, #111c34 0%, #0e1629 100%) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.09) inset,
+    0 4px 0 rgba(0, 0, 0, 0.48),
+    0 22px 44px -22px rgba(0, 0, 0, 0.85) !important;
+}
+
+#view-admin tbody tr {
+  transition: background-color 140ms ease;
+}
+
+#view-admin tbody tr:hover {
+  background: rgba(37, 99, 235, 0.06) !important;
+}
+
+[data-theme="dark"] #view-admin tbody tr:hover,
+body.dark-mode #view-admin tbody tr:hover {
+  background: rgba(59, 130, 246, 0.12) !important;
+}
+
+/* Tactile Physical Inputs & Selects */
+.form-control,
+select.form-control,
+textarea.form-control {
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.04) inset !important;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+[data-theme="dark"] .form-control,
+[data-theme="dark"] select.form-control,
+[data-theme="dark"] textarea.form-control,
+body.dark-mode .form-control,
+body.dark-mode select.form-control,
+body.dark-mode textarea.form-control {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35) inset !important;
+}
+
+/* Vibrant Spectrum Footer Edge */
+footer.rp-site-footer {
+  position: relative;
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -10px 28px -22px rgba(15, 23, 42, 0.22);
+}
+
+footer.rp-site-footer::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent 0%, #1d4ed8 22%, #0d9488 52%, #d97706 78%, transparent 100%);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+/* Mobile & Tablet Tactile Containment */
+@media (max-width: 768px) {
+  .rp-dash-qs-tile,
+  .rp-book-card,
+  #view-admin .admin-tab-body > .card,
+  .auth-form-box.rp-vibrant-auth-card {
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.6) inset,
+      0 10px 24px -16px rgba(15, 23, 42, 0.25) !important;
+  }
+  [data-theme="dark"] .rp-dash-qs-tile,
+  [data-theme="dark"] .rp-book-card,
+  [data-theme="dark"] #view-admin .admin-tab-body > .card,
+  [data-theme="dark"] .auth-form-box.rp-vibrant-auth-card,
+  body.dark-mode .rp-dash-qs-tile,
+  body.dark-mode .rp-book-card,
+  body.dark-mode #view-admin .admin-tab-body > .card,
+  body.dark-mode .auth-form-box.rp-vibrant-auth-card {
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.08) inset,
+      0 12px 26px -16px rgba(0, 0, 0, 0.75) !important;
+  }
+}
+
+/* ============================================================================
+ * SECTION 10: ALL-VIEW, MODAL & EXECUTIVE 3D ADMIN STUDIO REDESIGN
+ * Complete cohesive 3D elevation, bespoke hero renders, color-keyed modules,
+ * tactile tables/forms, and crisp Light/Dark contrast across all devices.
+ * ============================================================================ */
+
+/* 10A. Executive 3D Admin Command Topbar (Light & Dark) */
+#view-admin #admin-role-permission-banner.rp-admin-topbar {
+  position: relative !important;
+  overflow: hidden !important;
+  background-color: #091326 !important;
+  background-image:
+    linear-gradient(100deg, rgba(7, 13, 28, 0.92) 0%, rgba(11, 23, 48, 0.78) 54%, rgba(15, 29, 64, 0.36) 100%),
+    url("../assets/images/hero_admin_3d_studio_1798535947044.jpg") !important;
+  background-size: cover !important;
+  background-position: right center !important;
+  background-repeat: no-repeat !important;
+  border: 1px solid rgba(96, 165, 250, 0.36) !important;
+  border-radius: 18px !important;
+  padding: 18px 20px !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.24) inset,
+    0 -1px 0 rgba(2, 6, 23, 0.5) inset,
+    0 20px 42px -18px rgba(15, 23, 42, 0.58),
+    0 8px 20px -12px rgba(29, 78, 216, 0.38) !important;
+}
+
+#view-admin #admin-role-permission-banner.rp-admin-topbar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    420px circle at var(--rp-mx, 80%) var(--rp-my, 30%),
+    rgba(125, 211, 252, 0.16),
+    transparent 62%
+  );
+  opacity: 0;
+  transition: opacity 220ms ease;
+  pointer-events: none;
+  z-index: 0;
+}
+
+#view-admin #admin-role-permission-banner.rp-admin-topbar.rp-3d-active::after {
+  opacity: 1;
+}
+
+#view-admin #admin-role-permission-banner.rp-admin-topbar > * {
+  position: relative;
+  z-index: 1;
+}
+
+#view-admin .rp-admin-topbar .rp-admin-crumb-root,
+#view-admin .rp-admin-topbar .rp-admin-crumb-sep {
+  color: rgba(191, 219, 254, 0.85) !important;
+}
+
+#view-admin .rp-admin-topbar .rp-admin-crumb-group {
+  color: #7dd3fc !important;
+}
+
+#view-admin .rp-admin-topbar .rp-admin-crumb-active {
+  color: #ffffff !important;
+  text-shadow: 0 2px 12px rgba(2, 6, 23, 0.45);
+}
+
+#view-admin .rp-admin-topbar .rp-admin-topbar-hint {
+  color: rgba(226, 232, 240, 0.92) !important;
+}
+
+#view-admin .rp-admin-topbar .rp-admin-role-badge {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%) !important;
+  color: #0b1120 !important;
+  border: 1px solid rgba(254, 243, 199, 0.65) !important;
+  font-weight: 800 !important;
+  box-shadow:
+    0 2px 0 rgba(146, 64, 14, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.45) inset !important;
+}
+
+#view-admin .rp-admin-topbar #admin-live-sync-pill {
+  background: rgba(14, 165, 233, 0.24) !important;
+  color: #e0f2fe !important;
+  border: 1px solid rgba(125, 211, 252, 0.48) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+#view-admin .rp-admin-topbar .rp-admin-topbar-btn {
+  background: rgba(15, 23, 42, 0.62) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(148, 163, 184, 0.42) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow:
+    0 3px 0 rgba(2, 6, 23, 0.5),
+    0 1px 0 rgba(255, 255, 255, 0.22) inset !important;
+}
+
+#view-admin .rp-admin-topbar .rp-admin-topbar-btn:hover {
+  background: rgba(37, 99, 235, 0.72) !important;
+  border-color: rgba(147, 197, 253, 0.78) !important;
+  color: #ffffff !important;
+}
+
+@media (max-width: 768px) {
+  #view-admin #admin-role-permission-banner.rp-admin-topbar {
+    padding: 14px 14px !important;
+    background-image:
+      linear-gradient(155deg, rgba(7, 13, 28, 0.94) 0%, rgba(11, 23, 48, 0.88) 70%, rgba(15, 29, 64, 0.72) 100%),
+      url("../assets/images/hero_admin_3d_studio_1798535947044.jpg") !important;
+  }
+  #view-admin .rp-admin-topbar-actions {
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+}
+
+/* 10B. Executive 3D Admin Sidebar, Subtabs, Accordions, KPIs & Tables */
+#view-admin #admin-main-subtab-bar.rp-admin-sidebar {
+  border-radius: 18px !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.65) inset,
+    0 18px 36px -22px rgba(15, 23, 42, 0.34) !important;
+}
+
+[data-theme="dark"] #view-admin #admin-main-subtab-bar.rp-admin-sidebar,
+body.dark-mode #view-admin #admin-main-subtab-bar.rp-admin-sidebar {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.08) inset,
+    0 22px 44px -20px rgba(0, 0, 0, 0.76) !important;
+}
+
+#view-admin .rp-admin-nav-group[data-admin-group-section="content"] .rp-admin-nav-heading {
+  color: #1d4ed8;
+}
+#view-admin .rp-admin-nav-group[data-admin-group-section="students"] .rp-admin-nav-heading {
+  color: #047857;
+}
+#view-admin .rp-admin-nav-group[data-admin-group-section="comms"] .rp-admin-nav-heading {
+  color: #b45309;
+}
+#view-admin .rp-admin-nav-group[data-admin-group-section="system"] .rp-admin-nav-heading {
+  color: #6d28d9;
+}
+
+[data-theme="dark"] #view-admin .rp-admin-nav-group[data-admin-group-section="content"] .rp-admin-nav-heading,
+body.dark-mode #view-admin .rp-admin-nav-group[data-admin-group-section="content"] .rp-admin-nav-heading {
+  color: #93c5fd;
+}
+[data-theme="dark"] #view-admin .rp-admin-nav-group[data-admin-group-section="students"] .rp-admin-nav-heading,
+body.dark-mode #view-admin .rp-admin-nav-group[data-admin-group-section="students"] .rp-admin-nav-heading {
+  color: #6ee7b7;
+}
+[data-theme="dark"] #view-admin .rp-admin-nav-group[data-admin-group-section="comms"] .rp-admin-nav-heading,
+body.dark-mode #view-admin .rp-admin-nav-group[data-admin-group-section="comms"] .rp-admin-nav-heading {
+  color: #fcd34d;
+}
+[data-theme="dark"] #view-admin .rp-admin-nav-group[data-admin-group-section="system"] .rp-admin-nav-heading,
+body.dark-mode #view-admin .rp-admin-nav-group[data-admin-group-section="system"] .rp-admin-nav-heading {
+  color: #c4b5fd;
+}
+
+#view-admin .rp-perm-accordion {
+  border-radius: 14px !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.55) inset,
+    0 10px 22px -18px rgba(15, 23, 42, 0.28) !important;
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+#view-admin .rp-perm-accordion > summary {
+  font-weight: 800;
+  border-radius: 12px;
+}
+
+#view-admin .rp-admin-batch-dir-row,
+#view-admin .rp-coupon-grid-3x3 > * {
+  border-radius: 14px !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.55) inset,
+    0 10px 22px -16px rgba(15, 23, 42, 0.24) !important;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease, border-color 180ms ease;
+}
+
+[data-theme="dark"] #view-admin .rp-admin-batch-dir-row,
+[data-theme="dark"] #view-admin .rp-coupon-grid-3x3 > *,
+body.dark-mode #view-admin .rp-admin-batch-dir-row,
+body.dark-mode #view-admin .rp-coupon-grid-3x3 > * {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.08) inset,
+    0 14px 28px -18px rgba(0, 0, 0, 0.72) !important;
+}
+
+#view-admin .rp-eval-step-pill.active,
+#view-admin .subtab-bar .subtab-btn.active {
+  box-shadow:
+    0 3px 0 rgba(15, 23, 42, 0.22),
+    0 1px 0 rgba(255, 255, 255, 0.32) inset !important;
+}
+
+#view-admin .rp-admin-clean-table thead th {
+  background: linear-gradient(180deg, rgba(29, 78, 216, 0.08) 0%, rgba(13, 148, 136, 0.04) 100%);
+  border-bottom: 2px solid rgba(29, 78, 216, 0.22);
+}
+
+[data-theme="dark"] #view-admin .rp-admin-clean-table thead th,
+body.dark-mode #view-admin .rp-admin-clean-table thead th {
+  background: linear-gradient(180deg, rgba(59, 130, 246, 0.16) 0%, rgba(15, 23, 42, 0.4) 100%);
+  border-bottom-color: rgba(96, 165, 250, 0.32);
+}
+
+#view-admin .rp-admin-clean-table tbody tr {
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+#view-admin .rp-admin-clean-table tbody tr:hover {
+  background: rgba(37, 99, 235, 0.06);
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+
+[data-theme="dark"] #view-admin .rp-admin-clean-table tbody tr:hover,
+body.dark-mode #view-admin .rp-admin-clean-table tbody tr:hover {
+  background: rgba(59, 130, 246, 0.12);
+  box-shadow: inset 3px 0 0 #60a5fa;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #view-admin .rp-admin-batch-dir-row:hover,
+  #view-admin .rp-coupon-grid-3x3 > *:hover {
+    transform: translateY(-2px);
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.65) inset,
+      0 18px 34px -18px rgba(29, 78, 216, 0.34) !important;
+  }
+}
+
+/* 10C. Live Tests Arena & Batch Leaderboard (3D Hero Rings Backdrop) */
+#view-livetests > .card:first-child,
+#view-batch-leaderboard > .card:first-child {
+  position: relative !important;
+  overflow: hidden !important;
+  background-color: #0b1024 !important;
+  background-image:
+    linear-gradient(104deg, rgba(10, 12, 30, 0.92) 0%, rgba(18, 24, 54, 0.78) 54%, rgba(49, 16, 38, 0.42) 100%),
+    url("../assets/images/hero_arena_3d_studio_1798535947069.jpg") !important;
+  background-size: cover !important;
+  background-position: right center !important;
+  background-repeat: no-repeat !important;
+  border: 1px solid rgba(167, 139, 250, 0.34) !important;
+  border-radius: 18px !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.24) inset,
+    0 22px 44px -18px rgba(15, 23, 42, 0.56),
+    0 10px 26px -14px rgba(124, 58, 237, 0.36) !important;
+}
+
+#view-livetests > .card:first-child > *,
+#view-batch-leaderboard > .card:first-child > * {
+  position: relative;
+  z-index: 1;
+}
+
+#view-livetests > .card:first-child h3,
+#view-batch-leaderboard > .card:first-child h3 {
+  color: #ffffff !important;
+  text-shadow: 0 2px 14px rgba(2, 6, 23, 0.5);
+}
+
+#view-livetests > .card:first-child p,
+#view-batch-leaderboard > .card:first-child p {
+  color: rgba(226, 232, 240, 0.92) !important;
+}
+
+#view-livetests > .card:first-child h3 i {
+  color: #fb7185 !important;
+  filter: drop-shadow(0 0 10px rgba(251, 113, 133, 0.5));
+}
+
+#view-livetests > .card:first-child div[style*="color: #dc2626"] {
+  color: #fda4af !important;
+  letter-spacing: 0.02em;
+}
+
+#view-batch-leaderboard > .card:first-child div[style*="color: var(--primary)"] {
+  color: #fde68a !important;
+}
+
+#view-livetests > .card:first-child .rp-expand-search-wrap,
+#view-batch-leaderboard > .card:first-child .rp-expand-search-wrap,
+#view-batch-leaderboard > .card:first-child .rp-batch-lb-search-wrap {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+#view-livetests > .card:first-child .rp-expand-search-box,
+#view-batch-leaderboard > .card:first-child .rp-expand-search-box {
+  background: rgba(15, 23, 42, 0.72) !important;
+  border: 1px solid rgba(196, 181, 253, 0.42) !important;
+  box-shadow: 0 2px 6px rgba(2, 6, 23, 0.35) inset !important;
+  color: #f8fafc !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: 10px !important;
+  min-height: 38px !important;
+}
+
+#view-livetests > .card:first-child .rp-expand-search-box .rp-expand-search-lead-icon,
+#view-batch-leaderboard > .card:first-child .rp-expand-search-box .rp-expand-search-lead-icon,
+#view-batch-leaderboard > .card:first-child .rp-batch-lb-search-ico {
+  color: rgba(196, 181, 253, 0.85) !important;
+}
+
+#view-livetests > .card:first-child .rp-expand-search-box input.form-control,
+#view-batch-leaderboard > .card:first-child .rp-expand-search-box input.form-control {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: #f8fafc !important;
+}
+
+#view-livetests > .card:first-child select.form-control,
+#view-batch-leaderboard > .card:first-child select.form-control,
+#view-batch-leaderboard > .card:first-child .rp-batch-lb-search-input {
+  background: rgba(15, 23, 42, 0.72) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(196, 181, 253, 0.4) !important;
+  border-radius: 10px !important;
+  min-height: 38px !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+#view-livetests > .card:first-child .form-control::placeholder,
+#view-batch-leaderboard > .card:first-child .form-control::placeholder {
+  color: rgba(203, 213, 225, 0.78) !important;
+}
+
+#view-livetests > .card:first-child .form-control option,
+#view-batch-leaderboard > .card:first-child .form-control option {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+#view-livetests > .card:first-child .rp-lt-refresh-btn,
+#view-batch-leaderboard > .card:first-child .rp-batch-lb-refresh-btn {
+  background: rgba(15, 23, 42, 0.72) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(251, 191, 36, 0.52) !important;
+  border-radius: 10px !important;
+  min-height: 38px !important;
+  box-shadow:
+    0 3px 0 rgba(146, 64, 14, 0.45),
+    0 1px 0 rgba(255, 255, 255, 0.24) inset !important;
+}
+
+#view-livetests #livetests-status-tabs.rp-segmented-bar {
+  background: rgba(15, 23, 42, 0.62) !important;
+  border: 1px solid rgba(196, 181, 253, 0.28) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+#view-livetests #livetests-status-tabs .rp-segmented-btn {
+  color: #e2e8f0 !important;
+}
+
+#view-livetests #livetests-status-tabs .rp-segmented-btn.active {
+  background: linear-gradient(135deg, #e11d48 0%, #be123c 100%) !important;
+  color: #ffffff !important;
+  box-shadow:
+    0 3px 0 rgba(136, 19, 55, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.32) inset !important;
+}
+
+#view-batch-leaderboard #batch-lb-kpi-strip > * {
+  background: rgba(15, 23, 42, 0.72) !important;
+  border: 1px solid rgba(196, 181, 253, 0.32) !important;
+  color: #f8fafc !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: 14px !important;
+}
+
+#view-batch-leaderboard #batch-lb-kpi-strip > * * {
+  color: #e2e8f0 !important;
+}
+
+#view-batch-leaderboard #batch-lb-kpi-strip {
+  margin-top: 14px;
+}
+
+#view-batch-leaderboard #batch-lb-table-mount table tbody tr:nth-child(1) {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.16) 0%, transparent 72%);
+  box-shadow: inset 3px 0 0 #f59e0b;
+}
+
+#view-batch-leaderboard #batch-lb-table-mount table tbody tr:nth-child(2) {
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.16) 0%, transparent 72%);
+  box-shadow: inset 3px 0 0 #94a3b8;
+}
+
+#view-batch-leaderboard #batch-lb-table-mount table tbody tr:nth-child(3) {
+  background: linear-gradient(90deg, rgba(217, 119, 6, 0.14) 0%, transparent 72%);
+  box-shadow: inset 3px 0 0 #d97706;
+}
+
+#dedicated-livetests-grid > .card {
+  border-radius: 18px !important;
+  border-top: 3px solid #e11d48 !important;
+}
+
+@media (max-width: 768px) {
+  #view-livetests > .card:first-child,
+  #view-batch-leaderboard > .card:first-child {
+    background-image:
+      linear-gradient(150deg, rgba(10, 12, 30, 0.94) 0%, rgba(18, 24, 54, 0.88) 70%, rgba(49, 16, 38, 0.72) 100%),
+      url("../assets/images/hero_arena_3d_studio_1798535947069.jpg") !important;
+  }
+}
+
+/* 10D. Profile Hero (3D Sapphire & Emerald Glass Fins Backdrop) */
+#view-profile .rp-prof-hero {
+  position: relative !important;
+  overflow: hidden !important;
+  background-color: #07192d !important;
+  background-image:
+    linear-gradient(102deg, rgba(7, 25, 45, 0.92) 0%, rgba(6, 52, 58, 0.74) 55%, rgba(12, 34, 72, 0.34) 100%),
+    url("../assets/images/hero_profile_3d_studio_1798535948187.jpg") !important;
+  background-size: cover !important;
+  background-position: right center !important;
+  background-repeat: no-repeat !important;
+  border: 1px solid rgba(110, 231, 183, 0.36) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.28) inset,
+    0 22px 46px -18px rgba(6, 78, 59, 0.52),
+    0 10px 26px -12px rgba(15, 23, 42, 0.44) !important;
+}
+
+#view-profile .rp-prof-hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+#view-profile .rp-prof-avatar {
+  background: linear-gradient(145deg, #059669 0%, #1d4ed8 100%) !important;
+  color: #ffffff !important;
+  border: 2px solid rgba(254, 243, 199, 0.8) !important;
+  box-shadow:
+    0 6px 0 rgba(4, 120, 87, 0.55),
+    0 14px 28px -8px rgba(0, 0, 0, 0.55),
+    0 0 0 4px rgba(251, 191, 36, 0.26),
+    0 1px 0 rgba(255, 255, 255, 0.45) inset !important;
+}
+
+#view-profile .rp-prof-hero-role {
+  background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%) !important;
+  color: #0b1120 !important;
+  border: 1px solid rgba(254, 243, 199, 0.65) !important;
+  box-shadow: 0 2px 0 rgba(146, 64, 14, 0.55) !important;
+}
+
+#view-profile .rp-prof-hero-btn--danger {
+  background: linear-gradient(180deg, rgba(225, 29, 72, 0.88) 0%, rgba(190, 18, 60, 0.96) 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(253, 164, 175, 0.58) !important;
+  box-shadow:
+    0 3px 0 rgba(136, 19, 55, 0.72),
+    0 1px 0 rgba(255, 255, 255, 0.3) inset !important;
+}
+
+#view-profile .rp-prof-card {
+  border-radius: 18px !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.68) inset,
+    0 16px 34px -20px rgba(15, 23, 42, 0.28) !important;
+}
+
+[data-theme="dark"] #view-profile .rp-prof-card,
+body.dark-mode #view-profile .rp-prof-card {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.08) inset,
+    0 20px 42px -20px rgba(0, 0, 0, 0.78) !important;
+}
+
+#view-profile .rp-prof-card-icon {
+  background: linear-gradient(145deg, #0d9488 0%, #1d4ed8 100%) !important;
+  color: #ffffff !important;
+  box-shadow:
+    0 4px 0 rgba(15, 23, 42, 0.26),
+    0 1px 0 rgba(255, 255, 255, 0.4) inset !important;
+}
+
+#view-profile .rp-prof-tabbar {
+  border-radius: 14px !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.55) inset,
+    0 10px 22px -18px rgba(15, 23, 42, 0.25) !important;
+}
+
+#view-profile .rp-prof-tab-btn.active {
+  background: linear-gradient(135deg, #1d4ed8 0%, #0d9488 100%) !important;
+  color: #ffffff !important;
+  box-shadow:
+    0 3px 0 rgba(15, 23, 42, 0.28),
+    0 1px 0 rgba(255, 255, 255, 0.34) inset !important;
+}
+
+/* 10E. Color-Keyed 3D Sculpted Practice Catalog Headers */
+.rp-catalog-header-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px !important;
+}
+
+.rp-catalog-header-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--rp-cat-accent, #1d4ed8), var(--rp-cat-accent-2, #0d9488));
+  pointer-events: none;
+}
+
+.rp-catalog-header-card[data-catalog-tab="audio"] {
+  --rp-cat-accent: #059669;
+  --rp-cat-accent-2: #0ea5e9;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.11) 0%, var(--surface) 58%, rgba(14, 165, 233, 0.08) 100%) !important;
+  border-color: rgba(16, 185, 129, 0.32) !important;
+}
+
+.rp-catalog-header-card[data-catalog-tab="pitman"] {
+  --rp-cat-accent: #d97706;
+  --rp-cat-accent-2: #f43f5e;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, var(--surface) 58%, rgba(244, 63, 94, 0.07) 100%) !important;
+  border-color: rgba(217, 119, 6, 0.32) !important;
+}
+
+.rp-catalog-header-card[data-catalog-tab="words"] {
+  --rp-cat-accent: #0891b2;
+  --rp-cat-accent-2: #2563eb;
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.12) 0%, var(--surface) 58%, rgba(37, 99, 235, 0.08) 100%) !important;
+  border-color: rgba(8, 145, 178, 0.32) !important;
+}
+
+.rp-catalog-header-card[data-catalog-tab="cbttest"] {
+  --rp-cat-accent: #4f46e5;
+  --rp-cat-accent-2: #7c3aed;
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.12) 0%, var(--surface) 58%, rgba(124, 58, 237, 0.08) 100%) !important;
+  border-color: rgba(79, 70, 229, 0.32) !important;
+}
+
+.rp-catalog-header-card[data-catalog-tab="videocourse"] {
+  --rp-cat-accent: #e11d48;
+  --rp-cat-accent-2: #f97316;
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.11) 0%, var(--surface) 58%, rgba(249, 115, 22, 0.08) 100%) !important;
+  border-color: rgba(225, 29, 72, 0.3) !important;
+}
+
+.rp-catalog-header-card[data-catalog-tab="pdf"] {
+  --rp-cat-accent: #7c3aed;
+  --rp-cat-accent-2: #06b6d4;
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.12) 0%, var(--surface) 58%, rgba(6, 182, 212, 0.08) 100%) !important;
+  border-color: rgba(124, 58, 237, 0.32) !important;
+}
+
+.rp-catalog-header-card[data-catalog-tab="learningtyping"] {
+  --rp-cat-accent: #0d9488;
+  --rp-cat-accent-2: #2563eb;
+  background: linear-gradient(135deg, rgba(13, 148, 136, 0.12) 0%, var(--surface) 58%, rgba(37, 99, 235, 0.08) 100%) !important;
+  border-color: rgba(13, 148, 136, 0.32) !important;
+}
+
+/* 10F. Typing Wizard, Learning Studio, Attendance, Planner, Results & Help Desk */
+#typing-wizard-card-container {
+  border-radius: 20px !important;
+  border-top: 4px solid #2563eb !important;
+  background: linear-gradient(155deg, rgba(37, 99, 235, 0.07) 0%, var(--surface) 44%, rgba(13, 148, 136, 0.06) 100%) !important;
+}
+
+#learning-view-top-switcher-card {
+  border-radius: 18px !important;
+  border-top: 4px solid #0d9488 !important;
+  background: linear-gradient(135deg, rgba(13, 148, 136, 0.09) 0%, var(--surface) 52%, rgba(245, 158, 11, 0.07) 100%) !important;
+}
+
+#learning-no-tab-selected-prompt {
+  border-radius: 18px !important;
+  border: 1.5px dashed rgba(37, 99, 235, 0.42) !important;
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.09) 0%, rgba(16, 185, 129, 0.08) 54%, rgba(245, 158, 11, 0.08) 100%) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.5) inset,
+    0 14px 30px -20px rgba(37, 99, 235, 0.28) !important;
+}
+
+#student-attendance-matrix-card {
+  border-radius: 18px !important;
+  border-top: 4px solid #059669 !important;
+  background: linear-gradient(145deg, rgba(5, 150, 105, 0.08) 0%, var(--surface) 50%, rgba(14, 165, 233, 0.06) 100%) !important;
+}
+
+#daily-practice-goal-card {
+  border-radius: 18px !important;
+  border-top: 4px solid #7c3aed !important;
+  background: linear-gradient(145deg, rgba(124, 58, 237, 0.09) 0%, var(--surface) 50%, rgba(13, 148, 136, 0.07) 100%) !important;
+}
+
+#view-planner-goals .rp-rev-hub-bar {
+  border-radius: 14px !important;
+  padding: 5px !important;
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.08), rgba(14, 165, 233, 0.08));
+  border: 1px solid rgba(124, 58, 237, 0.24);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06) inset;
+}
+
+#view-test > .card:first-child {
+  border-radius: 18px !important;
+  border-top: 4px solid #d97706 !important;
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.08) 0%, var(--surface) 52%, rgba(29, 78, 216, 0.06) 100%) !important;
+}
+
+#help-section-feedback-card {
+  border-radius: 18px !important;
+  border-top: 4px solid #0284c7 !important;
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.08) 0%, var(--surface) 52%, rgba(16, 185, 129, 0.06) 100%) !important;
+}
+
+/* 10G. Tactile 3D Modals & Pop-In Entrance (Compositor Only) */
+@keyframes rpModalPop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.modal-backdrop > .modal-content,
+.modal-backdrop > .modal-box {
+  border-radius: 20px !important;
+  border: 1px solid rgba(148, 163, 184, 0.34) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.72) inset,
+    0 28px 64px -20px rgba(2, 6, 23, 0.48) !important;
+  animation: rpModalPop 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="dark"] .modal-backdrop > .modal-content,
+[data-theme="dark"] .modal-backdrop > .modal-box,
+body.dark-mode .modal-backdrop > .modal-content,
+body.dark-mode .modal-backdrop > .modal-box {
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.12) inset,
+    0 32px 72px -18px rgba(0, 0, 0, 0.85) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  header::before {
+    animation: none !important;
+  }
+  #rp-scroll-progress-bar {
+    display: none !important;
+  }
+  .btn,
+  .card,
+  .rp-book-card,
+  .rp-dash-qs-tile,
+  .rp-auth-highlight-card,
+  .rp-vibrant-auth-hero,
+  .rp-vibrant-auth-card,
+  .dashboard-welcome.rp-saas-dash-hero,
+  .rp-books-hero,
+  #view-profile .rp-prof-hero,
+  #view-profile .rp-prof-card,
+  #view-admin #admin-role-permission-banner.rp-admin-topbar,
+  #view-admin .rp-admin-batch-dir-row,
+  #view-admin .rp-coupon-grid-3x3 > *,
+  #view-livetests > .card:first-child,
+  #view-batch-leaderboard > .card:first-child,
+  .rp-catalog-header-card,
+  #dashboard-stats-carousel .stat-card,
+  #view-admin #admin-main-subtab-bar.rp-admin-sidebar .subtab-btn,
+  header .brand img,
+  .modal-backdrop > .modal-content,
+  .modal-backdrop > .modal-box {
+    transition: none !important;
+    transform: none !important;
+    animation: none !important;
+  }
+}

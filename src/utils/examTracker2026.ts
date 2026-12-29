@@ -138,9 +138,11 @@ export function computeExamReadinessSummary(input: ExamReadinessInput): ExamRead
   let hasExamDate = false;
   let isPastDate = false;
   if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    const localNow = new Date();
+    const fallbackLocalIso = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}-${String(localNow.getDate()).padStart(2, '0')}`;
     const todayBase = input.todayIso && /^\d{4}-\d{2}-\d{2}$/.test(input.todayIso)
       ? input.todayIso
-      : new Date().toISOString().slice(0, 10);
+      : fallbackLocalIso;
     const tMs = Date.parse(`${todayBase}T00:00:00Z`);
     const eMs = Date.parse(`${dateStr}T00:00:00Z`);
     if (Number.isFinite(tMs) && Number.isFinite(eMs)) {

@@ -2518,12 +2518,16 @@ export function resetCatalogFilters(tabKey) {
         if (wc) wc.value = 'ALL';
         portalState.selectedAlphabet = 'ALL';
         portalState.selectedCategoryFilter = 'ALL';
+        const wl = document.getElementById('words-letter-select');
+        if (wl) wl.value = 'ALL';
         document.querySelectorAll('#alphabet-bar .alpha-btn').forEach((b) => {
           b.classList.toggle('active', String(b.textContent || '').trim().toUpperCase() === 'ALL');
         });
       } else if (key === 'learningtyping') {
         const ls = document.getElementById('learning-passages-search-input');
         if (ls) { ls.value = ''; syncCatalogSearchClearBtn(ls); }
+        const ll = document.getElementById('learning-passages-category-select');
+        if (ll) ll.value = 'ALL';
         window.__activeLearningPassagesSubtab = 'ALL';
       }
 
@@ -2879,6 +2883,20 @@ export function applyCatalogEnrollmentFilter(tabKey, list, getBucketFn) {
           }
         });
       }
+      const sel = document.getElementById(`${key}-enroll-filter-select`);
+      if (sel) {
+        const labels = {
+          ALL: `Access: All (${counts.ALL.toLocaleString()})`,
+          ENROLLED: `Enrolled (${counts.ENROLLED.toLocaleString()})`,
+          FREE: `Free (${counts.FREE.toLocaleString()})`,
+          NOT_ENROLLED: `Not Enrolled (${counts.NOT_ENROLLED.toLocaleString()})`
+        };
+        Array.from(sel.options).forEach((opt) => {
+          const k = String(opt.value || 'ALL').toUpperCase();
+          if (labels[k]) opt.textContent = labels[k];
+        });
+        if (sel.value !== activeFilter) sel.value = activeFilter;
+      }
       updateCatalogMobileFilterCount(key);
       announceCatalogResultCount(key, filtered.length, arr.length);
       return filtered;
@@ -2899,6 +2917,8 @@ export function setCatalogEnrollmentFilter(tabKey, filterVal, btnEl) {
       } else if (btnEl) {
         btnEl.classList.add('active');
       }
+      const sel = document.getElementById(`${key}-enroll-filter-select`);
+      if (sel && sel.value !== normalized) sel.value = normalized;
       if (key === 'audio' || key === 'pdf') {
         const sub = (portalState.currentSubtabFilter && portalState.currentSubtabFilter[key]) || 'ALL';
         renderMaterialsList(key, sub);
@@ -3355,31 +3375,53 @@ function _getMemoizedSortedWords() {
     return _rpWordsSortedCache;
   }
 
+export function setWordsAlphabetFilter(letter) {
+    const clean = String(letter || 'ALL').trim() || 'ALL';
+    portalState.selectedAlphabet = clean;
+    const bar = document.getElementById('alphabet-bar');
+    if (bar) {
+      bar.querySelectorAll('.alpha-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.alpha === clean);
+      });
+    }
+    const sel = document.getElementById('words-letter-select');
+    if (sel && sel.value !== clean) sel.value = clean;
+    renderWords();
+  }
+if (typeof window !== 'undefined') window.setWordsAlphabetFilter = setWordsAlphabetFilter;
+
 export function buildAlphabetBar() {
     const bar = document.getElementById('alphabet-bar');
+    const sel = document.getElementById('words-letter-select');
+    const alphabets = ['ALL', '0-9', '#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
+    const activeAlpha = portalState.selectedAlphabet || 'ALL';
+    if (sel) {
+      if (sel.dataset.built !== 'true') {
+        sel.innerHTML = alphabets.map((letter) => {
+          const label = letter === 'ALL' ? 'Letter: All' : (letter === '0-9' ? '0-9 (Numbers)' : (letter === '#' ? '# (Symbols)' : `Letter: ${letter}`));
+          return `<option value="${letter}">${label}</option>`;
+        }).join('');
+        sel.dataset.built = 'true';
+      }
+      if (sel.value !== activeAlpha) sel.value = activeAlpha;
+    }
     if (!bar) return;
     if (bar.dataset.built === 'true' && bar.children.length >= 28) {
       bar.querySelectorAll('.alpha-btn').forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.alpha === (portalState.selectedAlphabet || 'ALL'));
+        btn.classList.toggle('active', btn.dataset.alpha === activeAlpha);
       });
       return;
     }
     const frag = document.createDocumentFragment();
-    const alphabets = ['ALL', '0-9', '#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
     alphabets.forEach(letter => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.dataset.alpha = letter;
-      btn.className = `alpha-btn ${(portalState.selectedAlphabet || 'ALL') === letter ? 'active' : ''}`;
+      btn.className = `alpha-btn ${activeAlpha === letter ? 'active' : ''}`;
       btn.innerText = letter;
       if (letter === '0-9') btn.title = 'Filter words starting with Numbers (0-9)';
       if (letter === '#') btn.title = 'Filter words starting with Special Characters / Symbols';
-      btn.onclick = () => {
-        portalState.selectedAlphabet = letter;
-        bar.querySelectorAll('.alpha-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        renderWords();
-      };
+      btn.onclick = () => setWordsAlphabetFilter(letter);
       frag.appendChild(btn);
     });
     bar.replaceChildren(frag);

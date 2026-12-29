@@ -198,18 +198,22 @@ export function clearExtraCatalogToggleFilters(tabKey) {
 
 export function syncExtraFilterButtonsUI(tabKey) {
   const key = String(tabKey || '').toLowerCase().trim();
+  const uActive = isUnattemptedOnlyFilterActive(key);
   const uBtn = document.getElementById(`${key}-unattempted-toggle-btn`);
   if (uBtn) {
-    const active = isUnattemptedOnlyFilterActive(key);
-    uBtn.classList.toggle('active', active);
-    uBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    uBtn.classList.toggle('active', uActive);
+    uBtn.setAttribute('aria-pressed', uActive ? 'true' : 'false');
   }
+  const uChk = document.getElementById(`${key}-unattempted-toggle-chk`);
+  if (uChk && uChk.checked !== uActive) uChk.checked = uActive;
+  const sActive = isSavedOnlyFilterActive(key);
   const sBtn = document.getElementById(`${key}-saved-toggle-btn`);
   if (sBtn) {
-    const active = isSavedOnlyFilterActive(key);
-    sBtn.classList.toggle('active', active);
-    sBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    sBtn.classList.toggle('active', sActive);
+    sBtn.setAttribute('aria-pressed', sActive ? 'true' : 'false');
   }
+  const sChk = document.getElementById(`${key}-saved-toggle-chk`);
+  if (sChk && sChk.checked !== sActive) sChk.checked = sActive;
 }
 
 export function applyCatalogExtraFiltersAndSort(tabKey, list, opts = {}) {
@@ -300,12 +304,12 @@ export function renderMobileActiveFilterChips(tabKey) {
       chips.push({ label: subVal, action: `var c=document.getElementById('words-category-filter');if(c){c.value='ALL';}if(window.portalState){window.portalState.selectedCategoryFilter='ALL';}window.renderWords&&window.renderWords();` });
     }
     if (portalState.selectedAlphabet && portalState.selectedAlphabet !== 'ALL') {
-      chips.push({ label: `Letter: ${portalState.selectedAlphabet}`, action: `if(window.portalState){window.portalState.selectedAlphabet='ALL';}document.querySelectorAll('#alphabet-bar .alpha-btn').forEach(function(b){b.classList.toggle('active',(b.textContent||'').trim().toUpperCase()==='ALL');});window.renderWords&&window.renderWords();` });
+      chips.push({ label: `Letter: ${portalState.selectedAlphabet}`, action: `window.setWordsAlphabetFilter&&window.setWordsAlphabetFilter('ALL');` });
     }
   } else if (key === 'learningtyping') {
     subVal = String(window.__activeLearningPassagesSubtab || 'ALL');
     if (subVal !== 'ALL') {
-      chips.push({ label: subVal, action: `window.__activeLearningPassagesSubtab='ALL';document.querySelectorAll('#learning-passages-subtabs .subtab-pill').forEach(function(b){b.classList.toggle('active',(b.textContent||'').trim().toUpperCase()==='ALL');});window.renderLearningUploadedExercisesGrid&&window.renderLearningUploadedExercisesGrid();` });
+      chips.push({ label: subVal, action: `window.__activeLearningPassagesSubtab='ALL';var ls=document.getElementById('learning-passages-category-select');if(ls){ls.value='ALL';}window.renderLearningUploadedExercisesGrid&&window.renderLearningUploadedExercisesGrid();` });
     }
   } else if (key === 'cbttest') {
     subVal = String(window.__activeCbtCategoryFilter || portalState.currentSubtabFilter?.cbttest || 'ALL');

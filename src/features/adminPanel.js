@@ -35,7 +35,7 @@ import {
   summarizeStaffAccountability
 } from '../utils/onlineOpsHelpers.ts';
 import { evaluateEmailQuotaAlert } from '../utils/uxEnhancements.ts';
-import { computeAdminGroupCounts, getAdminModuleGroup, matchesAdminModuleFilter } from '../utils/navOrganizer.ts';
+import { getAdminModuleGroup, matchesAdminModuleFilter } from '../utils/navOrganizer.ts';
 import {
   COPY_CHECK_RUBRIC_TAGS,
   parseDutyGovernanceFlags,
@@ -840,44 +840,25 @@ export function applyAdminTabPermissions() {
   bar.querySelectorAll('.subtab-btn').forEach(btn => {
     const tabKey = btn.getAttribute('data-admin-subtab');
     if (!tabKey) return;
-    const hubRaw = btn.getAttribute('data-admin-hub-members') || '';
-    const hubMembers = hubRaw ? hubRaw.split(',').map(s => s.trim()).filter(Boolean) : [tabKey];
-    const permittedMembers = hubMembers.filter(m => allowed.includes(m));
-    const isPermitted = permittedMembers.length > 0;
+    const isPermitted = allowed.includes(tabKey);
     btn.dataset.permHidden = isPermitted ? '0' : '1';
-    if (hubMembers.length > 1) {
-      btn.dataset.activeHubTarget = isPermitted ? permittedMembers[0] : tabKey;
-    }
     if (!btn.getAttribute('data-admin-group')) {
       btn.setAttribute('data-admin-group', getAdminModuleGroup(tabKey));
     }
-    btn.style.display = isPermitted ? 'inline-flex' : 'none';
+    btn.style.display = isPermitted ? 'flex' : 'none';
     if (isPermitted) {
       permittedCount++;
       permittedKeys.push(tabKey);
       if (!firstAllowedTab) {
-        firstAllowedTab = permittedMembers[0];
+        firstAllowedTab = tabKey;
         firstAllowedBtn = btn;
       }
     }
   });
-  document.querySelectorAll('#view-admin .rp-admin-hub-btn[data-admin-hub-target]').forEach(hbtn => {
-    const targetKey = hbtn.getAttribute('data-admin-hub-target') || '';
-    const ok = role === 'superadmin' || allowed.includes(targetKey);
-    hbtn.style.display = ok ? 'inline-flex' : 'none';
-  });
-  const groupCounts = computeAdminGroupCounts(permittedKeys);
-  bar.querySelectorAll('[data-ag-count]').forEach(span => {
-    const gk = span.getAttribute('data-ag-count');
-    if (gk && Object.prototype.hasOwnProperty.call(groupCounts, gk)) {
-      span.textContent = String(groupCounts[gk]);
-    }
-  });
-  bar.querySelectorAll('.rp-admin-group-btn').forEach(gbtn => {
-    const gk = gbtn.getAttribute('data-admin-group-filter');
-    if (gk && gk !== 'all') {
-      gbtn.style.display = (groupCounts[gk] || 0) > 0 ? 'inline-flex' : 'none';
-    }
+  // Hide empty sidebar section headings automatically
+  bar.querySelectorAll('.rp-admin-nav-group').forEach(grp => {
+    const hasVisible = Array.from(grp.querySelectorAll('.subtab-btn')).some(b => b.dataset.permHidden !== '1');
+    grp.style.display = hasVisible ? '' : 'none';
   });
   const countBadge = document.getElementById('admin-main-subtab-count');
   if (countBadge) {
@@ -885,12 +866,10 @@ export function applyAdminTabPermissions() {
   }
   if (banner && role === 'admin' && permittedCount === 0) {
     const summaryEl = document.getElementById('admin-permission-summary-text');
+    const hintEl = document.getElementById('admin-active-module-hint-text');
     const emptyMsg = 'No admin tools are assigned to your account yet. Ask the owner to enable the tools you need.';
-    if (summaryEl) {
-      summaryEl.innerHTML = `<span style="color:#b45309; font-weight:700;">${escapeHtml(emptyMsg)}</span>`;
-    } else {
-      banner.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:#d97706;"></i> <strong>ADMIN ACCESS:</strong> ${escapeHtml(emptyMsg)}`;
-    }
+    if (summaryEl) summaryEl.textContent = emptyMsg;
+    if (hintEl) hintEl.textContent = emptyMsg;
   }
 
   const activeBtn = bar.querySelector('.subtab-btn.active');
@@ -903,25 +882,26 @@ export function applyAdminTabPermissions() {
   if (typeof window.filterAdminModuleTabs === 'function') {
     window.filterAdminModuleTabs();
   }
-  if (typeof window.initAdminSubtabsHorizontalScroll === 'function') {
-    window.initAdminSubtabsHorizontalScroll();
-  }
-  if (typeof window.updateAdminSubtabsScrollButtons === 'function') {
-    requestAnimationFrame(window.updateAdminSubtabsScrollButtons);
-  }
 }
 
 window._activeAdminModuleGroup = window._activeAdminModuleGroup || 'all';
 
-window.setAdminModuleGroupFilter = function(groupKey, btn) {
-  const nextGroup = String(groupKey || 'all').trim().toLowerCase() || 'all';
-  window._activeAdminModuleGroup = nextGroup;
-  const bar = document.getElementById('admin-module-group-tabs');
-  if (bar) {
-    bar.querySelectorAll('.rp-admin-group-btn').forEach(b => b.classList.remove('active'));
-    const target = btn || bar.querySelector(`.rp-admin-group-btn[data-admin-group-filter="${nextGroup}"]`);
-    if (target) target.classList.add('active');
+window.toggleAdminMobileNav = function(forceOpen) {
+  const shell = document.getElementById('rp-admin-workspace-shell');
+  const toggleBtn = document.getElementById('admin-mobile-nav-toggle');
+  if (!shell) return;
+  const nextOpen = (typeof forceOpen === 'boolean')
+    ? forceOpen
+    : !shell.classList.contains('is-mobile-nav-open');
+  shell.classList.toggle('is-mobile-nav-open', nextOpen);
+  if (document.body) {
+    document.body.classList.toggle('rp-admin-mobile-nav-open', nextOpen);
   }
+  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+};
+
+window.setAdminModuleGroupFilter = function(groupKey) {
+  window._activeAdminModuleGroup = String(groupKey || 'all').trim().toLowerCase() || 'all';
   if (typeof window.filterAdminModuleTabs === 'function') {
     window.filterAdminModuleTabs();
   }
@@ -948,144 +928,44 @@ window.filterAdminModuleTabs = function() {
       return;
     }
     totalPermitted += 1;
-    const hubMembers = String(btn.getAttribute('data-admin-hub-members') || '').trim().replace(/,/g, ' ');
-    const label = `${String(btn.textContent || '').trim()} ${hubMembers}`.trim();
+    const label = `${String(btn.textContent || '').trim()} ${String(btn.getAttribute('title') || '').trim()}`.trim();
     const matched = matchesAdminModuleFilter({
       subtabKey: key,
       label,
-      activeGroup,
+      activeGroup: query.trim() ? 'all' : activeGroup,
       query
     });
-    btn.style.display = matched ? 'inline-flex' : 'none';
+    btn.style.display = matched ? 'flex' : 'none';
     if (matched) visibleCount += 1;
   });
 
+  bar.querySelectorAll('.rp-admin-nav-group').forEach(grp => {
+    const hasVisible = Array.from(grp.querySelectorAll('.subtab-btn')).some(b => b.style.display !== 'none');
+    grp.style.display = hasVisible ? '' : 'none';
+  });
+
   if (countBadge) {
-    countBadge.textContent = (activeGroup === 'all' && !query.trim())
+    countBadge.textContent = !query.trim()
       ? `${totalPermitted} Tool${totalPermitted === 1 ? '' : 's'}`
-      : `${visibleCount} of ${totalPermitted} Tools`;
+      : `${visibleCount} / ${totalPermitted}`;
   }
   if (emptyEl) {
     emptyEl.style.display = totalPermitted > 0 && visibleCount === 0 ? 'block' : 'none';
-  }
-  if (typeof window.updateAdminSubtabsScrollButtons === 'function') {
-    requestAnimationFrame(window.updateAdminSubtabsScrollButtons);
   }
   return visibleCount;
 };
 
 window.updateAdminSubtabsScrollButtons = function() {
-  const track = document.getElementById('admin-main-subtabs-track');
-  const leftBtn = document.getElementById('admin-subtabs-scroll-left');
-  const rightBtn = document.getElementById('admin-subtabs-scroll-right');
-  if (!track || !leftBtn || !rightBtn) return;
-  const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
-  leftBtn.disabled = track.scrollLeft <= 2;
-  rightBtn.disabled = track.scrollLeft >= maxScroll - 2;
+  // No-op: replaced horizontal scroll strip with flat vertical sidebar
 };
 
-window.scrollAdminSubtabsBy = function(dir) {
-  const track = document.getElementById('admin-main-subtabs-track');
-  if (!track) return;
-  const step = Math.max(260, Math.round(track.clientWidth * 0.65));
-  track.scrollBy({ left: dir * step, behavior: 'smooth' });
-  setTimeout(() => {
-    if (typeof window.updateAdminSubtabsScrollButtons === 'function') {
-      window.updateAdminSubtabsScrollButtons();
-    }
-  }, 260);
+window.scrollAdminSubtabsBy = function() {
+  // No-op: replaced horizontal scroll strip with flat vertical sidebar
 };
 
 window.initAdminSubtabsHorizontalScroll = function() {
-  const track = document.getElementById('admin-main-subtabs-track');
-  if (!track || track.dataset.scrollBound === '1') {
-    if (typeof window.updateAdminSubtabsScrollButtons === 'function') {
-      requestAnimationFrame(window.updateAdminSubtabsScrollButtons);
-    }
-    return;
-  }
-  track.dataset.scrollBound = '1';
-
-  // Smooth horizontal scroll on mouse wheel
-  track.addEventListener('wheel', function(e) {
-    if (track.scrollWidth <= track.clientWidth) return;
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-      e.preventDefault();
-      track.scrollLeft += e.deltaY * 1.15;
-      window.updateAdminSubtabsScrollButtons();
-    }
-  }, { passive: false });
-
-  // Smooth click-and-drag horizontal panning with click protection
-  let isDown = false;
-  let startX = 0;
-  let startScrollLeft = 0;
-  let didDrag = false;
-
-  track.addEventListener('mousedown', function(e) {
-    if (e.button !== 0) return;
-    isDown = true;
-    didDrag = false;
-    startX = e.pageX;
-    startScrollLeft = track.scrollLeft;
-  });
-
-  window.addEventListener('mousemove', function(e) {
-    if (!isDown) return;
-    const dx = e.pageX - startX;
-    if (Math.abs(dx) > 6) {
-      didDrag = true;
-      track.classList.add('is-dragging');
-    }
-    if (didDrag) {
-      e.preventDefault();
-      track.scrollLeft = startScrollLeft - dx;
-      window.updateAdminSubtabsScrollButtons();
-    }
-  });
-
-  window.addEventListener('mouseup', function() {
-    if (!isDown) return;
-    isDown = false;
-    track.classList.remove('is-dragging');
-    if (didDrag) {
-      setTimeout(() => { didDrag = false; }, 40);
-    }
-  });
-
-  track.addEventListener('click', function(e) {
-    if (didDrag) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-  }, true);
-
-  track.addEventListener('scroll', window.updateAdminSubtabsScrollButtons, { passive: true });
-  window.addEventListener('resize', window.updateAdminSubtabsScrollButtons, { passive: true });
-  if (typeof ResizeObserver !== 'undefined') {
-    let roRafId = 0;
-    let lastMetricKey = '';
-    const ro = new ResizeObserver(() => {
-      if (roRafId) return;
-      roRafId = requestAnimationFrame(() => {
-        roRafId = 0;
-        if (!track.isConnected || track.offsetParent === null) return;
-        const metricKey = `${track.clientWidth}|${track.scrollWidth}`;
-        if (metricKey === lastMetricKey) return;
-        lastMetricKey = metricKey;
-        window.updateAdminSubtabsScrollButtons();
-      });
-    });
-    ro.observe(track);
-  }
-  requestAnimationFrame(window.updateAdminSubtabsScrollButtons);
+  // No-op: replaced horizontal scroll strip with flat vertical sidebar
 };
-
-if (document.readyState === 'loading') {
-  onDomReady(() => window.initAdminSubtabsHorizontalScroll());
-} else {
-  window.initAdminSubtabsHorizontalScroll();
-}
 
 export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
   const roleStr = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
@@ -1145,30 +1025,24 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
     targetSub.style.display = 'block';
   }
 
+  const sidebar = document.getElementById('admin-main-subtab-bar');
   let activeTabBtn = null;
-  const subtabBarTrack = document.querySelectorAll('#admin-main-subtab-bar .subtab-btn');
-  if (btn && btn.parentElement) {
-    btn.parentElement.querySelectorAll('.subtab-btn').forEach(sb => sb.classList.remove('active'));
-    btn.classList.add('active');
-    activeTabBtn = btn;
-  } else {
-    let matchingBtn = document.querySelector(`#admin-main-subtab-bar .subtab-btn[data-admin-subtab="${normalizedSub}"]`);
-    if (!matchingBtn) {
-      matchingBtn = Array.from(subtabBarTrack).find(sb => {
-        const members = String(sb.getAttribute('data-admin-hub-members') || '').split(',').map(s => s.trim());
-        return members.includes(normalizedSub);
-      }) || null;
-    }
-    if (matchingBtn && matchingBtn.parentElement) {
-      matchingBtn.parentElement.querySelectorAll('.subtab-btn').forEach(sb => sb.classList.remove('active'));
+  if (sidebar) {
+    sidebar.querySelectorAll('.subtab-btn').forEach(sb => sb.classList.remove('active'));
+    const matchingBtn = (btn && btn.classList && btn.classList.contains('subtab-btn'))
+      ? btn
+      : sidebar.querySelector(`.subtab-btn[data-admin-subtab="${normalizedSub}"]`);
+    if (matchingBtn) {
       matchingBtn.classList.add('active');
       activeTabBtn = matchingBtn;
     }
   }
-  document.querySelectorAll('#view-admin .rp-admin-hub-btn[data-admin-hub-target]').forEach(hbtn => {
-    const t = hbtn.getAttribute('data-admin-hub-target');
-    hbtn.classList.toggle('active', t === normalizedSub);
-  });
+  const ADMIN_GROUP_LABELS = {
+    content: 'Content & Store',
+    students: 'Students & Fees',
+    comms: 'Messages & Help',
+    system: 'Team & Operations'
+  };
   const ADMIN_MODULE_HINTS = {
     content: 'Upload and edit dictations, typing tests, PDFs, videos, Pitman exercises, and outlines.',
     livetests: 'Schedule live contests, control start/end times, and review live exam submissions.',
@@ -1185,22 +1059,26 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
     'outline-replies': 'Respond to student outline requests and upload shorthand stroke references.',
     banner: 'Update dashboard announcements, promotional banners, popups, and maintenance notices.',
     logs: 'Inspect login history, security alerts, and recent admin actions.',
-    'enterprise-ops': 'Track staff duty shifts, accountability checklists, copy-check rubric tags, and handovers.',
-    'power-suite': 'Open backups, data cleanup tools, deleted-item trash bin, and spreadsheet health checks.',
+    'enterprise-ops': 'Onboard via CSV, review account-sharing alerts, manage live classes, and log staff shifts.',
+    'power-suite': 'Check portal storage health, duplicate titles, broken links, quick replies, holidays, and trash bin.',
   };
+  const activeGroupKey = activeTabBtn?.getAttribute('data-admin-group') || getAdminModuleGroup(normalizedSub);
+  const activeLabel = activeTabBtn?.querySelector('.rp-atab-label')?.textContent?.trim() || normalizedSub;
+  const crumbGroupEl = document.getElementById('admin-breadcrumb-group');
+  const crumbActiveEl = document.getElementById('admin-breadcrumb-active');
+  const mobileLabelEl = document.getElementById('admin-mobile-tool-label');
   const hintEl = document.getElementById('admin-active-module-hint-text');
+  if (crumbGroupEl) crumbGroupEl.textContent = ADMIN_GROUP_LABELS[activeGroupKey] || 'Admin Tools';
+  if (crumbActiveEl) crumbActiveEl.textContent = activeLabel;
+  if (mobileLabelEl) mobileLabelEl.textContent = activeLabel;
   if (hintEl) {
-    hintEl.textContent = ADMIN_MODULE_HINTS[normalizedSub] || 'Use the tools above to manage your portal.';
+    hintEl.textContent = ADMIN_MODULE_HINTS[normalizedSub] || 'Select a tool from the menu to manage your portal.';
   }
-  if (activeTabBtn && typeof activeTabBtn.scrollIntoView === 'function') {
-    activeTabBtn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+  if (typeof window.toggleAdminMobileNav === 'function') {
+    window.toggleAdminMobileNav(false);
   }
-  if (typeof window.updateAdminSubtabsScrollButtons === 'function') {
-    if (window._adminSubtabsScrollTimer) clearTimeout(window._adminSubtabsScrollTimer);
-    window._adminSubtabsScrollTimer = setTimeout(() => {
-      window._adminSubtabsScrollTimer = null;
-      if (typeof window.updateAdminSubtabsScrollButtons === 'function') window.updateAdminSubtabsScrollButtons();
-    }, 220);
+  if (window.innerWidth < 1024 && targetSub) {
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (_scErr) {}
   }
 
   // Paint the target Admin subtab immediately (1 frame) and defer heavy renderer work with rapid-switch cancellation
@@ -4763,6 +4641,10 @@ export function deleteBatchGroupMessageById(messageId, explicitBatch = '', skipC
 
 export function filterAdminBatchDiscussionCategory(category, btnEl) {
       window._activeAdminBatchDiscussionCategory = category || 'ALL';
+      const sel = document.getElementById('admin-batch-discussion-filter-select');
+      if (sel && sel.value !== window._activeAdminBatchDiscussionCategory) {
+        sel.value = window._activeAdminBatchDiscussionCategory;
+      }
       const bar = document.getElementById('admin-batch-discussion-filter-bar');
       if (bar) {
         bar.querySelectorAll('button[data-bdisc-cat]').forEach(b => {
@@ -9106,7 +8988,7 @@ export function promptAdminReply(feedbackId) {
       }
       if (cannedBar) {
         cannedBar.innerHTML = `<span style="font-size:11px; font-weight:800; color:var(--text-muted);"><i class="fa-solid fa-bolt" style="color:#0d9488;"></i> Quick Replies:</span>` +
-          CANNED_SUPPORT_REPLIES.map((preset) => `<button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px;" onclick="if(typeof window.applyAdminFeedbackCannedReply==='function') window.applyAdminFeedbackCannedReply('${escapeHtml(preset.id)}')">${escapeHtml(preset.label)}</button>`).join('');
+          CANNED_SUPPORT_REPLIES.map((preset) => `<button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px;" onclick="if(typeof window.applyAdminFeedbackCannedReply==='function') window.applyAdminFeedbackCannedReply('${escapeJsSingleQuoteArg(preset.id)}')">${escapeHtml(preset.label)}</button>`).join('');
       }
       if (metaEl) {
         if (item) {

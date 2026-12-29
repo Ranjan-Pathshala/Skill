@@ -9,6 +9,7 @@ import { apiCall, showToast, syncUserCloudStateToBackend } from './apiAndCore.js
 import { configureActiveTestModalChrome } from './mediaAndDictation.js';
 import { startTestTimer, updateLiveTypingStatusBar } from './typingAndEvaluation.js';
 import { escapeHtml, formatLocalDate } from '../utils/formatting.ts';
+import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { watchCloudSyncPromise } from '../utils/cloudSyncHelpers.ts';
 import {
   classifyHistoryRecordStream,
@@ -2129,6 +2130,8 @@ window.toggleWeakVaultHideCommonWords = function(checked) {
 
 window.setWeakVaultSourceTab = function(srcTab) {
         window.__weakVaultSourceTab = (srcTab === 'audio' || srcTab === 'pitman' || srcTab === 'typing') ? srcTab : 'all';
+        const srcSel = document.getElementById('weak-vault-source-select');
+        if (srcSel && srcSel.value !== window.__weakVaultSourceTab) srcSel.value = window.__weakVaultSourceTab;
         ['all', 'audio', 'pitman', 'typing'].forEach(t => {
             const btn = document.getElementById(`weak-vault-src-${t}`);
             if (btn) btn.classList.toggle('active', window.__weakVaultSourceTab === t);
@@ -2138,6 +2141,8 @@ window.setWeakVaultSourceTab = function(srcTab) {
 
 window.setWeakVaultFilterMode = function(mode) {
         window.__weakVaultFilterMode = mode || 'all';
+        const modeSel = document.getElementById('weak-vault-filter-select');
+        if (modeSel && modeSel.value !== window.__weakVaultFilterMode) modeSel.value = window.__weakVaultFilterMode;
         ['all', 'pending', 'mastered'].forEach(m => {
             const btn = document.getElementById(`weak-vault-filter-${m}`);
             if (btn) btn.className = (window.__weakVaultFilterMode === m) ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
@@ -2219,6 +2224,21 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
             });
         }
 
+        const srcSel = document.getElementById('weak-vault-source-select');
+        if (srcSel) {
+            const srcLabels = {
+                all: `All Sources (${srcCounts.all})`,
+                audio: `Audio Dictation (${srcCounts.audio})`,
+                pitman: `Pitman Shorthand (${srcCounts.pitman})`,
+                typing: `Typing Test (${srcCounts.typing})`
+            };
+            Array.from(srcSel.options).forEach((opt) => {
+                if (srcLabels[opt.value]) opt.textContent = srcLabels[opt.value];
+            });
+            if (srcSel.value !== activeSrc) srcSel.value = activeSrc;
+        }
+        const modeSel = document.getElementById('weak-vault-filter-select');
+        if (modeSel && modeSel.value !== mode) modeSel.value = mode;
         ['all', 'audio', 'pitman', 'typing'].forEach(t => {
             const cntEl = document.getElementById(`weak-vault-src-count-${t}`);
             if (cntEl) cntEl.textContent = `(${srcCounts[t]})`;
@@ -2325,7 +2345,7 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                     return `
                         <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 12px; border-radius:10px; background:${isChecked ? 'rgba(37,99,235,0.06)' : 'var(--background)'}; border:1px solid ${isChecked ? 'var(--primary)' : (item.mastered ? 'rgba(16,185,129,0.4)' : 'var(--border)')}; transition:border-color 0.15s ease, background 0.15s ease;">
                             <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1 1 220px;">
-                                <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="window.toggleSelectWeakVaultWord('${safeJs}', this.checked, '${itemSrc}')" aria-label="Select ${safeWord}" style="width:16px; height:16px; accent-color:var(--primary); cursor:pointer; flex-shrink:0;">
+                                <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="window.toggleSelectWeakVaultWord('${safeJs}', this.checked, '${escapeJsSingleQuoteArg(itemSrc)}')" aria-label="Select ${safeWord}" style="width:16px; height:16px; accent-color:var(--primary); cursor:pointer; flex-shrink:0;">
                                 <span style="min-width:30px; height:28px; border-radius:6px; background:${item.mastered ? 'rgba(16,185,129,0.14)' : 'rgba(225,29,72,0.12)'}; color:${item.mastered ? '#059669' : '#e11d48'}; font-size:11px; font-weight:800; font-variant-numeric:tabular-nums; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;" title="Written wrong ${wrongTimes} time(s)">
                                     ${item.mastered ? '✓' : `${wrongTimes}x`}
                                 </span>
@@ -2346,10 +2366,10 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                             </div>
                             <div style="display:flex; align-items:center; gap:6px; flex-shrink:0; flex-wrap:wrap; justify-content:flex-end;">
                                 ${wordActionBtnHtml}
-                                <button type="button" class="btn btn-sm ${item.mastered ? 'btn-success' : 'btn-secondary'}" style="padding:4px 8px; font-size:11px;" onclick="toggleWeakOutlineMastered('${safeJs}', '${itemSrc}')" title="${item.mastered ? 'Mark as Needs Practice' : 'Mark as Mastered'}" aria-label="${item.mastered ? 'Mark as Needs Practice' : 'Mark as Mastered'}">
+                                <button type="button" class="btn btn-sm ${item.mastered ? 'btn-success' : 'btn-secondary'}" style="padding:4px 8px; font-size:11px;" onclick="toggleWeakOutlineMastered('${safeJs}', '${escapeJsSingleQuoteArg(itemSrc)}')" title="${item.mastered ? 'Mark as Needs Practice' : 'Mark as Mastered'}" aria-label="${item.mastered ? 'Mark as Needs Practice' : 'Mark as Mastered'}">
                                     <i class="fa-solid ${item.mastered ? 'fa-rotate-left' : 'fa-check'}"></i>
                                 </button>
-                                <button type="button" class="btn btn-sm rp-vault-row-delete-btn" style="padding:4px 8px; font-size:11px;" onclick="deleteWeakOutlineWord('${safeJs}', false, '${itemSrc}')" title="Remove word from vault" aria-label="Remove word from vault">
+                                <button type="button" class="btn btn-sm rp-vault-row-delete-btn" style="padding:4px 8px; font-size:11px;" onclick="deleteWeakOutlineWord('${safeJs}', false, '${escapeJsSingleQuoteArg(itemSrc)}')" title="Remove word from vault" aria-label="Remove word from vault">
                                     <i class="fa-solid fa-trash-can"></i>
                                 </button>
                             </div>

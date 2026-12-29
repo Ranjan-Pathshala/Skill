@@ -20636,6 +20636,23 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
     };
   }
 
+  var pubInFlightKey = !forceRepublish ? ('RP_LT_PUB_LOCK_' + testId + '_' + chan) : '';
+  var pubCache = null;
+  if (pubInFlightKey) {
+    try {
+      pubCache = DbConnectionManager.getCache();
+      if (pubCache && pubCache.get(pubInFlightKey)) {
+        return {
+          skipped: true,
+          alreadyPublished: false,
+          reason: 'Live test rank list dispatch is already in progress.'
+        };
+      }
+      if (pubCache) pubCache.put(pubInFlightKey, '1', 90);
+    } catch (_pubLockErr) {}
+  }
+  try {
+
   var targetBatchRaw = String(lt.targetBatch || 'ALL').trim() || 'ALL';
   var lowTarget = targetBatchRaw.toLowerCase();
   var isAllBatch = (!targetBatchRaw || targetBatchRaw === '-' || lowTarget === 'all' || lowTarget === 'all_batches');
@@ -20987,11 +21004,16 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
     emailErrors: emailErrors,
     message: finalMsg
   };
+  } finally {
+    if (pubInFlightKey && pubCache) {
+      try { pubCache.remove(pubInFlightKey); } catch (_pubUnlockErr) {}
+    }
+  }
 }
 
 function handlePublishLiveTestRankList(payload) {
   payload = payload || {};
-  var verifiedRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var verifiedRole = String(payload._verifiedRole || payload._verifiedUserRole || '').toLowerCase().trim();
   var isAdminCaller = (verifiedRole === 'admin' || verifiedRole === 'superadmin');
   if (verifiedRole === 'admin' && !hasAdminSubtabPermissionServer_(payload, 'livetests')) {
     return { success: false, unauthorized: true, message: 'Forbidden: Live Tests Admin module permission is required.' };
@@ -30323,20 +30345,6 @@ function getArchiveSheetForTab_(sheetName) {
     // Fall back safely to current workbook archive tab
   }
   return getOrCreateSheet(sheetName);
-}
-
-function ensureSeparateArchiveSpreadsheet_() {
-  var props = PropertiesService.getScriptProperties();
-  var existingId = String(props.getProperty('ARCHIVE_SPREADSHEET_ID') || '').trim();
-  if (existingId) {
-    try {
-      var checkSs = SpreadsheetApp.openById(existingId);
-      if (checkSs) return { success: true, spreadsheetId: existingId, url: checkSs.getUrl(), alreadyConfigured: true };
-    } catch (_e) {}
-  }
-  var newSs = SpreadsheetApp.create('RP_Skill_Archive_DB');
-  props.setProperty('ARCHIVE_SPREADSHEET_ID', newSs.getId());
-  return { success: true, spreadsheetId: newSs.getId(), url: newSs.getUrl(), alreadyConfigured: false };
 }
 
 function isBookOrderAddressLockedServer_(status) {

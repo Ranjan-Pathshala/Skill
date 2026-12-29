@@ -81,3 +81,22 @@ export function computeAdminGroupCounts(
   }
   return counts;
 }
+
+export interface WorkspaceDockInput {
+  viewportWidth: number;
+  isLaptopMenuUserHidden: boolean;
+  isImmersiveNavLocked: boolean;
+  activeTab: string;
+  isAuthenticated: boolean;
+}
+
+export function shouldDockStudentWorkspaceNav(input: WorkspaceDockInput): boolean {
+  if (!input?.isAuthenticated) return false;
+  if (Number(input?.viewportWidth || 0) < 1024) return false;
+  if (input?.isImmersiveNavLocked) return false;
+  if (input?.isLaptopMenuUserHidden) return false;
+  const active = String(input?.activeTab || '').trim().toLowerCase();
+  if (active === 'admin' || active === 'analytics') return false;
+  return true;
+}
+

@@ -622,7 +622,7 @@ export function applyAppTheme(theme) {
       } else {
         document.body.classList.remove('dark-mode');
       }
-      localStorage.setItem('steno_theme', normalized);
+      try { localStorage.setItem('steno_theme', normalized); } catch (_lsThemeErr) {}
 
       ['header-theme-toggle-icon', 'auth-theme-toggle-icon', 'header-public-theme-icon', 'nav-public-theme-toggle-icon'].forEach(id => {
         const icon = document.getElementById(id);
@@ -664,7 +664,8 @@ export function applyAppTheme(theme) {
     }
 
 export function initAppTheme() {
-      const savedTheme = localStorage.getItem('steno_theme') || 'light';
+      let savedTheme = 'light';
+      try { savedTheme = localStorage.getItem('steno_theme') || 'light'; } catch (_lsThemeReadErr) {}
       applyAppTheme(savedTheme);
     }
 
@@ -8183,24 +8184,9 @@ window.syncExtendedCloudStateToSheets = function () {
     return syncUserCloudStateToBackend({}, true);
   };
 
-function _hasExistingInlineDoneBannerForAnchor(anchorId) {
-    if (!anchorId) return false;
-    const anchor = document.getElementById(anchorId);
-    if (!anchor) return false;
-    if (anchor.querySelector('.inline-data-load-status.done')) return true;
-    const prev = anchor.previousElementSibling;
-    if (prev && prev.querySelector && prev.querySelector('.inline-data-load-status.done')) return true;
-    return false;
-  }
-
-window.renderStaticStreamDoneFooter = function (anchorId, count, labelSingular, onStreamRefresh) {
+window.renderStaticStreamDoneFooter = function (anchorId) {
     const footer = getOrCreateStreamFooterEl(anchorId, anchorId);
     if (!footer) return;
-    if (typeof onStreamRefresh !== 'function' || (Number(count) || 0) <= 0) {
-      footer.style.display = 'none';
-      footer.innerHTML = '';
-      return;
-    }
     footer.style.display = 'none';
     footer.innerHTML = '';
   };
@@ -8368,10 +8354,10 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     'saveEvaluationRules',
     'saveScheduledLiveTests', 'saveLiveRankAutoConfig', 'dispatchLiveTestAutoReminder',
     'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'saveBatchValidityMap',
-    'updateUserBatch', 'bulkUpdateUserBatches', 'bulkPromoteBatchUsers', 'updateUserRoleStatus', 'updateMemberAccessScope', 'bulkOnboardStudentsCsv', 'applyEnrollmentValidity', 'lockUserDevices',
+    'updateUserBatch', 'bulkUpdateUserBatches', 'bulkPromoteBatchUsers', 'updateUserRoleStatus', 'updateStudentTabPermissions', 'appointBatchMonitor', 'updateMemberAccessScope', 'bulkOnboardStudentsCsv', 'applyEnrollmentValidity', 'lockUserDevices',
     'updateMaintenanceSettings', 'updateBannerSettings', 'updateDashboardCustomBanner', 'updateDateSpecificBanners',
     'saveSettings', 'saveStaffSecuritySettings', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'revokeUnpaidStaffBatches',
-    'saveLiveClasses',
+    'saveLiveClasses', 'restoreServerTrashItem',
     'saveBook', 'saveBookCoupons', 'deleteBook', 'submitBookOrder', 'updateBookOrderStatus', 'saveBookOrderTracking', 'bulkSaveBookOrderTracking', 'requestBookRefund', 'reviewBookRefund', 'saveBookReview',
     'saveFeeConfig', 'saveFeeInstallmentRecord', 'submitStudentFeePayment', 'verifyFeePayment',
     'submitFeedback', 'adminReplyFeedback',
@@ -8389,11 +8375,11 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     'manageSubtab',
     'saveEvaluationRules', 'saveScheduledLiveTests', 'saveLiveRankAutoConfig',
     'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'saveBatchValidityMap',
-    'updateUserBatch', 'bulkUpdateUserBatches', 'bulkPromoteBatchUsers', 'updateUserRoleStatus', 'updateMemberAccessScope', 'bulkOnboardStudentsCsv', 'applyEnrollmentValidity', 'lockUserDevices',
+    'updateUserBatch', 'bulkUpdateUserBatches', 'bulkPromoteBatchUsers', 'updateUserRoleStatus', 'updateStudentTabPermissions', 'appointBatchMonitor', 'updateMemberAccessScope', 'bulkOnboardStudentsCsv', 'applyEnrollmentValidity', 'lockUserDevices',
     'updateMaintenanceSettings', 'updateBannerSettings', 'updateDashboardCustomBanner', 'updateDateSpecificBanners',
     'saveSettings', 'saveStaffSecuritySettings', 'saveTelegramWebhookConfig', 'saveContentAutoDeletePolicy', 'revokeUnpaidStaffBatches',
     'saveFeeConfig', 'saveFeeInstallmentRecord', 'submitStudentFeePayment', 'verifyFeePayment',
-    'adminReplyFeedback', 'resolveOutlineRequest', 'replyWordOutlineRequest', 'reviewShorthandPad'
+    'adminReplyFeedback', 'resolveOutlineRequest', 'replyWordOutlineRequest', 'reviewShorthandPad', 'restoreServerTrashItem'
   ]);
   portalHooks.on('afterApiSuccess', (action) => {
     if (!CROSS_PORTAL_MUTATION_ACTIONS.has(action)) return;

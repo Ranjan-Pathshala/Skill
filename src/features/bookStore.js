@@ -1342,7 +1342,7 @@ function renderBookCheckoutEligibleCoupons(book) {
     const disAttr = c.eligibleNow ? '' : 'disabled title="Order amount below minimum"';
     return `
       <button type="button" ${disAttr}
-        onclick="pickEligibleBookCoupon('${escapeHtml(c.code)}')"
+        onclick="pickEligibleBookCoupon('${escapeJsSingleQuoteArg(c.code)}')"
         style="border:1.5px dashed ${isApplied ? '#059669' : '#0d9488'}; background:${isApplied ? 'rgba(16,185,129,0.14)' : 'var(--surface)'}; color:${isApplied ? '#047857' : '#0f766e'}; font-size:11px; font-weight:800; padding:4px 10px; border-radius:7px; cursor:${c.eligibleNow ? 'pointer' : 'not-allowed'}; opacity:${c.eligibleNow ? '1' : '0.6'}; display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap; text-align:left;">
         <i class="fa-solid ${isApplied ? 'fa-circle-check' : 'fa-tag'}"></i>
         <span>${escapeHtml(c.code)} · ${escapeHtml(c.benefitLabel)}</span>
@@ -1959,9 +1959,9 @@ export function switchAdminBooksSection(section = 'catalog', btnEl = null) {
   });
   document.querySelectorAll('#admin-sub-books .rp-books-ws-btn').forEach((b) => {
     const active = Boolean(b.getAttribute('data-books-sec') === _adminBooksActiveSection || (btnEl && b === btnEl));
-    b.classList.toggle('btn-primary', active);
-    b.classList.toggle('btn-secondary', !active);
     b.classList.toggle('is-active', active);
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', active ? 'true' : 'false');
   });
 }
 window.switchAdminBooksSection = switchAdminBooksSection;
@@ -2036,7 +2036,7 @@ export function filterAdminBooksCatalog() {
   });
 
   if (filtered.length === 0) {
-    booksTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:20px; color:var(--text-muted);">${_adminBooksList.length === 0 ? 'No books added yet. Use Section 1 above to publish your first Physical or Virtual book.' : 'No books match your search filter.'}</td></tr>`;
+    booksTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:20px; color:var(--text-muted);">${_adminBooksList.length === 0 ? 'No books added yet. Open Add / Edit Book above to publish your first Physical or Virtual book.' : 'No books match your search filter.'}</td></tr>`;
     return;
   }
 

@@ -2223,6 +2223,15 @@ const GAS_SESSION_INVALIDATING_MUTATIONS = new Set<string>([
   'lockUserDevices',
   'updateUserRoleStatus',
   'updateMemberAccessScope',
+  'updateUserBatch',
+  'bulkUpdateUserBatches',
+  'bulkPromoteBatchUsers',
+  'updateStudentTabPermissions',
+  'appointBatchMonitor',
+  'revokeUnpaidStaffBatches',
+  'applyEnrollmentValidity',
+  'saveStaffSecuritySettings',
+  'adminUpdateUserDetails',
 ]);
 
 const GAS_PROXY_READ_CACHE = new Map<string, GasProxyCacheEntry>();
@@ -2325,7 +2334,8 @@ function buildGasProxyCacheInfo(rawBody: string, gasUrl: string): {
       action === 'sendPlanExpiryRemindersNow' ||
       action === 'sendTelegramAlert' ||
       action === 'sendTelegramBatchWebhookAlert' ||
-      action === 'sendWeeklyReportToAll';
+      action === 'sendWeeklyReportToAll' ||
+      action === 'checkMediaLinksHealth';
 
     if (isReadOnlyNonCached) {
       return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'none' };
@@ -2511,7 +2521,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
   const reqCacheGen = gasCacheGeneration;
 
   const fetchUpstream = async (): Promise<{ status: number; text: string; isJson: boolean }> => {
-    const isHeavyOrWrite = cacheInfo.mutationScope !== 'none' || cacheInfo.action === 'getDashboardData' || cacheInfo.action === 'getMaterials' || cacheInfo.action === 'getDriveFileBase64' || cacheInfo.action === 'getAdminData' || cacheInfo.action === 'getAdminLiveTestRanks';
+    const isHeavyOrWrite = cacheInfo.mutationScope !== 'none' || cacheInfo.action === 'getDashboardData' || cacheInfo.action === 'getMaterials' || cacheInfo.action === 'getDriveFileBase64' || cacheInfo.action === 'getAdminData' || cacheInfo.action === 'getAdminLiveTestRanks' || cacheInfo.action === 'checkMediaLinksHealth';
     const upstreamTimeoutMs = isHeavyOrWrite ? 36000 : 22000;
     const postToGas = async (targetGasUrl: string): Promise<{ status: number; text: string; isJson: boolean }> => {
       const controller = new AbortController();

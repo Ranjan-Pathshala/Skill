@@ -24,7 +24,7 @@ import { prewarmPdfJs } from '../utils/lazyScripts.ts';
 import { ensureAdminViewMounted, isAdminViewMounted, prewarmAdminViewChunk } from '../templates/mountShell.ts';
 import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage } from '../utils/loadingStability.ts';
 import { evaluatePasswordStrength } from '../utils/uxEnhancements.ts';
-import { matchesNavigationQuery } from '../utils/navOrganizer.ts';
+import { matchesNavigationQuery, shouldDockStudentWorkspaceNav } from '../utils/navOrganizer.ts';
 
 let _mfaResendCountdownTimer = null;
 let _mfaResendRemainingSec = 0;
@@ -234,7 +234,9 @@ export function updateMenuTriggerButtonState(isOpen) {
     btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
     btn.classList.toggle('menu-is-open', Boolean(isOpen));
   }
-  if (window.innerWidth >= 1024 && isOpen && !isImmersiveNavLocked()) {
+  const activeTabLow = String(portalState.activeTab || '').trim().toLowerCase();
+  const isAdminFocused = activeTabLow === 'admin' || activeTabLow === 'analytics';
+  if (window.innerWidth >= 1024 && isOpen && !isImmersiveNavLocked() && !isAdminFocused) {
     document.body.classList.add('laptop-menu-docked');
   } else {
     document.body.classList.remove('laptop-menu-docked');
@@ -257,13 +259,15 @@ export function openAllDeviceNavMenu() {
   const backdrop = document.getElementById('nav-menu-backdrop');
   if (!navTabs) return;
   const isDesktop = window.innerWidth >= 1024;
+  const activeTabLow = String(portalState.activeTab || '').trim().toLowerCase();
+  const isAdminOverlayMode = isDesktop && (activeTabLow === 'admin' || activeTabLow === 'analytics');
   // Always ensure the authenticated tab list itself is visible even if .menu-open was set externally
   if (authTabsList) authTabsList.style.setProperty('display', 'flex', 'important');
   navTabs.style.setProperty('display', 'flex', 'important');
   navTabs.style.setProperty('visibility', 'visible', 'important');
   navTabs.style.setProperty('pointer-events', 'auto', 'important');
   const alreadyOpen = navTabs.classList.contains('menu-open')
-    && (!isDesktop || document.body.classList.contains('laptop-menu-docked'));
+    && (!isDesktop || isAdminOverlayMode || document.body.classList.contains('laptop-menu-docked'));
   if (!alreadyOpen) {
     document.body.classList.add('rp-authenticated');
     document.body.classList.remove('rp-unauthenticated');
@@ -277,7 +281,7 @@ export function openAllDeviceNavMenu() {
     }
   }
   if (backdrop) {
-    if (!isDesktop) backdrop.classList.add('show');
+    if (!isDesktop || isAdminOverlayMode) backdrop.classList.add('show');
     else backdrop.classList.remove('show');
   }
   updateMenuTriggerButtonState(true);
@@ -307,11 +311,20 @@ export function toggleAllDeviceNavMenu(event) {
 
 export function closeAllDeviceNavMenu(forceHide = false, byUser = false) {
   if (byUser && window.innerWidth >= 1024) {
-    portalState.isLaptopMenuUserHidden = true;
-    try { sessionStorage.setItem('rp_laptop_menu_hidden', '1'); } catch (_e) {}
+    const activeTabLow = String(portalState.activeTab || '').trim().toLowerCase();
+    if (activeTabLow !== 'admin' && activeTabLow !== 'analytics') {
+      portalState.isLaptopMenuUserHidden = true;
+      try { sessionStorage.setItem('rp_laptop_menu_hidden', '1'); } catch (_e) {}
+    }
   }
-  // On laptop (>= 1024px), keep menu shown unless forceHide is true, user hid it, or exam/fullscreen lock is active
-  if (window.innerWidth >= 1024 && portalState.currentUser && !forceHide && !portalState.isLaptopMenuUserHidden && !isImmersiveNavLocked()) {
+  // On laptop (>= 1024px) student views, keep menu shown unless forceHide, user hid it, or exam lock is active
+  if (!forceHide && shouldDockStudentWorkspaceNav({
+    viewportWidth: window.innerWidth,
+    isLaptopMenuUserHidden: portalState.isLaptopMenuUserHidden,
+    isImmersiveNavLocked: isImmersiveNavLocked(),
+    activeTab: portalState.activeTab,
+    isAuthenticated: Boolean(portalState.currentUser),
+  })) {
     openAllDeviceNavMenu();
     return;
   }
@@ -1008,11 +1021,20 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
     return;
   }
 
-  // On mobile/tablet (< 1024px) close menu drawer after selection; on laptop (>= 1024px) keep menu visible unless user hid it
-  if (window.innerWidth < 1024) {
-    closeAllDeviceNavMenu(true);
-  } else if (!portalState.isLaptopMenuUserHidden) {
+  document.body.classList.toggle('rp-in-admin-view', tabName === 'admin' || tabName === 'analytics');
+
+  // Auto-collapse Student Workspace sidebar inside Admin so two sidebars never squeeze tables;
+  // re-dock automatically when returning to student views on desktop unless user collapsed it.
+  if (shouldDockStudentWorkspaceNav({
+    viewportWidth: window.innerWidth,
+    isLaptopMenuUserHidden: portalState.isLaptopMenuUserHidden,
+    isImmersiveNavLocked: isImmersiveNavLocked(),
+    activeTab: tabName,
+    isAuthenticated: true,
+  })) {
     openAllDeviceNavMenu();
+  } else {
+    closeAllDeviceNavMenu(true, false);
   }
 
   if (tabName === 'analytics') {
@@ -3535,7 +3557,14 @@ export function syncAuthHeaderAndMenuVisibility() {
       if (adminDivider) adminDivider.style.display = isAdminOrSuper ? 'flex' : 'none';
       if (adminNavItem) adminNavItem.style.display = isAdminOrSuper ? 'flex' : 'none';
       if (navTabs) {
-        const shouldDockLaptop = window.innerWidth >= 1024 && !portalState.isLaptopMenuUserHidden && !isImmersiveNavLocked();
+        const shouldDockLaptop = shouldDockStudentWorkspaceNav({
+          viewportWidth: window.innerWidth,
+          isLaptopMenuUserHidden: portalState.isLaptopMenuUserHidden,
+          isImmersiveNavLocked: isImmersiveNavLocked(),
+          activeTab: portalState.activeTab,
+          isAuthenticated: true,
+        });
+        document.body.classList.toggle('rp-in-admin-view', portalState.activeTab === 'admin' || portalState.activeTab === 'analytics');
         if (shouldDockLaptop) {
           navTabs.style.setProperty('display', 'flex', 'important');
           navTabs.style.setProperty('visibility', 'visible', 'important');
@@ -3545,7 +3574,7 @@ export function syncAuthHeaderAndMenuVisibility() {
           }
           document.body.classList.add('laptop-menu-docked');
           updateMenuTriggerButtonState(true);
-        } else if (isImmersiveNavLocked() || (window.innerWidth >= 1024 && portalState.isLaptopMenuUserHidden)) {
+        } else if (isImmersiveNavLocked() || (window.innerWidth >= 1024 && (portalState.isLaptopMenuUserHidden || portalState.activeTab === 'admin' || portalState.activeTab === 'analytics'))) {
           navTabs.classList.remove('menu-open');
           navTabs.style.setProperty('display', 'none', 'important');
           document.body.classList.remove('laptop-menu-docked');
@@ -3577,7 +3606,13 @@ if (typeof window !== 'undefined' && !window.__rpSidebarResizeSyncBound) {
     if (navTabs) {
       if (isImmersiveNavLocked()) {
         closeAllDeviceNavMenu(true, false);
-      } else if (isDesktopNow && !_rpLastWasDesktopWidth && isUserAuthenticated() && !portalState.isLaptopMenuUserHidden) {
+      } else if (isDesktopNow && !_rpLastWasDesktopWidth && shouldDockStudentWorkspaceNav({
+        viewportWidth: widthNow,
+        isLaptopMenuUserHidden: portalState.isLaptopMenuUserHidden,
+        isImmersiveNavLocked: false,
+        activeTab: portalState.activeTab,
+        isAuthenticated: isUserAuthenticated(),
+      })) {
         openAllDeviceNavMenu();
       } else if (!isDesktopNow && (_rpLastWasDesktopWidth || document.body.classList.contains('laptop-menu-docked'))) {
         closeAllDeviceNavMenu(true, false);

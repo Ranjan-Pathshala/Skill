@@ -39,9 +39,6 @@
         <div id="learning-studio-screen-setup" style="display: flex; flex-direction: column; gap: 14px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
             <div>
-              <div style="display: inline-flex; align-items: center; gap: 6px; background: rgba(79,70,229,0.12); color: var(--primary); padding: 3px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 800; margin-bottom: 5px;">
-                <i class="fa-solid fa-sliders"></i> STEP 1 OF 2 • SETUP
-              </div>
               <h3 style="margin: 0; font-size: 17.5px; font-weight: 900; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
                 <i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Touch-Typing Drill Setup
               </h3>
@@ -87,8 +84,8 @@
                   Backspace: ON · Highlight: ON · Scroll: ON · 5-Stroke · Voice: OFF
                 </div>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11.5px; font-weight: 800; border-color: var(--primary); color: var(--primary);" onclick="const g=document.getElementById('learning-studio-eval-rules-collapse-grid'); if(g){ const show = g.style.display==='none'; g.style.display = show ? 'grid' : 'none'; this.innerHTML = show ? '🔼 Hide Options' : '⚖️ Customize Rules'; }">
-                ⚖️ Customize Rules
+              <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11.5px; font-weight: 700; border-color: var(--primary); color: var(--primary);" onclick="const g=document.getElementById('learning-studio-eval-rules-collapse-grid'); if(g){ const show = g.style.display==='none'; g.style.display = show ? 'grid' : 'none'; this.innerHTML = show ? '<i class=\'fa-solid fa-chevron-up\'></i> Hide Options' : '<i class=\'fa-solid fa-sliders\'></i> Customize Rules'; }">
+                <i class="fa-solid fa-sliders"></i> Customize Rules
               </button>
             </div>
             <div id="learning-studio-eval-rules-collapse-grid" style="display: none; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border);">
@@ -355,17 +352,26 @@
             </button>
           </div>
         </div>
-        <div class="subtab-bar rp-sticky-subtabs" id="learning-passages-subtabs" style="margin-bottom: 0;"></div>
+        <div class="subtab-bar rp-sticky-subtabs" id="learning-passages-subtabs" style="margin-bottom: 0;" hidden aria-hidden="true"></div>
         <div id="learningtyping-mobile-active-chips" class="rp-mobile-active-chips" style="display:none;" aria-label="Active filters"></div>
         <div class="rp-catalog-filters-panel" id="learningtyping-filters-panel">
           <div class="rp-learning-passages-toolbar rp-catalog-search-row" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <div class="rp-search-wrap" style="flex: 1 1 220px; min-width: min(100%, 160px);">
+            <div class="rp-search-wrap" style="flex: 1 1 200px; min-width: min(100%, 160px);">
               <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
               <input type="text" id="learning-passages-search-input" class="form-control rp-search-input" placeholder="Search passages..." oninput="renderLearningUploadedExercisesGrid(); syncCatalogSearchClearBtn(this);" style="min-height: 36px; font-size: 12px; margin: 0;" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_learning_passages_search_input">
               <kbd class="rp-search-kbd-hint" aria-hidden="true">/</kbd>
               <button type="button" class="rp-search-clear-btn" aria-label="Clear search" onclick="clearCatalogSearch('learning-passages-search-input', 'learningtyping')" hidden>&times;</button>
             </div>
-            <select id="learning-passages-sort-select" class="form-control" onchange="renderLearningUploadedExercisesGrid()" style="width: auto; min-width: 152px; min-height: 36px; padding: 5px 8px; font-size: 12px; font-weight: 700; margin: 0;">
+            <select id="learning-passages-category-select" class="form-control rp-catalog-compact-select" aria-label="Filter passages by category" onchange="window.__activeLearningPassagesSubtab = this.value || 'ALL'; renderLearningUploadedExercisesGrid();" style="width: auto; min-width: 146px; min-height: 36px; padding: 5px 8px; font-size: 12px; font-weight: 700; margin: 0;">
+              <option value="ALL">All Categories</option>
+            </select>
+            <select id="learningtyping-enroll-filter-select" class="form-control rp-catalog-compact-select" onchange="setCatalogEnrollmentFilter('learningtyping', this.value)" style="width: auto; min-width: 130px; min-height: 36px; padding: 5px 8px; font-size: 12px; font-weight: 700; margin: 0;" aria-label="Filter passages by access">
+              <option value="ALL">Access: All</option>
+              <option value="ENROLLED">Enrolled</option>
+              <option value="FREE">Free</option>
+              <option value="NOT_ENROLLED">Not Enrolled</option>
+            </select>
+            <select id="learning-passages-sort-select" class="form-control" onchange="renderLearningUploadedExercisesGrid()" style="width: auto; min-width: 138px; min-height: 36px; padding: 5px 8px; font-size: 12px; font-weight: 700; margin: 0;">
               <option value="asc" selected>Sort: 1 → N</option>
               <option value="latest">Sort: Latest First</option>
               <option value="oldest">Sort: Oldest</option>
@@ -373,14 +379,17 @@
               <option value="shortest">Sort: Shortest</option>
               <option value="longest">Sort: Longest</option>
             </select>
+            <label class="rp-audio-default-toggle" style="margin: 0; flex-shrink: 0;">
+              <input type="checkbox" id="learningtyping-unattempted-toggle-chk" onchange="window.toggleUnattemptedOnlyFilter && window.toggleUnattemptedOnlyFilter('learningtyping', this)">
+              <span>Unattempted</span>
+            </label>
           </div>
-          <div class="rp-enroll-filter-bar" id="learningtyping-enroll-filter-bar" role="group" aria-label="Filter learning passages by enrollment" style="padding-top: 8px; border-top: 1px solid var(--border);">
-            <span class="rp-enroll-filter-label"><i class="fa-solid fa-filter"></i> Access:</span>
+          <div class="rp-enroll-filter-bar" id="learningtyping-enroll-filter-bar" role="group" aria-label="Filter learning passages by enrollment" hidden aria-hidden="true">
             <button type="button" class="rp-enroll-filter-pill active" data-enroll-tab="learningtyping" data-enroll-filter="ALL" onclick="setCatalogEnrollmentFilter('learningtyping', 'ALL', this)">All <span class="rp-ef-count"></span></button>
             <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="learningtyping" data-enroll-filter="ENROLLED" onclick="setCatalogEnrollmentFilter('learningtyping', 'ENROLLED', this)">Enrolled <span class="rp-ef-count"></span></button>
             <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="learningtyping" data-enroll-filter="FREE" onclick="setCatalogEnrollmentFilter('learningtyping', 'FREE', this)">Free <span class="rp-ef-count"></span></button>
             <button type="button" class="rp-enroll-filter-pill" data-enroll-tab="learningtyping" data-enroll-filter="NOT_ENROLLED" onclick="setCatalogEnrollmentFilter('learningtyping', 'NOT_ENROLLED', this)">Not Enrolled <span class="rp-ef-count"></span></button>
-            <button type="button" id="learningtyping-unattempted-toggle-btn" class="rp-enroll-filter-pill rp-extra-toggle-pill" aria-pressed="false" onclick="window.toggleUnattemptedOnlyFilter && window.toggleUnattemptedOnlyFilter('learningtyping', this)"><i class="fa-regular fa-circle-dot"></i> Unattempted</button>
+            <button type="button" id="learningtyping-unattempted-toggle-btn" class="rp-enroll-filter-pill rp-extra-toggle-pill" aria-pressed="false" onclick="window.toggleUnattemptedOnlyFilter && window.toggleUnattemptedOnlyFilter('learningtyping', this)">Unattempted</button>
           </div>
         </div>
         <div id="learning-uploaded-exercises-grid" class="grid-cards"></div>

@@ -2468,14 +2468,29 @@ window.exitImmersiveFullscreenLock = function(sourceKey = 'modal') {
         if (typeof window.__syncRpHeaderBottom === 'function') {
           requestAnimationFrame(() => window.__syncRpHeaderBottom());
         }
+        const _unlockActiveTabLow = String(portalState.activeTab || '').trim().toLowerCase();
         if (
           window.innerWidth >= 1024 &&
           portalState.currentUser &&
           !portalState.isLaptopMenuUserHidden &&
           !window.isCbtExamActive &&
+          _unlockActiveTabLow !== 'admin' &&
+          _unlockActiveTabLow !== 'analytics' &&
+          !document.body.classList.contains('rp-in-admin-view') &&
           typeof window.openAllDeviceNavMenu === 'function'
         ) {
-          requestAnimationFrame(() => window.openAllDeviceNavMenu());
+          requestAnimationFrame(() => {
+            const tabNow = String(portalState.activeTab || '').trim().toLowerCase();
+            if (
+              tabNow === 'admin' ||
+              tabNow === 'analytics' ||
+              document.body.classList.contains('rp-in-admin-view') ||
+              portalState.isLaptopMenuUserHidden ||
+              window.isCbtExamActive ||
+              window.innerWidth < 1024
+            ) return;
+            window.openAllDeviceNavMenu();
+          });
         }
       }
     } catch (e) {}

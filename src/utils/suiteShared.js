@@ -13,6 +13,15 @@ export function esc(val) {
     .replace(/'/g, '&#39;');
 }
 
+export function escJsAttr(val) {
+  const jsEscaped = String(val ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n');
+  return esc(jsEscaped);
+}
+
 export function toast(msg) {
   if (typeof window !== 'undefined' && typeof window.showToast === 'function') {
     window.showToast(msg);

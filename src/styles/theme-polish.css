@@ -1845,8 +1845,7 @@
     box-shadow: 0 18px 40px -18px rgba(30, 27, 75, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
   }
 
-  header::after,
-  #view-admin #admin-main-subtab-bar::before {
+  header::after {
     background: linear-gradient(90deg, #4f46e5 0%, #0d9488 55%, #ec4899 100%) !important;
   }
 
@@ -3373,11 +3372,6 @@
     box-shadow: 0 6px 16px rgba(225, 29, 72, 0.26);
   }
 
-  #view-admin #admin-main-subtab-bar .subtab-btn.active {
-    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #e11d48 100%) !important;
-    box-shadow: 0 6px 16px rgba(79, 70, 229, 0.28);
-  }
-
   /* Clean hairline view header cards across workspace tabs */
   #view-audio > .card:first-child,
   #view-pitman > .card:first-child,
@@ -3846,7 +3840,7 @@
       min-width: 0 !important;
     }
 
-    .app-view .subtab-bar:not(#pdf-subtabs):not(#videocourse-subtabs):not(#cbttest-subtabs):not(#pitman-subtabs):not(#audio-subtabs):not(#learning-passages-subtabs),
+    .app-view .subtab-bar:not(#admin-main-subtab-bar):not(#pdf-subtabs):not(#videocourse-subtabs):not(#cbttest-subtabs):not(#pitman-subtabs):not(#audio-subtabs):not(#learning-passages-subtabs),
     .modal-content .subtab-bar {
       display: flex !important;
       flex-wrap: wrap !important;
@@ -3854,7 +3848,7 @@
       max-width: 100% !important;
     }
 
-    .app-view .subtab-bar:not(#pdf-subtabs):not(#videocourse-subtabs):not(#cbttest-subtabs):not(#pitman-subtabs):not(#audio-subtabs):not(#learning-passages-subtabs) .subtab-btn {
+    .app-view .subtab-bar:not(#admin-main-subtab-bar):not(#pdf-subtabs):not(#videocourse-subtabs):not(#cbttest-subtabs):not(#pitman-subtabs):not(#audio-subtabs):not(#learning-passages-subtabs) .subtab-btn {
       flex: 0 1 auto !important;
       max-width: 100% !important;
       white-space: normal !important;
@@ -14310,65 +14304,7 @@ body.dark-mode #learning-view-section-tabs .subtab-btn.active {
   box-shadow: var(--shadow-sm) !important;
 }
 
-/* Calm Admin main module container (no gradient stripe, crisp hairline card) */
-#view-admin #admin-main-subtab-bar {
-  background: var(--surface) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: 14px !important;
-  box-shadow: var(--shadow-sm) !important;
-}
-
-#view-admin #admin-main-subtab-bar::before {
-  content: none !important;
-  display: none !important;
-}
-
-#view-admin #admin-main-subtab-bar .rp-admin-bar-kicker {
-  text-transform: none;
-  letter-spacing: 0;
-  font-size: 13px;
-  font-weight: 800;
-}
-
-#view-admin #admin-main-subtab-bar .subtab-btn {
-  min-height: 40px;
-  padding: 7px 12px !important;
-  border-radius: 10px !important;
-  font-size: 12.25px !important;
-}
-
-#view-admin #admin-main-subtab-bar .subtab-btn.active {
-  background: color-mix(in srgb, var(--primary) 10%, var(--surface)) !important;
-  border-color: color-mix(in srgb, var(--primary) 42%, var(--border)) !important;
-  color: #1d4ed8 !important;
-}
-
-#view-admin #admin-main-subtab-bar .subtab-btn.active .rp-atab-ico {
-  background: #2563eb !important;
-  color: #ffffff !important;
-}
-
-#view-admin #admin-main-subtab-bar .subtab-btn.active::after {
-  background: #2563eb !important;
-}
-
-[data-theme="dark"] #view-admin #admin-main-subtab-bar .subtab-btn.active,
-body.dark-mode #view-admin #admin-main-subtab-bar .subtab-btn.active {
-  background: rgba(59, 130, 246, 0.22) !important;
-  border-color: rgba(96, 165, 250, 0.48) !important;
-  color: #bfdbfe !important;
-}
-
-[data-theme="dark"] #view-admin #admin-main-subtab-bar .subtab-btn.active .rp-atab-ico,
-body.dark-mode #view-admin #admin-main-subtab-bar .subtab-btn.active .rp-atab-ico {
-  background: #2563eb !important;
-  color: #ffffff !important;
-}
-
-[data-theme="dark"] #view-admin #admin-main-subtab-bar .subtab-btn.active::after,
-body.dark-mode #view-admin #admin-main-subtab-bar .subtab-btn.active::after {
-  background: #93c5fd !important;
-}
+/* Admin sidebar & inner tab styles live in admin.css */
 
 /* Light Mode Admin Role Badge Contrast (>= 4.5:1) */
 #admin-current-role-badge {
@@ -14488,7 +14424,7 @@ body.dark-mode #cbt-saved-mcqs-count-pill {
   #menu-authenticated-tabs-list .nav-tab-btn,
   .rp-segmented-btn,
   .section-subtab-btn,
-  #view-admin #admin-main-subtab-bar .rp-admin-group-btn {
+  #view-admin #admin-main-subtab-bar .subtab-btn {
     transition: none !important;
   }
 }
@@ -15306,47 +15242,7 @@ body.dark-mode #footer-active-users,
    CONSOLIDATED ADMIN HUB BAR, PUBLIC PLANS & FREE SAMPLE TYPING MODAL (2026)
    ============================================================================ */
 
-/* Admin Grouped Hub Bar */
-.rp-admin-hub-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 6px;
-  border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-.rp-admin-hub-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 38px;
-  padding: 7px 14px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-.rp-admin-hub-btn:hover {
-  background: var(--background);
-  color: var(--secondary);
-}
-.rp-admin-hub-btn.active {
-  background: rgba(37, 99, 235, 0.1);
-  border-color: var(--primary);
-  color: var(--primary);
-}
-[data-theme="dark"] .rp-admin-hub-btn.active,
-body.dark-mode .rp-admin-hub-btn.active {
-  background: rgba(59, 130, 246, 0.2);
-  color: #93c5fd;
-  border-color: rgba(147, 197, 253, 0.45);
-}
+/* Consolidated nested admin hub bar removed — all 17 admin tools are now flat sidebar links */
 
 /* Dashboard Unified Priority Notice Slot */
 .rp-dashboard-priority-notice-slot:empty {
@@ -16044,113 +15940,7 @@ body.dark-mode .rp-dash-qs-ico.is-violet { background: rgba(167, 139, 250, 0.18)
   }
 }
 
-/* Unified Single-Row Admin Toolbar + Equal-Width Tool Grid */
-#view-admin #admin-main-subtab-bar {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-  padding: 12px 14px !important;
-}
-#view-admin #admin-main-subtab-bar .rp-admin-toolbar-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  width: 100%;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
-}
-#view-admin #admin-main-subtab-bar .rp-admin-toolbar-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 1 280px;
-  min-width: 0;
-  max-width: 100%;
-  justify-content: flex-end;
-}
-#view-admin #admin-main-subtab-bar .rp-admin-group-tabs {
-  flex: 0 1 auto;
-  width: fit-content;
-  max-width: 100%;
-  min-width: 0;
-}
-#view-admin #admin-main-subtab-bar .rp-admin-bar-count {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-#view-admin #admin-main-subtab-bar .rp-admin-search-wrap {
-  flex: 1 1 175px;
-  min-width: 130px;
-  max-width: 220px;
-}
-
-@media (min-width: 768px) {
-  #view-admin #admin-main-subtab-bar .rp-admin-tabs-grid {
-    display: grid !important;
-    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)) !important;
-    gap: 8px !important;
-    width: 100% !important;
-    overflow: visible !important;
-    padding: 0 !important;
-    -webkit-mask-image: none !important;
-    mask-image: none !important;
-  }
-  #view-admin #admin-main-subtab-bar .rp-admin-tabs-grid .subtab-btn {
-    width: 100% !important;
-    min-width: 0 !important;
-    min-height: 42px;
-    padding: 7px 11px !important;
-  }
-  #view-admin #admin-main-subtab-bar .rp-admin-tabs-grid .rp-atab-label {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
-
-@media (max-width: 767px) {
-  #view-admin #admin-main-subtab-bar .rp-admin-toolbar-right {
-    width: 100%;
-    flex: 1 1 100%;
-    justify-content: space-between;
-  }
-  #view-admin #admin-main-subtab-bar .rp-admin-search-wrap {
-    max-width: none;
-    flex: 1 1 auto;
-  }
-}
-
-/* Friendly One-Line Active Admin Tool Hint */
-#view-admin #admin-main-subtab-bar .rp-admin-active-hint {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  align-self: stretch;
-  width: 100%;
-  text-align: left;
-  box-sizing: border-box;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--background);
-  border: 1px solid var(--border);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-muted);
-}
-#view-admin #admin-main-subtab-bar .rp-admin-active-hint i {
-  color: var(--primary);
-  flex-shrink: 0;
-  font-size: 12.5px;
-}
-[data-theme="dark"] #view-admin #admin-main-subtab-bar .rp-admin-active-hint,
-body.dark-mode #view-admin #admin-main-subtab-bar .rp-admin-active-hint {
-  background: rgba(30, 41, 59, 0.56);
-  color: #cbd5e1;
-}
+/* Legacy horizontal admin toolbar replaced by sticky sidebar layout in admin.css */
 
 /* Student Sidebar Calm Breathing Room */
 #menu-authenticated-tabs-list .nav-category-divider {
@@ -16165,3 +15955,285 @@ body.dark-mode #view-admin #admin-main-subtab-bar .rp-admin-active-hint {
   border-radius: 9px;
 }
 
+/* ==========================================================================
+ * UNIFIED FLAT HAIRLINE-UNDERLINE TABS & FLATTENED TOOLBARS (STUDENT + ADMIN)
+ * Single visual language across all workspaces — zero nested boxed pills
+ * ========================================================================== */
+
+.subtab-bar:not(#admin-main-subtab-bar),
+.rp-segmented-bar,
+.section-subtab-bar,
+.rp-prof-tabbar,
+.rp-rev-hub-bar,
+.rp-books-subtabs,
+.rp-batchhub-segmented,
+#learning-view-section-tabs,
+#livetests-status-tabs,
+#words-subtab-bar,
+#view-admin .section-subtab-bar,
+#view-admin #admin-users-subtab-bar,
+#view-admin .rp-books-admin-workspace-bar,
+#view-admin #admin-banner-card-selector-grid {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 2px !important;
+  padding: 0 !important;
+  margin-bottom: 14px;
+  width: 100%;
+  max-width: 100%;
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid var(--border) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+#view-learningtyping #learning-view-section-tabs,
+#view-words #words-subtab-bar,
+#view-livetests #livetests-status-tabs,
+#view-books .rp-books-subtabs {
+  margin-bottom: 0 !important;
+}
+
+.rp-rev-hub-bar {
+  max-width: 1240px;
+  margin: 0 auto 14px auto !important;
+}
+
+.subtab-bar:not(#admin-main-subtab-bar)::-webkit-scrollbar,
+.rp-segmented-bar::-webkit-scrollbar,
+.section-subtab-bar::-webkit-scrollbar,
+.rp-prof-tabbar::-webkit-scrollbar,
+.rp-rev-hub-bar::-webkit-scrollbar,
+.rp-books-subtabs::-webkit-scrollbar,
+.rp-batchhub-segmented::-webkit-scrollbar {
+  display: none;
+}
+
+.subtab-bar:not(#admin-main-subtab-bar) .subtab-btn,
+.rp-segmented-bar .rp-segmented-btn,
+.section-subtab-bar .section-subtab-btn,
+.rp-prof-tabbar .rp-prof-tab-btn,
+.rp-rev-hub-bar .rp-rev-hub-btn,
+.rp-books-subtabs .subtab-btn,
+.rp-batchhub-segmented .rp-batchhub-seg-btn,
+#learning-view-section-tabs .subtab-btn,
+#livetests-status-tabs .rp-segmented-btn,
+#words-subtab-bar .rp-segmented-btn,
+#view-admin .section-subtab-bar .section-subtab-btn,
+#view-admin #admin-users-subtab-bar .rp-segmented-btn,
+#view-admin .rp-books-admin-tabs .rp-books-ws-btn,
+#view-admin #admin-banner-card-selector-grid .rp-banner-select-card {
+  flex: 0 0 auto !important;
+  min-height: 40px !important;
+  padding: 8px 14px !important;
+  margin: 0 0 -1px 0 !important;
+  border: none !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--text-muted) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+  white-space: nowrap !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+  box-shadow: none !important;
+  transform: none !important;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease !important;
+}
+
+.subtab-bar:not(#admin-main-subtab-bar) .subtab-btn:hover:not(.active),
+.rp-segmented-bar .rp-segmented-btn:hover:not(.active),
+.section-subtab-bar .section-subtab-btn:hover:not(.active),
+.rp-prof-tabbar .rp-prof-tab-btn:hover:not(.active),
+.rp-rev-hub-bar .rp-rev-hub-btn:hover:not(.active),
+.rp-books-subtabs .subtab-btn:hover:not(.active),
+.rp-batchhub-segmented .rp-batchhub-seg-btn:hover:not(.active),
+#learning-view-section-tabs .subtab-btn:hover:not(.active),
+#livetests-status-tabs .rp-segmented-btn:hover:not(.active),
+#words-subtab-bar .rp-segmented-btn:hover:not(.active) {
+  color: var(--secondary) !important;
+  background: rgba(148, 163, 184, 0.08) !important;
+  border-bottom-color: rgba(148, 163, 184, 0.45) !important;
+  transform: none !important;
+}
+
+.subtab-bar:not(#admin-main-subtab-bar) .subtab-btn.active,
+.rp-segmented-bar .rp-segmented-btn.active,
+.section-subtab-bar .section-subtab-btn.active,
+.rp-prof-tabbar .rp-prof-tab-btn.active,
+.rp-rev-hub-bar .rp-rev-hub-btn.active,
+.rp-books-subtabs .subtab-btn.active,
+.rp-batchhub-segmented .rp-batchhub-seg-btn.active,
+#learning-view-section-tabs .subtab-btn.active,
+#livetests-status-tabs .rp-segmented-btn.active,
+#words-subtab-bar .rp-segmented-btn.active,
+#view-admin .section-subtab-bar .section-subtab-btn.active,
+#view-admin #admin-users-subtab-bar .rp-segmented-btn.active,
+#view-admin .rp-books-admin-tabs .rp-books-ws-btn.is-active,
+#view-admin .rp-books-admin-tabs .rp-books-ws-btn.active,
+#view-admin #admin-banner-card-selector-grid .rp-banner-select-card.is-active {
+  color: var(--primary, #2563eb) !important;
+  font-weight: 700 !important;
+  background: transparent !important;
+  border-bottom-color: var(--primary, #2563eb) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.rp-prof-tabbar .rp-prof-tab-btn.active i,
+.rp-rev-hub-bar .rp-rev-hub-btn.active i,
+.rp-batchhub-segmented .rp-batchhub-seg-btn.active i {
+  color: inherit !important;
+}
+
+[data-theme="dark"] .subtab-bar:not(#admin-main-subtab-bar) .subtab-btn.active,
+body.dark-mode .subtab-bar:not(#admin-main-subtab-bar) .subtab-btn.active,
+[data-theme="dark"] .rp-segmented-bar .rp-segmented-btn.active,
+body.dark-mode .rp-segmented-bar .rp-segmented-btn.active,
+[data-theme="dark"] .section-subtab-bar .section-subtab-btn.active,
+body.dark-mode .section-subtab-bar .section-subtab-btn.active,
+[data-theme="dark"] .rp-prof-tabbar .rp-prof-tab-btn.active,
+body.dark-mode .rp-prof-tabbar .rp-prof-tab-btn.active,
+[data-theme="dark"] .rp-rev-hub-bar .rp-rev-hub-btn.active,
+body.dark-mode .rp-rev-hub-bar .rp-rev-hub-btn.active,
+[data-theme="dark"] .rp-books-subtabs .subtab-btn.active,
+body.dark-mode .rp-books-subtabs .subtab-btn.active,
+[data-theme="dark"] .rp-batchhub-segmented .rp-batchhub-seg-btn.active,
+body.dark-mode .rp-batchhub-segmented .rp-batchhub-seg-btn.active,
+[data-theme="dark"] #learning-view-section-tabs .subtab-btn.active,
+body.dark-mode #learning-view-section-tabs .subtab-btn.active,
+[data-theme="dark"] #livetests-status-tabs .rp-segmented-btn.active,
+body.dark-mode #livetests-status-tabs .rp-segmented-btn.active,
+[data-theme="dark"] #words-subtab-bar .rp-segmented-btn.active,
+body.dark-mode #words-subtab-bar .rp-segmented-btn.active {
+  color: #60a5fa !important;
+  border-bottom-color: #60a5fa !important;
+  background: transparent !important;
+}
+
+/* Inline compact toolbar selects replacing stacked filter-pill bars */
+.rp-catalog-compact-select,
+.rp-inline-toolbar-select {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.rp-catalog-compact-select:focus,
+.rp-inline-toolbar-select:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.rp-ps-dup-status-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Calm Weak Vault & Revision KPI strips (consistent hairline cards) */
+.rp-vault-kpi-strip .card,
+#cbt-revision-kpi-strip > div {
+  box-shadow: none !important;
+}
+
+/* Keep Expiry Summary Strip compact and quiet inside Admin Validity */
+#admin-expiry-summary-strip {
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+#admin-expiry-summary-strip .rp-expiry-pill {
+  padding: 3px 9px;
+  font-size: 11px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 767px) {
+  .rp-catalog-compact-select,
+  .rp-inline-toolbar-select {
+    flex: 1 1 calc(50% - 6px);
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+}
+
+/* Explicit hidden override because author display:flex overrides UA [hidden] */
+.rp-enroll-filter-bar[hidden],
+#alphabet-bar[hidden],
+#learning-passages-subtabs[hidden],
+.rp-prof-pane[hidden] {
+  display: none !important;
+}
+
+/* Uniform 36px control alignment inside flattened catalog search toolbars */
+.rp-catalog-search-row > .rp-search-wrap .rp-search-input,
+.rp-catalog-search-row > select.form-control,
+.rp-catalog-search-row > .rp-audio-default-toggle {
+  min-height: 36px !important;
+  height: 36px !important;
+  box-sizing: border-box !important;
+}
+
+.rp-catalog-search-row > .rp-audio-default-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+}
+
+.rp-books-section-toolbar > .rp-books-filter-controls {
+  width: auto;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rp-books-section-toolbar > .rp-books-filter-controls > input.form-control {
+  width: 210px;
+  min-width: 150px !important;
+  flex: 0 1 210px;
+  height: 36px;
+}
+
+.rp-books-section-toolbar > .rp-books-filter-controls > select.form-control {
+  width: auto;
+  min-width: 130px !important;
+  height: 36px;
+}
+
+@media (max-width: 767px) {
+  .rp-books-section-toolbar > .rp-books-filter-controls {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: stretch;
+  }
+  .rp-books-section-toolbar > .rp-books-filter-controls > input.form-control,
+  .rp-books-section-toolbar > .rp-books-filter-controls > select.form-control {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none !important;
+  }
+}

@@ -32,6 +32,7 @@ import './utils/adminSuite2026.js';
 import './utils/studentEnhancements2026.js';
 import { initOpsEnhancements } from './features/opsEnhancements.ts';
 import { initFreeSampleTypingFeature } from './features/freeSampleAndPlans.ts';
+import { initVisualDepth3d } from './features/visualDepth3d.ts';
 
 mountPortalShell();
 bindStateToWindow();
@@ -43,6 +44,7 @@ initUniversalSearchableSelects();
 initGlobalUnsavedGuard();
 initOpsEnhancements();
 initFreeSampleTypingFeature();
+initVisualDepth3d();
 
 function initScrollRevealAnimations(): void {
   if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return;
@@ -276,8 +278,7 @@ function initGlobalCrashRecoveryBoundary(): void {
       };
       const examModalVisible =
         isElVisible(document.getElementById('active-test-modal')) ||
-        isElVisible(document.getElementById('cbt-active-interface')) ||
-        isElVisible(document.getElementById('cbt-exam-interface'));
+        isElVisible(document.getElementById('cbt-active-interface'));
       const anyVisibleModal =
         examModalVisible ||
         Array.from(document.querySelectorAll<HTMLElement>('.modal-backdrop, .modal-overlay, [role="dialog"]')).some((el) =>

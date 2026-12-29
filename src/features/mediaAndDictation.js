@@ -8285,7 +8285,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           <div class="watermark-text-container" style="position: relative; width: 100%; height: 100%; min-height: 0; background: #ffffff !important; color-scheme: light !important; display: flex; flex-direction: column; overflow: hidden; flex: 1;">
             <div id="custom-pdf-scroll-container" oncontextmenu="return false;" style="width: 100%; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; background: linear-gradient(180deg, #eef2ff 0%, #f1f5f9 36%, #f8fafc 100%) !important; display: flex; flex-direction: column; align-items: stretch; padding: 10px; box-sizing: border-box; position: relative; z-index: 5; -webkit-overflow-scrolling: touch;">
               <div id="custom-pdf-status-msg" class="rp-pdf-loader-host">${renderPdfLoaderHtml('Opening Study Material', docTitle, null, 'indigo')}</div>
-              ${maxPreviewPages > 0 ? `<div id="custom-pdf-preview-cap-banner" style="width:100%; max-width:720px; margin:0 auto 10px auto; padding:10px 14px; border-radius:10px; background:linear-gradient(135deg,#fffbeb,#fef3c7); border:1px solid #f59e0b; color:#92400e; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px; font-weight:700; text-align:left; box-sizing:border-box; flex-shrink:0;"><span><i class="fa-solid fa-eye"></i> Free Sample Preview (First ${maxPreviewPages} Pages) — Pinch to zoom or swipe left/right to turn pages.</span>${previewBookId ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 12px; font-size:11.5px; flex-shrink:0;" onclick="closeModal(); window.openBookCheckoutModal && window.openBookCheckoutModal('${escapeHtml(previewBookId)}', 'virtual')"><i class="fa-solid fa-lock-open"></i> Buy Full eBook</button>` : ''}</div>` : ''}
+              ${maxPreviewPages > 0 ? `<div id="custom-pdf-preview-cap-banner" style="width:100%; max-width:720px; margin:0 auto 10px auto; padding:10px 14px; border-radius:10px; background:linear-gradient(135deg,#fffbeb,#fef3c7); border:1px solid #f59e0b; color:#92400e; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px; font-weight:700; text-align:left; box-sizing:border-box; flex-shrink:0;"><span><i class="fa-solid fa-eye"></i> Free Sample Preview (First ${maxPreviewPages} Pages) — Pinch to zoom or swipe left/right to turn pages.</span>${previewBookId ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 12px; font-size:11.5px; flex-shrink:0;" onclick="closeModal(); window.openBookCheckoutModal && window.openBookCheckoutModal('${escapeJsSingleQuoteArg(previewBookId)}', 'virtual')"><i class="fa-solid fa-lock-open"></i> Buy Full eBook</button>` : ''}</div>` : ''}
               <div id="pdf-zoomable-wrapper" style="background: #ffffff; box-shadow: 0 8px 26px rgba(15, 23, 42, 0.12); border: 1px solid #cbd5e1; border-radius: 6px; width: max-content; margin: 0 auto; position: relative; overflow: hidden; flex-shrink: 0;">
                 <canvas id="custom-pdf-canvas" style="display: block; background: #ffffff;"></canvas>
               </div>
@@ -12261,24 +12261,6 @@ function _prebufferNextMergedTrack(currentIdx) {
           window.__rpPrebufferedTrackAudios.push(warm);
         }
       } catch (_pbErr) {}
-    }
-
-function _computeUnifiedMergedTimeline(curRelSingle, totalDurSingle, estimatedTotalSec) {
-      const queue = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
-      if (queue.length <= 1) {
-        return { isMerged: false, activeIdx: 0, trackDurs: [totalDurSingle], curUnified: curRelSingle, totalUnified: totalDurSingle };
-      }
-      const uni = _getUnifiedDictationQueueAndDurations(document.getElementById('stenoshala-dictation-audio'));
-      const durs = uni.segments.map(s => s.clipDurationSec);
-      const activeIdx = uni.activeIdx;
-      const curSeg = uni.segments[activeIdx] || { unifiedStartSec: 0 };
-      return {
-        isMerged: true,
-        activeIdx,
-        trackDurs: durs,
-        curUnified: curSeg.unifiedStartSec + Math.max(0, curRelSingle),
-        totalUnified: uni.totalUnifiedSec
-      };
     }
 
 window.updateDictationClipDurationDisplay = function(audioElArg) {

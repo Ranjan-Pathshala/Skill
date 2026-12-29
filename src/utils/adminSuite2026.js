@@ -5,7 +5,15 @@
  * Strictly zero window.alert / window.open, full HTML escaping, modular localStorage persistence.
  */
 
-import { esc, toast, safeCsvCell as csvCell } from './suiteShared.js';
+import { esc, escJsAttr, toast, safeCsvCell as csvCell } from './suiteShared.js';
+
+function localTodayIso() {
+  if (typeof window !== 'undefined' && typeof window.getLocalDateString === 'function') {
+    return window.getLocalDateString();
+  }
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 const LS_PREFIX = 'rp_admin_suite_v1_';
 const KEYS = {
@@ -287,7 +295,7 @@ async function syncPowerSuiteSharedDataFromServer(force = false) {
 
 window.asRefreshPowerSuiteCloudSync = function () {
   syncPowerSuiteSharedDataFromServer(true);
-  toast('Syncing holidays, trash bin & live email quota from Google Sheets...');
+  toast('Syncing holidays, trash bin & live email quota...');
 };
 
 // Public helper for soft-deleting an item into the server-synced 30-day Trash Bin
@@ -340,7 +348,7 @@ const SUITE_SECTIONS_META = [
     id: 'helpdesk-safety',
     label: 'Helpdesk & Safety',
     icon: 'fa-shield-halved',
-    hint: 'Save quick replies, manage Google Sheets-synced holidays & 30-day trash bin, and monitor live Apps Script email quota.'
+    hint: 'Save quick replies, manage cloud-synced holidays & 30-day trash bin, and monitor daily email quota.'
   }
 ];
 
@@ -355,9 +363,9 @@ const SUITE_TOOL_INDEX = [
   { section: 'content-money', mode: 'live', title: 'Exam Schedule Conflict Checker', desc: 'Catch overlapping live tests and test a new time slot.' },
   { section: 'content-money', mode: 'live', title: 'Fee Overdue Aging', desc: 'Group pending fees into 0–30, 31–60, and 60+ day buckets.' },
   // Helpdesk & Safety
-  { section: 'helpdesk-safety', mode: 'live', title: 'Saved Quick Replies', desc: 'Google Sheets-synced reply templates for Feedback and Outlines.' },
-  { section: 'helpdesk-safety', mode: 'live', title: 'Holiday & Attendance Overrides', desc: 'Google Sheets-synced institute holidays and batch overrides.' },
-  { section: 'helpdesk-safety', mode: 'live', title: 'Soft-Delete Trash Bin', desc: 'Google Sheets-synced 30-day recovery bin for deleted Power Suite items.' }
+  { section: 'helpdesk-safety', mode: 'live', title: 'Saved Quick Replies', desc: 'Shared reply templates for Feedback and Outlines.' },
+  { section: 'helpdesk-safety', mode: 'live', title: 'Holiday & Attendance Overrides', desc: 'Institute holidays and batch attendance overrides.' },
+  { section: 'helpdesk-safety', mode: 'live', title: 'Soft-Delete Trash Bin', desc: '30-day recovery bin for deleted Power Suite items.' }
 ];
 
 function computePowerSuiteLiveStats() {
@@ -755,11 +763,11 @@ function buildHelpdeskSafetySection() {
   })();
 
   return `
-    <div data-ps-mode="live" data-ps-desc="Google Sheets-synced one-click copy templates for student Feedback and Outline replies." style="${cardStyle()} border-top:3px solid var(--primary);">
+    <div data-ps-mode="live" data-ps-desc="Shared one-click copy templates for student Feedback and Outline replies." style="${cardStyle()}">
       <div style="${headStyle()}">
         <div>
           <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-comment-dots" style="color:var(--primary);"></i> Saved Quick Replies</h5>
-          <div style="font-size:11.5px; color:var(--text-muted);">${canEditQuickReplies ? 'Synced across staff via Google Sheets. Copy in one click when replying in Feedbacks or Outlines.' : 'Read-only copy access. Only Outline / Feedback staff or Superadmin can add or delete shared replies.'}</div>
+          <div style="font-size:11.5px; color:var(--text-muted);">${canEditQuickReplies ? 'Synced across staff devices. Copy in one click when replying in Support Tickets or Outline Replies.' : 'Read-only copy access. Only Support / Outline staff or Owner can add or delete shared replies.'}</div>
         </div>
       </div>
       ${canEditQuickReplies ? `
@@ -775,19 +783,19 @@ function buildHelpdeskSafetySection() {
             <div style="display:flex; justify-content:space-between; gap:6px;"><strong>${esc(c.title)}</strong><span style="color:var(--primary); font-weight:800;">${esc(c.category)}</span></div>
             <div style="color:var(--text-muted);">${esc(c.body)}</div>
             <div style="display:flex; gap:6px; margin-top:auto;">
-              <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px;" onclick="window.asCopyCannedReply('${esc(c.id)}')">Copy</button>
-              ${canEditQuickReplies ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px; color:#dc2626;" onclick="window.asDeleteCannedReply('${esc(c.id)}')">Delete</button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px;" onclick="window.asCopyCannedReply('${escJsAttr(c.id)}')">Copy</button>
+              ${canEditQuickReplies ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px; color:#dc2626;" onclick="window.asDeleteCannedReply('${escJsAttr(c.id)}')">Delete</button>` : ''}
             </div>
           </div>
         `).join('')}
       </div>
     </div>
 
-    <div data-ps-mode="live" data-ps-desc="Google Sheets-synced institute holidays and attendance override notes." style="${cardStyle()}">
+    <div data-ps-mode="live" data-ps-desc="Institute holidays and attendance override notes." style="${cardStyle()}">
       <div style="${headStyle()}">
         <div>
           <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-calendar-day" style="color:#0d9488;"></i> Holiday &amp; Attendance Overrides</h5>
-          <div style="font-size:11.5px; color:var(--text-muted);">Synced across devices via Google Sheets alongside your <button type="button" class="rp-ps-inline-link" onclick="window.switchAdminTab?.('attendance-matrix')">Attendance Matrix</button>.</div>
+          <div style="font-size:11.5px; color:var(--text-muted);">Synced across devices alongside your <button type="button" class="rp-ps-inline-link" onclick="window.switchAdminTab?.('attendance-matrix')">Attendance Matrix</button>.</div>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="btn btn-secondary btn-sm" onclick="window.asRefreshPowerSuiteCloudSync()"><i class="fa-solid fa-cloud-arrow-down"></i> Sync Now</button>
@@ -795,7 +803,7 @@ function buildHelpdeskSafetySection() {
         </div>
       </div>
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px; margin-bottom:10px;">
-        <input type="date" id="as-hol-date" class="form-control" value="${new Date().toISOString().slice(0, 10)}" style="margin:0; min-height:32px; font-size:12px;">
+        <input type="date" id="as-hol-date" class="form-control" value="${localTodayIso()}" style="margin:0; min-height:32px; font-size:12px;">
         <input type="text" id="as-hol-name" class="form-control" placeholder="Holiday / Exam Day Name" style="margin:0; min-height:32px; font-size:12px;">
         <select id="as-hol-batch" class="form-control" style="margin:0; min-height:32px; font-size:12px;">
           <option value="ALL">All Batches</option>
@@ -808,14 +816,14 @@ function buildHelpdeskSafetySection() {
         ${holidays.map((h) => `
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 10px; border-radius:7px; background:var(--background); border:1px solid var(--border); font-size:12px; margin-bottom:4px;">
             <span><strong>${esc(h.date)}</strong> — ${esc(h.name)} <small style="color:var(--text-muted);">(${esc(h.batch)})</small></span>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px;" onclick="window.asRemoveHoliday('${esc(h.id)}')">Delete</button>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px;" onclick="window.asRemoveHoliday('${escJsAttr(h.id)}')">Delete</button>
           </div>
         `).join('')}
       </div>` : ''}
       <div style="border-top:1px solid var(--border); padding-top:10px; margin-top:6px;">
         <div style="font-size:11px; font-weight:800; color:var(--text-muted); margin-bottom:6px; text-transform:uppercase;">Manual Batch Overrides (${overrides.length})</div>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px; margin-bottom:8px;">
-          <input type="date" id="as-att-date" class="form-control" value="${new Date().toISOString().slice(0, 10)}" style="margin:0; min-height:32px; font-size:12px;">
+          <input type="date" id="as-att-date" class="form-control" value="${localTodayIso()}" style="margin:0; min-height:32px; font-size:12px;">
           <input type="text" id="as-att-batch" class="form-control" list="as-tr-batches-list" value="ALL" placeholder="Batch or ALL" style="margin:0; min-height:32px; font-size:12px;">
           <select id="as-att-type" class="form-control" style="margin:0; min-height:32px; font-size:12px;">
             <option value="HOLIDAY">Official Holiday</option>
@@ -828,7 +836,7 @@ function buildHelpdeskSafetySection() {
         ${overrides.length === 0 ? `<div style="font-size:12px; color:var(--text-muted);">No attendance overrides added yet.</div>` : overrides.slice(0, 12).map((o) => `
           <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; border-radius:8px; background:var(--background); border:1px solid var(--border); font-size:12px; margin-bottom:4px;">
             <span><strong>${esc(o.date)}</strong> · Batch: ${esc(o.batch)} · <span style="color:#0d9488; font-weight:800;">${esc(o.type)}</span> ${o.note ? `— ${esc(o.note)}` : ''}</span>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:11px;" onclick="window.asDeleteAttendanceOverride('${esc(o.id)}')">Undo</button>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:11px;" onclick="window.asDeleteAttendanceOverride('${escJsAttr(o.id)}')">Undo</button>
           </div>
         `).join('')}
       </div>
@@ -840,14 +848,14 @@ function buildHelpdeskSafetySection() {
       <div style="${headStyle()}">
         <div>
           <h5 style="margin:0; font-size:14.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-trash-can-arrow-up" style="color:#d97706;"></i> Soft-Delete Trash Bin</h5>
-          <div style="font-size:11.5px; color:var(--text-muted);">${trash.length} recoverable item${trash.length === 1 ? '' : 's'} synced via Google Sheets (30-day retention).</div>
+          <div style="font-size:11.5px; color:var(--text-muted);">${trash.length} recoverable item${trash.length === 1 ? '' : 's'} synced across devices (30-day retention).</div>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" onclick="window.asEmptyTrashBin()" ${trash.length ? '' : 'disabled'}>Empty Trash</button>
       </div>
       ${trash.length === 0 ? `<div style="font-size:12px; color:var(--text-muted);">Trash bin is empty.</div>` : trash.map((t) => `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:7px 10px; border-radius:8px; background:var(--background); border:1px solid var(--border); font-size:12px; margin-bottom:5px;">
           <span><strong>[${esc(t.type)}]</strong> ${esc(t.label)} <small style="color:var(--text-muted);">· deleted ${fmtDate(t.deletedAt)}</small></span>
-          <button type="button" class="btn btn-success btn-sm" style="padding:2px 8px; font-size:11px;" onclick="window.asRestoreTrashItem('${esc(t.id)}')">Restore</button>
+          <button type="button" class="btn btn-success btn-sm" style="padding:2px 8px; font-size:11px;" onclick="window.asRestoreTrashItem('${escJsAttr(t.id)}')">Restore</button>
         </div>
       `).join('')}
     </div>
@@ -888,7 +896,7 @@ window.asSetPowerSuiteSearch = function (val) {
       ${matches.map((item) => {
         if (item.externalTab) {
           return `
-            <button type="button" class="rp-ps-dir-card rp-ps-dir-card-ext" onclick="window.asJumpToAdminTab('${esc(item.externalTab)}')">
+            <button type="button" class="rp-ps-dir-card rp-ps-dir-card-ext" onclick="window.asJumpToAdminTab('${escJsAttr(item.externalTab)}')">
               <div style="display:flex; align-items:center; justify-content:space-between; width:100%; gap:6px;">
                 <span class="rp-ps-badge-ext"><i class="fa-solid fa-arrow-up-right-from-square"></i> In ${esc(item.externalLabel)}</span>
               </div>
@@ -898,11 +906,11 @@ window.asSetPowerSuiteSearch = function (val) {
           `;
         }
         const sec = SUITE_SECTIONS_META.find((s) => s.id === item.section);
-        const safeTitle = esc(item.title).replace(/'/g, '&#39;');
+        const safeTitleJs = escJsAttr(item.title);
         const badgeClass = item.mode === 'live' ? 'rp-ps-badge-live' : 'rp-ps-badge-local';
         const badgeText = item.mode === 'live' ? 'Live Data' : 'Local Helper';
         return `
-          <button type="button" class="rp-ps-dir-card" onclick="window.asJumpToSuiteTool('${item.section}', '${safeTitle}')">
+          <button type="button" class="rp-ps-dir-card" onclick="window.asJumpToSuiteTool('${escJsAttr(item.section)}', '${safeTitleJs}')">
             <div style="display:flex; align-items:center; justify-content:space-between; width:100%; gap:6px;">
               <span style="font-size:10px; font-weight:800; color:var(--primary); text-transform:uppercase;">${esc(sec ? sec.label : item.section)}</span>
               <span class="${badgeClass}">${badgeText}</span>
@@ -1042,25 +1050,28 @@ window.renderAdminPowerSuite = function (sectionKey) {
     <datalist id="as-users-datalist">${users.slice(0, 150).map((u) => `<option value="${esc(u.Email || u.email || u.UserID || u.userId || '')}">${esc(u.Name || u.name || '')}</option>`).join('')}</datalist>
     <datalist id="as-tr-batches-list">${batches.map((b) => `<option value="${esc(b)}"></option>`).join('')}</datalist>
 
-    <!-- Live Duplicate Summary -->
-    <div class="rp-ps-kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
-      <button type="button" class="rp-ps-kpi-card" onclick="window.asJumpToSuiteTool('content-money', 'Duplicate Material Finder')">
-        <span class="rp-ps-kpi-label"><i class="fa-solid fa-clone" style="color:${stats.duplicateGroupCount ? '#d97706' : '#059669'};"></i> Duplicate Titles</span>
-        <span class="rp-ps-kpi-value" style="color:${stats.duplicateGroupCount ? '#d97706' : '#059669'};">${stats.duplicateGroupCount}</span>
-        <span class="rp-ps-kpi-sub">Click to inspect groups</span>
-      </button>
+    <!-- 3 Flat Underline Category Tabs -->
+    <div class="section-subtab-bar rp-ps-inner-tabs" role="tablist" aria-label="Power Suite sections" style="margin-bottom: 12px;">
+      ${SUITE_SECTIONS_META.map((t) => `
+        <button type="button" class="section-subtab-btn ${activeSuiteSection === t.id ? 'active' : ''}" onclick="window.renderAdminPowerSuite('${escJsAttr(t.id)}')" title="${esc(t.hint)}">
+          <i class="fa-solid ${t.icon}"></i> ${t.label}
+        </button>
+      `).join('')}
     </div>
 
-
-
-    <!-- Search & Expand Controls -->
-    <div class="rp-toolbar-wrap" style="justify-content:space-between; margin-bottom:10px;">
+    <!-- Search, Duplicate Status & Expand Controls -->
+    <div class="rp-toolbar-wrap" style="justify-content:space-between; margin-bottom:12px;">
       <div class="rp-search-wrap" style="flex:1 1 240px; min-width:min(100%, 200px); max-width:460px;">
         <i class="fa-solid fa-magnifying-glass rp-search-lead-icon" aria-hidden="true"></i>
         <input type="text" id="rp-ps-search-input" name="rp_q_ps_search" class="form-control rp-search-input" style="margin:0; min-height:36px;" placeholder="Search any tool (e.g. inactive, duplicate, coupon, csv, maintenance)..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" value="${esc(_psSearchQuery)}" oninput="window.asSetPowerSuiteSearch(this.value)">
         <button type="button" id="rp-ps-search-clear" class="rp-search-clear-btn" style="display:${_psSearchQuery ? 'inline-flex' : 'none'};" aria-label="Clear tool search" onclick="window.asSetPowerSuiteSearch(''); const i=document.getElementById('rp-ps-search-input'); if(i) i.value='';">&times;</button>
       </div>
       <div class="rp-toolbar-wrap">
+        <button type="button" class="btn btn-secondary btn-sm rp-ps-dup-status-btn" onclick="window.asJumpToSuiteTool('content-money', 'Duplicate Material Finder')" title="Inspect duplicate material titles">
+          <i class="fa-solid fa-clone" style="color:${stats.duplicateGroupCount ? '#d97706' : '#059669'};"></i>
+          <span>Duplicates:</span>
+          <strong class="mono-num" style="color:${stats.duplicateGroupCount ? '#d97706' : '#059669'};">${stats.duplicateGroupCount}</strong>
+        </button>
         <button type="button" class="btn btn-secondary btn-sm" onclick="window.asToggleAllSuiteCards(true)" title="Open every tool in this tab">
           <i class="fa-solid fa-angles-down"></i> Expand All
         </button>
@@ -1071,20 +1082,6 @@ window.renderAdminPowerSuite = function (sectionKey) {
     </div>
 
     <div id="rp-ps-directory-results" style="display:none; padding:12px; margin-bottom:12px; border-radius:10px; background:var(--background); border:1px solid var(--border);"></div>
-
-    <!-- 3 Clear Category Tabs -->
-    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
-      ${SUITE_SECTIONS_META.map((t) => `
-        <button type="button" class="btn btn-sm ${activeSuiteSection === t.id ? 'btn-primary' : 'btn-secondary'}" onclick="window.renderAdminPowerSuite('${t.id}')">
-          <i class="fa-solid ${t.icon}"></i> ${t.label}
-        </button>
-      `).join('')}
-    </div>
-
-    <div class="rp-ps-section-hint">
-      <i class="fa-solid ${activeMeta.icon}" style="color:var(--primary);"></i>
-      <span><strong>${esc(activeMeta.label)}:</strong> ${esc(activeMeta.hint)}</span>
-    </div>
 
     <div id="rp-ps-section-body">${bodyHtml}</div>
   `;
@@ -1322,7 +1319,7 @@ window.asRunMediaLinkScan = async function (liveProbe = false) {
   });
 
   if (liveProbe) {
-    toast('Checking media links via server-side Apps Script...');
+    toast('Checking media links via portal service...');
     try {
       const serverRes = typeof window.callApi === 'function'
         ? await window.callApi('checkMediaLinksHealth', { limit: 30 })
@@ -1378,7 +1375,7 @@ window.asAddHoliday = function () {
   if (typeof window.apiCall === 'function') {
     window.apiCall('saveSharedHoliday', newHol, true).catch(() => {});
   }
-  toast(`Added holiday "${name}" (syncing to Google Sheets).`);
+  toast(`Added holiday "${name}" (syncing to cloud).`);
   window.renderAdminPowerSuite('helpdesk-safety');
 };
 

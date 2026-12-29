@@ -1,135 +1,180 @@
 <section id="view-admin" class="app-view" style="display: none;">
-  <div id="admin-role-permission-banner" style="background: var(--surface); border: 1px solid var(--border); padding: 12px 16px; border-radius: 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 12.5px; box-shadow: 0 2px 8px var(--shadow);">
-    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-      <strong style="color: var(--secondary);"><i class="fa-solid fa-shield-halved" style="color: var(--primary);"></i> Admin Panel</strong>
-      <span id="admin-current-role-badge" style="padding: 3px 10px; border-radius: 12px; font-weight: 800; background: rgba(37,99,235,0.12); color: var(--primary);">ADMIN</span>
-    </div>
-    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-      <span id="admin-permission-summary-text" style="color: var(--text-muted); font-weight: 600;">Full Owner Access — manage content, students, staff &amp; settings</span>
-      <span id="admin-live-sync-pill" style="display: none; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(37,99,235,0.12); color: var(--primary);">
-        <i class="fa-solid fa-arrows-rotate fa-spin"></i> <span id="admin-live-sync-pill-text">Syncing latest data…</span>
-      </span>
-      <button type="button" id="admin-my-shift-launch-btn" class="btn btn-secondary btn-sm" style="min-height: 28px; padding: 3px 10px; font-size: 11.5px; font-weight: 800; border-color: rgba(16,185,129,0.45); color: #047857;" onclick="window.openMyStaffShiftModal && window.openMyStaffShiftModal()" title="Check In / Check Out your duty shift">
-        <i class="fa-solid fa-clock"></i> My Shift
-      </button>
-      <button type="button" id="admin-manual-refresh-btn" class="btn btn-secondary btn-sm" style="min-height: 28px; padding: 3px 10px; font-size: 11.5px; font-weight: 800;" onclick="loadAdminData(true, { forceFresh: true })" title="Refresh Admin Data">
-        <i class="fa-solid fa-rotate"></i> Refresh
+  <div class="rp-admin-workspace-shell" id="rp-admin-workspace-shell">
+    <!-- Mobile compact tool picker bar (visible below 1024px) -->
+    <div class="rp-admin-mobile-bar" id="rp-admin-mobile-bar">
+      <button type="button" class="rp-admin-mobile-picker-btn" id="admin-mobile-nav-toggle" aria-expanded="false" aria-controls="admin-main-subtab-bar" onclick="window.toggleAdminMobileNav && window.toggleAdminMobileNav()">
+        <span class="rp-admin-mobile-picker-left">
+          <i class="fa-solid fa-bars" aria-hidden="true"></i>
+          <span class="rp-admin-mobile-picker-meta">
+            <span class="rp-admin-mobile-kicker">Admin Tool</span>
+            <strong id="admin-mobile-tool-label">Materials</strong>
+          </span>
+        </span>
+        <span class="rp-admin-mobile-picker-action">Switch <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></span>
       </button>
     </div>
-  </div>
 
-  <div id="admin-data-error-banner" role="alert" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.38); padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 12.5px; color: var(--secondary);">
-    <span id="admin-data-error-banner-text" style="font-weight: 700;"><i class="fa-solid fa-triangle-exclamation" style="color: #dc2626; margin-right: 6px;"></i>Unable to sync latest Admin data. Check your internet connection and retry.</span>
-    <div style="display: flex; align-items: center; gap: 8px;">
-      <button type="button" class="btn btn-sm btn-danger" style="min-height: 28px; padding: 4px 12px; font-size: 11.5px; font-weight: 800;" onclick="loadAdminData(true, { forceFresh: true })">
-        <i class="fa-solid fa-rotate-right"></i> Retry Sync
-      </button>
-      <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 9px; font-size: 11.5px;" onclick="const b=document.getElementById('admin-data-error-banner');if(b)b.style.display='none';" aria-label="Dismiss alert">&times;</button>
-    </div>
-  </div>
+    <!-- Backdrop for mobile drawer -->
+    <div class="rp-admin-sidebar-backdrop" id="rp-admin-sidebar-backdrop" onclick="window.toggleAdminMobileNav && window.toggleAdminMobileNav(false)" aria-hidden="true"></div>
 
-  <div id="admin-schema-mismatch-banner" role="alert" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: rgba(245,158,11,0.10); border: 1px solid rgba(245,158,11,0.42); padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 12.5px; color: var(--secondary);">
-    <span id="admin-schema-mismatch-text" style="font-weight: 700;"><i class="fa-solid fa-code-branch" style="color: #d97706; margin-right: 6px;"></i>System update detected. Please refresh or update the portal service to enable all features.</span>
-    <div style="display: flex; align-items: center; gap: 8px;">
-      <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 9px; font-size: 11.5px;" onclick="const b=document.getElementById('admin-schema-mismatch-banner');if(b)b.style.display='none';" aria-label="Dismiss version alert">&times;</button>
-    </div>
-  </div>
-
-  <div id="admin-email-quota-warning-banner" role="alert" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: rgba(220,38,38,0.08); border: 1px solid rgba(220,38,38,0.38); padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 12.5px; color: var(--secondary);">
-    <span id="admin-email-quota-warning-text" style="font-weight: 700;"><i class="fa-solid fa-envelope-circle-check" style="color: #dc2626; margin-right: 6px;"></i>Daily email quota is running low.</span>
-    <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 9px; font-size: 11.5px;" onclick="const b=document.getElementById('admin-email-quota-warning-banner');if(b)b.style.display='none';" aria-label="Dismiss email quota alert">&times;</button>
-  </div>
-
-  <div class="subtab-bar" id="admin-main-subtab-bar">
-    <div class="rp-admin-toolbar-row">
-      <div class="rp-admin-group-tabs" id="admin-module-group-tabs" role="tablist" aria-label="Filter admin tools by category">
-        <button type="button" class="rp-admin-group-btn active" data-admin-group-filter="all" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('all', this)">All <span class="rp-ag-count" data-ag-count="all">14</span></button>
-        <button type="button" class="rp-admin-group-btn" data-admin-group-filter="content" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('content', this)">Content &amp; Books <span class="rp-ag-count" data-ag-count="content">5</span></button>
-        <button type="button" class="rp-admin-group-btn" data-admin-group-filter="students" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('students', this)">Students &amp; Fees <span class="rp-ag-count" data-ag-count="students">4</span></button>
-        <button type="button" class="rp-admin-group-btn" data-admin-group-filter="comms" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('comms', this)">Messages &amp; Help <span class="rp-ag-count" data-ag-count="comms">4</span></button>
-        <button type="button" class="rp-admin-group-btn" data-admin-group-filter="system" onclick="window.setAdminModuleGroupFilter && window.setAdminModuleGroupFilter('system', this)">Team &amp; Ops <span class="rp-ag-count" data-ag-count="system">1</span></button>
-      </div>
-      <div class="rp-admin-toolbar-right">
-        <span class="rp-admin-bar-count" id="admin-main-subtab-count">14 Tools</span>
+    <!-- Flat Single-Level Left Navigation Sidebar (All 17 Admin Tools Directly Accessible) -->
+    <aside class="rp-admin-sidebar subtab-bar" id="admin-main-subtab-bar" aria-label="Admin Panel navigation">
+      <div class="rp-admin-sidebar-top">
+        <div class="rp-admin-sidebar-brand">
+          <span class="rp-admin-sidebar-title"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Admin Panel</span>
+          <span class="rp-admin-bar-count" id="admin-main-subtab-count">17 Tools</span>
+          <button type="button" class="rp-admin-sidebar-close" aria-label="Close admin tools menu" onclick="window.toggleAdminMobileNav && window.toggleAdminMobileNav(false)">&times;</button>
+        </div>
+        <button type="button" id="admin-back-to-student-btn" class="rp-admin-back-portal-btn" onclick="if(window.toggleAdminMobileNav) window.toggleAdminMobileNav(false); navigateTo('dashboard', true, true);">
+          <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+          <span>Back to Student Portal</span>
+        </button>
         <div class="rp-admin-search-wrap" role="search">
           <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-          <input type="text" id="admin-module-search-input" class="rp-admin-search-input" placeholder="Search tools..." aria-label="Filter admin modules" oninput="window.filterAdminModuleTabs && window.filterAdminModuleTabs()" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_admin_module_search">
+          <input type="text" id="admin-module-search-input" class="rp-admin-search-input" placeholder="Find a tool..." aria-label="Filter admin modules" oninput="window.filterAdminModuleTabs && window.filterAdminModuleTabs()" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_admin_module_search">
           <button type="button" id="admin-module-search-clear" class="rp-admin-search-clear" aria-label="Clear module filter" onclick="const inp=document.getElementById('admin-module-search-input');if(inp){inp.value='';inp.focus();}window.filterAdminModuleTabs && window.filterAdminModuleTabs();" hidden>&times;</button>
         </div>
       </div>
-    </div>
-    <div class="rp-admin-scroll-shell">
-      <button type="button" id="admin-subtabs-scroll-left" class="rp-admin-scroll-btn" onclick="scrollAdminSubtabsBy(-1)" title="Scroll Left" aria-label="Scroll admin tools left">
-        <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
-      </button>
-      <div class="rp-admin-tabs-grid" id="admin-main-subtabs-track">
-        <button type="button" class="subtab-btn active" data-admin-subtab="content" data-admin-group="content" title="Upload and edit tests, PDFs, videos, Pitman &amp; words" onclick="switchAdminTab('content', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-book-open"></i></span>
-          <span class="rp-atab-label">Materials</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="livetests" data-admin-group="content" title="Schedule and manage live contests and exams" onclick="switchAdminTab('livetests', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-tower-broadcast"></i></span>
-          <span class="rp-atab-label">Live Tests</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="evaluation" data-admin-group="content" title="Set mistake limits and exam scoring formulas" onclick="switchAdminTab('evaluation', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-scale-balanced"></i></span>
-          <span class="rp-atab-label">Scoring Rules</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="books" data-admin-group="content" title="Manage e-books, printed books &amp; courier orders" onclick="switchAdminTab('books', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-book-bookmark"></i></span>
-          <span class="rp-atab-label">Book Store</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="subtabs" data-admin-group="content" title="Add, rename, or hide student practice tabs" onclick="switchAdminTab('subtabs', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span>
-          <span class="rp-atab-label">Categories &amp; Tabs</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="users" data-admin-group="students" title="Manage student accounts, roles &amp; staff permissions" onclick="switchAdminTab('users', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-users-gear"></i></span>
-          <span class="rp-atab-label">Students &amp; Roles</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="fees" data-admin-group="students" title="Verify payments, batches &amp; plan validity" onclick="switchAdminTab('fees', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-indian-rupee-sign"></i></span>
-          <span class="rp-atab-label">Fees &amp; Batches</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="attendance-matrix" data-admin-group="students" title="Check student daily practice attendance" onclick="switchAdminTab('attendance-matrix', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-calendar-check"></i></span>
-          <span class="rp-atab-label">Attendance</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="leaderboard" data-admin-group="students" title="Review rankings and scores for all participants" onclick="switchAdminTab('leaderboard', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-trophy"></i></span>
-          <span class="rp-atab-label">Rankings</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="scheduled-alerts" data-admin-group="comms" title="Send email, Telegram alerts &amp; scheduled reports" onclick="switchAdminTab('scheduled-alerts', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bell"></i></span>
-          <span class="rp-atab-label">Alerts &amp; Telegram</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="batch-discussion" data-admin-group="comms" title="Batch notices, copy checking &amp; monitor chat" onclick="switchAdminTab('batch-discussion', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-comments"></i></span>
-          <span class="rp-atab-label">Batch Chat</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="feedback-admin" data-admin-group="comms" data-admin-hub-members="feedback-admin,outline-replies" title="Reply to student help tickets and outline doubts" onclick="switchAdminTab(this.dataset.activeHubTarget || 'feedback-admin', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-headset"></i></span>
-          <span class="rp-atab-label">Support &amp; Outlines</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="banner" data-admin-group="comms" title="Update dashboard notices, popups &amp; maintenance" onclick="switchAdminTab('banner', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bullhorn"></i></span>
-          <span class="rp-atab-label">Notices &amp; Banners</span>
-        </button>
-        <button type="button" class="subtab-btn" data-admin-subtab="logs" data-admin-group="system" data-admin-hub-members="logs,enterprise-ops,power-suite" title="Security logs, staff shifts, trash bin &amp; backups" onclick="switchAdminTab(this.dataset.activeHubTarget || 'logs', this)">
-          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></span>
-          <span class="rp-atab-label">Team, Ops &amp; Logs</span>
-        </button>
+
+      <nav class="rp-admin-sidebar-nav" id="admin-main-subtabs-track">
+        <div class="rp-admin-nav-group" data-admin-group-section="content">
+          <div class="rp-admin-nav-heading">Content &amp; Store</div>
+          <button type="button" class="subtab-btn active" data-admin-subtab="content" data-admin-group="content" title="Upload and edit tests, PDFs, videos, Pitman &amp; words" onclick="switchAdminTab('content', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-book-open"></i></span>
+            <span class="rp-atab-label">Materials</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="livetests" data-admin-group="content" title="Schedule and manage live contests and exams" onclick="switchAdminTab('livetests', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-tower-broadcast"></i></span>
+            <span class="rp-atab-label">Live Tests</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="evaluation" data-admin-group="content" title="Set mistake limits and exam scoring formulas" onclick="switchAdminTab('evaluation', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-scale-balanced"></i></span>
+            <span class="rp-atab-label">Scoring Rules</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="books" data-admin-group="content" title="Manage e-books, printed books &amp; courier orders" onclick="switchAdminTab('books', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-book-bookmark"></i></span>
+            <span class="rp-atab-label">Book Store</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="subtabs" data-admin-group="content" title="Add, rename, or hide student practice tabs" onclick="switchAdminTab('subtabs', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span>
+            <span class="rp-atab-label">Categories &amp; Tabs</span>
+          </button>
+        </div>
+
+        <div class="rp-admin-nav-group" data-admin-group-section="students">
+          <div class="rp-admin-nav-heading">Students &amp; Fees</div>
+          <button type="button" class="subtab-btn" data-admin-subtab="users" data-admin-group="students" title="Manage student accounts, roles &amp; staff permissions" onclick="switchAdminTab('users', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-users-gear"></i></span>
+            <span class="rp-atab-label">Students &amp; Roles</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="fees" data-admin-group="students" title="Verify payments, batches &amp; plan validity" onclick="switchAdminTab('fees', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-indian-rupee-sign"></i></span>
+            <span class="rp-atab-label">Fees &amp; Batches</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="attendance-matrix" data-admin-group="students" title="Check student daily practice attendance" onclick="switchAdminTab('attendance-matrix', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-calendar-check"></i></span>
+            <span class="rp-atab-label">Attendance</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="leaderboard" data-admin-group="students" title="Review rankings and scores for all participants" onclick="switchAdminTab('leaderboard', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-trophy"></i></span>
+            <span class="rp-atab-label">Rankings</span>
+          </button>
+        </div>
+
+        <div class="rp-admin-nav-group" data-admin-group-section="comms">
+          <div class="rp-admin-nav-heading">Messages &amp; Help</div>
+          <button type="button" class="subtab-btn" data-admin-subtab="scheduled-alerts" data-admin-group="comms" title="Send email, Telegram alerts &amp; scheduled reports" onclick="switchAdminTab('scheduled-alerts', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bell"></i></span>
+            <span class="rp-atab-label">Alerts &amp; Telegram</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="batch-discussion" data-admin-group="comms" title="Batch notices, copy checking &amp; monitor chat" onclick="switchAdminTab('batch-discussion', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-comments"></i></span>
+            <span class="rp-atab-label">Batch Chat</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="feedback-admin" data-admin-group="comms" title="Reply to student help tickets and feedback" onclick="switchAdminTab('feedback-admin', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-headset"></i></span>
+            <span class="rp-atab-label">Support Tickets</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="outline-replies" data-admin-group="comms" title="Reply to student shorthand outline requests" onclick="switchAdminTab('outline-replies', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-pen-nib"></i></span>
+            <span class="rp-atab-label">Outline Replies</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="banner" data-admin-group="comms" title="Update dashboard notices, popups &amp; maintenance" onclick="switchAdminTab('banner', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bullhorn"></i></span>
+            <span class="rp-atab-label">Notices &amp; Banners</span>
+          </button>
+        </div>
+
+        <div class="rp-admin-nav-group" data-admin-group-section="system">
+          <div class="rp-admin-nav-heading">Team &amp; Operations</div>
+          <button type="button" class="subtab-btn" data-admin-subtab="logs" data-admin-group="system" title="Inspect login history, security alerts &amp; audit logs" onclick="switchAdminTab('logs', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-file-shield"></i></span>
+            <span class="rp-atab-label">Security &amp; Logs</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="enterprise-ops" data-admin-group="system" title="Bulk onboarding, sharing alerts, live classes &amp; staff shifts" onclick="switchAdminTab('enterprise-ops', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-globe"></i></span>
+            <span class="rp-atab-label">Online Ops</span>
+          </button>
+          <button type="button" class="subtab-btn" data-admin-subtab="power-suite" data-admin-group="system" title="Health checks, duplicate finder, quick replies &amp; trash bin" onclick="switchAdminTab('power-suite', this)">
+            <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-toolbox"></i></span>
+            <span class="rp-atab-label">Power Suite</span>
+          </button>
+        </div>
+      </nav>
+
+      <div id="admin-module-empty-msg" class="rp-admin-module-empty" style="display: none;">No matching tools found.</div>
+    </aside>
+
+    <!-- Main Admin Viewport -->
+    <div class="rp-admin-workspace-main" id="rp-admin-workspace-main">
+      <div id="admin-role-permission-banner" class="rp-admin-topbar">
+        <div class="rp-admin-topbar-left">
+          <div class="rp-admin-breadcrumb">
+            <span class="rp-admin-crumb-root">Admin Panel</span>
+            <span class="rp-admin-crumb-sep" aria-hidden="true">/</span>
+            <span id="admin-breadcrumb-group" class="rp-admin-crumb-group">Content &amp; Store</span>
+            <span class="rp-admin-crumb-sep" aria-hidden="true">/</span>
+            <strong id="admin-breadcrumb-active" class="rp-admin-crumb-active">Materials</strong>
+          </div>
+          <p id="admin-active-module-hint-text" class="rp-admin-topbar-hint">Upload and edit dictations, typing tests, PDFs, videos, Pitman exercises, and outlines.</p>
+        </div>
+        <div class="rp-admin-topbar-actions">
+          <span id="admin-current-role-badge" class="rp-admin-role-badge">ADMIN</span>
+          <span id="admin-permission-summary-text" class="sr-only">Full Owner Access — manage content, students, staff &amp; settings</span>
+          <span id="admin-live-sync-pill" style="display: none; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; background: rgba(37,99,235,0.12); color: var(--primary); white-space: nowrap;">
+            <i class="fa-solid fa-arrows-rotate fa-spin"></i> <span id="admin-live-sync-pill-text">Syncing…</span>
+          </span>
+          <button type="button" id="admin-my-shift-launch-btn" class="btn btn-secondary btn-sm rp-admin-topbar-btn" onclick="window.openMyStaffShiftModal && window.openMyStaffShiftModal()" title="Check In / Check Out your duty shift">
+            <i class="fa-solid fa-clock"></i> My Shift
+          </button>
+          <button type="button" id="admin-manual-refresh-btn" class="btn btn-secondary btn-sm rp-admin-topbar-btn" onclick="loadAdminData(true, { forceFresh: true })" title="Refresh Admin Data">
+            <i class="fa-solid fa-rotate"></i> Refresh
+          </button>
+        </div>
       </div>
-      <button type="button" id="admin-subtabs-scroll-right" class="rp-admin-scroll-btn" onclick="scrollAdminSubtabsBy(1)" title="Scroll Right" aria-label="Scroll admin tools right">
-        <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
-      </button>
-    </div>
-    <div id="admin-active-module-hint" class="rp-admin-active-hint" aria-live="polite">
-      <i class="fa-regular fa-lightbulb" aria-hidden="true"></i>
-      <span id="admin-active-module-hint-text">Upload and edit dictations, typing tests, PDFs, videos, Pitman exercises, and outlines.</span>
-    </div>
-    <div id="admin-module-empty-msg" class="rp-admin-module-empty" style="display: none;">No matching tools found. Try clearing the search box.</div>
-  </div>
+
+      <div id="admin-data-error-banner" role="alert" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.38); padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 12.5px; color: var(--secondary);">
+        <span id="admin-data-error-banner-text" style="font-weight: 700;"><i class="fa-solid fa-triangle-exclamation" style="color: #dc2626; margin-right: 6px;"></i>Unable to sync latest Admin data. Check your internet connection and retry.</span>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button type="button" class="btn btn-sm btn-danger" style="min-height: 28px; padding: 4px 12px; font-size: 11.5px; font-weight: 800;" onclick="loadAdminData(true, { forceFresh: true })">
+            <i class="fa-solid fa-rotate-right"></i> Retry Sync
+          </button>
+          <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 9px; font-size: 11.5px;" onclick="const b=document.getElementById('admin-data-error-banner');if(b)b.style.display='none';" aria-label="Dismiss alert">&times;</button>
+        </div>
+      </div>
+
+      <div id="admin-schema-mismatch-banner" role="alert" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: rgba(245,158,11,0.10); border: 1px solid rgba(245,158,11,0.42); padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 12.5px; color: var(--secondary);">
+        <span id="admin-schema-mismatch-text" style="font-weight: 700;"><i class="fa-solid fa-code-branch" style="color: #d97706; margin-right: 6px;"></i>System update detected. Please refresh or update the portal service to enable all features.</span>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 9px; font-size: 11.5px;" onclick="const b=document.getElementById('admin-schema-mismatch-banner');if(b)b.style.display='none';" aria-label="Dismiss version alert">&times;</button>
+        </div>
+      </div>
+
+      <div id="admin-email-quota-warning-banner" role="alert" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: rgba(220,38,38,0.08); border: 1px solid rgba(220,38,38,0.38); padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 12.5px; color: var(--secondary);">
+        <span id="admin-email-quota-warning-text" style="font-weight: 700;"><i class="fa-solid fa-envelope-circle-check" style="color: #dc2626; margin-right: 6px;"></i>Daily email quota is running low.</span>
+        <button type="button" class="btn btn-sm btn-secondary" style="min-height: 28px; padding: 4px 9px; font-size: 11.5px;" onclick="const b=document.getElementById('admin-email-quota-warning-banner');if(b)b.style.display='none';" aria-label="Dismiss email quota alert">&times;</button>
+      </div>
+
 
   <!-- DEDICATED ADMIN SUBTAB: UNIFIED SCHEDULED ALERTS, AUTO-REPORTS & BROADCAST CENTER -->
   <div id="admin-sub-scheduled-alerts" class="admin-tab-body" style="display: none;">
@@ -147,8 +192,8 @@
           </p>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <span id="suite-telegram-auto-badge" style="font-size: 10.5px; font-weight: 900; padding: 4px 10px; border-radius: 999px; background: rgba(16,185,129,0.15); color: #059669; border: 1px solid rgba(16,185,129,0.35);">
-            ⚡ AUTO-DISPATCH ACTIVE
+          <span id="suite-telegram-auto-badge" style="font-size: 10.5px; font-weight: 800; padding: 4px 10px; border-radius: 6px; background: rgba(16,185,129,0.12); color: #047857; border: 1px solid rgba(16,185,129,0.3);">
+            AUTO-DISPATCH ACTIVE
           </span>
         </div>
       </div>
@@ -206,8 +251,8 @@
             <div style="display: flex; flex-direction: column; gap: 7px; margin-bottom: 6px;">
               <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
                 <select id="suite-telegram-broadcast-target" class="form-control" style="flex: 1; min-width: min(100%, 200px); font-size: 11.5px; font-weight: 700; margin: 0;">
-                  <option value="COMMON">🌐 Common Channel</option>
-                  <option value="ALL_CHANNELS">📡 All Channels (Common + Batches)</option>
+                  <option value="COMMON">Common Channel</option>
+                  <option value="ALL_CHANNELS">All Channels (Common + Batches)</option>
                 </select>
                 <button type="button" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; white-space: nowrap;" onclick="dispatchTelegramBatchAlert()">
                   <i class="fa-solid fa-paper-plane"></i> Broadcast Now
@@ -584,7 +629,7 @@
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 9px; padding-bottom: 7px; border-bottom: 1px dashed var(--border);">
                 <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
                   <input type="checkbox" class="rp-toggle-input" id="role-alert-user-enabled" checked onchange="if(typeof window.toggleRoleAlertMaster==='function') window.toggleRoleAlertMaster('user', this.checked)">
-                  <span>👨‍🎓 User / Student All Alerts</span>
+                  <span>User / Student All Alerts</span>
                 </label>
                 <span id="role-alert-user-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.14); padding: 2px 7px; border-radius: 6px;">ON</span>
               </div>
@@ -629,11 +674,11 @@
                 <i class="fa-solid fa-globe"></i> Common Telegram Channel (All Students &amp; General Alerts)
               </div>
               <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 6px; margin-bottom: 6px;">
-                <input type="url" id="suite-telegram-channel-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Common Channel Link (https://t.me/yourchannel)">
-                <input type="text" id="suite-telegram-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Channel/Group ID (@channel or -100...)">
+                <input type="url" id="suite-telegram-channel-link" class="form-control" style="font-size: 11.5px;" placeholder="Common Channel Link (https://t.me/yourchannel)">
+                <input type="text" id="suite-telegram-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="Channel/Group ID (@channel or -100...)">
               </div>
               <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-                <input type="password" id="suite-telegram-bot-token" name="rp_tg_bot_token" class="form-control" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" style="flex: 1; min-width: min(100%, 180px); font-size: 11.5px;" placeholder="🤖 Telegram Bot Token (123456:ABC-DEF...)">
+                <input type="password" id="suite-telegram-bot-token" name="rp_tg_bot_token" class="form-control" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" style="flex: 1; min-width: min(100%, 180px); font-size: 11.5px;" placeholder="Telegram Bot Token (123456:ABC-DEF...)">
                 <button type="button" class="btn btn-secondary btn-sm" style="white-space: nowrap;" onclick="window.testAdminTelegramBotConnection && window.testAdminTelegramBotConnection()">
                   <i class="fa-solid fa-bolt"></i> Test Bot
                 </button>
@@ -661,7 +706,7 @@
                   <option value="">-- Select Batch --</option>
                 </select>
                 <input type="url" id="suite-telegram-batch-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Batch Channel Link (https://t.me/...)" oninput="checkAdminBatchTelegramDupWarning(this)">
-                <input type="text" id="suite-telegram-batch-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Chat ID (@batch or -100...)" oninput="checkAdminBatchTelegramDupWarning(this)">
+                <input type="text" id="suite-telegram-batch-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="Chat ID (@batch or -100...)" oninput="checkAdminBatchTelegramDupWarning(this)">
               </div>
               <div id="suite-telegram-batch-dup-warn" style="display:none; font-size:11px; font-weight:700; color:#b45309; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.35); border-radius:7px; padding:5px 8px; margin-bottom:6px;">
                 <i class="fa-solid fa-triangle-exclamation"></i> This Batch Channel Link or Chat ID matches your Common Channel — using a separate channel avoids duplicate Telegram alerts.
@@ -699,14 +744,12 @@
 
   <!-- Dedicated Batch Discussion Board & Shorthand Notebook Reviews Subtab -->
   <div id="admin-sub-batch-discussion" class="admin-tab-body" style="display: none;">
-    <!-- Clear Top Workspace Switcher so Admin Immediately Sees Where Everything Is -->
-    <div class="rp-segmented-bar" id="admin-batch-discussion-workspace-bar">
-      <span style="font-size: 12px; font-weight: 800; color: var(--secondary); padding: 0 8px;">Batch Workspace:</span>
-      <button type="button" class="rp-segmented-btn active" data-bd-view="discussion" onclick="if(typeof switchAdminBatchDiscussionSection==='function') switchAdminBatchDiscussionSection('discussion', this)">
-        <i class="fa-solid fa-comments"></i> 1. Batch Discussion &amp; Directives
+    <div class="section-subtab-bar" id="admin-batch-discussion-workspace-bar" role="tablist" aria-label="Batch Discussion Workspace">
+      <button type="button" class="section-subtab-btn rp-segmented-btn active" data-bd-view="discussion" onclick="if(typeof switchAdminBatchDiscussionSection==='function') switchAdminBatchDiscussionSection('discussion', this)">
+        <i class="fa-solid fa-comments"></i> Batch Discussion &amp; Directives
       </button>
-      <button type="button" class="rp-segmented-btn" data-bd-view="pads" onclick="if(typeof switchAdminBatchDiscussionSection==='function') switchAdminBatchDiscussionSection('pads', this)">
-        <i class="fa-solid fa-camera-retro"></i> 2. Shorthand Pad Reviews
+      <button type="button" class="section-subtab-btn rp-segmented-btn" data-bd-view="pads" onclick="if(typeof switchAdminBatchDiscussionSection==='function') switchAdminBatchDiscussionSection('pads', this)">
+        <i class="fa-solid fa-camera-retro"></i> Shorthand Pad Reviews
       </button>
     </div>
 
@@ -794,14 +837,14 @@
         <!-- RIGHT PANEL: Filterable Live Feed & Private Queries -->
         <div style="display: flex; flex-direction: column; gap: 10px; min-width: 0;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; background: var(--background); border: 1px solid var(--border); border-radius: 10px;">
-            <div style="display: flex; gap: 5px; flex-wrap: wrap;" id="admin-batch-discussion-filter-bar">
-              <button type="button" class="btn btn-sm btn-primary" data-bdisc-cat="ALL" onclick="filterAdminBatchDiscussionCategory('ALL', this)" style="padding: 4px 10px; font-size: 11px;">All Feed</button>
-              <button type="button" class="btn btn-sm btn-secondary" data-bdisc-cat="directives" onclick="filterAdminBatchDiscussionCategory('directives', this)" style="padding: 4px 10px; font-size: 11px;">Directives</button>
-              <button type="button" class="btn btn-sm btn-secondary" data-bdisc-cat="private_query" onclick="filterAdminBatchDiscussionCategory('private_query', this)" style="padding: 4px 10px; font-size: 11px;">Student Queries</button>
-              <button type="button" class="btn btn-sm btn-secondary" data-bdisc-cat="target" onclick="filterAdminBatchDiscussionCategory('target', this)" style="padding: 4px 10px; font-size: 11px;">Targets</button>
-              <button type="button" class="btn btn-sm btn-secondary" data-bdisc-cat="homework" onclick="filterAdminBatchDiscussionCategory('homework', this)" style="padding: 4px 10px; font-size: 11px;">Homework</button>
-            </div>
-            <input type="text" id="admin-batch-discussion-search" class="form-control" placeholder="Search posts or student name..." onclick="autoResetAdminFiltersOnSearch('admin-batch-discussion-search')" onfocus="autoResetAdminFiltersOnSearch('admin-batch-discussion-search')" oninput="autoResetAdminFiltersOnSearch('admin-batch-discussion-search'); debounceAdminAction('bdiscSearch', () => renderAdminBatchDiscussionBoard(), 140)" style="width: 210px; padding: 5px 10px; font-size: 11.5px; min-height: 30px;" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_admin_batch_discussion_search">
+            <input type="text" id="admin-batch-discussion-search" class="form-control" placeholder="Search posts or student name..." onclick="autoResetAdminFiltersOnSearch('admin-batch-discussion-search')" onfocus="autoResetAdminFiltersOnSearch('admin-batch-discussion-search')" oninput="autoResetAdminFiltersOnSearch('admin-batch-discussion-search'); debounceAdminAction('bdiscSearch', () => renderAdminBatchDiscussionBoard(), 140)" style="flex: 1 1 200px; min-width: min(100%, 160px); padding: 5px 10px; font-size: 12px; min-height: 32px; margin: 0;" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_admin_batch_discussion_search">
+            <select id="admin-batch-discussion-filter-select" class="form-control" aria-label="Filter batch discussion feed" onchange="filterAdminBatchDiscussionCategory(this.value, this)" style="width: auto; min-width: 156px; min-height: 32px; padding: 5px 10px; font-size: 12px; font-weight: 700; margin: 0;">
+              <option value="ALL">All Feed</option>
+              <option value="directives">Directives</option>
+              <option value="private_query">Student Queries</option>
+              <option value="target">Targets</option>
+              <option value="homework">Homework</option>
+            </select>
           </div>
 
           <div id="admin-batch-discussion-feed" style="display: flex; flex-direction: column; gap: 8px; max-height: 490px; overflow-y: auto; padding-right: 4px;"></div>
@@ -847,9 +890,8 @@
   <!-- 1. Admin Upload Tab (Organized into Clean Sub-Tabs) -->
   <div id="admin-sub-content" class="admin-tab-body">
     <div class="section-subtab-bar" id="admin-content-subtab-bar">
-      <span class="subtab-title-label"><i class="fa-solid fa-folder-open" style="color: var(--primary); margin-right: 4px;"></i> Content Workspace:</span>
-      <button type="button" class="section-subtab-btn admin-content-sub-btn active" data-sub="upload" onclick="switchAdminInnerSubtab('content', 'upload')"><i class="fa-solid fa-cloud-arrow-up"></i> Upload / Edit Material Studio</button>
-      <button type="button" class="section-subtab-btn admin-content-sub-btn" data-sub="catalog" onclick="switchAdminInnerSubtab('content', 'catalog')"><i class="fa-solid fa-layer-group"></i> Existing Materials Directory</button>
+      <button type="button" class="section-subtab-btn admin-content-sub-btn active" data-sub="upload" onclick="switchAdminInnerSubtab('content', 'upload')"><i class="fa-solid fa-cloud-arrow-up"></i> Upload / Edit Material</button>
+      <button type="button" class="section-subtab-btn admin-content-sub-btn" data-sub="catalog" onclick="switchAdminInnerSubtab('content', 'catalog')"><i class="fa-solid fa-layer-group"></i> Existing Materials</button>
     </div>
     <div class="card" id="admin-content-upload-card">
       <h4 id="admin-content-upload-heading">Upload / Edit Material Studio</h4>
@@ -863,7 +905,7 @@
             <option value="audio">Stenography Test (Audio Dictation)</option>
             <option value="pitman">Pitman Shorthand Exercise</option>
             <option value="typingtest">Daily Typing Test</option>
-            <option value="learningtyping">🎓 Typing for Beginners &amp; Drills</option>
+            <option value="learningtyping">Typing for Beginners &amp; Drills</option>
             <option value="videocourse">Video Course Lecture</option>
             <option value="cbttest">CBT Mock Test (JSON / SSC)</option>
             <option value="video">Reference Video</option>
@@ -1397,12 +1439,11 @@
 
   <!-- 2. Admin Users & Tab Permissions Hub (Cleanly Separated Sibling Cards — Zero Nesting Bugs or Crashes) -->
   <div id="admin-sub-users" class="admin-tab-body" style="display: none;">
-    <div class="rp-segmented-bar" id="admin-users-subtab-bar" style="gap: 6px; padding: 6px;">
-      <span style="font-size: 12px; font-weight: 800; color: var(--secondary); padding: 0 8px;">Manage:</span>
-      <button type="button" class="rp-segmented-btn admin-users-sub-btn active" data-sub="directory" onclick="switchAdminInnerSubtab('users', 'directory')"><i class="fa-solid fa-users"></i> 1. Student Directory</button>
-      <button type="button" class="rp-segmented-btn admin-users-sub-btn" data-sub="batches-create" onclick="switchAdminInnerSubtab('users', 'batches-create')"><i class="fa-solid fa-layer-group"></i> 2. Create &amp; Manage Batches</button>
-      <button type="button" class="rp-segmented-btn admin-users-sub-btn" data-sub="batches-assign" onclick="switchAdminInnerSubtab('users', 'batches-assign')"><i class="fa-solid fa-user-check"></i> 3. Bulk Assign &amp; Monitors</button>
-      <button type="button" class="rp-segmented-btn admin-users-sub-btn" data-sub="validity" onclick="switchAdminInnerSubtab('users', 'validity')"><i class="fa-solid fa-calendar-check"></i> 4. Validity &amp; Reports</button>
+    <div class="rp-segmented-bar" id="admin-users-subtab-bar">
+      <button type="button" class="rp-segmented-btn admin-users-sub-btn active" data-sub="directory" onclick="switchAdminInnerSubtab('users', 'directory')"><i class="fa-solid fa-users"></i> Directory</button>
+      <button type="button" class="rp-segmented-btn admin-users-sub-btn" data-sub="batches-create" onclick="switchAdminInnerSubtab('users', 'batches-create')"><i class="fa-solid fa-layer-group"></i> Batches</button>
+      <button type="button" class="rp-segmented-btn admin-users-sub-btn" data-sub="batches-assign" onclick="switchAdminInnerSubtab('users', 'batches-assign')"><i class="fa-solid fa-user-check"></i> Bulk Assign &amp; Monitors</button>
+      <button type="button" class="rp-segmented-btn admin-users-sub-btn" data-sub="validity" onclick="switchAdminInnerSubtab('users', 'validity')"><i class="fa-solid fa-calendar-check"></i> Validity &amp; Reports</button>
     </div>
 
     <!-- SIBLING CARD 1: USER ACCOUNTS, TAB PERMISSIONS & VERIFICATION DIRECTORY -->
@@ -1844,10 +1885,6 @@
 
   <!-- DEDICATED ADMIN SUBTAB: OUTLINE REPLIES DESK (REPLIES TO STUDENT-ASKED WORDS) -->
   <div id="admin-sub-outline-replies" class="admin-tab-body" style="display: none;">
-    <div class="rp-admin-hub-bar" role="tablist" aria-label="Support and Outlines views">
-      <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="feedback-admin" onclick="switchAdminTab('feedback-admin', null)"><i class="fa-solid fa-headset" aria-hidden="true"></i> Feedbacks &amp; Tickets</button>
-      <button type="button" class="rp-admin-hub-btn active" data-admin-hub-target="outline-replies" onclick="switchAdminTab('outline-replies', null)"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i> Outline Replies</button>
-    </div>
     <div class="card" style="padding: 16px 18px; border-top: 3px solid #0d9488;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
         <div>
@@ -1873,11 +1910,6 @@
 
   <!-- 3. Admin Security & Audit Logs Tab (Records Every Action by Superadmin, Admin, Member & User + CSV Export) -->
   <div id="admin-sub-logs" class="admin-tab-body" style="display: none;">
-    <div class="rp-admin-hub-bar" role="tablist" aria-label="System, Ops and Logs views">
-      <button type="button" class="rp-admin-hub-btn active" data-admin-hub-target="logs" onclick="switchAdminTab('logs', null)"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Security &amp; Logs</button>
-      <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="enterprise-ops" onclick="switchAdminTab('enterprise-ops', null)"><i class="fa-solid fa-globe" aria-hidden="true"></i> Online Ops</button>
-      <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="power-suite" onclick="switchAdminTab('power-suite', null)"><i class="fa-solid fa-toolbox" aria-hidden="true"></i> Power Suite</button>
-    </div>
     <div class="card" style="margin-bottom: 14px;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px;">
         <div>
@@ -2033,9 +2065,8 @@
   <!-- 5. Admin Evaluation Rules Tab (Organized into 2 Clean Sub-Tabs) -->
   <div id="admin-sub-evaluation" class="admin-tab-body" style="display: none;">
     <div class="section-subtab-bar" id="admin-evaluation-subtab-bar" style="max-width: 1140px; margin: 0 auto 14px auto;">
-      <span class="subtab-title-label"><i class="fa-solid fa-scale-balanced" style="color: var(--primary); margin-right: 4px;"></i> Evaluation Rules Studio:</span>
-      <button type="button" class="section-subtab-btn admin-evaluation-sub-btn active" data-sub="builder" onclick="switchAdminInnerSubtab('evaluation', 'builder')"><i class="fa-solid fa-sliders"></i> Rule Configuration Builder</button>
-      <button type="button" class="section-subtab-btn admin-evaluation-sub-btn" data-sub="saved" onclick="switchAdminInnerSubtab('evaluation', 'saved')"><i class="fa-solid fa-list-check"></i> Saved Evaluation Rules Directory</button>
+      <button type="button" class="section-subtab-btn admin-evaluation-sub-btn active" data-sub="builder" onclick="switchAdminInnerSubtab('evaluation', 'builder')"><i class="fa-solid fa-sliders"></i> Rule Builder</button>
+      <button type="button" class="section-subtab-btn admin-evaluation-sub-btn" data-sub="saved" onclick="switchAdminInnerSubtab('evaluation', 'saved')"><i class="fa-solid fa-list-check"></i> Saved Rules</button>
     </div>
     <div class="card" id="admin-eval-builder-card" style="max-width: 1140px; margin: 0 auto; padding: 20px 22px;">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border);">
@@ -2063,39 +2094,15 @@
         </div>
       </div>
 
-      <!-- Clean 5-Step Single-Row Progress Bar -->
-      <div class="rp-eval-steps-row" style="margin-bottom: 16px;">
-        <div class="rp-eval-step-pill">
-          <span class="rp-eval-step-num" style="background: rgba(37,99,235,0.14); color: var(--primary);">1</span>
-          <span>Target &amp; Name</span>
-        </div>
-        <div class="rp-eval-step-pill">
-          <span class="rp-eval-step-num" style="background: rgba(37,99,235,0.14); color: #2563eb;">2</span>
-          <span>Duration &amp; Cutoff</span>
-        </div>
-        <div class="rp-eval-step-pill">
-          <span class="rp-eval-step-num" style="background: rgba(245,158,11,0.16); color: #d97706;">3</span>
-          <span>Error Penalties</span>
-        </div>
-        <div class="rp-eval-step-pill">
-          <span class="rp-eval-step-num" style="background: rgba(16,185,129,0.16); color: #059669;">4</span>
-          <span>Speed &amp; Grace</span>
-        </div>
-        <div class="rp-eval-step-pill">
-          <span class="rp-eval-step-num" style="background: rgba(139,92,246,0.16); color: #7c3aed;">5</span>
-          <span>Keys &amp; Display</span>
-        </div>
-      </div>
-
       <!-- STEP 1: Target Tab + Saved Rule Selection / New Exam Name -->
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin-bottom: 16px; background: var(--background); padding: 14px; border-radius: 10px; border: 1.5px solid rgba(37,99,235,0.28);">
         <div class="form-group" style="margin-bottom: 0;">
           <label style="color: var(--primary); font-weight: 800;">Step 1A. Select Target Tab Name <span class="required-star">*</span></label>
           <select id="eval-category-select" class="form-control" onchange="handleEvalCategoryChange()">
-            <option value="audio" selected>🔉 Audio Dictation Tab</option>
-            <option value="pitman">📖 Pitman Book Tab</option>
-            <option value="typingtest">⌨️ Typing Test Exam Tab</option>
-            <option value="cbttest">🖥️ CBT Exam Tab</option>
+            <option value="audio" selected>Audio Dictation Tab</option>
+            <option value="pitman">Pitman Book Tab</option>
+            <option value="typingtest">Typing Test Exam Tab</option>
+            <option value="cbttest">CBT Exam Tab</option>
           </select>
         </div>
         <div class="form-group" id="group-eval-subtab" style="margin-bottom: 0;">
@@ -3151,40 +3158,40 @@
         </div>
         <div class="rp-maint-tabs-grid">
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="auth"> <span>🔐 Login / Sign Up Page</span>
+            <input type="checkbox" class="maint-tab-chk" value="auth"> <span>Login / Sign Up Page</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="dashboard" checked> <span>🏡 Command Deck (Dashboard)</span>
+            <input type="checkbox" class="maint-tab-chk" value="dashboard" checked> <span>Command Deck (Dashboard)</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="videocourse"> <span>🎬 Video Courses &amp; Lectures</span>
+            <input type="checkbox" class="maint-tab-chk" value="videocourse"> <span>Video Courses &amp; Lectures</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="words"> <span>🖋️ Words &amp; Outlines</span>
+            <input type="checkbox" class="maint-tab-chk" value="words"> <span>Words &amp; Outlines</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="pdf"> <span>📑 PDF Library</span>
+            <input type="checkbox" class="maint-tab-chk" value="pdf"> <span>PDF Library</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="audio"> <span>🎧 Stenography Test</span>
+            <input type="checkbox" class="maint-tab-chk" value="audio"> <span>Stenography Test</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="pitman"> <span>📖 Pitman Book</span>
+            <input type="checkbox" class="maint-tab-chk" value="pitman"> <span>Pitman Book</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="learningtyping"> <span>🎓 Typing for Beginners</span>
+            <input type="checkbox" class="maint-tab-chk" value="learningtyping"> <span>Typing for Beginners</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="typingtest"> <span>⌨️ Daily Typing Test</span>
+            <input type="checkbox" class="maint-tab-chk" value="typingtest"> <span>Daily Typing Test</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="cbttest"> <span>🖥️ Mock Exams (CBT)</span>
+            <input type="checkbox" class="maint-tab-chk" value="cbttest"> <span>Mock Exams (CBT)</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="test"> <span>📊 Results &amp; History</span>
+            <input type="checkbox" class="maint-tab-chk" value="test"> <span>Results &amp; History</span>
           </label>
           <label class="rp-perm-check-chip">
-            <input type="checkbox" class="maint-tab-chk" value="feedback"> <span>🆘 Help Desk &amp; Contacts</span>
+            <input type="checkbox" class="maint-tab-chk" value="feedback"> <span>Help Desk &amp; Contacts</span>
           </label>
         </div>
       </div>
@@ -3321,7 +3328,7 @@
           <div style="display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: rgba(245,158,11,0.14); color: #b45309; font-size: 10.5px; font-weight: 800; margin-bottom: 4px;">
             <i class="fa-solid fa-trophy"></i> ALL-INDIA MERIT &amp; RANKING COMMAND
           </div>
-          <h4 style="color: var(--secondary); margin: 0; font-size: 16.5px; font-weight: 800;">🏆 Admin Datewise &amp; Category-Wise Merit Leaderboard</h4>
+          <h4 style="color: var(--secondary); margin: 0; font-size: 16.5px; font-weight: 800;">Admin Datewise &amp; Category-Wise Merit Leaderboard</h4>
           <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Analyze ranked candidate submissions, filter by exam stream, pass/fail status, or date, and export official merit sheets.</p>
         </div>
         <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; margin-left: auto;">
@@ -3360,30 +3367,30 @@
       <!-- Structured Filter Toolbar -->
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; padding: 12px; background: var(--background); border-radius: 10px; border: 1px solid var(--border);">
         <div>
-          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">🔍 Search Candidate / Exam</label>
+          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">Search Candidate / Exam</label>
           <input type="text" id="admin-search-leaderboard" class="form-control" placeholder="Name, UserID, or Title..." onclick="autoResetAdminFiltersOnSearch('admin-search-leaderboard')" onfocus="autoResetAdminFiltersOnSearch('admin-search-leaderboard')" oninput="autoResetAdminFiltersOnSearch('admin-search-leaderboard'); debounceAdminAction('leaderboardSearch', () => { currentAdminLeaderboardPage = 1; renderAdminLeaderboard(); }, 140);" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_admin_search_leaderboard">
         </div>
         <div>
-          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">📂 Exam Category</label>
+          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">Exam Category</label>
           <select id="admin-filter-leaderboard-category" class="form-control" onchange="currentAdminLeaderboardPage = 1; renderAdminLeaderboard();">
-            <option value="ALL">🌐 All Exam Streams</option>
-            <option value="typing">⌨️ Daily Typing Test</option>
-            <option value="audio">🎧 Stenography Test</option>
-            <option value="pitman">📖 Pitman Book</option>
-            <option value="learning">🎓 Typing for Beginners</option>
-            <option value="cbt">🖥️ Mock Exams (CBT)</option>
+            <option value="ALL">All Exam Streams</option>
+            <option value="typing">Daily Typing Test</option>
+            <option value="audio">Stenography Test</option>
+            <option value="pitman">Pitman Book</option>
+            <option value="learning">Typing for Beginners</option>
+            <option value="cbt">Mock Exams (CBT)</option>
           </select>
         </div>
         <div>
-          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">🏅 Qualifying Status</label>
+          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">Qualifying Status</label>
           <select id="admin-filter-leaderboard-status" class="form-control" onchange="currentAdminLeaderboardPage = 1; renderAdminLeaderboard();">
             <option value="ALL">All Statuses</option>
-            <option value="PASSED">🟢 Passed Only</option>
-            <option value="FAILED">🔴 Failed Only</option>
+            <option value="PASSED">Passed Only</option>
+            <option value="FAILED">Failed Only</option>
           </select>
         </div>
         <div>
-          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">📅 Exam Date</label>
+          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">Exam Date</label>
           <input type="date" id="admin-leaderboard-date" class="form-control" onchange="currentAdminLeaderboardPage = 1; renderAdminLeaderboard();">
         </div>
         <div style="display: flex; align-items: flex-end; padding-bottom: 6px;">
@@ -3407,17 +3414,13 @@
 
   <!-- 8. Admin Feedback Tab (Well Structured & Arranged with KPI Cards, Category Filter, Inline Reply Modal & CSV Export) -->
   <div id="admin-sub-feedback-admin" class="admin-tab-body" style="display: none;">
-    <div class="rp-admin-hub-bar" role="tablist" aria-label="Support and Outlines views">
-      <button type="button" class="rp-admin-hub-btn active" data-admin-hub-target="feedback-admin" onclick="switchAdminTab('feedback-admin', null)"><i class="fa-solid fa-headset" aria-hidden="true"></i> Feedbacks &amp; Tickets</button>
-      <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="outline-replies" onclick="switchAdminTab('outline-replies', null)"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i> Outline Replies</button>
-    </div>
     <div class="card" style="border-top: 4px solid #0d9488;">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
         <div>
           <div style="display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: rgba(13,148,136,0.14); color: #0f766e; font-size: 10.5px; font-weight: 800; margin-bottom: 4px;">
             <i class="fa-solid fa-headset"></i> STUDENT HELP DESK &amp; SUPPORT TICKETS
           </div>
-          <h4 style="color: var(--secondary); margin: 0; font-size: 16.5px; font-weight: 800;">💁‍♂️ User Feedbacks, Technical Queries &amp; Resolution Desk</h4>
+          <h4 style="color: var(--secondary); margin: 0; font-size: 16.5px; font-weight: 800;">User Feedbacks, Technical Queries &amp; Resolution Desk</h4>
           <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Review student support tickets, send official mentor/admin responses, and track resolution rates.</p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -3453,11 +3456,11 @@
       <!-- Structured Filter Bar -->
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 14px; padding: 12px; background: var(--background); border-radius: 10px; border: 1px solid var(--border);">
         <div>
-          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">🔍 Search User / Ticket</label>
+          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">Search User / Ticket</label>
           <input type="text" id="admin-search-feedback" class="form-control" placeholder="Search user, message, or ID..." onclick="autoResetAdminFiltersOnSearch('admin-search-feedback')" onfocus="autoResetAdminFiltersOnSearch('admin-search-feedback')" oninput="autoResetAdminFiltersOnSearch('admin-search-feedback'); debounceAdminAction('feedbackSearch', () => { currentAdminFeedbackPage = 1; renderAdminFeedback(); }, 140);" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_admin_search_feedback">
         </div>
         <div>
-          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">🏷️ Query Category</label>
+          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">Query Category</label>
           <select id="admin-filter-feedback-category" class="form-control" onchange="currentAdminFeedbackPage = 1; renderAdminFeedback();">
             <option value="ALL">All Categories</option>
             <option value="Outline Query">Word Outline Requests</option>
@@ -3468,12 +3471,12 @@
           </select>
         </div>
         <div>
-          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">📌 Reply Status</label>
+          <label style="font-size: 11px; font-weight: 800; color: var(--text-muted); display: block; margin-bottom: 3px;">Reply Status</label>
           <select id="admin-filter-feedback-status" class="form-control" onchange="currentAdminFeedbackPage = 1; renderAdminFeedback()">
             <option value="ALL">All Statuses</option>
-            <option value="pending">⏳ Open / Pending Reply</option>
-            <option value="in_progress">🔄 In Progress</option>
-            <option value="replied">✅ Resolved &amp; Replied</option>
+            <option value="pending">Open / Pending Reply</option>
+            <option value="in_progress">In Progress</option>
+            <option value="replied">Resolved &amp; Replied</option>
           </select>
         </div>
       </div>
@@ -3491,9 +3494,9 @@
           <textarea id="adm-fb-reply-textarea" class="form-control" rows="2" placeholder="Write your official admin/instructor response for the student..." style="flex: 1; min-width: min(100%, 220px);"></textarea>
           <div style="display: flex; flex-direction: column; gap: 6px; min-width: 170px;">
             <select id="adm-fb-reply-status" class="form-control" style="font-size: 12px; min-height: 34px; margin: 0;">
-              <option value="Resolved">✅ Mark Resolved</option>
-              <option value="In Progress">🔄 Mark In Progress</option>
-              <option value="Open">⏳ Keep Open</option>
+              <option value="Resolved">Mark Resolved</option>
+              <option value="In Progress">Mark In Progress</option>
+              <option value="Open">Keep Open</option>
             </select>
             <button type="button" class="btn btn-primary" style="background: #0d9488; border-color: #0d9488;" onclick="submitAdminFeedbackInlineReply()">
               <i class="fa-solid fa-paper-plane"></i> Send Official Reply
@@ -3522,13 +3525,7 @@
 
       <!-- ADMIN SUBTAB 12: ONLINE OPERATIONS, BULK ONBOARDING, SHARING ALERTS & LIVE CLASSES -->
       <div id="admin-sub-enterprise-ops" class="admin-tab-body" style="display: none;">
-        <div class="rp-admin-hub-bar" role="tablist" aria-label="System, Ops and Logs views">
-          <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="logs" onclick="switchAdminTab('logs', null)"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Security &amp; Logs</button>
-          <button type="button" class="rp-admin-hub-btn active" data-admin-hub-target="enterprise-ops" onclick="switchAdminTab('enterprise-ops', null)"><i class="fa-solid fa-globe" aria-hidden="true"></i> Online Ops</button>
-          <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="power-suite" onclick="switchAdminTab('power-suite', null)"><i class="fa-solid fa-toolbox" aria-hidden="true"></i> Power Suite</button>
-        </div>
         <div class="section-subtab-bar" id="admin-enterprise-subtab-bar">
-          <span class="subtab-title-label"><i class="fa-solid fa-globe" style="color: var(--primary); margin-right: 4px;"></i> Online Ops Center:</span>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn active" data-sub="onboarding" onclick="switchAdminInnerSubtab('enterprise', 'onboarding')"><i class="fa-solid fa-file-csv"></i> Bulk CSV Onboarding</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="security" onclick="switchAdminInnerSubtab('enterprise', 'security')"><i class="fa-solid fa-shield-halved"></i> Sharing Alerts &amp; Sessions</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="live-classes" onclick="switchAdminInnerSubtab('enterprise', 'live-classes')"><i class="fa-solid fa-video"></i> Live Class Hub</button>
@@ -3834,20 +3831,20 @@
       </div>
     </div>
 
-    <!-- Clean Inner Workspace Switcher -->
+    <!-- Clean Single-Level Inner Workspace Tabs -->
     <div class="rp-books-admin-workspace-bar">
       <div class="rp-books-admin-tabs" role="tablist" aria-label="Book Store Admin Sections">
-        <button type="button" class="btn btn-sm btn-secondary rp-books-ws-btn" data-books-sec="form" onclick="switchAdminBooksSection('form', this)">
-          <i class="fa-solid fa-plus-circle"></i> 1. Add / Edit Book
+        <button type="button" class="rp-books-ws-btn is-active" data-books-sec="catalog" onclick="switchAdminBooksSection('catalog', this)">
+          <i class="fa-solid fa-book-open"></i> Published Catalog
         </button>
-        <button type="button" class="btn btn-sm btn-primary rp-books-ws-btn is-active" data-books-sec="catalog" onclick="switchAdminBooksSection('catalog', this)">
-          <i class="fa-solid fa-book-open"></i> 2. Published Catalog
+        <button type="button" class="rp-books-ws-btn" data-books-sec="form" onclick="switchAdminBooksSection('form', this)">
+          <i class="fa-solid fa-plus-circle"></i> Add / Edit Book
         </button>
-        <button type="button" class="btn btn-sm btn-secondary rp-books-ws-btn" data-books-sec="orders" onclick="switchAdminBooksSection('orders', this)">
-          <i class="fa-solid fa-truck-fast"></i> 3. Student Orders
+        <button type="button" class="rp-books-ws-btn" data-books-sec="orders" onclick="switchAdminBooksSection('orders', this)">
+          <i class="fa-solid fa-truck-fast"></i> Student Orders
         </button>
-        <button type="button" class="btn btn-sm btn-secondary rp-books-ws-btn" data-books-sec="coupons" onclick="switchAdminBooksSection('coupons', this)">
-          <i class="fa-solid fa-ticket"></i> 4. Book Coupons
+        <button type="button" class="rp-books-ws-btn" data-books-sec="coupons" onclick="switchAdminBooksSection('coupons', this)">
+          <i class="fa-solid fa-ticket"></i> Book Coupons
         </button>
       </div>
     </div>
@@ -3857,7 +3854,7 @@
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
         <div>
           <h4 style="margin: 0; color: var(--secondary); font-size: 15.5px; font-weight: 800; display: flex; align-items: center; gap: 8px;">
-            <i class="fa-solid fa-book-bookmark" style="color: #0d9488;"></i> 1. Publish / Edit Store Book
+            <i class="fa-solid fa-book-bookmark" style="color: #0d9488;"></i> Publish / Edit Store Book
           </h4>
           <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">
             Configure books as Physical Only, Virtual eBook Only, or Both Formats with independent pricing.
@@ -3994,7 +3991,7 @@
     <!-- SECTION 2: PUBLISHED BOOKS CATALOG -->
     <div id="admin-books-sec-catalog" class="card rp-books-admin-section" style="padding: 16px 18px; margin-bottom: 16px;">
       <div class="rp-books-section-toolbar">
-        <h4 style="margin: 0; font-size: 15px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-book-open" style="color:#0d9488;"></i> 2. Published Books Catalog</h4>
+        <h4 style="margin: 0; font-size: 15px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-book-open" style="color:#0d9488;"></i> Published Books Catalog</h4>
         <div class="rp-books-filter-controls">
           <input type="search" id="admin-books-catalog-search" class="form-control" placeholder="Search title, author, exam..." oninput="debounceAdminAction('booksCatalogSearch', () => filterAdminBooksCatalog(), 140)" style="min-width: 180px; max-width: 240px;" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" name="rp_q_admin_books_catalog_search">
           <select id="admin-books-catalog-format-filter" class="form-control" onchange="filterAdminBooksCatalog()" style="width: auto; min-width: 145px;">
@@ -4202,26 +4199,18 @@
 
   <!-- DEDICATED ADMIN SUBTAB: POWER SUITE (UNIQUE HELPER TOOLS — DUPLICATES LIVE IN THEIR OWN ADMIN TABS) -->
   <div id="admin-sub-power-suite" class="admin-tab-body" style="display: none;">
-    <div class="rp-admin-hub-bar" role="tablist" aria-label="System, Ops and Logs views">
-      <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="logs" onclick="switchAdminTab('logs', null)"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Security &amp; Logs</button>
-      <button type="button" class="rp-admin-hub-btn" data-admin-hub-target="enterprise-ops" onclick="switchAdminTab('enterprise-ops', null)"><i class="fa-solid fa-globe" aria-hidden="true"></i> Online Ops</button>
-      <button type="button" class="rp-admin-hub-btn active" data-admin-hub-target="power-suite" onclick="switchAdminTab('power-suite', null)"><i class="fa-solid fa-toolbox" aria-hidden="true"></i> Power Suite</button>
-    </div>
-    <div class="card" style="border-top: 4px solid var(--primary); padding: 18px 20px; margin-bottom: 16px;">
+    <div class="card" style="padding: 18px 20px; margin-bottom: 16px;">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--border);">
         <div>
-          <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--primary); margin-bottom: 2px;">
-            <i class="fa-solid fa-toolbox"></i> Extra Admin Helpers
-          </div>
           <h4 style="margin: 0; font-size: 16.5px; font-weight: 800; color: var(--secondary);">
-            Admin Power Suite
+            <i class="fa-solid fa-toolbox" style="color: var(--primary); margin-right: 6px;"></i>Admin Power Suite
           </h4>
           <p style="margin: 3px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
-            Only extra tools that are not already in other Admin tabs are shown here. <strong style="color:#059669;">Live Data</strong> tools read your real portal records; <strong style="color:#b45309;">Local Helper</strong> tools save notes or settings in your workspace.
+            Extra diagnostic, cleanup, quick-reply, holiday, and recovery tools not covered in other tabs.
           </p>
         </div>
       </div>
-      <div id="as-sheet-health-card" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #059669; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px;">
+      <div id="as-sheet-health-card" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
           <div>
             <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
@@ -4244,4 +4233,6 @@
       <div id="admin-power-suite-mount"></div>
     </div>
   </div>
+    </div><!-- /#rp-admin-workspace-main -->
+  </div><!-- /.rp-admin-workspace-shell -->
 </section>

@@ -11,7 +11,9 @@ import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermiss
 import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
 import { DEFAULT_LOGO_URL, SITE_NAME, _inFlightDashboardSyncPromise, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, closeAllOpenPortalModalsOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialPayloadHydrated, isMaterialPublishedAndVisible, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, rpWithActionLock, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
+import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { watchCloudSyncPromise } from '../utils/cloudSyncHelpers.ts';
+import { shouldDockStudentWorkspaceNav } from '../utils/navOrganizer.ts';
 import { ensurePortalDataArrays, initLearningTypingTutor, renderVideoCourseView } from './videoAndTutor.js';
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
 import { buildAlphabetBar, checkMaterialAccessPermissions, getUniversalUrl, initTypingTestWizard, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
@@ -69,10 +71,16 @@ export function setupAuthenticatedUI() {
       }
 
       portalState.isLaptopMenuUserHidden = false;
-      if (window.innerWidth >= 1024) {
+      if (shouldDockStudentWorkspaceNav({
+        viewportWidth: window.innerWidth,
+        isLaptopMenuUserHidden: portalState.isLaptopMenuUserHidden,
+        isImmersiveNavLocked: typeof window.isImmersiveNavLocked === 'function' ? window.isImmersiveNavLocked() : false,
+        activeTab: portalState.activeTab,
+        isAuthenticated: Boolean(portalState.currentUser),
+      })) {
         openAllDeviceNavMenu();
       } else {
-        closeAllDeviceNavMenu(true);
+        closeAllDeviceNavMenu(true, false);
       }
       
       const userName = portalState.currentUser.name || 'Learner';
@@ -607,9 +615,10 @@ export function computeUserPracticeStreakAndStats() {
       if (bestStreak < currentStreak) bestStreak = currentStreak;
 
       const storedBestKey = portalState.currentUser ? `rp_best_streak_${portalState.currentUser.userId}` : 'rp_best_streak_default';
-      const savedBest = parseInt(localStorage.getItem(storedBestKey) || '0') || 0;
+      let savedBest = 0;
+      try { savedBest = parseInt(localStorage.getItem(storedBestKey) || '0', 10) || 0; } catch (_lsReadErr) {}
       if (bestStreak > savedBest) {
-        localStorage.setItem(storedBestKey, String(bestStreak));
+        try { localStorage.setItem(storedBestKey, String(bestStreak)); } catch (_lsWriteErr) {}
         if (portalState.currentUser && portalState.currentUser.userId) {
           syncUserCloudStateToBackend({ bestStreak });
         }
@@ -695,25 +704,17 @@ export function renderDailyPracticeGoalUI() {
       if (welcomeStreakEl) welcomeStreakEl.innerText = String(streakStats.currentStreak);
       if (peakWpmEl) peakWpmEl.innerText = `${streakStats.peakWpm} WPM`;
 
-      // Student Batch Badge & Appointed Monitor Badge on Dashboard
-      const batchBadgeEl = document.getElementById('dash-user-batch-badge');
-      const batchNameEl = document.getElementById('dash-user-batch-name');
+      // Appointed Batch Monitor Badge on Dashboard
       const monitorBadgeEl = document.getElementById('dash-user-monitor-badge');
       const monitorTextEl = document.getElementById('dash-user-monitor-text');
-      if (batchBadgeEl && batchNameEl && portalState.currentUser) {
+      if (monitorBadgeEl && monitorTextEl && portalState.currentUser && typeof getUserMonitorBatchesList === 'function') {
         const uidKey = portalState.currentUser.userId || portalState.currentUser.mobile || '';
-        const userBatch = typeof getUserAssignedBatch === 'function' ? getUserAssignedBatch(uidKey, portalState.currentUser.batch || portalState.currentUser.Batch) : (portalState.currentUser.batch || portalState.currentUser.Batch || 'RP-Trial');
-        const displayBatch = String(userBatch || '').trim().toLowerCase() === 'rp-trail' ? 'RP-Trial' : (userBatch || 'RP-Trial');
-        batchNameEl.innerText = displayBatch;
-        batchBadgeEl.style.display = 'inline-flex';
-        if (monitorBadgeEl && monitorTextEl && typeof getUserMonitorBatchesList === 'function') {
-          const monitorBatches = getUserMonitorBatchesList(uidKey);
-          if (monitorBatches.length > 0) {
-            monitorTextEl.innerText = `Batch Monitor (${monitorBatches.join(', ')})`;
-            monitorBadgeEl.style.display = 'inline-flex';
-          } else {
-            monitorBadgeEl.style.display = 'none';
-          }
+        const monitorBatches = getUserMonitorBatchesList(uidKey);
+        if (monitorBatches.length > 0) {
+          monitorTextEl.innerText = `Batch Monitor (${monitorBatches.join(', ')})`;
+          monitorBadgeEl.style.display = 'inline-flex';
+        } else {
+          monitorBadgeEl.style.display = 'none';
         }
       }
 
@@ -1262,7 +1263,7 @@ export function renderDashboardOnboardingChecklist() {
                 </div>
                 <div style="font-size:11px; color:var(--text-muted); margin-top:2px; line-height:1.4;">${escapeHtml(st.description)}</div>
               </div>
-              ${st.done ? '' : `<button type="button" class="btn btn-sm btn-primary" style="align-self:flex-start; font-size:11px; padding:3px 10px; min-height:26px;" onclick="navigateTo('${escapeHtml(st.actionTarget)}', true, true)">${escapeHtml(st.actionLabel)}</button>`}
+              ${st.done ? '' : `<button type="button" class="btn btn-sm btn-primary" style="align-self:flex-start; font-size:11px; padding:3px 10px; min-height:26px;" onclick="navigateTo('${escapeJsSingleQuoteArg(st.actionTarget)}', true, true)">${escapeHtml(st.actionLabel)}</button>`}
             </div>
           `).join('')}
         </div>
@@ -1944,6 +1945,8 @@ export function filterHistoryByTimeframe(rawList, timeframe) {
 
 export function switchDashboardToppersTimeframe(timeframe) {
       currentToppersTimeframe = timeframe || 'today';
+      const tfSel = document.getElementById('toppers-timeframe-select');
+      if (tfSel && tfSel.value !== currentToppersTimeframe) tfSel.value = currentToppersTimeframe;
       ['today', 'weekly', 'alltime'].forEach(tf => {
         const btn = document.getElementById(`toppers-tf-btn-${tf}`);
         if (!btn) return;
@@ -2664,8 +2667,12 @@ export let _activeUserFeedbackStatusFilter = 'ALL';
 
 export function filterUserFeedbackStatus(status, btn) {
       _activeUserFeedbackStatusFilter = status || 'ALL';
+      const sel = document.getElementById('fb-status-filter-select');
+      if (sel && sel.value !== _activeUserFeedbackStatusFilter) {
+        sel.value = _activeUserFeedbackStatusFilter;
+      }
       const bar = document.getElementById('fb-status-filter-bar') || document.getElementById('fb-user-status-filter-bar');
-      if (bar && btn) {
+      if (bar && btn && btn.tagName === 'BUTTON') {
         bar.querySelectorAll('button').forEach(b => {
           b.className = 'btn btn-sm btn-secondary';
         });
@@ -2677,8 +2684,12 @@ export function filterUserFeedbackStatus(status, btn) {
 
 export function filterHelpAdminContactsRole(role, btn) {
       _activeHelpContactRoleFilter = role || 'ALL';
+      const sel = document.getElementById('help-contacts-role-select');
+      if (sel && sel.value !== _activeHelpContactRoleFilter) {
+        sel.value = _activeHelpContactRoleFilter;
+      }
       const bar = document.getElementById('help-contacts-role-filter-bar');
-      if (bar && btn) {
+      if (bar && btn && btn.tagName === 'BUTTON') {
         bar.querySelectorAll('button').forEach(b => {
           b.className = 'btn btn-sm btn-secondary';
         });
@@ -4152,7 +4163,7 @@ export function renderHomework() {
     const latestDate = availableDates[0] || '';
     const isTodayTarget = targetDate === todayStr;
     const latestBtnHtml = latestDate
-      ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11.5px; padding: 5px 10px;" onclick="window.selectHomeworkCalendarDate && window.selectHomeworkCalendarDate('${escapeHtml(latestDate)}')"><i class="fa-regular fa-calendar-check"></i> View Latest (${escapeHtml(_formatHomeworkDateLabel(latestDate))})</button>`
+      ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11.5px; padding: 5px 10px;" onclick="window.selectHomeworkCalendarDate && window.selectHomeworkCalendarDate('${escapeJsSingleQuoteArg(latestDate)}')"><i class="fa-regular fa-calendar-check"></i> View Latest (${escapeHtml(_formatHomeworkDateLabel(latestDate))})</button>`
       : '';
     emptyCard.innerHTML = `
       <div style="font-size: 13px; font-weight: 700; color: var(--secondary); display: flex; align-items: center; gap: 7px;">
@@ -5927,6 +5938,8 @@ export function autoResetAdminFiltersOnSearch(inputId) {
           }
           if (window._activeAdminBatchDiscussionCategory && window._activeAdminBatchDiscussionCategory !== 'ALL') {
             window._activeAdminBatchDiscussionCategory = 'ALL';
+            const fSel = document.getElementById('admin-batch-discussion-filter-select');
+            if (fSel && fSel.value !== 'ALL') fSel.value = 'ALL';
             document.querySelectorAll('#admin-batch-discussion-filter-bar button').forEach(btn => {
               const isAll = btn.getAttribute('data-bdisc-cat') === 'ALL';
               btn.className = isAll ? 'btn btn-sm btn-primary' : 'btn btn-sm btn-secondary';
@@ -6197,57 +6210,45 @@ export function setupDedicatedTabsAndMoveSections() {
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:10px; padding-top:12px; border-top:1px solid var(--border);">
               <div style="padding:10px 14px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
                 <div style="font-size:11px; font-weight:700; color:var(--text-muted);">Total Saved Words</div>
-                <div id="weak-vault-kpi-total" style="font-size:22px; font-weight:900; color:var(--secondary); font-variant-numeric:tabular-nums;">0</div>
+                <div id="weak-vault-kpi-total" style="font-size:21px; font-weight:800; color:var(--secondary); font-variant-numeric:tabular-nums;">0</div>
               </div>
-              <div style="padding:10px 14px; border-radius:10px; background:rgba(225,29,72,0.06); border:1px solid rgba(225,29,72,0.22);">
-                <div style="font-size:11px; font-weight:700; color:#be123c;">Needs Practice</div>
-                <div id="weak-vault-kpi-pending" style="font-size:22px; font-weight:900; color:#e11d48; font-variant-numeric:tabular-nums;">0</div>
+              <div style="padding:10px 14px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
+                <div style="font-size:11px; font-weight:700; color:var(--text-muted);">Needs Practice</div>
+                <div id="weak-vault-kpi-pending" style="font-size:21px; font-weight:800; color:#e11d48; font-variant-numeric:tabular-nums;">0</div>
               </div>
-              <div style="padding:10px 14px; border-radius:10px; background:rgba(217,119,6,0.07); border:1px solid rgba(217,119,6,0.25);">
-                <div style="font-size:11px; font-weight:700; color:#b45309;">Most Missed Word</div>
-                <div id="weak-vault-kpi-highest" style="font-size:15px; font-weight:900; color:#d97706; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px;">0</div>
+              <div style="padding:10px 14px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
+                <div style="font-size:11px; font-weight:700; color:var(--text-muted);">Most Missed Word</div>
+                <div id="weak-vault-kpi-highest" style="font-size:15px; font-weight:800; color:#d97706; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px;">0</div>
               </div>
-              <div style="padding:10px 14px; border-radius:10px; background:rgba(37,99,235,0.06); border:1px solid rgba(37,99,235,0.22);">
-                <div style="font-size:11px; font-weight:700; color:var(--primary);">Correct Repetitions</div>
-                <div id="weak-vault-kpi-accurate" style="font-size:22px; font-weight:900; color:var(--primary); font-variant-numeric:tabular-nums;">0</div>
+              <div style="padding:10px 14px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
+                <div style="font-size:11px; font-weight:700; color:var(--text-muted);">Correct Repetitions</div>
+                <div id="weak-vault-kpi-accurate" style="font-size:21px; font-weight:800; color:var(--primary); font-variant-numeric:tabular-nums;">0</div>
               </div>
-              <div style="padding:10px 14px; border-radius:10px; background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.22);">
-                <div style="font-size:11px; font-weight:700; color:#047857;">Mastered</div>
-                <div id="weak-vault-kpi-mastered" style="font-size:22px; font-weight:900; color:#059669; font-variant-numeric:tabular-nums;">0</div>
+              <div style="padding:10px 14px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
+                <div style="font-size:11px; font-weight:700; color:var(--text-muted);">Mastered</div>
+                <div id="weak-vault-kpi-mastered" style="font-size:21px; font-weight:800; color:#059669; font-variant-numeric:tabular-nums;">0</div>
               </div>
             </div>
           </div>
 
           <div class="card" style="padding:16px; display:flex; flex-direction:column; gap:12px;">
-
-            <div id="weak-vault-source-tabs" class="rp-segmented-bar" style="display:flex; flex-wrap:wrap; gap:6px; padding:6px; border-radius:11px; background:var(--background); border:1px solid var(--border);">
-              <button type="button" id="weak-vault-src-all" class="rp-segmented-btn active" onclick="window.setWeakVaultSourceTab('all')" style="flex:1; min-width:110px; justify-content:center;">
-                <i class="fa-solid fa-layer-group"></i> All Sources <span id="weak-vault-src-count-all" class="mono-num" style="margin-left:4px; font-weight:800;">(0)</span>
-              </button>
-              <button type="button" id="weak-vault-src-audio" class="rp-segmented-btn" onclick="window.setWeakVaultSourceTab('audio')" style="flex:1; min-width:120px; justify-content:center;">
-                <i class="fa-solid fa-headphones" style="color:#0284c7;"></i> Audio Dictation <span id="weak-vault-src-count-audio" class="mono-num" style="margin-left:4px; font-weight:800;">(0)</span>
-              </button>
-              <button type="button" id="weak-vault-src-pitman" class="rp-segmented-btn" onclick="window.setWeakVaultSourceTab('pitman')" style="flex:1; min-width:120px; justify-content:center;">
-                <i class="fa-solid fa-feather-pointed" style="color:#7c3aed;"></i> Pitman Shorthand <span id="weak-vault-src-count-pitman" class="mono-num" style="margin-left:4px; font-weight:800;">(0)</span>
-              </button>
-              <button type="button" id="weak-vault-src-typing" class="rp-segmented-btn" onclick="window.setWeakVaultSourceTab('typing')" style="flex:1; min-width:120px; justify-content:center;">
-                <i class="fa-solid fa-keyboard" style="color:#059669;"></i> Typing Test <span id="weak-vault-src-count-typing" class="mono-num" style="margin-left:4px; font-weight:800;">(0)</span>
-              </button>
-            </div>
-
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding-bottom:10px; border-bottom:1px solid var(--border);">
-              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-                <button type="button" id="weak-vault-filter-all" class="btn btn-primary btn-sm" onclick="window.setWeakVaultFilterMode('all')">All</button>
-                <button type="button" id="weak-vault-filter-pending" class="btn btn-secondary btn-sm" onclick="window.setWeakVaultFilterMode('pending')">Needs Practice</button>
-                <button type="button" id="weak-vault-filter-mastered" class="btn btn-secondary btn-sm" onclick="window.setWeakVaultFilterMode('mastered')">Mastered</button>
-              </div>
-              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; margin:0; white-space:nowrap;" title="Exclude common filler words like 'the', 'and', 'of' from the focus list">
-                  <input type="checkbox" id="weak-vault-hide-stopwords-chk" checked style="width:15px; height:15px; accent-color:var(--primary); cursor:pointer;" onchange="if(typeof window.toggleWeakVaultHideCommonWords==='function') window.toggleWeakVaultHideCommonWords(this.checked)">
-                  <span>Hide Common Words</span>
-                </label>
-                <input type="text" id="weak-vault-search-input" name="rp_q_weak_vault_search" class="form-control" placeholder="Search saved words..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" oninput="window.filterWeakOutlinesVaultUI()" style="width:220px; max-width:100%; min-height:36px; font-size:12.5px; margin:0;">
-              </div>
+            <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding-bottom:10px; border-bottom:1px solid var(--border);">
+              <input type="text" id="weak-vault-search-input" name="rp_q_weak_vault_search" class="form-control" placeholder="Search saved words..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" oninput="window.filterWeakOutlinesVaultUI()" style="flex:1 1 200px; min-width:min(100%, 160px); min-height:36px; font-size:12.5px; margin:0;">
+              <select id="weak-vault-source-select" class="form-control" aria-label="Filter saved words by source" onchange="window.setWeakVaultSourceTab(this.value)" style="width:auto; min-width:158px; min-height:36px; font-size:12px; font-weight:700; margin:0;">
+                <option value="all">All Sources (0)</option>
+                <option value="audio">Audio Dictation (0)</option>
+                <option value="pitman">Pitman Shorthand (0)</option>
+                <option value="typing">Typing Test (0)</option>
+              </select>
+              <select id="weak-vault-filter-select" class="form-control" aria-label="Filter saved words by status" onchange="window.setWeakVaultFilterMode(this.value)" style="width:auto; min-width:142px; min-height:36px; font-size:12px; font-weight:700; margin:0;">
+                <option value="all">All Statuses</option>
+                <option value="pending">Needs Practice</option>
+                <option value="mastered">Mastered</option>
+              </select>
+              <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; margin:0; white-space:nowrap;" title="Exclude common filler words like 'the', 'and', 'of' from the focus list">
+                <input type="checkbox" id="weak-vault-hide-stopwords-chk" checked style="width:15px; height:15px; accent-color:var(--primary); cursor:pointer;" onchange="if(typeof window.toggleWeakVaultHideCommonWords==='function') window.toggleWeakVaultHideCommonWords(this.checked)">
+                <span>Hide Common Words</span>
+              </label>
             </div>
 
             <div id="weak-vault-bulk-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; border-radius:9px; background:var(--background); border:1px solid var(--border);">
@@ -6485,29 +6486,19 @@ export function setupDedicatedTabsAndMoveSections() {
           </div>
 
           <div class="card" style="padding:18px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding-bottom:12px; border-bottom:1px solid var(--border); margin-bottom:14px;">
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button type="button" id="rev-tab-btn-all" class="btn btn-primary btn-sm" onclick="window.__cbtNotebookMode='all'; window.renderDedicatedCbtRevisionTab();">
-                  All Questions (0)
-                </button>
-                <button type="button" id="rev-tab-btn-flashcards" class="btn btn-secondary btn-sm" onclick="window.__cbtNotebookMode='flashcards'; window.renderDedicatedCbtRevisionTab();">
-                  Wrong Answers (0)
-                </button>
-                <button type="button" id="rev-tab-btn-unattempted" class="btn btn-secondary btn-sm" onclick="window.__cbtNotebookMode='unattempted'; window.renderDedicatedCbtRevisionTab();">
-                  Not Answered (0)
-                </button>
-                <button type="button" id="rev-tab-btn-bookmarks" class="btn btn-secondary btn-sm" onclick="window.__cbtNotebookMode='bookmarks'; window.renderDedicatedCbtRevisionTab();">
-                  Saved Bookmarks (0)
-                </button>
-              </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; flex:1 1 240px; max-width:100%;">
-                <input type="text" id="cbt-rev-search-input" name="rp_q_cbt_rev_search" class="form-control" placeholder="Search question or topic..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" oninput="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; flex:1 1 160px; min-width:min(100%, 160px);">
-                <select id="cbt-rev-srs-filter" class="form-control" onchange="window.renderDedicatedCbtRevisionTab()" style="min-height:34px; font-size:12px; flex:1 1 130px; min-width:min(100%, 130px); width:auto;">
-                  <option value="ALL">All Statuses</option>
-                  <option value="NEEDS_REVIEW">Needs Review</option>
-                  <option value="MASTERED">Mastered</option>
-                </select>
-              </div>
+            <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding-bottom:12px; border-bottom:1px solid var(--border); margin-bottom:14px;">
+              <input type="text" id="cbt-rev-search-input" name="rp_q_cbt_rev_search" class="form-control" placeholder="Search question or topic..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" oninput="window.renderDedicatedCbtRevisionTab()" style="min-height:36px; font-size:12.5px; flex:1 1 200px; min-width:min(100%, 160px); margin:0;">
+              <select id="cbt-rev-mode-select" class="form-control" aria-label="Filter saved MCQs by category" onchange="window.__cbtNotebookMode = this.value || 'all'; window.renderDedicatedCbtRevisionTab();" style="width:auto; min-width:170px; min-height:36px; font-size:12px; font-weight:700; margin:0;">
+                <option value="all">All Questions (0)</option>
+                <option value="flashcards">Wrong Answers (0)</option>
+                <option value="unattempted">Not Answered (0)</option>
+                <option value="bookmarks">Saved Bookmarks (0)</option>
+              </select>
+              <select id="cbt-rev-srs-filter" class="form-control" onchange="window.renderDedicatedCbtRevisionTab()" style="width:auto; min-width:142px; min-height:36px; font-size:12px; font-weight:700; margin:0;">
+                <option value="ALL">All Statuses</option>
+                <option value="NEEDS_REVIEW">Needs Review</option>
+                <option value="MASTERED">Mastered</option>
+              </select>
             </div>
             <div id="cbt-rev-bulk-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; border-radius:9px; background:var(--background); border:1px solid var(--border); margin-bottom:12px;">
               <label style="display:inline-flex; align-items:center; gap:7px; font-size:12px; font-weight:700; color:var(--secondary); cursor:pointer; margin:0;">

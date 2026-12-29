@@ -797,7 +797,7 @@ export function renderCbtTestCatalog() {
           ${cbtPerms.canView
             ? (() => {
                 const isCbtHydrating = Boolean(window.isPortalDataLoading) && !Boolean(t.Locked) && (!Array.isArray(t.questions) || t.questions.length === 0) && !t.remoteQuestionsUrl;
-                return `<button class="btn btn-primary btn-sm" ${isCbtHydrating ? 'data-rp-syncing="1"' : ''} style="width: 100%; font-size: 12px; padding: 8px 12px; margin-top: 4px; font-weight: 800;" onclick="startCbtMockTest('${escapeHtml(String(t.id || ''))}')">
+                return `<button class="btn btn-primary btn-sm" ${isCbtHydrating ? 'data-rp-syncing="1"' : ''} style="width: 100%; font-size: 12px; padding: 8px 12px; margin-top: 4px; font-weight: 800;" onclick="startCbtMockTest('${escapeJsSingleQuoteArg(String(t.id || ''))}')">
                   ${isCbtHydrating ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-desktop"></i> Start CBT Exam'}
                 </button>`;
               })()
@@ -4994,25 +4994,18 @@ window.renderDedicatedCbtRevisionTab = function() {
     const mode = window.__cbtNotebookMode || 'all';
     const totalAll = bookmarks.length + mistakes.length;
 
-    const bmBtn = document.getElementById('rev-tab-btn-bookmarks');
-    const fcBtn = document.getElementById('rev-tab-btn-flashcards');
-    const unBtn = document.getElementById('rev-tab-btn-unattempted');
-    const allBtn = document.getElementById('rev-tab-btn-all');
-    if (bmBtn) {
-      bmBtn.className = mode === 'bookmarks' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
-      bmBtn.textContent = `Saved Bookmarks (${bookmarks.length})`;
-    }
-    if (fcBtn) {
-      fcBtn.className = mode === 'flashcards' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
-      fcBtn.textContent = `Wrong Answers (${wrongOnly.length})`;
-    }
-    if (unBtn) {
-      unBtn.className = mode === 'unattempted' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
-      unBtn.textContent = `Not Answered (${unattemptedOnly.length})`;
-    }
-    if (allBtn) {
-      allBtn.className = mode === 'all' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
-      allBtn.textContent = `All Questions (${totalAll})`;
+    const modeSel = document.getElementById('cbt-rev-mode-select');
+    if (modeSel) {
+      const labels = {
+        all: `All Questions (${totalAll})`,
+        flashcards: `Wrong Answers (${wrongOnly.length})`,
+        unattempted: `Not Answered (${unattemptedOnly.length})`,
+        bookmarks: `Saved Bookmarks (${bookmarks.length})`
+      };
+      Array.from(modeSel.options).forEach((opt) => {
+        if (labels[opt.value]) opt.textContent = labels[opt.value];
+      });
+      if (modeSel.value !== mode) modeSel.value = mode;
     }
 
     const masteredCount = [...bookmarks, ...mistakes].filter(x => Number(x.srsIntervalDays || 1) >= 7).length;
@@ -5021,21 +5014,21 @@ window.renderDedicatedCbtRevisionTab = function() {
     const kpiStrip = document.getElementById('cbt-revision-kpi-strip');
     if (kpiStrip) {
       kpiStrip.innerHTML = `
-        <div style="padding:10px 14px; border-radius:10px; background:rgba(124,58,237,0.06); border:1px solid rgba(124,58,237,0.22);">
+        <div style="padding:10px 14px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
           <div style="font-size:11px; color:var(--text-muted); font-weight:700;">Saved Bookmarks</div>
-          <div style="font-size:21px; font-weight:900; color:#7c3aed; font-variant-numeric:tabular-nums;">${bookmarks.length}</div>
+          <div style="font-size:20px; font-weight:800; color:#7c3aed; font-variant-numeric:tabular-nums;">${bookmarks.length}</div>
         </div>
-        <div style="padding:10px 14px; border-radius:10px; background:rgba(225,29,72,0.06); border:1px solid rgba(225,29,72,0.22);">
+        <div style="padding:10px 14px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
           <div style="font-size:11px; color:var(--text-muted); font-weight:700;">Wrong Answers</div>
-          <div style="font-size:21px; font-weight:900; color:#e11d48; font-variant-numeric:tabular-nums;">${wrongOnly.length}</div>
+          <div style="font-size:20px; font-weight:800; color:#e11d48; font-variant-numeric:tabular-nums;">${wrongOnly.length}</div>
         </div>
-        <div style="padding:10px 14px; border-radius:10px; background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.28);">
+        <div style="padding:10px 14px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
           <div style="font-size:11px; color:var(--text-muted); font-weight:700;">Not Answered</div>
-          <div style="font-size:21px; font-weight:900; color:#d97706; font-variant-numeric:tabular-nums;">${unattemptedOnly.length}</div>
+          <div style="font-size:20px; font-weight:800; color:#d97706; font-variant-numeric:tabular-nums;">${unattemptedOnly.length}</div>
         </div>
-        <div style="padding:10px 14px; border-radius:10px; background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.22);">
+        <div style="padding:10px 14px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
           <div style="font-size:11px; color:var(--text-muted); font-weight:700;">Mastered / Review</div>
-          <div style="font-size:21px; font-weight:900; color:#059669; font-variant-numeric:tabular-nums;">${masteredCount} <span style="font-size:12px; color:#d97706; font-weight:800;">/ ${needsReviewCount}</span></div>
+          <div style="font-size:20px; font-weight:800; color:#059669; font-variant-numeric:tabular-nums;">${masteredCount} <span style="font-size:12px; color:#d97706; font-weight:700;">/ ${needsReviewCount}</span></div>
         </div>
       `;
     }

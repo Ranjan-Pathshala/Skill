@@ -80,13 +80,6 @@ function getBatchAdmissionStateClient(batchName) {
   return getBatchAdmissionStateFromMeta(batchName, metaMap);
 }
 
-function isBatchEnrollmentClosedClient(batchName) {
-  const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
-    ? window.rpBatchMetaMap
-    : ((portalState.globalData && portalState.globalData.batchMetaMap) || (portalState.adminData && portalState.adminData.batchMetaMap) || {});
-  return isBatchEnrollmentClosedFromMeta(batchName, metaMap);
-}
-
 function formatSpecialCoursesSummaryText(rawMods) {
   const effectiveKeys = resolvePlanAllowedModules(rawMods);
   if (effectiveKeys.length === 0) {
@@ -1885,6 +1878,10 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       if (typeof category === 'string' && category.trim()) {
         activeCategoryFilter = category.trim().toLowerCase();
       }
+      const typeSel = document.getElementById('rp-buy-plans-type-filter');
+      if (typeSel && typeSel.value !== activeCategoryFilter) {
+        typeSel.value = activeCategoryFilter;
+      }
       container.querySelectorAll('.rp-merged-plan-filter-btn').forEach((btn) => {
         btn.classList.toggle('is-active', btn.getAttribute('data-filter') === activeCategoryFilter);
       });
@@ -2146,7 +2143,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       <div id="rp-merged-plans-hub-container" class="rp-merged-plans-hub">
         <div class="rp-merged-plans-hero">
           <div style="position:relative; z-index:1;">
-            <div style="display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; background:rgba(255,255,255,0.18); padding:4px 10px; border-radius:8px; margin-bottom:7px;">
+            <div style="font-size:11px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; color:rgba(255,255,255,0.82); margin-bottom:5px;">
               <i class="fa-solid fa-crown"></i> Membership Passes &amp; Dedicated Batches
             </div>
             <h3 style="margin:0; font-size:19px; font-weight:900; color:#ffffff; letter-spacing:-0.01em;">
@@ -2155,20 +2152,6 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             <p style="margin:4px 0 0 0; font-size:12.5px; color:rgba(255,255,255,0.88);">
               Switch billing cycles, check which courses are available in each plan, and compare plans side-by-side below.
             </p>
-          </div>
-          <div class="rp-merged-plans-filter-bar" role="tablist" aria-label="Filter plans">
-            <button type="button" class="rp-merged-plan-filter-btn is-active" data-filter="all" onclick="window.filterMergedBuyPlansGrid('all')">
-              All (${totalShownCardsCount})
-            </button>
-            <button type="button" class="rp-merged-plan-filter-btn" data-filter="member" onclick="window.filterMergedBuyPlansGrid('member')">
-              <i class="fa-solid fa-crown"></i> Member (${totalMemberCount})
-            </button>
-            <button type="button" class="rp-merged-plan-filter-btn" data-filter="batch" onclick="window.filterMergedBuyPlansGrid('batch')">
-              <i class="fa-solid fa-graduation-cap"></i> Batches (${totalBatchCount})
-            </button>
-            <button type="button" class="rp-merged-plan-filter-btn" data-filter="free" onclick="window.filterMergedBuyPlansGrid('free')">
-              <i class="fa-solid fa-seedling"></i> Free (1)
-            </button>
           </div>
         </div>
         <div class="rp-merged-plans-body">
@@ -2179,6 +2162,12 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
                 <input type="search" id="rp-buy-plans-search" name="rp_q_buy_plans_search" class="form-control" placeholder="Search batches, member passes, included books or courses..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" oninput="window.filterMergedBuyPlansGrid()" />
               </div>
               <div class="rp-buy-plans-controls-right">
+                <select id="rp-buy-plans-type-filter" class="form-control rp-buy-plans-sort" aria-label="Filter plans by type" onchange="window.filterMergedBuyPlansGrid(this.value)">
+                  <option value="all">All Plans (${totalShownCardsCount})</option>
+                  <option value="member">Member Passes (${totalMemberCount})</option>
+                  <option value="batch">Batches (${totalBatchCount})</option>
+                  <option value="free">Free Tier (1)</option>
+                </select>
                 <select id="rp-buy-plans-sort" class="form-control rp-buy-plans-sort" onchange="window.filterMergedBuyPlansGrid()">
                   <option value="recommended">Sort: Recommended</option>
                   <option value="price-asc">Price: Low to High</option>
@@ -4465,15 +4454,17 @@ export function renderAdminPublishedPlansDirectory() {
     if (kpiPlanCountEl) kpiPlanCountEl.textContent = String(rows.length);
 
     dirMount.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-        <div>
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <div style="flex:1 1 280px; min-width:0;">
           <h4 style="margin:0; font-size:15px; color:var(--secondary);"><i class="fa-solid fa-table-list" style="color:var(--primary);"></i> Uploaded / Published Plans Directory (${rows.length})</h4>
           <p style="margin:3px 0 0 0; font-size:12px; color:var(--text-muted);">View every saved Member Main Plan &amp; Batch Plan, attached Monthly / Quarterly / Annual cycles, included batches, and click <strong>Edit</strong> or <strong>Delete</strong> directly.</p>
         </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-          <button type="button" class="btn btn-sm ${_adminPublishedPlansFilter === 'all' ? 'btn-primary' : 'btn-secondary'}" onclick="window.filterAdminPublishedPlansDir('all')">All (${rows.length})</button>
-          <button type="button" class="btn btn-sm ${_adminPublishedPlansFilter === 'member' ? 'btn-primary' : 'btn-secondary'}" onclick="window.filterAdminPublishedPlansDir('member')">Member (${memberCount})</button>
-          <button type="button" class="btn btn-sm ${_adminPublishedPlansFilter === 'batch' ? 'btn-primary' : 'btn-secondary'}" onclick="window.filterAdminPublishedPlansDir('batch')">Batches (${batchCount})</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <select id="admin-published-plans-filter-select" class="form-control rp-inline-toolbar-select" aria-label="Filter Published Plans" onchange="window.filterAdminPublishedPlansDir(this.value)">
+            <option value="all" ${_adminPublishedPlansFilter === 'all' ? 'selected' : ''}>All Plans (${rows.length})</option>
+            <option value="member" ${_adminPublishedPlansFilter === 'member' ? 'selected' : ''}>Member (${memberCount})</option>
+            <option value="batch" ${_adminPublishedPlansFilter === 'batch' ? 'selected' : ''}>Batches (${batchCount})</option>
+          </select>
         </div>
       </div>
       ${filtered.length > 0 ? `
@@ -5442,7 +5433,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
             <p style="margin:3px 0 0 0; font-size:12.5px; color:var(--text-muted);">Manage published Member &amp; Batch fee plans, billing cycles, UPI/QR settings, promo coupons, and student payment approvals.</p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <span style="font-size:11px; font-weight:800; padding:4px 9px; border-radius:8px; background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.35); color:#047857; white-space:nowrap;">📲 Manual UPI / QR (Free)</span>
+            <span style="font-size:11.5px; font-weight:700; color:#047857; white-space:nowrap;"><i class="fa-solid fa-qrcode"></i> Manual UPI / QR</span>
             <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap;" onclick="window.renderAdminFeesManager(true)"><i class="fa-solid fa-arrows-rotate"></i> Refresh Fee Data</button>
           </div>
         </div>
@@ -5471,12 +5462,11 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
         </div>
 
         <div class="section-subtab-bar rp-fee-subtabs-nowrap" id="admin-fee-inner-subtab-bar" style="margin:0;">
-          <span class="subtab-title-label" style="white-space:nowrap;">💳 Fee Workspace:</span>
-          <button type="button" class="section-subtab-btn ${activeFeeTab === 'approvals' ? 'active' : ''}" data-fee-sub="approvals" onclick="window.switchAdminFeeSectionTab('approvals')">⏳ Approvals &amp; Published (${pendingRows.length} pending)</button>
-          <button type="button" class="section-subtab-btn ${activeFeeTab === 'plans' ? 'active' : ''}" data-fee-sub="plans" onclick="window.switchAdminFeeSectionTab('plans')">👑 Member &amp; Batch Plans</button>
-          <button type="button" class="section-subtab-btn ${activeFeeTab === 'upi' ? 'active' : ''}" data-fee-sub="upi" onclick="window.switchAdminFeeSectionTab('upi')">📲 UPI QR &amp; Coupons</button>
-          <button type="button" class="section-subtab-btn ${activeFeeTab === 'ledger' ? 'active' : ''}" data-fee-sub="ledger" onclick="window.switchAdminFeeSectionTab('ledger')">🧾 Complete Fee Ledger</button>
-          <button type="button" class="section-subtab-btn ${activeFeeTab === 'all' ? 'active' : ''}" data-fee-sub="all" onclick="window.switchAdminFeeSectionTab('all')">🌐 Show All</button>
+          <button type="button" class="section-subtab-btn ${activeFeeTab === 'approvals' ? 'active' : ''}" data-fee-sub="approvals" onclick="window.switchAdminFeeSectionTab('approvals')"><i class="fa-solid fa-clock-rotate-left"></i> Approvals (${pendingRows.length} pending)</button>
+          <button type="button" class="section-subtab-btn ${activeFeeTab === 'plans' ? 'active' : ''}" data-fee-sub="plans" onclick="window.switchAdminFeeSectionTab('plans')"><i class="fa-solid fa-layer-group"></i> Plans &amp; Batches</button>
+          <button type="button" class="section-subtab-btn ${activeFeeTab === 'upi' ? 'active' : ''}" data-fee-sub="upi" onclick="window.switchAdminFeeSectionTab('upi')"><i class="fa-solid fa-qrcode"></i> UPI QR &amp; Coupons</button>
+          <button type="button" class="section-subtab-btn ${activeFeeTab === 'ledger' ? 'active' : ''}" data-fee-sub="ledger" onclick="window.switchAdminFeeSectionTab('ledger')"><i class="fa-solid fa-receipt"></i> Fee Ledger</button>
+          <button type="button" class="section-subtab-btn ${activeFeeTab === 'all' ? 'active' : ''}" data-fee-sub="all" onclick="window.switchAdminFeeSectionTab('all')"><i class="fa-solid fa-table-cells"></i> Show All</button>
         </div>
 
         <!-- Pending Student Payment Queue -->
