@@ -17,7 +17,7 @@ export function rpSanitizeUrl(url: unknown): string {
   if (!raw) return '';
   if (/^(javascript|data:text\/html|data:image\/svg|vbscript):/i.test(raw)) return '';
   if (raw.startsWith('//')) return '';
-  if (/^(https?:\/\/|\/(?!\/)|#|mailto:|tel:|upi:\/\/|blob:|data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon);|data:audio\/|data:application\/pdf)/i.test(raw)) {
+  if (/^(https?:\/\/|\/(?!\/)|\.\.?\/|#|mailto:|tel:|upi:\/\/|blob:|data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon);|data:audio\/|data:application\/pdf)/i.test(raw)) {
     return raw;
   }
   return '';

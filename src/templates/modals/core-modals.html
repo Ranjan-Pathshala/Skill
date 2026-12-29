@@ -229,6 +229,29 @@
         </div>
       </div>
 
+      <div id="ghost-race-live-banner" class="hidden" style="display:flex; flex-direction:column; gap:6px; padding:8px 14px; background:linear-gradient(135deg, rgba(15,23,42,0.96), rgba(30,41,59,0.96)); border-bottom:1px solid rgba(56,189,248,0.28); color:#f8fafc; font-size:11.5px; flex-shrink:0;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:8px; font-weight:800;">
+            <span style="color:#38bdf8;"><i class="fa-solid fa-flag-checkered"></i> Ghost Race:</span>
+            <span id="ghost-race-opponent-label">You vs. Opponent</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="mono-num">You: <strong id="ghost-race-your-wpm" style="color:#34d399;">0</strong> WPM</span>
+            <span class="mono-num">Pace: <strong id="ghost-race-opp-wpm" style="color:#fbbf24;">45</strong> WPM</span>
+            <span id="ghost-race-lead-badge" class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300">Ready — start typing</span>
+            <button type="button" onclick="if(typeof stopBatchmateGhostRace==='function') stopBatchmateGhostRace()" aria-label="Hide Ghost Race" style="background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.2); color:#e2e8f0; border-radius:6px; padding:1px 7px; font-size:10px; font-weight:700; cursor:pointer;">Hide</button>
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div style="background:rgba(255,255,255,0.12); height:5px; border-radius:999px; overflow:hidden;" title="Your progress">
+            <div id="ghost-race-your-bar" style="width:0%; height:100%; background:#34d399; transition:width 0.35s ease;"></div>
+          </div>
+          <div style="background:rgba(255,255,255,0.12); height:5px; border-radius:999px; overflow:hidden;" title="Opponent ghost pace">
+            <div id="ghost-race-opp-bar" style="width:0%; height:100%; background:#fbbf24; transition:width 0.35s ease;"></div>
+          </div>
+        </div>
+      </div>
+
       <div id="modal-hindi-keymap-overlay" style="display: none; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0;"></div>
 
       <!-- Full-Screen Exclusive Animated Shorthand Reading Time Overlay (Nothing else shown while active) -->

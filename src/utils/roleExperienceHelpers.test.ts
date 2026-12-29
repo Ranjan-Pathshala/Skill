@@ -8,6 +8,7 @@ import {
   getPermissionPresetConfig,
   pickRecommendedDrill,
   computeAdminInboxSummary,
+  computePendingInboxCountsFromSources,
 } from './roleExperienceHelpers.ts';
 
 test('selectSinglePriorityBanner picks strictly the highest-priority visible banner', () => {
@@ -107,4 +108,54 @@ test('computeAdminInboxSummary accurately separates paid vs trial and totals act
   assert.equal(summary.trialCount, 1);
   assert.equal(summary.totalActionItems, 10);
   assert.equal(summary.activeBatches, 5);
+});
+
+test('computePendingInboxCountsFromSources accurately counts feeLedger, AdminResponse tickets, outlines, batches & live tests', () => {
+  const counts = computePendingInboxCountsFromSources({
+    feeLedger: [
+      { Status: 'Pending Verification' },
+      { Status: 'Submitted' },
+      { Status: 'Approved' },
+    ],
+    bookOrders: [
+      { Status: 'PENDING' },
+      { Status: 'SHIPPED' },
+      { Status: 'REFUND_REQUESTED' },
+    ],
+    feedback: [
+      { TicketStatus: 'Open', AdminResponse: '-' },
+      { TicketStatus: 'In Progress', AdminResponse: 'Checking UTR' },
+      { TicketStatus: 'Resolved', AdminResponse: 'Done' },
+      { TicketStatus: 'Open', AdminResponse: 'Replied by Staff' },
+    ],
+    outlineRequests: [
+      { status: 'Pending', answerNote: '' },
+      { status: 'Answered', answerNote: 'Draw upward R' },
+    ],
+    batches: ['SSC-2026', 'High-Court'],
+    liveTests: [{ id: 'LT1' }],
+  });
+
+  assert.equal(counts.pendingFees, 2);
+  assert.equal(counts.pendingOrders, 2);
+  assert.equal(counts.openTickets, 2);
+  assert.equal(counts.pendingOutlines, 1);
+  assert.equal(counts.activeBatches, 2);
+  assert.equal(counts.liveTests, 1);
+});
+
+test('computeAdminInboxSummary recognizes Batches array and SubscriptionPlan fields', () => {
+  const summary = computeAdminInboxSummary({
+    users: [
+      { UserID: 'SA1', Role: 'superadmin', Batches: ['B1'] },
+      { UserID: 'U1', Role: 'user', Batches: ['B1', 'B2'], SubscriptionPlan: 'Batch Pro' },
+      { UserID: 'U2', Role: 'user', Batches: [], SubscriptionPlan: 'RP-Trial' },
+      { UserID: 'U3', Role: 'user', Batch: 'SSC-100' },
+    ],
+    activeBatches: 2,
+  });
+  assert.equal(summary.totalUsers, 4);
+  assert.equal(summary.paidCount, 2);
+  assert.equal(summary.trialCount, 1);
+  assert.equal(summary.activeBatches, 2);
 });

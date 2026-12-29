@@ -2216,6 +2216,8 @@ export function filterAdminBookOrders() {
   if (typeof window.__rpSyncCompleteOpsPack === 'function') {
     window.setTimeout(() => window.__rpSyncCompleteOpsPack(), 40);
   }
+  if (typeof window.__rpReapplyAdminPiiMask === 'function') window.__rpReapplyAdminPiiMask();
+  if (typeof window.__rpSyncAdminEnhancements === 'function') window.__rpSyncAdminEnhancements();
 }
 window.filterAdminBookOrders = filterAdminBookOrders;
 
@@ -2754,6 +2756,7 @@ export async function renderAdminBooksManager(silentBackground = false) {
   filterAdminBookOrders();
   renderAdminBookCouponBooksChecklist([]);
   renderAdminBookCouponsTable();
+  if (typeof window.__rpSyncAdminEnhancements === 'function') window.__rpSyncAdminEnhancements();
 }
 
 export function editAdminBook(bookId) {

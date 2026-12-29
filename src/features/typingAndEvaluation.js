@@ -8,7 +8,7 @@ import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { buildComparisonHeatmapHtml, countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI, renderDashboardUI, streamRenderCardsToContainer, updateTypingWizardStepPills } from './dashboardAndProfile.js';
 import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, acquireMaterialOpenLock, apiCall, filterRecordsForCurrentUser, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialPublishedAndVisible, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, releaseMaterialOpenLock, renderGlobalWatermark, resolveOrHydrateMaterialRecord, saveFastPortalCache, showToast } from './apiAndCore.js';
-import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
+import { escapeHtml, formatHumanReadableDate, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { configureActiveTestModalChrome, getActiveEvaluationRules, getScheduledLiveTestsList, openPdfModal, stopExamHallSynth, triggerRuleReadingTimeBeforeTest } from './mediaAndDictation.js';
@@ -5440,10 +5440,15 @@ export function getUniversalUrl(url, type = 'default') {
         videoId = processedUrl.split('shorts/')[1]?.split('?')[0];
       }
       if (videoId) {
-        if (type === 'image') {
-          return `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+        const rawTrim = String(videoId).trim();
+        const cleanId = rawTrim.split(/[/?#&]/)[0];
+        if (!/^[A-Za-z0-9_-]{6,20}$/.test(cleanId)) {
+          return type === 'image' ? DEFAULT_LOGO_URL : '';
         }
-        return `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&enablejsapi=1&modestbranding=1&rel=0&iv_load_policy=3`;
+        if (type === 'image') {
+          return `https://img.youtube.com/vi/${cleanId}/hqdefault.jpg`;
+        }
+        return `https://www.youtube-nocookie.com/embed/${cleanId}?autoplay=1&enablejsapi=1&modestbranding=1&rel=0&iv_load_policy=3`;
       }
     }
 
@@ -5460,7 +5465,11 @@ export function getUniversalUrl(url, type = 'default') {
       }
     }
 
-    return processedUrl;
+    const safeFinal = rpSanitizeUrl(processedUrl);
+    if (!safeFinal) {
+      return type === 'image' ? DEFAULT_LOGO_URL : '';
+    }
+    return safeFinal;
   }
 
 export function closeModal() {
@@ -6099,6 +6108,7 @@ export async function submitStenoTest(event) {
   if (pausedOverlayEl) pausedOverlayEl.remove();
 
   if (portalState.testTimerInterval) clearInterval(portalState.testTimerInterval);
+  if (typeof window.stopBatchmateGhostRace === 'function') window.stopBatchmateGhostRace();
   if (typeof stopExamHallSynth === 'function') stopExamHallSynth();
   if (typeof toggleMobileExamFocusMode === 'function') toggleMobileExamFocusMode();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -9201,9 +9211,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       fullPassageWords: fullPassageWordsOriginalCount,
       explicitTargetWords: compHasExplicitWordLimit ? (compPolicy.adminMinLimit || fullPassageWordsOriginalCount) : 0
     });
-    const scCompletionPct = completionSummary.completionPct;
     const scCompletionLabel = completionSummary.completionLabel;
-    const scTargetPassageWords = completionSummary.targetPassageWords;
     window._lastEvaluatedSheetExportData.completionRatePct = completionSummary.completionPct.toFixed(1);
     const scReconciled = reconcileScorecardErrors({
       fullMistakes: fullMistakesVal,
@@ -9873,7 +9881,6 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
   const correctList = Array.isArray(details.correctWords) ? details.correctWords : [];
   const multiMistakeList = (Array.isArray(details.multiMistakeWords) ? details.multiMistakeWords : [])
     .filter((mm) => Array.isArray(mm && mm.skippedLabels) && mm.skippedLabels.length > 0);
-  const totalMistakeItems = sections.reduce((acc, s) => acc + s.items.filter((it) => !it.isSecondaryOnly).length, 0);
 
   const nonZeroSections = sections.filter(sec => sec.items.length > 0);
   const zeroSections = sections.filter(sec => sec.items.length === 0);

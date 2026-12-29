@@ -6,7 +6,7 @@
 
 import { portalState } from '../core/state.ts';
 import { onDomReady } from '../core/domReady.ts';
-import { escapeHtml, formatHumanReadableDate, formatLocalDate } from '../utils/formatting.ts';
+import { escapeHtml, formatHumanReadableDate, formatLocalDate, rpSanitizeUrl } from '../utils/formatting.ts';
 import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCouponTargetBatches, normalizePlanIncludedBooks } from '../utils/feeMath.ts';
 import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchEnrollmentClosedFromMeta, resolvePlanAllowedModules } from '../utils/permissions.ts';
@@ -5119,6 +5119,8 @@ export function renderAdminLedgerRowsOnly() {
         </tr>
       `;
     }).join('');
+    if (typeof window.__rpReapplyAdminPiiMask === 'function') window.__rpReapplyAdminPiiMask();
+    if (typeof window.__rpSyncAdminEnhancements === 'function') window.__rpSyncAdminEnhancements();
   }
 if (typeof window !== 'undefined') {
   window.renderAdminLedgerRowsOnly = renderAdminLedgerRowsOnly;
@@ -5364,8 +5366,6 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
           `;
         }).join('')
       : `<tr><td colspan="7" style="text-align:center; padding:16px; color:var(--text-muted); font-size:12.5px;">No pending student UPI verifications right now.</td></tr>`;
-
-    const qrPreviewSrc = cfg.qrImageUrl || buildQrCodeImgSrc(cfg, buildUpiPaymentLink(cfg.upiId, cfg.payeeName, 0, 'RP Skill'));
 
     window.switchAdminFeeSectionTab = function (sectionKey, _bypassUnsavedGuard = false) {
       const nextKey = sectionKey || 'approvals';
@@ -5820,14 +5820,7 @@ window.adminVerifyFeePayment = async function (receiptNo, decision, reasonInputI
     });
   };
 
-if (typeof window.rpSanitizeUrl !== 'function') {
-    window.rpSanitizeUrl = function (rawUrl) {
-      const s = String(rawUrl || '').trim();
-      if (!s) return '#';
-      if (/^https?:\/\//i.test(s) || s.startsWith('/')) return s;
-      return '#';
-    };
-  }
+window.rpSanitizeUrl = rpSanitizeUrl;
 
 
 

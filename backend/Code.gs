@@ -2059,10 +2059,10 @@ function verifyUserPassword(plainPassword, storedPassword) {
     var parts = stored.split('$');
     if (parts.length !== 3) return false;
     var expected = hashPasswordWithSalt(raw, parts[1]);
-    return expected === stored;
+    return timingSafeEqualStr_(expected, stored);
   }
   // Legacy plaintext compatibility (upgraded transparently on login)
-  return raw === stored;
+  return timingSafeEqualStr_(raw, stored);
 }
 
 function getSecureTelegramBotToken() {
@@ -2622,7 +2622,8 @@ function getScriptLocalDate() {
 
 function formatDriveUrl(url) {
   if (!url || String(url).trim() === '' || String(url).trim() === '-') return '-';
-  var strUrl = String(url).trim();
+  var strUrl = String(url).replace(/[\u0000-\u001F\u007F]/g, '').trim();
+  if (/^(javascript|vbscript|data:text\/html|data:image\/svg)/i.test(strUrl)) return '';
   
   if (strUrl.indexOf('drive.google.com') !== -1 && strUrl.indexOf('/folders/') === -1) {
     var openMatch = strUrl.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/);
@@ -6899,11 +6900,7 @@ function handleForgetPassword(payload) {
           success: true,
           otpSent: true,
           mfaRequired: true,
-          emailSent: otpEmailSent,
-          mobileOtpRequired: false,
-          userId: user.UserID,
-          email: email,
-          message: '6-digit Password Reset OTP has been sent to ' + email + '. Please check your email inbox to reset your password.'
+          message: 'If an account matches that Email and 10-digit Mobile combination, a 6-digit Password Reset OTP has been dispatched.'
         };
       }
 
@@ -13438,9 +13435,8 @@ function handleGetDriveFileBase64(payload) {
   if (!isStaffCaller) {
     try {
       authCacheRef = DbConnectionManager.getCache();
-      var rawAuthSig = String(callerUid || 'anon') + '|' + String(fileId || rawUrl).slice(0, 180) + '|' + String((payload && payload.bookId) || '') + '|' + (payload && payload.isBookSample ? '1' : '0');
-      var digestBytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, rawAuthSig);
-      authCacheKey = 'FILE_AUTH_OK_' + Utilities.base64EncodeWebSafe(digestBytes).replace(/=+$/, '');
+      var rawAuthSig = String(callerUid || 'anon') + '|' + String(fileId || rawUrl) + '|' + String((payload && payload.bookId) || '') + '|' + (payload && payload.isBookSample ? '1' : '0');
+      authCacheKey = 'FILE_AUTH_OK_' + computeSha256Hex(rawAuthSig).slice(0, 40);
     } catch (_acErr) { authCacheKey = ''; }
   }
   var authAlreadyCached = Boolean(authCacheRef && authCacheKey && authCacheRef.get(authCacheKey) === '1');
@@ -14325,10 +14321,18 @@ function handleVerifyMfaOtp(payload) {
       try {
         var pending = JSON.parse(pendingRaw);
         var pendFailKey = 'OTP_FAIL_MFA_' + pending.userId;
-        var expectedOtp = String(cache.get('MFA_OTP_' + pending.userId) || pending.otpCode || '').trim();
+        var expectedOtp = String(cache.get('MFA_OTP_' + pending.userId) || '').trim();
         if (!code || !expectedOtp || !timingSafeEqualStr_(expectedOtp, code)) {
           var pTries = (parseInt(cache.get(pendFailKey) || '0', 10) || 0) + 1;
           if (pTries >= 5) {
+            try {
+              pending.otpCode = '';
+              var clearedPendingJson = JSON.stringify(pending);
+              var clearPendingBatch = {};
+              clearPendingBatch['PENDING_SIGNUP_' + pending.userId] = clearedPendingJson;
+              clearPendingBatch['PENDING_SIGNUP_EMAIL_' + pending.email] = clearedPendingJson;
+              cache.putAll(clearPendingBatch, 600);
+            } catch (_clrPendErr) {}
             cache.removeAll(['MFA_OTP_' + pending.userId, 'MOB_OTP_' + pending.userId, pendFailKey]);
             return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
           }
@@ -15696,17 +15700,14 @@ function handleGetBatchGroupMessages(payload) {
     ? String(payload.userId || payload._verifiedUserId || '').trim()
     : String(payload._verifiedUserId || '').trim();
 
-  if (verifiedRole === 'admin') {
-    var bgmAdminScope = resolveCallerAdminScopeFromPayload_(payload);
-    if (bgmAdminScope.isRestricted) {
-      batchGroupMessages = batchGroupMessages.filter(function(m) {
-        var msgBatch = String(m.batchName || m.batch || 'RP-Trail').trim();
-        return msgBatch.toLowerCase() === 'all_batches' || isBatchAllowedForRestrictedAdminServer_(bgmAdminScope, msgBatch);
-      });
-    }
+  var msgRestrictedScope = verifiedRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : null;
+  if (msgRestrictedScope && msgRestrictedScope.isRestricted) {
+    batchGroupMessages = batchGroupMessages.filter(function(m) {
+      var msgBatch = String(m.batchName || m.batch || 'RP-Trail').trim();
+      return msgBatch.toLowerCase() === 'all_batches' || isBatchAllowedForRestrictedAdminServer_(msgRestrictedScope, msgBatch);
+    });
   }
   var msgCallerBatchesLower = [];
-  var msgRestrictedScope = verifiedRole === 'admin' ? resolveCallerAdminScopeFromPayload_(payload) : null;
   if (!isVerifiedStaff) {
     if (!reqUserId) {
       batchGroupMessages = [];
@@ -27306,7 +27307,13 @@ function handleSaveBook(payload) {
     rawCoverUrl = offloadBase64ImageToDrive_(rawCoverUrl, 'Book_Covers', 'BookCover');
   }
   var resolvedSaveCover = formatDriveUrl(rawCoverUrl) || '';
+  if (rawCoverUrl && rawCoverUrl !== '-' && !resolvedSaveCover) {
+    return { success: false, message: 'Invalid or unsafe cover image URL scheme.' };
+  }
   var resolvedSaveVirt = formatDriveUrl(rawVirtUrl) || '';
+  if (rawVirtUrl && rawVirtUrl !== '-' && !resolvedSaveVirt) {
+    return { success: false, message: 'Invalid or unsafe eBook PDF URL scheme.' };
+  }
   var newRowObj = {
     'BookID': bid,
     'Title': title,
@@ -27454,7 +27461,7 @@ function handleSubmitBookOrder(payload) {
   var city = sanitizeInput(String(payload.city || payload.shippingCity || '').trim());
   if (!city && shippingAddr.indexOf(',') !== -1) {
     var addrParts = shippingAddr.split(',');
-    city = String(addrParts[addrParts.length - 1] || '').trim();
+    city = sanitizeInput(String(addrParts[addrParts.length - 1] || '').trim());
   }
   var pincode = String(payload.pincode || payload.shippingPincode || '').replace(/\D/g, '').slice(0, 6);
   if (needsShipping && (!shippingAddr || !/^[1-9][0-9]{5}$/.test(pincode))) {
@@ -28798,8 +28805,10 @@ function handleStaffCheckInOut(payload) {
 
   var actionType = String(payload.shiftAction || payload.type || 'checkin').toLowerCase().trim();
   var workMode = normalizeStaffWorkModeServer_(payload.workMode || assignedWorkMode || 'WFH');
-  var shiftTag = String(payload.shiftTag || 'General Shift').trim().slice(0, 60);
-  var notes = String(payload.notes || payload.workSummary || '').trim().slice(0, 220);
+  var shiftTag = sanitizeInput(String(payload.shiftTag || 'General Shift').trim().slice(0, 60));
+  var rawNotes = String(payload.notes || payload.workSummary || '').trim().slice(0, 220);
+  var notes = rawNotes ? sanitizeInput(rawNotes) : '';
+  staffName = sanitizeInput(staffName);
 
   var now = new Date();
   var nowIso = now.toISOString();
@@ -28824,7 +28833,7 @@ function handleStaffCheckInOut(payload) {
     var cols = getStaffAttendanceColMap_(data.length > 0 ? data[0] : []);
 
     if (actionType === 'checkout') {
-      if (!notes || notes.length < 3) {
+      if (!rawNotes || rawNotes.length < 3) {
         return { success: false, message: 'Please enter a brief Daily Work Summary / Output before checking out.' };
       }
       for (var r = data.length - 1; r >= 1; r--) {

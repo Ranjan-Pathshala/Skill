@@ -25,14 +25,6 @@ export interface RbacUserLike {
   preferences?: Record<string, unknown>;
 }
 
-export const ROLE_RANK: Readonly<Record<PortalRole, number>> = {
-  guest: 0,
-  user: 1,
-  member: 2,
-  admin: 3,
-  superadmin: 4,
-};
-
 /**
  * Superadmin-exclusive server & UI capabilities.
  * Regular admins cannot elevate roles, edit system maintenance/keys, purge data, or change student tab locks.

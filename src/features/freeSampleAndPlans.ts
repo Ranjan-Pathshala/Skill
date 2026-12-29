@@ -8,6 +8,7 @@ import {
   evaluateSampleTypingAttempt,
   type SampleTypingLanguage,
 } from '../utils/freeSampleTyping.ts';
+import { escapeHtmlAttr as escapePlain } from '../utils/htmlSafe.ts';
 
 let activeLanguage: SampleTypingLanguage = 'english';
 let remainingSeconds = FREE_SAMPLE_DURATION_SECONDS;
@@ -26,14 +27,6 @@ function stopTimer(): void {
 
 function getEl<T extends HTMLElement = HTMLElement>(id: string): T | null {
   return document.getElementById(id) as T | null;
-}
-
-function escapePlain(str: string): string {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function renderPassagePreview(typedValue: string): void {

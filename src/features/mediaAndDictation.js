@@ -5456,9 +5456,6 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         const normalizedVidInfo = normalizeUniversalSourceUrl(cleanRawUrl, 'video');
         let url = normalizedVidInfo.normalizedUrl || cleanRawUrl;
       let mediaHtml = '';
-      const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function'
-        ? window.buildYouTubeClipQueryParams(clipCfg.startSec, clipCfg.endSec)
-        : '';
       const isRefVideoYouTube = Boolean(
         normalizedVidInfo.provider === 'youtube' ||
         url.includes('youtube.com') ||
@@ -8328,9 +8325,10 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           fallbackEl.style.justifyContent = 'center';
           fallbackEl.style.overflow = 'auto';
           fallbackEl.style.background = '#f8fafc';
-          fallbackEl.innerHTML = `
-            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(docTitle)}" referrerpolicy="no-referrer" style="max-width: 100%; max-height: calc(100% - 12px); object-fit: contain; border-radius: 6px; box-shadow: 0 8px 24px rgba(15,23,42,0.12); background: #ffffff; padding: 6px;" onerror="this.outerHTML='<div style=\\'padding:24px;color:#475569;\\'>Unable to preview this image. Use the Download button above to save it.</div>'" />
-          `;
+          const safeImgSrc = typeof rpSanitizeUrl === 'function' ? rpSanitizeUrl(imgSrc) : String(imgSrc || '');
+          fallbackEl.innerHTML = safeImgSrc
+            ? `<img src="${escapeHtml(safeImgSrc)}" alt="${escapeHtml(docTitle)}" referrerpolicy="no-referrer" style="max-width: 100%; max-height: calc(100% - 12px); object-fit: contain; border-radius: 6px; box-shadow: 0 8px 24px rgba(15,23,42,0.12); background: #ffffff; padding: 6px;" onerror="this.outerHTML='<div style=\\'padding:24px;color:#475569;\\'>Unable to preview this image. Use the Download button above to save it.</div>'" />`
+            : `<div style="padding:24px;color:#475569;">Unable to preview this image safely.</div>`;
         }
         customPdfTotalPages = 1;
         customPdfPageNum = 1;
@@ -9849,6 +9847,9 @@ export function cancelStenoTest(forceSkipPrompt = false) {
         }
         if (typeof window.stopMinuteByMinuteTelemetryTracker === 'function') {
           window.stopMinuteByMinuteTelemetryTracker();
+        }
+        if (typeof window.stopBatchmateGhostRace === 'function') {
+          window.stopBatchmateGhostRace();
         }
         portalState.isTypingTimerStarted = false;
         portalState.isTestPaused = false;
@@ -15230,11 +15231,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
       const isYouTube = mediaInfo.isYouTube;
       const ytVideoId = mediaInfo.ytVideoId;
       const audioFileUrl = mediaInfo.streamUrl;
-      const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function'
-        ? window.buildYouTubeClipQueryParams(activeTrack.startSec, activeTrack.endSec)
-        : '';
       const hasMergedTracks = window.activeDictationTrackQueue.length > 1;
-      const hasClipWindow = activeTrack.startSec !== null || activeTrack.endSec !== null;
       window.__rpAudioPrepSessionToken = (window.__rpAudioPrepSessionToken || 0) + 1;
       window.__rpTrackPreloadDone = {};
       window.__rpTrackPreloadFallback = {};
@@ -16214,9 +16211,6 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
 
       const mediaInfo = classifyAndConvertVoiceMediaUrl(tr.url);
       const effTrackStart = (tr.startSec !== null && tr.startSec > 0 ? tr.startSec : 0) + Math.max(0, effectiveRelOffset);
-      const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function'
-        ? window.buildYouTubeClipQueryParams(effTrackStart > 0 ? effTrackStart : tr.startSec, tr.endSec)
-        : '';
       window.currentAdminAudioCloudUrl = tr.url;
       _prebufferNextMergedTrack(nextIdx);
 
@@ -16665,9 +16659,6 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
       const activeTr = queue[window.activeDictationTrackIndex || 0] || window.__rpOriginalDictationClip || {};
       const activeStartSec = activeTr.startSec !== undefined ? activeTr.startSec : null;
       const activeEndSec = activeTr.endSec !== undefined ? activeTr.endSec : null;
-      const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function'
-        ? window.buildYouTubeClipQueryParams(activeStartSec, activeEndSec)
-        : '';
 
       const mount = document.getElementById('stenoshala-dynamic-media-mount');
       const verifyBadge = document.getElementById('stenoshala-audio-verify-status');
@@ -20245,9 +20236,6 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
     const clipCfg = typeof window.resolveMaterialMediaClipConfig === 'function'
       ? window.resolveMaterialMediaClipConfig(rawUrl, title)
       : { startSec: null, endSec: null, startLabel: '', endLabel: '', tracks: [] };
-    const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function'
-      ? window.buildYouTubeClipQueryParams(clipCfg.startSec, clipCfg.endSec)
-      : '';
     const hasClipWindow = clipCfg.startSec !== null || clipCfg.endSec !== null;
 
     if (isAudioLectureMode) {

@@ -617,6 +617,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 export function applyAppTheme(theme) {
       const normalized = theme === 'dark' ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', normalized);
+      document.documentElement.style.background = normalized === 'dark' ? '#0f172a' : '#f8fafc';
+      document.documentElement.style.color = normalized === 'dark' ? '#f8fafc' : '#0f172a';
       if (normalized === 'dark') {
         document.body.classList.add('dark-mode');
       } else {
@@ -664,9 +666,17 @@ export function applyAppTheme(theme) {
     }
 
 export function initAppTheme() {
-      let savedTheme = 'light';
-      try { savedTheme = localStorage.getItem('steno_theme') || 'light'; } catch (_lsThemeReadErr) {}
-      applyAppTheme(savedTheme);
+      let savedPref = 'light';
+      try {
+        savedPref = localStorage.getItem('rp_theme_pref_v1')
+          || localStorage.getItem('steno_theme_preference')
+          || localStorage.getItem('steno_theme')
+          || 'light';
+      } catch (_lsThemeReadErr) {}
+      const resolved = savedPref === 'auto'
+        ? ((typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light')
+        : (savedPref === 'dark' ? 'dark' : 'light');
+      applyAppTheme(resolved);
     }
 
 export function syncPublicHeaderThemeToggle(themeName) {
@@ -693,6 +703,13 @@ export function syncPublicHeaderThemeToggle(themeName) {
 export function toggleAppTheme() {
       const current = document.documentElement.getAttribute('data-theme') || 'light';
       const next = current === 'dark' ? 'light' : 'dark';
+      try { localStorage.setItem('rp_theme_pref_v1', next); } catch (_lsPrefErr) {}
+      const autoBtn = document.getElementById('rp-auto-theme-btn');
+      if (autoBtn) {
+        autoBtn.classList.remove('is-active');
+        autoBtn.setAttribute('aria-pressed', 'false');
+        autoBtn.textContent = 'Auto';
+      }
       applyAppTheme(next);
       syncPublicHeaderThemeToggle(next);
       if (typeof syncUserCloudStateToBackend === 'function') {
@@ -1730,7 +1747,7 @@ window.buildRpEmptyStateHtml = function(title, description, actionLabel, actionO
       const safeTitle = window.escapeHtml(title || 'No records yet');
       const safeDesc = window.escapeHtml(description || 'Items will appear here once added.');
       const ctaHtml = (actionLabel && actionOnClick)
-        ? `<button type="button" class="btn btn-primary btn-sm" onclick="${actionOnClick}" style="margin-top:4px;">${window.escapeHtml(actionLabel)}</button>`
+        ? `<button type="button" class="btn btn-primary btn-sm" onclick="${window.escapeHtml(actionOnClick)}" style="margin-top:4px;">${window.escapeHtml(actionLabel)}</button>`
         : '';
       return `
         <div class="rp-saas-empty-state" style="grid-column: 1 / -1;">
@@ -4201,8 +4218,11 @@ export function closeAllOpenPortalModalsOnLogout(preserveSecurityAlert = true) {
           if (b) b.innerHTML = '';
         });
 
-        document.body.classList.remove('modal-open', 'cbt-fullscreen-active', 'immersive-fullscreen-lock', 'cbt-exam-fullscreen-lock', 'rp-learning-practice-active');
+        document.documentElement.classList.remove('rp-modal-scroll-locked');
+        document.documentElement.style.overflow = '';
+        document.body.classList.remove('modal-open', 'rp-modal-scroll-locked', 'cbt-fullscreen-active', 'immersive-fullscreen-lock', 'cbt-exam-fullscreen-lock', 'rp-learning-practice-active');
         document.body.style.overflow = '';
+        if (typeof showLoader === 'function') showLoader(false, true);
       } catch (_closeErr) {}
     }
 

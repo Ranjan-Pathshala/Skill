@@ -511,6 +511,9 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
         } catch (e) {}
       });
     }
+    if (typeof window.__rpSyncAdminEnhancements === 'function') {
+      try { window.__rpSyncAdminEnhancements(); } catch (_aeErr) {}
+    }
 
     const _persistAdminCachesIdle = () => {
       try { saveFastPortalCache(); } catch (_fcErr) {}
@@ -1450,7 +1453,7 @@ export function renderAdminPerformanceDashboard() {
       });
     });
     if (batchesSummaryEl) {
-      batchesSummaryEl.textContent = `${batchNamesSet.size} Batches · ${allUsers.length} RP-Trial (${freeOnlyCount} Free-Only)`;
+      batchesSummaryEl.textContent = `${batchNamesSet.size} Batches · ${allUsers.length} Users (${freeOnlyCount} Free RP-Trial)`;
     }
     if (comparisonTbody) {
       const todayIso = getLocalDateString();
@@ -6187,7 +6190,6 @@ export function renderAdminUsers() {
           const safeStatusAttr = _escUserJsAttr(uStatus);
           const safePermsAttr = _escUserJsAttr(uPerms || 'ALL');
           const safeStudentPermsAttr = _escUserJsAttr(uStudentPerms || 'ALL');
-          const parsedRowAdminPerms = uRole === 'admin' ? parseAdminPermissionConfig(getEffectiveAdminRawPermissionsString(u)) : null;
           const feeStatusLabel = String(u.FeeStatus || u.feeStatus || '').trim();
           const hasAllAccess = Boolean(u.IsMemberAllAccess || u.isMemberAllAccess);
 
@@ -6331,6 +6333,8 @@ export function renderAdminUsers() {
         }
       });
       tbody.appendChild(rowsFrag);
+      if (typeof window.__rpReapplyAdminPiiMask === 'function') window.__rpReapplyAdminPiiMask();
+      if (typeof window.__rpSyncAdminEnhancements === 'function') window.__rpSyncAdminEnhancements();
     }
 
 // Proactively remove any legacy plaintext passwords from browser localStorage
@@ -8051,6 +8055,7 @@ export function renderAdminLogs() {
         logsFrag.appendChild(tr);
       });
       tbody.appendChild(logsFrag);
+      if (typeof window.__rpSyncCompleteOpsPack === 'function') window.__rpSyncCompleteOpsPack();
     }
 
 export function paginateLogs(direction) {
@@ -8954,6 +8959,8 @@ export function renderAdminFeedback() {
     fbFrag.appendChild(tr);
   });
   tbody.appendChild(fbFrag);
+  if (typeof window.__rpReapplyAdminPiiMask === 'function') window.__rpReapplyAdminPiiMask();
+  if (typeof window.__rpSyncAdminEnhancements === 'function') window.__rpSyncAdminEnhancements();
 }
 
 export function paginateAdminFeedback(direction) {

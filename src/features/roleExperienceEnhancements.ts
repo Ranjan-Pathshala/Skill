@@ -19,6 +19,7 @@ import {
   getPermissionPresetConfig,
   pickRecommendedDrill,
   computeAdminInboxSummary,
+  computePendingInboxCountsFromSources,
   normalizeTrialLabel,
   type PermissionPresetId,
 } from '../utils/roleExperienceHelpers.ts';
@@ -30,15 +31,8 @@ import {
   validateIndianUtr,
   validateIndianPincode,
 } from '../utils/onlineOpsHelpers.ts';
-
-function esc(raw: unknown): string {
-  return String(raw ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+import { escapeHtmlAttr as esc } from '../utils/htmlSafe.ts';
+import { portalHooks } from '../core/hooks.ts';
 
 function getActivePortalUser(): (RbacUserLike & Record<string, unknown>) | null {
   try {
@@ -476,7 +470,11 @@ function syncDashboardRoleCards(): void {
 
   // Batch Monitor Queue Card (ONLY visible for appointed monitors — same single login!)
   const w = window as unknown as Record<string, unknown>;
-  const isMonitor = isUserBatchMonitor(user, (w.batchMonitorsMap as Record<string, unknown>) || null);
+  const portalSt = (w.portalState || {}) as Record<string, unknown>;
+  const adObj = (portalSt.adminData || w.adminData || {}) as Record<string, unknown>;
+  const gdObj = (portalSt.globalData || w.globalData || {}) as Record<string, unknown>;
+  const monitorsMap = (adObj.batchMonitorsMap || gdObj.batchMonitorsMap || w.batchMonitorsMap || null) as Record<string, unknown> | null;
+  const isMonitor = isUserBatchMonitor(user, monitorsMap);
   const existingQueue = document.getElementById('rp-monitor-queue-card');
   if (isMonitor && !existingQueue && qsStrip?.parentElement) {
     const card = document.createElement('section');
@@ -532,43 +530,55 @@ function syncAdminActionInbox(): void {
   if (!main || !topbar) return;
 
   const w = window as unknown as Record<string, unknown>;
-  const adminData = (w.adminCache || w.adminData || {}) as Record<string, unknown>;
+  const portalSt = (w.portalState || {}) as Record<string, unknown>;
+  const adminData = (w.adminData || portalSt.adminData || w.adminCache || {}) as Record<string, unknown>;
+  const globalData = (w.globalData || portalSt.globalData || {}) as Record<string, unknown>;
   const users = Array.isArray(adminData.users)
     ? (adminData.users as Array<Record<string, unknown>>)
     : Array.isArray(w.allUsersData)
       ? (w.allUsersData as Array<Record<string, unknown>>)
       : [];
-  const feeReqs = Array.isArray(adminData.feePayments)
-    ? (adminData.feePayments as Array<Record<string, unknown>>).filter((f) => /pending|submitted/i.test(String(f.Status || f.status || ''))).length
-    : 0;
-  const bookOrders = Array.isArray(adminData.bookOrders)
-    ? (adminData.bookOrders as Array<Record<string, unknown>>).filter((o) => /pending|paid|processing|refund/i.test(String(o.Status || o.status || ''))).length
-    : 0;
-  const tickets = Array.isArray(adminData.feedback)
-    ? (adminData.feedback as Array<Record<string, unknown>>).filter((t) => !String(t.Reply || t.reply || '').trim()).length
-    : 0;
-  const outlines = Array.isArray(adminData.outlineRequests)
-    ? (adminData.outlineRequests as Array<Record<string, unknown>>).filter((r) => /pending|open/i.test(String(r.Status || r.status || 'pending'))).length
-    : 0;
-  const batchesCount = Array.isArray(w.instituteBatchesList)
-    ? (w.instituteBatchesList as unknown[]).length
-    : Array.isArray(adminData.batches)
-      ? (adminData.batches as unknown[]).length
-      : 0;
-  const liveCount = Array.isArray(w.scheduledLiveTestsCache)
-    ? (w.scheduledLiveTestsCache as unknown[]).length
-    : Array.isArray(adminData.liveTests)
-      ? (adminData.liveTests as unknown[]).length
-      : 0;
+  const pickNonEmpty = (...cands: unknown[]): unknown[] => {
+    for (const c of cands) {
+      if (Array.isArray(c) && c.length > 0) return c;
+    }
+    return [];
+  };
+  const instBatches = typeof w.getInstituteBatchesList === 'function' ? (w.getInstituteBatchesList as () => unknown[])() : null;
+  const schedLiveTests = typeof w.getScheduledLiveTestsList === 'function' ? (w.getScheduledLiveTestsList as () => unknown[])() : null;
+  const batchesArr = pickNonEmpty(
+    adminData.batches,
+    adminData.instituteBatches,
+    adminData.catalogBatches,
+    instBatches,
+    globalData.catalogBatches
+  );
+  const liveTestsArr = pickNonEmpty(
+    adminData.liveTests,
+    adminData.scheduledLiveTests,
+    globalData.scheduledLiveTests,
+    schedLiveTests
+  );
+
+  const counts = computePendingInboxCountsFromSources({
+    feeLedger: Array.isArray(adminData.feeLedger)
+      ? (adminData.feeLedger as Array<Record<string, unknown>>)
+      : (Array.isArray(adminData.feePayments) ? (adminData.feePayments as Array<Record<string, unknown>>) : []),
+    bookOrders: Array.isArray(adminData.bookOrders) ? (adminData.bookOrders as Array<Record<string, unknown>>) : [],
+    feedback: Array.isArray(adminData.feedback) ? (adminData.feedback as Array<Record<string, unknown>>) : [],
+    outlineRequests: Array.isArray(adminData.outlineRequests) ? (adminData.outlineRequests as Array<Record<string, unknown>>) : [],
+    batches: batchesArr as unknown[],
+    liveTests: liveTestsArr as unknown[],
+  });
 
   const summary = computeAdminInboxSummary({
     users,
-    pendingFees: feeReqs,
-    pendingOrders: bookOrders,
-    openTickets: tickets,
-    pendingOutlines: outlines,
-    activeBatches: batchesCount,
-    liveTests: liveCount,
+    pendingFees: counts.pendingFees,
+    pendingOrders: counts.pendingOrders,
+    openTickets: counts.openTickets,
+    pendingOutlines: counts.pendingOutlines,
+    activeBatches: counts.activeBatches,
+    liveTests: counts.liveTests,
   });
 
   const isOwner = isSuperadminUser(user);
@@ -916,6 +926,10 @@ export function initRoleExperienceEnhancements(): void {
   };
 
   w.__rpSyncRoleExperience = runInitialSync;
+  w.__rpSyncAdminEnhancements = () => {
+    syncAdminActionInboxWithRetry();
+    syncOwnerBackupReminderBanner();
+  };
 
   // Wrap navigateTo once bound so programmatic switches (not just DOM clicks) also trigger sync
   const bindNavHook = () => {
@@ -932,6 +946,10 @@ export function initRoleExperienceEnhancements(): void {
   };
   bindNavHook();
   window.setTimeout(bindNavHook, 800);
+
+  portalHooks.on('afterAuthenticatedSetup', () => window.setTimeout(runInitialSync, 60));
+  portalHooks.on('afterNavigate', () => window.setTimeout(runInitialSync, 60));
+  portalHooks.on('afterAdminTabSwitch', () => window.setTimeout(runInitialSync, 60));
 
   window.setTimeout(runInitialSync, 650);
   window.setTimeout(runInitialSync, 2200);

@@ -821,9 +821,12 @@ export function renderMaintenanceScreenForTab(blockedTabName, isAdminPreview = f
         </div>
         <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;">
           ${workingTabs.map(t => {
-            const m = TAB_DISPLAY_META[t] || { icon: 'fa-solid fa-layer-group', label: t };
-            return `<button type="button" class="btn btn-primary" style="display:inline-flex; align-items:center; gap:8px; padding:10px 18px; font-weight:800;" onclick="${isAdminPreview ? `window.toggleAdminMaintenancePreview(false)` : `navigateTo('${t}')`}">
-              <i class="${m.icon}"></i> Open ${m.label}
+            const hasMeta = Object.prototype.hasOwnProperty.call(TAB_DISPLAY_META, t);
+            if (!hasMeta && !/^[a-z0-9_-]{1,32}$/i.test(String(t || ''))) return '';
+            const m = hasMeta ? TAB_DISPLAY_META[t] : { icon: 'fa-solid fa-layer-group', label: String(t || '') };
+            const safeTab = escapeHtml(t);
+            return `<button type="button" class="btn btn-primary" style="display:inline-flex; align-items:center; gap:8px; padding:10px 18px; font-weight:800;" onclick="${isAdminPreview ? `window.toggleAdminMaintenancePreview(false)` : `navigateTo('${safeTab}')`}">
+              <i class="${escapeHtml(m.icon)}"></i> Open ${escapeHtml(m.label)}
             </button>`;
           }).join('')}
         </div>

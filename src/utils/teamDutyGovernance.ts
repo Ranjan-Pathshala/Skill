@@ -31,15 +31,6 @@ export const DEFAULT_DUTY_GOVERNANCE_FLAGS: Readonly<DutyGovernanceFlags> = Obje
   dutyPaused: false,
 });
 
-export const DUTY_PERMISSION_SEGMENT_KEYS: ReadonlyArray<string> = [
-  'DUTY_UPLOAD_STAFF=',
-  'DUTY_MONITOR_COPY=',
-  'REQUIRE_DRAFT_APPROVAL=',
-  'ALLOW_STUDENT_PII=',
-  'DUTY_FREE_ACCESS=',
-  'DUTY_PAUSED=',
-];
-
 export const ONLINE_SUPPORT_HOURS_SUMMARY =
   'Online Support: Mon–Sat, 10:00 AM – 7:00 PM IST · Typical reply within 24 hrs · 100% Online Portal';
 

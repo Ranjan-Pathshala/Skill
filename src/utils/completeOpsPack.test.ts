@@ -17,6 +17,8 @@ import {
   isOwnAccountAuditRow,
   filterRowsBeforeYear,
   rowsToCsvString,
+  extractWeakWordsForQuickDrill,
+  resolveLatestPracticeYmd,
 } from './completeOpsPack';
 
 test('pincode serviceability and RTO summary compute accurately', () => {
@@ -96,3 +98,26 @@ test('upload link duplicate detector, own-account audit highlighter, and archive
   assert.equal(old.length, 1);
   assert.ok(rowsToCsvString(old).includes('2025-10-01'));
 });
+
+test('ContentOrUrl duplicate check, weak-word extractor, and latest practice date resolver work cleanly', () => {
+  assert.equal(
+    checkUploadMaterialUrl('https://youtu.be/xyz999/', [{ Title: 'Lesson 9', ContentOrUrl: 'https://youtu.be/xyz999' }]).status,
+    'duplicate'
+  );
+
+  const words = extractWeakWordsForQuickDrill(
+    [{ word: 'parliament', mastered: false, mistakeCount: 3 }, { word: 'easy', mastered: true, mistakeCount: 1 }],
+    [{ repeatedMistakeWordsList: [{ word: 'jurisdiction' }], wrongWords: 'subpoena adjourn' }],
+    5
+  );
+  assert.equal(words[0], 'parliament');
+  assert.ok(words.includes('jurisdiction'));
+  assert.ok(words.includes('subpoena'));
+
+  const latest = resolveLatestPracticeYmd(
+    { LastActive: '2026-12-20' },
+    [{ Date: '2026-12-24' }, { Timestamp: '2026-12-28T10:15:00Z' }]
+  );
+  assert.equal(latest, '2026-12-28');
+});
+

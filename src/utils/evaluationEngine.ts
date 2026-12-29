@@ -59,7 +59,6 @@ for (const group of HOMOPHONE_GROUPS) {
  * Matches every punctuation mark (\p{P}) and symbol (\p{S}) including:
  * . , ; : ! ? ' " ’ ‘ “ ” - – — ( ) [ ] { } / \ & @ # $ % ^ * + = _ ~ | < > … ` । ॥ ₹ £ € ¥ ° ± × ÷ § ¶ © ® ™ • · « » ¿ ¡
  */
-export const ENGLISH_ALL_PUNCTUATION_CLASS = `[\\p{P}\\p{S}]`;
 export const ENGLISH_ALL_PUNCTUATION_REGEX = /[\p{P}\p{S}]/gu;
 export const ENGLISH_EDGE_PUNCTUATION_REGEX = /^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu;
 

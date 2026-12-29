@@ -413,23 +413,6 @@ function buildCleanStudentsSection() {
   const users = getAllUsers();
   const history = getAllHistory();
 
-  const lastActivityByUser = new Map();
-  history.forEach((h) => {
-    const k = String(h.userId || h.UserID || h.email || '').trim().toLowerCase();
-    const dt = new Date(h.Date || h.date || h.typingDate || 0).getTime();
-    if (k && !Number.isNaN(dt) && dt > (lastActivityByUser.get(k) || 0)) lastActivityByUser.set(k, dt);
-  });
-  const atRisk = users
-    .filter((u) => String(u.Role || u.role || 'user').toLowerCase() === 'user')
-    .map((u) => {
-      const uid = String(u.UserID || u.userId || u.Email || u.email || '').trim();
-      const lastMs = lastActivityByUser.get(uid.toLowerCase()) || new Date(u.LastLogin || u.lastLogin || u.CreatedAt || u.createdAt || 0).getTime();
-      const idleDays = lastMs > 0 ? Math.floor((Date.now() - lastMs) / 86400000) : 999;
-      return { name: u.Name || u.name || uid, uid, batch: u.Batch || u.batch || 'RP-Trail', idleDays };
-    })
-    .filter((u) => u.idleDays >= 7)
-    .sort((a, b) => b.idleDays - a.idleDays);
-
   // Batch vs Batch comparison
   const batchStats = new Map();
   history.forEach((h) => {
@@ -619,42 +602,6 @@ function buildContentMoneySection() {
     }
   });
 
-  // Low stock books
-  const threshold = 10;
-  const lowStockBooks = books.filter((b) => {
-    const stock = b.stock ?? b.Stock ?? b.qty ?? b.quantity;
-    return stock !== undefined && stock !== '' && Number(stock) <= threshold;
-  });
-
-  // Coupon usage summary
-  const adm = getAdminData();
-  const realCoupons = []
-    .concat(Array.isArray(adm.bookCoupons) ? adm.bookCoupons : [])
-    .concat(Array.isArray(adm.coupons) ? adm.coupons : []);
-  const allFeesAndOrders = [].concat(fees).concat(getAllBookOrders());
-  const couponMap = new Map();
-  realCoupons.forEach((c) => {
-    const code = String(c.Code || c.code || '').trim().toUpperCase();
-    if (!code) return;
-    couponMap.set(code, {
-      code,
-      label: c.Note || c.note || c.Title || 'Store/Fee Coupon',
-      uses: Number(c.UsedCount || c.usedCount || c.Uses || 0),
-      discount: Number(c.TotalDiscount || c.totalDiscount || 0),
-      revenue: Number(c.TotalRevenue || c.totalRevenue || 0)
-    });
-  });
-  allFeesAndOrders.forEach((row) => {
-    const code = String(row.CouponCode || row.couponCode || row.Coupon || row.coupon || '').trim().toUpperCase();
-    if (!code) return;
-    const prev = couponMap.get(code) || { code, label: 'From Orders/Fees', uses: 0, discount: 0, revenue: 0 };
-    prev.uses += 1;
-    prev.discount += Number(row.Discount || row.discount || 0);
-    prev.revenue += Number(row.Amount || row.amount || row.Total || row.total || 0);
-    couponMap.set(code, prev);
-  });
-  const couponRows = Array.from(couponMap.values()).sort((a, b) => b.revenue - a.revenue);
-
   return `
     <div data-ps-mode="live" data-ps-desc="Find uploaded materials that share the same title." style="${cardStyle()} border-top:3px solid #d97706;">
       <div style="${headStyle()}">
@@ -746,11 +693,6 @@ function buildHelpdeskSafetySection() {
   const holidays = readJson(KEYS.holidayCalendar, []);
   const overrides = readJson(KEYS.attendanceOverrides, []);
   const trash = purgeExpiredTrash();
-  const liveQ = _liveEmailQuotaCache;
-  const mailRem = liveQ && typeof liveQ.mailRemainingQuota === 'number' && liveQ.mailRemainingQuota >= 0 ? liveQ.mailRemainingQuota : null;
-  const mailLim = liveQ && Number(liveQ.emailDailyLimitHint) ? Number(liveQ.emailDailyLimitHint) : 100;
-  const remPct = mailRem !== null ? Math.min(100, Math.max(0, Math.round((mailRem / Math.max(1, mailLim)) * 100))) : 0;
-  const quotaColor = mailRem === null ? '#64748b' : (remPct <= 15 ? '#dc2626' : (remPct <= 35 ? '#d97706' : '#059669'));
 
   const canEditQuickReplies = (() => {
     const r = getCurrentRole();
@@ -1040,7 +982,6 @@ window.renderAdminPowerSuite = function (sectionKey) {
   const stats = computePowerSuiteLiveStats();
   const users = getAllUsers();
   const batches = getAllBatchesForSuite();
-  const activeMeta = SUITE_SECTIONS_META.find((t) => t.id === activeSuiteSection) || SUITE_SECTIONS_META[0];
   let bodyHtml = '';
   if (activeSuiteSection === 'content-money') bodyHtml = buildContentMoneySection();
   else if (activeSuiteSection === 'helpdesk-safety') bodyHtml = buildHelpdeskSafetySection();

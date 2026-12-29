@@ -1,6 +1,7 @@
 /**
  * Physical Book Delivery Validation, Shipping Breakdown & Printable Courier Packing Slip Generator.
  */
+import { escapeHtmlAttr as escapePackingHtml } from './htmlSafe.ts';
 
 export interface PincodeValidationResult {
   valid: boolean;
@@ -53,15 +54,6 @@ export interface CourierPackingSlipOrderInput {
   Status?: string;
   createdAt?: string;
   CreatedAt?: string;
-}
-
-function escapePackingHtml(value: unknown): string {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 export function validateIndianPincode(rawPin: unknown): PincodeValidationResult {

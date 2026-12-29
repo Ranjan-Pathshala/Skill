@@ -1,8 +1,18 @@
 (function () {
   try {
-    var isDark = localStorage.getItem('steno_theme') === 'dark';
+    var pref = '';
+    try { pref = localStorage.getItem('rp_theme_pref_v1') || ''; } catch (_p) {}
+    if (!pref) {
+      try { pref = localStorage.getItem('steno_theme_preference') || localStorage.getItem('steno_theme') || 'light'; } catch (_p2) { pref = 'light'; }
+    }
+    var isDark = false;
+    if (pref === 'auto') {
+      isDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    } else if (pref === 'dark') {
+      isDark = true;
+    }
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
     if (isDark) {
-      document.documentElement.setAttribute('data-theme', 'dark');
       var m = document.getElementById('meta-theme-color');
       if (m) m.setAttribute('content', '#0f172a');
       document.documentElement.style.background = '#0f172a';

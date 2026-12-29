@@ -91,14 +91,19 @@ export function initStorageAndThemeShim(): void {
   }
 
   try {
-    const savedTheme =
-      window.localStorage.getItem('steno_theme') ||
+    const savedPref =
+      window.localStorage.getItem('rp_theme_pref_v1') ||
       window.localStorage.getItem('steno_theme_preference') ||
+      window.localStorage.getItem('steno_theme') ||
       'light';
-    document.documentElement.setAttribute(
-      'data-theme',
-      savedTheme === 'dark' ? 'dark' : 'light',
-    );
+    const isAutoDark =
+      savedPref === 'auto' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const isDark = savedPref === 'dark' || isAutoDark;
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    document.documentElement.style.background = isDark ? '#0f172a' : '#f8fafc';
+    document.documentElement.style.color = isDark ? '#f8fafc' : '#0f172a';
   } catch {
     // Ignore storage read issues
   }

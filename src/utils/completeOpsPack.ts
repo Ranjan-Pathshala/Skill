@@ -255,7 +255,7 @@ export function resolveEffectiveTheme(pref: ThemePreference, systemPrefersDark: 
 /* --- #21 Pre-Save Broken-Link & Duplicate URL Check --- */
 export function checkUploadMaterialUrl(
   rawUrl: unknown,
-  existingMaterials: ReadonlyArray<{ title?: string; Title?: string; url?: string; URL?: string; audioUrl?: string; AudioUrl?: string }> = []
+  existingMaterials: ReadonlyArray<Record<string, unknown>> = []
 ): UploadLinkCheckResult {
   const str = String(rawUrl || '').trim();
   if (!str) return { status: 'empty', message: '', duplicateTitles: [] };
@@ -271,7 +271,17 @@ export function checkUploadMaterialUrl(
   const norm = parsed.toString().replace(/\/+$/, '').toLowerCase();
   const dups: string[] = [];
   for (const m of existingMaterials || []) {
-    const candidates = [m.url, m.URL, m.audioUrl, m.AudioUrl].filter(Boolean);
+    if (!m || typeof m !== 'object') continue;
+    const candidates = [
+      m.url,
+      m.URL,
+      m.ContentOrUrl,
+      m.contentOrUrl,
+      m.audioUrl,
+      m.AudioUrl,
+      m.ThumbnailUrl,
+      m.AttachedPdfUrl,
+    ].filter(Boolean);
     if (candidates.some((c) => String(c || '').trim().replace(/\/+$/, '').toLowerCase() === norm)) {
       dups.push(String(m.title || m.Title || 'Existing Material').trim());
     }
@@ -329,3 +339,89 @@ export function rowsToCsvString(rows: ReadonlyArray<Record<string, unknown>> = [
   };
   return [keys.map(escCsv).join(','), ...rows.map((r) => keys.map((k) => escCsv(r[k])).join(','))].join('\n');
 }
+
+/* --- #22 Weak-Word Quick Drill Extractor (Vault + History) --- */
+export function extractWeakWordsForQuickDrill(
+  vaultItems: ReadonlyArray<Record<string, unknown>> = [],
+  historyRows: ReadonlyArray<Record<string, unknown>> = [],
+  limit = 12
+): string[] {
+  const maxItems = Math.max(1, Math.min(30, Math.floor(Number(limit) || 12)));
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const pushWord = (raw: unknown) => {
+    const clean = String(raw || '')
+      .replace(/[^a-zA-Z\u0900-\u097F-]/g, '')
+      .trim();
+    const low = clean.toLowerCase();
+    if (clean.length < 3 || seen.has(low)) return;
+    seen.add(low);
+    out.push(clean);
+  };
+
+  // Prioritize unmastered entries from Weak Outlines Vault
+  const sortedVault = [...(Array.isArray(vaultItems) ? vaultItems : [])].sort((a, b) => {
+    const am = Boolean(a?.mastered);
+    const bm = Boolean(b?.mastered);
+    if (am !== bm) return am ? 1 : -1;
+    return Number(b?.mistakeCount || 0) - Number(a?.mistakeCount || 0);
+  });
+  for (const item of sortedVault) {
+    if (out.length >= maxItems) break;
+    pushWord(item?.word ?? item?.Word);
+  }
+
+  // Supplement from recent TEST_HISTORY rows (wrongWords / missedWords / WeakWords / repeatedMistakeWordsList)
+  const recentHist = Array.isArray(historyRows) ? historyRows.slice(-20).reverse() : [];
+  for (const h of recentHist) {
+    if (out.length >= maxItems) break;
+    if (!h || typeof h !== 'object') continue;
+    const rep = h.repeatedMistakeWordsList;
+    if (Array.isArray(rep)) {
+      for (const entry of rep) {
+        if (out.length >= maxItems) break;
+        const w = entry && typeof entry === 'object' ? (entry as Record<string, unknown>).word : entry;
+        pushWord(w);
+      }
+    }
+    const rawStr = String(h.wrongWords ?? h.missedWords ?? h.WeakWords ?? '');
+    if (rawStr) {
+      for (const part of rawStr.split(/[\s,;]+/)) {
+        if (out.length >= maxItems) break;
+        pushWord(part);
+      }
+    }
+  }
+  return out.slice(0, maxItems);
+}
+
+/* --- #23 Resolve Latest Practice Date (YYYY-MM-DD) Across User + History --- */
+export function resolveLatestPracticeYmd(
+  user: Record<string, unknown> | null | undefined,
+  historyRows: ReadonlyArray<Record<string, unknown>> = []
+): string {
+  const candidates: string[] = [];
+  const collectDate = (raw: unknown) => {
+    const s = String(raw || '').trim();
+    if (!s || s === '-') return;
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+      candidates.push(s.slice(0, 10));
+      return;
+    }
+    const ms = Date.parse(s);
+    if (Number.isFinite(ms)) {
+      candidates.push(new Date(ms).toISOString().slice(0, 10));
+    }
+  };
+  if (user && typeof user === 'object') {
+    collectDate(user.lastPracticeDate ?? user.LastActive ?? user.lastActive);
+  }
+  for (const row of historyRows || []) {
+    if (!row || typeof row !== 'object') continue;
+    collectDate(row.Date ?? row.date ?? row.Timestamp ?? row.timestamp);
+  }
+  if (candidates.length === 0) return '';
+  candidates.sort();
+  return candidates[candidates.length - 1];
+}
+

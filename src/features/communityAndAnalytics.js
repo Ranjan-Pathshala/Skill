@@ -12,7 +12,7 @@ import { getRestrictedAdminBatchScope, shouldTriggerAntiScreenshotCurtain } from
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
 import { getBatchGroupMessagesMap, getInstituteBatchesList, getUserAssignedBatchesList, getUserBatchAssignmentsMap, getUserMonitorBatchesList, isUserMonitorForBatch, loadAdminData, renderAdminUsers, renderDashboardBatchMonitoringHub, saveBatchGroupMessagesMap, saveUserBatchAssignmentsMap, userHasBatchAssigned } from './adminPanel.js';
 import { apiCall, rpWithActionLock, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
-import { makeCommandDeckShowAllData, renderD3WeeklyProgressHeatmap, renderDailyPracticeGoalUI, renderDashboardUI, renderUserPerformanceChart, setupDedicatedTabsAndMoveSections, switchAdminInnerSubtab } from './dashboardAndProfile.js';
+import { makeCommandDeckShowAllData, renderDailyPracticeGoalUI, renderDashboardUI, renderUserPerformanceChart, setupDedicatedTabsAndMoveSections, switchAdminInnerSubtab } from './dashboardAndProfile.js';
 import { getScheduledLiveTestsList } from './mediaAndDictation.js';
 import { removeUselessPreTranscribeToolbars, renderCbtQuestion, updateCbtRevisionCountsUI } from './cbtArena.js';
 import { renderWords } from './typingAndEvaluation.js';
@@ -2159,6 +2159,9 @@ window.loadAndRenderOutlineRequestsTracker = async function(toggleVisibility = f
         _cachedOutlineRequestsItems = items;
         _cachedOutlineRequestsCanAnswer = canAnswer;
         _lastOutlineRequestsFetchedAtMs = Date.now();
+        if (!portalState.adminData || typeof portalState.adminData !== 'object') portalState.adminData = {};
+        portalState.adminData.outlineRequests = items;
+        if (typeof window.__rpSyncAdminEnhancements === 'function') window.__rpSyncAdminEnhancements();
       } else if (!Array.isArray(_cachedOutlineRequestsItems)) {
         fetchFailed = true;
       }
@@ -3969,7 +3972,6 @@ window.refreshPlannerAndGoalsTab = function() {
     if (typeof renderDailyPracticeGoalUI === 'function') renderDailyPracticeGoalUI();
     else if (typeof window.renderDailyPracticeGoalUI === 'function') window.renderDailyPracticeGoalUI();
     if (typeof window.renderStudentAttendanceMatrixView === 'function') window.renderStudentAttendanceMatrixView();
-    if (typeof renderD3WeeklyProgressHeatmap === 'function') renderD3WeeklyProgressHeatmap();
     if (typeof renderUserPerformanceChart === 'function') renderUserPerformanceChart();
     if (typeof renderDashboardUI === 'function') renderDashboardUI();
   };

@@ -2024,9 +2024,6 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           const elapsedSec = Math.floor(cbtRemainderMs / 1000);
           cbtRemainderMs -= elapsedSec * 1000;
 
-          const nowMs = Date.now();
-          const liveDeltaSec = portalState.cbtCurrentQuestionEnteredAtMs > 0 ? Math.max(0, Math.round((nowMs - portalState.cbtCurrentQuestionEnteredAtMs) / 1000)) : 0;
-
           if ((liveEndRemainingAtStartMs !== null && (nowPerf - cbtStartPerfMs) >= liveEndRemainingAtStartMs) || (window.activeScheduledLiveTestEndTime && Date.now() >= window.activeScheduledLiveTestEndTime)) {
             clearInterval(portalState.cbtTimerInterval);
             portalState.cbtTimerInterval = null;
@@ -2144,7 +2141,6 @@ export function renderCbtQuestion() {
       const normOrig = String(q.originalSection || '').trim().toLowerCase();
       const origIsGeneric = !normOrig || normOrig === 'general' || /^section\s*\d+(?:\s*\([^)]*\))?$/i.test(normOrig);
       const origNote = (!origIsGeneric && normOrig !== normSec && !normSec.includes(normOrig)) ? ` · ${q.originalSection}` : '';
-      const spentSoFar = cbtQuestionTimeSpentSecMap[activeCbtQIndex] || 0;
       if (qNumEl) {
         qNumEl.innerText = isTcsModeNow
           ? `Question No. ${activeCbtQIndex + 1}${origNote}`
@@ -2517,7 +2513,6 @@ export async function submitCbtExam(forceAutoSubmit = false) {
       let correct = 0, wrong = 0, unattempted = 0;
       let sureCorrect = 0, sureWrong = 0, guessCorrect = 0, guessWrong = 0;
       let totalTimeCorrectSec = 0, totalTimeWrongSec = 0;
-      let timeTrapCount = 0;
       if (typeof window.showTestSubmissionProgressOverlay === 'function') {
         window.showTestSubmissionProgressOverlay('Submitting CBT Exam...', 22, 'Evaluating your responses & calculating accuracy...');
       }
@@ -2527,8 +2522,6 @@ export async function submitCbtExam(forceAutoSubmit = false) {
       const neg = isPracticeMode ? (Number(portalState.activeCbtTest.negativeMarks) || 0) : Number(portalState.activeCbtTest.negativeMarks);
       const unattMark = portalState.activeCbtTest.unattemptedMarks !== undefined ? Number(portalState.activeCbtTest.unattemptedMarks) : 0;
 
-      const reviewHtmlParts = [];
-      let reviewHtml = '';
       const cbtQuestionsReview = [];
       const cbtQuestionsList = Array.isArray(portalState.activeCbtTest.questions) ? portalState.activeCbtTest.questions : [];
       const totalCbtQCount = Math.max(1, cbtQuestionsList.length);
@@ -2547,7 +2540,6 @@ export async function submitCbtExam(forceAutoSubmit = false) {
         const isTimeTrap = batchAvgSec
           ? (qTimeSec > Math.max(32, Math.round(batchAvgSec * 1.45)) || (qTimeSec >= 25 && userAns !== q.correctIndex))
           : (qTimeSec >= 35 && userAns !== q.correctIndex);
-        if (isTimeTrap) timeTrapCount++;
 
         cbtQuestionsReview.push({
           section: q.section || 'General',
@@ -2567,69 +2559,19 @@ export async function submitCbtExam(forceAutoSubmit = false) {
           explanation: q.explanation || q.shortcutTrick || '',
           shortcutTrick: q.shortcutTrick || ''
         });
-        let statusBadge = '';
         if (userAns === undefined) {
           unattempted++;
-          statusBadge = `<span style="color:#64748b; font-weight:800;">Unattempted (${unattMark}) • ⏱️ ${qTimeSec}s</span>`;
         } else if (userAns === q.correctIndex) {
           correct++;
           totalTimeCorrectSec += qTimeSec;
           if (confTag === 'guess') guessCorrect++;
           else sureCorrect++;
-          statusBadge = `<span style="color:#16a34a; font-weight:800;">Correct (+${pos}) • ${confTag === 'guess' ? '🤔 50-50 Guess' : '✅ Sure Shot'} • ⏱️ ${qTimeSec}s</span>`;
         } else {
           wrong++;
           totalTimeWrongSec += qTimeSec;
           if (confTag === 'guess') guessWrong++;
           else sureWrong++;
-          statusBadge = `<span style="color:#dc2626; font-weight:800;">Wrong (-${neg}) • ${confTag === 'guess' ? '🤔 50-50 Guess' : '✅ Sure Shot'} • ⏱️ ${qTimeSec}s</span>`;
         }
-
-        const timeTrapBadgeHtml = isTimeTrap
-          ? `<span style="background:rgba(225,29,72,0.12); color:#e11d48; border:1px solid rgba(225,29,72,0.35); padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:900;"><i class="fa-solid fa-triangle-exclamation"></i> TIME TRAP (${topperSec ? `${qTimeSec}s vs Topper ${topperSec}s` : `${qTimeSec}s spent`})</span>`
-          : `<span style="background:rgba(16,185,129,0.12); color:#059669; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:800;">⚡ Optimal Pace (${topperSec ? `${qTimeSec}s vs Topper ${topperSec}s` : `${qTimeSec}s`})</span>`;
-
-        const shortcutNote = q.shortcutTrick || q.explanation || 'Use option elimination and core concept verification for rapid 12-second solving.';
-        const safeSection = escapeHtml(q.section || 'General');
-        const safeSubTopic = escapeHtml(subTopicTag);
-        const safeQEn = escapeHtml(q.qEn || q.q || '');
-        const safeQHi = q.qHi && q.qHi !== q.qEn ? escapeHtml(q.qHi) : '';
-        const safeCorrectOpt = escapeHtml((q.optionsEn || q.options || [])[q.correctIndex] ?? '');
-        const safeUserOpt = (userAns !== undefined && userAns !== q.correctIndex)
-          ? escapeHtml((q.optionsEn || q.options || [])[userAns] ?? '')
-          : '';
-        const safeShortcutNote = escapeHtml(shortcutNote);
-
-        const qStatusKey = userAns === undefined ? 'unattempted' : (userAns === q.correctIndex ? 'correct' : 'wrong');
-        reviewHtmlParts.push(`
-          <div class="rp-cbt-scorecard-q-card" data-q-status="${qStatusKey}" data-q-section="${safeSection}" style="padding: 14px; border-radius: 10px; border: 1px solid ${isTimeTrap ? 'rgba(225,29,72,0.45)' : 'var(--border)'}; margin-bottom: 12px; background: var(--background);">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
-              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                <strong>Q.${idx + 1} (${safeSection})</strong>
-                <span style="background:rgba(99,102,241,0.12); color:#4f46e5; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:800;"><i class="fa-solid fa-tag"></i> ${safeSubTopic}</span>
-                ${timeTrapBadgeHtml}
-              </div>
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                ${statusBadge}
-                <button type="button" id="cbt-scorecard-bm-btn-${idx}" class="btn btn-sm btn-secondary" onclick="bookmarkCbtQuestionFromScorecard(${idx}, this)" style="padding:3px 9px; font-size:11px; font-weight:800; border-color:#6366f1; color:#4f46e5;">
-                  <i class="fa-regular fa-bookmark"></i> Bookmark MCQ
-                </button>
-              </div>
-            </div>
-            <div style="font-size:14px; font-weight:600; margin-bottom:8px;">${safeQEn}</div>
-            ${safeQHi ? `<div style="font-size:12.5px; color:var(--text-muted); margin-bottom:8px;">🇮🇳 ${safeQHi}</div>` : ''}
-            <div style="font-size:12px; color:#16a34a; font-weight:700;">✔ Correct Option: (${String.fromCharCode(65 + q.correctIndex)}) ${safeCorrectOpt}</div>
-            ${userAns !== undefined && userAns !== q.correctIndex ? `<div style="font-size:12px; color:#dc2626; font-weight:700;">✖ Your Answer: (${String.fromCharCode(65 + userAns)}) ${safeUserOpt}</div>` : ''}
-            <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:11px; font-weight:700; color:var(--secondary); background:var(--surface); padding:6px 10px; border-radius:8px; border:1px solid var(--border); margin-top:8px;">
-              <span>⏱️ Time Spent: <strong>${qTimeSec}s</strong></span>
-              ${batchAvgSec ? `<span>👥 Batch Avg: <strong>${batchAvgSec}s</strong></span>` : ''}
-              ${topperSec ? `<span style="color:#059669;">🏆 Topper #1 Time: <strong>${topperSec}s</strong></span>` : ''}
-            </div>
-            <div style="font-size:12px; color:var(--text-muted); margin-top:8px; padding:8px 10px; background:rgba(79,70,229,0.05); border-left:3px solid #4f46e5; border-radius:6px;">
-              <strong>💡 Concept Solution &amp; Shortcut Trick:</strong> ${safeShortcutNote}
-            </div>
-          </div>
-        `);
         if ((idx + 1) % 10 === 0 || idx === cbtQuestionsList.length - 1) {
           if (typeof window.showTestSubmissionProgressOverlay === 'function') {
             const evalPct = Math.min(72, 24 + Math.round(((idx + 1) / totalCbtQCount) * 48));
@@ -2641,7 +2583,6 @@ export async function submitCbtExam(forceAutoSubmit = false) {
           }
         }
       }
-      reviewHtml = reviewHtmlParts.join('');
       if (typeof window.showTestSubmissionProgressOverlay === 'function') {
         window.showTestSubmissionProgressOverlay('Submitting CBT Exam...', 84, 'Generating section analytics & scorecard...');
       }
@@ -2658,7 +2599,6 @@ export async function submitCbtExam(forceAutoSubmit = false) {
       const elapsedMins = window.cbtExamStartedAtMs ? Math.max(0.1, ((Date.now() - window.cbtExamStartedAtMs) / 60000)).toFixed(2) : (portalState.activeCbtTest.durationMinutes || 0);
       const avgTimeCorrect = correct > 0 ? Math.round(totalTimeCorrectSec / correct) : 0;
       const avgTimeWrong = wrong > 0 ? Math.round(totalTimeWrongSec / wrong) : 0;
-      const guessNetMarksImpact = ((guessCorrect * pos) - (guessWrong * neg)).toFixed(2);
 
       const activeLiveTestObj = window.activeScheduledLiveTestObj
         || (portalState.activeCbtTest && portalState.activeCbtTest._liveTestObj)
@@ -4543,7 +4483,6 @@ window.renderCbtSectionsBar = function() {
       });
       const firstIdx = secIndices.length > 0 ? secIndices[0] : 0;
       const secCount = secIndices.length;
-      const secLeft = Math.max(0, secCount - secAnswered);
       const isActive = sec.toLowerCase() === currentSec.toLowerCase();
       const remSec = cbtSectionTimersMap[sec];
       const isSubmitted = window.cbtSubmittedSectionsSet.has(sec.toLowerCase());

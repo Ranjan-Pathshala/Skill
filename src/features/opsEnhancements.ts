@@ -377,29 +377,6 @@ export async function flushOfflineSubmissionQueue(): Promise<void> {
   if (synced > 0) toast(`✅ Synced ${synced} saved offline submission${synced > 1 ? 's' : ''}!`);
 }
 
-// ---------------------------------------------------------------------------
-// 7. Shorthand Pad Review Keyboard Shortcuts (A = Approve, R = Redo, N = Next)
-// ---------------------------------------------------------------------------
-function bindShorthandReviewShortcuts(): void {
-  document.addEventListener('keydown', (e: KeyboardEvent) => {
-    const tag = (document.activeElement?.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-    const modal = document.getElementById('shorthand-pad-review-modal');
-    if (!modal || modal.style.display === 'none' || !modal.classList.contains('active')) return;
-    const key = e.key.toLowerCase();
-    if (key === 'a') {
-      const approveBtn = modal.querySelector('[data-shortcut="approve"]') as HTMLButtonElement | null;
-      if (approveBtn) { e.preventDefault(); approveBtn.click(); }
-    } else if (key === 'r') {
-      const redoBtn = modal.querySelector('[data-shortcut="redo"]') as HTMLButtonElement | null;
-      if (redoBtn) { e.preventDefault(); redoBtn.click(); }
-    } else if (key === 'n') {
-      const nextBtn = modal.querySelector('[data-shortcut="next"]') as HTMLButtonElement | null;
-      if (nextBtn) { e.preventDefault(); nextBtn.click(); }
-    }
-  });
-}
-
 export function initOpsEnhancements(): void {
   if (typeof window === 'undefined' || window.__rpOpsEnhancementsMounted) return;
   window.__rpOpsEnhancementsMounted = true;
@@ -422,7 +399,6 @@ export function initOpsEnhancements(): void {
   window.evaluateKeyboardReadiness = evaluateKeyboardReadiness;
   window.SHORTHAND_QUICK_REMARKS = SHORTHAND_QUICK_REMARKS;
 
-  bindShorthandReviewShortcuts();
   renderOfflineQueueBanner();
   window.addEventListener('online', () => {
     void flushOfflineSubmissionQueue();

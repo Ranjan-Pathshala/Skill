@@ -255,9 +255,35 @@ export function computeAdminInboxSummary(input: AdminInboxStatsInput = {}): Admi
   let trialCount = 0;
 
   for (const u of users) {
-    const rawBatch = String(u?.Batch ?? u?.batch ?? '').trim().toLowerCase();
     const rawRole = String(u?.Role ?? u?.role ?? '').trim().toLowerCase();
-    const isTrial = !rawBatch || rawBatch === 'rp-trail' || rawBatch === 'rp-trial' || rawBatch === 'free' || rawBatch === '-';
+    const isTrialToken = (tok: string): boolean => {
+      const low = tok.trim().toLowerCase();
+      return !low || low === 'rp-trail' || low === 'rp-trial' || low === 'free' || low === 'free tier' || low === '-';
+    };
+    const batchCandidates: string[] = [];
+    const pushBatchTokens = (val: unknown) => {
+      if (Array.isArray(val)) {
+        val.forEach((v) => {
+          const s = String(v || '').trim();
+          if (s) batchCandidates.push(s);
+        });
+      } else if (typeof val === 'string' && val.trim()) {
+        val.split(/[,;|]+/).forEach((v) => {
+          const s = v.trim();
+          if (s) batchCandidates.push(s);
+        });
+      }
+    };
+    pushBatchTokens(u?.Batches);
+    pushBatchTokens(u?.batches);
+    pushBatchTokens(u?.Batch);
+    pushBatchTokens(u?.batch);
+    pushBatchTokens(u?.BatchName);
+    pushBatchTokens(u?.batchName);
+    const planStr = String(u?.SubscriptionPlan ?? u?.subscriptionPlan ?? '').trim();
+    const hasPaidBatch = batchCandidates.some((t) => !isTrialToken(t));
+    const hasPaidPlan = Boolean(planStr) && !isTrialToken(planStr) && planStr.toLowerCase() !== 'superadmin' && planStr.toLowerCase() !== 'admin';
+    const isTrial = !hasPaidBatch && !hasPaidPlan;
     if (rawRole === 'member' || (!isTrial && rawRole === 'user') || rawRole === 'monitor' || rawRole === 'batch_monitor') {
       if (!isTrial || rawRole === 'member') paidCount++;
       else trialCount++;
@@ -286,3 +312,67 @@ export function computeAdminInboxSummary(input: AdminInboxStatsInput = {}): Admi
     totalActionItems: pendingFees + pendingOrders + openTickets + pendingOutlines,
   };
 }
+
+export interface RawAdminInboxSources {
+  feeLedger?: ReadonlyArray<Record<string, unknown>>;
+  bookOrders?: ReadonlyArray<Record<string, unknown>>;
+  feedback?: ReadonlyArray<Record<string, unknown>>;
+  outlineRequests?: ReadonlyArray<Record<string, unknown>>;
+  batches?: ReadonlyArray<unknown>;
+  liveTests?: ReadonlyArray<unknown>;
+}
+
+export interface PendingAdminInboxCounts {
+  pendingFees: number;
+  pendingOrders: number;
+  openTickets: number;
+  pendingOutlines: number;
+  activeBatches: number;
+  liveTests: number;
+}
+
+/**
+ * Extracts live pending action counts using the exact Google Sheets / portalState schemas.
+ */
+export function computePendingInboxCountsFromSources(src: RawAdminInboxSources = {}): PendingAdminInboxCounts {
+  const feeLedger = Array.isArray(src.feeLedger) ? src.feeLedger : [];
+  const bookOrders = Array.isArray(src.bookOrders) ? src.bookOrders : [];
+  const feedback = Array.isArray(src.feedback) ? src.feedback : [];
+  const outlineRequests = Array.isArray(src.outlineRequests) ? src.outlineRequests : [];
+  const batches = Array.isArray(src.batches) ? src.batches : [];
+  const liveTests = Array.isArray(src.liveTests) ? src.liveTests : [];
+
+  const pendingFees = feeLedger.filter((f) =>
+    /pending|submitted|under\s*review|awaiting/i.test(String(f?.Status ?? f?.status ?? ''))
+  ).length;
+
+  const pendingOrders = bookOrders.filter((o) =>
+    /pending|paid|processing|refund/i.test(String(o?.Status ?? o?.status ?? ''))
+  ).length;
+
+  const openTickets = feedback.filter((t) => {
+    const rawResp = String(t?.AdminResponse ?? t?.adminResponse ?? t?.response ?? t?.Reply ?? t?.reply ?? '').trim();
+    const hasResp = Boolean(rawResp && rawResp !== '-');
+    const st = String(t?.TicketStatus ?? t?.ticketStatus ?? t?.Status ?? t?.status ?? '').trim().toLowerCase();
+    if (st === 'resolved' || st === 'closed' || st === 'answered' || st === 'done') return false;
+    if (st === 'in progress' || st === 'pending review' || st === 'reviewing' || st === 'working') return true;
+    return !hasResp;
+  }).length;
+
+  const pendingOutlines = outlineRequests.filter((r) => {
+    const st = String(r?.status ?? r?.Status ?? '').trim().toLowerCase();
+    const note = String(r?.answerNote ?? r?.AdminResponse ?? '').trim();
+    const answered = st.includes('answered') || st.includes('resolved') || Boolean(note && note !== '-');
+    return !answered;
+  }).length;
+
+  return {
+    pendingFees,
+    pendingOrders,
+    openTickets,
+    pendingOutlines,
+    activeBatches: batches.length,
+    liveTests: liveTests.length,
+  };
+}
+

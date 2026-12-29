@@ -12,6 +12,7 @@ import {
   type DictationPreviewLanguage,
   type DictationPreviewSpeed,
 } from '../utils/freeSampleDictation.ts';
+import { escapeHtmlAttr as escapePlain } from '../utils/htmlSafe.ts';
 
 let activeLang: DictationPreviewLanguage = 'english';
 let activeSpeed: DictationPreviewSpeed = 80;
@@ -26,14 +27,6 @@ let keydownBound = false;
 
 function getEl<T extends HTMLElement = HTMLElement>(id: string): T | null {
   return document.getElementById(id) as T | null;
-}
-
-function escapePlain(str: string): string {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function stopPlaybackTimers(): void {

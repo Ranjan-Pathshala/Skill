@@ -213,8 +213,8 @@ function _getConfirmedUserHistoryStreams() {
         );
     }
 
-function _userHasOnlyNonTypingHistory() {
-        const streams = _getConfirmedUserHistoryStreams();
+function _userHasOnlyNonTypingHistory(streamsOverride = null) {
+        const streams = streamsOverride || _getConfirmedUserHistoryStreams();
         return Boolean(streams.hasAudio && !streams.hasTyping && !streams.hasPitman);
     }
 
@@ -232,7 +232,7 @@ function _normalizeAndSplitWeakVaultEntries(list, uid) {
         const dedup = new Map();
         let mutated = false;
         const historyStreams = _getConfirmedUserHistoryStreams();
-        const healMisclassifiedTypingToAudio = Boolean(historyStreams.hasAudio && !historyStreams.hasTyping && !historyStreams.hasPitman);
+        const healMisclassifiedTypingToAudio = _userHasOnlyNonTypingHistory(historyStreams);
         const healGhostAudioEntries = Boolean(historyStreams.totalNonCbt > 0 && !historyStreams.hasAudio);
 
         (Array.isArray(list) ? list : []).forEach(v => {
@@ -2083,8 +2083,62 @@ window.inspectPitmanWordInVault = function(word, inlineOnly = false, preferredSo
         }
         if (inlineProgress) inlineProgress.textContent = '0 / 5 reps';
 
+        // 2. When invoked outside Weak Vault (e.g. Audio Hard Words chips), open an accessible Inspector Modal
+        if (!inlineOnly && (!inlineStage || inlineStage.offsetParent === null)) {
+            window.openPitmanWordInspectorModal(info, resolvedSrc, stageVisualHtml, isLockedInWordsTab, resolvedExistingOutlineUrl);
+        }
+
         // Highlight active item in inline list
         window.renderDashboardWeakOutlinesVault(true);
+    };
+
+window.openPitmanWordInspectorModal = function(info, resolvedSrc, stageVisualHtml, isLockedInWordsTab, resolvedExistingOutlineUrl) {
+        const existing = document.getElementById('rp-pitman-word-inspector-modal');
+        if (existing) existing.remove();
+        const modal = document.createElement('div');
+        modal.id = 'rp-pitman-word-inspector-modal';
+        modal.className = 'modal-backdrop rp-re-modal-backdrop';
+        modal.style.display = 'flex';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-label', `Shorthand Word Inspector: ${info.word}`);
+        const badgeLabel = isLockedInWordsTab ? 'Available in Words Tab' : (resolvedExistingOutlineUrl ? 'Words Tab Plate' : (info.position || 'Stroke Guide'));
+        const rulesHtml = (resolvedExistingOutlineUrl || isLockedInWordsTab)
+            ? ''
+            : (Array.isArray(info.rules) ? info.rules : []).map(r => `<div style="display:flex; align-items:flex-start; gap:8px; background:var(--background); padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-size:12px; color:var(--secondary);"><i class="fas fa-check-circle" style="color:var(--primary); margin-top:2px; flex-shrink:0;"></i><span>${r}</span></div>`).join('');
+        modal.innerHTML = `
+          <div class="modal-content rp-re-modal-card rp-re-modal-card--sm card-3d-studio">
+            <div class="rp-re-modal-head">
+              <div>
+                <div class="rp-re-modal-kicker">${window.escapeHtml(resolvedSrc === 'audio' ? 'Audio Hard Word Inspector' : 'Pitman Shorthand Inspector')} · ${window.escapeHtml(badgeLabel)}</div>
+                <h3>${window.escapeHtml(info.word)}</h3>
+              </div>
+              <button type="button" class="rp-re-modal-close" aria-label="Close inspector">&times;</button>
+            </div>
+            <div style="margin:10px 0;">${stageVisualHtml}</div>
+            ${rulesHtml ? `<div style="display:flex; flex-direction:column; gap:6px; margin-bottom:12px;">${rulesHtml}</div>` : ''}
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:700;">
+                <label for="rp-pitman-modal-practice-input">5x Mastery Drill</label>
+                <span id="rp-pitman-modal-practice-progress" style="color:var(--primary);">0 / 5 reps</span>
+              </div>
+              <input id="rp-pitman-modal-practice-input" type="text" class="form-control" placeholder='Type "${window.escapeHtml(info.word)}" 5 times separated by spaces...' oninput="window.checkPitmanInspectorPracticeInput(this)" />
+            </div>
+          </div>
+        `;
+        document.body.appendChild(modal);
+        const closeModalFn = () => {
+            document.removeEventListener('keydown', onEscFn);
+            modal.remove();
+        };
+        const onEscFn = (e) => {
+            if (e.key === 'Escape') closeModalFn();
+        };
+        document.addEventListener('keydown', onEscFn);
+        modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeModalFn);
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closeModalFn();
+        });
     };
 
 window.checkPitmanInspectorPracticeInput = function(inputEl) {
@@ -2092,11 +2146,14 @@ window.checkPitmanInspectorPracticeInput = function(inputEl) {
         if (!target) return;
         const tokens = String(inputEl.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
         const matches = tokens.filter(t => t === target).length;
-        const progressEl = document.getElementById('inline-pitman-practice-progress');
-        if (progressEl) {
-            progressEl.textContent = `${Math.min(5, matches)} / 5 reps`;
-            progressEl.style.color = matches >= 5 ? '#059669' : 'var(--primary)';
-        }
+        const progressEls = [
+            document.getElementById('inline-pitman-practice-progress'),
+            document.getElementById('rp-pitman-modal-practice-progress'),
+        ].filter(Boolean);
+        progressEls.forEach((el) => {
+            el.textContent = `${Math.min(5, matches)} / 5 reps`;
+            el.style.color = matches >= 5 ? '#059669' : 'var(--primary)';
+        });
         if (matches >= 5) {
             const nowMs = Date.now();
             const vault = window.getWeakOutlinesVault();
@@ -2114,7 +2171,7 @@ window.checkPitmanInspectorPracticeInput = function(inputEl) {
             window.saveWeakOutlinesVault(vault, { immediate: true });
             window.renderDashboardWeakOutlinesVault(true);
             inputEl.value = '';
-            if (progressEl) progressEl.textContent = '5 / 5 Mastered';
+            progressEls.forEach((el) => { el.textContent = '5 / 5 Mastered'; });
             if (typeof showToast === 'function') showToast(`Mastered "${window.__currentInspectedPitmanWord}"! Marked complete in your Vault.`, 'success');
         }
     };
@@ -3253,19 +3310,55 @@ window.__ghostRaceState = {
         opponentWpm: 45,
         testTitle: '',
         startTime: 0,
-        totalWords: 200
+        typingStarted: false,
+        totalWords: 200,
+        intervalId: 0
+    };
+
+window.stopBatchmateGhostRace = function() {
+        const st = window.__ghostRaceState;
+        if (st && st.intervalId) {
+            clearInterval(st.intervalId);
+        }
+        window.__ghostRaceState = {
+            active: false,
+            opponentName: '',
+            opponentWpm: 45,
+            testTitle: '',
+            startTime: 0,
+            typingStarted: false,
+            totalWords: 200,
+            intervalId: 0
+        };
+        const banner = document.getElementById('ghost-race-live-banner');
+        if (banner) banner.classList.add('hidden');
     };
 
 window.startBatchmateGhostRace = function(opponentName, opponentWpm, testTitle) {
+        if (window.__ghostRaceState && window.__ghostRaceState.intervalId) {
+            clearInterval(window.__ghostRaceState.intervalId);
+        }
         const wpm = Math.max(20, Number(opponentWpm) || 45);
         const name = opponentName || 'Batch Topper';
+        const intervalId = setInterval(() => {
+            if (!window.__ghostRaceState || !window.__ghostRaceState.active) {
+                clearInterval(intervalId);
+                return;
+            }
+            if (typeof window.__tickBatchmateGhostRace === 'function') {
+                window.__tickBatchmateGhostRace();
+            }
+        }, 1000);
+
         window.__ghostRaceState = {
             active: true,
             opponentName: name,
             opponentWpm: wpm,
             testTitle: testTitle || 'Skill Challenge',
-            startTime: Date.now(),
-            totalWords: 250
+            startTime: 0,
+            typingStarted: false,
+            totalWords: 250,
+            intervalId
         };
 
         const modal = document.getElementById('active-test-modal');
@@ -3276,9 +3369,20 @@ window.startBatchmateGhostRace = function(opponentName, opponentWpm, testTitle) 
         const banner = document.getElementById('ghost-race-live-banner');
         const oppLabel = document.getElementById('ghost-race-opponent-label');
         const oppWpmEl = document.getElementById('ghost-race-opp-wpm');
+        const yourWpmEl = document.getElementById('ghost-race-your-wpm');
+        const yourBar = document.getElementById('ghost-race-your-bar');
+        const oppBar = document.getElementById('ghost-race-opp-bar');
+        const leadBadge = document.getElementById('ghost-race-lead-badge');
         if (banner) banner.classList.remove('hidden');
         if (oppLabel) oppLabel.textContent = `You vs. ${name} (${wpm} WPM Pace)`;
         if (oppWpmEl) oppWpmEl.textContent = String(wpm);
+        if (yourWpmEl) yourWpmEl.textContent = '0';
+        if (yourBar) yourBar.style.width = '0%';
+        if (oppBar) oppBar.style.width = '0%';
+        if (leadBadge) {
+            leadBadge.textContent = 'Ready — start typing';
+            leadBadge.className = 'px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300';
+        }
         if (typeof showToast === 'function') showToast(`Head-to-Head Ghost Race armed against ${name} (${wpm} WPM)! Pick any passage to begin.`, 'success');
     };
 
@@ -3286,9 +3390,22 @@ window.__tickBatchmateGhostRace = function() {
         const st = window.__ghostRaceState;
         if (!st || !st.active) return;
         const inputEl = document.getElementById('test-user-input');
+        const banner = document.getElementById('ghost-race-live-banner');
+        if (banner && banner.classList.contains('hidden')) banner.classList.remove('hidden');
+
+        const typedRaw = String(inputEl?.value || '').trim();
+        const typedWords = typedRaw ? typedRaw.split(/\s+/).filter(Boolean).length : 0;
+        if (!st.typingStarted) {
+            if (!typedRaw) return;
+            st.typingStarted = true;
+            st.startTime = (typeof portalState !== 'undefined' && portalState.testStartTime > 0)
+                ? portalState.testStartTime
+                : Date.now();
+        }
+
         const refEl = document.getElementById('test-material-passage-text') || document.getElementById('test-reference-text');
-        const typedWords = String(inputEl?.value || '').trim().split(/\s+/).filter(Boolean).length;
-        const totalWords = Math.max(50, String(refEl?.textContent || '').trim().split(/\s+/).filter(Boolean).length || 200);
+        const refText = String(portalState?.currentReferenceText || refEl?.textContent || '').trim();
+        const totalWords = Math.max(50, (refText ? refText.split(/\s+/).filter(Boolean).length : 0) || 200);
         const elapsedMin = Math.max(0.05, (Date.now() - st.startTime) / 60000);
         const yourWpm = Math.round(typedWords / elapsedMin);
         const oppWords = Math.min(totalWords, Math.round(st.opponentWpm * elapsedMin));

@@ -48,6 +48,8 @@ import {
   isOwnAccountAuditRow,
   filterRowsBeforeYear,
   rowsToCsvString,
+  extractWeakWordsForQuickDrill,
+  resolveLatestPracticeYmd,
   type AudioBookmarkItem,
   type ThemePreference,
   type UiLanguage,
@@ -60,17 +62,14 @@ import {
   sanitizeHttpsProofUrl,
 } from '../utils/onlineOpsHelpers.ts';
 import { isSuperadminUser, isAdminOrAboveUser, type RbacUserLike } from '../utils/rbac.ts';
-
-function esc(raw: unknown): string {
-  return String(raw ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+import { escapeHtmlAttr as esc } from '../utils/htmlSafe.ts';
+import { portalHooks } from '../core/hooks.ts';
 
 function getActiveUser(): (RbacUserLike & Record<string, unknown>) | null {
+  const st = getState();
+  if (st.currentUser && typeof st.currentUser === 'object') {
+    return st.currentUser as RbacUserLike & Record<string, unknown>;
+  }
   const w = window as unknown as { currentUser?: Record<string, unknown> };
   if (w.currentUser && typeof w.currentUser === 'object') return w.currentUser as RbacUserLike & Record<string, unknown>;
   try {
@@ -295,8 +294,13 @@ function openCustomTypingModal(): void {
 
   const cleanup = () => {
     if (timerId) window.clearInterval(timerId);
+    document.removeEventListener('keydown', onEsc);
     modal.remove();
   };
+  const onEsc = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') cleanup();
+  };
+  document.addEventListener('keydown', onEsc);
   modal.querySelector('.rp-re-modal-close')?.addEventListener('click', cleanup);
   modal.addEventListener('click', (e) => {
     if (e.target === modal) cleanup();
@@ -335,18 +339,29 @@ function openCustomTypingModal(): void {
 function openWeakWordQuickDrillModal(): void {
   const state = getState();
   const gd = (state.globalData || {}) as Record<string, unknown>;
-  const hist = (Array.isArray(gd.userHistory) ? gd.userHistory : []) as Array<Record<string, unknown>>;
-  const missed = new Set<string>();
-  for (const h of hist.slice(-15)) {
-    const raw = String(h.wrongWords || h.missedWords || h.WeakWords || '');
-    raw
-      .split(/[\s,;]+/)
-      .map((w) => w.replace(/[^a-zA-Z\u0900-\u097F-]/g, '').trim())
-      .filter((w) => w.length >= 3)
-      .forEach((w) => missed.add(w));
-    if (missed.size >= 12) break;
+  const hist = [
+    ...(Array.isArray(state.allTestHistoryList) ? state.allTestHistoryList : []),
+    ...(Array.isArray(gd.userHistory) ? gd.userHistory : []),
+  ] as Array<Record<string, unknown>>;
+  const w = window as unknown as { getWeakOutlinesVault?: () => Array<Record<string, unknown>> };
+  let vaultItems: Array<Record<string, unknown>> = [];
+  if (typeof w.getWeakOutlinesVault === 'function') {
+    try {
+      const res = w.getWeakOutlinesVault();
+      if (Array.isArray(res)) vaultItems = res;
+    } catch {
+      vaultItems = [];
+    }
+  } else {
+    try {
+      const raw = window.localStorage.getItem('steno_weak_outlines_vault_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) vaultItems = parsed as Array<Record<string, unknown>>;
+    } catch {
+      vaultItems = [];
+    }
   }
-  const words = Array.from(missed).slice(0, 12);
+  const words = extractWeakWordsForQuickDrill(vaultItems, hist, 12);
   const existing = document.getElementById('rp-weak-drill-modal');
   if (existing) existing.remove();
 
@@ -381,9 +396,17 @@ function openWeakWordQuickDrillModal(): void {
     </div>
   `;
   document.body.appendChild(modal);
-  modal.querySelector('.rp-re-modal-close')?.addEventListener('click', () => modal.remove());
+  const closeDrillModal = () => {
+    document.removeEventListener('keydown', onDrillEsc);
+    modal.remove();
+  };
+  const onDrillEsc = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') closeDrillModal();
+  };
+  document.addEventListener('keydown', onDrillEsc);
+  modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeDrillModal);
   modal.addEventListener('click', (e) => {
-    if (e.target === modal) modal.remove();
+    if (e.target === modal) closeDrillModal();
   });
 
   modal.querySelector('#rp-ww-speak')?.addEventListener('click', () => {
@@ -413,7 +436,7 @@ const EXAM_NAME_KEY = 'rp_target_exam_name_v1';
 
 function syncDashboardExamCountdown(): void {
   const dash = document.getElementById('view-dashboard');
-  if (!dash || dash.classList.contains('hidden')) return;
+  if (!dash || dash.classList.contains('hidden') || (!dash.classList.contains('active-view') && dash.style.display === 'none')) return;
   const user = getActiveUser();
   if (!user) return;
   const anchor = document.getElementById('rp-dash-recommended-drill-bar') || document.querySelector('#view-dashboard .rp-saas-dash-hero');
@@ -436,7 +459,13 @@ function syncDashboardExamCountdown(): void {
     // ignore
   }
   const cd = computeExamCountdown(targetDate);
-  const lastPracticeRaw = String(user.lastPracticeDate || user.LastActive || '').slice(0, 10);
+  const stObj = getState();
+  const gdObj = (stObj.globalData || {}) as Record<string, unknown>;
+  const histRows = [
+    ...(Array.isArray(stObj.allTestHistoryList) ? stObj.allTestHistoryList : []),
+    ...(Array.isArray(gdObj.userHistory) ? gdObj.userHistory : []),
+  ] as Array<Record<string, unknown>>;
+  const lastPracticeRaw = resolveLatestPracticeYmd(user, histRows);
   const rec = computeStreakRecoveryNote(lastPracticeRaw);
 
   card.innerHTML = `
@@ -546,32 +575,38 @@ function syncAdminOpsPack(): void {
     ).forEach((el) => el.classList.add('rp-owner-only-hidden'));
   }
 
-  // Bind merged Action Inbox controls (#rp-pj-pii-toggle & #rp-pj-archive-csv) — no duplicate top Quick Access bar!
+  // Bind merged Action Inbox controls (#rp-pj-pii-toggle & #rp-pj-archive-csv) — persist state across table renders
+  if (viewAdmin.dataset.rpPiiMasked === undefined) {
+    viewAdmin.dataset.rpPiiMasked = !isOwner ? '1' : '0';
+  }
+  const applyPiiMask = () => {
+    const piiMasked = viewAdmin.dataset.rpPiiMasked === '1';
+    // Mask strictly explicit .rp-pii-cell elements and email addresses (never UTRs or Order IDs!)
+    const cells = viewAdmin.querySelectorAll<HTMLElement>('.rp-pii-cell, td');
+    cells.forEach((cell) => {
+      const isMarked = cell.classList.contains('rp-pii-cell');
+      const txt = (cell.dataset.rpOrigText ?? cell.textContent ?? '').trim();
+      if (!txt) return;
+      const looksEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(txt);
+      const looksPhone = isMarked && /^(?:\+?91[\s-]?)?[6-9]\d{9}$/.test(txt.replace(/\s+/g, ''));
+      if (!looksEmail && !looksPhone) return;
+      if (!cell.dataset.rpOrigText) cell.dataset.rpOrigText = txt;
+      cell.textContent = piiMasked ? (looksEmail ? maskContactEmail(txt) : maskContactPhone(txt)) : cell.dataset.rpOrigText;
+    });
+    const curBtn = document.getElementById('rp-pj-pii-toggle');
+    if (curBtn) curBtn.textContent = `Mask PII: ${piiMasked ? 'ON' : 'OFF'}`;
+  };
+  (window as unknown as Record<string, unknown>).__rpReapplyAdminPiiMask = applyPiiMask;
+
   const piiBtn = document.getElementById('rp-pj-pii-toggle');
   if (piiBtn && piiBtn.dataset.rpBound !== '1') {
     piiBtn.dataset.rpBound = '1';
-    let piiMasked = !isOwner;
-    const applyPiiMask = () => {
-      // Mask strictly explicit .rp-pii-cell elements and email addresses (never UTRs or Order IDs!)
-      const cells = viewAdmin.querySelectorAll<HTMLElement>('.rp-pii-cell, td');
-      cells.forEach((cell) => {
-        const isMarked = cell.classList.contains('rp-pii-cell');
-        const txt = (cell.dataset.rpOrigText ?? cell.textContent ?? '').trim();
-        if (!txt) return;
-        const looksEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(txt);
-        const looksPhone = isMarked && /^(?:\+?91[\s-]?)?[6-9]\d{9}$/.test(txt.replace(/\s+/g, ''));
-        if (!looksEmail && !looksPhone) return;
-        if (!cell.dataset.rpOrigText) cell.dataset.rpOrigText = txt;
-        cell.textContent = piiMasked ? (looksEmail ? maskContactEmail(txt) : maskContactPhone(txt)) : cell.dataset.rpOrigText;
-      });
-      piiBtn.textContent = `Mask PII: ${piiMasked ? 'ON' : 'OFF'}`;
-    };
     piiBtn.addEventListener('click', () => {
-      piiMasked = !piiMasked;
+      viewAdmin.dataset.rpPiiMasked = viewAdmin.dataset.rpPiiMasked === '1' ? '0' : '1';
       applyPiiMask();
     });
-    if (piiMasked) applyPiiMask();
   }
+  if (viewAdmin.dataset.rpPiiMasked === '1') applyPiiMask();
 
   const csvBtn = document.getElementById('rp-pj-archive-csv');
   if (csvBtn && csvBtn.dataset.rpBound !== '1') {
@@ -760,7 +795,18 @@ function syncAdminOpsPack(): void {
         </div>
       `;
       document.body.appendChild(modal);
-      modal.querySelector('.rp-re-modal-close')?.addEventListener('click', () => modal.remove());
+      const closeLabels = () => {
+        document.removeEventListener('keydown', onLabelsEsc);
+        modal.remove();
+      };
+      const onLabelsEsc = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') closeLabels();
+      };
+      document.addEventListener('keydown', onLabelsEsc);
+      modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeLabels);
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeLabels();
+      });
       modal.querySelector('#rp-labels-print-go')?.addEventListener('click', () => window.print());
     });
   }
@@ -785,7 +831,10 @@ function syncAdminOpsPack(): void {
       }
       const state = getState();
       const gd = (state.globalData || {}) as Record<string, unknown>;
-      const mats = (Array.isArray(gd.materials) ? gd.materials : []) as Array<{ title?: string; url?: string; audioUrl?: string }>;
+      const mats = [
+        ...(Array.isArray(state.materialsData) ? state.materialsData : []),
+        ...(Array.isArray(gd.materials) ? gd.materials : []),
+      ] as Array<Record<string, unknown>>;
       const res = checkUploadMaterialUrl(val, mats);
       hint.textContent = res.message;
       hint.className =
@@ -830,7 +879,18 @@ function syncAdminOpsPack(): void {
         </div>
       `;
       document.body.appendChild(modal);
-      modal.querySelector('.rp-re-modal-close')?.addEventListener('click', () => modal.remove());
+      const closePrev = () => {
+        document.removeEventListener('keydown', onPrevEsc);
+        modal.remove();
+      };
+      const onPrevEsc = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') closePrev();
+      };
+      document.addEventListener('keydown', onPrevEsc);
+      modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closePrev);
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) closePrev();
+      });
     });
     uploadSubmitBtn.insertAdjacentElement('afterend', prevBtn);
   }
@@ -1008,9 +1068,19 @@ function initTrashRestorePreviewGuard(): void {
         </div>
       `;
       document.body.appendChild(modal);
-      const close = () => modal.remove();
+      const close = () => {
+        document.removeEventListener('keydown', onTrashEsc);
+        modal.remove();
+      };
+      const onTrashEsc = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') close();
+      };
+      document.addEventListener('keydown', onTrashEsc);
       modal.querySelector('.rp-re-modal-close')?.addEventListener('click', close);
       modal.querySelector('.rp-tr-cancel')?.addEventListener('click', close);
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) close();
+      });
       modal.querySelector('.rp-tr-confirm')?.addEventListener('click', () => {
         close();
         btn.dataset.rpPreviewApproved = '1';
@@ -1115,6 +1185,9 @@ export function initCompleteOpsPack(): void {
   };
 
   w.__rpSyncCompleteOpsPack = syncAll;
+  portalHooks.on('afterAuthenticatedSetup', () => window.setTimeout(syncAll, 60));
+  portalHooks.on('afterNavigate', () => window.setTimeout(syncAll, 60));
+  portalHooks.on('afterAdminTabSwitch', () => window.setTimeout(syncAll, 60));
   document.addEventListener('click', (ev) => {
     const t = ev.target as HTMLElement | null;
     if (t?.closest('[data-rp-click="navigate-to"], .nav-tab-btn, [data-admin-subtab], #admin-manual-refresh-btn')) {
@@ -1123,6 +1196,7 @@ export function initCompleteOpsPack(): void {
     }
   });
   window.addEventListener('hashchange', () => window.setTimeout(syncAll, 300), { passive: true });
+  window.addEventListener('popstate', () => window.setTimeout(syncAll, 300), { passive: true });
   window.setTimeout(syncAll, 900);
   window.setTimeout(syncAll, 2600);
 }

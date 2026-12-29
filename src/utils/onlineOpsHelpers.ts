@@ -10,6 +10,7 @@
  *    validation, HTTPS-only packing proof links, bilingual `wa.me` click-to-chat links,
  *    monthly offline backup reminder, and self-action conflict guard.
  */
+import { validateIndianPincode as validateStrictIndianPincode } from './bookShipping.ts';
 
 export interface SupportCannedReply {
   id: string;
@@ -691,11 +692,12 @@ export function validateIndianUtr(raw: unknown): {
 }
 
 export function validateIndianPincode(raw: unknown): { valid: boolean; normalized: string; message: string } {
-  const normalized = String(raw || '').replace(/\D/g, '').slice(0, 6);
-  if (/^[1-9][0-9]{5}$/.test(normalized)) {
-    return { valid: true, normalized, message: 'Valid 6-digit Indian PIN code.' };
-  }
-  return { valid: false, normalized, message: 'Enter a valid 6-digit Indian PIN code (cannot start with 0).' };
+  const res = validateStrictIndianPincode(raw);
+  return {
+    valid: res.valid,
+    normalized: res.normalized,
+    message: res.valid ? 'Valid 6-digit Indian PIN code.' : res.reason,
+  };
 }
 
 export function sanitizeHttpsProofUrl(raw: unknown): string {
