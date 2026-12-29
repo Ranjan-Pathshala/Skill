@@ -33,6 +33,9 @@ const populateAdminValidityTargetDropdown = (...args) => (typeof window.populate
 const switchDashboardFocusTab = (...args) => (typeof window.switchDashboardFocusTab === 'function' ? window.switchDashboardFocusTab(...args) : undefined);
 
 export function setupAuthenticatedUI() {
+      if (typeof window.ensureStudentViewsMounted === 'function') {
+        try { window.ensureStudentViewsMounted(); } catch (_svErr) {}
+      }
       document.body.classList.add('rp-authenticated');
       document.body.classList.remove('rp-unauthenticated');
       if (typeof window.restorePortalModalsForAuthenticatedSession === 'function') {
@@ -1203,6 +1206,10 @@ export function dismissDashboardOnboardingChecklist() {
     }
 
 export function renderDashboardOnboardingChecklist() {
+      if (typeof window !== 'undefined' && typeof window.renderGuidedOnboardingChecklist === 'function') {
+        window.renderGuidedOnboardingChecklist();
+        return;
+      }
       const card = document.getElementById('dash-onboarding-checklist-card');
       if (!card || !portalState.currentUser) return;
       const roleLow = String(portalState.currentUser.role || portalState.currentUser.Role || 'user').toLowerCase().trim();

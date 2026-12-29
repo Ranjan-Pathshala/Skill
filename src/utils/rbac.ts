@@ -55,6 +55,7 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'resolveOverdueStaffShift',
   'getTeamAccountabilitySummary',
   'emptyServerTrashBin',
+  'cleanupOldVerifiedProofs',
 ]);
 
 /**
@@ -135,6 +136,8 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'checkMediaLinksHealth',
   'saveShiftHandoverNote',
   'getShiftHandoverNotes',
+  'getAdmissionLeads',
+  'updateAdmissionLeadStatus',
 ]);
 
 export const ALL_PORTAL_ROUTE_TABS: ReadonlySet<string> = new Set([

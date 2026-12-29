@@ -113,6 +113,20 @@ function finishSampleAttempt(): void {
 
   const q = metrics.qualification;
   const qualClass = q.qualified ? 'is-pass' : 'is-fail';
+  try {
+    window.localStorage.setItem('rp_pending_trial_sample_v1', JSON.stringify({
+      mode: 'typing',
+      language: activeLanguage,
+      netWpm: metrics.netWpm,
+      grossWpm: metrics.grossWpm,
+      accuracyPct: metrics.accuracyPct,
+      errorWordsCount: metrics.errorWordsCount,
+      examStandard: spec.examStandard,
+      capturedAt: new Date().toISOString(),
+    }));
+  } catch {
+    // ignore storage errors
+  }
   resultEl.style.display = 'block';
   resultEl.innerHTML = `
     <div class="rp-sample-result-head">

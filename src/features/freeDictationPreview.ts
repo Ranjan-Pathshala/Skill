@@ -293,7 +293,22 @@ export function openDictationPreviewModal(triggerEl?: HTMLElement | null): void 
 }
 
 export function closeDictationPreviewModal(): void {
+  const hadPlayed = currentWordIdx > 0 || remainingSeconds < DICTATION_PREVIEW_SECONDS;
   stopPreview(true);
+  if (hadPlayed) {
+    try {
+      window.localStorage.setItem('rp_pending_trial_sample_v1', JSON.stringify({
+        mode: 'dictation',
+        language: activeLang,
+        netWpm: activeSpeed,
+        accuracyPct: 0,
+        examStandard: `Dictation Preview (${activeSpeed} WPM)`,
+        capturedAt: new Date().toISOString(),
+      }));
+    } catch {
+      // ignore storage errors
+    }
+  }
   const backdrop = getEl('rp-free-dictation-modal');
   if (backdrop) backdrop.style.display = 'none';
   document.body.classList.remove('rp-modal-scroll-locked');

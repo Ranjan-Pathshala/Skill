@@ -3055,6 +3055,15 @@ export async function syncPortalDataInBackground(force = false, _isQuietRecovery
         }
         return null;
       }
+      if (
+        !force &&
+        typeof document !== 'undefined' &&
+        document.body &&
+        (document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+          document.body.classList.contains('immersive-fullscreen-lock'))
+      ) {
+        return null;
+      }
       // Deduplicate concurrent dashboard syncs & apply 45-second cooldown for non-forced tab switches
       if (_inFlightDashboardSyncPromise) {
         return _inFlightDashboardSyncPromise;

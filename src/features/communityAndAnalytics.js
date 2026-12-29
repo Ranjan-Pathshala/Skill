@@ -2063,12 +2063,14 @@ window.checkAndSubmitWordOutlineRequest = async function(optionalWord, sourceCon
     }
 
     const u = window.currentUser || {};
+    const doubtImgB64 = String(window.__rpPendingOutlineDoubtImage || '').trim();
     const res = await apiCall('submitOutlineRequest', {
       word: wordVal,
       sourceTab: sourceContext,
       userId: u.userId || 'STUDENT',
       userName: u.name || u.userId || 'Student',
-      userBatch: u.batch || 'General'
+      userBatch: u.batch || 'General',
+      doubtImageBase64: doubtImgB64
     }, true);
 
     if (res && res.alreadyExists) {
@@ -2098,6 +2100,12 @@ window.checkAndSubmitWordOutlineRequest = async function(optionalWord, sourceCon
       }
       return { exists: false, sentToServer: false, error: errMsg };
     }
+
+    window.__rpPendingOutlineDoubtImage = '';
+    const photoInp = document.getElementById('words-outline-doubt-photo-input');
+    const photoSt = document.getElementById('words-outline-doubt-photo-status');
+    if (photoInp) photoInp.value = '';
+    if (photoSt) photoSt.textContent = '';
 
     const okMsg = (res && res.message) ? res.message : `Request for "${wordVal}" sent to Admin Feedback & Batch Monitor Desk.`;
     const routedTo = (res && res.routedTo) ? res.routedTo : 'Admin Panel → Feedback Inbox (Outline Query) & Batch Monitor Queue';
@@ -2196,9 +2204,21 @@ window.loadAndRenderOutlineRequestsTracker = async function(toggleVisibility = f
           <div style="font-size:11.5px; color:var(--text-muted);">
             <strong>Routed To:</strong> ${window.escapeHtml(req.routedTo || 'Admin Feedback Inbox & Batch Monitor Desk')} &middot; <strong>Answered By:</strong> ${window.escapeHtml(req.answeredBy || 'Admin / Superadmin / Batch Monitor')}
           </div>
-          ${req.answerNote ? `
-            <div style="padding:9px 12px; border-radius:8px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.28); font-size:12.5px; color:var(--secondary);">
-              <strong style="color:#059669;">Faculty / Monitor Answer:</strong> ${window.escapeHtml(req.answerNote)}
+          ${(() => {
+            const doubtPhoto = rpSanitizeUrl(req.doubtImageUrl || req.attachmentUrl || '');
+            return doubtPhoto
+              ? `<div style="font-size:11.5px;"><a href="${window.escapeHtml(doubtPhoto)}" target="_blank" rel="noopener noreferrer" style="font-weight:700; color:var(--primary);"><i class="fa-regular fa-image"></i> View Student Doubt Photo</a></div>`
+              : '';
+          })()}
+          ${(req.answerNote || req.outlineImageUrl) ? `
+            <div style="padding:9px 12px; border-radius:8px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.28); font-size:12.5px; color:var(--secondary); display:flex; flex-direction:column; gap:6px;">
+              ${req.answerNote ? `<div><strong style="color:#059669;">Faculty / Monitor Answer:</strong> ${window.escapeHtml(req.answerNote)}</div>` : ''}
+              ${(() => {
+                const replyImg = rpSanitizeUrl(req.outlineImageUrl || '');
+                return replyImg
+                  ? `<div><a href="${window.escapeHtml(replyImg)}" target="_blank" rel="noopener noreferrer" style="font-weight:800; color:#059669;"><i class="fa-solid fa-pen-nib"></i> View Shorthand Outline Image</a></div>`
+                  : '';
+              })()}
             </div>
           ` : ''}
           ${canAnswer ? `
@@ -6191,6 +6211,38 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
       `;
     };
 
+    const lbUsersMap = new Map();
+    if (Array.isArray(portalState.adminData?.users)) {
+      portalState.adminData.users.forEach((u) => {
+        const k = String(u.UserID || u.userId || '').trim().toLowerCase();
+        const rl = String(u.Role || u.role || '').trim().toLowerCase();
+        if (k && rl) lbUsersMap.set(k, rl);
+      });
+    }
+    const lbMonitorsMap = portalState.adminData?.batchMonitorsMap || portalState.globalData?.batchMonitorsMap || {};
+    const lbMonitorSet = new Set();
+    Object.values(lbMonitorsMap || {}).forEach((arr) => {
+      if (Array.isArray(arr)) arr.forEach((id) => lbMonitorSet.add(String(id || '').trim().toLowerCase()));
+    });
+
+    const _lbStaffRoleSet = new Set(['admin', 'superadmin', 'monitor']);
+    window.__rpLastBatchLeaderboardState = {
+      batchName: effectiveBatch === 'ALL' ? 'All Batches' : effectiveBatch,
+      windowLabel: `Last ${daysWindow} Days`,
+      rows: visibleRows.map((r) => {
+        const uidLow = String(r.userId || '').trim().toLowerCase();
+        const role = String(r.role || r.userRole || lbUsersMap.get(uidLow) || '').toLowerCase();
+        const isStaff = Boolean(r.isStaff || _lbStaffRoleSet.has(role) || lbMonitorSet.has(uidLow));
+        return {
+          rank: Number(r.rank || 0),
+          name: String(r.name || 'Student'),
+          wpm: Number(r.avgAllottedWpm ?? r.avgWpm ?? 0),
+          accuracy: Number(r.avgAcc ?? 0),
+          isStaff,
+        };
+      }),
+    };
+
     tableMount.innerHTML = `
       <div class="table-container">
       <table class="data-table rp-leaderboard-table" style="width: 100%; min-width: ${showBatchCol ? '820px' : '740px'}; border-collapse: collapse; font-size: 12.5px;">
@@ -6208,6 +6260,10 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
         <tbody>
           ${visibleRows.map((r, rowIdx) => {
             const isMe = cuId && String(r.userId) === cuId;
+            const uidLow = String(r.userId || '').trim().toLowerCase();
+            const rRole = String(r.role || r.userRole || lbUsersMap.get(uidLow) || '').toLowerCase();
+            const isStaffRow = Boolean(r.isStaff || _lbStaffRoleSet.has(rRole) || lbMonitorSet.has(uidLow));
+            const staffPillHtml = isStaffRow ? ' <span class="rp-staff-lb-badge" title="Portal Staff / Monitor participant">Staff</span>' : '';
             const testsArr = Array.isArray(r.tests) ? r.tests : [];
             const avgAllotSpd = Number(r.avgAllottedWpm ?? r.avgWpm ?? 0).toFixed(1);
             const avgSubSpd = Number(r.avgSubmittedWpm ?? r.avgWpm ?? 0).toFixed(1);
@@ -6230,7 +6286,7 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
               <tr style="${isMe ? 'background: rgba(37, 99, 235, 0.08); font-weight: 700;' : ''}">
                 <td style="padding: 10px 12px; font-variant-numeric: tabular-nums; font-weight: 800; color: ${r.rank <= 3 ? '#d97706' : 'var(--secondary)'}; vertical-align:top; white-space:nowrap;">${medalStr}</td>
                 <td style="padding: 10px 12px; vertical-align:top; min-width: 150px;">
-                  <div style="font-weight: 700; color: var(--secondary); white-space: nowrap;">${escapeHtml(r.name)}${isMe ? ' <span style="color: var(--primary); font-size: 11px;">(You)</span>' : ''}</div>
+                  <div style="font-weight: 700; color: var(--secondary); white-space: nowrap;">${escapeHtml(r.name)}${staffPillHtml}${isMe ? ' <span style="color: var(--primary); font-size: 11px;">(You)</span>' : ''}</div>
                   <div style="font-size: 11px; color: var(--text-muted); white-space: nowrap;">${escapeHtml(r.userId)}</div>
                 </td>
                 ${showBatchCol ? `<td style="padding: 10px 12px; color: var(--text-muted); vertical-align:top; white-space: nowrap;">${escapeHtml(r.batch)}</td>` : ''}

@@ -82,10 +82,11 @@ function renderEmailQueueMetrics(q: Record<string, unknown> | undefined): void {
   const bp = (q.byPriority || {}) as Record<string, number>;
   const pendingTotal = Number(q.pending || 0);
   const reserveEl = document.getElementById('periodic-email-reserve-input') as HTMLInputElement | null;
-  const reserve = Math.max(5, Math.min(200, Number(reserveEl?.value || 25) || 25));
+  const reserve = Math.max(25, Math.min(200, Number(reserveEl?.value || 25) || 25));
+  if (reserveEl && Number(reserveEl.value || 0) < 25) reserveEl.value = '25';
   const plan = evaluatePeriodicEmailPlan(pendingTotal, Math.max(0, remaining), reserve);
-  const hint = remaining >= 0 && pendingTotal > 0
-    ? ` &middot; <span style="font-size:11px; color:#0284c7;">Sendable now: <strong>${plan.canSendNow}</strong> (reserved ${plan.reservedForCritical} for OTP)</span>`
+  const hint = remaining >= 0
+    ? ` &middot; <span style="font-size:11px; color:#0284c7;">Bulk Sendable: <strong>${plan.canSendNow}</strong> (Strict min <strong>${reserve}</strong>/day reserved for OTP/Resets/Receipts)</span>`
     : '';
   box.innerHTML = `
     <span>Email Quota: <strong style="color:${remaining >= 0 && remaining <= reserve ? '#dc2626' : '#059669'};">${escapeHtml(quotaText)}</strong></span>
@@ -125,7 +126,8 @@ export async function savePeriodicEmailSettingsUI(): Promise<void> {
     config[p] = Boolean(chk?.checked);
   }
   const reserveEl = document.getElementById('periodic-email-reserve-input') as HTMLInputElement | null;
-  config.criticalReserve = Math.max(5, Math.min(200, Number(reserveEl?.value || 25) || 25));
+  config.criticalReserve = Math.max(25, Math.min(200, Number(reserveEl?.value || 25) || 25));
+  if (reserveEl) reserveEl.value = String(config.criticalReserve);
 
   const res = await callBackend('savePeriodicEmailSettings', { config });
   const msg = String(res.message || (res.success ? 'Saved.' : 'Save failed.'));
@@ -185,14 +187,22 @@ export async function loadSheetHealthMonitorUI(): Promise<void> {
     .join('');
 
   const totalSheetsCount = Number(res.totalSheets || tables.length || 0);
+  const bloatLevel = String(res.bloatLevel || 'ok');
+  const bloatWarnings = Array.isArray(res.bloatWarnings) ? (res.bloatWarnings as string[]) : [];
+  const bloatBanner = bloatWarnings.length > 0
+    ? `<div style="margin-bottom:8px; padding:8px 10px; border-radius:8px; background:${bloatLevel === 'critical' ? 'rgba(220,38,38,0.1)' : 'rgba(245,158,11,0.12)'}; border:1px solid ${bloatLevel === 'critical' ? 'rgba(220,38,38,0.35)' : 'rgba(245,158,11,0.38)'}; color:${bloatLevel === 'critical' ? '#b91c1c' : '#b45309'}; font-weight:700;">
+         ⚠️ ${escapeHtml(bloatWarnings.join(' · '))} — Export CSV Archive or Clean Old Proofs (>180d).
+       </div>`
+    : '';
   out.innerHTML = `
     <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:8px;">
       <span>System Sync: <strong style="color:${mismatch ? '#dc2626' : '#059669'};">${mismatch ? `UPDATE AVAILABLE (${escapeHtml(backendVer)} vs ${escapeHtml(EXPECTED_BACKEND_SCHEMA_VERSION)})` : `SYNCED (${escapeHtml(backendVer)})`}</strong></span>
       &middot; <span>Tables: <strong>${totalSheetsCount}</strong></span>
       &middot; <span>Storage Used: <strong style="color:${pctColor};">${Number(res.totalCellsUsed || 0).toLocaleString('en-IN')} / 10,000,000 (${pct}%)</strong></span>
-      &middot; <span>Email Quota Left: <strong>${Number(res.remainingDailyEmailQuota ?? -1)}</strong></span>
+      &middot; <span>Email Quota Left: <strong>${Number(res.remainingDailyEmailQuota ?? -1)}</strong> (Min 25 OTP Reserved)</span>
     </div>
     ${mismatch ? `<div style="margin-bottom:8px; padding:7px 10px; border-radius:8px; background:rgba(220,38,38,0.1); border:1px solid rgba(220,38,38,0.3); color:#b91c1c; font-weight:700;">⚠️ Please update the portal service to match version ${escapeHtml(EXPECTED_BACKEND_SCHEMA_VERSION)}.</div>` : ''}
+    ${bloatBanner}
     <div style="max-height:280px; overflow:auto; border:1px solid var(--border); border-radius:8px; background:var(--surface);">
       <table style="width:100%; border-collapse:collapse; font-size:11.5px;">
         <thead><tr style="background:var(--background); text-align:left; position:sticky; top:0; z-index:1;">

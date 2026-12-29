@@ -3404,9 +3404,14 @@
       <div id="admin-leaderboard-container" style="overflow-x: auto; border-radius: 10px; border: 1px solid var(--border);">
         <p style="color: var(--text-muted); padding: 14px;">Loading leaderboard data...</p>
       </div>
-      <div class="rp-admin-pagination-bar" style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
+      <div class="rp-admin-pagination-bar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; padding: 0 4px;">
         <button type="button" id="admin-lb-prev-btn" class="btn btn-secondary btn-sm" disabled onclick="paginateAdminLeaderboard(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
-        <span id="admin-leaderboard-page-indicator" class="rp-admin-page-indicator" style="font-size: 13px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <span id="admin-leaderboard-page-indicator" class="rp-admin-page-indicator" style="font-size: 13px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
+          <button type="button" id="admin-lb-poster-btn" class="btn btn-secondary btn-sm" data-rp-click="export-admin-rankers-poster" title="Download Top 10 Rankers Poster PNG">
+            <i class="fa-solid fa-image" aria-hidden="true"></i> Top 10 Poster PNG
+          </button>
+        </div>
         <button type="button" id="admin-lb-next-btn" class="btn btn-secondary btn-sm" disabled onclick="paginateAdminLeaderboard(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
@@ -4225,9 +4230,13 @@
             <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.runServerMediaLinkHealthCheckUI==='function') window.runServerMediaLinkHealthCheckUI()">
               <i class="fa-solid fa-link"></i> Server Link Check
             </button>
+            <button type="button" id="as-proof-cleanup-preview-btn" data-superadmin-only="1" class="btn btn-secondary btn-sm" data-rp-click="preview-old-verified-proofs" title="Superadmin: Move Drive proof files of verified receipts older than 180 days to Trash while keeping UTR rows intact">
+              <i class="fa-solid fa-broom" aria-hidden="true"></i> Clean Old Proofs (&gt;180d)
+            </button>
           </div>
         </div>
         <div id="as-sheet-health-output" style="font-size: 12px; color: var(--text-muted);">Click <strong>Check Live Health</strong> to inspect storage usage and system sync status.</div>
+        <div id="as-proof-cleanup-output" style="margin-top: 8px; font-size: 12px;"></div>
         <div id="as-server-link-check-output" style="margin-top: 8px; font-size: 12px;"></div>
       </div>
       <div id="admin-power-suite-mount"></div>

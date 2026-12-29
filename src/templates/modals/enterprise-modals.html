@@ -326,9 +326,12 @@
         <div id="book-checkout-utr-group">
           <label style="display: block; font-size: 12px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">Payment / UPI Transaction Reference (UTR) <span class="required-star">*</span></label>
           <input type="text" id="book-checkout-utr" class="form-control" placeholder="Enter 12-digit UTR / UPI Reference ID">
-          <div style="font-size: 11px; color: var(--text-muted); margin-top: 5px; line-height: 1.45;">
-            <i class="fa-solid fa-circle-info" style="color: var(--primary);"></i> Open your payment receipt in your UPI app and copy the 12-digit <strong>UTR / UPI Ref No.</strong> (GPay: <em>UPI transaction ID</em> · PhonePe: <em>UTR</em> · Paytm: <em>UPI Ref No</em>).
-          </div>
+          <details class="rp-utr-help-details" style="font-size: 11.5px; color: var(--text-muted); margin-top: 6px; line-height: 1.45;">
+            <summary style="cursor: pointer; font-weight: 700; color: var(--primary);">Where do I find my 12-digit UTR / UPI Ref No.?</summary>
+            <div style="margin-top: 4px; padding: 7px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);">
+              Open your UPI app receipt: <strong>Google Pay</strong> shows <em>"UPI transaction ID"</em>, <strong>PhonePe</strong> shows <em>"UTR"</em>, and <strong>Paytm / BHIM</strong> shows <em>"UPI Ref No"</em> (12 numeric digits, e.g. <code>423198765432</code>).
+            </div>
+          </details>
           <div id="book-checkout-proof-group" class="rp-proof-upload-box" style="margin-top: 10px;">
             <label class="rp-proof-upload-label" for="book-checkout-proof-file">
               <span><i class="fa-solid fa-image" style="color: var(--primary);"></i> Payment Screenshot (Optional)</span>

@@ -965,6 +965,10 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
     return;
   }
 
+  if (typeof window.ensureStudentViewsMounted === 'function') {
+    try { window.ensureStudentViewsMounted(); } catch (_svErr) {}
+  }
+
   if (tabName === 'fee-payment-history') {
     navigateTo('profile', pushHistory, fromMenu, true);
     if (typeof window.switchProfileSubtab === 'function') window.switchProfileSubtab('history');

@@ -203,6 +203,53 @@ export async function ensureAdminViewMounted(): Promise<boolean> {
   return _adminMountPromise;
 }
 
+let _studentViewsMounted = false;
+
+/**
+ * Mounts all student/portal view templates into their placeholder slots synchronously.
+ * Called automatically on boot for signed-in sessions, or lazily on login / navigation
+ * so guest landing visits parse ~75% fewer DOM nodes on first paint.
+ */
+export function ensureStudentViewsMounted(): boolean {
+  if (typeof document === 'undefined') return false;
+  if (_studentViewsMounted) return true;
+  const viewport = document.getElementById('app-viewport');
+  if (!viewport) return false;
+
+  const studentViews = PORTAL_VIEWS.filter((v) => v.id !== 'auth' && v.id !== 'admin');
+  for (const v of studentViews) {
+    const existing = document.getElementById(`view-${v.id}`);
+    if (existing && existing.dataset.rpViewLazy !== '1') {
+      continue;
+    }
+    const tpl = document.createElement('template');
+    tpl.innerHTML = v.html.trim();
+    const freshEl = tpl.content.firstElementChild as HTMLElement | null;
+    if (!freshEl) continue;
+    freshEl.dataset.rpViewLazy = '0';
+    if (existing) {
+      const wasActive = existing.classList.contains('active') || existing.classList.contains('active-view') || existing.style.display === 'block';
+      if (wasActive) {
+        freshEl.style.display = 'block';
+        freshEl.classList.add('active-view');
+      }
+      existing.replaceWith(freshEl);
+    } else {
+      viewport.appendChild(freshEl);
+    }
+  }
+
+  _studentViewsMounted = true;
+  const w = window as unknown as Record<string, unknown>;
+  if (typeof w.injectClearIconsToInputs === 'function') {
+    try { (w.injectClearIconsToInputs as (root?: ParentNode) => void)(viewport); } catch { /* ignore */ }
+  }
+  if (typeof w.refreshAllDateInputStates === 'function') {
+    try { (w.refreshAllDateInputStates as (root?: ParentNode) => void)(viewport); } catch { /* ignore */ }
+  }
+  return true;
+}
+
 /**
  * Mounts the modular shell, core portal views, and both modal suites into #app-root.
  * Safe to call once on app boot; idempotent if already mounted.
@@ -224,9 +271,29 @@ export function mountPortalShell(): void {
 
   root.innerHTML = effectiveShellHtml;
 
+  let hasCachedAuthSession = false;
+  try {
+    const cachedRaw = localStorage.getItem('steno_user');
+    if (cachedRaw && cachedRaw !== 'null' && cachedRaw.includes('{')) {
+      const parsed = JSON.parse(cachedRaw);
+      if (parsed && typeof parsed === 'object' && (parsed.userId || parsed.id)) {
+        hasCachedAuthSession = true;
+      }
+    }
+  } catch { /* ignore storage errors */ }
+
   const viewport = document.getElementById('app-viewport');
   if (viewport) {
-    viewport.innerHTML = PORTAL_VIEWS.map((v) => v.html).join('\n');
+    if (hasCachedAuthSession) {
+      viewport.innerHTML = PORTAL_VIEWS.map((v) => v.html).join('\n');
+      _studentViewsMounted = true;
+    } else {
+      viewport.innerHTML = PORTAL_VIEWS.map((v) => {
+        if (v.id === 'auth' || v.id === 'admin') return v.html;
+        return `<section id="view-${v.id}" class="app-view" style="display: none;" data-rp-view-lazy="1"></section>`;
+      }).join('\n');
+      _studentViewsMounted = false;
+    }
   }
 
   const coreModalsHost = document.getElementById('rp-core-modals-root');
@@ -256,6 +323,7 @@ export function mountPortalShell(): void {
 
   if (typeof window !== 'undefined') {
     const w = window as unknown as Record<string, unknown>;
+    w.ensureStudentViewsMounted = ensureStudentViewsMounted;
     w.ensureAdminViewMounted = ensureAdminViewMounted;
     w.isAdminViewMounted = isAdminViewMounted;
     w.prewarmAdminViewChunk = prewarmAdminViewChunk;

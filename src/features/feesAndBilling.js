@@ -16,8 +16,10 @@ import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, rpW
 import { computeGstInvoiceBreakdown } from '../utils/enterpriseHelpers.ts';
 import { formatInr, sanitizePdfText } from '../utils/portalStats.ts';
 import { compressPaymentProofFile, extractPaymentProofUrlFromRecord, sanitizePaymentProofUrl } from '../utils/paymentProof.ts';
+import { computeRenewalCountdown, validateUpiPaymentProofPrecheck } from '../utils/institutePack2026.ts';
 
 let _selectedFeeProofDataUrl = '';
+let _selectedFeeProofFileMeta = null;
 const _paymentProofPreviewRegistry = new Map();
 
 export function registerPaymentProofForPreview(key, rawUrl) {
@@ -1153,9 +1155,13 @@ window.renderDashboardExpiryRenewalAlert = function () {
     // Show the most urgent expiring plan first
     alerts.sort((a, b) => a.daysLeft - b.daysLeft);
     const primary = alerts[0];
-    const isExpired = primary.daysLeft < 0;
+    const countdown = computeRenewalCountdown(primary.validUntil, now);
+    const isExpired = countdown.tier === 'expired' || primary.daysLeft < 0;
     const isToday = primary.daysLeft === 0;
     const formattedValidUntil = formatHumanReadableDate(primary.validUntil) || primary.validUntil;
+    const tierBadge = countdown.tier === 'expired'
+      ? 'EXPIRED'
+      : (countdown.tier === '1d' ? '1 DAY LEFT' : (countdown.tier === '3d' ? '3 DAYS LEFT' : '7 DAYS LEFT'));
     const urgencyText = isExpired
       ? `Expired ${Math.abs(primary.daysLeft)} day${Math.abs(primary.daysLeft) === 1 ? '' : 's'} ago (${formattedValidUntil})`
       : isToday
@@ -1179,17 +1185,18 @@ window.renderDashboardExpiryRenewalAlert = function () {
             <i class="fa-solid ${isExpired ? 'fa-triangle-exclamation' : 'fa-hourglass-half'}"></i>
           </div>
           <div style="min-width:0;">
-            <div style="font-size:13px; font-weight:800; color:var(--secondary);">
-              ${primary.feeType === 'member' ? 'Member Plan' : 'Batch Plan'} Renewal Notice: <span style="color:${isExpired ? '#b91c1c' : '#b45309'};">${escapeHtml(primary.planName)}</span>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; font-weight:800; color:var(--secondary);">
+              <span>${primary.feeType === 'member' ? 'Member Plan' : 'Batch Plan'} Renewal Notice: <span style="color:${isExpired ? '#b91c1c' : '#b45309'};">${escapeHtml(primary.planName)}</span></span>
+              <span class="rp-renewal-tier-pill is-${escapeHtml(countdown.tier)}">${escapeHtml(tierBadge)}</span>
             </div>
             <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-              <strong>${escapeHtml(urgencyText)}</strong> — Renew now to keep uninterrupted access to dictations, mocks, and batch materials.
+              <strong>${escapeHtml(urgencyText)}</strong> — Renew now with 1-tap pre-filled UPI checkout to keep uninterrupted access.
             </div>
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
           <button type="button" class="btn btn-sm ${isExpired ? 'btn-danger' : 'btn-primary'}" onclick="window.triggerOneClickPlanRenewal('${safeType}', '${safeBatch}', '${safePlan}')">
-            <i class="fa-solid fa-rotate"></i> Renew Plan
+            <i class="fa-solid fa-rotate"></i> Renew ${escapeHtml(primary.feeType === 'member' ? 'Plan' : 'Same Batch')}
           </button>
         </div>
       </div>
@@ -3472,6 +3479,12 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
             <div class="form-group" style="margin:0;">
               <label style="font-size:12px; font-weight:700;">12-Digit UTR / UPI Transaction Reference ID <span style="color:#ef4444;">*</span></label>
               <input type="text" id="student-fee-utr-input" class="form-control mono-num" placeholder="e.g. 423198765432" maxlength="40" oninput="const e=document.getElementById('student-fee-checkout-error'); if(e) e.style.display='none';">
+              <details class="rp-utr-help-details" style="font-size:11.5px; color:var(--text-muted); margin-top:5px; line-height:1.45;">
+                <summary style="cursor:pointer; font-weight:700; color:var(--primary);">Where do I find my 12-digit UTR / UPI Ref No.?</summary>
+                <div style="margin-top:4px; padding:7px 9px; border-radius:8px; background:var(--surface); border:1px solid var(--border);">
+                  <strong>Google Pay:</strong> &ldquo;UPI transaction ID&rdquo; &middot; <strong>PhonePe:</strong> &ldquo;UTR&rdquo; &middot; <strong>Paytm / BHIM:</strong> &ldquo;UPI Ref No&rdquo; (12 digits, e.g. <code>423198765432</code>).
+                </div>
+              </details>
             </div>
             <div class="form-group" style="margin:0;">
               <label style="font-size:12px; font-weight:700;">Payment Mode</label>
@@ -3533,11 +3546,13 @@ window.handleStudentFeeProofFileChange = async function (inputEl) {
     window.clearStudentFeeProofUpload();
     return;
   }
+  _selectedFeeProofFileMeta = { fileSizeBytes: Number(file.size || 0), mimeType: String(file.type || '') };
   if (statusEl) statusEl.textContent = 'Compressing screenshot...';
   if (previewRow) previewRow.style.display = 'flex';
   const res = await compressPaymentProofFile(file);
   if (!res.ok || !res.dataUrl) {
     _selectedFeeProofDataUrl = '';
+    _selectedFeeProofFileMeta = null;
     if (inputEl) inputEl.value = '';
     if (previewRow) previewRow.style.display = 'none';
     if (clearBtn) clearBtn.style.display = 'none';
@@ -3557,6 +3572,7 @@ window.handleStudentFeeProofFileChange = async function (inputEl) {
 
 window.clearStudentFeeProofUpload = function () {
   _selectedFeeProofDataUrl = '';
+  _selectedFeeProofFileMeta = null;
   const inputEl = document.getElementById('student-fee-proof-file');
   const previewRow = document.getElementById('student-fee-proof-preview-row');
   const clearBtn = document.getElementById('student-fee-proof-clear-btn');
@@ -3606,22 +3622,24 @@ window.submitStudentFeeUtrPayment = async function () {
       utr = String(document.getElementById('student-fee-utr-input')?.value || '').trim();
       const normUtr = utr.toUpperCase().replace(/\s+/g, '');
       mode = String(document.getElementById('student-fee-mode-select')?.value || 'UPI').trim();
-      if (!normUtr || normUtr.length < 6) {
-        showCheckoutErr('Please enter a valid UPI UTR / Transaction Reference ID (at least 6 characters).');
-        return;
-      }
-
-      // Client-side Duplicate UTR Pre-Check before hitting server
       const existingRows = (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts)) ? portalState.globalData.userFeeReceipts : [];
-      const dupRow = existingRows.find((r) => {
-        const rUtr = String(r.UTR || '').trim().toUpperCase().replace(/\s+/g, '');
-        const rSt = normalizeFeeStatusDisplay(r.Status);
-        return rUtr && rUtr === normUtr && rSt !== 'Rejected';
+      const activeExistingRefs = existingRows
+        .filter((r) => normalizeFeeStatusDisplay(r.Status) !== 'Rejected')
+        .map((r) => String(r.UTR || '').trim())
+        .filter(Boolean);
+      const utrPrecheck = validateUpiPaymentProofPrecheck({
+        utr: normUtr,
+        existingUtrs: activeExistingRefs,
+        fileSizeBytes: _selectedFeeProofFileMeta ? _selectedFeeProofFileMeta.fileSizeBytes : undefined,
+        mimeType: _selectedFeeProofFileMeta ? _selectedFeeProofFileMeta.mimeType : undefined,
+        requireStrict12DigitUtr: mode === 'UPI' || mode === 'QR Scan',
       });
-      if (dupRow) {
-        showCheckoutErr(`Duplicate UTR blocked: "${utr}" was already submitted under Receipt ${dupRow.ReceiptNo || '-'} (${normalizeFeeStatusDisplay(dupRow.Status)}).`);
+      if (!utrPrecheck.ok) {
+        document.getElementById('student-fee-utr-input')?.focus();
+        showCheckoutErr(utrPrecheck.reason || 'Please check your UPI UTR and payment screenshot.');
         return;
       }
+      utr = utrPrecheck.normalizedUtr || normUtr;
     }
 
     let shipName = '';

@@ -144,7 +144,11 @@ export function registerDefaultShellAndAuthActions(): void {
       callWinFn('closeFreeSampleTypingModal');
       void import('../features/freeDictationPreview.ts').then((m) => m.closeDictationPreviewModal()).catch(() => {});
       callWinFn('switchAuthTab', 'signup');
+      callWinFn('__rpSyncTrialSampleBanner');
       document.getElementById('view-auth')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      window.setTimeout(() => {
+        document.getElementById('signup-name')?.focus();
+      }, 120);
     },
     'open-free-dictation-preview': (el) => {
       callWinFn('closeFreeSampleTypingModal');

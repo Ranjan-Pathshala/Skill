@@ -35,7 +35,22 @@ export default defineConfig(() => {
       minify: 'oxc' as const,
       cssMinify: true,
       cssCodeSplit: true,
-      chunkSizeWarningLimit: 1200,
+      chunkSizeWarningLimit: 1400,
+      modulePreload: {
+        resolveDependencies(_filename: string, deps: string[]) {
+          return deps.filter(
+            (dep) =>
+              !dep.includes('vendor-') &&
+              !dep.includes('chunk-admin') &&
+              !dep.includes('chunk-books') &&
+              !dep.includes('chunk-cbt') &&
+              !dep.includes('chunk-video') &&
+              !dep.includes('chunk-media') &&
+              !dep.includes('chunk-typing') &&
+              !dep.includes('chunk-dictation-preview'),
+          );
+        },
+      },
       rollupOptions: {
         output: {
           manualChunks(id) {
@@ -65,22 +80,24 @@ export default defineConfig(() => {
             ) {
               return 'chunk-dictation-preview';
             }
-            if (id.includes('/src/features/feesAndBilling')) return 'chunk-fees';
+            if (id.includes('/src/features/adminPanel')) return 'chunk-admin';
+            if (id.includes('/src/features/apiAndCore')) return 'chunk-api';
+            if (id.includes('/src/features/authAndNavigation')) return 'chunk-auth';
+            if (id.includes('/src/features/dashboardAndProfile') || id.includes('/src/features/feesAndBilling')) {
+              return 'chunk-dashboard';
+            }
+            if (id.includes('/src/features/cbtArena')) return 'chunk-cbt';
+            if (id.includes('/src/features/mediaAndDictation')) return 'chunk-media';
+            if (id.includes('/src/features/typingAndEvaluation')) return 'chunk-typing';
+            if (id.includes('/src/features/videoAndTutor')) return 'chunk-video';
+            if (id.includes('/src/features/bookStore')) return 'chunk-books';
             if (
               id.includes('/src/features/weakVaultAndPlanner') ||
               id.includes('/src/features/communityAndAnalytics')
             ) {
               return 'chunk-engagement';
             }
-            if (id.includes('/src/features/adminPanel')) return 'chunk-admin';
-            if (id.includes('/src/features/apiAndCore')) return 'chunk-api';
-            if (id.includes('/src/features/authAndNavigation')) return 'chunk-auth';
-            if (id.includes('/src/features/dashboardAndProfile')) return 'chunk-dashboard';
-            if (id.includes('/src/features/cbtArena')) return 'chunk-cbt';
-            if (id.includes('/src/features/mediaAndDictation')) return 'chunk-media';
-            if (id.includes('/src/features/typingAndEvaluation')) return 'chunk-typing';
-            if (id.includes('/src/features/videoAndTutor')) return 'chunk-video';
-            if (id.includes('/src/features/bookStore')) return 'chunk-books';
+            if (id.includes('/src/features/')) return 'chunk-portal';
             if (id.includes('/src/templates/')) return 'chunk-templates';
             if (id.includes('/src/core/') || id.includes('/src/utils/')) return 'chunk-core';
             return undefined;

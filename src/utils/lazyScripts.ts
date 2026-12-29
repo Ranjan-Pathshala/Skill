@@ -5,8 +5,6 @@
  */
 
 const CDN_SCRIPTS = {
-  pdfLib: 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js',
-  pdfLibMirror: 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js',
   pdfJs: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
   pdfJsMirror: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
   pdfJsWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
@@ -139,13 +137,7 @@ export async function ensurePdfLib(): Promise<boolean> {
     })();
   }
   const localOk = await localPdfLibPromise;
-  if (localOk) return true;
-  return loadExternalScriptOnce(
-    'pdfLib',
-    CDN_SCRIPTS.pdfLib,
-    () => typeof window !== 'undefined' && Boolean((window as unknown as Record<string, unknown>).PDFLib),
-    CDN_SCRIPTS.pdfLibMirror,
-  );
+  return localOk;
 }
 
 export async function ensurePdfJs(): Promise<boolean> {

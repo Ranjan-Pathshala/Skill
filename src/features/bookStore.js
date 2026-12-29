@@ -46,8 +46,12 @@ import {
 } from '../utils/bookShipping.ts';
 import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { computeBookOrderTimeline } from '../utils/uxEnhancements.ts';
+import { slicePaginatedRows, validateUpiPaymentProofPrecheck } from '../utils/institutePack2026.ts';
 
 const BOOK_WISHLIST_STORAGE_KEY = 'rp_book_wishlist_v1';
+let _bookCheckoutProofFileMeta = null;
+let _adminBookOrdersPage = 1;
+let _adminBookOrdersLastFilterSig = '';
 
 let _bookStoreCatalogCache = [];
 let _bookOrdersCache = [];
@@ -1760,6 +1764,7 @@ export function onBookCheckoutFormatChange(fmtKey, bookId) {
 
 export function clearBookCheckoutProofUpload() {
   _bookCheckoutProofDataUrl = '';
+  _bookCheckoutProofFileMeta = null;
   const inputEl = document.getElementById('book-checkout-proof-file');
   const previewRow = document.getElementById('book-checkout-proof-preview-row');
   const clearBtn = document.getElementById('book-checkout-proof-clear-btn');
@@ -1781,11 +1786,13 @@ export async function handleBookCheckoutProofChange(inputEl) {
     clearBookCheckoutProofUpload();
     return;
   }
+  _bookCheckoutProofFileMeta = { fileSizeBytes: Number(file.size || 0), mimeType: String(file.type || '') };
   if (statusEl) statusEl.textContent = 'Compressing screenshot...';
   if (previewRow) previewRow.style.display = 'flex';
   const res = await compressPaymentProofFile(file);
   if (!res.ok || !res.dataUrl) {
     _bookCheckoutProofDataUrl = '';
+    _bookCheckoutProofFileMeta = null;
     if (inputEl) inputEl.value = '';
     if (previewRow) previewRow.style.display = 'none';
     if (clearBtn) clearBtn.style.display = 'none';
@@ -1844,8 +1851,23 @@ export async function submitBookStoreOrder() {
   let paymentRef = String(document.getElementById('book-checkout-utr')?.value || '').trim();
   if (netPrice <= 0) {
     paymentRef = paymentRef || (appliedCouponCode ? `COUPON:${appliedCouponCode}` : 'FREE_UNLOCK');
-  } else if (!paymentRef) {
-    return showToast('Please enter your UPI / Payment Reference ID.', 'error');
+  } else {
+    const activeRefs = (_bookOrdersCache || [])
+      .filter((o) => String(o.status || o.Status || '').toLowerCase() !== 'rejected')
+      .map((o) => String(o.paymentRef || o.PaymentRef || '').trim())
+      .filter(Boolean);
+    const utrPre = validateUpiPaymentProofPrecheck({
+      utr: paymentRef,
+      existingUtrs: activeRefs,
+      fileSizeBytes: _bookCheckoutProofFileMeta ? _bookCheckoutProofFileMeta.fileSizeBytes : undefined,
+      mimeType: _bookCheckoutProofFileMeta ? _bookCheckoutProofFileMeta.mimeType : undefined,
+      requireStrict12DigitUtr: true,
+    });
+    if (!utrPre.ok) {
+      document.getElementById('book-checkout-utr')?.focus();
+      return showToast(utrPre.reason || 'Please enter a valid 12-digit UPI UTR.', 'error');
+    }
+    paymentRef = utrPre.normalizedUtr || paymentRef;
   }
 
   let shippingName = '';
@@ -2119,15 +2141,55 @@ export function filterAdminBookOrders() {
     return true;
   });
 
+  const filterSig = `${statusFilter}|${q}`;
+  if (filterSig !== _adminBookOrdersLastFilterSig) {
+    _adminBookOrdersLastFilterSig = filterSig;
+    _adminBookOrdersPage = 1;
+  }
+
+  const renderOrdersPagination = (meta) => {
+    const tableWrap = ordersTbody.closest('.table-container') || ordersTbody.closest('table');
+    if (!tableWrap || !tableWrap.parentElement) return;
+    let pager = document.getElementById('admin-book-orders-pagination-bar');
+    if (!meta || meta.totalRows <= meta.pageSize) {
+      if (pager) pager.style.display = 'none';
+      return;
+    }
+    if (!pager) {
+      pager = document.createElement('div');
+      pager.id = 'admin-book-orders-pagination-bar';
+      pager.className = 'rp-admin-pagination-bar';
+      pager.style.cssText = 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px; padding:4px;';
+      tableWrap.insertAdjacentElement('afterend', pager);
+    }
+    pager.style.display = 'flex';
+    pager.innerHTML = `
+      <button type="button" class="btn btn-secondary btn-sm" id="admin-book-ord-prev" ${meta.page <= 1 ? 'disabled' : ''}>&larr; Previous</button>
+      <span class="mono-num" style="font-size:12.5px; font-weight:700; color:var(--text-muted);">Page ${meta.page} of ${meta.totalPages} (${meta.totalRows} orders)</span>
+      <button type="button" class="btn btn-secondary btn-sm" id="admin-book-ord-next" ${meta.page >= meta.totalPages ? 'disabled' : ''}>Next &rarr;</button>
+    `;
+    pager.querySelector('#admin-book-ord-prev')?.addEventListener('click', () => {
+      if (_adminBookOrdersPage > 1) { _adminBookOrdersPage -= 1; filterAdminBookOrders(); }
+    });
+    pager.querySelector('#admin-book-ord-next')?.addEventListener('click', () => {
+      if (_adminBookOrdersPage < meta.totalPages) { _adminBookOrdersPage += 1; filterAdminBookOrders(); }
+    });
+  };
+
   if (filtered.length === 0) {
+    renderOrdersPagination(null);
     ordersTbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:20px; color:var(--text-muted);">${_adminBookOrdersList.length === 0 ? 'No student book orders yet.' : 'No orders match your filter.'}</td></tr>`;
     return;
   }
 
+  const pageSlice = slicePaginatedRows(filtered, _adminBookOrdersPage, 25);
+  _adminBookOrdersPage = pageSlice.page;
+  renderOrdersPagination(pageSlice);
+
   const dupPaymentRefs = typeof window.findDuplicatePaymentRefs === 'function'
     ? window.findDuplicatePaymentRefs(_adminBookOrdersList)
     : {};
-  ordersTbody.innerHTML = filtered.map((o) => {
+  ordersTbody.innerHTML = pageSlice.rows.map((o) => {
     const oid = String(o.orderId || o.OrderID || '');
     const st = String(o.status || o.Status || 'Pending');
     const stLow = st.toLowerCase();

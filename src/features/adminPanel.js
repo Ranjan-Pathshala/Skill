@@ -786,8 +786,16 @@ export function applyAdminUploadScopeRestrictions() {
   const isSuperNow = role === 'superadmin';
   const adDaysEl = document.getElementById('adm-upload-autodelete-days');
   const adAtEl = document.getElementById('adm-upload-autodelete-at');
-  if (adDaysEl) adDaysEl.disabled = !isSuperNow;
-  if (adAtEl) adAtEl.disabled = !isSuperNow;
+  if (adDaysEl) {
+    adDaysEl.disabled = !isSuperNow;
+    const adWrap = adDaysEl.closest('.form-group');
+    if (adWrap) adWrap.style.display = isSuperNow ? '' : 'none';
+  }
+  if (adAtEl) {
+    adAtEl.disabled = !isSuperNow;
+    const adAtWrap = adAtEl.closest('.form-group');
+    if (adAtWrap) adAtWrap.style.display = isSuperNow ? '' : 'none';
+  }
   const toggleDelToolsBtn = document.getElementById('btn-toggle-admin-delete-tools');
   const delToolsDrawer = document.getElementById('admin-delete-materials-tools-drawer');
   const bulkDelBtn = document.getElementById('admin-mat-bulk-delete-btn');
@@ -875,6 +883,21 @@ export function applyAdminTabPermissions() {
     if (summaryEl) summaryEl.textContent = emptyMsg;
     if (hintEl) hintEl.textContent = emptyMsg;
   }
+
+  // Strictly hide non-permitted admin sub-panels and owner-only cards for restricted staff
+  const isOwner = role === 'superadmin';
+  document.querySelectorAll('#view-admin .admin-tab-body[id^="admin-sub-"]').forEach((pane) => {
+    const rawKey = pane.id.replace(/^admin-sub-/, '');
+    if (!allowed.includes(rawKey)) {
+      pane.style.display = 'none';
+      pane.dataset.permHidden = '1';
+    } else {
+      delete pane.dataset.permHidden;
+    }
+  });
+  document.querySelectorAll('#view-admin [data-superadmin-only="1"]').forEach((cardEl) => {
+    cardEl.style.display = isOwner ? '' : 'none';
+  });
 
   const activeBtn = bar.querySelector('.subtab-btn.active');
   if (permittedCount === 0) {
@@ -2092,11 +2115,32 @@ export function renderAdminLeaderboard() {
   `;
 
   let medalCounter = 0;
+  const adminUsersRoleMap = new Map();
+  if (Array.isArray(portalState.adminData?.users)) {
+    portalState.adminData.users.forEach((u) => {
+      const k = String(u.UserID || u.userId || '').trim().toLowerCase();
+      const r = String(u.Role || u.role || '').trim().toLowerCase();
+      if (k && r) adminUsersRoleMap.set(k, r);
+    });
+  }
+  const staffMonitorsMap = (portalState.adminData?.batchMonitorsMap || portalState.globalData?.batchMonitorsMap || {}) ;
+  const monitorUidSet = new Set();
+  Object.values(staffMonitorsMap || {}).forEach((arr) => {
+    if (Array.isArray(arr)) arr.forEach((id) => monitorUidSet.add(String(id || '').trim().toLowerCase()));
+  });
+
   paginatedList.forEach((h, index) => {
     const globalIdx = startIndex + index;
     const globalRank = globalIdx + 1;
     const uName = escapeHtml(h.UserName || h.userName || 'Student');
-    const uId = escapeHtml(h.UserID || h.userId || '-');
+    const rawUid = String(h.UserID || h.userId || '-').trim();
+    const uId = escapeHtml(rawUid);
+    const uidLow = rawUid.toLowerCase();
+    const resolvedRole = String(h.userRole || h.role || adminUsersRoleMap.get(uidLow) || '').toLowerCase();
+    const isStaffMember = resolvedRole === 'admin' || resolvedRole === 'superadmin' || resolvedRole === 'monitor' || monitorUidSet.has(uidLow);
+    const staffBadgeHtml = isStaffMember
+      ? ` <span class="rp-staff-lb-badge" title="Portal Staff / Monitor participant">Staff</span>`
+      : '';
     const dual = computeLeaderboardDualSpeeds(h);
     const eName = escapeHtml(dual.exerciseName || h.ExamName || h.examName || '-');
     const rName = escapeHtml(dual.ruleName || '');
@@ -2132,7 +2176,7 @@ export function renderAdminLeaderboard() {
       <tr style="border-bottom: 1px solid var(--border); ${qualifiesForMedal && globalRank <= 3 ? 'background: rgba(245,158,11,0.04);' : (isSuspicious ? 'background: rgba(220,38,38,0.04);' : '')}">
         <td style="padding: 9px 12px; white-space: nowrap;">${rankBadge}</td>
         <td style="padding: 9px 12px;">
-          <strong style="color: var(--secondary);">${uName}</strong>
+          <strong style="color: var(--secondary);">${uName}</strong>${staffBadgeHtml}
           <div style="font-size: 10.5px; color: var(--text-muted);" class="mono-num">${uId}</div>
         </td>
         <td style="padding: 9px 12px;">
