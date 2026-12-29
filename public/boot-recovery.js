@@ -141,6 +141,16 @@
       } catch (_e3) {}
     });
 
+    window.addEventListener('load', function () {
+      setTimeout(function () {
+        try {
+          if (!isBootSplashActive()) {
+            sessionStorage.removeItem('rp_entry_recover_once');
+          }
+        } catch (_clErr) {}
+      }, 3000);
+    }, { once: true });
+
     setTimeout(showRecovery, 10000);
   } catch (_e) {}
 })();

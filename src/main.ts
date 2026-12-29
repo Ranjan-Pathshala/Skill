@@ -606,11 +606,19 @@ function enhancePortalAccessibility(root: ParentNode = document): void {
   }
 
   const controls = root.querySelectorAll('input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]), textarea, select');
+  const labelForIds = new Set<string>();
+  if (controls.length > 0) {
+    const labels = document.querySelectorAll('label[for]');
+    for (let j = 0; j < labels.length; j++) {
+      const f = labels[j].getAttribute('for');
+      if (f) labelForIds.add(f);
+    }
+  }
   for (let i = 0; i < controls.length; i++) {
     const el = controls[i] as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
     if (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby')) continue;
     if (el.closest('label')) continue;
-    if (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)) continue;
+    if (el.id && labelForIds.has(el.id)) continue;
     const prevLabel = el.previousElementSibling?.tagName === 'LABEL'
       ? (el.previousElementSibling.textContent || '').trim()
       : '';

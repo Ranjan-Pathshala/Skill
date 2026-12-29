@@ -91,3 +91,38 @@ test('frontend escapes empty-state onclick, sanitizes inline reader images and m
   assert.match(nav, /Object\.prototype\.hasOwnProperty\.call\(TAB_DISPLAY_META, t\)/);
   assert.match(nav, /<i class="\$\{escapeHtml\(m\.icon\)\}"><\/i> Open \$\{escapeHtml\(m\.label\)\}/);
 });
+
+test('boot splash styles, recovery guard reset, hero image weights, label index, and re-login scroll unlock are in place', () => {
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const layoutCss = fs.readFileSync(path.join(ROOT, 'src/styles/layout.css'), 'utf8');
+  const bootRecovery = fs.readFileSync(path.join(ROOT, 'public/boot-recovery.js'), 'utf8');
+  const mainTs = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const api = fs.readFileSync(path.join(ROOT, 'src/features/apiAndCore.js'), 'utf8');
+
+  // Inline bar dimensions on boot splash + dark-mode recovery styling in layout.css (keeps index.html free of <style> blocks)
+  assert.ok(!/<style[\s>]/i.test(indexHtml), 'index.html must not contain inline <style> blocks');
+  assert.match(indexHtml, /class="rp-boot-bar"[^>]*style="[^"]*width:164px/);
+  assert.match(layoutCss, /html\[data-theme="dark"\] #rp-boot-recovery-box/);
+
+  // Boot recovery guard clears after a clean load so future updates can auto-recover
+  assert.match(bootRecovery, /sessionStorage\.removeItem\('rp_entry_recover_once'\)/);
+
+  // Accessibility pass indexes label[for] once instead of querying document per input
+  assert.match(mainTs, /const labelForIds = new Set<string>\(\);/);
+  assert.match(mainTs, /if \(el\.id && labelForIds\.has\(el\.id\)\) continue;/);
+
+  // Re-login modal restore also clears scroll-lock on html/body
+  const restoreStart = api.indexOf('export function restorePortalModalsForAuthenticatedSession()');
+  const restoreBody = api.slice(restoreStart, restoreStart + 700);
+  assert.match(restoreBody, /document\.documentElement\.classList\.remove\('rp-modal-scroll-locked'\);/);
+  assert.match(restoreBody, /document\.documentElement\.style\.overflow = '';/);
+
+  // Hero background JPEGs stay lean (<= 160 KB each)
+  const imgDir = path.join(ROOT, 'src/assets/images');
+  const heroFiles = fs.readdirSync(imgDir).filter((f) => f.endsWith('.jpg'));
+  assert.ok(heroFiles.length > 0, 'Expected hero JPEG assets to exist');
+  for (const file of heroFiles) {
+    const sizeBytes = fs.statSync(path.join(imgDir, file)).size;
+    assert.ok(sizeBytes <= 160 * 1024, `${file} is too large (${Math.round(sizeBytes / 1024)} KB)`);
+  }
+});

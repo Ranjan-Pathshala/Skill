@@ -4235,7 +4235,9 @@ export function restorePortalModalsForAuthenticatedSession() {
             el.style.display = 'none';
           }
         });
-        document.body.classList.remove('modal-open', 'cbt-fullscreen-active', 'immersive-fullscreen-lock', 'cbt-exam-fullscreen-lock', 'rp-learning-practice-active');
+        document.documentElement.classList.remove('rp-modal-scroll-locked');
+        document.documentElement.style.overflow = '';
+        document.body.classList.remove('modal-open', 'rp-modal-scroll-locked', 'cbt-fullscreen-active', 'immersive-fullscreen-lock', 'cbt-exam-fullscreen-lock', 'rp-learning-practice-active');
         document.body.style.overflow = '';
       } catch (_restoreErr) {}
     }

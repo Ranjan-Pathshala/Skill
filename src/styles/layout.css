@@ -17,6 +17,12 @@ html, body { background-color: var(--background); color: var(--text); min-height
       color: var(--text, #0f172a);
     }
 
+html[data-theme="dark"] #rp-boot-recovery-box {
+      background: rgba(15, 23, 42, 0.96) !important;
+      color: #f8fafc !important;
+      border-color: #334155 !important;
+    }
+
 #rp-boot-splash img {
       width: 72px;
       height: 72px;
