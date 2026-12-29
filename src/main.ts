@@ -34,6 +34,7 @@ import { initOpsEnhancements } from './features/opsEnhancements.ts';
 import { initFreeSampleTypingFeature } from './features/freeSampleAndPlans.ts';
 import { initVisualDepth3d } from './features/visualDepth3d.ts';
 import { initRoleExperienceEnhancements } from './features/roleExperienceEnhancements.ts';
+import { initCompleteOpsPack } from './features/completeOpsPack.ts';
 
 mountPortalShell();
 bindStateToWindow();
@@ -47,6 +48,7 @@ initOpsEnhancements();
 initFreeSampleTypingFeature();
 initVisualDepth3d();
 initRoleExperienceEnhancements();
+initCompleteOpsPack();
 
 function initScrollRevealAnimations(): void {
   if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return;

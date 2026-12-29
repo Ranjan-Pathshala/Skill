@@ -33,6 +33,7 @@ import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { findRestockedWatchedBooks, getBookRestockWatchIds, toggleBookRestockWatchId } from '../utils/featurePack2026.ts';
 import { buildBookFormatComparison } from '../utils/featurePack2026B.ts';
 import { stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
+import { buildWhatsAppChatUrl, sanitizeHttpsProofUrl } from '../utils/onlineOpsHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
 import {
   validateIndianPincode,
@@ -2139,9 +2140,18 @@ export function filterAdminBookOrders() {
     const shipPin = o.shippingPincode || o.pincode || o.Pincode || '';
     const courierName = String(o.courierName || o.CourierName || '').trim();
     const trackingNo = String(o.trackingNumber || o.TrackingNumber || '').trim();
+    const packingProofUrl = sanitizeHttpsProofUrl(o.packingProofUrl || o.PackingProofUrl || '');
     const refundSt = String(o.refundStatus || o.RefundStatus || '').trim();
     const refundReason = String(o.refundReason || o.RefundReason || '').trim();
     const isPhys = fmt === 'physical' || fmt === 'combo';
+    const waTemplate = (trackingNo && trackingNo !== '-') ? 'book_shipped' : 'book_packing';
+    const waBookUrl = isPhys ? buildWhatsAppChatUrl(shipPhone, waTemplate, {
+      name: shipName,
+      bookTitle: o.bookTitle || o.BookTitle || '',
+      orderId: oid,
+      courier: courierName || 'Courier Partner',
+      tracking: trackingNo === '-' ? '' : trackingNo,
+    }) : '';
     const staffRole = resolveOrderStaffRole(o);
     const staffBadge = staffRole
       ? ` <span style="display:inline-block; margin-left:4px; padding:1px 6px; border-radius:4px; font-size:9.5px; font-weight:800; letter-spacing:0.3px; background:rgba(124,58,237,0.14); color:#6d28d9;">STAFF · ${escapeHtml(staffRole.toUpperCase())}</span>`
@@ -2177,7 +2187,9 @@ export function filterAdminBookOrders() {
             <div style="display:flex; gap:4px; margin-top:5px; flex-wrap:wrap;">
               <input type="text" id="courier-name-${escapeHtml(oid)}" value="${escapeHtml(courierName)}" placeholder="Courier (India Post/DTDC)" class="form-control" style="padding:2px 6px; font-size:10.5px; height:26px; width:108px;">
               <input type="text" id="tracking-no-${escapeHtml(oid)}" value="${escapeHtml(trackingNo)}" placeholder="Tracking ID" class="form-control" style="padding:2px 6px; font-size:10.5px; height:26px; width:100px;">
+              <input type="url" id="packing-proof-${escapeHtml(oid)}" value="${escapeHtml(packingProofUrl)}" placeholder="Packing proof https://…" class="form-control" style="padding:2px 6px; font-size:10.5px; height:26px; width:156px;">
               <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; font-size:10px; min-height:26px;" onclick="saveAdminBookOrderTracking('${escapeJsSingleQuoteArg(oid)}')">Save Track</button>
+              ${packingProofUrl ? `<a href="${escapeHtml(packingProofUrl)}" target="_blank" rel="noopener noreferrer" class="rp-pack-proof-link"><i class="fa-solid fa-box-open"></i> Proof</a>` : ''}
             </div>` : '<span style="color:#0d9488; font-weight:700;">Digital Unlock</span>'}
         </td>
         <td>
@@ -2191,6 +2203,7 @@ export function filterAdminBookOrders() {
             <button type="button" class="btn btn-outline btn-sm" onclick="updateAdminBookOrderStatus('${escapeJsSingleQuoteArg(oid)}', 'Delivered')">Delivered</button>
             <button type="button" class="btn btn-outline btn-sm" style="color:#9333ea; border-color:#c084fc;" onclick="updateAdminBookOrderStatus('${escapeJsSingleQuoteArg(oid)}', 'RTO')">RTO</button>
             ${trackingNo && trackingNo !== '-' ? `<button type="button" class="btn btn-outline btn-sm" style="color:#059669; border-color:#6ee7b7;" onclick="copyAdminBookTrackingWhatsApp('${escapeJsSingleQuoteArg(oid)}')"><i class="fa-brands fa-whatsapp"></i> Copy Msg</button>` : ''}
+            ${waBookUrl ? `<a href="${escapeHtml(waBookUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm rp-wa-chat-btn"><i class="fa-brands fa-whatsapp"></i> WhatsApp</a>` : ''}
             <button type="button" class="btn btn-secondary btn-sm" onclick="openCourierPackingSlipModal('${escapeJsSingleQuoteArg(oid)}')"><i class="fa-solid fa-print"></i> Packing Slip</button>` : ''}
             <button type="button" class="btn btn-danger btn-sm" onclick="updateAdminBookOrderStatus('${escapeJsSingleQuoteArg(oid)}', 'Rejected')">Reject</button>
             ${refundSt.toLowerCase() === 'requested' ? `
@@ -2237,19 +2250,34 @@ export async function saveAdminBookOrderTracking(orderId) {
   const cleanId = String(orderId || '').trim();
   const courierName = String(document.getElementById(`courier-name-${cleanId}`)?.value || '').trim();
   const trackingNumber = String(document.getElementById(`tracking-no-${cleanId}`)?.value || '').trim();
-  if (!courierName && !trackingNumber) return showToast('Enter courier partner or tracking ID first.', 'warning');
+  const rawPackProof = String(document.getElementById(`packing-proof-${cleanId}`)?.value || '').trim();
+  const packingProofUrl = rawPackProof ? sanitizeHttpsProofUrl(rawPackProof) : '';
+  if (rawPackProof && !packingProofUrl) {
+    return showToast('Packing proof link must start with https:// (for example a Google Drive link).', 'warning');
+  }
+  if (!courierName && !trackingNumber && !packingProofUrl) {
+    return showToast('Enter courier partner, tracking ID, or packing proof link first.', 'warning');
+  }
   const existingOrd = _adminBookOrdersList.find((o) => String(o.orderId || o.OrderID || '').trim() === cleanId);
   const existingStRaw = String(existingOrd?.status || existingOrd?.Status || '').trim().toUpperCase();
   const preserveTerminalStatus = existingStRaw === 'DELIVERED' || existingStRaw === 'RTO';
   const targetStatus = preserveTerminalStatus ? existingStRaw : 'SHIPPED';
   const niceStatus = targetStatus === 'DELIVERED' ? 'Delivered' : (targetStatus === 'RTO' ? 'RTO' : 'Shipped');
-  const res = await apiCall('saveBookOrderTracking', { orderId: cleanId, courierName, trackingNumber, status: targetStatus });
+  const res = await apiCall('saveBookOrderTracking', {
+    orderId: cleanId,
+    courierName,
+    trackingNumber,
+    packingProofUrl: rawPackProof ? packingProofUrl : '',
+    status: targetStatus,
+  });
   if (res && res.success) {
     _adminBookOrdersList = _adminBookOrdersList.map((o) =>
-      String(o.orderId || o.OrderID) === cleanId ? { ...o, courierName, trackingNumber, status: niceStatus, Status: niceStatus } : o
+      String(o.orderId || o.OrderID) === cleanId
+        ? { ...o, courierName, trackingNumber, packingProofUrl, PackingProofUrl: packingProofUrl, status: niceStatus, Status: niceStatus }
+        : o
     );
     filterAdminBookOrders();
-    showToast(`🚚 Courier tracking saved for ${cleanId}!`, 'success');
+    showToast(`🚚 Courier tracking & proof saved for ${cleanId}!`, 'success');
   } else {
     showToast(res?.message || 'Could not save tracking info.', 'error');
   }

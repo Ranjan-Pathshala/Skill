@@ -24,6 +24,12 @@ import {
 } from '../utils/roleExperienceHelpers.ts';
 import { isUserBatchMonitor } from '../utils/batchMonitorRole.ts';
 import { isSuperadminUser, isAdminOrAboveUser, type RbacUserLike } from '../utils/rbac.ts';
+import {
+  evaluateStaffPermExpiry,
+  shouldShowMonthlyBackupReminder,
+  validateIndianUtr,
+  validateIndianPincode,
+} from '../utils/onlineOpsHelpers.ts';
 
 function esc(raw: unknown): string {
   return String(raw ?? '')
@@ -689,6 +695,176 @@ function injectPermissionPresetsBar(): void {
   } else {
     scrollBody.prepend(bar);
   }
+
+  // Optional Staff Permission Expiry Date ("Exam-End / Temporary Helper")
+  if (!document.getElementById('rp-perm-expiry-wrap')) {
+    const expWrap = document.createElement('div');
+    expWrap.id = 'rp-perm-expiry-wrap';
+    expWrap.className = 'rp-perm-expiry-wrap';
+    expWrap.innerHTML = `
+      <div class="rp-pe-left">
+        <label for="rp-perm-expiry-input"><i class="fa-regular fa-calendar-xmark" aria-hidden="true"></i> Temporary Access Expiry (Optional)</label>
+        <small>If this helper is also a student, their staff access automatically drops back to normal Student after this date (test history &amp; rankings stay intact).</small>
+      </div>
+      <div class="rp-pe-right">
+        <input type="date" id="rp-perm-expiry-input" class="form-control rp-pe-input" />
+        <button type="button" id="rp-perm-expiry-clear" class="btn btn-secondary btn-sm">Clear</button>
+        <span id="rp-perm-expiry-badge" class="rp-pe-badge is-none">No expiry set</span>
+      </div>
+    `;
+    bar.insertAdjacentElement('afterend', expWrap);
+
+    const updateBadge = () => {
+      const inp = document.getElementById('rp-perm-expiry-input') as HTMLInputElement | null;
+      const badge = document.getElementById('rp-perm-expiry-badge');
+      if (!badge) return;
+      const info = evaluateStaffPermExpiry(inp?.value || '');
+      badge.textContent = info.label;
+      badge.className = `rp-pe-badge is-${info.state}`;
+    };
+
+    const inpEl = document.getElementById('rp-perm-expiry-input') as HTMLInputElement | null;
+    if (inpEl) inpEl.addEventListener('change', updateBadge);
+    const clrEl = document.getElementById('rp-perm-expiry-clear');
+    if (clrEl && inpEl) {
+      clrEl.addEventListener('click', () => {
+        inpEl.value = '';
+        updateBadge();
+      });
+    }
+    (window as unknown as Record<string, unknown>).__rpUpdatePermExpiryBadge = updateBadge;
+    updateBadge();
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * 5B. Owner Monthly Offline Backup Reminder + Free-Quota Safety Note
+ *     (Strictly NO Daily Owner Digest — per Owner preference)
+ * -------------------------------------------------------------------------- */
+const BACKUP_REMINDER_KEY = 'rp_last_backup_reminder_month_v1';
+
+function syncOwnerBackupReminderBanner(): void {
+  const viewAdmin = document.getElementById('view-admin');
+  if (!viewAdmin || viewAdmin.classList.contains('hidden')) return;
+  const user = getActivePortalUser();
+  const existing = document.getElementById('rp-owner-backup-reminder');
+  if (!user || !isSuperadminUser(user)) {
+    if (existing) existing.remove();
+    return;
+  }
+
+  const now = new Date();
+  const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  let lastDone = '';
+  try {
+    lastDone = window.localStorage.getItem(BACKUP_REMINDER_KEY) || '';
+  } catch {
+    lastDone = '';
+  }
+  if (!shouldShowMonthlyBackupReminder(lastDone, currentYm)) {
+    if (existing) existing.remove();
+    return;
+  }
+
+  if (existing) return;
+  const anchor = document.getElementById('rp-admin-action-inbox') || document.getElementById('admin-role-permission-banner');
+  if (!anchor || !anchor.parentElement) return;
+
+  const banner = document.createElement('div');
+  banner.id = 'rp-owner-backup-reminder';
+  banner.className = 'rp-owner-backup-reminder';
+  banner.innerHTML = `
+    <div class="rp-obr-main">
+      <span class="rp-obr-ico" aria-hidden="true"><i class="fa-solid fa-hard-drive"></i></span>
+      <div class="rp-obr-copy">
+        <strong>Monthly Offline Backup &amp; Free-Quota Reminder (${esc(currentYm)})</strong>
+        <span>Save a CSV backup copy from <em>Trash &amp; Health</em> to your laptop/Drive. Keep free Gmail (~100/day) for Login OTP, receipts &amp; shipping tracking — use Telegram for bulk reminders.</span>
+      </div>
+    </div>
+    <div class="rp-obr-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="rp-obr-open-ops">Open Trash &amp; Health</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="rp-obr-mark-done">Backed Up</button>
+    </div>
+  `;
+  anchor.insertAdjacentElement('afterend', banner);
+
+  document.getElementById('rp-obr-open-ops')?.addEventListener('click', () => {
+    const jumpBtn = document.querySelector('[data-admin-subtab="power-suite"]') as HTMLElement | null;
+    if (jumpBtn) jumpBtn.click();
+  });
+  document.getElementById('rp-obr-mark-done')?.addEventListener('click', () => {
+    try {
+      window.localStorage.setItem(BACKUP_REMINDER_KEY, currentYm);
+    } catch {
+      // ignore storage quota error
+    }
+    banner.remove();
+  });
+}
+
+/* --------------------------------------------------------------------------
+ * 5C. Inline 12-Digit UTR, 6-Digit PIN & Advance-Only Checkout Guidance
+ * -------------------------------------------------------------------------- */
+function attachOnlineValidationHints(): void {
+  const utrInputs = document.querySelectorAll<HTMLInputElement>(
+    'input[id*="utr" i], input[id*="payment-ref" i], input[id*="txn-id" i]'
+  );
+  utrInputs.forEach((inp) => {
+    if (inp.dataset.rpUtrBound === '1') return;
+    inp.dataset.rpUtrBound = '1';
+    const hint = document.createElement('div');
+    hint.className = 'rp-inline-ops-hint';
+    hint.setAttribute('aria-live', 'polite');
+    hint.textContent = 'Tip: Enter the 12-digit UPI UTR from GPay/PhonePe/Paytm. Duplicate UTRs are blocked automatically.';
+    inp.insertAdjacentElement('afterend', hint);
+
+    inp.addEventListener('input', () => {
+      const val = inp.value.trim();
+      if (!val) {
+        hint.className = 'rp-inline-ops-hint';
+        hint.textContent = 'Tip: Enter the 12-digit UPI UTR from GPay/PhonePe/Paytm. Duplicate UTRs are blocked automatically.';
+        return;
+      }
+      const check = validateIndianUtr(val);
+      hint.textContent = check.message;
+      hint.className = check.valid
+        ? (check.isStandard12Digit ? 'rp-inline-ops-hint is-good' : 'rp-inline-ops-hint is-warn')
+        : 'rp-inline-ops-hint is-bad';
+    });
+  });
+
+  const pinInputs = document.querySelectorAll<HTMLInputElement>('input[id*="pincode" i]');
+  pinInputs.forEach((inp) => {
+    if (inp.dataset.rpPinBound === '1') return;
+    inp.dataset.rpPinBound = '1';
+    const hint = document.createElement('div');
+    hint.className = 'rp-inline-ops-hint';
+    hint.setAttribute('aria-live', 'polite');
+    inp.insertAdjacentElement('afterend', hint);
+
+    inp.addEventListener('input', () => {
+      const val = inp.value.trim();
+      if (!val) {
+        hint.textContent = '';
+        hint.className = 'rp-inline-ops-hint';
+        return;
+      }
+      const check = validateIndianPincode(val);
+      hint.textContent = check.message;
+      hint.className = check.valid ? 'rp-inline-ops-hint is-good' : 'rp-inline-ops-hint is-bad';
+    });
+  });
+
+  // Compact Advance-Only / Non-COD dispatch note inside Book Checkout Modal
+  const bookModal = document.querySelector('#book-order-modal .modal-content, #book-checkout-modal .modal-content');
+  if (bookModal && !bookModal.querySelector('.rp-checkout-online-note')) {
+    const note = document.createElement('div');
+    note.className = 'rp-checkout-online-note';
+    note.innerHTML = `<i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <span><strong>Advance-only (Non-COD):</strong> Physical books dispatch within 2–3 working days after UPI verification with live AWB tracking. Record an unboxing video for damaged-item replacement within 48 hrs.</span>`;
+    const head = bookModal.querySelector('h3, h4, .modal-header');
+    if (head) head.insertAdjacentElement('afterend', note);
+    else bookModal.prepend(note);
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -718,7 +894,9 @@ export function initRoleExperienceEnhancements(): void {
         syncDashboardNoticePriority();
         syncDashboardRoleCards();
         syncAdminActionInboxWithRetry();
+        syncOwnerBackupReminderBanner();
         injectPermissionPresetsBar();
+        attachOnlineValidationHints();
       }, 280);
     }
   });
@@ -727,7 +905,9 @@ export function initRoleExperienceEnhancements(): void {
     syncDashboardNoticePriority();
     syncDashboardRoleCards();
     syncAdminActionInboxWithRetry();
+    syncOwnerBackupReminderBanner();
     injectPermissionPresetsBar();
+    attachOnlineValidationHints();
   };
 
   w.__rpSyncRoleExperience = runInitialSync;

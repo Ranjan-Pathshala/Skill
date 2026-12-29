@@ -24,6 +24,7 @@ import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage, sanitizeFastCac
 import { readFileAsDataUrlSafe, readFileAsTextSafe } from '../utils/fileReadHelpers.ts';
 import { compressImageFileToDataUrl } from '../utils/imageCompress.ts';
 import { resolveMonitoredBatchesForUser } from '../utils/batchMonitorRole.ts';
+import { extractPermExpiryFromAdminPerms, upsertPermExpiryInAdminPerms } from '../utils/onlineOpsHelpers.ts';
 import {
   CANNED_SUPPORT_REPLIES,
   computeSupportTicketSla,
@@ -7567,6 +7568,13 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
         const el = document.getElementById(cid);
         if (el) el.onchange = updateDutyPreview;
       });
+      const permExpiryInp = document.getElementById('rp-perm-expiry-input');
+      if (permExpiryInp) {
+        const existingExp = isSuperTarget ? '' : extractPermExpiryFromAdminPerms(matchedUserRec?.adminPermissions || matchedUserRec?.AdminPermissions || '');
+        permExpiryInp.value = existingExp || '';
+        permExpiryInp.disabled = isSuperTarget;
+        if (typeof window.__rpUpdatePermExpiryBadge === 'function') window.__rpUpdatePermExpiryBadge();
+      }
       updateDutyPreview();
 
       modal.style.display = 'flex';
@@ -7681,12 +7689,18 @@ export async function saveSuperadminPermissionsModal() {
             dutyPaused: Boolean(document.getElementById('duty-flag-paused')?.checked),
           });
 
+      const permExpiryVal = roleLower === 'superadmin'
+        ? ''
+        : String(document.getElementById('rp-perm-expiry-input')?.value || '').trim();
       const studentPermsStr = selectedStudentTabs.length >= totalStudentCheckboxes ? 'ALL' : selectedStudentTabs.join(',');
       const subtabsArg = selectedAdminSubtabs.length >= totalAdminCheckboxes ? 'ALL' : selectedAdminSubtabs;
       const nonAdminBase = selectedAdminSubtabs.length > 0 ? selectedAdminSubtabs.join(',') : '';
-      const adminPermsStr = (roleLower === 'admin' || roleLower === 'superadmin')
+      const rawAdminPermsStr = (roleLower === 'admin' || roleLower === 'superadmin')
         ? encodeAdminPermissionConfig(subtabsArg, uploadTypesArg, uploadBatchesArg, materialScopeArg, dutyExtraSegments)
         : [nonAdminBase, dutyExtraSegments].filter(Boolean).join(';');
+      const adminPermsStr = roleLower === 'superadmin'
+        ? rawAdminPermsStr
+        : upsertPermExpiryInAdminPerms(rawAdminPermsStr, permExpiryVal);
 
       const uploadTypesStr = uploadTypesArg === 'ALL' ? 'ALL' : (uploadTypesArg.join(',') || 'NONE');
       const uploadBatchesStr = uploadBatchesArg === 'ALL' ? 'ALL' : (uploadBatchesArg.join(',') || 'NONE');

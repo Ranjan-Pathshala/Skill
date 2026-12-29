@@ -2754,7 +2754,7 @@ var SHEET_SCHEMAS = {
     'FormatChosen', 'AmountPaid', 'PaymentRef', 'ShippingAddress', 'City', 'Pincode',
     'Status', 'AdminNote', 'CreatedAt', 'UpdatedAt', 'CouponCode', 'DiscountAmount', 'ValidUntil',
     'CourierPartner', 'TrackingNumber', 'RefundStatus', 'RefundReason', 'RefundNote', 'InvoiceNo',
-    'PaymentProofUrl'
+    'PaymentProofUrl', 'PackingProofUrl'
   ],
   'BOOK_REVIEWS': [
     'ReviewID', 'BookID', 'UserID', 'UserName', 'Rating', 'Comment', 'VerifiedBuyer', 'CreatedAt'
@@ -9878,14 +9878,25 @@ function hasAdminSubtabPermissionServer_(payload, requiredSubtabs) {
   }
   if (!rawPerms || rawPerms === '-' || rawPerms.toUpperCase() === 'ALL' || rawPerms === '*') return true;
   var segs = rawPerms.split(';').map(function(s) { return s.trim(); }).filter(Boolean);
+  var todayPermYmd = '';
+  try { todayPermYmd = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd'); } catch (_tpErr) { todayPermYmd = new Date().toISOString().slice(0, 10); }
   var subtabSeg = '';
   for (var si = 0; si < segs.length; si++) {
     var up = segs[si].toUpperCase();
-    if (up.indexOf('TYPES=') === 0 || up.indexOf('BATCHES=') === 0 || up.indexOf('MAT_FREE=') === 0 || up.indexOf('MAT_MEMBER=') === 0 || up.indexOf('MAT_MEMBER_SECS=') === 0 || up.indexOf('MAT_BATCHES=') === 0 || up.indexOf('MAT_BLOCKED=') === 0) {
+    if (up.indexOf('PERM_EXPIRY=') === 0) {
+      var expVal = String(segs[si].slice(12) || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(expVal) && todayPermYmd > expVal) {
+        return false;
+      }
       continue;
     }
-    subtabSeg = segs[si];
-    break;
+    if (up.indexOf('DUTY_PAUSED=1') === 0 || up.indexOf('DUTY_PAUSED=TRUE') === 0) {
+      return false;
+    }
+    if (up.indexOf('TYPES=') === 0 || up.indexOf('BATCHES=') === 0 || up.indexOf('MAT_FREE=') === 0 || up.indexOf('MAT_MEMBER=') === 0 || up.indexOf('MAT_MEMBER_SECS=') === 0 || up.indexOf('MAT_BATCHES=') === 0 || up.indexOf('MAT_BLOCKED=') === 0 || up.indexOf('DUTY_') === 0 || up.indexOf('REQUIRE_DRAFT_APPROVAL=') === 0 || up.indexOf('ALLOW_STUDENT_PII=') === 0) {
+      continue;
+    }
+    if (!subtabSeg) subtabSeg = segs[si];
   }
   if (!subtabSeg || subtabSeg.toUpperCase() === 'ALL' || subtabSeg === '*') return true;
   if (subtabSeg.toUpperCase() === 'NONE') return false;
@@ -11235,10 +11246,13 @@ function handleUpdateUserRoleStatus(payload) {
       if (requesterRole !== 'admin' && requesterRole !== 'superadmin') {
         return { success: false, message: 'Unauthorized: Only an Admin or Superadmin can update user accounts.' };
       }
-      // Protect ANY Superadmin (and caller's own account) from self-demotion, self-blocking, or lockout
+      // Protect ANY Superadmin (and caller's own account) from self-demotion, self-blocking, lockout, or self-batch-edit
       if (requesterUid && String(targetUserId) === requesterUid) {
         if ((newRole && newRole !== requesterRole) || newStatus === 'blocked' || payload.allDevicesLocked === true) {
           return { success: false, message: 'For safety, you cannot downgrade, block, or lock your own account.' };
+        }
+        if (requesterRole !== 'superadmin' && userBatch !== undefined) {
+          return { success: false, selfConflict: true, message: 'Integrity guard: You cannot edit your own batch or access expiry. Ask the Owner.' };
         }
       }
       // Strict RBAC: Non-Superadmins can NEVER promote/demote/block/lock or modify any Admin/Superadmin account, even if batch/tab fields are included
@@ -18308,6 +18322,9 @@ function handleSetupDailyDigestTrigger(payload) {
 
 // 1. Automated Monthly Sheet Archival & Sharding for TEST_HISTORY (>90 days) — Batch Atomic Write
 function handleArchiveOldTestHistoryRows(payload) {
+  if (String((payload && payload._verifiedRole) || '').toLowerCase().trim() !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only the Owner (Superadmin) can archive test history records.' };
+  }
   var rawDays = payload && (
     payload.daysThreshold !== undefined ? payload.daysThreshold :
     (payload.retentionDays !== undefined ? payload.retentionDays : payload.olderThanDays)
@@ -18400,6 +18417,9 @@ function runMonthlyActivityLogsArchivalTrigger() {
 
 function handleArchiveOldActivityLogs(payload) {
   payload = payload || {};
+  if (String(payload._verifiedRole || '').toLowerCase().trim() !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only the Owner (Superadmin) can archive activity logs.' };
+  }
   var rawDays = payload.retentionDays !== undefined ? payload.retentionDays :
     (payload.daysThreshold !== undefined ? payload.daysThreshold : payload.keepRecentDays);
   var retentionDays = rawDays ? Math.max(7, parseInt(rawDays, 10) || 90) : 90;
@@ -18902,10 +18922,15 @@ function handleSaveFeeInstallmentRecord(payload) {
   var ledgerHeaders = ensureSheetHeadersCached(sheet, 'FEE_LEDGER');
   var receiptNo = String(payload.receiptNo || ('RPS-RCPT-' + Date.now().toString().slice(-6) + '-' + Math.floor(10 + Math.random() * 89))).trim();
   var userId = sanitizeInput(payload.userId || payload.studentId || '-');
+  var instCallerUid = String(payload._verifiedUserId || '').trim().toLowerCase();
+  var instCallerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (instCallerUid && userId && instCallerUid === String(userId).trim().toLowerCase() && instCallerRole !== 'superadmin') {
+    return { success: false, selfConflict: true, message: 'Integrity guard: You cannot record a fee installment receipt for your own account. Ask another Admin or Superadmin to process it.' };
+  }
   var studentName = sanitizeInput(payload.studentName || 'Student');
   var batch = sanitizeInput(payload.batch || payload.batchName || 'RP-Trail');
   var feeTypeCheckInst = String(payload.feeType || 'Batch').trim();
-  if (String(payload._verifiedRole || '').toLowerCase().trim() === 'admin') {
+  if (instCallerRole === 'admin') {
     var instAdminScope = resolveCallerAdminScopeFromPayload_(payload);
     if (instAdminScope.isRestricted) {
       if (feeTypeCheckInst === 'Member') {
@@ -27665,6 +27690,8 @@ function handleGetBookOrders(payload) {
       InvoiceNo: String(r.InvoiceNo || '') === '-' ? '' : String(r.InvoiceNo || ''),
       paymentProofUrl: String(r.PaymentProofUrl || '') === '-' ? '' : String(r.PaymentProofUrl || ''),
       PaymentProofUrl: String(r.PaymentProofUrl || '') === '-' ? '' : String(r.PaymentProofUrl || ''),
+      packingProofUrl: (String(r.PackingProofUrl || '').trim() && /^https:\/\//i.test(String(r.PackingProofUrl || '').trim())) ? String(r.PackingProofUrl || '').trim() : '',
+      PackingProofUrl: (String(r.PackingProofUrl || '').trim() && /^https:\/\//i.test(String(r.PackingProofUrl || '').trim())) ? String(r.PackingProofUrl || '').trim() : '',
       createdAt: String(r.CreatedAt || ''),
       updatedAt: String(r.UpdatedAt || '')
     });
@@ -27727,6 +27754,16 @@ function handleUpdateBookOrderStatus(payload) {
   }
   if (payload.trackingNumber !== undefined) {
     patch['TrackingNumber'] = sanitizeInput(String(payload.trackingNumber || '-').trim());
+  }
+  if (payload.packingProofUrl !== undefined) {
+    var rawPackProof = String(payload.packingProofUrl || '').trim();
+    if (!rawPackProof || rawPackProof === '-') {
+      patch['PackingProofUrl'] = '-';
+    } else if (/^https:\/\//i.test(rawPackProof) && !/["'<>]/.test(rawPackProof)) {
+      patch['PackingProofUrl'] = rawPackProof.slice(0, 500);
+    } else {
+      return { success: false, message: 'Packing proof link must start with https:// (for example a Google Drive photo or video link).' };
+    }
   }
   if (payload.shippingAddress !== undefined || payload.city !== undefined || payload.pincode !== undefined) {
     if (isBookOrderAddressLockedServer_(curOrdStatus)) {
@@ -28033,8 +28070,9 @@ function handleSaveBookOrderTracking(payload) {
   var oid = String(payload.orderId || '').trim();
   var courierPartner = sanitizeInput(String(payload.courierPartner || payload.courierName || '').trim());
   var trackingNumber = sanitizeInput(String(payload.trackingNumber || '').trim());
-  if (!oid || (!courierPartner && !trackingNumber)) {
-    return { success: false, message: 'Order ID and Courier Partner or Tracking Number are required.' };
+  var packingProofUrl = payload.packingProofUrl !== undefined ? String(payload.packingProofUrl || '').trim() : undefined;
+  if (!oid || (!courierPartner && !trackingNumber && !packingProofUrl)) {
+    return { success: false, message: 'Order ID and Courier Partner, Tracking Number, or Packing Proof link are required.' };
   }
   var targetStatus = String(payload.status || 'SHIPPED').toUpperCase().trim();
   if (targetStatus === 'RETURNED') targetStatus = 'RTO';
@@ -28043,7 +28081,7 @@ function handleSaveBookOrderTracking(payload) {
   var statusNote = targetStatus === 'SHIPPED'
     ? ('Dispatched via ' + courierDisplay + (trackingNumber ? (' (Tracking: ' + trackingNumber + ')') : ''))
     : ('Tracking updated (' + targetStatus + ') via ' + courierDisplay + (trackingNumber ? (' (Tracking: ' + trackingNumber + ')') : ''));
-  var res = handleUpdateBookOrderStatus({
+  var updateArg = {
     _verifiedUserId: payload._verifiedUserId,
     _verifiedRole: payload._verifiedRole,
     orderId: oid,
@@ -28051,7 +28089,9 @@ function handleSaveBookOrderTracking(payload) {
     courierPartner: courierDisplay,
     trackingNumber: trackingDisplay,
     adminNote: statusNote
-  });
+  };
+  if (packingProofUrl !== undefined) updateArg.packingProofUrl = packingProofUrl;
+  var res = handleUpdateBookOrderStatus(updateArg);
   if (res && res.success) {
     handleLogActivity({
       userId: payload._verifiedUserId || 'ADMIN',
