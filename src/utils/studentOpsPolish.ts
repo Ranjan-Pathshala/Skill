@@ -248,3 +248,113 @@ export function buildWeeklyStudyPlannerPrintSheetHtml(input: WeeklyStudyPlannerI
     </div>
   `;
 }
+
+export interface LowStockBookLike {
+  title?: string;
+  Title?: string;
+  formatType?: string;
+  FormatType?: string;
+  stockQty?: number;
+  StockQty?: number;
+  isActive?: boolean;
+  active?: boolean;
+}
+
+export function countLowStockPhysicalBooks(
+  books: ReadonlyArray<LowStockBookLike> = [],
+  threshold = 10,
+): { count: number; titles: string[]; threshold: number } {
+  const safeThreshold = Math.max(1, Math.floor(Number(threshold) || 10));
+  const titles: string[] = [];
+  for (const b of books || []) {
+    if (!b || b.isActive === false || b.active === false) continue;
+    const fmt = String(b.formatType || b.FormatType || 'both').toLowerCase().trim();
+    if (fmt === 'virtual') continue;
+    const qty = Number(b.stockQty ?? b.StockQty ?? 0);
+    if (Number.isFinite(qty) && qty < safeThreshold) {
+      titles.push(String(b.title || b.Title || 'Printed Book').trim());
+    }
+  }
+  return { count: titles.length, titles, threshold: safeThreshold };
+}
+
+export interface CartCouponItemLike {
+  bookId?: string;
+  formatType?: string;
+  unitPriceInr?: number;
+  qty?: number;
+}
+
+export interface CartCouponRuleLike {
+  appliesTo?: string;
+  targetBookIds?: ReadonlyArray<string>;
+  formatScope?: string;
+}
+
+export function computeEligibleCartCouponSubtotal(
+  items: ReadonlyArray<CartCouponItemLike> = [],
+  coupon: CartCouponRuleLike = {},
+): { eligibleSubtotal: number; matchedCount: number; matchedBookId: string } {
+  const targets = Array.isArray(coupon.targetBookIds)
+    ? coupon.targetBookIds.map((t) => String(t || '').trim().toLowerCase()).filter(Boolean)
+    : [];
+  const mustMatchBook = String(coupon.appliesTo || 'ALL').toUpperCase().trim() === 'SPECIFIC' || targets.length > 0;
+  const scopeRaw = String(coupon.formatScope || 'BOTH').toUpperCase().trim();
+  const scope = (scopeRaw === 'PHYSICAL' || scopeRaw === 'VIRTUAL') ? scopeRaw : 'BOTH';
+
+  let eligibleSubtotal = 0;
+  let matchedCount = 0;
+  let matchedBookId = '';
+
+  for (const it of items || []) {
+    const bid = String(it.bookId || '').trim();
+    const bidLow = bid.toLowerCase();
+    if (mustMatchBook && (!bidLow || !targets.includes(bidLow))) continue;
+    const fmt = String(it.formatType || 'physical').toLowerCase().trim();
+    if (scope === 'PHYSICAL' && fmt !== 'physical' && fmt !== 'combo' && fmt !== 'hardcopy') continue;
+    if (scope === 'VIRTUAL' && fmt !== 'virtual' && fmt !== 'combo') continue;
+    const price = Math.max(0, Number(it.unitPriceInr || 0) || 0);
+    const qty = Math.max(1, Math.min(10, Math.floor(Number(it.qty || 1) || 1)));
+    eligibleSubtotal += price * qty;
+    matchedCount++;
+    if (!matchedBookId && bid) matchedBookId = bid;
+  }
+
+  return {
+    eligibleSubtotal: Math.round(eligibleSubtotal * 100) / 100,
+    matchedCount,
+    matchedBookId,
+  };
+}
+
+export interface BatchBookLike {
+  recommendedBatch?: string;
+  RecommendedBatch?: string;
+  category?: string;
+  title?: string;
+  description?: string;
+}
+
+const BATCH_DOMAIN_KEYWORDS = [
+  'ssc', 'steno', 'shorthand', 'pitman', 'hindi', 'english',
+  'typing', 'krutidev', 'remington', 'court', 'cbt', 'railway',
+  'rrb', 'asi', 'crpf', 'bpssc', 'bssc',
+];
+
+export function isBookRecommendedForBatch(book: BatchBookLike | null | undefined, userBatch: string | null | undefined): boolean {
+  if (!book) return false;
+  const rawBatch = String(userBatch || '').trim();
+  if (!rawBatch) return false;
+  const batchLow = rawBatch.toLowerCase();
+  if (batchLow === 'all' || batchLow === 'rp-trial' || batchLow === 'rp-trail' || batchLow === '-') return false;
+
+  const explicit = String(book.recommendedBatch || book.RecommendedBatch || '').trim();
+  if (explicit && explicit !== '-' && explicit.toLowerCase() !== 'all') {
+    const tokens = explicit.split(/[,;|]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+    return tokens.some((t) => batchLow === t || batchLow.includes(t) || t.includes(batchLow));
+  }
+
+  const hay = `${book.category || ''} ${book.title || ''} ${book.description || ''}`.toLowerCase();
+  return BATCH_DOMAIN_KEYWORDS.some((kw) => batchLow.includes(kw) && hay.includes(kw));
+}
+

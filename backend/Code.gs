@@ -403,6 +403,12 @@ var WRITE_ACTIONS = {
   'deleteBook': true,
   'submitBookOrder': true,
   'submitBookCartOrder': true,
+  'cancelMyPendingBookOrder': true,
+  'editMyPendingBookOrderAddress': true,
+  'confirmMyBookOrderDelivery': true,
+  'confirmMyBookOrderAddress': true,
+  'requestBookRestockNotify': true,
+  'saveDispatchPauseNotice': true,
   'updateBookOrderStatus': true,
   'bulkPromoteBatchUsers': true,
   'saveBookOrderTracking': true,
@@ -607,7 +613,8 @@ function dispatchPortalAction(action, payload) {
       'validateBookCoupon': true,
       'getLiveClasses': true,
       'submitPublicLead': true,
-      'getParentProgressSnapshot': true
+      'getParentProgressSnapshot': true,
+      'getDispatchPauseNotice': true
     };
     var ADMIN_ONLY_ACTIONS = {
       'getAdminData': true,
@@ -708,7 +715,10 @@ function dispatchPortalAction(action, payload) {
       'updateAdmissionLeadStatus': true,
       'cleanupOldVerifiedProofs': true,
       'getBackendDiagErrors': true,
-      'clearBackendDiagErrors': true
+      'clearBackendDiagErrors': true,
+      'saveDispatchPauseNotice': true,
+      'getSheetCellBudget': true,
+      'getBookRestockInterest': true
     };
     var SUPERADMIN_ONLY_ACTIONS = {
       'createSpreadsheetBackup': true,
@@ -738,7 +748,8 @@ function dispatchPortalAction(action, payload) {
       'emptyServerTrashBin': true,
       'cleanupOldVerifiedProofs': true,
       'getBackendDiagErrors': true,
-      'clearBackendDiagErrors': true
+      'clearBackendDiagErrors': true,
+      'getSheetCellBudget': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
       'updateProfile': true,
@@ -1370,6 +1381,33 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'submitBookCartOrder':
         response = handleSubmitBookCartOrder(payload);
+        break;
+      case 'cancelMyPendingBookOrder':
+        response = handleCancelMyPendingBookOrder(payload);
+        break;
+      case 'editMyPendingBookOrderAddress':
+        response = handleEditMyPendingBookOrderAddress(payload);
+        break;
+      case 'confirmMyBookOrderDelivery':
+        response = handleConfirmMyBookOrderDelivery(payload);
+        break;
+      case 'confirmMyBookOrderAddress':
+        response = handleConfirmMyBookOrderAddress(payload);
+        break;
+      case 'requestBookRestockNotify':
+        response = handleRequestBookRestockNotify(payload);
+        break;
+      case 'getBookRestockInterest':
+        response = handleGetBookRestockInterest(payload);
+        break;
+      case 'getDispatchPauseNotice':
+        response = handleGetDispatchPauseNotice();
+        break;
+      case 'saveDispatchPauseNotice':
+        response = handleSaveDispatchPauseNotice(payload);
+        break;
+      case 'getSheetCellBudget':
+        response = handleGetSheetCellBudget(payload);
         break;
       case 'getBackendDiagErrors':
         response = handleGetBackendDiagErrors(payload);
@@ -9717,6 +9755,9 @@ function handleSubmitFeedback(payload) {
   var actorRole = String(payload._verifiedRole || '').toLowerCase().trim();
   var isStaff = (actorRole === 'admin' || actorRole === 'superadmin');
   var effectiveUserId = isStaff ? (payload.userId || payload._verifiedUserId) : (payload._verifiedUserId || payload.userId);
+  if (!isStaff && !checkActionRateLimit_('submitFeedback', effectiveUserId || 'anon', 8, 900)) {
+    return { success: false, message: 'Too many support submissions in a short window. Please wait a few minutes and retry.' };
+  }
   var fbCatClean = sanitizeInput(payload.category);
   var fbMsgClean = sanitizeInput(payload.message);
   var fbUidClean = defaultDash(effectiveUserId);
@@ -27372,6 +27413,10 @@ function handleSaveBookCoupons(payload) {
 
 function handleValidateBookCoupon(payload) {
   payload = payload || {};
+  var rlKey = String(payload._verifiedUserId || payload.deviceId || 'public').trim();
+  if (!checkActionRateLimit_('validateBookCoupon', rlKey, 25, 900)) {
+    return { success: false, valid: false, message: 'Too many coupon attempts. Please wait a few minutes and try again.' };
+  }
   var coupons = getBookCouponsList_(true);
   var res = evaluateBookCouponServer_(
     coupons,
@@ -27558,6 +27603,8 @@ function handleGetBooks(payload) {
       virtualValidityDate: virtualValidityDate,
       stockQty: Math.max(0, parseInt(r.StockQty || 0, 10) || 0),
       weightGrams: Math.max(0, Math.min(10000, parseInt(r.WeightGrams || 0, 10) || 0)),
+      recommendedBatch: String(r.RecommendedBatch || '').trim() === '-' ? '' : String(r.RecommendedBatch || '').trim(),
+      expectedRestockDate: (r.ExpectedRestockDate && String(r.ExpectedRestockDate).trim() !== '-') ? normalizeSheetDateYmd_(r.ExpectedRestockDate) : '',
       avgRating: revAvg,
       reviewCount: revCount,
       active: isActive,
@@ -27648,6 +27695,8 @@ function handleSaveBook(payload) {
     'VirtualValidityDate': virtualValidityDate,
     'StockQty': Math.max(0, parseInt(payload.stockQty !== undefined ? payload.stockQty : 50, 10) || 0),
     'WeightGrams': Math.max(0, Math.min(10000, parseInt(payload.weightGrams !== undefined ? payload.weightGrams : 0, 10) || 0)),
+    'RecommendedBatch': sanitizeInput(String(payload.recommendedBatch || '').trim()).slice(0, 80) || '-',
+    'ExpectedRestockDate': (/^\d{4}-\d{2}-\d{2}$/.test(String(payload.expectedRestockDate || '').trim()) ? String(payload.expectedRestockDate).trim() : '-'),
     'Active': isInactive ? 'No' : 'Yes',
     'CreatedAt': String(payload.createdAt || nowIso),
     'UpdatedAt': nowIso
@@ -27688,6 +27737,8 @@ function handleSaveBook(payload) {
       virtualValidityDate: normalizedFixedDate,
       stockQty: newRowObj.StockQty,
       weightGrams: newRowObj.WeightGrams,
+      recommendedBatch: newRowObj.RecommendedBatch === '-' ? '' : newRowObj.RecommendedBatch,
+      expectedRestockDate: newRowObj.ExpectedRestockDate === '-' ? '' : newRowObj.ExpectedRestockDate,
       active: !isInactive,
       isActive: isInactive ? 'NO' : 'YES',
       createdAt: newRowObj.CreatedAt,
@@ -27721,6 +27772,9 @@ function handleSubmitBookOrder(payload) {
   payload = payload || {};
   var uid = String(payload._verifiedUserId || payload.userId || '').trim();
   if (!uid) return { success: false, message: 'Authentication required to order a book.' };
+  if (!checkActionRateLimit_('submitBookOrder', uid, 10, 900)) {
+    return { success: false, message: 'Too many order submissions. Please wait a few minutes before placing another order.' };
+  }
   var bid = String(payload.bookId || payload.id || '').trim();
   var fmt = String(payload.formatChosen || payload.formatType || '').toLowerCase().trim();
   if (!bid || (fmt !== 'physical' && fmt !== 'virtual' && fmt !== 'combo')) {
@@ -27886,7 +27940,9 @@ function handleSubmitBookOrder(payload) {
           break;
         }
       }
-    } catch (_stkDecErr) {}
+    } catch (_stkDecErr) {
+      recordBackendDiagError_('submitBookOrderStockDecrement', _stkDecErr);
+    }
   }
 
   if (appliedCouponCode !== '-') {
@@ -27904,7 +27960,9 @@ function handleSubmitBookOrder(payload) {
           }
         }
       }
-    } catch (_cuErr) {}
+    } catch (_cuErr) {
+      recordBackendDiagError_('submitBookOrderCouponUsedCount', _cuErr);
+    }
   }
 
   return {
@@ -28321,6 +28379,9 @@ function handleSubmitBookCartOrder(payload) {
   payload = payload || {};
   var uid = String(payload._verifiedUserId || payload.userId || '').trim();
   if (!uid) return { success: false, message: 'Authentication required to place a cart order.' };
+  if (!checkActionRateLimit_('submitBookCartOrder', uid, 10, 900)) {
+    return { success: false, message: 'Too many cart order submissions. Please wait a few minutes before trying again.' };
+  }
   var reqItems = Array.isArray(payload.items) ? payload.items : [];
   if (reqItems.length === 0 || reqItems.length > 10) {
     return { success: false, message: 'Cart must contain between 1 and 10 book items.' };
@@ -28392,28 +28453,43 @@ function handleSubmitBookCartOrder(payload) {
     }
     var probeBookId = normalizedItems.length === 1 ? normalizedItems[0].bookId : 'CART';
     var eligibleBase = subtotal;
-    if (firstCouponMatch && (String(firstCouponMatch.appliesTo || 'ALL').toUpperCase().trim() === 'SPECIFIC' || (Array.isArray(firstCouponMatch.targetBookIds) && firstCouponMatch.targetBookIds.length > 0))) {
-      var targetLowSet = {};
-      var tList = Array.isArray(firstCouponMatch.targetBookIds) ? firstCouponMatch.targetBookIds : [];
-      for (var tli = 0; tli < tList.length; tli++) {
-        targetLowSet[String(tList[tli] || '').trim().toLowerCase()] = true;
-      }
-      var matchedBase = 0;
-      for (var nmi = 0; nmi < normalizedItems.length; nmi++) {
-        var nIt = normalizedItems[nmi];
-        if (targetLowSet[String(nIt.bookId || '').trim().toLowerCase()]) {
+    var couponEvalFmt = combinedFmt;
+    if (firstCouponMatch) {
+      var cFmtScope = normalizeBookCouponFormatScopeServer_(firstCouponMatch.formatScope || 'BOTH');
+      var mustFilterBook = (String(firstCouponMatch.appliesTo || 'ALL').toUpperCase().trim() === 'SPECIFIC' || (Array.isArray(firstCouponMatch.targetBookIds) && firstCouponMatch.targetBookIds.length > 0));
+      var mustFilterFmt = (cFmtScope === 'PHYSICAL' || cFmtScope === 'VIRTUAL');
+      if (mustFilterBook || mustFilterFmt) {
+        var targetLowSet = {};
+        var tList = Array.isArray(firstCouponMatch.targetBookIds) ? firstCouponMatch.targetBookIds : [];
+        for (var tli = 0; tli < tList.length; tli++) {
+          targetLowSet[String(tList[tli] || '').trim().toLowerCase()] = true;
+        }
+        var matchedBase = 0;
+        var matchedItemCount = 0;
+        for (var nmi = 0; nmi < normalizedItems.length; nmi++) {
+          var nIt = normalizedItems[nmi];
+          if (mustFilterBook && !targetLowSet[String(nIt.bookId || '').trim().toLowerCase()]) continue;
+          var nFmt = String(nIt.formatType || '').toLowerCase().trim();
+          if (cFmtScope === 'PHYSICAL' && nFmt !== 'physical' && nFmt !== 'combo' && nFmt !== 'hardcopy') continue;
+          if (cFmtScope === 'VIRTUAL' && nFmt !== 'virtual' && nFmt !== 'combo') continue;
           matchedBase += nIt.unitPriceInr * nIt.qty;
+          matchedItemCount++;
           if (probeBookId === 'CART') probeBookId = nIt.bookId;
         }
+        if (matchedItemCount === 0) {
+          var scopeLbl = cFmtScope === 'PHYSICAL' ? 'Physical Copy' : (cFmtScope === 'VIRTUAL' ? 'Virtual eBook' : 'eligible');
+          return { success: false, message: 'Book coupon "' + rawCartCoupon + '" does not match any ' + scopeLbl + ' item in your cart.' };
+        }
+        eligibleBase = Math.round(matchedBase * 100) / 100;
+        couponEvalFmt = mustFilterFmt ? cFmtScope.toLowerCase() : combinedFmt;
       }
-      eligibleBase = Math.round(matchedBase * 100) / 100;
     }
-    var couponEval = evaluateBookCouponServer_(cartCouponsList, rawCartCoupon, probeBookId, eligibleBase, combinedFmt);
+    var couponEval = evaluateBookCouponServer_(cartCouponsList, rawCartCoupon, probeBookId, eligibleBase, couponEvalFmt);
     if (!couponEval.valid) {
       return { success: false, message: couponEval.message || 'Invalid coupon code for cart.' };
     }
     appliedCouponCode = couponEval.code || rawCartCoupon;
-    discountAmount = Math.max(0, Math.min(subtotal, Number(couponEval.discountAmount || 0) || 0));
+    discountAmount = Math.max(0, Math.min(eligibleBase, Number(couponEval.discountAmount || 0) || 0));
     netPrice = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
   }
   var shippingAddr = sanitizeInput(String(payload.shippingAddress || '').trim());
@@ -28510,7 +28586,9 @@ function handleSubmitBookCartOrder(payload) {
         decAny = true;
       }
       if (decAny) invalidateSheetCache('BOOKS');
-    } catch (_crtStkErr) {}
+    } catch (_crtStkErr) {
+      recordBackendDiagError_('cartOrderStockDecrement', _crtStkErr);
+    }
   }
 
   if (appliedCouponCode !== '-') {
@@ -28528,7 +28606,9 @@ function handleSubmitBookCartOrder(payload) {
           }
         }
       }
-    } catch (_ccuErr) {}
+    } catch (_ccuErr) {
+      recordBackendDiagError_('cartOrderCouponUsedCount', _ccuErr);
+    }
   }
 
   return {
@@ -28554,6 +28634,326 @@ function handleSubmitBookCartOrder(payload) {
     },
     message: 'Combined cart order submitted! (' + normalizedItems.length + ' titles, ₹' + netPrice + (discountAmount > 0 ? ', saved ₹' + discountAmount : '') + ')'
   };
+}
+
+// Student self-service cancellation strictly while order is still PENDING (before admin approval/packing)
+function handleCancelMyPendingBookOrder(payload) {
+  payload = payload || {};
+  var callerUid = String(payload._verifiedUserId || '').trim();
+  if (!callerUid) {
+    return { success: false, unauthorized: true, message: 'Authentication required to cancel your order.' };
+  }
+  var oid = String(payload.orderId || '').trim();
+  if (!oid) {
+    return { success: false, message: 'Order ID is required.' };
+  }
+  var sheet = getOrCreateSheet('BOOK_ORDERS');
+  var lastCol = sheet.getLastColumn();
+  var hdrRow = lastCol > 0 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0] : [];
+  var hdrs = hdrRow.map(function(h) { return String(h || '').trim().toLowerCase(); });
+  var oidCol = hdrs.indexOf('orderid') !== -1 ? hdrs.indexOf('orderid') : 0;
+  var uidCol = hdrs.indexOf('userid') !== -1 ? hdrs.indexOf('userid') : 1;
+  var statusCol = hdrs.indexOf('status');
+  var noteCol = hdrs.indexOf('adminnote');
+  var rowIdx = findSheetRowByExactKey_(sheet, oidCol + 1, oid);
+  if (rowIdx < 2) {
+    return { success: false, message: 'Book order not found.' };
+  }
+  var vals = sheet.getRange(rowIdx, 1, 1, Math.max(1, lastCol)).getValues()[0] || [];
+  var ownerUid = String(vals[uidCol] || '').trim();
+  if (!ownerUid || ownerUid.toLowerCase() !== callerUid.toLowerCase()) {
+    return { success: false, unauthorized: true, message: 'You can only cancel your own book orders.' };
+  }
+  var curStatus = statusCol !== -1 ? String(vals[statusCol] || '').toUpperCase().trim() : '';
+  if (curStatus !== 'PENDING') {
+    return { success: false, message: 'Only PENDING orders can be cancelled directly. Current status: ' + (curStatus || 'UNKNOWN') + '. Please use Refund / Cancel request instead.' };
+  }
+  var reasonRaw = sanitizeInput(String(payload.reason || '').trim()).slice(0, 140);
+  var existingNote = noteCol !== -1 ? String(vals[noteCol] || '').trim() : '';
+  var cancelNote = 'Cancelled by student before approval' + (reasonRaw ? (' — ' + reasonRaw) : '');
+  var mergedNote = (existingNote && existingNote !== '-') ? (existingNote + ' | ' + cancelNote) : cancelNote;
+  var nowIso = new Date().toISOString();
+  setRowNamedColumns(sheet, 'BOOK_ORDERS', rowIdx, {
+    'Status': 'CANCELLED',
+    'AdminNote': mergedNote.slice(0, 300),
+    'UpdatedAt': nowIso
+  });
+  invalidateSheetCache('BOOK_ORDERS');
+  return {
+    success: true,
+    orderId: oid,
+    status: 'CANCELLED',
+    message: 'Pending order ' + oid + ' cancelled successfully.'
+  };
+}
+
+// ============================================================================
+// MASTER OPS PACK HELPERS: RATE LIMIT, SELF-SERVICE ORDER OPS, DISPATCH PAUSE & CELL BUDGET
+// ============================================================================
+function checkActionRateLimit_(bucket, key, maxHits, ttlSec) {
+  try {
+    var cache = CacheService.getScriptCache();
+    if (!cache) return true;
+    var safeKey = 'rp_rl_' + String(bucket || 'act').replace(/[^a-zA-Z0-9_-]/g, '') + '_' + String(key || 'anon').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40);
+    var cur = parseInt(cache.get(safeKey) || '0', 10) || 0;
+    var limit = Math.max(1, parseInt(maxHits || 10, 10) || 10);
+    if (cur >= limit) return false;
+    cache.put(safeKey, String(cur + 1), Math.max(30, Math.min(21600, parseInt(ttlSec || 900, 10) || 900)));
+    return true;
+  } catch (_rlErr) {
+    return true;
+  }
+}
+
+function isValidUtrServer_(raw) {
+  var cleaned = String(raw || '').toUpperCase().replace(/[\s\-_]/g, '').trim();
+  if (!cleaned || cleaned.length < 6 || cleaned.length > 32) return false;
+  if (!/^[A-Z0-9]+$/.test(cleaned)) return false;
+  if (/^(.)\1{5,}$/.test(cleaned)) return false;
+  return true;
+}
+
+function handleEditMyPendingBookOrderAddress(payload) {
+  payload = payload || {};
+  var callerUid = String(payload._verifiedUserId || '').trim();
+  if (!callerUid) return { success: false, unauthorized: true, message: 'Authentication required.' };
+  var oid = String(payload.orderId || '').trim();
+  var pin = String(payload.pincode || '').replace(/\D/g, '').slice(0, 6);
+  var address = sanitizeInput(String(payload.shippingAddress || payload.address || '').trim()).slice(0, 320);
+  var phone = sanitizeInput(String(payload.phone || '').trim()).slice(0, 20);
+  if (!oid) return { success: false, message: 'Order ID is required.' };
+  if (!/^[1-9]\d{5}$/.test(pin)) return { success: false, message: 'Please enter a valid 6-digit Indian PIN code.' };
+  if (address.length < 8) return { success: false, message: 'Please enter a complete shipping address (minimum 8 characters).' };
+  var sheet = getOrCreateSheet('BOOK_ORDERS');
+  var lastCol = sheet.getLastColumn();
+  var hdrRow = lastCol > 0 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0] : [];
+  var hdrs = hdrRow.map(function(h) { return String(h || '').trim().toLowerCase(); });
+  var oidCol = hdrs.indexOf('orderid') !== -1 ? hdrs.indexOf('orderid') : 0;
+  var uidCol = hdrs.indexOf('userid') !== -1 ? hdrs.indexOf('userid') : 1;
+  var statusCol = hdrs.indexOf('status');
+  var rowIdx = findSheetRowByExactKey_(sheet, oidCol + 1, oid);
+  if (rowIdx < 2) return { success: false, message: 'Book order not found.' };
+  var vals = sheet.getRange(rowIdx, 1, 1, Math.max(1, lastCol)).getValues()[0] || [];
+  var ownerUid = String(vals[uidCol] || '').trim();
+  if (!ownerUid || ownerUid.toLowerCase() !== callerUid.toLowerCase()) {
+    return { success: false, unauthorized: true, message: 'You can only update your own orders.' };
+  }
+  var curStatus = statusCol !== -1 ? String(vals[statusCol] || '').toUpperCase().trim() : '';
+  if (curStatus !== 'PENDING') {
+    return { success: false, message: 'Address can only be edited directly while the order is PENDING.' };
+  }
+  var patch = { 'Pincode': pin, 'ShippingAddress': address, 'UpdatedAt': new Date().toISOString() };
+  if (phone) patch['Phone'] = phone;
+  setRowNamedColumns(sheet, 'BOOK_ORDERS', rowIdx, patch);
+  invalidateSheetCache('BOOK_ORDERS');
+  return { success: true, orderId: oid, pincode: pin, shippingAddress: address, message: 'Shipping address updated successfully.' };
+}
+
+function handleConfirmMyBookOrderDelivery(payload) {
+  payload = payload || {};
+  var callerUid = String(payload._verifiedUserId || '').trim();
+  if (!callerUid) return { success: false, unauthorized: true, message: 'Authentication required.' };
+  var oid = String(payload.orderId || '').trim();
+  if (!oid) return { success: false, message: 'Order ID is required.' };
+  var sheet = getOrCreateSheet('BOOK_ORDERS');
+  var lastCol = sheet.getLastColumn();
+  var hdrRow = lastCol > 0 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0] : [];
+  var hdrs = hdrRow.map(function(h) { return String(h || '').trim().toLowerCase(); });
+  var oidCol = hdrs.indexOf('orderid') !== -1 ? hdrs.indexOf('orderid') : 0;
+  var uidCol = hdrs.indexOf('userid') !== -1 ? hdrs.indexOf('userid') : 1;
+  var statusCol = hdrs.indexOf('status');
+  var noteCol = hdrs.indexOf('adminnote');
+  var rowIdx = findSheetRowByExactKey_(sheet, oidCol + 1, oid);
+  if (rowIdx < 2) return { success: false, message: 'Book order not found.' };
+  var vals = sheet.getRange(rowIdx, 1, 1, Math.max(1, lastCol)).getValues()[0] || [];
+  var ownerUid = String(vals[uidCol] || '').trim();
+  if (!ownerUid || ownerUid.toLowerCase() !== callerUid.toLowerCase()) {
+    return { success: false, unauthorized: true, message: 'You can only confirm your own orders.' };
+  }
+  var curStatus = statusCol !== -1 ? String(vals[statusCol] || '').toUpperCase().trim() : '';
+  if (curStatus !== 'SHIPPED' && curStatus !== 'IN_TRANSIT') {
+    return { success: false, message: 'Delivery confirmation is available once an order is SHIPPED.' };
+  }
+  var existingNote = noteCol !== -1 ? String(vals[noteCol] || '').trim() : '';
+  var mergedNote = (existingNote && existingNote !== '-') ? (existingNote + ' | Delivered confirmed by student') : 'Delivered confirmed by student';
+  setRowNamedColumns(sheet, 'BOOK_ORDERS', rowIdx, {
+    'Status': 'DELIVERED',
+    'AdminNote': mergedNote.slice(0, 300),
+    'UpdatedAt': new Date().toISOString()
+  });
+  invalidateSheetCache('BOOK_ORDERS');
+  return { success: true, orderId: oid, status: 'DELIVERED', message: 'Thank you for confirming delivery of order ' + oid + '!' };
+}
+
+function handleConfirmMyBookOrderAddress(payload) {
+  payload = payload || {};
+  var callerUid = String(payload._verifiedUserId || '').trim();
+  if (!callerUid) return { success: false, unauthorized: true, message: 'Authentication required.' };
+  var oid = String(payload.orderId || '').trim();
+  if (!oid) return { success: false, message: 'Order ID is required.' };
+  var sheet = getOrCreateSheet('BOOK_ORDERS');
+  var lastCol = sheet.getLastColumn();
+  var hdrRow = lastCol > 0 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0] : [];
+  var hdrs = hdrRow.map(function(h) { return String(h || '').trim().toLowerCase(); });
+  var oidCol = hdrs.indexOf('orderid') !== -1 ? hdrs.indexOf('orderid') : 0;
+  var uidCol = hdrs.indexOf('userid') !== -1 ? hdrs.indexOf('userid') : 1;
+  var statusCol = hdrs.indexOf('status');
+  var noteCol = hdrs.indexOf('adminnote');
+  var rowIdx = findSheetRowByExactKey_(sheet, oidCol + 1, oid);
+  if (rowIdx < 2) return { success: false, message: 'Book order not found.' };
+  var vals = sheet.getRange(rowIdx, 1, 1, Math.max(1, lastCol)).getValues()[0] || [];
+  var ownerUid = String(vals[uidCol] || '').trim();
+  if (!ownerUid || ownerUid.toLowerCase() !== callerUid.toLowerCase()) {
+    return { success: false, unauthorized: true, message: 'You can only confirm your own orders.' };
+  }
+  var curStatus = statusCol !== -1 ? String(vals[statusCol] || '').toUpperCase().trim() : '';
+  if (curStatus !== 'APPROVED') {
+    return { success: false, message: 'Address confirmation is available for APPROVED orders awaiting dispatch.' };
+  }
+  var existingNote = noteCol !== -1 ? String(vals[noteCol] || '').trim() : '';
+  var tag = '[Address Confirmed by Student]';
+  var mergedNote = existingNote.indexOf(tag) !== -1 ? existingNote : ((existingNote && existingNote !== '-') ? (existingNote + ' | ' + tag) : tag);
+  setRowNamedColumns(sheet, 'BOOK_ORDERS', rowIdx, {
+    'AdminNote': mergedNote.slice(0, 300),
+    'UpdatedAt': new Date().toISOString()
+  });
+  invalidateSheetCache('BOOK_ORDERS');
+  return { success: true, orderId: oid, message: 'Shipping address confirmed for dispatch.' };
+}
+
+function handleGetDispatchPauseNotice() {
+  try {
+    var rows = getSheetData('SETTINGS') || [];
+    for (var i = 0; i < rows.length; i++) {
+      var k = String(rows[i].Key || rows[i].key || '').trim();
+      if (k === 'DISPATCH_PAUSE_NOTICE') {
+        var raw = String(rows[i].Value || rows[i].value || '').trim();
+        if (!raw) return { success: true, active: false, message: '', resumeDate: '' };
+        try {
+          var parsed = JSON.parse(raw);
+          return {
+            success: true,
+            active: Boolean(parsed && parsed.active),
+            message: String((parsed && parsed.message) || '').slice(0, 260),
+            resumeDate: String((parsed && parsed.resumeDate) || '').slice(0, 20)
+          };
+        } catch (_jpErr) {
+          return { success: true, active: false, message: '', resumeDate: '' };
+        }
+      }
+    }
+  } catch (_dpErr) {
+    recordBackendDiagError_('getDispatchPauseNotice', _dpErr);
+  }
+  return { success: true, active: false, message: '', resumeDate: '' };
+}
+
+function handleSaveDispatchPauseNotice(payload) {
+  payload = payload || {};
+  var role = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (role !== 'admin' && role !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Admin permission required.' };
+  }
+  var active = Boolean(payload.active);
+  var message = sanitizeInput(String(payload.message || '').trim()).slice(0, 260);
+  var resumeDate = sanitizeInput(String(payload.resumeDate || '').trim()).slice(0, 20);
+  var jsonVal = JSON.stringify({ active: active, message: message, resumeDate: resumeDate, updatedAt: new Date().toISOString() });
+  upsertSettingsScalarMap({ 'DISPATCH_PAUSE_NOTICE': jsonVal });
+  return { success: true, active: active, message: message, resumeDate: resumeDate };
+}
+
+function handleRequestBookRestockNotify(payload) {
+  payload = payload || {};
+  var callerUid = String(payload._verifiedUserId || '').trim();
+  if (!callerUid) return { success: false, unauthorized: true, message: 'Please sign in to request a restock alert.' };
+  var bookId = String(payload.bookId || '').trim().slice(0, 60);
+  var bookTitle = sanitizeInput(String(payload.bookTitle || '').trim()).slice(0, 120);
+  if (!bookId) return { success: false, message: 'Book ID is required.' };
+  if (!checkActionRateLimit_('restockNotify', callerUid + '_' + bookId, 2, 21600)) {
+    return { success: true, alreadyRequested: true, message: 'You are already on the restock alert list for this book.' };
+  }
+  try {
+    var rows = getSheetData('SETTINGS') || [];
+    var map = {};
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Key || rows[i].key || '').trim() === 'BOOK_RESTOCK_INTEREST') {
+        try { map = JSON.parse(String(rows[i].Value || '{}')) || {}; } catch (_p) { map = {}; }
+        break;
+      }
+    }
+    var curEntry = map[bookId] || { title: bookTitle || bookId, count: 0, updatedAt: '' };
+    curEntry.title = bookTitle || curEntry.title || bookId;
+    curEntry.count = (parseInt(curEntry.count || 0, 10) || 0) + 1;
+    curEntry.updatedAt = new Date().toISOString();
+    map[bookId] = curEntry;
+    var raw = JSON.stringify(map).slice(0, 45000);
+    upsertSettingsScalarMap({ 'BOOK_RESTOCK_INTEREST': raw });
+    return { success: true, count: curEntry.count, message: 'Restock alert registered! We will prioritize restocking this title.' };
+  } catch (err) {
+    recordBackendDiagError_('requestBookRestockNotify', err);
+    return { success: false, message: 'Unable to record restock alert right now.' };
+  }
+}
+
+function handleGetBookRestockInterest(payload) {
+  payload = payload || {};
+  var role = String(payload._verifiedRole || '').toLowerCase().trim();
+  if (role !== 'admin' && role !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Admin permission required.' };
+  }
+  try {
+    var rows = getSheetData('SETTINGS') || [];
+    var map = {};
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Key || rows[i].key || '').trim() === 'BOOK_RESTOCK_INTEREST') {
+        try { map = JSON.parse(String(rows[i].Value || '{}')) || {}; } catch (_p) { map = {}; }
+        break;
+      }
+    }
+    var items = Object.keys(map).map(function(bid) {
+      var e = map[bid] || {};
+      return { bookId: bid, title: String(e.title || bid), count: parseInt(e.count || 0, 10) || 0, updatedAt: String(e.updatedAt || '') };
+    }).sort(function(a, b) { return b.count - a.count; });
+    return { success: true, items: items };
+  } catch (err) {
+    recordBackendDiagError_('getBookRestockInterest', err);
+    return { success: false, message: 'Unable to read restock demand list.' };
+  }
+}
+
+function handleGetSheetCellBudget(payload) {
+  payload = payload || {};
+  if (String(payload._verifiedRole || '').toLowerCase().trim() !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can view workbook capacity diagnostics.' };
+  }
+  try {
+    var ss = DbConnectionManager.getSpreadsheet();
+    var sheets = ss.getSheets();
+    var totalCells = 0;
+    var breakdown = [];
+    for (var i = 0; i < sheets.length; i++) {
+      var sh = sheets[i];
+      var r = Math.max(0, sh.getLastRow());
+      var c = Math.max(0, sh.getLastColumn());
+      var cells = r * c;
+      totalCells += cells;
+      breakdown.push({ name: sh.getName(), rows: r, cols: c, cells: cells });
+    }
+    breakdown.sort(function(a, b) { return b.cells - a.cells; });
+    var maxCells = 10000000;
+    var pct = Math.min(100, Math.round((totalCells / maxCells) * 10000) / 100);
+    return {
+      success: true,
+      totalCells: totalCells,
+      maxCells: maxCells,
+      usedPercent: pct,
+      status: pct >= 85 ? 'critical' : (pct >= 65 ? 'warn' : 'ok'),
+      topSheets: breakdown.slice(0, 10)
+    };
+  } catch (err) {
+    recordBackendDiagError_('getSheetCellBudget', err);
+    return { success: false, message: 'Unable to calculate workbook cell usage.' };
+  }
 }
 
 // ============================================================================

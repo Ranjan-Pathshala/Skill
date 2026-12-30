@@ -1,5 +1,4 @@
 User-agent: *
 Allow: /
 
-# Replace with your custom domain if you connect one later.
 Sitemap: https://ranjanpathshala.github.io/sitemap.xml

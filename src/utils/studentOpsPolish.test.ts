@@ -12,6 +12,9 @@ import {
   buildCbtWrongAnswersPrintSheetHtml,
   diffBackupJsonAgainstLive,
   buildWeeklyStudyPlannerPrintSheetHtml,
+  countLowStockPhysicalBooks,
+  computeEligibleCartCouponSubtotal,
+  isBookRecommendedForBatch,
 } from './studentOpsPolish.ts';
 
 test('buildIndiaPostManifestCsv uses per-book WeightGrams and cart ItemsJSON sums', () => {
@@ -208,4 +211,68 @@ test('backend/Code.gs unlocks eBooks from FormatChosen + ItemsJSON, restocks car
   assert.match(cartFn[0], /BOOK_COUPONS/);
   assert.match(cartFn[0], /UsedCount/);
 });
+
+test('countLowStockPhysicalBooks counts only active physical/combo books below threshold', () => {
+  const res = countLowStockPhysicalBooks([
+    { title: 'Print A', formatType: 'physical', stockQty: 3, isActive: true },
+    { title: 'Combo B', formatType: 'both', stockQty: 9, isActive: true },
+    { title: 'Healthy C', formatType: 'physical', stockQty: 25, isActive: true },
+    { title: 'eBook D', formatType: 'virtual', stockQty: 0, isActive: true },
+    { title: 'Inactive E', formatType: 'physical', stockQty: 1, isActive: false },
+  ], 10);
+  assert.equal(res.count, 2);
+  assert.deepEqual(res.titles, ['Print A', 'Combo B']);
+});
+
+test('computeEligibleCartCouponSubtotal enforces formatScope and targetBookIds strictly', () => {
+  const mixedCart = [
+    { bookId: 'B1', formatType: 'physical', unitPriceInr: 300, qty: 1 },
+    { bookId: 'B2', formatType: 'virtual', unitPriceInr: 120, qty: 1 },
+    { bookId: 'B3', formatType: 'combo', unitPriceInr: 400, qty: 1 },
+  ];
+  const physOnly = computeEligibleCartCouponSubtotal(mixedCart, { formatScope: 'PHYSICAL' });
+  assert.equal(physOnly.eligibleSubtotal, 700); // B1 + B3 only, excludes B2 virtual
+  assert.equal(physOnly.matchedCount, 2);
+
+  const virtSpecific = computeEligibleCartCouponSubtotal(mixedCart, {
+    appliesTo: 'SPECIFIC',
+    targetBookIds: ['B2'],
+    formatScope: 'VIRTUAL',
+  });
+  assert.equal(virtSpecific.eligibleSubtotal, 120);
+  assert.equal(virtSpecific.matchedBookId, 'B2');
+
+  const noMatch = computeEligibleCartCouponSubtotal(
+    [{ bookId: 'B2', formatType: 'virtual', unitPriceInr: 120, qty: 1 }],
+    { formatScope: 'PHYSICAL' },
+  );
+  assert.equal(noMatch.matchedCount, 0);
+  assert.equal(noMatch.eligibleSubtotal, 0);
+});
+
+test('isBookRecommendedForBatch matches explicit batch tags and domain keywords safely', () => {
+  assert.equal(isBookRecommendedForBatch({ recommendedBatch: 'SSC-Steno-2026', title: 'General' }, 'SSC-Steno-2026'), true);
+  assert.equal(isBookRecommendedForBatch({ recommendedBatch: 'High Court', title: 'General' }, 'SSC-Steno-2026'), false);
+  assert.equal(isBookRecommendedForBatch({ category: 'Hindi Typing', title: 'Remington Guide' }, 'Hindi-Typing-Batch'), true);
+  assert.equal(isBookRecommendedForBatch({ category: 'Steno', title: 'Pitman Vol 1' }, 'RP-Trial'), false);
+});
+
+test('backend/Code.gs wires cancelMyPendingBookOrder safely and guards combo cart coupons by formatScope', () => {
+  const gs = fs.readFileSync('backend/Code.gs', 'utf8');
+  assert.match(gs, /'cancelMyPendingBookOrder':\s*true/);
+  assert.match(gs, /case 'cancelMyPendingBookOrder':/);
+  const cancelFn = gs.match(/function handleCancelMyPendingBookOrder[\s\S]*?\n\}\n\n\/\/ ====/);
+  assert.ok(cancelFn);
+  assert.match(cancelFn[0], /_verifiedUserId/);
+  assert.match(cancelFn[0], /curStatus !== 'PENDING'/);
+  assert.match(cancelFn[0], /'Status': 'CANCELLED'/);
+
+  const cartFn = gs.match(/function handleSubmitBookCartOrder[\s\S]*?\n\}\n\n\/\/ Student self-service/);
+  assert.ok(cartFn);
+  assert.match(cartFn[0], /cFmtScope === 'PHYSICAL'/);
+  assert.match(cartFn[0], /cFmtScope === 'VIRTUAL'/);
+  assert.match(cartFn[0], /matchedItemCount === 0/);
+  assert.match(cartFn[0], /Math\.min\(eligibleBase,/);
+});
+
 

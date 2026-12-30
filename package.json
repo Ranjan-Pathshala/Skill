@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build": "vite build --mode production",
+    "build": "vite build --mode production && node scripts/postbuild-gh-pages.mjs",
     "preview": "vite preview",
     "test": "tsx --test src/utils/*.test.ts",
+    "test:gas-smoke": "node scripts/smoke-test-gas.mjs",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "lint:strict": "tsc -p tsconfig.strict-core.json --noEmit",

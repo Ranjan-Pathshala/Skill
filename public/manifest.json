@@ -58,6 +58,12 @@
       "short_name": "Typing",
       "url": "./#typingtest",
       "icons": [{ "src": "./pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Track Book Order",
+      "short_name": "Track Order",
+      "url": "./#books",
+      "icons": [{ "src": "./pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ],
   "screenshots": [

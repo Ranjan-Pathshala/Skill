@@ -4,6 +4,7 @@
  */
 
 import { compressImageFileToDataUrl, estimateDataUrlBytes } from './imageCompress.ts';
+import { validateProofImageBytes } from './masterOpsPack.ts';
 
 export const MAX_PAYMENT_PROOF_RAW_BYTES = 10 * 1024 * 1024; // 10 MB upload guard
 export const MAX_PAYMENT_PROOF_DATA_URL_CHARS = 180000; // ~135 KB ceiling before server upload
@@ -87,6 +88,18 @@ export async function compressPaymentProofFile(
   if (!fileObj) return { ok: false, reason: 'No screenshot selected.' };
   const check = validatePaymentProofFileMeta(fileObj as File);
   if (!check.valid) return { ok: false, reason: check.reason };
+  if (typeof fileObj.slice === 'function') {
+    try {
+      const head = fileObj.slice(0, 16);
+      if (typeof head.arrayBuffer === 'function') {
+        const bytes = new Uint8Array(await head.arrayBuffer());
+        const magic = validateProofImageBytes(bytes);
+        if (!magic.ok) return { ok: false, reason: magic.message };
+      }
+    } catch {
+      // fallback to decoder below if slice/arrayBuffer unsupported
+    }
+  }
 
   // Try progressive compression passes so even 4MB phone screenshots become crisp <90KB proofs
   const passes = [

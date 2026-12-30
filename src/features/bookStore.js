@@ -36,6 +36,18 @@ import { stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 import { buildWhatsAppChatUrl, sanitizeHttpsProofUrl } from '../utils/onlineOpsHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
 import {
+  computeShippingSlabByPincode,
+  buildItemizedCartInvoiceHtml,
+  normalizeAndValidateUtr,
+  checkImageSizeWarning,
+  validateProofImageBytes
+} from '../utils/masterOpsPack.ts';
+import {
+  lookupCityStateByPincode,
+  computeBundleSavingsBadge
+} from '../utils/finalOpsPack.ts';
+import { compressImageFileToDataUrl } from '../utils/imageCompress.ts';
+import {
   validateIndianPincode,
   computeBookShippingBreakdown,
   buildCourierPackingSlipHtml,
@@ -54,7 +66,12 @@ import {
 import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { computeBookOrderTimeline } from '../utils/uxEnhancements.ts';
 import { slicePaginatedRows, validateUpiPaymentProofPrecheck } from '../utils/institutePack2026.ts';
-import { saveTabFilterPref, loadTabFilterPref } from '../utils/studentOpsPolish.ts';
+import {
+  saveTabFilterPref,
+  loadTabFilterPref,
+  computeEligibleCartCouponSubtotal,
+  isBookRecommendedForBatch
+} from '../utils/studentOpsPolish.ts';
 import { attachModalFocusTrap } from '../core/modalFocusTrap.ts';
 
 const BOOK_WISHLIST_STORAGE_KEY = 'rp_book_wishlist_v1';
@@ -219,6 +236,8 @@ export function normalizeBookRecord(raw = {}) {
     virtualValidityDate: virtualValidityMode === 'DATE' ? virtualValidityDate : '',
     stockQty,
     weightGrams: Math.max(0, Math.min(10000, parseInt(String(raw.weightGrams ?? raw.WeightGrams ?? 0), 10) || 0)),
+    recommendedBatch: String(raw.recommendedBatch ?? raw.RecommendedBatch ?? '').trim() === '-' ? '' : String(raw.recommendedBatch ?? raw.RecommendedBatch ?? '').trim(),
+    expectedRestockDate: String(raw.expectedRestockDate ?? raw.ExpectedRestockDate ?? '').trim() === '-' ? '' : String(raw.expectedRestockDate ?? raw.ExpectedRestockDate ?? '').trim(),
     avgRating: Math.max(0, Math.min(5, Number(raw.avgRating ?? raw.AvgRating ?? 0) || 0)),
     reviewCount: Math.max(0, parseInt(String(raw.reviewCount ?? raw.ReviewCount ?? 0), 10) || 0),
     isActive: activeFlag
@@ -626,6 +645,26 @@ export function renderBookStoreGrid() {
     restockBanner.style.display = 'none';
   }
 
+  // Live Dispatch Pause Notice banner (cached per session via public getDispatchPauseNotice)
+  if (grid.parentElement && !window.__rpDispatchPauseFetched) {
+    window.__rpDispatchPauseFetched = true;
+    apiCall('getDispatchPauseNotice', {}, true).then((dpRes) => {
+      if (!dpRes || !dpRes.success || !dpRes.active || !dpRes.message) return;
+      const pauseId = 'rp-dispatch-pause-banner';
+      let pEl = document.getElementById(pauseId);
+      if (!pEl && grid.parentElement) {
+        pEl = document.createElement('div');
+        pEl.id = pauseId;
+        pEl.className = 'rp-dispatch-pause-banner';
+        grid.parentElement.insertBefore(pEl, grid);
+      }
+      if (pEl) {
+        const resumeTxt = dpRes.resumeDate ? ` · Expected dispatch resume: <strong>${escapeHtml(String(dpRes.resumeDate))}</strong>` : '';
+        pEl.innerHTML = `<i class="fa-solid fa-truck-clock" aria-hidden="true"></i> <span><strong>Dispatch Notice:</strong> ${escapeHtml(String(dpRes.message))}${resumeTxt}</span>`;
+      }
+    }).catch(() => {});
+  }
+
   // Quick Printed Book Bundle Presets (1-tap -> combined cart)
   const bundleStripId = 'rp-book-bundles-strip';
   let bundleStrip = document.getElementById(bundleStripId);
@@ -682,12 +721,15 @@ export function renderBookStoreGrid() {
     return true;
   });
 
+  const activeUserBatch = String(portalState.currentUser?.batch || portalState.currentUser?.Batch || '').trim();
   if (sortMode === 'price-asc') {
     filtered.sort((a, b) => getBookSortEffectivePrice(a) - getBookSortEffectivePrice(b));
   } else if (sortMode === 'price-desc') {
     filtered.sort((a, b) => getBookSortEffectivePrice(b) - getBookSortEffectivePrice(a));
   } else if (sortMode === 'title-asc') {
     filtered.sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
+  } else if (activeUserBatch) {
+    filtered.sort((a, b) => Number(isBookRecommendedForBatch(b, activeUserBatch)) - Number(isBookRecommendedForBatch(a, activeUserBatch)));
   }
 
   if (filtered.length === 0) {
@@ -727,9 +769,10 @@ export function renderBookStoreGrid() {
       : `Reviews (${revCount})`;
     const hasSamplePreview = hasVirtual && b.virtualFileUrl && b.virtualFileUrl !== '-';
     const safeBid = escapeHtml(b.bookId);
-    const comboSavingsPct = (b.formatType === 'both' && canBuyPhysical && canBuyVirtual && b.physicalPrice > 0 && b.virtualPrice > 0)
-      ? 15
-      : 0;
+    const bundleBadge = (b.formatType === 'both' && canBuyPhysical && canBuyVirtual)
+      ? computeBundleSavingsBadge(b.physicalPrice, b.virtualPrice)
+      : { hasComboSavings: false, savedInr: 0, savedPct: 0 };
+    const comboSavingsPct = bundleBadge.hasComboSavings ? bundleBadge.savedPct : 0;
 
     return `
       <article class="rp-book-card">
@@ -749,6 +792,7 @@ export function renderBookStoreGrid() {
             <i class="${revCount > 0 ? 'fa-solid' : 'fa-regular'} fa-star"></i> ${escapeHtml(avgRatingText)}
           </button>
         </div>
+        ${isBookRecommendedForBatch(b, activeUserBatch) ? `<div class="rp-book-rec-badge"><i class="fa-solid fa-star" aria-hidden="true"></i> Recommended for ${escapeHtml(activeUserBatch)}</div>` : ''}
         <h3 class="rp-book-title">${escapeHtml(b.title)}</h3>
         <div class="rp-book-author">By ${escapeHtml(b.author)} · ${escapeHtml(getBookFormatLabel(b.formatType))}</div>
         ${b.description ? `<p class="rp-book-desc">${escapeHtml(b.description)}</p>` : ''}
@@ -758,7 +802,7 @@ export function renderBookStoreGrid() {
               <span class="rp-book-price-lbl"><i class="fa-solid fa-box"></i> Physical Copy</span>
               <span class="rp-book-price-end">
                 <strong class="rp-book-price-val mono-num">₹${formatInr(b.physicalPrice)}</strong>
-                ${b.stockQty <= 0 ? '<span class="rp-book-stock-out rp-book-stock-badge">Out of stock</span>' : (b.stockQty < 10 ? `<span class="rp-book-stock-low rp-book-stock-badge">${b.stockQty} left</span>` : '')}
+                ${b.stockQty <= 0 ? `<span class="rp-book-stock-out rp-book-stock-badge">Out of stock${b.expectedRestockDate ? ` · ETA ${escapeHtml(formatHumanReadableDate(b.expectedRestockDate) || b.expectedRestockDate)}` : ''}</span>` : (b.stockQty < 10 ? `<span class="rp-book-stock-low rp-book-stock-badge">${b.stockQty} left</span>` : '')}
               </span>
             </div>` : ''}
           ${hasVirtual ? `
@@ -775,7 +819,7 @@ export function renderBookStoreGrid() {
             </div>` : ''}
           ${comboSavingsPct > 0 ? `
             <div class="rp-book-combo-hint" style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
-              <span><i class="fa-solid fa-layer-group"></i> Combo saves ${comboSavingsPct}% (Print + eBook)</span>
+              <span><i class="fa-solid fa-layer-group"></i> Combo saves ₹${formatInr(bundleBadge.savedInr)} (${comboSavingsPct}% off)</span>
               <button type="button" class="btn btn-link btn-sm" style="padding:0; min-height:auto; font-size:11px; font-weight:800; color:#0f766e; text-decoration:underline;" onclick="window.openBookFormatCompareModal && window.openBookFormatCompareModal('${safeBid}')">Compare</button>
             </div>` : ''}
         </div>
@@ -913,8 +957,27 @@ export function renderMyBookOrdersList() {
           ${isApprovedStatus ? `
             <button type="button" class="btn btn-secondary btn-sm" onclick="downloadBookOrderGstInvoicePdf('${escapeJsSingleQuoteArg(oid)}')" title="Download Official GST Tax Invoice PDF">
               <i class="fa-solid fa-file-invoice"></i> GST Invoice
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="window.openItemizedBookOrderInvoice && window.openItemizedBookOrderInvoice('${escapeJsSingleQuoteArg(oid)}')" title="Print itemized multi-book invoice">
+              <i class="fa-solid fa-print"></i> Print Bill
             </button>` : ''}
-          ${canRequestRefund ? `
+          ${sLow === 'approved' && fmt !== 'virtual' ? `
+            <button type="button" class="btn btn-outline btn-sm" onclick="window.confirmMyBookOrderAddressNow && window.confirmMyBookOrderAddressNow('${escapeJsSingleQuoteArg(oid)}')" title="Confirm your shipping address is correct for dispatch">
+              <i class="fa-solid fa-circle-check"></i> Confirm Address
+            </button>` : ''}
+          ${sLow === 'shipped' && fmt !== 'virtual' ? `
+            <button type="button" class="btn btn-success btn-sm" onclick="window.confirmMyBookOrderDeliveredNow && window.confirmMyBookOrderDeliveredNow('${escapeJsSingleQuoteArg(oid)}')" title="Mark this parcel as delivered once received">
+              <i class="fa-solid fa-box-open"></i> Mark Delivered
+            </button>` : ''}
+          ${sLow === 'pending' && !refundSt && fmt !== 'virtual' ? `
+            <button type="button" class="btn btn-outline btn-sm" onclick="window.editMyPendingBookOrderAddressModal && window.editMyPendingBookOrderAddressModal('${escapeJsSingleQuoteArg(oid)}')" title="Edit shipping address before approval">
+              <i class="fa-solid fa-pen-to-square"></i> Edit Address
+            </button>` : ''}
+          ${sLow === 'pending' && !refundSt ? `
+            <button type="button" class="btn btn-outline btn-sm" style="color:#dc2626; border-color:rgba(220,38,38,0.4);" onclick="window.cancelMyPendingBookOrderModal && window.cancelMyPendingBookOrderModal('${escapeJsSingleQuoteArg(oid)}')" title="Cancel this pending order before approval">
+              <i class="fa-solid fa-ban"></i> Cancel Order
+            </button>` : ''}
+          ${canRequestRefund && sLow !== 'pending' ? `
             <button type="button" class="btn btn-outline btn-sm" style="color:#b45309; border-color:rgba(217,119,6,0.4);" onclick="openBookRefundModal('${escapeJsSingleQuoteArg(oid)}')" title="Request Cancellation or Refund">
               <i class="fa-solid fa-rotate-left"></i> Refund / Cancel
             </button>` : ''}
@@ -926,6 +989,102 @@ export function renderMyBookOrdersList() {
       </div>`;
   }).join('');
 }
+
+window.openItemizedBookOrderInvoice = function openItemizedBookOrderInvoice(orderId) {
+  const oid = String(orderId || '').trim();
+  const order = _bookOrdersCache.find((o) => String(o.orderId || o.OrderID || '').trim() === oid);
+  if (!order) return showToast('Order details not found.', 'warning');
+  const feeCfg = getResolvedFeeConfig();
+  const html = buildItemizedCartInvoiceHtml({
+    orderId: oid,
+    invoiceNumber: String(order.invoiceNumber || order.InvoiceNumber || oid),
+    userName: String(order.shippingName || order.userName || portalState.currentUser?.name || 'Student'),
+    shippingAddress: String(order.shippingAddress || order.ShippingAddress || ''),
+    pincode: String(order.pincode || order.Pincode || ''),
+    bookTitle: String(order.bookTitle || order.BookTitle || 'Book Order'),
+    formatChosen: String(order.formatChosen || order.formatType || 'both'),
+    amountPaid: Number(order.amount ?? order.amountPaid ?? 0) || 0,
+    discountAmount: Number(order.discountAmount ?? order.DiscountAmount ?? 0) || 0,
+    couponCode: String(order.couponCode || order.CouponCode || ''),
+    itemsJson: String(order.itemsJson || order.ItemsJSON || ''),
+  }, {
+    gstEnabled: Boolean(feeCfg?.gstEnabled),
+    gstin: String(feeCfg?.gstin || ''),
+  });
+  const win = document.createElement('div');
+  win.className = 'rp-re-modal-backdrop';
+  win.setAttribute('role', 'dialog');
+  win.setAttribute('aria-modal', 'true');
+  win.innerHTML = `<div class="rp-re-modal-card rp-halfpage-modal-card">
+    <div class="rp-re-modal-head"><div><span class="rp-re-modal-kicker">Itemized Receipt</span><h3>Invoice · ${escapeHtml(oid)}</h3></div><button type="button" class="rp-re-modal-close" aria-label="Close invoice">&times;</button></div>
+    <div class="rp-halfpage-sheet">${html}</div>
+    <div class="rp-re-modal-foot"><button type="button" class="btn btn-primary btn-sm" id="rp-inv-print-now"><i class="fa-solid fa-print"></i> Print / Save PDF</button></div>
+  </div>`;
+  win.querySelector('.rp-re-modal-close')?.addEventListener('click', () => win.remove());
+  win.addEventListener('click', (e) => { if (e.target === win) win.remove(); });
+  win.querySelector('#rp-inv-print-now')?.addEventListener('click', () => window.print());
+  document.body.appendChild(win);
+};
+
+window.editMyPendingBookOrderAddressModal = function editMyPendingBookOrderAddressModal(orderId) {
+  const oid = String(orderId || '').trim();
+  const order = _bookOrdersCache.find((o) => String(o.orderId || o.OrderID || '').trim() === oid);
+  if (!order) return showToast('Order not found.', 'warning');
+  document.getElementById('rp-edit-addr-modal')?.remove();
+  const modal = document.createElement('div');
+  modal.id = 'rp-edit-addr-modal';
+  modal.className = 'rp-re-modal-backdrop';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.innerHTML = `<div class="rp-re-modal-card" style="max-width:460px;">
+    <div class="rp-re-modal-head"><div><span class="rp-re-modal-kicker">Pending Order · ${escapeHtml(oid)}</span><h3>Edit Shipping Address</h3></div><button type="button" class="rp-re-modal-close" aria-label="Close">&times;</button></div>
+    <div style="padding:14px 16px; display:flex; flex-direction:column; gap:10px;">
+      <label class="rp-ops-label">Full Address<textarea id="rp-ea-addr" class="form-control" rows="3">${escapeHtml(String(order.shippingAddress || order.ShippingAddress || ''))}</textarea></label>
+      <label class="rp-ops-label">6-Digit PIN Code<input id="rp-ea-pin" class="form-control" maxlength="6" inputmode="numeric" value="${escapeHtml(String(order.pincode || order.Pincode || ''))}" /></label>
+      <label class="rp-ops-label">Phone (optional)<input id="rp-ea-phone" class="form-control" maxlength="15" value="${escapeHtml(String(order.phone || order.shippingPhone || ''))}" /></label>
+    </div>
+    <div class="rp-re-modal-foot"><button type="button" class="btn btn-secondary btn-sm" id="rp-ea-cancel">Cancel</button><button type="button" class="btn btn-primary btn-sm" id="rp-ea-save">Save Address</button></div>
+  </div>`;
+  const close = () => modal.remove();
+  modal.querySelector('.rp-re-modal-close')?.addEventListener('click', close);
+  modal.querySelector('#rp-ea-cancel')?.addEventListener('click', close);
+  modal.querySelector('#rp-ea-save')?.addEventListener('click', async () => {
+    const res = await apiCall('editMyPendingBookOrderAddress', {
+      orderId: oid,
+      shippingAddress: String(modal.querySelector('#rp-ea-addr')?.value || '').trim(),
+      pincode: String(modal.querySelector('#rp-ea-pin')?.value || '').trim(),
+      phone: String(modal.querySelector('#rp-ea-phone')?.value || '').trim(),
+    });
+    if (res && res.success) {
+      showToast(res.message || 'Address updated!', 'success');
+      close();
+      if (typeof loadAndRenderBookStore === 'function') loadAndRenderBookStore(true);
+    } else {
+      showToast((res && res.message) || 'Could not update address.', 'error');
+    }
+  });
+  document.body.appendChild(modal);
+};
+
+window.confirmMyBookOrderAddressNow = async function confirmMyBookOrderAddressNow(orderId) {
+  const res = await apiCall('confirmMyBookOrderAddress', { orderId: String(orderId || '').trim() });
+  if (res && res.success) {
+    showToast(res.message || 'Shipping address confirmed!', 'success');
+    if (typeof loadAndRenderBookStore === 'function') loadAndRenderBookStore(true);
+  } else {
+    showToast((res && res.message) || 'Could not confirm address.', 'error');
+  }
+};
+
+window.confirmMyBookOrderDeliveredNow = async function confirmMyBookOrderDeliveredNow(orderId) {
+  const res = await apiCall('confirmMyBookOrderDelivery', { orderId: String(orderId || '').trim() });
+  if (res && res.success) {
+    showToast(res.message || 'Marked as delivered!', 'success');
+    if (typeof loadAndRenderBookStore === 'function') loadAndRenderBookStore(true);
+  } else {
+    showToast((res && res.message) || 'Could not confirm delivery.', 'error');
+  }
+};
 
 export function openBookFreeSamplePreview(bookId) {
   const cleanId = String(bookId || '').trim();
@@ -1789,7 +1948,12 @@ export function openBookCheckoutModal(bookId, preferredFormat = '') {
         return;
       }
       const eta = estimateDispatchEtaByPincode(val);
-      etaEl.textContent = eta.valid ? `${eta.zoneLabel} · ${eta.etaText}` : eta.etaText;
+      const pinMeta = lookupCityStateByPincode(val);
+      const cityEl = document.getElementById('book-ship-city');
+      if (cityEl && !cityEl.value.trim() && pinMeta.found) {
+        cityEl.value = [pinMeta.city, pinMeta.state].filter(Boolean).join(', ');
+      }
+      etaEl.textContent = eta.valid ? `${eta.zoneLabel}${pinMeta.found ? ` (${[pinMeta.city, pinMeta.state].filter(Boolean).join(', ')})` : ''} · ${eta.etaText}` : eta.etaText;
       etaEl.className = eta.valid ? 'rp-inline-ops-hint is-good' : 'rp-inline-ops-hint is-bad';
     };
     pinInputEl.addEventListener('input', updatePinEtaHint);
@@ -2084,6 +2248,36 @@ export function updateAdminBookCoverPreview() {
 }
 window.updateAdminBookCoverPreview = updateAdminBookCoverPreview;
 
+window.handleAdminBookCoverFileUpload = async function handleAdminBookCoverFileUpload(inputEl) {
+  const file = inputEl && inputEl.files ? inputEl.files[0] : null;
+  if (!file) return;
+  try {
+    if (typeof file.slice === 'function') {
+      const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+      const magic = validateProofImageBytes(head);
+      if (!magic.ok) return showToast(magic.message, 'error');
+    }
+    const szWarn = checkImageSizeWarning(file.size, 450 * 1024);
+    const compressed = await compressImageFileToDataUrl(file, { maxDimension: 900, quality: 0.78, minBytesToCompress: 1 });
+    if (compressed && compressed.dataUrl) {
+      const inp = document.getElementById('admin-book-cover-url');
+      if (inp) inp.value = compressed.dataUrl;
+      updateAdminBookCoverPreview();
+      showToast(`Cover compressed to ${Math.round(compressed.compressedBytes / 1024)} KB${szWarn.warn ? ' (optimized for fast load)' : ''}.`, 'success');
+    } else {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const inp = document.getElementById('admin-book-cover-url');
+        if (inp) inp.value = String(reader.result || '');
+        updateAdminBookCoverPreview();
+      };
+      reader.readAsDataURL(file);
+    }
+  } catch {
+    showToast('Could not process selected cover image.', 'error');
+  }
+};
+
 export function toggleAdminBookVirtualValidityFields() {
   const mode = String(document.getElementById('admin-book-virtual-validity-mode')?.value || 'LIFETIME').toUpperCase();
   const daysWrap = document.getElementById('admin-book-virtual-validity-days-wrap');
@@ -2121,6 +2315,10 @@ export function resetAdminBookForm() {
   if (valDateEl) valDateEl.value = '';
   const weightEl = document.getElementById('admin-book-weight-grams');
   if (weightEl) weightEl.value = '';
+  const recBatchEl = document.getElementById('admin-book-recommended-batch');
+  if (recBatchEl) recBatchEl.value = '';
+  const restockDateEl = document.getElementById('admin-book-restock-date');
+  if (restockDateEl) restockDateEl.value = '';
   const btn = document.getElementById('admin-book-save-btn');
   if (btn) btn.innerHTML = '<i class="fa-solid fa-plus-circle"></i> Save Book to Store';
   toggleAdminBookFormatFields();
@@ -2956,6 +3154,8 @@ export function editAdminBook(bookId) {
   setVal('admin-book-virtual-validity-date', b.virtualValidityDate || '');
   setVal('admin-book-stock-qty', String(b.stockQty));
   setVal('admin-book-weight-grams', b.weightGrams > 0 ? String(b.weightGrams) : '');
+  setVal('admin-book-recommended-batch', b.recommendedBatch || '');
+  setVal('admin-book-restock-date', b.expectedRestockDate || '');
   setVal('admin-book-is-active', b.isActive ? 'YES' : 'NO');
   toggleAdminBookFormatFields();
   updateAdminBookCoverPreview();
@@ -3003,6 +3203,8 @@ export async function handleSaveAdminBook() {
     virtualValidityDate,
     stockQty: Number(document.getElementById('admin-book-stock-qty')?.value || 0),
     weightGrams: Math.max(0, Math.min(10000, parseInt(String(document.getElementById('admin-book-weight-grams')?.value || '0'), 10) || 0)),
+    recommendedBatch: String(document.getElementById('admin-book-recommended-batch')?.value || '').trim(),
+    expectedRestockDate: String(document.getElementById('admin-book-restock-date')?.value || '').trim(),
     isActive: isActStr,
     active: isActStr !== 'NO'
   };
@@ -3116,6 +3318,10 @@ if (typeof window !== 'undefined') {
   window.preloadAdminBooksDataIdle = preloadAdminBooksDataIdle;
   window.toggleBookRestockAlert = (bookId) => {
     const res = toggleBookRestockWatchId(bookId);
+    if (res.watching && portalState.currentUser) {
+      const book = (_bookStoreCatalogCache || []).find((b) => String(b.bookId || '').trim() === String(bookId || '').trim());
+      apiCall('requestBookRestockNotify', { bookId: String(bookId || '').trim(), bookTitle: book?.title || '' }, true).catch(() => {});
+    }
     if (typeof showToast === 'function') {
       showToast(res.watching ? 'Restock alert saved — we will notify you when this book is back in stock.' : 'Restock alert removed.');
     }
@@ -3425,11 +3631,34 @@ if (typeof window !== 'undefined') {
         const combinedFmt = (latestSummary.physicalParcelCount > 0 && latestItems.some((x) => x.formatType !== 'physical'))
           ? 'combo'
           : (latestSummary.physicalParcelCount > 0 ? 'physical' : 'virtual');
+        const knownCoupon = (_bookCouponsCache || []).find((c) => String(c.code || '').toUpperCase().trim() === code) || null;
+        let couponProbeBook = latestItems.length === 1 ? latestItems[0].bookId : 'CART';
+        let couponBaseAmt = latestSummary.subtotalInr;
+        let couponEvalFmt = combinedFmt;
+        if (knownCoupon) {
+          const scopeCheck = computeEligibleCartCouponSubtotal(latestItems, knownCoupon);
+          const needsFilter = knownCoupon.appliesTo === 'SPECIFIC' || knownCoupon.formatScope === 'PHYSICAL' || knownCoupon.formatScope === 'VIRTUAL';
+          if (needsFilter) {
+            if (scopeCheck.matchedCount === 0) {
+              appliedCartCoupon = '';
+              appliedCartDiscount = 0;
+              couponStatusMsg = `Coupon "${code}" does not match any ${knownCoupon.formatScope === 'PHYSICAL' ? 'Physical Copy' : (knownCoupon.formatScope === 'VIRTUAL' ? 'Virtual eBook' : 'eligible')} item in your cart.`;
+              couponStatusGood = false;
+              renderBody();
+              return;
+            }
+            couponBaseAmt = scopeCheck.eligibleSubtotal;
+            if (scopeCheck.matchedBookId) couponProbeBook = scopeCheck.matchedBookId;
+            if (knownCoupon.formatScope === 'PHYSICAL' || knownCoupon.formatScope === 'VIRTUAL') {
+              couponEvalFmt = knownCoupon.formatScope.toLowerCase();
+            }
+          }
+        }
         const res = await apiCall('validateBookCoupon', {
           couponCode: code,
-          bookId: latestItems.length === 1 ? latestItems[0].bookId : 'CART',
-          baseAmount: latestSummary.subtotalInr,
-          formatType: combinedFmt,
+          bookId: couponProbeBook,
+          baseAmount: couponBaseAmt,
+          formatType: couponEvalFmt,
         }, true);
         if (res && res.valid) {
           appliedCartCoupon = res.code || code;
@@ -3449,7 +3678,20 @@ if (typeof window !== 'undefined') {
       if (pinInp && etaEl) {
         const updateEta = () => {
           const eta = estimateDispatchEtaByPincode(pinInp.value);
-          etaEl.textContent = pinInp.value.trim().length >= 6 ? `${eta.zoneLabel}: ${eta.etaText}` : '';
+          const cartWeightG = loadBookCart().reduce((sum, ci) => {
+            if (String(ci.formatType || '').toLowerCase() === 'virtual') return sum;
+            const bm = _bookStoreCatalogCache.find((b) => String(b.bookId) === String(ci.bookId));
+            return sum + (Math.max(100, Number(bm?.weightGrams || 350) || 350) * (Number(ci.qty || 1) || 1));
+          }, 0);
+          const slab = computeShippingSlabByPincode(pinInp.value, cartWeightG || 350);
+          const pinMeta = lookupCityStateByPincode(pinInp.value);
+          const cityInp = modal.querySelector('#rp-cart-city');
+          if (cityInp && !cityInp.value.trim() && pinMeta.found) {
+            cityInp.value = [pinMeta.city, pinMeta.state].filter(Boolean).join(', ');
+          }
+          etaEl.textContent = pinInp.value.trim().length >= 6
+            ? `${slab.zoneLabel}${pinMeta.found ? ` · ${[pinMeta.city, pinMeta.state].filter(Boolean).join(', ')}` : ''}: ${slab.etaDaysLabel} · Est. post ${slab.weightGrams}g ₹${slab.shippingFeeInr}`
+            : '';
           etaEl.className = eta.valid ? 'rp-inline-ops-hint is-good' : 'rp-inline-ops-hint is-bad';
         };
         pinInp.addEventListener('input', updateEta);
@@ -3458,6 +3700,11 @@ if (typeof window !== 'undefined') {
       modal.querySelector('#rp-cart-submit')?.addEventListener('click', async () => {
         captureDrafts();
         const latest = loadBookCart();
+        const utrCheck = normalizeAndValidateUtr(draftUtr);
+        if (!utrCheck.valid) {
+          showToast(utrCheck.message || 'Please enter a valid UPI / UTR reference.', 'warning');
+          return;
+        }
         const couponToSend = String(appliedCartCoupon || draftCoupon || '').trim().toUpperCase();
         const payload = {
           items: latest.map((x) => ({ bookId: x.bookId, formatType: x.formatType, qty: x.qty })),
@@ -3465,7 +3712,7 @@ if (typeof window !== 'undefined') {
           shippingAddress: String(draftAddr || '').trim(),
           city: String(draftCity || '').trim(),
           pincode: String(draftPin || '').trim(),
-          paymentRef: String(draftUtr || '').trim(),
+          paymentRef: utrCheck.normalized,
         };
         const res = await apiCall('submitBookCartOrder', payload);
         if (res && res.success) {
@@ -3480,6 +3727,60 @@ if (typeof window !== 'undefined') {
     };
 
     renderBody();
+    document.body.appendChild(modal);
+    detachTrap = attachModalFocusTrap(modal);
+  };
+
+  window.cancelMyPendingBookOrderModal = (orderId) => {
+    const oid = String(orderId || '').trim();
+    if (!oid) return;
+    document.getElementById('rp-cancel-order-modal')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'rp-cancel-order-modal';
+    modal.className = 'rp-re-modal-backdrop';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Cancel Pending Book Order');
+    modal.innerHTML = `
+      <div class="rp-re-modal-card rp-re-modal-card--sm card-3d-studio">
+        <div class="rp-re-modal-head">
+          <div><span class="rp-re-modal-kicker">Self-Service Cancellation</span><h3>Cancel Pending Order</h3></div>
+          <button type="button" class="rp-re-modal-close" aria-label="Close cancel dialog">&times;</button>
+        </div>
+        <p class="rp-re-modal-note">Cancel order <strong class="mono-num">${escapeHtml(oid)}</strong> before UPI approval and packing? This cannot be undone.</p>
+        <label class="rp-ops-label" for="rp-cancel-ord-reason">Reason (optional)</label>
+        <input id="rp-cancel-ord-reason" class="form-control" maxlength="140" placeholder="e.g. Ordered wrong format / updating address" />
+        <div class="rp-re-modal-foot" style="margin-top:12px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="rp-cancel-ord-keep">Keep Order</button>
+          <button type="button" class="btn btn-primary btn-sm" style="background:#dc2626; border-color:#dc2626;" id="rp-cancel-ord-confirm">Cancel Order</button>
+        </div>
+      </div>
+    `;
+    let detachTrap = null;
+    const closeM = () => {
+      document.removeEventListener('keydown', onEsc);
+      if (typeof detachTrap === 'function') detachTrap();
+      modal.remove();
+    };
+    const onEsc = (e) => { if (e.key === 'Escape') closeM(); };
+    document.addEventListener('keydown', onEsc);
+    modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeM);
+    modal.querySelector('#rp-cancel-ord-keep')?.addEventListener('click', closeM);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeM(); });
+    modal.querySelector('#rp-cancel-ord-confirm')?.addEventListener('click', async () => {
+      const btn = modal.querySelector('#rp-cancel-ord-confirm');
+      const reason = String(modal.querySelector('#rp-cancel-ord-reason')?.value || '').trim();
+      if (btn) btn.disabled = true;
+      const res = await apiCall('cancelMyPendingBookOrder', { orderId: oid, reason });
+      if (res && res.success) {
+        closeM();
+        showToast(res.message || `Order ${oid} cancelled.`, 'success');
+        if (typeof loadAndRenderBookStore === 'function') loadAndRenderBookStore(true);
+      } else {
+        if (btn) btn.disabled = false;
+        showToast((res && res.message) || 'Could not cancel order.', 'error');
+      }
+    });
     document.body.appendChild(modal);
     detachTrap = attachModalFocusTrap(modal);
   };

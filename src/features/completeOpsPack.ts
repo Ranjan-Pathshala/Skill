@@ -30,6 +30,7 @@
  *  - #29 Direct top pinned quick-jump shortcuts for Pending Fees / Book Orders / Batches / Tickets
  */
 
+import { initMasterOpsPack } from './masterOpsPack.ts';
 import {
   parseBlockedPinPrefixes,
   checkPincodeServiceability,
@@ -82,6 +83,7 @@ import {
   buildCbtWrongAnswersPrintSheetHtml,
   diffBackupJsonAgainstLive,
   buildWeeklyStudyPlannerPrintSheetHtml,
+  countLowStockPhysicalBooks,
   saveTabFilterPref,
   loadTabFilterPref,
   type CbtReviewPrintItem,
@@ -686,6 +688,30 @@ function syncAdminOpsPack(): void {
   const user = getActiveUser();
   if (!user || !isAdminOrAboveUser(user)) return;
   const isOwner = isSuperadminUser(user);
+
+  // Live low-stock alert badge on Admin Books sidebar nav item
+  const booksNavBtn = document.querySelector<HTMLElement>('[data-admin-subtab="books"]');
+  if (booksNavBtn) {
+    const stForStock = getState();
+    const adForStock = (stForStock.adminData || {}) as Record<string, unknown>;
+    const stockBooks = (Array.isArray(adForStock.books) && adForStock.books.length > 0
+      ? adForStock.books
+      : (Array.isArray(stForStock.booksCatalog) ? stForStock.booksCatalog : [])) as Array<Record<string, unknown>>;
+    const lowStock = countLowStockPhysicalBooks(stockBooks, 10);
+    let badge = document.getElementById('rp-admin-books-lowstock-badge');
+    if (lowStock.count > 0) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.id = 'rp-admin-books-lowstock-badge';
+        badge.className = 'rp-nav-lowstock-badge mono-num';
+        booksNavBtn.appendChild(badge);
+      }
+      badge.textContent = `${lowStock.count} low`;
+      badge.title = `Low stock (<${lowStock.threshold} copies): ${lowStock.titles.slice(0, 5).join(', ')}`;
+    } else if (badge) {
+      badge.remove();
+    }
+  }
 
   // #28 Hide raw technical diagnostics strictly from non-Owner helpers
   if (!isOwner) {
@@ -1840,6 +1866,94 @@ export function initCompleteOpsPack(): void {
     });
   };
 
+  const ensurePublicCatalogPreviewBtn = () => {
+    const card = document.querySelector('#view-auth .rp-proof-bookstore');
+    if (!card || document.getElementById('rp-public-catalog-preview-btn')) return;
+    const ctaBtn = card.querySelector('.rp-proof-cta-btn');
+    if (!ctaBtn || !ctaBtn.parentElement) return;
+    const btn = document.createElement('button');
+    btn.id = 'rp-public-catalog-preview-btn';
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary btn-sm rp-proof-cta-btn';
+    btn.style.marginTop = '8px';
+    btn.innerHTML = `<i class="fa-solid fa-eye" aria-hidden="true"></i> Preview Books &amp; Prices`;
+    btn.addEventListener('click', async () => {
+      document.getElementById('rp-public-catalog-modal')?.remove();
+      const modal = document.createElement('div');
+      modal.id = 'rp-public-catalog-modal';
+      modal.className = 'rp-re-modal-backdrop';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('aria-label', 'Public Book Store Catalog Preview');
+      modal.innerHTML = `
+        <div class="rp-re-modal-card rp-halfpage-modal-card">
+          <div class="rp-re-modal-head">
+            <div><span class="rp-re-modal-kicker">Read-Only Preview · Prepaid Courier Delivery</span><h3>RP Book Store Catalog</h3></div>
+            <button type="button" class="rp-re-modal-close" aria-label="Close catalog preview">&times;</button>
+          </div>
+          <div class="rp-halfpage-sheet" id="rp-pubcat-body"><p class="rp-re-modal-note">Loading current printed books &amp; eBooks...</p></div>
+          <div class="rp-re-modal-foot">
+            <span class="rp-re-modal-note">Sign in to order printed copies, apply coupons, or unlock eBooks.</span>
+            <button type="button" class="btn btn-primary btn-sm" id="rp-pubcat-signin">Sign In to Order</button>
+          </div>
+        </div>
+      `;
+      let detachTrap: () => void = () => {};
+      const closeCat = () => {
+        document.removeEventListener('keydown', onCatEsc);
+        detachTrap();
+        modal.remove();
+      };
+      const onCatEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') closeCat(); };
+      document.addEventListener('keydown', onCatEsc);
+      modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeCat);
+      modal.querySelector('#rp-pubcat-signin')?.addEventListener('click', () => {
+        closeCat();
+        const signupBtn = document.querySelector('[data-rp-click="sample-go-signup"]') as HTMLElement | null;
+        if (signupBtn) signupBtn.click();
+      });
+      modal.addEventListener('click', (e) => { if (e.target === modal) closeCat(); });
+      document.body.appendChild(modal);
+      detachTrap = attachModalFocusTrap(modal);
+
+      const bodyEl = modal.querySelector('#rp-pubcat-body') as HTMLElement | null;
+      const apiCallFn = (window as unknown as { apiCall?: (a: string, p?: Record<string, unknown>, s?: boolean) => Promise<Record<string, unknown>> }).apiCall;
+      if (!bodyEl || typeof apiCallFn !== 'function') {
+        if (bodyEl) bodyEl.innerHTML = `<p class="rp-re-modal-note">Catalog preview unavailable right now. Please sign in to browse the store.</p>`;
+        return;
+      }
+      try {
+        const res = await apiCallFn('getBooks', { includeInactive: false }, true);
+        const books = (res && res.success && Array.isArray(res.books) ? res.books : []) as Array<Record<string, unknown>>;
+        if (!books.length) {
+          bodyEl.innerHTML = `<p class="rp-re-modal-note">No books are currently listed or the catalog server timed out. Please retry shortly or sign in.</p>`;
+          return;
+        }
+        bodyEl.innerHTML = `<div class="rp-pubcat-grid">${books.map((b) => {
+          const fmt = String(b.formatType || b.FormatType || 'both').toLowerCase().trim();
+          const pp = Number(b.physicalPrice ?? b.PhysicalPrice ?? 0) || 0;
+          const vp = Number(b.virtualPrice ?? b.VirtualPrice ?? 0) || 0;
+          const stock = Number(b.stockQty ?? b.StockQty ?? 0) || 0;
+          const weight = Number(b.weightGrams ?? b.WeightGrams ?? 0) || 0;
+          const hasPhys = fmt !== 'virtual';
+          const hasVirt = fmt !== 'physical';
+          return `<article class="rp-pubcat-card">
+            <div class="rp-pubcat-cat">${esc(String(b.category || b.Category || 'Book'))}</div>
+            <strong>${esc(String(b.title || b.Title || 'Untitled Book'))}</strong>
+            <div class="rp-pubcat-meta">${esc(String(b.author || b.Author || 'Ranjan Pathshala'))}${weight > 0 ? ` · ${weight}g` : ''}</div>
+            <div class="rp-pubcat-prices mono-num">
+              ${hasPhys ? `<span>Print: <strong>₹${pp}</strong> ${stock <= 0 ? '(Out of stock)' : ''}</span>` : ''}
+              ${hasVirt ? `<span>eBook: <strong>₹${vp}</strong></span>` : ''}
+            </div>
+          </article>`;
+        }).join('')}</div>`;
+      } catch {
+        bodyEl.innerHTML = `<p class="rp-re-modal-note">Could not load live catalog right now. Check your connection or sign in to browse.</p>`;
+      }
+    });
+    ctaBtn.insertAdjacentElement('afterend', btn);
+  };
+
   const syncAll = () => {
     injectUtilityControls();
     syncDashboardExamCountdown();
@@ -1849,6 +1963,7 @@ export function initCompleteOpsPack(): void {
     attachDraftAutosave();
     ensureTrackOrderBtn();
     ensureCbtWrongPrintBtn();
+    ensurePublicCatalogPreviewBtn();
     syncTabFilterMemory();
     if (typeof w.__rpSyncMobileLandingCta === 'function') (w.__rpSyncMobileLandingCta as () => void)();
   };
@@ -1868,4 +1983,5 @@ export function initCompleteOpsPack(): void {
   window.addEventListener('popstate', () => window.setTimeout(syncAll, 300), { passive: true });
   window.setTimeout(syncAll, 900);
   window.setTimeout(syncAll, 2600);
+  initMasterOpsPack();
 }

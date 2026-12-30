@@ -181,7 +181,7 @@ export function buildCourierPackingSlipHtml(
 
       <div style="font-size:11px; color:#475569; border-top:1px dashed #cbd5e1; padding-top:8px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
         <span>Handle with Care · Printed Study Material (Do Not Fold)</span>
-        <span>PREPAID PARCEL · COD ₹0</span>
+        <span>Record 360° unboxing video before opening seal · PREPAID PARCEL (COD ₹0)</span>
       </div>
     </div>
   `;

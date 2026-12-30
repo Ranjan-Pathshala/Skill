@@ -5865,8 +5865,29 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
       return execPromise;
     }
 
+const IDEMPOTENT_PUBLIC_RETRY_ACTIONS = new Set(['getBooks', 'lookupBookOrderTrackingPublic', 'getDispatchPauseNotice']);
+
 export async function apiCall(action, payload = {}, silent = false, retries = null, delay = 750, skipQueue = false) {
-      return _coreApiCall(action, payload, silent, retries, delay, skipQueue);
+      const canRetryTransient = IDEMPOTENT_PUBLIC_RETRY_ACTIONS.has(String(action || ''));
+      if (!canRetryTransient) {
+        return _coreApiCall(action, payload, silent, retries, delay, skipQueue);
+      }
+      try {
+        const res = await _coreApiCall(action, payload, silent, retries, delay, skipQueue);
+        const msg = String((res && (res.message || res.error)) || '');
+        if (res && !res.success && /\b(502|503|504|bad gateway|service unavailable|timed? out)\b/i.test(msg)) {
+          await new Promise((r) => setTimeout(r, 900));
+          return _coreApiCall(action, payload, true, 0, delay, skipQueue);
+        }
+        return res;
+      } catch (err) {
+        const errMsg = String((err && err.message) || err || '');
+        if (/\b(502|503|504|network|fetch|timed? out|abort)\b/i.test(errMsg)) {
+          await new Promise((r) => setTimeout(r, 900));
+          return _coreApiCall(action, payload, silent, 0, delay, skipQueue);
+        }
+        throw err;
+      }
     }
 
 export let _loaderShowDelayTimer = null;

@@ -3949,6 +3949,10 @@
             <div class="form-group" style="margin: 0;">
               <label>Cover Image URL (Cloud / HTTPS)</label>
               <input type="text" id="admin-book-cover-url" class="form-control" placeholder="https://... or cloud image link" oninput="updateAdminBookCoverPreview()">
+              <label style="margin-top:4px; font-size:11px; color:var(--text-muted); display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="file" id="admin-book-cover-file" accept="image/png,image/jpeg,image/webp" style="display:none;" onchange="window.handleAdminBookCoverFileUpload && window.handleAdminBookCoverFileUpload(this)">
+                <span class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11px;"><i class="fa-solid fa-compress"></i> Auto-Compress Cover Image</span>
+              </label>
             </div>
             <div class="form-group" style="margin: 0;">
               <label>Store Status</label>
@@ -3985,6 +3989,14 @@
               <div class="form-group" style="margin:0;">
                 <label>Weight (grams)</label>
                 <input type="number" id="admin-book-weight-grams" class="form-control" min="0" max="10000" step="10" value="" placeholder="e.g. 350">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label>Recommended Batch (optional)</label>
+                <input type="text" id="admin-book-recommended-batch" class="form-control" maxlength="80" value="" placeholder="e.g. SSC Steno, High Court">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label>Expected Restock Date (if OOS)</label>
+                <input type="date" id="admin-book-restock-date" class="form-control" value="">
               </div>
             </div>
           </div>

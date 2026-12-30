@@ -2174,6 +2174,9 @@ const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = 
   getSharedQuickReplies: { ttlMs: 60000, swrMs: 300000 },
   getStaffConfidentialityPledge: { ttlMs: 60000, swrMs: 300000 },
   getTeamAccountabilitySummary: { ttlMs: 60000, swrMs: 300000 },
+  getDispatchPauseNotice: { ttlMs: 60000, swrMs: 600000 },
+  getSheetCellBudget: { ttlMs: 60000, swrMs: 300000 },
+  getBookRestockInterest: { ttlMs: 60000, swrMs: 300000 },
 };
 
 // User-private writes only invalidate that caller's scoped cache (never stalling other active students)
