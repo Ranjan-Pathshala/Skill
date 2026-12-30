@@ -227,6 +227,11 @@ function ensureShortcutsModal(): HTMLElement {
 }
 
 export function openShortcutsModal(): void {
+  const w = window as unknown as { rpOpenShortcutsModal?: () => void };
+  if (typeof w.rpOpenShortcutsModal === 'function') {
+    w.rpOpenShortcutsModal();
+    return;
+  }
   const modal = ensureShortcutsModal();
   modal.style.display = 'flex';
 }
@@ -261,7 +266,7 @@ function initKeyboardShortcuts(): void {
       return;
     }
 
-    if (ev.key === '?') {
+    if (ev.key === '?' && typeof (window as unknown as { rpOpenShortcutsModal?: () => void }).rpOpenShortcutsModal !== 'function') {
       ev.preventDefault();
       openShortcutsModal();
       return;

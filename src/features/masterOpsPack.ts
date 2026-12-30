@@ -1,16 +1,14 @@
 /**
- * RP Skill | Ranjan Pathshala — Master Zero-Cost Ops & Study UX Module
+ * RP Skill | Ranjan Pathshala — Unified Zero-Cost Ops & Study Toolkit
  *
- * Modular companion to completeOpsPack.ts providing:
- *  - Admin Book Orders: Pick List (by Book), Verify Next Pending Queue (A/R/N/Esc),
- *    UTR Aging Strip, Dispatch Pause toggle, Claim Letter in Delay Reminders, live AWB hints
- *  - Owner Diagnostics: Duplicate Students finder, Today's Staff Actions summary,
- *    Sheet Cell Budget checker, soft >14d backup reminder badge
- *  - Student Dashboard: Steno Grid (A4) print, Export Progress CSV, Readiness Gauge,
- *    inline Exam Name & Daily WPM Goal editor
- *  - Global UX: Focus Mode (Alt+F), Color-Blind Diff toggle, Shortcuts (?) modal,
- *    Ctrl+K Admin Command Palette, Canned Help Desk Replies & Broadcast Templates,
- *    cross-tab logout sync, dynamic page <title> per active tab
+ * Organized companion to completeOpsPack.ts & portalPowerUpgrades2026.ts:
+ *  - Reuses the single global Command Palette (Ctrl+K), Shortcuts modal (?),
+ *    and Focus Mode (Alt+F) from portalPowerUpgrades2026.ts (zero duplicate listeners!)
+ *  - Rearranges #rp-book-ops-toolbar into clean tabular stats + primary fulfillment row
+ *    + collapsible categorized "More Tools" tray
+ *  - Rearranges #rp-exam-countdown-card into a calm primary row + expandable 3-column
+ *    "Study Tools" tray (Practice Drills, Printable Sheets, Display & Focus)
+ *  - Properly tears down Web Audio / timer intervals on Escape, backdrop click, or Close
  */
 
 import {
@@ -58,13 +56,13 @@ function triggerCsvDownload(filename: string, csvText: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const FOCUS_KEY = 'rp_focus_mode_v1';
 const CB_DIFF_KEY = 'rp_cb_diff_v1';
 const DYSLEXIC_KEY = 'rp_dyslexic_v1';
 const SRS_KEY = 'rp_srs_deck_v1';
 const DUP_REVIEWED_KEY = 'rp_dup_reviewed_v1';
 const AUDIO_SPEED_KEY = 'rp_audio_speed_preset_v1';
-const EXAM_NAME_KEY = 'rp_exam_name_v1';
+// Unified with completeOpsPack.ts!
+const EXAM_NAME_KEY = 'rp_target_exam_name_v1';
 const WPM_GOAL_KEY = 'rp_daily_wpm_goal_v1';
 const LAST_BACKUP_KEY = 'rp_last_backup_ts_v1';
 
@@ -76,7 +74,17 @@ interface PortalWin extends Window {
   switchAdminSubtab?: (tab: string) => void;
   handleLogout?: () => void;
   getCbtBookmarkedMcqs?: () => Array<Record<string, unknown>>;
-  renderAdminBookOrders?: () => void;
+  getWeakOutlinesVault?: () => Array<string | Record<string, unknown>>;
+  setSyncedTargetWpmPace?: (wpm: number) => void;
+  detectedSourceAudioBaseWpm?: number;
+  isAudioSpeedSyncedWithWpm?: boolean;
+  syncAdminBookOrderStatusLocal?: (orderId: string, status: string) => void;
+  refreshAdminBookOrdersUi?: () => void;
+  rpToggleFocusMode?: (force?: boolean) => void;
+  rpOpenShortcutsModal?: () => void;
+  rpOpenCommandPalette?: () => void;
+  __rpSyncCompleteOpsPack?: () => void;
+  __rpSyncMasterOpsPack?: () => void;
   __rpMasterOpsBound?: boolean;
   __rpLastBookStatusUndo?: { orderId: string; prevStatus: string; nextStatus: string } | null;
 }
@@ -96,7 +104,15 @@ function toast(msg: string, type = 'info') {
   }
 }
 
-function openSimpleModal(id: string, kicker: string, title: string, bodyHtml: string, footHtml = '', maxW = '720px') {
+function openSimpleModal(
+  id: string,
+  kicker: string,
+  title: string,
+  bodyHtml: string,
+  footHtml = '',
+  maxW = '720px',
+  onClose?: () => void,
+) {
   document.getElementById(id)?.remove();
   const modal = document.createElement('div');
   modal.id = id;
@@ -114,8 +130,12 @@ function openSimpleModal(id: string, kicker: string, title: string, bodyHtml: st
       ${footHtml ? `<div class="rp-re-modal-foot">${footHtml}</div>` : ''}
     </div>
   `;
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     document.removeEventListener('keydown', onEsc);
+    try { onClose?.(); } catch { /* ignore */ }
     modal.remove();
   };
   const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
@@ -131,11 +151,27 @@ function getBookOrdersList(): Array<Record<string, unknown>> {
   return Array.isArray(ad.bookOrders) ? (ad.bookOrders as Array<Record<string, unknown>>) : [];
 }
 
-function toggleFocusMode(force?: boolean) {
-  const next = typeof force === 'boolean' ? force : !document.body.classList.contains('rp-focus-mode');
-  document.body.classList.toggle('rp-focus-mode', next);
-  try { window.localStorage.setItem(FOCUS_KEY, next ? '1' : '0'); } catch { /* ignore */ }
-  toast(next ? 'Focus Mode ON (Alt+F to exit)' : 'Focus Mode OFF', 'info');
+function applyBookStatusLocalAndRefresh(orderId: string, nextStatus: string) {
+  const w = getWin();
+  if (typeof w.syncAdminBookOrderStatusLocal === 'function') {
+    w.syncAdminBookOrderStatusLocal(orderId, nextStatus);
+  } else {
+    const ord = getBookOrdersList().find((o) => String(o.orderId || o.OrderID || '') === orderId);
+    if (ord) { ord.status = nextStatus; ord.Status = nextStatus; }
+  }
+  w.refreshAdminBookOrdersUi?.();
+}
+
+function toggleFocusModeUnified() {
+  const w = getWin();
+  if (typeof w.rpToggleFocusMode === 'function') {
+    w.rpToggleFocusMode();
+    return;
+  }
+  const active = document.documentElement.getAttribute('data-rp-focus-mode') === '1';
+  if (active) document.documentElement.removeAttribute('data-rp-focus-mode');
+  else document.documentElement.setAttribute('data-rp-focus-mode', '1');
+  toast(!active ? 'Exam Focus Mode ON (Alt+F to exit)' : 'Exam Focus Mode OFF', 'info');
 }
 
 function toggleColorBlindDiff(force?: boolean) {
@@ -156,67 +192,11 @@ function toggleDyslexicFont(force?: boolean) {
   toast(next ? 'Readable Spacing Typeface ON' : 'Default typography restored', 'info');
 }
 
-function openShortcutsModal() {
-  const rows = [
-    ['Alt + F', 'Toggle Focus Mode (hide sidebars & chrome)'],
-    ['Shift + ?', 'Open Keyboard Shortcuts guide'],
-    ['Ctrl / Cmd + K', 'Admin Quick Command Palette (staff only)'],
-    ['A / R / N', 'Approve / Reject / Next in Pending Order Queue'],
-    ['Esc', 'Close active modal or exit overlay'],
-  ];
-  const html = `<div style="display:flex; flex-direction:column; gap:8px;">${rows.map(([k, d]) =>
-    `<div style="display:flex; justify-content:space-between; gap:12px; align-items:center; padding:6px 0; border-bottom:1px solid var(--border);"><kbd style="padding:3px 8px; border-radius:6px; border:1px solid var(--border); background:var(--surface); font-size:11.5px; font-weight:800;">${esc(k)}</kbd><span style="font-size:12.5px; color:var(--text-muted);">${esc(d)}</span></div>`
-  ).join('')}</div>`;
-  openSimpleModal('rp-shortcuts-modal', 'Keyboard Navigation', 'Shortcuts & Accessibility', html, '', '480px');
-}
-
-function openCommandPalette() {
-  if (!isStaffRole()) return;
-  const cmds = [
-    { label: 'Admin: Book Orders & Shipping', run: () => { getWin().navigateTo?.('admin'); window.setTimeout(() => getWin().switchAdminSubtab?.('books'), 120); } },
-    { label: 'Admin: Pending Fee Payments', run: () => { getWin().navigateTo?.('admin'); window.setTimeout(() => getWin().switchAdminSubtab?.('fees'), 120); } },
-    { label: 'Admin: Student Directory', run: () => { getWin().navigateTo?.('admin'); window.setTimeout(() => getWin().switchAdminSubtab?.('students'), 120); } },
-    { label: 'Admin: Help Desk Tickets', run: () => { getWin().navigateTo?.('admin'); window.setTimeout(() => getWin().switchAdminSubtab?.('feedback'), 120); } },
-    { label: 'Open Book Pick List (by Book)', run: openPickListModal },
-    { label: 'Open Pending Order Review Queue', run: openPendingQueueModal },
-    { label: 'Toggle Dispatch Pause Notice', run: openDispatchPauseModal },
-    ...(isOwnerRole() ? [
-      { label: 'Scan Duplicate Students', run: openDuplicateStudentsModal },
-      { label: 'Check Today\'s Staff Actions', run: openDailyStaffSummaryModal },
-      { label: 'Check Workbook Cell Budget', run: runSheetCellBudgetCheck },
-    ] : []),
-    { label: 'Toggle Focus Mode (Alt+F)', run: () => toggleFocusMode() },
-    { label: 'Toggle Color-Blind Diff Colors', run: () => toggleColorBlindDiff() },
-  ];
-  const { modal, close } = openSimpleModal(
-    'rp-cmd-palette-modal',
-    'Quick Jump · Ctrl+K',
-    'Admin Command Palette',
-    `<input id="rp-cmd-search" class="form-control" placeholder="Type a command..." autocomplete="off" style="margin-bottom:10px;" />
-     <div id="rp-cmd-list" style="display:flex; flex-direction:column; gap:6px;"></div>`,
-    '',
-    '520px',
-  );
-  const inp = modal.querySelector('#rp-cmd-search') as HTMLInputElement | null;
-  const listEl = modal.querySelector('#rp-cmd-list') as HTMLElement | null;
-  const render = (q = '') => {
-    if (!listEl) return;
-    const ql = q.trim().toLowerCase();
-    const hits = ql ? cmds.filter((c) => c.label.toLowerCase().includes(ql)) : cmds;
-    listEl.innerHTML = hits.length
-      ? hits.map((c, idx) => `<button type="button" class="btn btn-secondary btn-sm" data-cmd-idx="${idx}" style="justify-content:flex-start;">${esc(c.label)}</button>`).join('')
-      : `<div style="font-size:12px; color:var(--text-muted);">No matching commands.</div>`;
-    listEl.querySelectorAll('[data-cmd-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number((btn as HTMLElement).getAttribute('data-cmd-idx') || 0);
-        close();
-        hits[idx]?.run();
-      });
-    });
-  };
-  render('');
-  inp?.addEventListener('input', () => render(inp.value));
-  window.setTimeout(() => inp?.focus(), 40);
+function openShortcutsUnified() {
+  const w = getWin();
+  if (typeof w.rpOpenShortcutsModal === 'function') {
+    w.rpOpenShortcutsModal();
+  }
 }
 
 function openPickListModal() {
@@ -224,7 +204,7 @@ function openPickListModal() {
   const rows = buildGroupedPickListByBook(orders);
   const text = formatPickListText(orders);
   const tableHtml = rows.length === 0
-    ? `<p class="rp-re-modal-note">No approved/packed physical orders waiting to pick right now.</p>`
+    ? '<p class="rp-re-modal-note">No approved/packed physical orders waiting to pick right now.</p>'
     : `<div style="overflow-x:auto;"><table class="rp-diag-table"><thead><tr><th>Book Title</th><th>Qty to Pick</th><th>Orders</th></tr></thead><tbody>${
       rows.map((r) => `<tr><td><strong>${esc(r.title)}</strong></td><td class="mono-num"><strong>${r.qty}</strong></td><td class="mono-num" style="font-size:11px;">${esc(r.orderIds.join(', '))}</td></tr>`).join('')
     }</tbody></table></div>`;
@@ -233,7 +213,7 @@ function openPickListModal() {
     'Packing Table Helper',
     `Grouped Pick List (${rows.reduce((s, r) => s + r.qty, 0)} copies)`,
     tableHtml,
-    `<button type="button" class="btn btn-secondary btn-sm" id="rp-pl-copy">Copy Text</button><button type="button" class="btn btn-primary btn-sm" id="rp-pl-print">Print A4</button>`,
+    '<button type="button" class="btn btn-secondary btn-sm" id="rp-pl-copy">Copy Text</button><button type="button" class="btn btn-primary btn-sm" id="rp-pl-print">Print A4</button>',
     '700px',
   );
   modal.querySelector('#rp-pl-copy')?.addEventListener('click', async () => {
@@ -245,21 +225,23 @@ function openPickListModal() {
 function openPendingQueueModal() {
   const pending = getBookOrdersList().filter((o) => String(o.status || o.Status || '').toUpperCase().trim() === 'PENDING');
   let idx = 0;
-  const { modal, close } = openSimpleModal(
+  let onKey: ((ev: KeyboardEvent) => void) | null = null;
+  const { modal } = openSimpleModal(
     'rp-pending-queue-modal',
     'Keyboard Queue · A=Approve R=Reject N=Next',
     `Pending Book Orders (${pending.length})`,
-    `<div id="rp-pq-body"></div>`,
+    '<div id="rp-pq-body"></div>',
     `<button type="button" class="btn btn-outline btn-sm" id="rp-pq-reject" style="color:#dc2626;">Reject (R)</button>
      <button type="button" class="btn btn-secondary btn-sm" id="rp-pq-next">Skip / Next (N)</button>
      <button type="button" class="btn btn-success btn-sm" id="rp-pq-approve">Approve (A)</button>`,
     '560px',
+    () => { if (onKey) document.removeEventListener('keydown', onKey); },
   );
   const bodyEl = modal.querySelector('#rp-pq-body') as HTMLElement | null;
   const renderCard = () => {
     if (!bodyEl) return;
     if (!pending.length || idx >= pending.length) {
-      bodyEl.innerHTML = `<p style="padding:18px 0; text-align:center; font-weight:700; color:#059669;">All pending book orders in this queue have been reviewed!</p>`;
+      bodyEl.innerHTML = '<p style="padding:18px 0; text-align:center; font-weight:700; color:#059669;">All pending book orders in this queue have been reviewed!</p>';
       return;
     }
     const o = pending[idx];
@@ -279,6 +261,8 @@ function openPendingQueueModal() {
     if (typeof apiCall !== 'function') return;
     const res = await apiCall('updateBookOrderStatus', { orderId: oid, status });
     if (res && res.success) {
+      getWin().__rpLastBookStatusUndo = { orderId: oid, prevStatus: 'PENDING', nextStatus: status };
+      applyBookStatusLocalAndRefresh(oid, status);
       toast(`${oid} marked ${status}.`, 'success');
       pending[idx].status = status;
       idx += 1;
@@ -290,14 +274,13 @@ function openPendingQueueModal() {
   modal.querySelector('#rp-pq-approve')?.addEventListener('click', () => act('APPROVED'));
   modal.querySelector('#rp-pq-reject')?.addEventListener('click', () => act('REJECTED'));
   modal.querySelector('#rp-pq-next')?.addEventListener('click', () => { idx += 1; renderCard(); });
-  const onKey = (ev: KeyboardEvent) => {
-    if (!document.body.contains(modal)) { document.removeEventListener('keydown', onKey); return; }
+  onKey = (ev: KeyboardEvent) => {
+    if (!document.body.contains(modal)) return;
     const tag = (ev.target as HTMLElement | null)?.tagName || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (ev.key.toLowerCase() === 'a') act('APPROVED');
     else if (ev.key.toLowerCase() === 'r') act('REJECTED');
     else if (ev.key.toLowerCase() === 'n') { idx += 1; renderCard(); }
-    else if (ev.key === 'Escape') { document.removeEventListener('keydown', onKey); close(); }
   };
   document.addEventListener('keydown', onKey);
   renderCard();
@@ -327,7 +310,7 @@ async function openDispatchPauseModal() {
       <label class="rp-ops-label">Message<textarea id="rp-dp-msg" class="form-control" rows="3" maxlength="240" placeholder="e.g. Printing desk is closed for Diwali. Orders placed now will dispatch on Tuesday.">${esc(message)}</textarea></label>
       <label class="rp-ops-label">Expected Resume Date<input id="rp-dp-date" type="date" class="form-control" value="${esc(resumeDate)}" /></label>
     </div>`,
-    `<button type="button" class="btn btn-primary btn-sm" id="rp-dp-save">Save Notice</button>`,
+    '<button type="button" class="btn btn-primary btn-sm" id="rp-dp-save">Save Notice</button>',
     '480px',
   );
   modal.querySelector('#rp-dp-save')?.addEventListener('click', async () => {
@@ -385,14 +368,13 @@ function openBulkBookStatusModal() {
       if (!oid) continue;
       const res = await apiCall('updateBookOrderStatus', { orderId: oid, status: nextStatus }, true);
       if (res && res.success) {
-        o.status = nextStatus;
         okCount += 1;
         getWin().__rpLastBookStatusUndo = { orderId: oid, prevStatus, nextStatus };
+        applyBookStatusLocalAndRefresh(oid, nextStatus);
       }
     }
     toast(`Updated ${okCount}/${list.length} orders to ${nextStatus}.`, okCount ? 'success' : 'warning');
     close();
-    getWin().renderAdminBookOrders?.();
   };
   modal.querySelector('#rp-bs-approve-all')?.addEventListener('click', () => runBatch(pending, 'APPROVED', 'PENDING'));
   modal.querySelector('#rp-bs-ship-all')?.addEventListener('click', () => runBatch(approved, 'SHIPPED', 'APPROVED'));
@@ -407,11 +389,9 @@ async function undoLastBookStatusAction() {
   }
   const res = await apiCall('updateBookOrderStatus', { orderId: undo.orderId, status: undo.prevStatus });
   if (res && res.success) {
-    const ord = getBookOrdersList().find((o) => String(o.orderId || o.OrderID || '') === undo.orderId);
-    if (ord) ord.status = undo.prevStatus;
+    applyBookStatusLocalAndRefresh(undo.orderId, undo.prevStatus);
     toast(`Reverted ${undo.orderId} back to ${undo.prevStatus}.`, 'success');
     getWin().__rpLastBookStatusUndo = null;
-    getWin().renderAdminBookOrders?.();
   } else {
     toast(String(res?.message || 'Could not undo order status.'), 'error');
   }
@@ -470,7 +450,7 @@ function openBatchAttachRevenueModal() {
   const fees = Array.isArray(ad.feePayments) ? (ad.feePayments as Array<Record<string, unknown>>) : [];
   const rows = computeBatchRevenueAndBookAttachSummary(users, fees, getBookOrdersList());
   const html = rows.length === 0
-    ? '<p class="rp-re-modal-note">Load student & fee data first to compute batch revenue.</p>'
+    ? '<p class="rp-re-modal-note">Load student &amp; fee data first to compute batch revenue.</p>'
     : `<div style="overflow-x:auto;"><table class="rp-diag-table"><thead><tr><th>Batch</th><th>Students</th><th>Fee Rev</th><th>Book Buyers</th><th>Book Rev</th><th>Attach %</th></tr></thead><tbody>${
       rows.map((r) => `<tr><td><strong>${esc(r.batch)}</strong></td><td class="mono-num">${r.students}</td><td class="mono-num">₹${r.feeRevenueInr.toLocaleString('en-IN')}</td><td class="mono-num">${r.bookBuyers}</td><td class="mono-num">₹${r.bookRevenueInr.toLocaleString('en-IN')}</td><td class="mono-num"><strong>${r.attachRatePct}%</strong></td></tr>`).join('')
     }</tbody></table></div>`;
@@ -484,7 +464,7 @@ function openFollowUpQueueModal() {
   const html = items.length === 0
     ? '<p class="rp-re-modal-note">No students expiring within 7 days (or expired within 30 days) with valid 10-digit WhatsApp numbers.</p>'
     : `<div style="display:flex; flex-direction:column; gap:8px;">${items.slice(0, 40).map((it) =>
-      `<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px; border:1px solid var(--border); border-radius:8px;">
+      `<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 10px; border:1px solid var(--border); border-radius:8px;">
         <div style="font-size:12px;"><strong>${esc(it.name)}</strong> (${esc(it.batch)}) · <span class="mono-num">${it.daysLeft < 0 ? `Expired ${Math.abs(it.daysLeft)}d ago` : `${it.daysLeft}d left`}</span></div>
         <a href="${esc(it.waUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm">WhatsApp</a>
       </div>`).join('')}</div>`;
@@ -496,17 +476,21 @@ function openDuplicateStudentsModal() {
   const users = Array.isArray(ad.users) ? (ad.users as Array<Record<string, unknown>>) : [];
   const groups = findDuplicateStudents(users);
   let reviewed: string[] = [];
-  try { reviewed = JSON.parse(window.localStorage.getItem(DUP_REVIEWED_KEY) || '[]'); } catch { reviewed = []; }
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(DUP_REVIEWED_KEY) || '[]');
+    if (Array.isArray(parsed)) reviewed = parsed.map(String);
+  } catch { reviewed = []; }
   const html = groups.length === 0
     ? `<p class="rp-re-modal-note">No duplicate emails or phone numbers detected across ${users.length} accounts.</p>`
     : groups.map((g, gi) => {
-      const done = reviewed.includes(`${g.reason}:${g.key}`);
-      return `<div style="padding:8px 0; border-bottom:1px solid var(--border); font-size:12.5px; opacity:${done ? '0.55' : '1'};">
-        <div style="display:flex; justify-content:space-between; gap:8px; align-items:center;">
+      const tag = `${g.reason}:${g.key}`;
+      const done = reviewed.includes(tag);
+      return `<div data-dup-row="${gi}" style="padding:10px 0; border-bottom:1px solid var(--border); font-size:12.5px; opacity:${done ? '0.55' : '1'}; transition:opacity 160ms ease;">
+        <div style="display:flex; justify-content:space-between; gap:8px; align-items:center; flex-wrap:wrap;">
           <div><strong>${esc(g.reason.toUpperCase())}:</strong> <code>${esc(g.key)}</code> (${g.userIds.length} accounts)</div>
           <div style="display:flex; gap:6px;">
             <button type="button" class="btn btn-outline btn-sm" data-dup-copy="${gi}">Copy IDs</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-dup-rev="${esc(`${g.reason}:${g.key}`)}">${done ? 'Reviewed ✓' : 'Mark Reviewed'}</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-dup-rev="${esc(tag)}" data-dup-row-ref="${gi}">${done ? 'Reviewed ✓' : 'Mark Reviewed'}</button>
           </div>
         </div>
         <span style="color:var(--text-muted);">${g.names.map((nm, i) => `${esc(nm)} (${esc(g.userIds[i] || '')})`).join(', ')}</span>
@@ -523,9 +507,19 @@ function openDuplicateStudentsModal() {
   modal.querySelectorAll('[data-dup-rev]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tag = (btn as HTMLElement).getAttribute('data-dup-rev') || '';
-      if (tag && !reviewed.includes(tag)) reviewed.push(tag);
+      const rowIdx = (btn as HTMLElement).getAttribute('data-dup-row-ref') || '';
+      const rowEl = modal.querySelector(`[data-dup-row="${rowIdx}"]`) as HTMLElement | null;
+      const existing = reviewed.indexOf(tag);
+      let isNowDone = false;
+      if (existing >= 0) {
+        reviewed.splice(existing, 1);
+      } else if (tag) {
+        reviewed.push(tag);
+        isNowDone = true;
+      }
       try { window.localStorage.setItem(DUP_REVIEWED_KEY, JSON.stringify(reviewed.slice(-100))); } catch { /* ignore */ }
-      btn.textContent = 'Reviewed ✓';
+      btn.textContent = isNowDone ? 'Reviewed ✓' : 'Mark Reviewed';
+      if (rowEl) rowEl.style.opacity = isNowDone ? '0.55' : '1';
     });
   });
 }
@@ -536,12 +530,12 @@ function openDailyStaffSummaryModal() {
   const rows = computeAdminDailyActionSummary(logs);
   const total = rows.reduce((s, r) => s + r.count, 0);
   const html = rows.length === 0
-    ? `<p class="rp-re-modal-note">No activity log entries recorded for today yet.</p>`
+    ? '<p class="rp-re-modal-note">No activity log entries recorded for today yet.</p>'
     : `<div style="margin-bottom:8px;"><strong>${total}</strong> total actions today (${esc(new Date().toISOString().slice(0, 10))})</div>
        <table class="rp-diag-table"><thead><tr><th>Account</th><th>Actions</th></tr></thead><tbody>${
          rows.map((r) => `<tr><td>${esc(r.actor)}</td><td class="mono-num"><strong>${r.count}</strong></td></tr>`).join('')
        }</tbody></table>`;
-  openSimpleModal('rp-staff-summary-modal', 'Audit Pulse', 'Today\'s Admin & Staff Actions', html, '', '540px');
+  openSimpleModal('rp-staff-summary-modal', 'Audit Pulse', "Today's Admin & Staff Actions", html, '', '540px');
 }
 
 async function runSheetCellBudgetCheck() {
@@ -562,55 +556,104 @@ async function runSheetCellBudgetCheck() {
   openSimpleModal('rp-cell-budget-modal', 'Capacity Diagnostics', 'Workbook Cell Budget', html, '', '600px');
 }
 
+function makeToolBtn(id: string, label: string, cls: string, fn: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.id = id;
+  b.className = cls;
+  b.textContent = label;
+  b.addEventListener('click', fn);
+  return b;
+}
+
+let botTrayOpen = false;
+let ecTrayOpen = false;
+
 function syncAdminExtras() {
   if (!isStaffRole()) return;
 
-  // 1. Admin Book Orders toolbar extras
+  // 1. Rearrange Admin Book Orders toolbar into crisp primary row + expandable "More Tools" tray
   const botBar = document.getElementById('rp-book-ops-toolbar');
-  if (botBar && !botBar.querySelector('#rp-pick-list-btn')) {
-    const actions = botBar.querySelector('.rp-bot-actions');
+  if (botBar && !botBar.querySelector('#rp-bot-more-toggle')) {
+    const actions = botBar.querySelector('.rp-bot-actions') as HTMLElement | null;
     if (actions) {
       const orders = getBookOrdersList();
       const ad = (getSt().adminData || {}) as Record<string, unknown>;
       const fees = Array.isArray(ad.feePayments) ? (ad.feePayments as Array<Record<string, unknown>>) : [];
       const aging = computePendingUtrAging(fees, orders);
-      if (aging.from24to48h > 0 || aging.over48h > 0) {
-        let strip = botBar.querySelector('.rp-utr-aging-strip') as HTMLElement | null;
-        if (!strip) {
-          strip = document.createElement('div');
-          strip.className = 'rp-utr-aging-strip';
-          botBar.insertBefore(strip, actions);
-        }
-        strip.innerHTML = `<i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> Pending UTR aging: <strong>${aging.under24h}</strong> fresh · <strong>${aging.from24to48h}</strong> 24–48h · <strong class="is-crit">${aging.over48h}</strong> &gt;48h`;
-      }
-      const addBtn = (id: string, label: string, cls: string, fn: () => void) => {
-        if (actions.querySelector(`#${id}`)) return;
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.id = id;
-        b.className = cls;
-        b.textContent = label;
-        b.addEventListener('click', fn);
-        actions.appendChild(b);
-      };
-      addBtn('rp-pick-list-btn', 'Pick List (by Book)', 'btn btn-secondary btn-sm', openPickListModal);
-      addBtn('rp-thermal-btn', '4×6 Stickers', 'btn btn-secondary btn-sm', openThermalStickersModal);
-      addBtn('rp-pending-queue-btn', 'Verify Next Pending', 'btn btn-secondary btn-sm', openPendingQueueModal);
-      addBtn('rp-bulk-status-btn', 'Bulk Status', 'btn btn-secondary btn-sm', openBulkBookStatusModal);
-      addBtn('rp-undo-status-btn', 'Undo Last', 'btn btn-outline btn-sm', undoLastBookStatusAction);
-      addBtn('rp-rto-stats-btn', 'RTO Stats', 'btn btn-outline btn-sm', openRtoAnalyticsModal);
-      addBtn('rp-restock-demand-btn', 'Restock Demand', 'btn btn-outline btn-sm', openRestockDemandModal);
-      addBtn('rp-fy-csv-btn', 'FY CSV', 'btn btn-outline btn-sm', openFyAccountantCsvModal);
-      addBtn('rp-dispatch-pause-btn', 'Dispatch Pause', 'btn btn-outline btn-sm', openDispatchPauseModal);
-
       const holidays = Array.isArray(ad.holidays) ? (ad.holidays as Array<{ date?: string; title?: string }>) : [];
       const hStat = checkHolidayDispatchStatus(holidays);
-      if (hStat.isHoliday && !botBar.querySelector('.rp-holiday-dispatch-hint')) {
-        const hb = document.createElement('div');
-        hb.className = 'rp-holiday-dispatch-hint rp-utr-aging-strip';
-        hb.innerHTML = `<i class="fa-solid fa-calendar-day" aria-hidden="true"></i> Today is listed as holiday (<strong>${esc(hStat.title)}</strong>) — consider enabling Dispatch Pause notice.`;
-        botBar.insertBefore(hb, actions);
+
+      if ((aging.from24to48h > 0 || aging.over48h > 0 || hStat.isHoliday) && !botBar.querySelector('.rp-bot-alert-strip')) {
+        const alertBar = document.createElement('div');
+        alertBar.className = 'rp-bot-alert-strip rp-utr-aging-strip';
+        const parts: string[] = [];
+        if (aging.from24to48h > 0 || aging.over48h > 0) {
+          parts.push(`Pending UTR aging: <strong>${aging.under24h}</strong> fresh · <strong>${aging.from24to48h}</strong> 24–48h · <strong class="is-crit">${aging.over48h}</strong> &gt;48h`);
+        }
+        if (hStat.isHoliday) {
+          parts.push(`Holiday today (<strong>${esc(hStat.title)}</strong>) — consider enabling Dispatch Pause notice`);
+        }
+        alertBar.innerHTML = `<i class="fa-solid fa-circle-info" aria-hidden="true"></i> ${parts.join(' · ')}`;
+        botBar.insertBefore(alertBar, actions);
       }
+
+      // Move secondary buttons cleanly out of the primary row into a structured 3-column tray
+      const tray = document.createElement('div');
+      tray.id = 'rp-bot-more-tray';
+      tray.className = 'rp-bot-more-tray';
+      tray.hidden = !botTrayOpen;
+
+      const mkGroup = (title: string) => {
+        const g = document.createElement('div');
+        g.className = 'rp-bot-tool-group';
+        const h = document.createElement('div');
+        h.className = 'rp-tool-group-label';
+        h.textContent = title;
+        const row = document.createElement('div');
+        row.className = 'rp-tool-group-row';
+        g.appendChild(h);
+        g.appendChild(row);
+        tray.appendChild(g);
+        return row;
+      };
+
+      const packRow = mkGroup('Packing & Printing');
+      const exportRow = mkGroup('Courier & Exports');
+      const insightRow = mkGroup('Insights & Controls');
+
+      // Re-parent existing secondary buttons cleanly (preserving their bound click listeners!)
+      const moveIfPresent = (sel: string, dest: HTMLElement) => {
+        const el = actions.querySelector(sel);
+        if (el) dest.appendChild(el);
+      };
+      moveIfPresent('#rp-copy-pack-list', packRow);
+      moveIfPresent('#rp-print-half-page-sheet', packRow);
+      packRow.appendChild(makeToolBtn('rp-pick-list-btn', 'Pick List (by Book)', 'btn btn-secondary btn-sm', openPickListModal));
+      packRow.appendChild(makeToolBtn('rp-thermal-btn', '4×6 Stickers', 'btn btn-secondary btn-sm', openThermalStickersModal));
+
+      moveIfPresent('#rp-download-post-manifest', exportRow);
+      moveIfPresent('#rp-import-post-receipts', exportRow);
+      exportRow.appendChild(makeToolBtn('rp-fy-csv-btn', 'FY Accountant CSV', 'btn btn-secondary btn-sm', openFyAccountantCsvModal));
+
+      insightRow.appendChild(makeToolBtn('rp-rto-stats-btn', 'RTO Stats', 'btn btn-secondary btn-sm', openRtoAnalyticsModal));
+      insightRow.appendChild(makeToolBtn('rp-restock-demand-btn', 'Restock Demand', 'btn btn-secondary btn-sm', openRestockDemandModal));
+      insightRow.appendChild(makeToolBtn('rp-dispatch-pause-btn', 'Dispatch Pause', 'btn btn-outline btn-sm', openDispatchPauseModal));
+      insightRow.appendChild(makeToolBtn('rp-undo-status-btn', 'Undo Last Status', 'btn btn-outline btn-sm', undoLastBookStatusAction));
+
+      // Keep primary action row calm: PIN zones + Save + Verify Queue + Bulk Status + A4 Labels + More Tools toggle
+      actions.appendChild(makeToolBtn('rp-pending-queue-btn', 'Verify Queue', 'btn btn-secondary btn-sm', openPendingQueueModal));
+      actions.appendChild(makeToolBtn('rp-bulk-status-btn', 'Bulk Status', 'btn btn-secondary btn-sm', openBulkBookStatusModal));
+      const moreBtn = makeToolBtn('rp-bot-more-toggle', botTrayOpen ? 'More Tools ▴' : 'More Tools ▾', 'btn btn-outline btn-sm', () => {
+        botTrayOpen = !botTrayOpen;
+        tray.hidden = !botTrayOpen;
+        moreBtn.setAttribute('aria-expanded', String(botTrayOpen));
+        moreBtn.textContent = botTrayOpen ? 'More Tools ▴' : 'More Tools ▾';
+      });
+      moreBtn.setAttribute('aria-expanded', String(botTrayOpen));
+      moreBtn.setAttribute('aria-controls', 'rp-bot-more-tray');
+      actions.appendChild(moreBtn);
+      botBar.appendChild(tray);
     }
   }
 
@@ -618,30 +661,20 @@ function syncAdminExtras() {
   const diagCard = document.getElementById('as-owner-diag-backup-card');
   if (diagCard && isOwnerRole() && !diagCard.querySelector('#rp-owner-dup-btn')) {
     const row = document.createElement('div');
-    row.style.cssText = 'display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; align-items:center;';
-    const mk = (id: string, label: string, fn: () => void) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.id = id;
-      b.className = 'btn btn-secondary btn-sm';
-      b.textContent = label;
-      b.addEventListener('click', fn);
-      return b;
-    };
-    row.appendChild(mk('rp-owner-dup-btn', 'Duplicate Students', openDuplicateStudentsModal));
-    row.appendChild(mk('rp-owner-staff-sum-btn', 'Today\'s Staff Actions', openDailyStaffSummaryModal));
-    row.appendChild(mk('rp-owner-cell-budget-btn', 'Sheet Cell Budget', runSheetCellBudgetCheck));
-    row.appendChild(mk('rp-owner-batch-attach-btn', 'Batch Attach & Revenue', openBatchAttachRevenueModal));
-    row.appendChild(mk('rp-owner-followup-btn', 'WA Follow-Up Queue', openFollowUpQueueModal));
+    row.className = 'rp-owner-tools-row';
+    row.appendChild(makeToolBtn('rp-owner-dup-btn', 'Duplicate Students', 'btn btn-secondary btn-sm', openDuplicateStudentsModal));
+    row.appendChild(makeToolBtn('rp-owner-staff-sum-btn', "Today's Staff Actions", 'btn btn-secondary btn-sm', openDailyStaffSummaryModal));
+    row.appendChild(makeToolBtn('rp-owner-cell-budget-btn', 'Sheet Cell Budget', 'btn btn-secondary btn-sm', runSheetCellBudgetCheck));
+    row.appendChild(makeToolBtn('rp-owner-batch-attach-btn', 'Batch Attach & Revenue', 'btn btn-secondary btn-sm', openBatchAttachRevenueModal));
+    row.appendChild(makeToolBtn('rp-owner-followup-btn', 'WA Follow-Up Queue', 'btn btn-secondary btn-sm', openFollowUpQueueModal));
     try {
       const lastBackupTs = Number(window.localStorage.getItem(LAST_BACKUP_KEY) || 0) || 0;
       const daysAgo = lastBackupTs > 0 ? Math.floor((Date.now() - lastBackupTs) / 86400000) : 999;
       if (daysAgo > 14) {
-        const badge = document.createElement('span');
-        badge.className = 'rp-readiness-pill';
-        badge.style.color = '#b45309';
-        badge.textContent = lastBackupTs > 0 ? `Backup due (${daysAgo}d ago)` : 'Export a backup snapshot regularly';
-        row.appendChild(badge);
+        const note = document.createElement('span');
+        note.className = 'rp-inline-ops-hint is-warn';
+        note.textContent = lastBackupTs > 0 ? `Backup due (${daysAgo}d ago)` : 'Export a regular backup snapshot';
+        row.appendChild(note);
       }
     } catch { /* ignore */ }
     diagCard.appendChild(row);
@@ -652,12 +685,11 @@ function syncAdminExtras() {
   if (fbTa && fbTa.parentElement && !document.getElementById('rp-canned-replies-bar')) {
     const bar = document.createElement('div');
     bar.id = 'rp-canned-replies-bar';
-    bar.style.cssText = 'display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;';
+    bar.className = 'rp-canned-tpl-bar';
     CANNED_HELPDESK_REPLIES.forEach((tpl) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'btn btn-outline btn-sm';
-      b.style.cssText = 'font-size:11px; padding:2px 8px;';
       b.textContent = tpl.label;
       b.addEventListener('click', () => { fbTa.value = tpl.text; fbTa.focus(); });
       bar.appendChild(b);
@@ -670,12 +702,11 @@ function syncAdminExtras() {
   if (alertTa && alertTa.parentElement && !document.getElementById('rp-broadcast-tpl-bar')) {
     const bar = document.createElement('div');
     bar.id = 'rp-broadcast-tpl-bar';
-    bar.style.cssText = 'display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;';
+    bar.className = 'rp-canned-tpl-bar';
     BROADCAST_TEMPLATES.forEach((tpl) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'btn btn-outline btn-sm';
-      b.style.cssText = 'font-size:11px; padding:2px 8px;';
       b.textContent = tpl.label;
       b.addEventListener('click', () => { alertTa.value = tpl.text; alertTa.focus(); });
       bar.appendChild(b);
@@ -711,7 +742,7 @@ function syncAdminExtras() {
           'Missing Parcel Complaint',
           `Claim Letter · ${String(o.orderId || '')}`,
           `<pre style="white-space:pre-wrap; font-size:12px; line-height:1.5; margin:0;">${esc(letter)}</pre>`,
-          `<button type="button" class="btn btn-primary btn-sm" id="rp-cl-copy">Copy Letter</button>`,
+          '<button type="button" class="btn btn-primary btn-sm" id="rp-cl-copy">Copy Letter</button>',
           '620px',
         ).modal.querySelector('#rp-cl-copy')?.addEventListener('click', async () => {
           try { await navigator.clipboard.writeText(letter); toast('Claim letter copied!', 'success'); } catch { toast('Clipboard blocked.', 'warning'); }
@@ -743,112 +774,62 @@ function syncAdminExtras() {
   }
 }
 
-function syncStudentDashboardExtras() {
-  const card = document.getElementById('rp-exam-countdown-card');
-  if (!card) return;
-  const right = card.querySelector('.rp-ec-right');
-  const left = card.querySelector('.rp-ec-left > div');
-  if (!right || !left) return;
-
-  if (!card.querySelector('#rp-ec-readiness-pill')) {
-    const st = getSt();
-    const hist = Array.isArray(st.allTestHistoryList) ? (st.allTestHistoryList as Array<Record<string, unknown>>) : [];
-    const latest = hist.slice(-5);
-    const avgAcc = latest.length ? latest.reduce((s, r) => s + (Number(r.accuracy ?? r.Accuracy ?? 0) || 0), 0) / latest.length : 78;
-    const avgWpm = latest.length ? latest.reduce((s, r) => s + (Number(r.wpm ?? r.WPM ?? 0) || 0), 0) / latest.length : 60;
-    const goalWpm = Number(window.localStorage.getItem(WPM_GOAL_KEY) || 100) || 100;
-    const rd = computeExamReadinessScore({
-      avgAccuracy: avgAcc,
-      avgWpm,
-      targetWpm: goalWpm,
-    });
-    const pill = document.createElement('span');
-    pill.id = 'rp-ec-readiness-pill';
-    pill.className = 'rp-readiness-pill';
-    pill.textContent = `Readiness: ${rd.score}/100 · ${rd.band}`;
-    left.appendChild(pill);
-  }
-
-  const addMini = (id: string, label: string, fn: () => void) => {
-    if (right.querySelector(`#${id}`)) return;
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.id = id;
-    b.className = 'btn btn-secondary btn-sm';
-    b.textContent = label;
-    b.addEventListener('click', fn);
-    right.appendChild(b);
-  };
-
-  addMini('rp-ec-grid-btn', 'Steno Grid (A4)', () => {
-    const html = buildStenoRulingGridPrintHtml({ studentName: String(getUser().name || 'Student'), lineCount: 24 });
-    const { modal } = openSimpleModal('rp-steno-grid-modal', 'Printable Practice Sheet', 'A4 Steno Ruling Grid', html, '<button type="button" class="btn btn-primary btn-sm" id="rp-sg-print">Print A4</button>', '780px');
-    modal.querySelector('#rp-sg-print')?.addEventListener('click', () => window.print());
-  });
-
-  addMini('rp-ec-csv-btn', 'Export CSV', () => {
-    const st = getSt();
-    const hist = Array.isArray(st.allTestHistoryList) ? (st.allTestHistoryList as Array<Record<string, unknown>>) : [];
-    const csv = buildStudentProgressCsv(hist);
-    triggerCsvDownload(`rp-progress-${new Date().toISOString().slice(0, 10)}.csv`, csv);
-    toast('Progress history CSV downloaded!', 'success');
-  });
-
-  addMini('rp-ec-goal-btn', 'Edit Goal', () => {
-    const curExam = window.localStorage.getItem(EXAM_NAME_KEY) || 'SSC Steno / High Court';
-    const curWpm = window.localStorage.getItem(WPM_GOAL_KEY) || '100';
-    const { modal, close } = openSimpleModal(
-      'rp-goal-edit-modal',
-      'Personal Target',
-      'Exam Name & WPM Goal',
-      `<div style="display:flex; flex-direction:column; gap:10px;">
-        <label class="rp-ops-label">Target Exam Name<input id="rp-ge-name" class="form-control" maxlength="60" value="${esc(curExam)}" /></label>
-        <label class="rp-ops-label">Daily WPM Goal<input id="rp-ge-wpm" type="number" class="form-control" min="20" max="200" value="${esc(curWpm)}" /></label>
-      </div>`,
-      '<button type="button" class="btn btn-primary btn-sm" id="rp-ge-save">Save Goal</button>',
-      '420px',
-    );
-    modal.querySelector('#rp-ge-save')?.addEventListener('click', () => {
-      try {
-        window.localStorage.setItem(EXAM_NAME_KEY, String((modal.querySelector('#rp-ge-name') as HTMLInputElement | null)?.value || curExam).trim());
-        window.localStorage.setItem(WPM_GOAL_KEY, String((modal.querySelector('#rp-ge-wpm') as HTMLInputElement | null)?.value || curWpm).trim());
-      } catch { /* ignore */ }
-      toast('Goal saved!', 'success');
-      close();
-      (window as unknown as { __rpSyncCompleteOpsPack?: () => void }).__rpSyncCompleteOpsPack?.();
-    });
-  });
-
-  addMini('rp-ec-srs-btn', 'Flashcards (SRS)', openSrsFlashcardModal);
-  addMini('rp-ec-heatmap-btn', 'Key Heatmap', openKeyHeatmapModal);
-  addMini('rp-ec-mcqs-btn', 'Saved MCQs', openSavedMcqsPrintModal);
-  addMini('rp-ec-cert-btn', 'Streak Award', openStreakCertificateModal);
-  addMini('rp-ec-metro-btn', 'Metronome', openMetronomeModal);
-  addMini('rp-ec-timer-btn', 'Exam Timer', openExamLockTimerModal);
-  addMini('rp-ec-focus-btn', 'Focus Mode', () => toggleFocusMode());
-  addMini('rp-ec-cb-btn', 'CB Diff', () => toggleColorBlindDiff());
-  addMini('rp-ec-dys-btn', 'Readable Type', () => toggleDyslexicFont());
-  addMini('rp-ec-kbd-btn', '?', openShortcutsModal);
-}
-
 function readWeakWordsDeck(): SrsWordItem[] {
   const byWord = new Map<string, SrsWordItem>();
   try {
     const saved = JSON.parse(window.localStorage.getItem(SRS_KEY) || '[]') as SrsWordItem[];
     if (Array.isArray(saved)) saved.forEach((x) => { if (x?.word) byWord.set(x.word.toLowerCase(), x); });
   } catch { /* ignore */ }
+
+  const addEntry = (it: string | Record<string, unknown>) => {
+    const w = typeof it === 'string' ? it.trim() : String(it?.word || it?.text || '').trim();
+    if (w && !byWord.has(w.toLowerCase())) {
+      byWord.set(w.toLowerCase(), { word: w, intervalDays: 0, reps: 0, nextReviewAt: 0 });
+    }
+  };
+
+  // Primary: logged-in user's synced Weak Outlines Vault
+  const liveVaultFn = getWin().getWeakOutlinesVault;
+  if (typeof liveVaultFn === 'function') {
+    try {
+      const live = liveVaultFn();
+      if (Array.isArray(live)) live.forEach(addEntry);
+    } catch { /* ignore */ }
+  }
+
   for (const key of ['steno_weak_outlines_vault_v1', 'rp_skill_weak_outlines_vault_v1']) {
     try {
       const raw = JSON.parse(window.localStorage.getItem(key) || '[]') as Array<string | Record<string, unknown>>;
-      if (Array.isArray(raw)) {
-        raw.forEach((it) => {
-          const w = typeof it === 'string' ? it.trim() : String(it?.word || it?.text || '').trim();
-          if (w && !byWord.has(w.toLowerCase())) byWord.set(w.toLowerCase(), { word: w, intervalDays: 0, reps: 0, nextReviewAt: 0 });
-        });
-      }
+      if (Array.isArray(raw)) raw.forEach(addEntry);
     } catch { /* ignore */ }
   }
   return Array.from(byWord.values());
+}
+
+function openGoalEditModal() {
+  const curExam = window.localStorage.getItem(EXAM_NAME_KEY) || 'SSC Steno / High Court';
+  const curWpm = window.localStorage.getItem(WPM_GOAL_KEY) || '100';
+  const { modal, close } = openSimpleModal(
+    'rp-goal-edit-modal',
+    'Personal Target',
+    'Exam Name & WPM Goal',
+    `<div style="display:flex; flex-direction:column; gap:10px;">
+      <label class="rp-ops-label">Target Exam Name<input id="rp-ge-name" class="form-control" maxlength="60" value="${esc(curExam)}" /></label>
+      <label class="rp-ops-label">Daily WPM Goal<input id="rp-ge-wpm" type="number" class="form-control" min="20" max="200" value="${esc(curWpm)}" /></label>
+    </div>`,
+    '<button type="button" class="btn btn-primary btn-sm" id="rp-ge-save">Save Goal</button>',
+    '420px',
+  );
+  modal.querySelector('#rp-ge-save')?.addEventListener('click', () => {
+    try {
+      window.localStorage.setItem(EXAM_NAME_KEY, String((modal.querySelector('#rp-ge-name') as HTMLInputElement | null)?.value || curExam).trim() || curExam);
+      const nextWpm = Math.max(20, Math.min(200, Math.round(Number((modal.querySelector('#rp-ge-wpm') as HTMLInputElement | null)?.value || curWpm) || 100)));
+      window.localStorage.setItem(WPM_GOAL_KEY, String(nextWpm));
+    } catch { /* ignore */ }
+    toast('Goal saved!', 'success');
+    close();
+    getWin().__rpSyncCompleteOpsPack?.();
+  });
 }
 
 function openSrsFlashcardModal() {
@@ -865,6 +846,7 @@ function openSrsFlashcardModal() {
      <button type="button" class="btn btn-primary btn-sm" id="rp-srs-good">Good</button>
      <button type="button" class="btn btn-success btn-sm" id="rp-srs-easy">Easy</button>`,
     '480px',
+    () => { try { window.speechSynthesis?.cancel(); } catch { /* ignore */ } },
   );
   const bodyEl = modal.querySelector('#rp-srs-body') as HTMLElement | null;
   const render = () => {
@@ -972,7 +954,8 @@ function playSoftTone(freq = 880, dur = 0.06) {
 
 function openMetronomeModal() {
   let timerId = 0;
-  const { modal, close } = openSimpleModal(
+  const stop = () => { if (timerId) { window.clearInterval(timerId); timerId = 0; } };
+  const { modal } = openSimpleModal(
     'rp-metronome-modal',
     'Dictation Pace Coach',
     'Zero-Asset Rhythm Metronome',
@@ -982,9 +965,9 @@ function openMetronomeModal() {
     </div>`,
     '<button type="button" class="btn btn-primary btn-sm" id="rp-metro-toggle">Start Click</button>',
     '420px',
+    stop,
   );
   let bpm = 80;
-  const stop = () => { if (timerId) { window.clearInterval(timerId); timerId = 0; } };
   const btn = modal.querySelector('#rp-metro-toggle') as HTMLButtonElement | null;
   modal.querySelectorAll('[data-bpm]').forEach((b) => {
     b.addEventListener('click', () => {
@@ -998,12 +981,12 @@ function openMetronomeModal() {
     if (timerId) { stop(); btn.textContent = 'Start Click'; }
     else { playSoftTone(920, 0.04); timerId = window.setInterval(() => playSoftTone(920, 0.04), computeMetronomeIntervalMs(bpm)); btn.textContent = 'Stop'; }
   });
-  modal.querySelector('.rp-re-modal-close')?.addEventListener('click', () => { stop(); close(); });
 }
 
 function openExamLockTimerModal() {
   let rem = 600;
   let tid = 0;
+  const stop = () => { if (tid) { window.clearInterval(tid); tid = 0; } };
   const { modal } = openSimpleModal(
     'rp-exam-timer-modal',
     'Simulated Focus Clock',
@@ -1016,27 +999,137 @@ function openExamLockTimerModal() {
     </div>`,
     '<button type="button" class="btn btn-primary btn-sm" id="rp-et-start">Start Timer</button>',
     '400px',
+    stop,
   );
   const clk = modal.querySelector('#rp-et-clock');
+  const startBtn = modal.querySelector('#rp-et-start') as HTMLButtonElement | null;
   const draw = () => {
     if (!clk) return;
     clk.textContent = `${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`;
   };
   modal.querySelectorAll('[data-mins]').forEach((b) => b.addEventListener('click', () => {
-    if (tid) { window.clearInterval(tid); tid = 0; }
+    stop();
     rem = Number((b as HTMLElement).getAttribute('data-mins') || 10) * 60;
+    if (startBtn) startBtn.textContent = 'Start Timer';
     draw();
   }));
-  modal.querySelector('#rp-et-start')?.addEventListener('click', () => {
-    if (tid) { window.clearInterval(tid); tid = 0; return; }
+  startBtn?.addEventListener('click', () => {
+    if (tid) {
+      stop();
+      startBtn.textContent = 'Resume Timer';
+      return;
+    }
+    if (rem <= 0) rem = 600;
+    startBtn.textContent = 'Pause Timer';
     tid = window.setInterval(() => {
-      if (!document.body.contains(modal)) { window.clearInterval(tid); return; }
+      if (!document.body.contains(modal)) { stop(); return; }
       rem = Math.max(0, rem - 1);
       draw();
       if (rem === 300 || rem === 60) playSoftTone(660, 0.14);
-      if (rem === 0) { window.clearInterval(tid); tid = 0; playSoftTone(880, 0.3); toast('Timed exam session complete!', 'success'); }
+      if (rem === 0) {
+        stop();
+        startBtn.textContent = 'Start Timer';
+        playSoftTone(880, 0.3);
+        toast('Timed exam session complete!', 'success');
+      }
     }, 1000);
   });
+}
+
+function syncStudentDashboardExtras() {
+  const card = document.getElementById('rp-exam-countdown-card');
+  if (!card) return;
+  const right = card.querySelector('.rp-ec-right') as HTMLElement | null;
+  const left = card.querySelector('.rp-ec-left > div') as HTMLElement | null;
+  if (!right || !left) return;
+
+  if (!card.querySelector('#rp-ec-readiness-note')) {
+    const st = getSt();
+    const hist = Array.isArray(st.allTestHistoryList) ? (st.allTestHistoryList as Array<Record<string, unknown>>) : [];
+    const latest = hist.slice(-5);
+    const avgAcc = latest.length ? latest.reduce((s, r) => s + (Number(r.accuracy ?? r.Accuracy ?? 0) || 0), 0) / latest.length : 0;
+    const avgWpm = latest.length ? latest.reduce((s, r) => s + (Number(r.wpm ?? r.WPM ?? 0) || 0), 0) / latest.length : 0;
+    const goalWpm = Number(window.localStorage.getItem(WPM_GOAL_KEY) || 100) || 100;
+    const note = document.createElement('span');
+    note.id = 'rp-ec-readiness-note';
+    note.className = 'rp-readiness-inline';
+    if (latest.length > 0) {
+      const rd = computeExamReadinessScore({ avgAccuracy: avgAcc, avgWpm, targetWpm: goalWpm });
+      note.textContent = `Goal ${goalWpm} WPM · Readiness ${rd.score}/100 (${rd.band})`;
+    } else {
+      note.textContent = `Daily Goal: ${goalWpm} WPM`;
+    }
+    left.appendChild(note);
+  }
+
+  if (card.querySelector('#rp-ec-tools-toggle')) return;
+
+  // Move Custom Typing & Print Plan into the clean categorized tray (preserving handlers!)
+  const tray = document.createElement('div');
+  tray.id = 'rp-ec-tools-tray';
+  tray.className = 'rp-ec-tools-tray';
+  tray.hidden = !ecTrayOpen;
+
+  const mkGroup = (title: string) => {
+    const g = document.createElement('div');
+    g.className = 'rp-ec-tool-group';
+    const h = document.createElement('div');
+    h.className = 'rp-tool-group-label';
+    h.textContent = title;
+    const row = document.createElement('div');
+    row.className = 'rp-tool-group-row';
+    g.appendChild(h);
+    g.appendChild(row);
+    tray.appendChild(g);
+    return row;
+  };
+
+  const drillsRow = mkGroup('Practice Drills');
+  const printRow = mkGroup('Printable Sheets & Export');
+  const viewRow = mkGroup('Display & Accessibility');
+
+  const customBtn = right.querySelector('#rp-ec-custom-btn');
+  if (customBtn) drillsRow.appendChild(customBtn);
+  drillsRow.appendChild(makeToolBtn('rp-ec-srs-btn', 'Flashcards (SRS)', 'btn btn-secondary btn-sm', openSrsFlashcardModal));
+  drillsRow.appendChild(makeToolBtn('rp-ec-heatmap-btn', 'Key Heatmap', 'btn btn-secondary btn-sm', openKeyHeatmapModal));
+  drillsRow.appendChild(makeToolBtn('rp-ec-metro-btn', 'Metronome', 'btn btn-secondary btn-sm', openMetronomeModal));
+  drillsRow.appendChild(makeToolBtn('rp-ec-timer-btn', 'Exam Timer', 'btn btn-secondary btn-sm', openExamLockTimerModal));
+
+  const printPlanBtn = right.querySelector('#rp-ec-print-plan-btn');
+  if (printPlanBtn) printRow.appendChild(printPlanBtn);
+  printRow.appendChild(makeToolBtn('rp-ec-grid-btn', 'Steno Grid (A4)', 'btn btn-secondary btn-sm', () => {
+    const html = buildStenoRulingGridPrintHtml({ studentName: String(getUser().name || 'Student'), lineCount: 24 });
+    const { modal } = openSimpleModal('rp-steno-grid-modal', 'Printable Practice Sheet', 'A4 Steno Ruling Grid', html, '<button type="button" class="btn btn-primary btn-sm" id="rp-sg-print">Print A4</button>', '780px');
+    modal.querySelector('#rp-sg-print')?.addEventListener('click', () => window.print());
+  }));
+  printRow.appendChild(makeToolBtn('rp-ec-mcqs-btn', 'Saved MCQs', 'btn btn-secondary btn-sm', openSavedMcqsPrintModal));
+  printRow.appendChild(makeToolBtn('rp-ec-cert-btn', 'Streak Award', 'btn btn-secondary btn-sm', openStreakCertificateModal));
+  printRow.appendChild(makeToolBtn('rp-ec-csv-btn', 'Export CSV', 'btn btn-outline btn-sm', () => {
+    const st = getSt();
+    const hist = Array.isArray(st.allTestHistoryList) ? (st.allTestHistoryList as Array<Record<string, unknown>>) : [];
+    const csv = buildStudentProgressCsv(hist);
+    triggerCsvDownload(`rp-progress-${new Date().toISOString().slice(0, 10)}.csv`, csv);
+    toast('Progress history CSV downloaded!', 'success');
+  }));
+
+  viewRow.appendChild(makeToolBtn('rp-ec-focus-btn', 'Focus Mode', 'btn btn-secondary btn-sm', toggleFocusModeUnified));
+  viewRow.appendChild(makeToolBtn('rp-ec-cb-btn', 'CB Diff Colors', 'btn btn-secondary btn-sm', () => toggleColorBlindDiff()));
+  viewRow.appendChild(makeToolBtn('rp-ec-dys-btn', 'Readable Type', 'btn btn-secondary btn-sm', () => toggleDyslexicFont()));
+  viewRow.appendChild(makeToolBtn('rp-ec-kbd-btn', 'Shortcuts (?)', 'btn btn-outline btn-sm', openShortcutsUnified));
+
+  // Keep primary dashboard row ultra-calm: Date + Edit Goal + Study Tools toggle + Weak-Word Drill CTA
+  right.insertBefore(makeToolBtn('rp-ec-goal-btn', 'Edit Goal', 'btn btn-secondary btn-sm', openGoalEditModal), right.querySelector('#rp-ec-weak-btn'));
+  const toggleBtn = makeToolBtn('rp-ec-tools-toggle', ecTrayOpen ? 'Study Tools ▴' : 'Study Tools ▾', 'btn btn-outline btn-sm', () => {
+    ecTrayOpen = !ecTrayOpen;
+    tray.hidden = !ecTrayOpen;
+    toggleBtn.setAttribute('aria-expanded', String(ecTrayOpen));
+    toggleBtn.textContent = ecTrayOpen ? 'Study Tools ▴' : 'Study Tools ▾';
+  });
+  toggleBtn.setAttribute('aria-expanded', String(ecTrayOpen));
+  toggleBtn.setAttribute('aria-controls', 'rp-ec-tools-tray');
+  right.insertBefore(toggleBtn, right.querySelector('#rp-ec-weak-btn'));
+
+  card.appendChild(tray);
 }
 
 function syncAudioSpeedPresetStrip() {
@@ -1044,6 +1137,8 @@ function syncAudioSpeedPresetStrip() {
   if (!host || host.querySelector('.rp-speed-preset-bar')) return;
   const bar = document.createElement('div');
   bar.className = 'rp-speed-preset-bar';
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', 'Quick playback speed multipliers');
   const saved = Number(window.localStorage.getItem(AUDIO_SPEED_KEY) || 1) || 1;
   [0.75, 0.9, 1.0, 1.15, 1.25].forEach((rate) => {
     const b = document.createElement('button');
@@ -1052,12 +1147,20 @@ function syncAudioSpeedPresetStrip() {
     b.textContent = `${rate}×`;
     b.addEventListener('click', () => {
       try { window.localStorage.setItem(AUDIO_SPEED_KEY, String(rate)); } catch { /* ignore */ }
-      ['stenoshala-dictation-audio', 'universal-audio-player', 'active-audio-exam-player'].forEach((id) => {
-        const a = document.getElementById(id) as HTMLAudioElement | null;
-        if (a) a.playbackRate = rate;
-      });
+      const w = getWin();
+      const baseWpm = Number(w.detectedSourceAudioBaseWpm || 80) || 80;
+      const targetWpm = Math.max(40, Math.min(240, Math.round(baseWpm * rate)));
+      // Drive the authoritative media engine when available so YouTube, TTS & WPM sync stay coherent
+      if (typeof w.setSyncedTargetWpmPace === 'function') {
+        w.setSyncedTargetWpmPace(targetWpm);
+      } else {
+        ['stenoshala-dictation-audio', 'universal-audio-player', 'active-audio-exam-player'].forEach((id) => {
+          const a = document.getElementById(id) as HTMLAudioElement | null;
+          if (a) a.playbackRate = rate;
+        });
+      }
       bar.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
-      toast(`Dictation speed set to ${rate}×`, 'info');
+      toast(`Dictation pace set to ${rate}× (~${targetWpm} WPM)`, 'info');
     });
     bar.appendChild(b);
   });
@@ -1073,15 +1176,22 @@ function syncDynamicTitle() {
   if (document.title !== next && pretty.length < 40) document.title = next;
 }
 
+export function syncMasterOpsPack() {
+  syncAdminExtras();
+  syncStudentDashboardExtras();
+  syncAudioSpeedPresetStrip();
+  syncDynamicTitle();
+}
+
 export function initMasterOpsPack() {
   const w = getWin();
   if (w.__rpMasterOpsBound) return;
   w.__rpMasterOpsBound = true;
+  w.__rpSyncMasterOpsPack = syncMasterOpsPack;
 
   // Restore accessibility preferences & prune stale drafts (>30d)
   try {
     pruneStaleLocalStorageEntries(window.localStorage);
-    if (window.localStorage.getItem(FOCUS_KEY) === '1') document.body.classList.add('rp-focus-mode');
     if (window.localStorage.getItem(CB_DIFF_KEY) === '1') document.documentElement.setAttribute('data-rp-cb-diff', '1');
     if (window.localStorage.getItem(DYSLEXIC_KEY) === '1') document.documentElement.setAttribute('data-rp-dyslexic', '1');
   } catch { /* ignore */ }
@@ -1095,30 +1205,7 @@ export function initMasterOpsPack() {
     }
   });
 
-  // Global keyboard shortcuts
-  document.addEventListener('keydown', (ev) => {
-    const tag = (ev.target as HTMLElement | null)?.tagName || '';
-    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-    if (ev.altKey && ev.key.toLowerCase() === 'f') {
-      ev.preventDefault();
-      toggleFocusMode();
-    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && isStaffRole()) {
-      ev.preventDefault();
-      openCommandPalette();
-    } else if (!typing && ev.shiftKey && ev.key === '?') {
-      ev.preventDefault();
-      openShortcutsModal();
-    }
-  });
-
-  const runSync = () => {
-    syncAdminExtras();
-    syncStudentDashboardExtras();
-    syncAudioSpeedPresetStrip();
-    syncDynamicTitle();
-  };
-  document.addEventListener('click', () => window.setTimeout(runSync, 280), { passive: true });
-  window.addEventListener('hashchange', () => window.setTimeout(runSync, 250), { passive: true });
-  window.setTimeout(runSync, 1200);
-  window.setTimeout(runSync, 2800);
+  // Note: Global Ctrl+K, Alt+F, and ? are owned exclusively by portalPowerUpgrades2026.ts!
+  window.setTimeout(syncMasterOpsPack, 950);
+  window.setTimeout(syncMasterOpsPack, 2650);
 }

@@ -2267,14 +2267,21 @@ window.handleAdminBookCoverFileUpload = async function handleAdminBookCoverFileU
     } else {
       const reader = new FileReader();
       reader.onload = () => {
+        const rawUrl = String(reader.result || '');
+        if (rawUrl.length > 45000) {
+          showToast('Image is too large after compression. Please use a smaller image or HTTPS cover URL.', 'warning');
+          return;
+        }
         const inp = document.getElementById('admin-book-cover-url');
-        if (inp) inp.value = String(reader.result || '');
+        if (inp) inp.value = rawUrl;
         updateAdminBookCoverPreview();
       };
       reader.readAsDataURL(file);
     }
   } catch {
     showToast('Could not process selected cover image.', 'error');
+  } finally {
+    if (inputEl) inputEl.value = '';
   }
 };
 
@@ -2591,6 +2598,29 @@ export function filterAdminBookOrders() {
   if (typeof window.__rpSyncAdminEnhancements === 'function') window.__rpSyncAdminEnhancements();
 }
 window.filterAdminBookOrders = filterAdminBookOrders;
+window.syncAdminBookOrderStatusLocal = function syncAdminBookOrderStatusLocal(orderId, status) {
+  const cleanId = String(orderId || '').trim();
+  const nextStatus = String(status || '').trim().toUpperCase();
+  if (!cleanId || !nextStatus) return;
+  _adminBookOrdersList = _adminBookOrdersList.map((o) =>
+    String(o.orderId || o.OrderID || '').trim() === cleanId
+      ? { ...o, status: nextStatus, Status: nextStatus }
+      : o
+  );
+  if (portalState.adminData && Array.isArray(portalState.adminData.bookOrders)) {
+    portalState.adminData.bookOrders = portalState.adminData.bookOrders.map((o) =>
+      String(o.orderId || o.OrderID || '').trim() === cleanId
+        ? { ...o, status: nextStatus, Status: nextStatus }
+        : o
+    );
+  }
+};
+window.refreshAdminBookOrdersUi = function refreshAdminBookOrdersUi() {
+  filterAdminBookOrders();
+  if (typeof window.__rpSyncCompleteOpsPack === 'function') {
+    window.setTimeout(() => window.__rpSyncCompleteOpsPack(), 30);
+  }
+};
 
 export function openCourierPackingSlipModal(orderId) {
   const cleanId = String(orderId || '').trim();

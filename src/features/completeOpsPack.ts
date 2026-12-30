@@ -564,7 +564,13 @@ function syncDashboardExamCountdown(): void {
   card.querySelector('#rp-ec-weak-btn')?.addEventListener('click', openWeakWordQuickDrillModal);
   card.querySelector('#rp-ec-print-plan-btn')?.addEventListener('click', () => {
     const sName = String(user.name || user.Name || 'Student');
-    const goalRaw = Number(user.targetWpm || user.dailyWpmGoal || user.speedGoal || 100) || 100;
+    let savedWpmGoal = 0;
+    try {
+      savedWpmGoal = Number(window.localStorage.getItem('rp_daily_wpm_goal_v1') || 0) || 0;
+    } catch {
+      savedWpmGoal = 0;
+    }
+    const goalRaw = savedWpmGoal || Number(user.targetWpm || user.dailyWpmGoal || user.speedGoal || 100) || 100;
     const w = window as unknown as { getWeakOutlinesVault?: () => Array<Record<string, unknown>> };
     let vaultItems: Array<Record<string, unknown>> = [];
     if (typeof w.getWeakOutlinesVault === 'function') {
@@ -1951,7 +1957,15 @@ export function initCompleteOpsPack(): void {
         bodyEl.innerHTML = `<p class="rp-re-modal-note">Could not load live catalog right now. Check your connection or sign in to browse.</p>`;
       }
     });
-    ctaBtn.insertAdjacentElement('afterend', btn);
+    let ctaRow = ctaBtn.parentElement?.classList.contains('rp-book-preview-cta-row') ? ctaBtn.parentElement : null;
+    if (!ctaRow && ctaBtn.parentElement) {
+      ctaRow = document.createElement('div');
+      ctaRow.className = 'rp-book-preview-cta-row';
+      ctaBtn.parentElement.insertBefore(ctaRow, ctaBtn);
+      ctaRow.appendChild(ctaBtn);
+    }
+    if (ctaRow) ctaRow.appendChild(btn);
+    else ctaBtn.insertAdjacentElement('afterend', btn);
   };
 
   const syncAll = () => {
@@ -1965,6 +1979,7 @@ export function initCompleteOpsPack(): void {
     ensureCbtWrongPrintBtn();
     ensurePublicCatalogPreviewBtn();
     syncTabFilterMemory();
+    if (typeof w.__rpSyncMasterOpsPack === 'function') (w.__rpSyncMasterOpsPack as () => void)();
     if (typeof w.__rpSyncMobileLandingCta === 'function') (w.__rpSyncMobileLandingCta as () => void)();
   };
 

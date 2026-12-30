@@ -1128,6 +1128,11 @@ function bindGlobalHotkeys(): void {
       return;
     }
     if (ev.key === 'Escape') {
+      const cmd = document.getElementById('rp-cmd-palette-backdrop');
+      if (cmd && !cmd.hidden) {
+        closeCommandPalette();
+        return;
+      }
       const weak = document.getElementById('rp-weak-drill-backdrop');
       if (weak && !weak.hidden) {
         closeWeakWordsDrillModal();

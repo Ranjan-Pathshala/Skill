@@ -284,3 +284,36 @@ test('GitHub Pages build chain, manifest Track Order shortcut & smoke script exi
   assert.equal(manifest.shortcuts.length >= 4, true);
   assert.ok(fs.existsSync(path.resolve(process.cwd(), 'scripts/smoke-test-gas.mjs')));
 });
+
+test('deep audit regressions: unified shortcuts, shared exam goal key, real book refresh & timer cleanup', () => {
+  const masterSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/masterOpsPack.ts'), 'utf8');
+  const completeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/completeOpsPack.ts'), 'utf8');
+  const bookSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/bookStore.js'), 'utf8');
+  const cssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/redesign-2026.css'), 'utf8');
+
+  // Shared exam name key between completeOpsPack.ts and masterOpsPack.ts
+  assert.match(masterSrc, /const EXAM_NAME_KEY = 'rp_target_exam_name_v1';/);
+  assert.match(completeSrc, /const EXAM_NAME_KEY = 'rp_target_exam_name_v1';/);
+
+  // No duplicate global shortcut / focus-mode collision or dead renderAdminBookOrders call
+  assert.doesNotMatch(masterSrc, /renderAdminBookOrders/);
+  assert.doesNotMatch(masterSrc, /ev\.key\.toLowerCase\(\) === 'k'/);
+  assert.doesNotMatch(masterSrc, /ev\.key\.toLowerCase\(\) === 'f'/);
+  assert.doesNotMatch(masterSrc, /ev\.key === '\?'/);
+  assert.match(masterSrc, /syncAdminBookOrderStatusLocal/);
+  assert.match(masterSrc, /getWeakOutlinesVault/);
+  assert.match(masterSrc, /setSyncedTargetWpmPace/);
+
+  // Real sync helper & 45KB cover fallback guard exist in bookStore.js
+  assert.match(bookSrc, /window\.syncAdminBookOrderStatusLocal\s*=/);
+  assert.match(bookSrc, /window\.refreshAdminBookOrdersUi\s*=/);
+  assert.match(bookSrc, /rawUrl\.length > 45000/);
+
+  // No thick left border on countdown card and side-by-side book preview CTA row exists
+  const cardRule = cssSrc.match(/\.rp-exam-countdown-card\s*\{[^}]*\}/)?.[0] || '';
+  assert.doesNotMatch(cardRule, /border-left\s*:/);
+  assert.match(cssSrc, /\.rp-book-preview-cta-row\s*\{/);
+  assert.match(cssSrc, /\.rp-ec-tools-tray/);
+  assert.match(cssSrc, /\.rp-bot-more-tray/);
+});
+
