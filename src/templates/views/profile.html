@@ -55,12 +55,12 @@
           </div>
 
           <div class="form-group" style="margin: 0;">
-            <label>Full Name <span class="required-star">*</span></label>
+            <label for="prof-name">Full Name <span class="required-star">*</span></label>
             <input type="text" id="prof-name" class="form-control" required oninput="if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
           </div>
 
           <div class="form-group" style="margin: 0;">
-            <label style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+            <label for="prof-email" style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
               <span>Email ID <span class="required-star">*</span></span>
               <span id="prof-email-verified-badge" class="verified-pill-badge is-verified"><i class="fa-solid fa-circle-check"></i> Verified</span>
             </label>
@@ -68,7 +68,7 @@
           </div>
 
           <div class="form-group" style="margin: 0;">
-            <label style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+            <label for="prof-mobile" style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
               <span>Mobile No. <span class="required-star">*</span></span>
             </label>
             <input type="text" id="prof-mobile" class="form-control" required maxlength="10" minlength="10" pattern="[0-9]{10}" title="Please enter exactly 10 digits" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 10); if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
@@ -80,7 +80,7 @@
           </div>
 
           <div class="form-group" style="margin: 0;">
-            <label>New Password (leave blank to keep current)</label>
+            <label for="prof-password">New Password (leave blank to keep current)</label>
             <div style="position: relative; width: 100%;">
               <input type="password" id="prof-password" name="rp_prof_new_pass" class="form-control" minlength="8" placeholder="Enter new password (min 8 chars)" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" style="width: 100%; padding-right: 40px;" oninput="if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
               <span onclick="togglePasswordVisibility('prof-password', document.getElementById('toggle-password-icon'))" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--text-muted); z-index: 5;">
@@ -90,7 +90,7 @@
           </div>
 
           <div class="form-group" style="margin: 0;">
-            <label>Confirm New Password</label>
+            <label for="prof-password-confirm">Confirm New Password</label>
             <div style="position: relative; width: 100%;">
               <input type="password" id="prof-password-confirm" name="rp_prof_confirm_pass" class="form-control" minlength="8" placeholder="Re-enter new password" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" style="width: 100%; padding-right: 40px;" oninput="if(typeof window.updateProfileSaveButtonState==='function') window.updateProfileSaveButtonState();">
               <span onclick="togglePasswordVisibility('prof-password-confirm', document.getElementById('toggle-password-confirm-icon'))" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--text-muted); z-index: 5;">
@@ -108,7 +108,7 @@
               Enter the 6-digit verification OTP sent to your registered email to confirm your profile update:
             </div>
             <div id="profile-update-otp-hint" style="display: none; font-size: 11.5px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.12); padding: 6px 8px; border-radius: 6px; margin-bottom: 8px;"></div>
-            <input type="text" id="prof-update-otp-input" class="form-control" maxlength="6" placeholder="Enter 6-Digit Email OTP" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="text-align: center; font-weight: 800; letter-spacing: 3px; margin-bottom: 8px;">
+            <input type="text" id="prof-update-otp-input" class="form-control" maxlength="6" placeholder="Enter 6-Digit Email OTP" aria-label="6-digit email verification OTP" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 6)" style="text-align: center; font-weight: 800; letter-spacing: 3px; margin-bottom: 8px;">
             <div style="display: flex; gap: 8px;">
               <button type="button" class="btn btn-primary btn-sm" style="flex: 1;" onclick="confirmProfileUpdateWithOtp()"><i class="fa-solid fa-check-double"></i> Verify &amp; Update</button>
               <button type="button" class="btn btn-secondary btn-sm" onclick="cancelProfileUpdateOtpStep()">Cancel</button>

@@ -216,6 +216,11 @@ function mountStudentOnboardingCard(): void {
 function refreshAdminActionQueue(): void {
   const queueEl = document.getElementById('rp-admin-action-queue');
   if (!queueEl) return;
+  const adminMain = document.getElementById('rp-admin-workspace-main');
+  const hasNativeInbox = Boolean(adminMain && adminMain.querySelector('.rp-ainbox-kicker'));
+  queueEl.hidden = hasNativeInbox;
+  if (hasNativeInbox) return;
+
   const w = getWin();
   const adminData = (w.portalState?.adminData || null) as Record<string, unknown> | null;
   const globalLive = Array.isArray((w.portalState?.globalData as Record<string, unknown> | null)?.scheduledLiveTests)
@@ -440,6 +445,9 @@ function bindViewportSyncObservers(): void {
       mountCollapsibleAdminGroups();
       refreshAdminActionQueue();
       syncMobileBottomNavActive();
+      if (typeof w.rpRefreshPowerSuiteHealth === 'function') {
+        try { (w.rpRefreshPowerSuiteHealth as () => void)(); } catch { /* ignore */ }
+      }
     };
   }
 }

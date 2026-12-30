@@ -44,7 +44,7 @@
 </div>
 
 <!-- Top-Level Admin Manual User Profile & Password Editor Modal (Never clipped by subtabs) -->
-<div id="admin-edit-user-modal" class="modal-backdrop" style="display: none; z-index: 10500;" onclick="if(event.target===this) closeAdminEditUserModal();">
+<div id="admin-edit-user-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Edit User Details" style="display: none; z-index: 10500;" onclick="if(event.target===this) closeAdminEditUserModal();">
   <div class="modal-content" style="max-width: 540px; width: 95%; max-height: 90vh; overflow-y: auto; padding: 20px 22px; border-radius: 16px;" onclick="event.stopPropagation()">
     <div class="rp-modal-pinned-header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap; padding-bottom: 10px; border-bottom: 1px solid var(--border); margin-bottom: 14px; position: sticky; top: 0; background: var(--surface); z-index: 20;">
       <div style="flex: 1 1 auto; min-width: 0;">
@@ -131,7 +131,7 @@
 </div>
 
 <!-- Top-Level Admin Member Batch Access Scope Modal (Triggered when Role -> Member or Edit Member Access) -->
-<div id="admin-member-access-modal" class="modal-backdrop" style="display: none; z-index: 10600;" onclick="if(event.target===this) closeAdminMemberAccessModal();">
+<div id="admin-member-access-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Member Access Scope" style="display: none; z-index: 10600;" onclick="if(event.target===this) closeAdminMemberAccessModal();">
   <div class="modal-content" style="max-width: 600px; width: 95%; max-height: 92vh; overflow-y: auto; padding: 20px 22px; border-radius: 16px;" onclick="event.stopPropagation()">
     <div class="rp-modal-pinned-header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap; padding-bottom: 10px; border-bottom: 1px solid var(--border); margin-bottom: 14px; position: sticky; top: 0; background: var(--surface); z-index: 20;">
       <div style="flex: 1 1 auto; min-width: 0;">
@@ -227,7 +227,7 @@
 </div>
 
 <!-- Branded Printable PDF Fee Receipt Preview Modal (No window.open — 100% iFrame-Safe) -->
-<div id="rp-fee-receipt-modal" class="modal-backdrop" style="display: none; z-index: 10700;" onclick="if(event.target===this && typeof window.closePrintableFeeReceipt==='function') window.closePrintableFeeReceipt();">
+<div id="rp-fee-receipt-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Fee Receipt" style="display: none; z-index: 10700;" onclick="if(event.target===this && typeof window.closePrintableFeeReceipt==='function') window.closePrintableFeeReceipt();">
   <div class="modal-content" style="max-width: 720px; width: 96%; max-height: 92vh; overflow-y: auto; padding: 20px 22px; border-radius: 16px;" onclick="event.stopPropagation()">
     <div class="rp-no-print" style="display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 16px;">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
@@ -342,7 +342,7 @@
               <button type="button" id="book-checkout-proof-clear-btn" class="btn btn-secondary btn-sm" style="display: none;" onclick="if(typeof window.clearBookCheckoutProofUpload==='function') window.clearBookCheckoutProofUpload()">Remove</button>
             </div>
             <div id="book-checkout-proof-preview-row" class="rp-proof-thumb-row" style="display: none;">
-              <img id="book-checkout-proof-thumb" class="rp-proof-thumb-img" alt="Selected Book Payment Proof Preview" onclick="if(typeof window.openPaymentProofPreviewModal==='function') window.openPaymentProofPreviewModal('active_book_checkout', 'Book Order Payment Proof')">
+              <img id="book-checkout-proof-thumb" class="rp-proof-thumb-img" alt="Selected Book Payment Proof Preview" loading="lazy" decoding="async" onclick="if(typeof window.openPaymentProofPreviewModal==='function') window.openPaymentProofPreviewModal('active_book_checkout', 'Book Order Payment Proof')">
               <span id="book-checkout-proof-status" style="font-size: 11.5px; font-weight: 700; color: #047857;"></span>
             </div>
           </div>

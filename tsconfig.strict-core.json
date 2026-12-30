@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "allowJs": false,
+    "checkJs": false
+  },
+  "include": [
+    "src/core/storageRegistry.ts",
+    "src/core/errorDiagnostics.ts",
+    "src/core/timerRegistry.ts",
+    "src/core/modalFocusTrap.ts",
+    "src/utils/safeHtml.ts",
+    "src/utils/commandPaletteAndHealth.ts",
+    "src/features/portalPowerUpgrades2026.ts"
+  ]
+}

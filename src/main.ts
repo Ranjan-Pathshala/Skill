@@ -37,6 +37,8 @@ import { initRoleExperienceEnhancements } from './features/roleExperienceEnhance
 import { initCompleteOpsPack } from './features/completeOpsPack.ts';
 import { initOnlineInstitutePack } from './features/onlineInstitutePack.ts';
 import { initPortalUiPolishPack } from './features/portalUiPolishPack.ts';
+import { initPortalPowerUpgrades2026 } from './features/portalPowerUpgrades2026.ts';
+import { recordDiagnosticError } from './core/errorDiagnostics.ts';
 
 mountPortalShell();
 bindStateToWindow();
@@ -53,6 +55,7 @@ initRoleExperienceEnhancements();
 initCompleteOpsPack();
 initOnlineInstitutePack();
 initPortalUiPolishPack();
+initPortalPowerUpgrades2026();
 
 function initScrollRevealAnimations(): void {
   if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return;
@@ -239,6 +242,11 @@ function initGlobalCrashRecoveryBoundary(): void {
 
   const recoverUiFromUnexpectedCrash = (rawMessage: string, errName = '') => {
     if (isBenignNoise(rawMessage, errName)) return;
+    try {
+      recordDiagnosticError(errName || 'runtime', rawMessage || 'Unexpected error', 'error');
+    } catch {
+      // never fail inside crash recovery
+    }
 
     // 1. Always release any stuck full-screen workspace loader overlay
     try {

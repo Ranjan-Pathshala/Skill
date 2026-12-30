@@ -77,10 +77,17 @@
         }
         return;
       }
+      var isDark = false;
+      try {
+        isDark =
+          document.documentElement.getAttribute('data-theme') === 'dark' ||
+          (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      } catch (_dm) {}
       var b = document.createElement('div');
       b.id = 'rp-boot-recovery-box';
-      b.style.cssText =
-        'margin-top:12px;max-width:340px;padding:12px 14px;border-radius:10px;border:1px solid #cbd5e1;background:rgba(255,255,255,0.94);color:#0f172a;font-size:12.5px;line-height:1.45;';
+      b.style.cssText = isDark
+        ? 'margin-top:12px;max-width:340px;padding:12px 14px;border-radius:10px;border:1px solid #334155;background:rgba(15,23,42,0.96);color:#f1f5f9;font-size:12.5px;line-height:1.45;'
+        : 'margin-top:12px;max-width:340px;padding:12px 14px;border-radius:10px;border:1px solid #cbd5e1;background:rgba(255,255,255,0.96);color:#0f172a;font-size:12.5px;line-height:1.45;';
       var msg = document.createElement('span');
       msg.textContent = customMsg || 'Taking longer than usual to load. Check your internet connection or refresh the cache.';
       var br = document.createElement('br');

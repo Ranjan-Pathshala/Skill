@@ -168,11 +168,11 @@
               </div>
               <div id="forget-otp-fallback-hint" style="display: none; margin-bottom: 8px; padding: 8px; border-radius: 8px; background: rgba(245,158,11,0.14); border: 1px dashed #f59e0b; font-size: 11.5px;"></div>
               <div class="form-group" style="margin-bottom: 10px;">
-                <label>1. 6-Digit Email 2FA OTP <span class="required-star">*</span></label>
+                <label for="forget-otp-input">1. 6-Digit Email 2FA OTP <span class="required-star">*</span></label>
                 <input type="text" id="forget-otp-input" class="form-control" placeholder="Enter 6-Digit Email OTP" maxlength="6" data-rp-input="input-digits-6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px;">
               </div>
               <div class="form-group" style="margin-bottom: 6px;">
-                <label>Set New Password <span class="required-star">*</span> <small style="color: var(--text-muted); font-weight: 600;">(Updates after OTP verification)</small></label>
+                <label for="forget-new-password">Set New Password <span class="required-star">*</span> <small style="color: var(--text-muted); font-weight: 600;">(Updates after OTP verification)</small></label>
                 <div class="password-wrapper">
                   <input type="password" id="forget-new-password" name="rp_recovery_new_pass" class="form-control" placeholder="Enter New Password (min 8 chars)" minlength="8" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-rp-input="input-password-strength" data-rp-arg="" data-rp-arg2="forget-password-strength" data-rp-keydown="check-capslock">
                   <button type="button" class="password-toggle" aria-label="Show or hide new password" data-rp-click="toggle-password-visibility" data-rp-arg="forget-new-password"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
@@ -214,7 +214,7 @@
               <div id="mfa-fallback-code-hint" style="display: none; margin-top: 6px; padding: 7px 10px; border-radius: 8px; background: rgba(16,185,129,0.12); border: 1px dashed rgba(16,185,129,0.45); font-size: 11.5px; color: var(--rp-ok-fg, #065f46); font-weight: 700;"></div>
             </div>
             <div class="form-group" id="mfa-email-otp-group" style="margin-bottom: 10px;">
-              <label style="display: flex; justify-content: space-between; align-items: center;">
+              <label for="mfa-otp-input" style="display: flex; justify-content: space-between; align-items: center;">
                 <span>📧 6-Digit Email Verification OTP <span class="required-star">*</span></span>
               </label>
               <input type="text" id="mfa-otp-input" class="form-control" placeholder="Enter 6-Digit Email OTP" maxlength="6" style="letter-spacing: 3px; font-weight: 800; text-align: center; font-size: 15px;" data-rp-input="input-digits-6">

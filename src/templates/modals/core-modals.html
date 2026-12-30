@@ -1,5 +1,5 @@
 <!-- Custom Built-In Image Viewer Modal with Slim Collapsible Toolbar & Maximum Viewing Area -->
-<div class="modal-backdrop" id="embedded-image-modal" style="background: rgba(0,0,0,0.92); z-index: 7000; display: none; align-items: center; justify-content: center; padding: 0;">
+<div class="modal-backdrop" id="embedded-image-modal" role="dialog" aria-modal="true" aria-label="Image Preview" style="background: rgba(0,0,0,0.92); z-index: 7000; display: none; align-items: center; justify-content: center; padding: 0;">
   <div class="modal-content watermark-text-container" style="background: var(--surface); width: 100%; height: 100%; max-width: 100%; max-height: 100%; border-radius: 0; display: flex; flex-direction: column; overflow: hidden; box-shadow: none; position: relative; box-sizing: border-box;">
     <div id="embedded-image-top-bar" class="modal-header rp-compact-viewer-bar rp-outline-viewer-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; min-height: 44px; border-bottom: 1px solid var(--border); z-index: 25; background: var(--surface); gap: 6px; flex-wrap: wrap; flex-shrink: 0;">
       <div class="rp-outline-viewer-title-wrap" style="display: flex; align-items: center; gap: 6px; min-width: 110px; flex: 1 1 140px;">
@@ -44,7 +44,7 @@
     </div>
     <div id="embedded-image-restore-pill" class="rp-viewer-restore-pill" style="display: none;">
       <button type="button" class="rp-viewer-ico-btn" style="width: auto; padding: 0 9px; gap: 5px; font-size: 11px; font-weight: 700;" onclick="window.toggleCompactViewerChrome('embedded-image', false)" title="Show Controls"><i class="fa-solid fa-sliders"></i> <span>Show Bar</span></button>
-      <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeEmbeddedImageModal()" title="Close"><i class="fa-solid fa-xmark"></i></button>
+      <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeEmbeddedImageModal()" title="Close" aria-label="Close image preview"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
     <div class="modal-body" id="embedded-image-scroll-stage" style="flex: 1; min-height: 0; display: block; text-align: left; background: var(--background); position: relative; overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; overscroll-behavior: contain; padding: 16px; cursor: grab; box-sizing: border-box;">
       <div id="embedded-image-global-watermark" class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.04; z-index: 20; pointer-events: none; color: #0f172a;"></div>
@@ -58,7 +58,7 @@
 </div>
 
 <!-- Reader Modal (Slim Single-Row Bar with Direct Fullscreen for PDF & Detailed Scorecard) -->
-  <div class="modal-backdrop" id="reader-modal" style="position: fixed; inset: 0; width: 100%; height: 100%; background: var(--background); z-index: 9999; display: none; align-items: center; justify-content: center; padding: 0;">
+  <div class="modal-backdrop" id="reader-modal" role="dialog" aria-modal="true" aria-label="Document Reader" style="position: fixed; inset: 0; width: 100%; height: 100%; background: var(--background); z-index: 9999; display: none; align-items: center; justify-content: center; padding: 0;">
     <div class="modal-content watermark-text-container" id="modal-watermark-container" style="width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; border-radius: 0 !important; margin: 0 !important; display: flex; flex-direction: column; background: var(--background); position: relative; overflow: hidden; box-sizing: border-box;">
       <div id="reader-modal-top-bar" class="modal-header rp-compact-viewer-bar rp-pdf-reader-topbar" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; min-height: 44px; border-bottom: 1px solid var(--border); background: var(--surface); z-index: 25; flex-shrink: 0; gap: 8px; flex-wrap: nowrap;">
         <span id="modal-title" style="font-weight: 800; font-size: 13px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 130px; letter-spacing: -0.01em;">Viewer</span>
@@ -71,7 +71,7 @@
       </div>
       <div id="reader-restore-pill" class="rp-viewer-restore-pill" style="display: none;">
         <button type="button" class="rp-viewer-ico-btn" style="width: auto; padding: 0 9px; gap: 5px; font-size: 11px; font-weight: 700;" onclick="window.toggleCompactViewerChrome('reader', false)" title="Show Controls"><i class="fa-solid fa-sliders"></i> <span>Show Bar</span></button>
-        <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeModal()" title="Close"><i class="fa-solid fa-xmark"></i></button>
+        <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeModal()" title="Close" aria-label="Close viewer"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       </div>
       <!-- Complete Dynamic Watermark Layer (explicit dark ink for light reader surface; hidden during PDF view where watermark is confined to page bounds) -->
       <div id="reader-modal-global-watermark" class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.025; z-index: 24; pointer-events: none; color: #0f172a;"></div>
@@ -80,7 +80,7 @@
   </div>
 
 <!-- Dedicated Reference Video Player Modal (Ultra-Slim Header + On-Demand Jump Controls for Maximum Video Screen) -->
-  <div class="modal-backdrop" id="reference-video-modal" style="background: rgba(0,0,0,0.95); z-index: 6500; display: none; align-items: center; justify-content: center; padding: 0;">
+  <div class="modal-backdrop" id="reference-video-modal" role="dialog" aria-modal="true" aria-label="Reference Video Player" style="background: rgba(0,0,0,0.95); z-index: 6500; display: none; align-items: center; justify-content: center; padding: 0;">
     <div class="modal-content watermark-text-container" style="background: #000; width: 100%; height: 100%; max-width: 100%; max-height: 100%; border-radius: 0; display: flex; flex-direction: column; overflow: hidden; box-shadow: none; position: relative; box-sizing: border-box;">
       <div id="ref-video-top-bar" class="modal-header rp-compact-viewer-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; min-height: 38px; border-bottom: 1px solid #1e293b; background: #0f172a; color: #f8fafc; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; position: relative; z-index: 40; min-width: 0;">
         <span id="ref-video-modal-title" style="font-weight: 700; font-size: 12.5px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 80px;">Reference Video Player</span>
@@ -101,11 +101,11 @@
   </div>
 
   <!-- Universal Media Player Modal (Handles YouTube, Drive, GitHub, and Direct Links) -->
-  <div class="modal-backdrop" id="universal-media-modal" style="background: rgba(0,0,0,0.85); z-index: 6000; display: none; align-items: center; justify-content: center; padding: 20px;">
+  <div class="modal-backdrop" id="universal-media-modal" role="dialog" aria-modal="true" aria-label="Media Player" style="background: rgba(0,0,0,0.85); z-index: 6000; display: none; align-items: center; justify-content: center; padding: 20px;">
     <div class="modal-content watermark-text-container" style="background: var(--surface); width: 100%; max-width: 900px; height: 80vh; border-radius: var(--radius); display: flex; flex-direction: column; overflow: hidden; position: relative; box-shadow: 0 20px 40px var(--shadow);">
       <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); position: relative; z-index: 40;">
         <span id="universal-modal-title" style="font-weight: 700; font-size: 15px; color: var(--secondary);">Media Player</span>
-        <i class="fa-solid fa-xmark" style="cursor: pointer; font-size: 18px;" onclick="closeUniversalMediaModal()"></i>
+        <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeUniversalMediaModal()" title="Close media player" aria-label="Close media player"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       </div>
       <div class="modal-body" id="universal-modal-viewport" style="flex: 1; display: flex; align-items: center; justify-content: center; background: #000; position: relative; padding: 0;">
         <div id="universal-media-global-watermark" class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.08; z-index: 30; pointer-events: none; color: #f8fafc;"></div>
@@ -114,7 +114,7 @@
   </div>
 
   <!-- Exam Selection Modal when clicking "Transcribe Now" (Fullscreen F11-Style Layout) -->
-  <div class="modal-backdrop" id="transcribe-exam-select-modal" style="background: var(--background, #f8fafc); z-index: 99998; display: none; align-items: stretch; justify-content: stretch; padding: 0;">
+  <div class="modal-backdrop" id="transcribe-exam-select-modal" role="dialog" aria-modal="true" aria-label="Select Evaluation Rule" style="background: var(--background, #f8fafc); z-index: 99998; display: none; align-items: stretch; justify-content: stretch; padding: 0;">
     <div class="modal-content rp-transcribe-rule-shell" style="background: var(--surface); width: 100%; max-width: 100%; height: var(--rp-vvh, 100dvh); max-height: var(--rp-vvh, 100dvh); display: flex; flex-direction: column; overflow: hidden; border-radius: 0; padding: 12px 16px 14px; box-shadow: none; border: none; gap: 10px; box-sizing: border-box;">
       <div class="rp-transcribe-rule-header">
         <div class="rp-transcribe-rule-title-block">
@@ -151,7 +151,7 @@
   </div>
 
 <!-- Active Test / Audio / Pitman / Typing Exam Modal -->
-  <div class="modal-backdrop" id="active-test-modal" style="display: none; background: rgba(0,0,0,0.95); z-index: 5000; position: fixed; inset: 0; width: 100%; height: 100%;">
+  <div class="modal-backdrop" id="active-test-modal" role="dialog" aria-modal="true" aria-label="Active Examination" style="display: none; background: rgba(0,0,0,0.95); z-index: 5000; position: fixed; inset: 0; width: 100%; height: 100%;">
     <div class="modal-content watermark-text-container" style="max-width: 100%; width: 100%; height: 100%; max-height: 100%; border-radius: 0; display: flex; flex-direction: column; background: var(--background); overflow: hidden; position: relative; box-sizing: border-box;">
       <div class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.015; z-index: 30; pointer-events: none;"></div>
       
@@ -335,7 +335,7 @@
   </div>
 
   <!-- Live Camera Capture Modal for Shorthand Notebook Pad -->
-  <div class="modal-backdrop" id="shorthand-pad-camera-modal" style="display: none; z-index: 99999; background: rgba(15,23,42,0.88); align-items: center; justify-content: center; padding: 16px;">
+  <div class="modal-backdrop" id="shorthand-pad-camera-modal" role="dialog" aria-modal="true" aria-label="Shorthand Pad Camera Capture" style="display: none; z-index: 99999; background: rgba(15,23,42,0.88); align-items: center; justify-content: center; padding: 16px;">
     <div class="modal-content" style="max-width: 640px; width: 100%; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); padding: 18px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.45);">
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 10px;">
         <div>
@@ -365,7 +365,7 @@
   </div>
 
   <!-- Full-Resolution Lightbox Viewer for Shorthand Pad Photos (Student / Monitor / Admin / Superadmin) -->
-  <div class="modal-backdrop" id="shorthand-pad-lightbox-modal" style="display: none; z-index: 99999; background: rgba(15,23,42,0.94); align-items: center; justify-content: center; padding: 8px;" onclick="if(event.target===this) closeShorthandPadLightbox()">
+  <div class="modal-backdrop" id="shorthand-pad-lightbox-modal" role="dialog" aria-modal="true" aria-label="Shorthand Pad Lightbox" style="display: none; z-index: 99999; background: rgba(15,23,42,0.94); align-items: center; justify-content: center; padding: 8px;" onclick="if(event.target===this) closeShorthandPadLightbox()">
     <div class="modal-content" style="max-width: 1400px; width: 96vw; height: 94dvh; max-height: 94dvh; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-shrink: 0;">
         <div id="shorthand-pad-lightbox-title" style="font-size: 14px; font-weight: 800; color: var(--secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis;">Shorthand Notebook Page Preview</div>
@@ -391,7 +391,7 @@
   </div>
 
   <!-- 👉 UPGRADED: COMPLETE TOPPERS LEADERBOARD MODAL (Today, Weekly & All-Time + Category Filters) -->
-  <div class="modal-backdrop" id="today-full-leaderboard-modal" style="z-index: 6200; display: none; padding: 10px;">
+  <div class="modal-backdrop" id="today-full-leaderboard-modal" role="dialog" aria-modal="true" aria-label="Full Leaderboard" style="z-index: 6200; display: none; padding: 10px;">
     <div class="modal-content rp-full-lb-modal" style="max-width: 1440px; width: 98vw; height: 94dvh; max-height: 94dvh; border-radius: 16px; padding: 18px 22px; background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px; box-sizing: border-box;">
       <div class="rp-full-lb-header" style="display: flex; flex-direction: column; border-bottom: 1px solid var(--border); padding-bottom: 10px; gap: 10px; flex-shrink: 0;">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap; width: 100%;">
@@ -423,7 +423,7 @@
   </div>
 
   <!-- 👉 REQUIREMENT #6: OFFICIAL VERIFIABLE ACHIEVEMENT CERTIFICATE GENERATOR MODAL -->
-  <div class="modal-backdrop" id="official-certificate-modal" style="z-index: 6400; display: none;">
+  <div class="modal-backdrop" id="official-certificate-modal" role="dialog" aria-modal="true" aria-label="Official Certificate" style="z-index: 6400; display: none;">
     <div class="modal-content" style="max-width: 860px; width: 95%; max-height: 92vh; border-radius: 16px; padding: 22px; background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 14px; overflow-y: auto;">
       <div class="rp-modal-pinned-header" style="display: flex; flex-direction: column; border-bottom: 1px solid var(--border); padding-bottom: 12px; gap: 10px; position: sticky; top: 0; background: var(--surface); z-index: 20;">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap; width: 100%;">
@@ -473,7 +473,7 @@
   </div>
 
   <!-- 👉 UPGRADED: SUPERADMIN & ADMIN COMPLETE TAB ACCESS MODAL (ALL 11 STUDENT PORTAL TABS + ALL 11 ADMIN SUBTABS) -->
-  <div class="modal-backdrop" id="superadmin-permissions-modal" style="z-index: 6300; display: none;">
+  <div class="modal-backdrop" id="superadmin-permissions-modal" role="dialog" aria-modal="true" aria-label="Admin Permissions" style="z-index: 6300; display: none;">
     <div class="modal-content" style="max-width: 740px; width: 95%; max-height: min(90vh, calc(100dvh - 16px)); display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: 16px; background: var(--surface); border: 1px solid var(--border);">
       <div class="rp-perm-sticky-header" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: nowrap; flex-shrink: 0;">
         <div style="flex: 1 1 auto; min-width: 0;">
@@ -722,7 +722,7 @@
   </div>
 
   <!-- 👉 REQUIREMENT #6: COMPLETE CUSTOM EVALUATION RULE MODAL FOR LEARNING TYPING EXERCISES -->
-  <div class="modal-backdrop" id="learning-ephemeral-rule-modal" style="z-index: 6250; display: none; padding: 16px;">
+  <div class="modal-backdrop" id="learning-ephemeral-rule-modal" role="dialog" aria-modal="true" aria-label="Quick Practice Settings" style="z-index: 6250; display: none; padding: 16px;">
     <div class="modal-content" style="max-width: 860px; width: min(100%, 860px); height: auto; max-height: min(90dvh, 840px); overflow-y: auto; overflow-x: hidden; border-radius: 16px; padding: 16px 20px calc(20px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border: 1px solid var(--border); box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35); box-sizing: border-box; margin: auto;">
       <div class="rp-modal-pinned-header" style="display: flex; flex-direction: column; border-bottom: 1px solid var(--border); padding: 4px 0 10px; margin-bottom: 12px; gap: 6px; background: var(--surface, #ffffff);">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: nowrap; width: 100%;">

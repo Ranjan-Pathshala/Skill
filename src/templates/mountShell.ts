@@ -188,6 +188,9 @@ export async function ensureAdminViewMounted(): Promise<boolean> {
       if (typeof w.rpMountUiPolishPack === 'function') {
         try { (w.rpMountUiPolishPack as () => void)(); } catch { /* ignore */ }
       }
+      if (typeof w.rpMountPowerUpgrades === 'function') {
+        try { (w.rpMountPowerUpgrades as () => void)(); } catch { /* ignore */ }
+      }
       return true;
     } catch (err) {
       console.warn('[RP Skill] Lazy admin view mount failed:', err);
@@ -252,6 +255,9 @@ export function ensureStudentViewsMounted(): boolean {
   }
   if (typeof w.rpMountUiPolishPack === 'function') {
     try { (w.rpMountUiPolishPack as () => void)(); } catch { /* ignore */ }
+  }
+  if (typeof w.rpMountPowerUpgrades === 'function') {
+    try { (w.rpMountPowerUpgrades as () => void)(); } catch { /* ignore */ }
   }
   return true;
 }

@@ -59,5 +59,14 @@
       "url": "./#typingtest",
       "icons": [{ "src": "./pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
+  ],
+  "screenshots": [
+    {
+      "src": "./og-banner.jpg",
+      "sizes": "1200x630",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "RP Skill | Ranjan Pathshala — Stenography, Typing & CBT Portal"
+    }
   ]
 }

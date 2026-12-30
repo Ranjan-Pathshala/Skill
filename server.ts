@@ -97,7 +97,7 @@ function createSignedPortalSid(userId = '', role = ''): string {
   const uidB64 = userId ? Buffer.from(String(userId).trim().slice(0, 80), 'utf8').toString('base64url') : '';
   const roleB64 = role ? Buffer.from(String(role).trim().toLowerCase().slice(0, 24), 'utf8').toString('base64url') : '';
   const payload = `${ts}.${nonce}.${uidB64}.${roleB64}`;
-  const sig = crypto.createHmac('sha256', SESSION_COOKIE_SECRET).update(payload).digest('hex').slice(0, 32);
+  const sig = crypto.createHmac('sha256', SESSION_COOKIE_SECRET).update(payload).digest('hex');
   return `${payload}.${sig}`;
 }
 
@@ -114,8 +114,9 @@ function parseSignedPortalSid(token: string): VerifiedPortalSidInfo {
     return { valid: false, userId: '', role: '' };
   }
   const body = parts.slice(0, -1).join('.');
-  const expectedLen = parts.length === 3 ? 24 : 32;
-  const expected = crypto.createHmac('sha256', SESSION_COOKIE_SECRET).update(body).digest('hex').slice(0, expectedLen);
+  const fullExpected = crypto.createHmac('sha256', SESSION_COOKIE_SECRET).update(body).digest('hex');
+  const expectedLen = parts.length === 3 ? 24 : (sig.length === 64 ? 64 : 32);
+  const expected = fullExpected.slice(0, expectedLen);
   try {
     const ok = sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig, 'utf8'), Buffer.from(expected, 'utf8'));
     if (!ok) return { valid: false, userId: '', role: '' };
@@ -452,7 +453,7 @@ let totalRangeCacheBytes = 0;
 
 const DISK_CACHE_TTL_MS = 30 * 60 * 1000;
 const MAX_DISK_SINGLE_BYTES = 550 * 1024 * 1024;
-const MAX_DISK_TOTAL_BYTES = 1200 * 1024 * 1024;
+const MAX_DISK_TOTAL_BYTES = 600 * 1024 * 1024;
 let totalDiskCacheBytes = 0;
 
 function getCachedRangeChunk(rangeKey: string) {
@@ -585,7 +586,7 @@ function ensureDiskCacheDir(): void {
 }
 
 function hashCacheKey(cacheKey: string): string {
-  return crypto.createHash('sha1').update(cacheKey).digest('hex');
+  return crypto.createHash('sha256').update(cacheKey).digest('hex');
 }
 
 function removeDiskCacheEntry(cacheKey: string, preserveFilePath?: string): void {
@@ -2735,6 +2736,10 @@ async function startServer(): Promise<void> {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(), payment=(), usb=()');
+    const isHttpsReq = req.secure || String(req.headers['x-forwarded-proto'] || '').toLowerCase().includes('https');
+    if (IS_PROD && isHttpsReq) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     if (!req.path.startsWith('/api/')) {
       res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
       res.setHeader(
@@ -2751,6 +2756,7 @@ async function startServer(): Promise<void> {
 
   const apiGasLimiter = createIpRateLimiter(180, 60 * 1000);
   const apiMediaLimiter = createIpRateLimiter(240, 60 * 1000);
+  const apiWarmLimiter = createIpRateLimiter(30, 60 * 1000);
 
   // Fast server-side Apps Script proxy & warm-up route (reuses server HTTP connections, caches safe reads & gzips JSON)
   app.post(
@@ -2886,7 +2892,7 @@ async function startServer(): Promise<void> {
     res.status(200).json({ ok: true, status: 'healthy', ts: Date.now() });
   });
 
-  app.get('/api/gas-warm', (_req: Request, res: Response) => {
+  app.get('/api/gas-warm', apiWarmLimiter, (_req: Request, res: Response) => {
     const gasUrl = resolveGasEndpoint();
     const now = Date.now();
     const pubCacheKey = `${getGasEndpointCacheTag(gasUrl)}::pub::getPublicStats::{}`;

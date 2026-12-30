@@ -35,6 +35,9 @@ jobs:
       - name: Lint TypeScript and JavaScript
         run: npm run lint
 
+      - name: Strict TypeScript check on core modules
+        run: npm run lint:strict
+
       - name: Run safety checks
         run: npm run check:safety
 
@@ -64,6 +67,7 @@ jobs:
           npm run build
           test -f dist/index.html
           test -f dist/.nojekyll
+          npm run check:budget
         env:
           VITE_APPS_SCRIPT_URL: ${{ vars.VITE_APPS_SCRIPT_URL }}
 

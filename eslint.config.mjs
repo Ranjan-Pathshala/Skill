@@ -52,6 +52,11 @@ export default [
       'no-sparse-arrays': 'error',
       'use-isnan': 'error',
       'valid-typeof': 'error',
+      'no-eval': 'error',
+      'no-implied-eval': 'error',
+      'no-new-func': 'error',
+      'no-script-url': 'error',
+      'no-unsafe-finally': 'error',
     },
   },
 ];
