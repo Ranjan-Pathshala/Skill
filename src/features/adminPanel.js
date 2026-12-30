@@ -18,6 +18,7 @@ import { resolveMutationOutcome, watchCloudSyncPromise } from '../utils/cloudSyn
 import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminEditMaterialItem, canAdminUploadMaterialScope, canAdminViewMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchAllowedForRestrictedAdmin, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeStaffWorkMode, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag, parseMaterialDownloadRolesSpec } from '../utils/permissions.ts';
 import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
+import { probeYouTubeVideoDuration } from '../utils/youtubeProbe.ts';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage, sanitizeFastCacheValue, sanitizeMaterialForStorage } from '../utils/loadingStability.ts';
@@ -9812,69 +9813,7 @@ export function autoDetectVideoDurationFromUrl(showFeedback = true) {
       }
     }
 
-export function probeYouTubeVideoDuration(videoId, callback) {
-      if (!videoId) { callback(0); return; }
-      const applyYtProbe = () => {
-        try {
-          let holder = document.getElementById('yt-duration-probe-holder');
-          if (!holder) {
-            holder = document.createElement('div');
-            holder.id = 'yt-duration-probe-holder';
-            holder.style.cssText = 'position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;';
-            document.body.appendChild(holder);
-          }
-          const divId = 'yt-probe-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
-          const probeEl = document.createElement('div');
-          probeEl.id = divId;
-          holder.appendChild(probeEl);
-          const cleanupNode = () => {
-            try { if (probeEl && probeEl.parentNode) probeEl.parentNode.removeChild(probeEl); } catch (_e) {}
-          };
-          new window.YT.Player(divId, {
-            height: '1',
-            width: '1',
-            videoId: videoId,
-            events: {
-              onReady: (ev) => {
-                try {
-                  const dur = ev.target && typeof ev.target.getDuration === 'function' ? ev.target.getDuration() : 0;
-                  callback(dur || 0);
-                  setTimeout(() => {
-                    try { ev.target.destroy(); } catch (e) {}
-                    cleanupNode();
-                  }, 500);
-                } catch (e) { cleanupNode(); callback(0); }
-              },
-              onError: () => { cleanupNode(); callback(0); }
-            }
-          });
-        } catch (err) {
-          callback(0);
-        }
-      };
-
-      if (window.YT && window.YT.Player) {
-        applyYtProbe();
-      } else {
-        if (!document.getElementById('yt-iframe-api-script')) {
-          const tag = document.createElement('script');
-          tag.id = 'yt-iframe-api-script';
-          tag.src = 'https://www.youtube.com/iframe_api';
-          document.head.appendChild(tag);
-        }
-        let checks = 0;
-        const waitInt = setInterval(() => {
-          checks++;
-          if (window.YT && window.YT.Player) {
-            clearInterval(waitInt);
-            applyYtProbe();
-          } else if (checks > 20) {
-            clearInterval(waitInt);
-            callback(0);
-          }
-        }, 250);
-      }
-    }
+export { probeYouTubeVideoDuration };
 
 export function populateAdminSubtabsDropdown() {
       const select = document.getElementById('adm-upload-subtab');

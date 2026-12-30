@@ -61,6 +61,7 @@ export const COMMAND_PALETTE_ITEMS: readonly CommandPaletteItem[] = [
   { id: 'adm-logs', label: 'Admin: Security & Logs', group: 'Admin Tools', keywords: 'audit login alerts history', icon: 'fa-solid fa-file-shield', adminOnly: true, actionType: 'admin-subtab', target: 'logs' },
   { id: 'adm-ops', label: 'Admin: Online Ops', group: 'Admin Tools', keywords: 'shifts bulk csv sharing alerts', icon: 'fa-solid fa-globe', adminOnly: true, actionType: 'admin-subtab', target: 'enterprise-ops' },
   { id: 'adm-power', label: 'Admin: Power Suite', group: 'Admin Tools', keywords: 'health diagnostics errors duplicates trash', icon: 'fa-solid fa-toolbox', adminOnly: true, actionType: 'admin-subtab', target: 'power-suite' },
+  { id: 'adm-json-backup', label: 'Export Portal JSON Backup', group: 'Admin Tools', keywords: 'backup download export sheets users orders json', icon: 'fa-solid fa-download', adminOnly: true, actionType: 'action', target: 'export-json-backup' },
 ] as const;
 
 export function filterCommandPaletteItems(
@@ -471,4 +472,136 @@ export function buildCsvDiffPreview(existingEmails: readonly string[], incomingE
     added.push(clean);
   }
   return { added, duplicates, invalid };
+}
+
+export interface StudentStreakStats {
+  totalAttempts: number;
+  activeDaysTotal: number;
+  attemptsLast7Days: number;
+  currentStreakDays: number;
+}
+
+export function computeStudentStreakAndGoalStats(
+  history: unknown[] | null | undefined,
+  todayIso?: string
+): StudentStreakStats {
+  const list = Array.isArray(history) ? (history as Array<Record<string, unknown>>) : [];
+  const daySet = new Set<string>();
+  const refDay = todayIso && /^\d{4}-\d{2}-\d{2}$/.test(todayIso)
+    ? todayIso
+    : new Date().toISOString().slice(0, 10);
+  const refMs = Date.parse(`${refDay}T00:00:00Z`);
+  let attemptsLast7Days = 0;
+
+  for (const row of list) {
+    if (!row || typeof row !== 'object') continue;
+    const rawDate = String(row.date ?? row.Date ?? row.timestamp ?? row.Timestamp ?? row.createdAt ?? '').trim();
+    const m = rawDate.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (!m) continue;
+    const dStr = m[1];
+    daySet.add(dStr);
+    const dMs = Date.parse(`${dStr}T00:00:00Z`);
+    if (Number.isFinite(dMs) && Number.isFinite(refMs)) {
+      const diffDays = Math.floor((refMs - dMs) / 86400000);
+      if (diffDays >= 0 && diffDays < 7) attemptsLast7Days += 1;
+    }
+  }
+
+  // Current streak: count consecutive days ending today (or yesterday if no test today yet)
+  let streak = 0;
+  if (Number.isFinite(refMs)) {
+    const startOffset = daySet.has(refDay) ? 0 : 1;
+    for (let offset = startOffset; offset < 3650; offset++) {
+      const checkIso = new Date(refMs - offset * 86400000).toISOString().slice(0, 10);
+      if (daySet.has(checkIso)) streak += 1;
+      else break;
+    }
+  }
+
+  return {
+    totalAttempts: list.length,
+    activeDaysTotal: daySet.size,
+    attemptsLast7Days,
+    currentStreakDays: streak,
+  };
+}
+
+const BACKUP_SENSITIVE_KEY_RE = /(password|passhash|sessiontoken|secret|otp|pinhash|auth|token|privatekey)/i;
+
+function scrubBackupValue(val: unknown, depth = 0): unknown {
+  if (depth > 4) return undefined;
+  if (val === null || val === undefined) return val;
+  if (Array.isArray(val)) {
+    return val.map((item) => scrubBackupValue(item, depth + 1));
+  }
+  if (typeof val === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (BACKUP_SENSITIVE_KEY_RE.test(k)) continue;
+      out[k] = scrubBackupValue(v, depth + 1);
+    }
+    return out;
+  }
+  return val;
+}
+
+export interface SanitizedPortalBackup {
+  app: string;
+  schemaVersion: string;
+  exportedAtIso: string;
+  counts: {
+    users: number;
+    materials: number;
+    feeLedger: number;
+    bookOrders: number;
+    batches: number;
+  };
+  data: {
+    users: unknown[];
+    materials: unknown[];
+    feeLedger: unknown[];
+    bookOrders: unknown[];
+    batches: unknown[];
+  };
+}
+
+export function buildSanitizedPortalBackup(
+  adminData: Record<string, unknown> | null | undefined,
+  globalData?: Record<string, unknown> | null | undefined,
+  exportedAtIso = new Date().toISOString()
+): SanitizedPortalBackup {
+  const adm = adminData && typeof adminData === 'object' ? adminData : {};
+  const glb = globalData && typeof globalData === 'object' ? globalData : {};
+
+  const pickArr = (val: unknown): unknown[] => (Array.isArray(val) ? (scrubBackupValue(val) as unknown[]) : []);
+  const users = pickArr(adm.users);
+  const materials = [
+    ...pickArr(adm.materials),
+    ...pickArr(glb.audio),
+    ...pickArr(glb.pdf),
+    ...pickArr(glb.video),
+  ];
+  const feeLedger = pickArr(adm.feeLedger ?? adm.fees);
+  const bookOrders = pickArr(adm.bookOrders ?? adm.orders);
+  const batches = pickArr(adm.batches ?? glb.batches);
+
+  return {
+    app: 'RP Skill | Ranjan Pathshala',
+    schemaVersion: '2026.12.26-schema-clean-v4',
+    exportedAtIso,
+    counts: {
+      users: users.length,
+      materials: materials.length,
+      feeLedger: feeLedger.length,
+      bookOrders: bookOrders.length,
+      batches: batches.length,
+    },
+    data: {
+      users,
+      materials,
+      feeLedger,
+      bookOrders,
+      batches,
+    },
+  };
 }

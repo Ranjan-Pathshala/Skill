@@ -14,7 +14,7 @@ import { escapeHtml, getLocalDateString, rpSanitizeUrl } from '../utils/formatti
 import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
 import { autoCalculateWordsAndStrokes, checkAndTriggerHighScoreNotification, pushAdminRealtimeNotification } from './adminPanel.js';
-import { CBT_BOOKMARKS_STORAGE_KEY, CBT_MISTAKES_STORAGE_KEY } from './weakVaultAndPlanner.js';
+import { CBT_BOOKMARKS_STORAGE_KEY, CBT_MISTAKES_STORAGE_KEY } from '../utils/cbtStorageKeys.ts';
 import { getPunctRuleModeLabel } from '../utils/evaluationEngine.ts';
 import { computeBatchAndAllIndiaPercentile, computeCbtSectionTimeAnalytics } from '../utils/enterpriseHelpers.ts';
 import { readFileAsTextSafe } from '../utils/fileReadHelpers.ts';

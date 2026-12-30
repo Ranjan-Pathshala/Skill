@@ -35,6 +35,8 @@ import {
   buildCsvDiffPreview,
   scoreWeakDrillTyping,
   extractCsvEmails,
+  buildSanitizedPortalBackup,
+  computeStudentStreakAndGoalStats,
   type CommandPaletteItem,
   type PortalDataHealthReport,
 } from '../utils/commandPaletteAndHealth.ts';
@@ -65,6 +67,8 @@ interface PortalWin extends Record<string, unknown> {
   rpBuildCsvDiffPreview?: typeof buildCsvDiffPreview;
   rpExtractCsvEmails?: typeof extractCsvEmails;
   rpScoreWeakDrillTyping?: typeof scoreWeakDrillTyping;
+  rpDownloadJsonBackup?: () => boolean;
+  loadSheetHealthMonitorUI?: () => Promise<void>;
   rpStorageRegistry?: {
     keys: typeof RP_STORAGE_KEYS;
     readJson: typeof readStorageJson;
@@ -338,6 +342,9 @@ function executeCommandItem(item: CommandPaletteItem): void {
       break;
     case 'open-shortcuts':
       openShortcutsModal();
+      break;
+    case 'export-json-backup':
+      downloadSanitizedPortalBackup();
       break;
     case 'show-quick-guide': {
       const replay = document.getElementById('rp-dash-replay-tour-btn');
@@ -761,8 +768,14 @@ function mountAdaptivePracticeCard(): void {
     });
   }
 
+  const streak = computeStudentStreakAndGoalStats(w.portalState?.history);
+  const streakPill =
+    streak.totalAttempts > 0
+      ? `<span class="rp-adaptive-streak"><i class="fa-solid fa-fire" aria-hidden="true"></i> ${streak.currentStreakDays}d Streak &middot; ${streak.attemptsLast7Days} tests (7d)</span>`
+      : '';
+
   card.className = `rp-adaptive-practice-card is-${suggestion.accent}`;
-  card.innerHTML = safeHtml`<div class="rp-adaptive-copy"><span class="rp-adaptive-badge"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> ${suggestion.badge}</span><strong>${suggestion.title}</strong><p>${suggestion.reason}</p></div><div class="rp-adaptive-actions"><button type="button" class="btn btn-primary btn-sm" data-adaptive-tab="${suggestion.targetTab}">${suggestion.ctaLabel} &rarr;</button><button type="button" class="btn btn-secondary btn-sm" data-open-weak-drill="1"><i class="fa-solid fa-bolt" aria-hidden="true"></i> 5-Min Drill</button><button type="button" class="btn btn-secondary btn-sm rp-desktop-only-btn" data-toggle-focus-mode="1" title="Toggle Exam-Day Focus Mode (Alt+F)"><i class="fa-solid fa-crosshairs" aria-hidden="true"></i> Focus</button><button type="button" class="btn btn-secondary btn-sm rp-desktop-only-btn" data-open-palette="1" title="Open Quick Jump (Ctrl+K)"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Quick Jump <kbd>Ctrl+K</kbd></button></div>`;
+  card.innerHTML = safeHtml`<div class="rp-adaptive-copy"><div class="rp-adaptive-meta-row"><span class="rp-adaptive-badge"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> ${suggestion.badge}</span>${rawHtml(streakPill)}</div><strong>${suggestion.title}</strong><p>${suggestion.reason}</p></div><div class="rp-adaptive-actions"><button type="button" class="btn btn-primary btn-sm" data-adaptive-tab="${suggestion.targetTab}">${suggestion.ctaLabel} &rarr;</button><button type="button" class="btn btn-secondary btn-sm" data-open-weak-drill="1"><i class="fa-solid fa-bolt" aria-hidden="true"></i> 5-Min Drill</button><button type="button" class="btn btn-secondary btn-sm rp-desktop-only-btn" data-toggle-focus-mode="1" title="Toggle Exam-Day Focus Mode (Alt+F)"><i class="fa-solid fa-crosshairs" aria-hidden="true"></i> Focus</button><button type="button" class="btn btn-secondary btn-sm rp-desktop-only-btn" data-open-palette="1" title="Open Quick Jump (Ctrl+K)"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Quick Jump <kbd>Ctrl+K</kbd></button></div>`;
 }
 
 // ============================================================================
@@ -885,6 +898,8 @@ function mountPowerSuiteHealthCard(): void {
     `</div>` +
     `<div class="rp-ph-actions">` +
     `<span class="rp-ph-badge" data-health-status>Healthy</span>` +
+    `<button type="button" class="btn btn-secondary btn-sm" data-health-export-backup="1"><i class="fa-solid fa-download" aria-hidden="true"></i> JSON Backup</button>` +
+    `<button type="button" class="btn btn-secondary btn-sm" data-health-sheet-quota="1"><i class="fa-solid fa-database" aria-hidden="true"></i> Sheet Quota</button>` +
     `<button type="button" class="btn btn-secondary btn-sm" data-health-copy-digest="1"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i> Copy Digest</button>` +
     `<button type="button" class="btn btn-secondary btn-sm" data-health-refresh="1"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Refresh</button>` +
     `<button type="button" class="btn btn-secondary btn-sm" data-health-clear-log="1">Clear Log</button>` +
@@ -938,6 +953,22 @@ function mountPowerSuiteHealthCard(): void {
       }, 1800);
       return;
     }
+    if (t?.closest('[data-health-export-backup]')) {
+      const btn = t.closest<HTMLButtonElement>('[data-health-export-backup]')!;
+      const ok = downloadSanitizedPortalBackup();
+      btn.textContent = ok ? 'Downloaded!' : 'Export Failed';
+      window.setTimeout(() => {
+        btn.innerHTML = `<i class="fa-solid fa-download" aria-hidden="true"></i> JSON Backup`;
+      }, 1800);
+      return;
+    }
+    if (t?.closest('[data-health-sheet-quota]')) {
+      jumpToAdminSubtab('enterprise-ops');
+      window.setTimeout(() => {
+        getWin().loadSheetHealthMonitorUI?.();
+      }, 120);
+      return;
+    }
     if (t?.closest('[data-health-refresh]')) {
       refreshPowerSuiteHealthCard();
       announce('Data health diagnostics refreshed.');
@@ -950,6 +981,30 @@ function mountPowerSuiteHealthCard(): void {
 
   powerSuite.insertBefore(card, powerSuite.firstChild);
   refreshPowerSuiteHealthCard();
+}
+
+function downloadSanitizedPortalBackup(): boolean {
+  try {
+    const w = getWin();
+    const payload = buildSanitizedPortalBackup(w.portalState?.adminData, w.portalState?.globalData);
+    const json = JSON.stringify(payload, null, 2);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rp-skill-backup-${payload.exportedAtIso.slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    announce(
+      `Downloaded sanitized backup: ${payload.counts.users} users, ${payload.counts.materials} materials, ${payload.counts.bookOrders} book orders.`
+    );
+    return true;
+  } catch {
+    announce('Could not generate JSON backup.', 'assertive');
+    return false;
+  }
 }
 
 function getExistingAdminEmails(): string[] {
@@ -1114,6 +1169,7 @@ export function initPortalPowerUpgrades2026(): void {
   w.rpBuildCsvDiffPreview = buildCsvDiffPreview;
   w.rpExtractCsvEmails = extractCsvEmails;
   w.rpScoreWeakDrillTyping = scoreWeakDrillTyping;
+  w.rpDownloadJsonBackup = downloadSanitizedPortalBackup;
   w.rpStorageRegistry = {
     keys: RP_STORAGE_KEYS,
     readJson: readStorageJson,

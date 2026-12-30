@@ -9,7 +9,7 @@ import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, getEvaluationRulesForTab, is
 import { sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, enhanceScrollableSubtabStrip, getThumbnailUrl, streamRenderCardsToContainer } from './dashboardAndProfile.js';
 import { configureActiveTestModalChrome, extractYouTubeVideoId, openLearningStudioSetupScreen, triggerExamHallKeyClick } from './mediaAndDictation.js';
-import { probeYouTubeVideoDuration } from './adminPanel.js';
+import { probeYouTubeVideoDuration } from '../utils/youtubeProbe.ts';
 import { applyCatalogEnrollmentFilter, checkMaterialAccessPermissions, getAttemptSummaryForItem, getBatchEnrollPreviewHint, getEnrollmentFilterBucket, preparePassageForInitialWordsRule, renderCatalogEmptyState, startTestTimer, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { buildProtectedMediaProxyUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { escapeHtml, formatHumanReadableDate, rpSanitizeUrl } from '../utils/formatting.ts';

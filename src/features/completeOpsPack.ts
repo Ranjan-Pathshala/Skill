@@ -61,6 +61,13 @@ import {
   maskContactEmail,
   sanitizeHttpsProofUrl,
 } from '../utils/onlineOpsHelpers.ts';
+import {
+  summarizeSoloPackingQueue,
+  extractUnshippedPhysicalOrders,
+  buildSoloPackingChecklistText,
+  detectBookOrderRiskFlags,
+  buildHalfPageInvoiceDispatchSheetHtml,
+} from '../utils/bookShipping.ts';
 import { isSuperadminUser, isAdminOrAboveUser, type RbacUserLike } from '../utils/rbac.ts';
 import { escapeHtmlAttr as esc } from '../utils/htmlSafe.ts';
 import { portalHooks } from '../core/hooks.ts';
@@ -689,7 +696,9 @@ function syncAdminOpsPack(): void {
     const state = getState();
     const ad = (state.adminData || {}) as Record<string, unknown>;
     const orders = (Array.isArray(ad.bookOrders) ? ad.bookOrders : []) as Array<Record<string, unknown>>;
+    const queueSummary = summarizeSoloPackingQueue(orders);
     const rto = computeRtoSummary(orders);
+    const riskCount = Object.keys(detectBookOrderRiskFlags(orders)).length;
     const nextInv = formatSequentialInvoiceNo('RPS-B', orders.length + 1);
     let blockedStr = typeof state.blockedPinPrefixes === 'string' ? state.blockedPinPrefixes : '';
     if (!blockedStr) {
@@ -715,15 +724,19 @@ function syncAdminOpsPack(): void {
 
     bar.innerHTML = `
       <div class="rp-bot-stats mono-num">
-        <span>Pending: <strong>${rto.pendingCount}</strong></span>
+        <span>Verify Pending: <strong>${queueSummary.verifyPendingCount}</strong></span>
+        <span class="is-ready">Ready to Pack: <strong>${queueSummary.readyToPackCount}</strong></span>
         <span>Shipped: <strong>${rto.shippedCount}</strong></span>
         <span>Delivered: <strong>${rto.deliveredCount}</strong></span>
         <span class="is-rto">RTO: <strong>${rto.rtoCount}</strong></span>
+        ${riskCount > 0 ? `<span class="is-risk">Risk Flags: <strong>${riskCount}</strong></span>` : ''}
         <span class="is-inv">Next Invoice: <strong>${esc(nextInv)}</strong></span>
       </div>
       <div class="rp-bot-actions">
         <input id="rp-blocked-pins-inp" class="form-control rp-bot-pin-inp" placeholder="Blocked PIN zones (e.g. 799, 190)" value="${esc(preservedPins)}" />
         <button type="button" class="btn btn-secondary btn-sm" id="rp-save-blocked-pins">Save Zones</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="rp-copy-pack-list">Copy Pack List</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="rp-print-half-page-sheet">Invoice+Slip (2-up)</button>
         <button type="button" class="btn btn-primary btn-sm" id="rp-print-a4-labels">Print A4 Labels (4-up)</button>
       </div>
     `;
@@ -758,16 +771,26 @@ function syncAdminOpsPack(): void {
       if (showToast) showToast('Saved locally. Redeploy backend to sync PIN zones for all students.', 'warning');
     });
 
+    bar.querySelector('#rp-copy-pack-list')?.addEventListener('click', async () => {
+      const latestAd = (getState().adminData || {}) as Record<string, unknown>;
+      const latestOrders = (Array.isArray(latestAd.bookOrders) ? latestAd.bookOrders : []) as Array<Record<string, unknown>>;
+      const readyCount = extractUnshippedPhysicalOrders(latestOrders, { includeShipped: false }).length;
+      const text = buildSoloPackingChecklistText(latestOrders);
+      const showToast = (window as unknown as { showToast?: (m: string, t?: string) => void }).showToast;
+      try {
+        await navigator.clipboard.writeText(text);
+        if (showToast) showToast(readyCount > 0 ? `Copied solo packing list (${readyCount} ready parcels)!` : 'Copied packing status (0 pending boxes).', 'success');
+      } catch {
+        if (showToast) showToast('Could not copy packing list to clipboard.', 'warning');
+      }
+    });
+
     bar.querySelector('#rp-print-a4-labels')?.addEventListener('click', () => {
       const latestAd = (getState().adminData || {}) as Record<string, unknown>;
       const latestOrders = (Array.isArray(latestAd.bookOrders) ? latestAd.bookOrders : []) as Array<Record<string, unknown>>;
-      const approvedPhys: DispatchLabelOrder[] = latestOrders
-        .filter((o) => {
-          const st = String(o.status ?? o.Status ?? '').toUpperCase();
-          const fmt = String(o.formatChosen ?? o.formatType ?? '').toLowerCase();
-          return (st === 'APPROVED' || st === 'SHIPPED') && (fmt === 'physical' || fmt === 'combo');
-        })
-        .map((o) => ({
+      let includeShipped = false;
+      const toDispatchCards = (inclShipped: boolean): DispatchLabelOrder[] =>
+        extractUnshippedPhysicalOrders(latestOrders, { includeShipped: inclShipped }).map((o) => ({
           orderId: String(o.orderId ?? o.OrderID ?? ''),
           name: String(o.shippingName ?? o.userName ?? o.UserName ?? ''),
           phone: String(o.shippingPhone ?? o.userMobile ?? o.UserMobile ?? ''),
@@ -778,23 +801,40 @@ function syncAdminOpsPack(): void {
           format: String(o.formatChosen ?? o.formatType ?? 'physical'),
           invoiceNo: String(o.invoiceNumber ?? o.InvoiceNo ?? ''),
         }));
-      const html = buildA4DispatchLabelsHtml(approvedPhys);
+
       const modal = document.createElement('div');
       modal.className = 'rp-re-modal-backdrop';
-      modal.innerHTML = `
-        <div class="rp-re-modal-card">
-          <div class="rp-re-modal-head">
-            <div><span class="rp-re-modal-kicker">Bulk Courier Labels</span><h3>A4 Printable Dispatch Labels (${approvedPhys.length})</h3></div>
-            <button type="button" class="rp-re-modal-close">&times;</button>
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('aria-label', 'A4 Printable Dispatch Labels');
+      const renderModalBody = () => {
+        const cards = toDispatchCards(includeShipped);
+        const shippedCount = extractUnshippedPhysicalOrders(latestOrders, { includeShipped: true }).length - extractUnshippedPhysicalOrders(latestOrders, { includeShipped: false }).length;
+        const html = buildA4DispatchLabelsHtml(cards);
+        modal.innerHTML = `
+          <div class="rp-re-modal-card">
+            <div class="rp-re-modal-head">
+              <div><span class="rp-re-modal-kicker">Bulk Courier Labels</span><h3>A4 Dispatch Labels (${cards.length} ${includeShipped ? 'Approved + Shipped' : 'Ready to Pack'})</h3></div>
+              <button type="button" class="rp-re-modal-close" aria-label="Close labels dialog">&times;</button>
+            </div>
+            ${cards.length === 0 ? `<p class="rp-re-modal-note">No ${includeShipped ? 'approved or shipped' : 'approved unshipped'} physical book orders right now.</p>` : html}
+            <div class="rp-re-modal-foot">
+              <span class="rp-re-modal-note">Fits standard A4 paper (cut along dashed borders — no thermal printer needed).</span>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                ${shippedCount > 0 ? `<button type="button" class="btn btn-secondary btn-sm" id="rp-labels-toggle-shipped">${includeShipped ? 'Show Ready-to-Pack Only' : `Include Shipped (${shippedCount})`}</button>` : ''}
+                <button type="button" class="btn btn-primary btn-sm" id="rp-labels-print-go">Print Sheet</button>
+              </div>
+            </div>
           </div>
-          ${approvedPhys.length === 0 ? '<p class="rp-re-modal-note">No Approved physical orders ready to label yet.</p>' : html}
-          <div class="rp-re-modal-foot">
-            <span class="rp-re-modal-note">Fits standard A4 paper (cut along dashed borders — no thermal printer needed).</span>
-            <button type="button" class="btn btn-primary btn-sm" id="rp-labels-print-go">Print Sheet</button>
-          </div>
-        </div>
-      `;
-      document.body.appendChild(modal);
+        `;
+        modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeLabels);
+        modal.querySelector('#rp-labels-toggle-shipped')?.addEventListener('click', () => {
+          includeShipped = !includeShipped;
+          renderModalBody();
+        });
+        modal.querySelector('#rp-labels-print-go')?.addEventListener('click', () => window.print());
+      };
+
       const closeLabels = () => {
         document.removeEventListener('keydown', onLabelsEsc);
         modal.remove();
@@ -803,11 +843,74 @@ function syncAdminOpsPack(): void {
         if (e.key === 'Escape') closeLabels();
       };
       document.addEventListener('keydown', onLabelsEsc);
-      modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeLabels);
       modal.addEventListener('click', (e) => {
         if (e.target === modal) closeLabels();
       });
-      modal.querySelector('#rp-labels-print-go')?.addEventListener('click', () => window.print());
+      renderModalBody();
+      document.body.appendChild(modal);
+    });
+
+    bar.querySelector('#rp-print-half-page-sheet')?.addEventListener('click', () => {
+      const latestSt = getState();
+      const latestAd = (latestSt.adminData || {}) as Record<string, unknown>;
+      const latestOrders = (Array.isArray(latestAd.bookOrders) ? latestAd.bookOrders : []) as Array<Record<string, unknown>>;
+      const pSettings = (latestSt.portalSettings || {}) as Record<string, unknown>;
+      let includeShipped = false;
+
+      const modal = document.createElement('div');
+      modal.className = 'rp-re-modal-backdrop';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('aria-label', '2-up A4 Invoice and Dispatch Slip Sheet');
+
+      const renderHalfPageBody = () => {
+        const list = extractUnshippedPhysicalOrders(latestOrders, { includeShipped });
+        const allPlusShipped = extractUnshippedPhysicalOrders(latestOrders, { includeShipped: true });
+        const readyOnly = extractUnshippedPhysicalOrders(latestOrders, { includeShipped: false });
+        const shippedCount = allPlusShipped.length - readyOnly.length;
+        const sheetHtml = buildHalfPageInvoiceDispatchSheetHtml(list, {
+          instituteName: String(pSettings.instituteName || 'RP Skill | Ranjan Pathshala'),
+          dispatchLabel: 'Online Book Dispatch Desk (Prepaid · No COD)',
+          supportPhone: String(pSettings.supportPhone || pSettings.contactPhone || ''),
+          supportEmail: String(pSettings.supportEmail || pSettings.contactEmail || ''),
+        });
+        modal.innerHTML = `
+          <div class="rp-re-modal-card rp-halfpage-modal-card">
+            <div class="rp-re-modal-head">
+              <div><span class="rp-re-modal-kicker">Solo Packing · 2 Orders / A4 Page</span><h3>Invoice + Dispatch Slip (${list.length} ${includeShipped ? 'Approved + Shipped' : 'Ready to Pack'})</h3></div>
+              <button type="button" class="rp-re-modal-close" aria-label="Close invoice slip dialog">&times;</button>
+            </div>
+            ${sheetHtml}
+            <div class="rp-re-modal-foot">
+              <span class="rp-re-modal-note">Cut horizontally across the middle dashed line — slip goes outside, cash memo inside.</span>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                ${shippedCount > 0 ? `<button type="button" class="btn btn-secondary btn-sm" id="rp-hp-toggle-shipped">${includeShipped ? 'Show Ready-to-Pack Only' : `Include Shipped (${shippedCount})`}</button>` : ''}
+                <button type="button" class="btn btn-primary btn-sm" id="rp-hp-print-go">Print Sheet</button>
+              </div>
+            </div>
+          </div>
+        `;
+        modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeHp);
+        modal.querySelector('#rp-hp-toggle-shipped')?.addEventListener('click', () => {
+          includeShipped = !includeShipped;
+          renderHalfPageBody();
+        });
+        modal.querySelector('#rp-hp-print-go')?.addEventListener('click', () => window.print());
+      };
+
+      const closeHp = () => {
+        document.removeEventListener('keydown', onHpEsc);
+        modal.remove();
+      };
+      const onHpEsc = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') closeHp();
+      };
+      document.addEventListener('keydown', onHpEsc);
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeHp();
+      });
+      renderHalfPageBody();
+      document.body.appendChild(modal);
     });
   }
 
@@ -855,7 +958,6 @@ function syncAdminOpsPack(): void {
     prevBtn.id = 'rp-preview-as-student-btn';
     prevBtn.type = 'button';
     prevBtn.className = 'btn btn-secondary btn-sm';
-    prevBtn.style.marginLeft = '8px';
     prevBtn.innerHTML = `<i class="fa-solid fa-eye" aria-hidden="true"></i> Preview as Student`;
     prevBtn.addEventListener('click', () => {
       const title = (document.getElementById('adm-upload-title') as HTMLInputElement | null)?.value || 'Untitled Material';

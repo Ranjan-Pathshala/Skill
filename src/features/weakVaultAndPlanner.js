@@ -8,6 +8,7 @@ import { portalState } from '../core/state.ts';
 import { apiCall, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { configureActiveTestModalChrome } from './mediaAndDictation.js';
 import { startTestTimer, updateLiveTypingStatusBar } from './typingAndEvaluation.js';
+import { getActiveDictationAudioElement } from '../utils/mediaDom.ts';
 import { escapeHtml, formatLocalDate } from '../utils/formatting.ts';
 import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { watchCloudSyncPromise } from '../utils/cloudSyncHelpers.ts';
@@ -3190,13 +3191,7 @@ window.updatePyramidConfigFromInputs = function() {
         }
     };
 
-export function getActiveDictationAudioElement() {
-        return document.getElementById('stenoshala-dictation-audio')
-            || document.getElementById('dictation-audio')
-            || document.querySelector('#active-test-modal audio')
-            || document.querySelector('#view-audio audio')
-            || document.querySelector('#view-audiodictation audio');
-    }
+export { getActiveDictationAudioElement };
 
 window.rewindAudioDictationByPedal = function(seconds) {
         if (window.activeScheduledLiveTestObj) {
@@ -3428,6 +3423,4 @@ window.__tickBatchmateGhostRace = function() {
         }
     };
 
-export const CBT_BOOKMARKS_STORAGE_KEY = 'rp_skill_cbt_saved_mcqs_v1';
-
-export const CBT_MISTAKES_STORAGE_KEY = 'rp_skill_cbt_mistake_bank_v1';
+export { CBT_BOOKMARKS_STORAGE_KEY, CBT_MISTAKES_STORAGE_KEY } from '../utils/cbtStorageKeys.ts';

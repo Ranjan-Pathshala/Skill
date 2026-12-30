@@ -1,0 +1,51 @@
+name: CI Checks
+
+on:
+  pull_request:
+    branches: ['main', 'master']
+  push:
+    branches-ignore: ['main', 'master']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Lint TypeScript and JavaScript
+        run: npm run lint
+
+      - name: Strict TypeScript check on core modules
+        run: npm run lint:strict
+
+      - name: Run safety checks
+        run: npm run check:safety
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Verify contrast tokens
+        run: node scripts/check-contrast-tokens.mjs
+
+      - name: Audit Google Apps Script backend
+        run: npm run audit:gas
+
+      - name: Verify deployment readiness
+        run: node scripts/verify-deploy-readiness.mjs
+
+      - name: Build production bundle and verify budgets
+        run: |
+          npm run build
+          npm run check:budget

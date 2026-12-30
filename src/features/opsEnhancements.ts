@@ -187,6 +187,11 @@ export async function loadSheetHealthMonitorUI(): Promise<void> {
     .join('');
 
   const totalSheetsCount = Number(res.totalSheets || tables.length || 0);
+  const remMail = Number(res.remainingDailyEmailQuota ?? -1);
+  const mailColor = remMail >= 0 && remMail <= 35 ? '#dc2626' : '#059669';
+  const mailWarnPill = remMail >= 0 && remMail <= 35
+    ? ' <span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:800;background:rgba(220,38,38,0.14);color:#dc2626;">LOW OTP RESERVE</span>'
+    : '';
   const bloatLevel = String(res.bloatLevel || 'ok');
   const bloatWarnings = Array.isArray(res.bloatWarnings) ? (res.bloatWarnings as string[]) : [];
   const bloatBanner = bloatWarnings.length > 0
@@ -199,7 +204,7 @@ export async function loadSheetHealthMonitorUI(): Promise<void> {
       <span>System Sync: <strong style="color:${mismatch ? '#dc2626' : '#059669'};">${mismatch ? `UPDATE AVAILABLE (${escapeHtml(backendVer)} vs ${escapeHtml(EXPECTED_BACKEND_SCHEMA_VERSION)})` : `SYNCED (${escapeHtml(backendVer)})`}</strong></span>
       &middot; <span>Tables: <strong>${totalSheetsCount}</strong></span>
       &middot; <span>Storage Used: <strong style="color:${pctColor};">${Number(res.totalCellsUsed || 0).toLocaleString('en-IN')} / 10,000,000 (${pct}%)</strong></span>
-      &middot; <span>Email Quota Left: <strong>${Number(res.remainingDailyEmailQuota ?? -1)}</strong> (Min 25 OTP Reserved)</span>
+      &middot; <span>Email Quota Left: <strong style="color:${mailColor};">${remMail}</strong> (Min 25 OTP Reserved)${mailWarnPill}</span>
     </div>
     ${mismatch ? `<div style="margin-bottom:8px; padding:7px 10px; border-radius:8px; background:rgba(220,38,38,0.1); border:1px solid rgba(220,38,38,0.3); color:#b91c1c; font-weight:700;">⚠️ Please update the portal service to match version ${escapeHtml(EXPECTED_BACKEND_SCHEMA_VERSION)}.</div>` : ''}
     ${bloatBanner}

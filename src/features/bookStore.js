@@ -42,7 +42,11 @@ import {
   parseBulkCourierTrackingCsv,
   buildCourierWhatsAppMessage,
   buildMonthlyBookDispatchReportCsv,
-  escapeCsvCell
+  escapeCsvCell,
+  buildUpiPaymentUri,
+  estimateDispatchEtaByPincode,
+  detectBookOrderRiskFlags,
+  buildCourierTrackingUrl
 } from '../utils/bookShipping.ts';
 import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { computeBookOrderTimeline } from '../utils/uxEnhancements.ts';
@@ -1386,11 +1390,12 @@ function renderBookCheckoutUpiCard(book, netPrice) {
   const upiId = String(cfg.upiId || portalState.feePaymentSettings?.upiId || portalState.portalSettings?.upiId || '').trim();
   const payeeName = String(cfg.payeeName || portalState.feePaymentSettings?.payeeName || 'Ranjan Pathshala').trim() || 'Ranjan Pathshala';
   const note = `RP Book: ${book?.title || 'Book Store'}`.slice(0, 60);
-  const upiLink = upiId ? buildUpiPaymentLink(upiId, payeeName, amount, note) : '';
+  const upiLink = upiId ? (buildUpiPaymentUri({ upiId, payeeName, amountInr: amount, note }) || buildUpiPaymentLink(upiId, payeeName, amount, note)) : '';
   const qrSrc = (upiId || cfg.qrImageUrl) ? buildQrCodeImgSrc(cfg, upiLink) : '';
   const safeQr = qrSrc ? rpSanitizeUrl(qrSrc) : '';
   const safeUpiLink = upiLink ? rpSanitizeUrl(upiLink) : '';
   const safeUpiJsArg = escapeHtml(String(upiId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+  const safeUpiLinkJsArg = escapeJsSingleQuoteArg(upiLink || '');
   const fmtScope = _selectedCheckoutFormat === 'physical'
     ? 'Printed copies are usually dispatched within 1–2 working days with courier tracking (delivery in 4–7 days).'
     : (_selectedCheckoutFormat === 'combo'
@@ -1421,7 +1426,10 @@ function renderBookCheckoutUpiCard(book, netPrice) {
             ${safeUpiLink ? `
               <a href="${escapeHtml(safeUpiLink)}" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px; text-decoration:none;">
                 <i class="fa-solid fa-mobile-screen-button"></i> Pay ₹${formatInr(amount)} in UPI App
-              </a>` : ''}
+              </a>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:10.5px;" onclick="window.copyBookCheckoutUpiLink && window.copyBookCheckoutUpiLink('${safeUpiLinkJsArg}')">
+                <i class="fa-regular fa-copy"></i> Copy UPI Link
+              </button>` : ''}
           </div>
           <div style="font-size:10.8px; color:var(--text-muted); line-height:1.45; padding:6px 8px; border-radius:7px; background:rgba(37,99,235,0.06); border:1px solid rgba(37,99,235,0.14);">
             <strong>Order Verification &amp; Fulfillment:</strong> ${escapeHtml(fmtScope)}
@@ -1432,6 +1440,19 @@ function renderBookCheckoutUpiCard(book, netPrice) {
     upiInfo.innerHTML = `<i class="fa-solid fa-indian-rupee-sign" style="color: var(--primary);"></i> Complete payment to <strong>${escapeHtml(payeeName)}</strong> via UPI / QR and enter your 12-digit UTR below. ${escapeHtml(fmtScope)}`;
   }
 }
+
+export function copyBookCheckoutUpiLink(upiLink) {
+  const clean = String(upiLink || '').trim();
+  if (!clean || !clean.toLowerCase().startsWith('upi://pay?')) return;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(clean)
+      .then(() => showToast('UPI payment link copied! Open any UPI app to pay.', 'success'))
+      .catch(() => showToast('Could not copy UPI link automatically.', 'info'));
+  } else {
+    showToast('Copy not supported in this browser — tap Pay in UPI App.', 'info');
+  }
+}
+window.copyBookCheckoutUpiLink = copyBookCheckoutUpiLink;
 
 export function copyBookCheckoutUpiId(upiId) {
   const clean = String(upiId || '').trim();
@@ -1717,6 +1738,33 @@ export function openBookCheckoutModal(bookId, preferredFormat = '') {
   if (policyChk) policyChk.checked = false;
 
   onBookCheckoutFormatChange(_selectedCheckoutFormat, book.bookId);
+  const pinInputEl = document.getElementById('book-ship-pincode');
+  if (pinInputEl && pinInputEl.dataset.rpEtaBound !== '1') {
+    pinInputEl.dataset.rpEtaBound = '1';
+    const updatePinEtaHint = () => {
+      let etaEl = document.getElementById('book-checkout-pin-eta');
+      if (!etaEl) {
+        etaEl = document.createElement('div');
+        etaEl.id = 'book-checkout-pin-eta';
+        etaEl.className = 'rp-inline-ops-hint';
+        pinInputEl.insertAdjacentElement('afterend', etaEl);
+      }
+      const val = String(pinInputEl.value || '').replace(/\D/g, '');
+      if (val.length < 6) {
+        etaEl.textContent = '';
+        etaEl.className = 'rp-inline-ops-hint';
+        return;
+      }
+      const eta = estimateDispatchEtaByPincode(val);
+      etaEl.textContent = eta.valid ? `${eta.zoneLabel} · ${eta.etaText}` : eta.etaText;
+      etaEl.className = eta.valid ? 'rp-inline-ops-hint is-good' : 'rp-inline-ops-hint is-bad';
+    };
+    pinInputEl.addEventListener('input', updatePinEtaHint);
+    pinInputEl.addEventListener('change', updatePinEtaHint);
+  }
+  if (pinInputEl && String(pinInputEl.value || '').replace(/\D/g, '').length === 6) {
+    pinInputEl.dispatchEvent(new Event('input'));
+  }
   const modal = document.getElementById('book-checkout-modal');
   if (modal) modal.style.display = 'flex';
 
@@ -2189,6 +2237,7 @@ export function filterAdminBookOrders() {
   const dupPaymentRefs = typeof window.findDuplicatePaymentRefs === 'function'
     ? window.findDuplicatePaymentRefs(_adminBookOrdersList)
     : {};
+  const riskFlagsMap = detectBookOrderRiskFlags(_adminBookOrdersList);
   ordersTbody.innerHTML = pageSlice.rows.map((o) => {
     const oid = String(o.orderId || o.OrderID || '');
     const st = String(o.status || o.Status || 'Pending');
@@ -2202,6 +2251,11 @@ export function filterAdminBookOrders() {
     const shipPin = o.shippingPincode || o.pincode || o.Pincode || '';
     const courierName = String(o.courierName || o.CourierName || '').trim();
     const trackingNo = String(o.trackingNumber || o.TrackingNumber || '').trim();
+    const rowRisk = riskFlagsMap[oid];
+    const riskBadgesHtml = rowRisk && rowRisk.labels.length > 0
+      ? `<div class="rp-risk-flag-row">${rowRisk.labels.map((lbl) => `<span class="rp-risk-flag-badge">${escapeHtml(lbl)}</span>`).join('')}</div>`
+      : '';
+    const adminTrackUrl = trackingNo && trackingNo !== '-' ? buildCourierTrackingUrl(courierName, trackingNo) : '';
     const packingProofUrl = sanitizeHttpsProofUrl(o.packingProofUrl || o.PackingProofUrl || '');
     const refundSt = String(o.refundStatus || o.RefundStatus || '').trim();
     const refundReason = String(o.refundReason || o.RefundReason || '').trim();
@@ -2246,11 +2300,13 @@ export function filterAdminBookOrders() {
         <td style="font-size:11px; max-width:240px;">
           ${isPhys ? `
             <div>${escapeHtml(`${shipName}${shipPhone ? ` (${shipPhone})` : ''} - ${o.shippingAddress || ''} ${shipPin}`)}</div>
-            <div style="display:flex; gap:4px; margin-top:5px; flex-wrap:wrap;">
+            ${riskBadgesHtml}
+            <div style="display:flex; gap:4px; margin-top:5px; flex-wrap:wrap; align-items:center;">
               <input type="text" id="courier-name-${escapeHtml(oid)}" value="${escapeHtml(courierName)}" placeholder="Courier (India Post/DTDC)" class="form-control" style="padding:2px 6px; font-size:10.5px; height:26px; width:108px;">
               <input type="text" id="tracking-no-${escapeHtml(oid)}" value="${escapeHtml(trackingNo)}" placeholder="Tracking ID" class="form-control" style="padding:2px 6px; font-size:10.5px; height:26px; width:100px;">
               <input type="url" id="packing-proof-${escapeHtml(oid)}" value="${escapeHtml(packingProofUrl)}" placeholder="Packing proof https://…" class="form-control" style="padding:2px 6px; font-size:10.5px; height:26px; width:156px;">
               <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; font-size:10px; min-height:26px;" onclick="saveAdminBookOrderTracking('${escapeJsSingleQuoteArg(oid)}')">Save Track</button>
+              ${adminTrackUrl ? `<a href="${escapeHtml(adminTrackUrl)}" target="_blank" rel="noopener noreferrer" class="rp-pack-proof-link"><i class="fa-solid fa-location-arrow"></i> Track</a>` : ''}
               ${packingProofUrl ? `<a href="${escapeHtml(packingProofUrl)}" target="_blank" rel="noopener noreferrer" class="rp-pack-proof-link"><i class="fa-solid fa-box-open"></i> Proof</a>` : ''}
             </div>` : '<span style="color:#0d9488; font-weight:700;">Digital Unlock</span>'}
         </td>

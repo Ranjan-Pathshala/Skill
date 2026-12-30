@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   RP_STORAGE_KEYS,
   readStorageJson,
@@ -27,7 +29,14 @@ import {
   buildCsvDiffPreview,
   scoreWeakDrillTyping,
   extractCsvEmails,
+  computeStudentStreakAndGoalStats,
+  buildSanitizedPortalBackup,
 } from './commandPaletteAndHealth.ts';
+import {
+  summarizeSoloPackingQueue,
+  extractUnshippedPhysicalOrders,
+  buildSoloPackingChecklistText,
+} from './bookShipping.ts';
 
 function createMemoryStorage(): StorageLike {
   const map = new Map<string, string>();
@@ -230,3 +239,83 @@ test('extractCsvEmails skips header rows, extracts email columns, and keeps malf
   assert.deepEqual(diff.duplicates, ['asha@example.com']);
   assert.deepEqual(diff.invalid, ['not-an-email']);
 });
+
+test('computeStudentStreakAndGoalStats calculates consecutive days and 7-day activity accurately', () => {
+  const stats = computeStudentStreakAndGoalStats(
+    [
+      { date: '2026-12-29T10:00:00Z' },
+      { date: '2026-12-29T11:00:00Z' },
+      { date: '2026-12-28T09:00:00Z' },
+      { date: '2026-12-27T08:00:00Z' },
+      { date: '2026-12-20T08:00:00Z' },
+    ],
+    '2026-12-29'
+  );
+  assert.equal(stats.totalAttempts, 5);
+  assert.equal(stats.activeDaysTotal, 4);
+  assert.equal(stats.attemptsLast7Days, 4);
+  assert.equal(stats.currentStreakDays, 3);
+});
+
+test('buildSanitizedPortalBackup strips secrets/tokens while preserving counts and book orders', () => {
+  const backup = buildSanitizedPortalBackup(
+    {
+      users: [
+        { email: 's@example.com', PasswordHash: 'hash123', SessionToken: 'tok999', name: 'Sonia' },
+      ],
+      bookOrders: [{ OrderID: 'BK-1', FormatChosen: 'physical', TrackingNo: 'AWB123' }],
+      feeLedger: [{ ReceiptNo: 'R-1', Amount: 499 }],
+    },
+    { pdf: [{ id: 'p1', title: 'Dictation Notes' }] },
+    '2026-12-29T12:00:00.000Z'
+  );
+  assert.equal(backup.counts.users, 1);
+  assert.equal(backup.counts.materials, 1);
+  assert.equal(backup.counts.bookOrders, 1);
+  const u = backup.data.users[0] as Record<string, unknown>;
+  assert.equal(u.email, 's@example.com');
+  assert.equal('PasswordHash' in u, false);
+  assert.equal('SessionToken' in u, false);
+});
+
+test('Code.gs protects sheet-mutating actions with WRITE_ACTIONS and 404.html supports dark theme', () => {
+  const gas = fs.readFileSync(path.resolve(process.cwd(), 'backend/Code.gs'), 'utf8');
+  for (const act of ['submitPublicLead', 'updateAdmissionLeadStatus', 'saveParentProgressPin', 'cleanupOldVerifiedProofs']) {
+    assert.ok(gas.includes(`'${act}': true`), `Code.gs WRITE_ACTIONS must include ${act}`);
+  }
+  const notFoundHtml = fs.readFileSync(path.resolve(process.cwd(), 'public/404.html'), 'utf8');
+  assert.ok(notFoundHtml.includes('prefers-color-scheme: dark'));
+  assert.ok(fs.existsSync(path.resolve(process.cwd(), 'package-lock.json')), 'package-lock.json must exist for deterministic GitHub Actions npm ci builds');
+});
+
+test('solo book packing queue separates ready-to-pack physical parcels from shipped and digital orders', () => {
+  const sampleOrders = [
+    { orderId: 'BK-1', status: 'PENDING', formatChosen: 'physical', userName: 'Asha', shippingPhone: '9876543210', bookTitle: 'SSC Steno Vol 1', city: 'Patna', pincode: '800001' },
+    { orderId: 'BK-2', status: 'APPROVED', formatChosen: 'combo', userName: 'Ravi', shippingPhone: '9123456789', bookTitle: 'SSC Steno Vol 2', shippingAddress: 'Kankarbagh', city: 'Patna', pincode: '800020', invoiceNumber: 'RPS-B-2026-0002' },
+    { orderId: 'BK-3', status: 'APPROVED', formatChosen: 'virtual', userName: 'Neha', bookTitle: 'eBook Guide' },
+    { orderId: 'BK-4', status: 'SHIPPED', formatChosen: 'physical', userName: 'Amit', bookTitle: 'SSC Steno Vol 1', city: 'Gaya', pincode: '823001' },
+    { orderId: 'BK-5', status: 'DELIVERED', formatChosen: 'physical', userName: 'Pooja', bookTitle: 'SSC Steno Vol 1' },
+    { orderId: 'BK-6', status: 'RTO', formatChosen: 'physical', userName: 'Karan', bookTitle: 'SSC Steno Vol 1' },
+  ];
+
+  const queue = summarizeSoloPackingQueue(sampleOrders);
+  assert.equal(queue.verifyPendingCount, 1);
+  assert.equal(queue.readyToPackCount, 1);
+  assert.equal(queue.shippedCount, 1);
+  assert.equal(queue.deliveredCount, 1);
+  assert.equal(queue.rtoCount, 1);
+
+  const unshippedOnly = extractUnshippedPhysicalOrders(sampleOrders);
+  assert.deepEqual(unshippedOnly.map((o) => o.orderId), ['BK-2']);
+
+  const withShipped = extractUnshippedPhysicalOrders(sampleOrders, { includeShipped: true });
+  assert.deepEqual(withShipped.map((o) => o.orderId), ['BK-2', 'BK-4']);
+
+  const checklist = buildSoloPackingChecklistText(sampleOrders);
+  assert.ok(checklist.includes('1 parcel'));
+  assert.ok(checklist.includes('BK-2 [RPS-B-2026-0002] | Ravi (9123456789)'));
+  assert.ok(checklist.includes('PIN 800020'));
+  assert.ok(!checklist.includes('BK-4'));
+  assert.ok(!checklist.includes('BK-3'));
+});
+

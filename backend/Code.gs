@@ -430,7 +430,11 @@ var WRITE_ACTIONS = {
   'saveStudentFxPrefs': true,
   'acceptStaffConfidentialityPledge': true,
   'claimCopyForReview': true,
-  'releaseCopyReviewClaim': true
+  'releaseCopyReviewClaim': true,
+  'submitPublicLead': true,
+  'updateAdmissionLeadStatus': true,
+  'saveParentProgressPin': true,
+  'cleanupOldVerifiedProofs': true
 };
 
 var _rpPostLockTasks = [];
@@ -18827,21 +18831,24 @@ function handleConfigureSystemAutomationTriggers(payload) {
     testHistoryArchival: 'runScheduledTestHistoryArchivalTrigger',
     activityLogArchival: 'runMonthlyActivityLogsArchivalTrigger',
     liveTestReminders: 'runScheduledLiveTestAutoReminderTrigger',
-    planExpiryReminders: 'runScheduledPlanExpiryRemindersTrigger'
+    planExpiryReminders: 'runScheduledPlanExpiryRemindersTrigger',
+    emailQueueDrain: 'runScheduledEmailQueueDrainTrigger'
   };
   var freqKeyMap = {
     cloudBackup: 'AUTO_BACKUP_FREQ',
     testHistoryArchival: 'HISTORY_ARCHIVAL_FREQ',
     activityLogArchival: 'ACTIVITY_ARCHIVAL_FREQ',
     liveTestReminders: 'LIVE_REMINDER_FREQ',
-    planExpiryReminders: 'EXPIRY_REMINDER_FREQ'
+    planExpiryReminders: 'EXPIRY_REMINDER_FREQ',
+    emailQueueDrain: 'EMAIL_QUEUE_DRAIN_FREQ'
   };
   var manualKeyMap = {
     cloudBackup: 'AUTO_BACKUP_MANUAL_DT',
     testHistoryArchival: 'HISTORY_ARCHIVAL_MANUAL_DT',
     activityLogArchival: 'ACTIVITY_ARCHIVAL_MANUAL_DT',
     liveTestReminders: 'LIVE_REMINDER_MANUAL_DT',
-    planExpiryReminders: 'EXPIRY_REMINDER_MANUAL_DT'
+    planExpiryReminders: 'EXPIRY_REMINDER_MANUAL_DT',
+    emailQueueDrain: 'EMAIL_QUEUE_DRAIN_MANUAL_DT'
   };
   var handlerFn = handlerMap[task];
   if (!handlerFn) {
@@ -18891,6 +18898,12 @@ function handleConfigureSystemAutomationTriggers(payload) {
       settingsUpdate['EXPIRY_REMINDER_FREQ'] = 'daily';
       settingsUpdate['EXPIRY_REMINDER_MANUAL_DT'] = '';
       label = 'Daily Plan Expiry Reminders (7/3/1-day & expiry day) enabled at 9:00 AM.';
+    } else if (task === 'emailQueueDrain') {
+      normalizedFreq = (frequency === 'every_15m') ? 'every_15m' : 'every_30m';
+      var qStepMins = (normalizedFreq === 'every_15m') ? 15 : 30;
+      settingsUpdate['EMAIL_QUEUE_DRAIN_FREQ'] = normalizedFreq;
+      settingsUpdate['EMAIL_QUEUE_DRAIN_MANUAL_DT'] = '';
+      label = 'Auto Email Queue Drain enabled (Runs every ' + qStepMins + ' minutes while preserving OTP quota reserve).';
     }
   } else {
     normalizedFreq = 'off';
@@ -18928,6 +18941,9 @@ function handleConfigureSystemAutomationTriggers(payload) {
         ScriptApp.newTrigger(handlerFn).timeBased().everyMinutes(stepMins).create();
       } else if (task === 'planExpiryReminders') {
         ScriptApp.newTrigger(handlerFn).timeBased().everyDays(1).atHour(9).create();
+      } else if (task === 'emailQueueDrain') {
+        var qMins = (normalizedFreq === 'every_15m') ? 15 : 30;
+        ScriptApp.newTrigger(handlerFn).timeBased().everyMinutes(qMins).create();
       }
     }
   } catch (err) {
@@ -18957,7 +18973,7 @@ function authorizeSystemAutomationTriggers() {
   try {
     var statusRes = handleGetSystemAutomationStatus({});
     var autos = (statusRes && statusRes.automations) || {};
-    var tasks = ['cloudBackup', 'testHistoryArchival', 'activityLogArchival', 'liveTestReminders'];
+    var tasks = ['cloudBackup', 'testHistoryArchival', 'activityLogArchival', 'liveTestReminders', 'planExpiryReminders', 'emailQueueDrain'];
     var synced = [];
     for (var i = 0; i < tasks.length; i++) {
       var tk = tasks[i];
@@ -18976,6 +18992,86 @@ function authorizeSystemAutomationTriggers() {
   } finally {
     if (isDirect) DbConnectionManager.close();
   }
+}
+
+// Free native Apps Script trigger: drains EMAIL_QUEUE every 30 min while keeping OTP/shipping reserve intact
+function runScheduledEmailQueueDrainTrigger() {
+  var isDirect = !DbConnectionManager._openedAt;
+  if (isDirect) DbConnectionManager.open();
+  var lock = null;
+  try {
+    lock = LockService.getScriptLock();
+    if (!lock.tryLock(8000)) return { success: false, message: 'Skipped: lock busy.' };
+    return handleProcessEmailQueueBatch({ _verifiedRole: 'superadmin', _verifiedUserId: 'SYSTEM_TRIGGER' });
+  } catch (err) {
+    Logger.log('runScheduledEmailQueueDrainTrigger error: ' + (err && err.message ? err.message : err));
+    return { success: false, message: String(err && err.message ? err.message : err) };
+  } finally {
+    try { if (lock) lock.releaseLock(); } catch (_rlErr) {}
+    if (isDirect) DbConnectionManager.close();
+  }
+}
+
+function setupEmailQueueDrainTrigger() {
+  var fnName = 'runScheduledEmailQueueDrainTrigger';
+  var existing = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < existing.length; i++) {
+    if (existing[i].getHandlerFunction() === fnName) {
+      ScriptApp.deleteTrigger(existing[i]);
+    }
+  }
+  ScriptApp.newTrigger(fnName).timeBased().everyMinutes(30).create();
+  upsertSettingsScalarMap({ 'EMAIL_QUEUE_DRAIN_FREQ': 'every_30m', 'EMAIL_QUEUE_DRAIN_MANUAL_DT': '' });
+  return { success: true, message: 'Installed 30-minute Email Queue Drain trigger (zero cost).' };
+}
+
+// Free native Apps Script trigger: monthly sanitized JSON snapshot saved to private Drive folder
+function runMonthlyDriveJsonBackupTrigger() {
+  var isDirect = !DbConnectionManager._openedAt;
+  if (isDirect) DbConnectionManager.open();
+  try {
+    var folderName = 'RP_Skill_JSON_Backups';
+    var folders = DriveApp.getFoldersByName(folderName);
+    var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+    var sensitiveKeys = /password|passhash|salt|otp|mfa|sessiontoken|secret|webhook|apikey|token/i;
+    var sheetNames = ['USERS', 'BOOKS', 'BOOK_ORDERS', 'FEE_LEDGER', 'BOOK_COUPONS', 'SETTINGS'];
+    var snapshot = { generatedAt: new Date().toISOString(), schemaVersion: BACKEND_SCHEMA_VERSION, sheets: {} };
+    for (var s = 0; s < sheetNames.length; s++) {
+      var nm = sheetNames[s];
+      var rows = getSheetData(nm) || [];
+      snapshot.sheets[nm] = rows.map(function(row) {
+        var clean = {};
+        for (var k in row) {
+          if (!Object.prototype.hasOwnProperty.call(row, k)) continue;
+          if (sensitiveKeys.test(k)) continue;
+          clean[k] = row[k];
+        }
+        return clean;
+      });
+    }
+    var fileName = 'rp-skill-sanitized-backup-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM') + '.json';
+    var blob = Utilities.newBlob(JSON.stringify(snapshot), 'application/json', fileName);
+    var file = folder.createFile(blob);
+    try { file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (_shErr) {}
+    return { success: true, fileId: file.getId(), fileName: fileName };
+  } catch (err) {
+    Logger.log('runMonthlyDriveJsonBackupTrigger error: ' + (err && err.message ? err.message : err));
+    return { success: false, message: String(err && err.message ? err.message : err) };
+  } finally {
+    if (isDirect) DbConnectionManager.close();
+  }
+}
+
+function setupMonthlyDriveJsonBackupTrigger() {
+  var fnName = 'runMonthlyDriveJsonBackupTrigger';
+  var existing = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < existing.length; i++) {
+    if (existing[i].getHandlerFunction() === fnName) {
+      ScriptApp.deleteTrigger(existing[i]);
+    }
+  }
+  ScriptApp.newTrigger(fnName).timeBased().onMonthDay(1).atHour(2).create();
+  return { success: true, message: 'Installed monthly sanitized JSON backup trigger to private Drive folder (zero cost).' };
 }
 
 // 2. Batch Fee Installment Ledger & Automated Receipt Generator

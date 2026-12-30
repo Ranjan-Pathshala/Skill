@@ -6,6 +6,12 @@
     <title>RP Skill | Ranjan Pathshala</title>
     <script>
       (function () {
+        try {
+          var saved = localStorage.getItem('rp_skill_theme');
+          if (saved === 'dark' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            document.documentElement.setAttribute('data-theme', 'dark');
+          }
+        } catch (_e) {}
         var loc = window.location;
         var host = (loc.hostname || '').toLowerCase();
         var parts = (loc.pathname || '/').split('/').filter(Boolean);
@@ -32,6 +38,12 @@
         text-align: center;
       }
       a { color: #2563eb; font-weight: 700; text-decoration: none; }
+      @media (prefers-color-scheme: dark) {
+        body { background: #0b1120; color: #f1f5f9; }
+        a { color: #60a5fa; }
+      }
+      html[data-theme="dark"] body { background: #0b1120; color: #f1f5f9; }
+      html[data-theme="dark"] a { color: #60a5fa; }
     </style>
   </head>
   <body>

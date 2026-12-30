@@ -41,6 +41,7 @@ export interface CourierPackingSlipOrderInput {
   userMobile?: string;
   UserMobile?: string;
   shippingAddress?: string;
+  ShippingAddress?: string;
   shippingCity?: string;
   shippingState?: string;
   shippingPincode?: string;
@@ -484,3 +485,394 @@ export function buildMonthlyBookDispatchReportCsv(
   return lines.join('\n');
 }
 
+export interface SoloPackingQueueSummary {
+  verifyPendingCount: number;
+  readyToPackCount: number;
+  digitalPendingCount: number;
+  shippedCount: number;
+  deliveredCount: number;
+  rtoCount: number;
+}
+
+function isPhysicalBookOrderRow(ord: MonthlyBookDispatchOrderRow): boolean {
+  const fmt = String(ord.formatChosen || ord.formatType || ord.FormatChosen || '').toLowerCase().trim();
+  return fmt === 'physical' || fmt === 'combo' || fmt === 'hardcopy';
+}
+
+export function summarizeSoloPackingQueue(orders: ReadonlyArray<MonthlyBookDispatchOrderRow> = []): SoloPackingQueueSummary {
+  let verifyPendingCount = 0;
+  let readyToPackCount = 0;
+  let digitalPendingCount = 0;
+  let shippedCount = 0;
+  let deliveredCount = 0;
+  let rtoCount = 0;
+
+  for (const ord of orders || []) {
+    const st = String(ord.status || ord.Status || '').toUpperCase().trim();
+    const isPhys = isPhysicalBookOrderRow(ord);
+    if (st === 'PENDING') {
+      verifyPendingCount += 1;
+      if (!isPhys) digitalPendingCount += 1;
+    } else if (st === 'APPROVED') {
+      if (isPhys) readyToPackCount += 1;
+    } else if (st === 'SHIPPED' || st === 'IN_TRANSIT') {
+      shippedCount += 1;
+    } else if (st === 'DELIVERED') {
+      deliveredCount += 1;
+    } else if (st === 'RTO' || st === 'RETURNED') {
+      rtoCount += 1;
+    }
+  }
+
+  return {
+    verifyPendingCount,
+    readyToPackCount,
+    digitalPendingCount,
+    shippedCount,
+    deliveredCount,
+    rtoCount,
+  };
+}
+
+export function extractUnshippedPhysicalOrders(
+  orders: ReadonlyArray<MonthlyBookDispatchOrderRow> = [],
+  opts: { includeShipped?: boolean } = {},
+): MonthlyBookDispatchOrderRow[] {
+  const includeShipped = Boolean(opts.includeShipped);
+  return (orders || []).filter((ord) => {
+    if (!isPhysicalBookOrderRow(ord)) return false;
+    const st = String(ord.status || ord.Status || '').toUpperCase().trim();
+    return st === 'APPROVED' || (includeShipped && st === 'SHIPPED');
+  });
+}
+
+export function buildSoloPackingChecklistText(
+  orders: ReadonlyArray<MonthlyBookDispatchOrderRow> = [],
+  studioLabel = 'RP Skill Dispatch Desk',
+): string {
+  const ready = extractUnshippedPhysicalOrders(orders, { includeShipped: false });
+  if (ready.length === 0) {
+    return `${studioLabel}: No approved unshipped physical book orders waiting to pack right now.`;
+  }
+  const lines = [
+    `${studioLabel} — Solo Packing Checklist (${ready.length} parcel${ready.length === 1 ? '' : 's'})`,
+    '',
+  ];
+  ready.forEach((o, idx) => {
+    const oid = String(o.orderId || o.OrderID || '-').trim();
+    const inv = String(o.invoiceNumber || o.InvoiceNo || '').trim();
+    const name = String(o.shippingName || o.userName || o.UserName || 'Student').trim();
+    const phone = String(o.shippingPhone || o.userMobile || o.UserMobile || '-').trim();
+    const addr = String(o.shippingAddress || '').trim();
+    const city = String(o.shippingCity || o.city || o.City || '').trim();
+    const pin = String(o.shippingPincode || o.pincode || o.Pincode || '').trim();
+    const title = String(o.bookTitle || o.BookTitle || 'Book').trim();
+    const fmt = String(o.formatChosen || o.formatType || 'physical').trim();
+    const courier = String(o.courierName || o.CourierName || o.courierPartner || '').trim();
+    const invTag = inv && inv !== '-' ? ` [${inv}]` : '';
+    const locParts = [addr, city, pin ? `PIN ${pin}` : ''].filter(Boolean).join(', ');
+    lines.push(`${idx + 1}. ${oid}${invTag} | ${name} (${phone})`);
+    lines.push(`   Book: ${title} (${fmt})${courier ? ` | Courier: ${courier}` : ''}`);
+    if (locParts) lines.push(`   Ship To: ${locParts}`);
+  });
+  return lines.join('\n');
+}
+
+export interface UpiPaymentUriInput {
+  upiId: string;
+  payeeName?: string;
+  amountInr: number;
+  note?: string;
+  orderId?: string;
+}
+
+export function buildUpiPaymentUri(input: UpiPaymentUriInput): string {
+  const pa = String(input?.upiId || '').trim();
+  if (!pa || !/^[a-zA-Z0-9._-]{2,128}@[a-zA-Z0-9.-]{2,64}$/.test(pa)) return '';
+  const amtNum = Number(input?.amountInr || 0);
+  if (!Number.isFinite(amtNum) || amtNum <= 0) return '';
+  const am = amtNum.toFixed(2);
+  const pn = String(input?.payeeName || 'RP Skill Ranjan Pathshala').trim().slice(0, 60);
+  const orderRef = String(input?.orderId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+  const rawNote = String(input?.note || (orderRef ? `RP Book Order ${orderRef}` : 'RP Skill Book Order')).trim().slice(0, 60);
+  const params = new URLSearchParams({
+    pa,
+    pn,
+    am,
+    cu: 'INR',
+    tn: rawNote,
+  });
+  if (orderRef) params.set('tr', orderRef);
+  return `upi://pay?${params.toString()}`;
+}
+
+export interface PincodeEtaEstimate {
+  valid: boolean;
+  zoneLabel: string;
+  etaText: string;
+  minDays: number;
+  maxDays: number;
+}
+
+const REMOTE_PIN_PREFIXES = ['19', '18', '737', '744', '78', '79', '194'];
+const HOME_ZONE_PREFIXES = ['80', '81', '82', '83', '84', '85'];
+const METRO_HUB_PREFIXES = ['11', '12', '20', '22', '30', '38', '40', '41', '50', '56', '60', '70', '75'];
+
+export function estimateDispatchEtaByPincode(rawPin: unknown): PincodeEtaEstimate {
+  const check = validateIndianPincode(rawPin);
+  if (!check.valid) {
+    return {
+      valid: false,
+      zoneLabel: 'Invalid PIN',
+      etaText: 'Enter a valid 6-digit Indian PIN code to see estimated delivery time.',
+      minDays: 0,
+      maxDays: 0,
+    };
+  }
+  const pin = check.normalized;
+  if (HOME_ZONE_PREFIXES.some((p) => pin.startsWith(p))) {
+    return {
+      valid: true,
+      zoneLabel: 'Bihar / Jharkhand Hub',
+      etaText: 'Est. Delivery: 2–4 working days after dispatch (India Post Speed Post / Local Courier).',
+      minDays: 2,
+      maxDays: 4,
+    };
+  }
+  if (REMOTE_PIN_PREFIXES.some((p) => pin.startsWith(p))) {
+    return {
+      valid: true,
+      zoneLabel: 'NE / Hill / Island Zone',
+      etaText: 'Est. Delivery: 5–8 working days after dispatch (India Post Speed Post recommended).',
+      minDays: 5,
+      maxDays: 8,
+    };
+  }
+  if (METRO_HUB_PREFIXES.some((p) => pin.startsWith(p))) {
+    return {
+      valid: true,
+      zoneLabel: 'Metro / Major Rail Hub',
+      etaText: 'Est. Delivery: 3–5 working days after dispatch.',
+      minDays: 3,
+      maxDays: 5,
+    };
+  }
+  return {
+    valid: true,
+    zoneLabel: 'Standard Pan-India',
+    etaText: 'Est. Delivery: 4–6 working days after dispatch.',
+    minDays: 4,
+    maxDays: 6,
+  };
+}
+
+export type BookStockLevel = 'in_stock' | 'low_stock' | 'out_of_stock';
+
+export interface BookStockStatus {
+  qty: number;
+  level: BookStockLevel;
+  badgeText: string;
+  outOfStockWithEbookNote: string;
+}
+
+export function computeBookStockStatus(stockRaw: unknown, lowThreshold = 5): BookStockStatus {
+  const qty = Math.max(0, Math.floor(Number(stockRaw ?? 0) || 0));
+  const threshold = Math.max(1, Math.floor(Number(lowThreshold) || 5));
+  if (qty <= 0) {
+    return {
+      qty: 0,
+      level: 'out_of_stock',
+      badgeText: 'Out of Stock (eBook Still Available)',
+      outOfStockWithEbookNote: 'Printed copies are currently sold out — digital eBook remains available for instant reading.',
+    };
+  }
+  if (qty <= threshold) {
+    return {
+      qty,
+      level: 'low_stock',
+      badgeText: `Low Stock (${qty} left)`,
+      outOfStockWithEbookNote: '',
+    };
+  }
+  return {
+    qty,
+    level: 'in_stock',
+    badgeText: `In Stock (${qty})`,
+    outOfStockWithEbookNote: '',
+  };
+}
+
+export type BookOrderRiskCode = 'REPEAT_RTO' | 'DUPLICATE_ADDRESS' | 'SHORT_ADDRESS' | 'INVALID_PIN';
+
+export interface BookOrderRiskFlag {
+  codes: BookOrderRiskCode[];
+  labels: string[];
+}
+
+function normalizeRiskPhone(raw: unknown): string {
+  const digits = String(raw ?? '').replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : '';
+}
+
+function normalizeRiskAddr(ord: MonthlyBookDispatchOrderRow): string {
+  const addr = String(ord.shippingAddress || ord.ShippingAddress || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const pin = String(ord.shippingPincode || ord.pincode || ord.Pincode || '').replace(/\D/g, '');
+  return addr.length >= 12 && pin.length === 6 ? `${addr}|${pin}` : '';
+}
+
+export function detectBookOrderRiskFlags(
+  orders: ReadonlyArray<MonthlyBookDispatchOrderRow> = [],
+): Record<string, BookOrderRiskFlag> {
+  const rtoPhones = new Set<string>();
+  const rtoEmails = new Set<string>();
+  const addrOwners = new Map<string, Set<string>>();
+
+  for (const ord of orders || []) {
+    const st = String(ord.status || ord.Status || '').toUpperCase().trim();
+    if (st === 'CANCELLED' || st === 'REJECTED') continue;
+    const phone = normalizeRiskPhone(ord.shippingPhone || ord.userMobile || ord.UserMobile);
+    const email = String((ord as Record<string, unknown>).userEmail || (ord as Record<string, unknown>).UserEmail || '').toLowerCase().trim();
+    const uidKey = email || phone || String(ord.orderId || ord.OrderID || '').trim();
+    if (st === 'RTO' || st === 'RETURNED') {
+      if (phone) rtoPhones.add(phone);
+      if (email) rtoEmails.add(email);
+    }
+    if (isPhysicalBookOrderRow(ord)) {
+      const addrSig = normalizeRiskAddr(ord);
+      if (addrSig && uidKey) {
+        if (!addrOwners.has(addrSig)) addrOwners.set(addrSig, new Set());
+        addrOwners.get(addrSig)!.add(uidKey);
+      }
+    }
+  }
+
+  const flagsByOrderId: Record<string, BookOrderRiskFlag> = {};
+  for (const ord of orders || []) {
+    const oid = String(ord.orderId || ord.OrderID || '').trim();
+    if (!oid) continue;
+    const st = String(ord.status || ord.Status || '').toUpperCase().trim();
+    if (st === 'CANCELLED' || st === 'REJECTED' || st === 'DELIVERED') continue;
+
+    const codes: BookOrderRiskCode[] = [];
+    const labels: string[] = [];
+    const phone = normalizeRiskPhone(ord.shippingPhone || ord.userMobile || ord.UserMobile);
+    const email = String((ord as Record<string, unknown>).userEmail || (ord as Record<string, unknown>).UserEmail || '').toLowerCase().trim();
+    const isPhys = isPhysicalBookOrderRow(ord);
+
+    if ((phone && rtoPhones.has(phone)) || (email && rtoEmails.has(email))) {
+      codes.push('REPEAT_RTO');
+      labels.push('Repeat RTO history');
+    }
+    if (isPhys) {
+      const rawAddr = String(ord.shippingAddress || ord.ShippingAddress || '').trim();
+      const pinCheck = validateIndianPincode(ord.shippingPincode || ord.pincode || ord.Pincode);
+      if (!pinCheck.valid) {
+        codes.push('INVALID_PIN');
+        labels.push('Invalid PIN');
+      }
+      if (rawAddr.length < 15) {
+        codes.push('SHORT_ADDRESS');
+        labels.push('Incomplete address');
+      }
+      const addrSig = normalizeRiskAddr(ord);
+      if (addrSig && (addrOwners.get(addrSig)?.size || 0) > 1) {
+        codes.push('DUPLICATE_ADDRESS');
+        labels.push('Duplicate address (diff users)');
+      }
+    }
+
+    if (codes.length > 0) {
+      flagsByOrderId[oid] = { codes, labels };
+    }
+  }
+  return flagsByOrderId;
+}
+
+export interface HalfPageSenderInfo {
+  instituteName?: string;
+  dispatchLabel?: string;
+  supportPhone?: string;
+  supportEmail?: string;
+}
+
+export function buildHalfPageInvoiceDispatchSheetHtml(
+  orders: ReadonlyArray<MonthlyBookDispatchOrderRow> = [],
+  senderInfo: HalfPageSenderInfo = {},
+): string {
+  const brand = String(senderInfo.instituteName || 'RP Skill | Ranjan Pathshala').trim();
+  const desk = String(senderInfo.dispatchLabel || 'Online Book Dispatch Desk (Prepaid · No COD)').trim();
+  const sPhone = String(senderInfo.supportPhone || '').trim();
+  const sEmail = String(senderInfo.supportEmail || '').trim();
+  const printDate = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+
+  const list = orders || [];
+  if (list.length === 0) {
+    return '<p class="rp-re-modal-note">No physical book orders ready for half-page Invoice + Dispatch Slip printing.</p>';
+  }
+
+  const cardHtml = (ord: MonthlyBookDispatchOrderRow): string => {
+    const oid = String(ord.orderId || ord.OrderID || 'BOOK-ORDER').trim();
+    const invNo = String(ord.invoiceNumber || ord.InvoiceNo || '-').trim();
+    const bookTitle = String(ord.bookTitle || ord.BookTitle || 'Printed Study Book').trim();
+    const fmtRaw = String(ord.formatChosen || ord.formatType || ord.FormatChosen || ord.FormatType || 'physical').toLowerCase();
+    const fmtLabel = fmtRaw === 'combo' ? 'Physical + eBook Combo' : 'Printed Hardcopy';
+    const recipient = String(ord.shippingName || ord.userName || ord.UserName || 'Student').trim();
+    const phone = String(ord.shippingPhone || ord.userMobile || ord.UserMobile || '').trim();
+    const addr = String(ord.shippingAddress || ord.ShippingAddress || '').trim();
+    const city = String(ord.shippingCity || ord.city || ord.City || '').trim();
+    const state = String(ord.shippingState || '').trim();
+    const pin = String(ord.shippingPincode || ord.pincode || ord.Pincode || '').trim();
+    const fullAddr = [addr, city, state].filter(Boolean).join(', ');
+    const courier = String(ord.courierName || ord.CourierName || ord.courierPartner || ord.CourierPartner || 'India Post / Courier').trim();
+    const awb = String(ord.trackingNumber || ord.TrackingNumber || 'Pending AWB').trim();
+    const amt = Math.max(0, Number(ord.amountPaid ?? ord.AmountPaid ?? ord.amount ?? ord.Amount ?? 0) || 0);
+    const payRef = String(ord.paymentRef || ord.PaymentRef || '-').trim();
+
+    return `
+      <div class="rp-halfpage-card">
+        <div class="rp-halfpage-col rp-halfpage-slip">
+          <div class="rp-hp-kicker">COURIER ADDRESS SLIP · PREPAID</div>
+          <div class="rp-hp-to">
+            <div class="rp-hp-label">TO (DELIVER TO)</div>
+            <div class="rp-hp-name">${escapePackingHtml(recipient)}</div>
+            <div class="rp-hp-addr">${escapePackingHtml(fullAddr || 'Address missing — verify before dispatch')}</div>
+            <div class="rp-hp-pin">PIN: <span class="mono-num">${escapePackingHtml(pin || '-')}</span>${phone ? ` · Ph: <span class="mono-num">${escapePackingHtml(phone)}</span>` : ''}</div>
+          </div>
+          <div class="rp-hp-from">
+            <div class="rp-hp-label">FROM (IF UNDELIVERED, RETURN TO)</div>
+            <strong>${escapePackingHtml(brand)}</strong> · ${escapePackingHtml(desk)}
+            ${sPhone || sEmail ? `<div>${escapePackingHtml([sPhone, sEmail].filter(Boolean).join(' · '))}</div>` : ''}
+          </div>
+          <div class="rp-hp-meta mono-num">
+            <span>Courier: <strong>${escapePackingHtml(courier)}</strong></span>
+            <span>AWB: <strong>${escapePackingHtml(awb)}</strong></span>
+          </div>
+        </div>
+        <div class="rp-halfpage-col rp-halfpage-invoice">
+          <div class="rp-hp-kicker">CASH MEMO / RECEIPT (NON-GST)</div>
+          <div class="rp-hp-inv-brand">${escapePackingHtml(brand)}</div>
+          <div class="rp-hp-inv-row"><span>Order ID</span><strong class="mono-num">${escapePackingHtml(oid)}</strong></div>
+          <div class="rp-hp-inv-row"><span>Invoice No</span><strong class="mono-num">${escapePackingHtml(invNo)}</strong></div>
+          <div class="rp-hp-inv-row"><span>Date</span><span>${escapePackingHtml(printDate)}</span></div>
+          <div class="rp-hp-inv-row"><span>UTR / Ref</span><span class="mono-num">${escapePackingHtml(payRef)}</span></div>
+          <div class="rp-hp-inv-item">
+            <div><strong>${escapePackingHtml(bookTitle)}</strong></div>
+            <div>${escapePackingHtml(fmtLabel)} × 1</div>
+          </div>
+          <div class="rp-hp-inv-total mono-num">
+            <span>Total Paid (Prepaid)</span>
+            <strong>₹${escapePackingHtml(amt)}</strong>
+          </div>
+          <div class="rp-hp-foot">Printed Books · Handle With Care · Do Not Fold</div>
+        </div>
+      </div>
+    `;
+  };
+
+  const pages: string[] = [];
+  for (let i = 0; i < list.length; i += 2) {
+    const pair = list.slice(i, i + 2).map(cardHtml).join('');
+    pages.push(`<div class="rp-halfpage-pair">${pair}</div>`);
+  }
+  return `<div class="rp-halfpage-sheet">${pages.join('')}</div>`;
+}
