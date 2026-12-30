@@ -15,6 +15,12 @@
     "src/core/modalFocusTrap.ts",
     "src/utils/safeHtml.ts",
     "src/utils/commandPaletteAndHealth.ts",
-    "src/features/portalPowerUpgrades2026.ts"
+    "src/utils/bookShipping.ts",
+    "src/utils/youtubeProbe.ts",
+    "src/utils/mediaDom.ts",
+    "src/utils/cbtStorageKeys.ts",
+    "src/utils/studentOpsPolish.ts",
+    "src/features/portalPowerUpgrades2026.ts",
+    "src/features/completeOpsPack.ts"
   ]
 }

@@ -46,11 +46,16 @@ import {
   buildUpiPaymentUri,
   estimateDispatchEtaByPincode,
   detectBookOrderRiskFlags,
-  buildCourierTrackingUrl
+  buildCourierTrackingUrl,
+  computeMultiBookCartSummary,
+  estimateBookReorderInsights,
+  buildBookBundlePresets
 } from '../utils/bookShipping.ts';
 import { escapeJsSingleQuoteArg } from '../utils/htmlSafe.ts';
 import { computeBookOrderTimeline } from '../utils/uxEnhancements.ts';
 import { slicePaginatedRows, validateUpiPaymentProofPrecheck } from '../utils/institutePack2026.ts';
+import { saveTabFilterPref, loadTabFilterPref } from '../utils/studentOpsPolish.ts';
+import { attachModalFocusTrap } from '../core/modalFocusTrap.ts';
 
 const BOOK_WISHLIST_STORAGE_KEY = 'rp_book_wishlist_v1';
 let _bookCheckoutProofFileMeta = null;
@@ -213,6 +218,7 @@ export function normalizeBookRecord(raw = {}) {
     virtualValidityDays: virtualValidityMode === 'DAYS' ? virtualValidityDays : 0,
     virtualValidityDate: virtualValidityMode === 'DATE' ? virtualValidityDate : '',
     stockQty,
+    weightGrams: Math.max(0, Math.min(10000, parseInt(String(raw.weightGrams ?? raw.WeightGrams ?? 0), 10) || 0)),
     avgRating: Math.max(0, Math.min(5, Number(raw.avgRating ?? raw.AvgRating ?? 0) || 0)),
     reviewCount: Math.max(0, parseInt(String(raw.reviewCount ?? raw.ReviewCount ?? 0), 10) || 0),
     isActive: activeFlag
@@ -620,6 +626,32 @@ export function renderBookStoreGrid() {
     restockBanner.style.display = 'none';
   }
 
+  // Quick Printed Book Bundle Presets (1-tap -> combined cart)
+  const bundleStripId = 'rp-book-bundles-strip';
+  let bundleStrip = document.getElementById(bundleStripId);
+  const bundlePresets = buildBookBundlePresets(_bookStoreCatalogCache);
+  if (bundlePresets.length > 0 && grid.parentElement) {
+    if (!bundleStrip) {
+      bundleStrip = document.createElement('div');
+      bundleStrip.id = bundleStripId;
+      bundleStrip.className = 'rp-bundle-strip';
+      grid.parentElement.insertBefore(bundleStrip, grid);
+    }
+    bundleStrip.style.display = 'flex';
+    bundleStrip.innerHTML = bundlePresets.map((p) => `
+      <div class="rp-bundle-card">
+        <div class="rp-bundle-copy">
+          <strong><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i> ${escapeHtml(p.label)}</strong>
+          <span>${escapeHtml(p.subtitle)}</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.addBookBundleToCart && window.addBookBundleToCart('${escapeJsSingleQuoteArg(p.id)}')">
+          + Add Set (₹${formatInr(p.totalInr)})
+        </button>
+      </div>`).join('');
+  } else if (bundleStrip) {
+    bundleStrip.style.display = 'none';
+  }
+
   const searchInputEl = document.getElementById('books-search-input');
   const searchClearBtn = document.getElementById('books-search-clear-btn');
   const rawQuery = String(searchInputEl?.value || '');
@@ -768,12 +800,13 @@ export function renderBookStoreGrid() {
                 })()
               : `<button type="button" class="btn ${buyDisabled ? 'btn-secondary rp-book-unavailable-btn' : 'btn-primary'} btn-sm" style="flex:1;" ${buyDisabled ? 'disabled aria-disabled="true"' : ''} onclick="openBookCheckoutModal('${safeBid}')">
               <i class="fa-solid ${buyDisabled ? 'fa-ban' : 'fa-cart-shopping'}"></i> ${escapeHtml(buyLabel)}
-            </button>`
+            </button>${!buyDisabled ? `<button type="button" class="btn btn-secondary btn-sm rp-add-cart-btn" title="Add to combined cart" aria-label="Add ${escapeHtml(b.title || 'book')} to cart" onclick="window.addBookToCart && window.addBookToCart('${safeBid}')"><i class="fa-solid fa-cart-plus" aria-hidden="true"></i></button>` : ''}`
           ) : ''}
         </div>
       </article>`;
   })).join('');
   });
+  if (typeof window.syncBookCartBadge === 'function') window.syncBookCartBadge();
 }
 
 export function renderMyBookOrdersList() {
@@ -2086,6 +2119,8 @@ export function resetAdminBookForm() {
   if (valDaysEl) valDaysEl.value = '';
   const valDateEl = document.getElementById('admin-book-virtual-validity-date');
   if (valDateEl) valDateEl.value = '';
+  const weightEl = document.getElementById('admin-book-weight-grams');
+  if (weightEl) weightEl.value = '';
   const btn = document.getElementById('admin-book-save-btn');
   if (btn) btn.innerHTML = '<i class="fa-solid fa-plus-circle"></i> Save Book to Store';
   toggleAdminBookFormatFields();
@@ -2120,6 +2155,26 @@ export function filterAdminBooksCatalog() {
     } else {
       lowStockMount.style.display = 'none';
       lowStockMount.innerHTML = '';
+    }
+    // Live Reorder Velocity Estimator panel powered by estimateBookReorderInsights
+    let reorderEl = document.getElementById('admin-books-reorder-panel');
+    const insights = estimateBookReorderInsights(_adminBooksList, _adminBookOrdersList, 30);
+    const interesting = insights.filter((r) => r.status !== 'OK' || r.soldInWindow > 0).slice(0, 6);
+    if (interesting.length > 0) {
+      if (!reorderEl) {
+        reorderEl = document.createElement('div');
+        reorderEl.id = 'admin-books-reorder-panel';
+        reorderEl.className = 'rp-reorder-panel';
+        lowStockMount.insertAdjacentElement('afterend', reorderEl);
+      }
+      reorderEl.innerHTML = `<div class="rp-reorder-head"><strong>30-Day Reorder Estimator</strong><span>Based on recent physical &amp; combo orders</span></div>
+        <div class="rp-reorder-grid">${interesting.map((it) => {
+          const cls = it.status === 'URGENT' ? 'is-urgent' : (it.status === 'SOON' ? 'is-soon' : 'is-ok');
+          const etaTxt = it.daysLeft !== null ? `~${it.daysLeft}d left` : 'Low velocity';
+          return `<div class="rp-reorder-chip ${cls}"><strong>${escapeHtml(it.title)}</strong><span>${it.stockQty} in stock · ${it.soldInWindow} sold/30d · ${escapeHtml(etaTxt)}</span></div>`;
+        }).join('')}</div>`;
+    } else if (reorderEl) {
+      reorderEl.remove();
     }
   }
 
@@ -2900,6 +2955,7 @@ export function editAdminBook(bookId) {
   setVal('admin-book-virtual-validity-days', b.virtualValidityDays > 0 ? String(b.virtualValidityDays) : '');
   setVal('admin-book-virtual-validity-date', b.virtualValidityDate || '');
   setVal('admin-book-stock-qty', String(b.stockQty));
+  setVal('admin-book-weight-grams', b.weightGrams > 0 ? String(b.weightGrams) : '');
   setVal('admin-book-is-active', b.isActive ? 'YES' : 'NO');
   toggleAdminBookFormatFields();
   updateAdminBookCoverPreview();
@@ -2946,6 +3002,7 @@ export async function handleSaveAdminBook() {
     virtualValidityDays,
     virtualValidityDate,
     stockQty: Number(document.getElementById('admin-book-stock-qty')?.value || 0),
+    weightGrams: Math.max(0, Math.min(10000, parseInt(String(document.getElementById('admin-book-weight-grams')?.value || '0'), 10) || 0)),
     isActive: isActStr,
     active: isActStr !== 'NO'
   };
@@ -3112,5 +3169,318 @@ if (typeof window !== 'undefined') {
       });
     });
     document.body.appendChild(modal);
+  };
+
+  // Multi-Book Cart (localStorage + Combined Single-UTR Checkout -> submitBookCartOrder)
+  const BOOK_CART_STORAGE_KEY = 'rp_book_cart_v1';
+  const loadBookCart = () => {
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(BOOK_CART_STORAGE_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed.filter((x) => x && x.bookId) : [];
+    } catch { return []; }
+  };
+  const saveBookCart = (items) => {
+    try { window.localStorage.setItem(BOOK_CART_STORAGE_KEY, JSON.stringify(items.slice(0, 10))); } catch {}
+    if (typeof window.syncBookCartBadge === 'function') window.syncBookCartBadge();
+  };
+  const calcBookUnitPrice = (book, fmt) => {
+    const pp = Math.max(0, Number(book.physicalPrice || 0) || 0);
+    const vp = Math.max(0, Number(book.virtualPrice || 0) || 0);
+    if (fmt === 'physical') return pp;
+    if (fmt === 'virtual') return vp;
+    const sub = Math.round((pp + vp) * 100) / 100;
+    const disc = (pp > 0 && vp > 0) ? Math.round(sub * 0.15 * 100) / 100 : 0;
+    return Math.max(0, Math.round((sub - disc) * 100) / 100);
+  };
+
+  window.syncBookCartBadge = () => {
+    const items = loadBookCart();
+    const count = items.reduce((s, it) => s + Math.max(1, Number(it.qty || 1)), 0);
+    const heroRight = document.querySelector('#view-books .rp-books-hero .rp-books-hero-right');
+    if (heroRight) {
+      let btn = document.getElementById('rp-books-cart-btn');
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.id = 'rp-books-cart-btn';
+        btn.type = 'button';
+        btn.className = 'btn btn-secondary btn-sm rp-public-track-btn';
+        btn.addEventListener('click', () => window.openBookCartModal && window.openBookCartModal());
+        heroRight.insertBefore(btn, heroRight.firstChild);
+      }
+      btn.innerHTML = `<i class="fa-solid fa-bag-shopping" aria-hidden="true"></i> Cart (${count})`;
+    }
+    // Restore persisted Book Store filters once per render cycle
+    const catSel = document.getElementById('books-category-filter');
+    const sortSel = document.getElementById('books-sort-select');
+    if (catSel && !catSel.dataset.rpPrefBound) {
+      catSel.dataset.rpPrefBound = '1';
+      const savedCat = loadTabFilterPref('books', 'category', 'all');
+      if (savedCat && Array.from(catSel.options).some((o) => o.value === savedCat)) catSel.value = savedCat;
+      catSel.addEventListener('change', () => saveTabFilterPref('books', 'category', catSel.value));
+    }
+    if (sortSel && !sortSel.dataset.rpPrefBound) {
+      sortSel.dataset.rpPrefBound = '1';
+      const savedSort = loadTabFilterPref('books', 'sort', 'recommended');
+      if (savedSort && Array.from(sortSel.options).some((o) => o.value === savedSort)) sortSel.value = savedSort;
+      sortSel.addEventListener('change', () => saveTabFilterPref('books', 'sort', sortSel.value));
+    }
+  };
+
+  window.addBookToCart = (bookId) => {
+    const id = String(bookId || '').trim();
+    const book = (_bookStoreCatalogCache || portalState.booksCatalog || []).find((x) => String(x.bookId || '').trim() === id);
+    if (!book) return showToast('Book not found in catalog.', 'warning');
+    const hasPhys = book.formatType !== 'virtual' && Number(book.stockQty || 0) > 0;
+    const hasVirt = book.formatType !== 'physical' && book.virtualAvailable !== false;
+    const defaultFmt = (hasPhys && hasVirt && book.formatType === 'both') ? 'combo' : (hasPhys ? 'physical' : (hasVirt ? 'virtual' : ''));
+    if (!defaultFmt) return showToast('No format available to add right now.', 'warning');
+    const cart = loadBookCart();
+    const existing = cart.find((x) => x.bookId === id && x.formatType === defaultFmt);
+    if (existing) existing.qty = Math.min(10, Number(existing.qty || 1) + 1);
+    else cart.push({ bookId: id, title: book.title, formatType: defaultFmt, unitPriceInr: calcBookUnitPrice(book, defaultFmt), qty: 1 });
+    saveBookCart(cart);
+    showToast(`Added "${book.title}" to cart!`, 'success');
+  };
+
+  window.addBookBundleToCart = (presetId) => {
+    const presets = buildBookBundlePresets(_bookStoreCatalogCache || portalState.booksCatalog || []);
+    const match = presets.find((p) => p.id === presetId);
+    if (!match || !match.items.length) return showToast('Bundle preset is no longer available.', 'warning');
+    const cart = loadBookCart();
+    for (const pit of match.items) {
+      const existing = cart.find((x) => x.bookId === pit.bookId && x.formatType === pit.formatType);
+      if (existing) existing.qty = Math.min(10, Number(existing.qty || 1) + 1);
+      else cart.push({ bookId: pit.bookId, title: pit.title, formatType: pit.formatType, unitPriceInr: pit.unitPriceInr, qty: 1 });
+    }
+    saveBookCart(cart);
+    showToast(`Added "${match.label}" to your combined cart!`, 'success');
+    if (typeof window.openBookCartModal === 'function') window.openBookCartModal();
+  };
+
+  window.openBookCartModal = () => {
+    document.getElementById('rp-book-cart-modal')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'rp-book-cart-modal';
+    modal.className = 'rp-re-modal-backdrop';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Multi-Book Cart Checkout');
+    let detachTrap = null;
+    let appliedCartCoupon = '';
+    let appliedCartDiscount = 0;
+    let couponStatusMsg = '';
+    let couponStatusGood = false;
+    let draftAddr = '';
+    let draftCity = '';
+    let draftPin = '';
+    let draftUtr = '';
+    let draftCoupon = '';
+    const captureDrafts = () => {
+      const a = modal.querySelector('#rp-cart-addr');
+      const c = modal.querySelector('#rp-cart-city');
+      const p = modal.querySelector('#rp-cart-pin');
+      const u = modal.querySelector('#rp-cart-utr');
+      const cp = modal.querySelector('#rp-cart-coupon');
+      if (a) draftAddr = a.value;
+      if (c) draftCity = c.value;
+      if (p) draftPin = p.value;
+      if (u) draftUtr = u.value;
+      if (cp) draftCoupon = cp.value;
+    };
+    const closeCart = () => {
+      document.removeEventListener('keydown', onCartEsc);
+      if (typeof detachTrap === 'function') detachTrap();
+      modal.remove();
+    };
+    const onCartEsc = (e) => { if (e.key === 'Escape') closeCart(); };
+    document.addEventListener('keydown', onCartEsc);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeCart(); });
+
+    const getBookFormatsForCart = (bookId, curFmt) => {
+      const live = (_bookStoreCatalogCache || portalState.booksCatalog || []).find((x) => String(x.bookId || '').trim() === String(bookId || '').trim());
+      if (!live) return [{ key: curFmt || 'physical', label: curFmt || 'physical' }];
+      const opts = [];
+      if (live.formatType !== 'virtual' && Number(live.stockQty || 0) > 0) {
+        opts.push({ key: 'physical', label: `Physical · ₹${formatInr(calcBookUnitPrice(live, 'physical'))}` });
+      }
+      if (live.formatType !== 'physical' && live.virtualAvailable !== false) {
+        opts.push({ key: 'virtual', label: `eBook · ₹${formatInr(calcBookUnitPrice(live, 'virtual'))}` });
+      }
+      if (live.formatType === 'both' && Number(live.stockQty || 0) > 0 && live.virtualAvailable !== false) {
+        opts.push({ key: 'combo', label: `Combo · ₹${formatInr(calcBookUnitPrice(live, 'combo'))}` });
+      }
+      if (!opts.length) opts.push({ key: curFmt || 'physical', label: curFmt || 'physical' });
+      return opts;
+    };
+
+    const renderBody = () => {
+      const items = loadBookCart();
+      const summary = computeMultiBookCartSummary(items);
+      const effectiveDiscount = Math.min(summary.subtotalInr, appliedCartDiscount);
+      const payableAfterCoupon = Math.max(0, Math.round((summary.totalPayableInr - effectiveDiscount) * 100) / 100);
+      const feeCfg = typeof getResolvedFeeConfig === 'function' ? getResolvedFeeConfig() : {};
+      const upiId = String(feeCfg?.upiId || feeCfg?.UPI_ID || '').trim();
+      const upiUri = upiId && payableAfterCoupon > 0
+        ? buildUpiPaymentUri({ upiId, amountInr: payableAfterCoupon, note: summary.orderNote })
+        : '';
+      const needsShip = summary.physicalParcelCount > 0;
+      modal.innerHTML = `<div class="rp-re-modal-card rp-halfpage-modal-card">
+        <div class="rp-re-modal-head">
+          <div><span class="rp-re-modal-kicker">Single Parcel · Single UTR</span><h3>Multi-Book Cart (${summary.itemCount})</h3></div>
+          <button type="button" class="rp-re-modal-close" aria-label="Close cart">&times;</button>
+        </div>
+        <div class="rp-halfpage-sheet">
+          ${items.length === 0 ? `<p class="rp-re-modal-note">Your cart is empty. Tap the <strong>+</strong> cart icon on any book card to combine multiple titles into one order.</p>` : `
+            <div class="rp-cart-list">
+              ${items.map((it, idx) => {
+                const fmtOpts = getBookFormatsForCart(it.bookId, it.formatType);
+                return `<div class="rp-cart-row">
+                  <div style="min-width:0; flex:1;">
+                    <strong>${escapeHtml(it.title)}</strong>
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:4px; font-size:11px; color:var(--text-muted);">
+                      <select class="form-control rp-cart-fmt-select" data-cart-fmt="${idx}" aria-label="Format for ${escapeHtml(it.title)}">
+                        ${fmtOpts.map((fo) => `<option value="${escapeHtml(fo.key)}" ${fo.key === it.formatType ? 'selected' : ''}>${escapeHtml(fo.label)}</option>`).join('')}
+                      </select>
+                      <span class="mono-num">₹${formatInr(it.unitPriceInr)} each</span>
+                    </div>
+                  </div>
+                  <div class="rp-cart-qty-wrap">
+                    <button type="button" class="btn btn-secondary btn-sm" data-cart-dec="${idx}" aria-label="Decrease quantity">-</button>
+                    <span class="mono-num">${it.qty}</span>
+                    <button type="button" class="btn btn-secondary btn-sm" data-cart-inc="${idx}" aria-label="Increase quantity">+</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-cart-rm="${idx}" aria-label="Remove item">&times;</button>
+                  </div>
+                </div>`;
+              }).join('')}
+            </div>
+            <div class="rp-cart-coupon-row">
+              <input id="rp-cart-coupon" class="form-control" placeholder="Coupon code (optional)" value="${escapeHtml(draftCoupon || appliedCartCoupon)}" autocomplete="off" />
+              <button type="button" class="btn btn-secondary btn-sm" id="rp-cart-apply-coupon">Apply</button>
+            </div>
+            ${couponStatusMsg ? `<div class="rp-inline-ops-hint ${couponStatusGood ? 'is-good' : 'is-bad'}" style="margin-bottom:6px;">${escapeHtml(couponStatusMsg)}</div>` : ''}
+            <div class="rp-cart-summary mono-num">
+              <div>Subtotal: <strong>₹${formatInr(summary.subtotalInr)}</strong>${effectiveDiscount > 0 ? ` · Coupon (${escapeHtml(appliedCartCoupon)}): <strong style="color:#059669;">-₹${formatInr(effectiveDiscount)}</strong>` : ''} · Shipping: <strong>₹${formatInr(summary.shippingFeeInr)}</strong> · Total: <strong>₹${formatInr(payableAfterCoupon)}</strong></div>
+              ${summary.combinedSavingsHint ? `<div style="font-size:11px; color:#059669; margin-top:3px;">${escapeHtml(summary.combinedSavingsHint)}</div>` : ''}
+            </div>
+            ${needsShip ? `<div class="rp-cart-ship-grid">
+              <input id="rp-cart-addr" class="form-control" placeholder="Full delivery address (house, road, landmark)" value="${escapeHtml(draftAddr)}" />
+              <input id="rp-cart-city" class="form-control" placeholder="City / District" value="${escapeHtml(draftCity)}" />
+              <input id="rp-cart-pin" class="form-control" maxlength="6" inputmode="numeric" placeholder="6-digit PIN code" value="${escapeHtml(draftPin)}" />
+              <div id="rp-cart-pin-eta" class="rp-inline-ops-hint"></div>
+            </div>` : ''}
+            ${payableAfterCoupon > 0 ? `<div class="rp-cart-pay-row">
+              <input id="rp-cart-utr" class="form-control" placeholder="12-digit UPI UTR / Payment Ref" value="${escapeHtml(draftUtr)}" />
+              ${upiUri ? `<a href="${escapeHtml(upiUri)}" class="btn btn-secondary btn-sm">Pay in UPI App</a>` : ''}
+            </div>` : ''}
+          `}
+        </div>
+        ${items.length > 0 ? `<div class="rp-re-modal-foot">
+          <button type="button" class="btn btn-secondary btn-sm" id="rp-cart-clear">Clear Cart</button>
+          <button type="button" class="btn btn-primary btn-sm" id="rp-cart-submit">Place Combined Order (₹${formatInr(payableAfterCoupon)})</button>
+        </div>` : ''}
+      </div>`;
+      modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeCart);
+      modal.querySelectorAll('[data-cart-fmt]').forEach((sel) => sel.addEventListener('change', () => {
+        captureDrafts();
+        const list = loadBookCart();
+        const i = Number(sel.getAttribute('data-cart-fmt'));
+        const nextFmt = String(sel.value || '').toLowerCase().trim();
+        if (list[i] && (nextFmt === 'physical' || nextFmt === 'virtual' || nextFmt === 'combo')) {
+          const live = (_bookStoreCatalogCache || portalState.booksCatalog || []).find((x) => String(x.bookId || '').trim() === String(list[i].bookId || '').trim());
+          list[i].formatType = nextFmt;
+          if (live) list[i].unitPriceInr = calcBookUnitPrice(live, nextFmt);
+          appliedCartCoupon = '';
+          appliedCartDiscount = 0;
+          couponStatusMsg = '';
+          saveBookCart(list);
+          renderBody();
+        }
+      }));
+      modal.querySelectorAll('[data-cart-dec]').forEach((b) => b.addEventListener('click', () => {
+        captureDrafts();
+        const list = loadBookCart(); const i = Number(b.getAttribute('data-cart-dec'));
+        if (list[i]) { list[i].qty = Math.max(1, (list[i].qty || 1) - 1); appliedCartDiscount = 0; appliedCartCoupon = ''; couponStatusMsg = ''; saveBookCart(list); renderBody(); }
+      }));
+      modal.querySelectorAll('[data-cart-inc]').forEach((b) => b.addEventListener('click', () => {
+        captureDrafts();
+        const list = loadBookCart(); const i = Number(b.getAttribute('data-cart-inc'));
+        if (list[i]) { list[i].qty = Math.min(10, (list[i].qty || 1) + 1); appliedCartDiscount = 0; appliedCartCoupon = ''; couponStatusMsg = ''; saveBookCart(list); renderBody(); }
+      }));
+      modal.querySelectorAll('[data-cart-rm]').forEach((b) => b.addEventListener('click', () => {
+        captureDrafts();
+        const list = loadBookCart(); list.splice(Number(b.getAttribute('data-cart-rm')), 1); appliedCartDiscount = 0; appliedCartCoupon = ''; couponStatusMsg = ''; saveBookCart(list); renderBody();
+      }));
+      modal.querySelector('#rp-cart-clear')?.addEventListener('click', () => {
+        appliedCartCoupon = ''; appliedCartDiscount = 0; couponStatusMsg = ''; draftCoupon = '';
+        saveBookCart([]); renderBody();
+      });
+      modal.querySelector('#rp-cart-apply-coupon')?.addEventListener('click', async () => {
+        captureDrafts();
+        const code = String(draftCoupon || '').trim().toUpperCase();
+        if (!code) {
+          appliedCartCoupon = ''; appliedCartDiscount = 0; couponStatusMsg = 'Enter a coupon code first.'; couponStatusGood = false; renderBody(); return;
+        }
+        const latestItems = loadBookCart();
+        const latestSummary = computeMultiBookCartSummary(latestItems);
+        const combinedFmt = (latestSummary.physicalParcelCount > 0 && latestItems.some((x) => x.formatType !== 'physical'))
+          ? 'combo'
+          : (latestSummary.physicalParcelCount > 0 ? 'physical' : 'virtual');
+        const res = await apiCall('validateBookCoupon', {
+          couponCode: code,
+          bookId: latestItems.length === 1 ? latestItems[0].bookId : 'CART',
+          baseAmount: latestSummary.subtotalInr,
+          formatType: combinedFmt,
+        }, true);
+        if (res && res.valid) {
+          appliedCartCoupon = res.code || code;
+          appliedCartDiscount = Math.max(0, Number(res.discountAmount || 0) || 0);
+          couponStatusMsg = res.message || `Coupon ${appliedCartCoupon} applied!`;
+          couponStatusGood = true;
+        } else {
+          appliedCartCoupon = '';
+          appliedCartDiscount = 0;
+          couponStatusMsg = (res && res.message) || 'Coupon could not be applied to this cart.';
+          couponStatusGood = false;
+        }
+        renderBody();
+      });
+      const pinInp = modal.querySelector('#rp-cart-pin');
+      const etaEl = modal.querySelector('#rp-cart-pin-eta');
+      if (pinInp && etaEl) {
+        const updateEta = () => {
+          const eta = estimateDispatchEtaByPincode(pinInp.value);
+          etaEl.textContent = pinInp.value.trim().length >= 6 ? `${eta.zoneLabel}: ${eta.etaText}` : '';
+          etaEl.className = eta.valid ? 'rp-inline-ops-hint is-good' : 'rp-inline-ops-hint is-bad';
+        };
+        pinInp.addEventListener('input', updateEta);
+        if (pinInp.value.trim().length >= 6) updateEta();
+      }
+      modal.querySelector('#rp-cart-submit')?.addEventListener('click', async () => {
+        captureDrafts();
+        const latest = loadBookCart();
+        const couponToSend = String(appliedCartCoupon || draftCoupon || '').trim().toUpperCase();
+        const payload = {
+          items: latest.map((x) => ({ bookId: x.bookId, formatType: x.formatType, qty: x.qty })),
+          couponCode: couponToSend || undefined,
+          shippingAddress: String(draftAddr || '').trim(),
+          city: String(draftCity || '').trim(),
+          pincode: String(draftPin || '').trim(),
+          paymentRef: String(draftUtr || '').trim(),
+        };
+        const res = await apiCall('submitBookCartOrder', payload);
+        if (res && res.success) {
+          saveBookCart([]);
+          closeCart();
+          showToast(res.message || 'Combined cart order submitted!', 'success');
+          if (typeof loadAndRenderBookStore === 'function') loadAndRenderBookStore(true);
+        } else {
+          showToast((res && res.message) || 'Could not submit cart order.', 'error');
+        }
+      });
+    };
+
+    renderBody();
+    document.body.appendChild(modal);
+    detachTrap = attachModalFocusTrap(modal);
   };
 }

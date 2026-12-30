@@ -402,6 +402,7 @@ var WRITE_ACTIONS = {
   'saveBookCoupons': true,
   'deleteBook': true,
   'submitBookOrder': true,
+  'submitBookCartOrder': true,
   'updateBookOrderStatus': true,
   'bulkPromoteBatchUsers': true,
   'saveBookOrderTracking': true,
@@ -705,7 +706,9 @@ function dispatchPortalAction(action, payload) {
       'getTeamAccountabilitySummary': true,
       'getAdmissionLeads': true,
       'updateAdmissionLeadStatus': true,
-      'cleanupOldVerifiedProofs': true
+      'cleanupOldVerifiedProofs': true,
+      'getBackendDiagErrors': true,
+      'clearBackendDiagErrors': true
     };
     var SUPERADMIN_ONLY_ACTIONS = {
       'createSpreadsheetBackup': true,
@@ -733,7 +736,9 @@ function dispatchPortalAction(action, payload) {
       'resolveOverdueStaffShift': true,
       'getTeamAccountabilitySummary': true,
       'emptyServerTrashBin': true,
-      'cleanupOldVerifiedProofs': true
+      'cleanupOldVerifiedProofs': true,
+      'getBackendDiagErrors': true,
+      'clearBackendDiagErrors': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
       'updateProfile': true,
@@ -761,6 +766,7 @@ function dispatchPortalAction(action, payload) {
       'saveExamDraft': true,
       'clearExamDraft': true,
       'submitBookOrder': true,
+      'submitBookCartOrder': true,
       'requestBookRefund': true,
       'saveBookReview': true,
       'getBookReviews': true,
@@ -1358,6 +1364,18 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'getBlockedPinZones':
         response = handleGetBlockedPinZones();
+        break;
+      case 'lookupBookOrderTrackingPublic':
+        response = handleLookupBookOrderTrackingPublic(payload);
+        break;
+      case 'submitBookCartOrder':
+        response = handleSubmitBookCartOrder(payload);
+        break;
+      case 'getBackendDiagErrors':
+        response = handleGetBackendDiagErrors(payload);
+        break;
+      case 'clearBackendDiagErrors':
+        response = handleClearBackendDiagErrors(payload);
         break;
       case 'saveBlockedPinZones':
         response = handleSaveBlockedPinZones(payload);
@@ -2786,14 +2804,14 @@ var SHEET_SCHEMAS = {
     'BookID', 'Title', 'Author', 'Category', 'Description', 'CoverUrl',
     'FormatType', 'PhysicalPrice', 'VirtualPrice', 'VirtualPdfUrl', 'VirtualAvailable', 'VirtualDownloadable',
     'VirtualValidityMode', 'VirtualValidityDays', 'VirtualValidityDate',
-    'StockQty', 'Active', 'CreatedAt', 'UpdatedAt'
+    'StockQty', 'Active', 'CreatedAt', 'UpdatedAt', 'WeightGrams'
   ],
   'BOOK_ORDERS': [
     'OrderID', 'UserID', 'UserName', 'UserEmail', 'UserMobile', 'BookID', 'BookTitle',
     'FormatChosen', 'AmountPaid', 'PaymentRef', 'ShippingAddress', 'City', 'Pincode',
     'Status', 'AdminNote', 'CreatedAt', 'UpdatedAt', 'CouponCode', 'DiscountAmount', 'ValidUntil',
     'CourierPartner', 'TrackingNumber', 'RefundStatus', 'RefundReason', 'RefundNote', 'InvoiceNo',
-    'PaymentProofUrl', 'PackingProofUrl'
+    'PaymentProofUrl', 'PackingProofUrl', 'ItemsJSON'
   ],
   'BOOK_REVIEWS': [
     'ReviewID', 'BookID', 'UserID', 'UserName', 'Rating', 'Comment', 'VerifiedBuyer', 'CreatedAt'
@@ -18738,7 +18756,8 @@ function handleGetSystemAutomationStatus(payload) {
     testHistoryArchival: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '', savedInSheets: false, triggerActive: false },
     activityLogArchival: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '', savedInSheets: false, triggerActive: false },
     liveTestReminders: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '', savedInSheets: false, triggerActive: false },
-    planExpiryReminders: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '', savedInSheets: false, triggerActive: false }
+    planExpiryReminders: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '', savedInSheets: false, triggerActive: false },
+    emailQueueDrain: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '', savedInSheets: false, triggerActive: false }
   };
 
   var settings = getSheetData('SETTINGS') || [];
@@ -18769,6 +18788,7 @@ function handleGetSystemAutomationStatus(payload) {
   hydrateTaskFromSheets(status.activityLogArchival, 'ACTIVITY_ARCHIVAL_FREQ', 'ACTIVITY_ARCHIVAL_LAST_RUN', 'ACTIVITY_ARCHIVAL_MANUAL_DT');
   hydrateTaskFromSheets(status.liveTestReminders, 'LIVE_REMINDER_FREQ', 'LIVE_REMINDER_TRIGGER_LAST_RUN', 'LIVE_REMINDER_MANUAL_DT');
   hydrateTaskFromSheets(status.planExpiryReminders, 'EXPIRY_REMINDER_FREQ', 'EXPIRY_REMINDER_LAST_RUN', 'EXPIRY_REMINDER_MANUAL_DT');
+  hydrateTaskFromSheets(status.emailQueueDrain, 'EMAIL_QUEUE_DRAIN_FREQ', 'EMAIL_QUEUE_DRAIN_LAST_RUN', 'EMAIL_QUEUE_DRAIN_MANUAL_DT');
 
   var triggerWarning = '';
   try {
@@ -18804,6 +18824,12 @@ function handleGetSystemAutomationStatus(payload) {
         status.planExpiryReminders.triggerActive = true;
         if (!status.planExpiryReminders.frequency || status.planExpiryReminders.frequency === 'off') {
           status.planExpiryReminders.frequency = 'daily';
+        }
+      } else if (fn === 'runScheduledEmailQueueDrainTrigger') {
+        status.emailQueueDrain.enabled = true;
+        status.emailQueueDrain.triggerActive = true;
+        if (!status.emailQueueDrain.frequency || status.emailQueueDrain.frequency === 'off') {
+          status.emailQueueDrain.frequency = 'every_30m';
         }
       }
     }
@@ -18994,6 +19020,94 @@ function authorizeSystemAutomationTriggers() {
   }
 }
 
+function recordBackendDiagError_(context, err) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var raw = props.getProperty('RP_DIAG_ERRORS') || '[]';
+    var list = [];
+    try { list = JSON.parse(raw); } catch (_pErr) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    list.unshift({
+      at: new Date().toISOString(),
+      context: String(context || 'unknown').slice(0, 60),
+      message: String(err && err.message ? err.message : err).slice(0, 220)
+    });
+    if (list.length > 25) list = list.slice(0, 25);
+    props.setProperty('RP_DIAG_ERRORS', JSON.stringify(list));
+  } catch (_diagErr) {}
+}
+
+function handleGetBackendDiagErrors(payload) {
+  payload = payload || {};
+  if (String(payload._verifiedRole || '').toLowerCase().trim() !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can view backend diagnostics.' };
+  }
+  var list = [];
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty('RP_DIAG_ERRORS') || '[]';
+    var parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) list = parsed.slice(0, 25);
+  } catch (_e) { list = []; }
+  return { success: true, errors: list, count: list.length };
+}
+
+function handleClearBackendDiagErrors(payload) {
+  payload = payload || {};
+  if (String(payload._verifiedRole || '').toLowerCase().trim() !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Superadmin can clear backend diagnostics.' };
+  }
+  try {
+    PropertiesService.getScriptProperties().setProperty('RP_DIAG_ERRORS', '[]');
+  } catch (_e) {}
+  return { success: true, errors: [], count: 0, message: 'Diagnostic error log cleared.' };
+}
+
+function getBoundedSheetTailRows_(sheetName, maxRows) {
+  var limit = Math.max(1, Math.min(500, Math.floor(Number(maxRows) || 100)));
+  var sheet = DbConnectionManager.getSheet(sheetName);
+  if (!sheet) return [];
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+  if (lastRow <= 1 || lastCol < 1) return [];
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var dataCount = lastRow - 1;
+  var take = Math.min(dataCount, limit);
+  var startRow = lastRow - take + 1;
+  var vals = sheet.getRange(startRow, 1, take, lastCol).getValues();
+  var out = [];
+  for (var i = 0; i < vals.length; i++) {
+    var obj = {};
+    for (var c = 0; c < headers.length; c++) {
+      var h = String(headers[c] || '').trim();
+      if (h) obj[h] = vals[i][c];
+    }
+    out.push(obj);
+  }
+  return out;
+}
+
+function pruneOldSentEmailQueueRows_(maxAgeDays) {
+  var days = Math.max(7, Number(maxAgeDays) || 60);
+  var cutoffMs = Date.now() - days * 86400 * 1000;
+  var sheet = getOrCreateSheet('EMAIL_QUEUE');
+  var data = sheet.getDataRange().getValues();
+  if (!data || data.length <= 1) return 0;
+  var deleted = 0;
+  for (var r = data.length - 1; r >= 1; r--) {
+    var st = String(data[r][8] || '').toUpperCase().trim();
+    if (st !== 'SENT') continue;
+    var tsRaw = data[r][12] || data[r][11] || '';
+    var dt = new Date(String(tsRaw));
+    if (!isNaN(dt.getTime()) && dt.getTime() < cutoffMs) {
+      sheet.deleteRow(r + 1);
+      deleted++;
+      if (deleted >= 100) break;
+    }
+  }
+  if (deleted > 0) invalidateSheetCache('EMAIL_QUEUE');
+  return deleted;
+}
+
 // Free native Apps Script trigger: drains EMAIL_QUEUE every 30 min while keeping OTP/shipping reserve intact
 function runScheduledEmailQueueDrainTrigger() {
   var isDirect = !DbConnectionManager._openedAt;
@@ -19002,8 +19116,14 @@ function runScheduledEmailQueueDrainTrigger() {
   try {
     lock = LockService.getScriptLock();
     if (!lock.tryLock(8000)) return { success: false, message: 'Skipped: lock busy.' };
-    return handleProcessEmailQueueBatch({ _verifiedRole: 'superadmin', _verifiedUserId: 'SYSTEM_TRIGGER' });
+    var out = handleProcessEmailQueueBatch({ _verifiedRole: 'superadmin', _verifiedUserId: 'SYSTEM_TRIGGER' });
+    var pruned = 0;
+    try { pruned = pruneOldSentEmailQueueRows_(60); } catch (pErr) { recordBackendDiagError_('pruneEmailQueue', pErr); }
+    try { upsertSettingsScalarMap({ 'EMAIL_QUEUE_DRAIN_LAST_RUN': new Date().toISOString() }); } catch (_lrErr) {}
+    if (out && typeof out === 'object') out.prunedOldSentRows = pruned;
+    return out;
   } catch (err) {
+    recordBackendDiagError_('runScheduledEmailQueueDrainTrigger', err);
     Logger.log('runScheduledEmailQueueDrainTrigger error: ' + (err && err.message ? err.message : err));
     return { success: false, message: String(err && err.message ? err.message : err) };
   } finally {
@@ -19025,7 +19145,7 @@ function setupEmailQueueDrainTrigger() {
   return { success: true, message: 'Installed 30-minute Email Queue Drain trigger (zero cost).' };
 }
 
-// Free native Apps Script trigger: monthly sanitized JSON snapshot saved to private Drive folder
+// Free native Apps Script trigger: monthly sanitized JSON snapshot saved to private Drive folder (retains latest 12)
 function runMonthlyDriveJsonBackupTrigger() {
   var isDirect = !DbConnectionManager._openedAt;
   if (isDirect) DbConnectionManager.open();
@@ -19053,8 +19173,27 @@ function runMonthlyDriveJsonBackupTrigger() {
     var blob = Utilities.newBlob(JSON.stringify(snapshot), 'application/json', fileName);
     var file = folder.createFile(blob);
     try { file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (_shErr) {}
-    return { success: true, fileId: file.getId(), fileName: fileName };
+    var prunedBackups = 0;
+    try {
+      var allFiles = [];
+      var it = folder.getFiles();
+      while (it.hasNext()) {
+        var f = it.next();
+        if (!f.isTrashed() && String(f.getName() || '').indexOf('rp-skill-sanitized-backup-') === 0) {
+          allFiles.push(f);
+        }
+      }
+      allFiles.sort(function(a, b) { return b.getDateCreated().getTime() - a.getDateCreated().getTime(); });
+      for (var fi = 12; fi < allFiles.length; fi++) {
+        allFiles[fi].setTrashed(true);
+        prunedBackups++;
+      }
+    } catch (prErr) {
+      recordBackendDiagError_('pruneDriveJsonBackups', prErr);
+    }
+    return { success: true, fileId: file.getId(), fileName: fileName, prunedBackups: prunedBackups };
   } catch (err) {
+    recordBackendDiagError_('runMonthlyDriveJsonBackupTrigger', err);
     Logger.log('runMonthlyDriveJsonBackupTrigger error: ' + (err && err.message ? err.message : err));
     return { success: false, message: String(err && err.message ? err.message : err) };
   } finally {
@@ -27281,15 +27420,34 @@ function attachAuthorizedBookPdfUrls_(respObj, payload) {
         if (String(o.UserID || '').trim() !== callerUid) continue;
         var st = String(o.Status || '').toUpperCase().trim();
         if (st !== 'APPROVED' && st !== 'SHIPPED' && st !== 'DELIVERED') continue;
-        var fmtO = String(o.Format || o.FormatType || '').toLowerCase().trim();
-        if (fmtO !== 'virtual' && fmtO !== 'both' && fmtO !== 'combo') continue;
-        var expRaw = String(o.AccessValidUntil || o.VirtualValidUntil || '').trim();
-        if (expRaw && expRaw !== '-') {
+        var fmtO = String(o.FormatChosen || o.Format || o.FormatType || '').toLowerCase().trim();
+        var expRaw = String(o.ValidUntil || o.AccessValidUntil || o.VirtualValidUntil || '').trim();
+        if (expRaw && expRaw !== '-' && expRaw.toUpperCase() !== 'LIFETIME') {
           var expMs = new Date(expRaw.length === 10 ? (expRaw + 'T23:59:59.999Z') : expRaw).getTime();
           if (!isNaN(expMs) && expMs < nowMs) continue;
         }
-        var oBid = String(o.BookID || '').trim();
-        if (oBid) paidBookIds[oBid] = true;
+        var rawItemsJson = String(o.ItemsJSON || '').trim();
+        var unlockedAnyItem = false;
+        if (rawItemsJson && rawItemsJson !== '-' && rawItemsJson.charAt(0) === '[') {
+          try {
+            var parsedOrdItems = JSON.parse(rawItemsJson);
+            if (Array.isArray(parsedOrdItems)) {
+              for (var pii = 0; pii < parsedOrdItems.length; pii++) {
+                var pit = parsedOrdItems[pii] || {};
+                var pBid = String(pit.bookId || pit.BookID || pit.id || '').trim();
+                var pFmt = String(pit.formatType || pit.formatChosen || fmtO || '').toLowerCase().trim();
+                if (pBid && (pFmt === 'virtual' || pFmt === 'both' || pFmt === 'combo')) {
+                  paidBookIds[pBid] = true;
+                  unlockedAnyItem = true;
+                }
+              }
+            }
+          } catch (_itemsParseErr) {}
+        }
+        if (!unlockedAnyItem && (fmtO === 'virtual' || fmtO === 'both' || fmtO === 'combo')) {
+          var oBid = String(o.BookID || '').trim();
+          if (oBid && oBid !== 'CART') paidBookIds[oBid] = true;
+        }
       }
     } catch (_ordErr) {}
   }
@@ -27399,6 +27557,7 @@ function handleGetBooks(payload) {
       virtualValidityDays: virtualValidityDays,
       virtualValidityDate: virtualValidityDate,
       stockQty: Math.max(0, parseInt(r.StockQty || 0, 10) || 0),
+      weightGrams: Math.max(0, Math.min(10000, parseInt(r.WeightGrams || 0, 10) || 0)),
       avgRating: revAvg,
       reviewCount: revCount,
       active: isActive,
@@ -27488,6 +27647,7 @@ function handleSaveBook(payload) {
     'VirtualValidityDays': virtualValidityDays,
     'VirtualValidityDate': virtualValidityDate,
     'StockQty': Math.max(0, parseInt(payload.stockQty !== undefined ? payload.stockQty : 50, 10) || 0),
+    'WeightGrams': Math.max(0, Math.min(10000, parseInt(payload.weightGrams !== undefined ? payload.weightGrams : 0, 10) || 0)),
     'Active': isInactive ? 'No' : 'Yes',
     'CreatedAt': String(payload.createdAt || nowIso),
     'UpdatedAt': nowIso
@@ -27527,6 +27687,7 @@ function handleSaveBook(payload) {
       virtualValidityDays: virtualValidityDays,
       virtualValidityDate: normalizedFixedDate,
       stockQty: newRowObj.StockQty,
+      weightGrams: newRowObj.WeightGrams,
       active: !isInactive,
       isActive: isInactive ? 'NO' : 'YES',
       createdAt: newRowObj.CreatedAt,
@@ -27881,6 +28042,7 @@ function handleGetBookOrders(payload) {
       packingProofUrl: (String(r.PackingProofUrl || '').trim() && /^https:\/\//i.test(String(r.PackingProofUrl || '').trim())) ? String(r.PackingProofUrl || '').trim() : '',
       PackingProofUrl: (String(r.PackingProofUrl || '').trim() && /^https:\/\//i.test(String(r.PackingProofUrl || '').trim())) ? String(r.PackingProofUrl || '').trim() : '',
       piiMasked: maskRow,
+      itemsJson: (String(r.ItemsJSON || '').trim() && String(r.ItemsJSON || '').trim() !== '-') ? String(r.ItemsJSON || '').trim() : '',
       createdAt: String(r.CreatedAt || ''),
       updatedAt: String(r.UpdatedAt || '')
     });
@@ -28019,7 +28181,379 @@ function handleUpdateBookOrderStatus(payload) {
   }
   setRowNamedColumns(sheet, 'BOOK_ORDERS', foundRowIdx, patch);
   invalidateSheetCache('BOOK_ORDERS');
-  return { success: true, message: 'Book order status updated to ' + nextStatus + '.' };
+
+  // Multi-book stock sync: decrement on PENDING -> APPROVED, idempotently restock on holding -> released
+  var prevStatusUp = String(curOrdStatus || '').toUpperCase().trim();
+  var holdingStatuses = { 'PENDING': true, 'APPROVED': true, 'SHIPPED': true, 'IN_TRANSIT': true, 'DELIVERED': true };
+  var releaseStatuses = { 'REJECTED': true, 'CANCELLED': true, 'RTO': true, 'REFUNDED': true };
+  var shouldDecrement = (prevStatusUp === 'PENDING' && nextStatus === 'APPROVED');
+  var shouldRestock = Boolean(holdingStatuses[prevStatusUp] && releaseStatuses[nextStatus]);
+  var restocked = false;
+  var stockAdjustedUnits = 0;
+  if (shouldDecrement || shouldRestock) {
+    try {
+      var bookIdColOrd = hdrs.indexOf('bookid');
+      var fmtColOrd = hdrs.indexOf('formatchosen') !== -1 ? hdrs.indexOf('formatchosen') : hdrs.indexOf('formattype');
+      var itemsJsonColOrd = hdrs.indexOf('itemsjson');
+      var ordBookId = bookIdColOrd !== -1 ? String(matchedRowVals[bookIdColOrd] || '').trim() : '';
+      var ordFmt = fmtColOrd !== -1 ? String(matchedRowVals[fmtColOrd] || '').toLowerCase().trim() : '';
+      var ordItemsRaw = itemsJsonColOrd !== -1 ? String(matchedRowVals[itemsJsonColOrd] || '').trim() : '';
+      var physicalQtyByBook = {};
+      var parsedAnyStockItem = false;
+      if (ordItemsRaw && ordItemsRaw !== '-' && ordItemsRaw.charAt(0) === '[') {
+        try {
+          var parsedStkItems = JSON.parse(ordItemsRaw);
+          if (Array.isArray(parsedStkItems)) {
+            for (var psi = 0; psi < parsedStkItems.length; psi++) {
+              var sit = parsedStkItems[psi] || {};
+              var sBid = String(sit.bookId || sit.BookID || sit.id || '').trim();
+              var sFmt = String(sit.formatType || sit.formatChosen || ordFmt || '').toLowerCase().trim();
+              var sQty = Math.max(1, Math.min(10, parseInt(String(sit.qty || 1), 10) || 1));
+              if (sBid && (sFmt === 'physical' || sFmt === 'combo' || sFmt === 'hardcopy')) {
+                physicalQtyByBook[sBid] = (physicalQtyByBook[sBid] || 0) + sQty;
+                parsedAnyStockItem = true;
+              }
+            }
+          }
+        } catch (_stkParseErr) {}
+      }
+      if (!parsedAnyStockItem && ordBookId && ordBookId !== 'CART' && (ordFmt === 'physical' || ordFmt === 'combo' || ordFmt === 'hardcopy')) {
+        physicalQtyByBook[ordBookId] = 1;
+      }
+      var targetBookIds = Object.keys(physicalQtyByBook);
+      if (targetBookIds.length > 0) {
+        var bSheetRs = getOrCreateSheet('BOOKS');
+        var bRowsRs = getSheetData('BOOKS') || [];
+        var changedAnyBook = false;
+        for (var briRs = 0; briRs < bRowsRs.length; briRs++) {
+          var rowBid = String(bRowsRs[briRs].BookID || '').trim();
+          var qtyDelta = physicalQtyByBook[rowBid];
+          if (!qtyDelta) continue;
+          var curStockRs = Math.max(0, Number(bRowsRs[briRs].StockQty || 0) || 0);
+          var nextStockRs = shouldRestock ? (curStockRs + qtyDelta) : Math.max(0, curStockRs - qtyDelta);
+          setRowNamedColumns(bSheetRs, 'BOOKS', briRs + 2, { 'StockQty': nextStockRs, 'UpdatedAt': nowIso });
+          stockAdjustedUnits += qtyDelta;
+          changedAnyBook = true;
+          if (shouldRestock) restocked = true;
+        }
+        if (changedAnyBook) invalidateSheetCache('BOOKS');
+      }
+    } catch (rsErr) {
+      recordBackendDiagError_('autoRestockBookOrder', rsErr);
+    }
+  }
+  var stockMsgSuffix = restocked
+    ? ' (physical stock +' + stockAdjustedUnits + ' restored).'
+    : (shouldDecrement && stockAdjustedUnits > 0 ? ' (physical stock -' + stockAdjustedUnits + ' deducted).' : '.');
+  return {
+    success: true,
+    restocked: restocked,
+    stockAdjustedUnits: stockAdjustedUnits,
+    message: 'Book order status updated to ' + nextStatus + stockMsgSuffix
+  };
+}
+
+// Public zero-PII masked book order tracking lookup (requires OrderID + last 4 digits of mobile)
+// Rate-limited via CacheService (max 6 failed attempts per OrderID per 15 min) to block brute-force suffix guesses.
+function handleLookupBookOrderTrackingPublic(payload) {
+  payload = payload || {};
+  var oid = String(payload.orderId || '').trim().toUpperCase();
+  var last4 = String(payload.mobileLast4 || '').replace(/\D/g, '').slice(-4);
+  if (!oid || last4.length !== 4) {
+    return { success: false, message: 'Enter your Order ID and last 4 digits of your mobile number.' };
+  }
+  var pubCache = null;
+  var failKey = 'rp_pubtrk_fail_' + oid.replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
+  try {
+    pubCache = CacheService.getScriptCache();
+    var failCount = parseInt(pubCache.get(failKey) || '0', 10) || 0;
+    if (failCount >= 6) {
+      return { success: false, rateLimited: true, message: 'Too many failed checks for this Order ID. Please try again after 15 minutes.' };
+    }
+  } catch (_rcErr) { pubCache = null; }
+  var recordFail_ = function() {
+    if (!pubCache) return;
+    try {
+      var cur = parseInt(pubCache.get(failKey) || '0', 10) || 0;
+      pubCache.put(failKey, String(cur + 1), 900);
+    } catch (_rfErr) {}
+  };
+  var rows = getSheetData('BOOK_ORDERS') || [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i] || {};
+    var rowOid = String(r.OrderID || '').trim().toUpperCase();
+    if (rowOid !== oid) continue;
+    var rowPhoneDigits = String(r.ShippingPhone || r.UserMobile || '').replace(/\D/g, '');
+    if (!rowPhoneDigits || rowPhoneDigits.slice(-4) !== last4) {
+      recordFail_();
+      return { success: false, message: 'Order ID and mobile digits did not match.' };
+    }
+    if (pubCache) { try { pubCache.remove(failKey); } catch (_rmErr) {} }
+    var rawName = String(r.ShippingName || r.UserName || 'Student').trim();
+    var maskedName = rawName ? (rawName.charAt(0).toUpperCase() + '***') : 'S***';
+    var courier = String(r.CourierPartner || r.CourierName || '').trim();
+    var awb = String(r.TrackingNumber || '').trim();
+    if (awb === '-') awb = '';
+    var trackUrl = (awb && typeof buildCourierTrackingUrlServer_ === 'function')
+      ? buildCourierTrackingUrlServer_(courier, awb)
+      : '';
+    return {
+      success: true,
+      order: {
+        orderId: String(r.OrderID || '').trim(),
+        maskedName: maskedName,
+        bookTitle: String(r.BookTitle || 'Printed Study Book').trim(),
+        format: String(r.FormatChosen || r.FormatType || 'physical').trim(),
+        status: String(r.Status || 'PENDING').toUpperCase().trim(),
+        courierPartner: courier || 'Pending assignment',
+        trackingNumber: awb || 'Pending AWB',
+        trackingUrl: (trackUrl && /^https:\/\//i.test(trackUrl)) ? trackUrl : '',
+        updatedAt: String(r.UpdatedAt || r.CreatedAt || '').trim()
+      }
+    };
+  }
+  recordFail_();
+  return { success: false, message: 'Order ID and mobile digits did not match.' };
+}
+
+// Multi-book combined cart checkout (1 UPI UTR, 1 invoice, ItemsJSON stored in BOOK_ORDERS)
+function handleSubmitBookCartOrder(payload) {
+  payload = payload || {};
+  var uid = String(payload._verifiedUserId || payload.userId || '').trim();
+  if (!uid) return { success: false, message: 'Authentication required to place a cart order.' };
+  var reqItems = Array.isArray(payload.items) ? payload.items : [];
+  if (reqItems.length === 0 || reqItems.length > 10) {
+    return { success: false, message: 'Cart must contain between 1 and 10 book items.' };
+  }
+  var booksRes = handleGetBooks({ includeInactive: false });
+  var catalog = (booksRes && Array.isArray(booksRes.books)) ? booksRes.books : [];
+  var byId = {};
+  for (var bi = 0; bi < catalog.length; bi++) {
+    byId[String(catalog[bi].id)] = catalog[bi];
+  }
+  var normalizedItems = [];
+  var subtotal = 0;
+  var needsShipping = false;
+  var hasVirtual = false;
+  for (var ii = 0; ii < reqItems.length; ii++) {
+    var reqIt = reqItems[ii] || {};
+    var bid = String(reqIt.bookId || reqIt.id || '').trim();
+    var fmt = String(reqIt.formatType || reqIt.formatChosen || 'physical').toLowerCase().trim();
+    var qty = Math.max(1, Math.min(10, parseInt(reqIt.qty || 1, 10) || 1));
+    var book = byId[bid];
+    if (!book) return { success: false, message: 'One of the books in your cart is unavailable.' };
+    if (fmt !== 'physical' && fmt !== 'virtual' && fmt !== 'combo') {
+      return { success: false, message: 'Invalid format selected for ' + book.title + '.' };
+    }
+    if (fmt === 'combo' && book.formatType !== 'both') {
+      return { success: false, message: 'Combo format unavailable for ' + book.title + '.' };
+    }
+    if ((fmt === 'physical' || fmt === 'combo') && Number(book.stockQty || 0) < qty) {
+      return { success: false, message: 'Insufficient stock for ' + book.title + '.' };
+    }
+    if ((fmt === 'virtual' || fmt === 'combo') && book.virtualAvailable === false) {
+      return { success: false, message: 'eBook unavailable for ' + book.title + '.' };
+    }
+    var unitPrice = 0;
+    if (fmt === 'physical') unitPrice = Math.max(0, Number(book.physicalPrice || 0) || 0);
+    else if (fmt === 'virtual') unitPrice = Math.max(0, Number(book.virtualPrice || 0) || 0);
+    else {
+      var pp = Math.max(0, Number(book.physicalPrice || 0) || 0);
+      var vp = Math.max(0, Number(book.virtualPrice || 0) || 0);
+      var cSub = Math.round((pp + vp) * 100) / 100;
+      var cDisc = (pp > 0 && vp > 0) ? Math.round(cSub * 0.15 * 100) / 100 : 0;
+      unitPrice = Math.max(0, Math.round((cSub - cDisc) * 100) / 100);
+    }
+    if (fmt === 'physical' || fmt === 'combo') needsShipping = true;
+    if (fmt === 'virtual' || fmt === 'combo') hasVirtual = true;
+    subtotal += unitPrice * qty;
+    normalizedItems.push({
+      bookId: bid,
+      title: String(book.title || 'Book').slice(0, 80),
+      formatType: fmt,
+      unitPriceInr: unitPrice,
+      qty: qty
+    });
+  }
+  subtotal = Math.round(subtotal * 100) / 100;
+  var combinedFmt = (needsShipping && hasVirtual) ? 'combo' : (needsShipping ? 'physical' : 'virtual');
+  var rawCartCoupon = String(payload.couponCode || '').trim().toUpperCase();
+  var appliedCouponCode = '-';
+  var discountAmount = 0;
+  var netPrice = subtotal;
+  if (rawCartCoupon) {
+    var cartCouponsList = getBookCouponsList_(true);
+    var firstCouponMatch = null;
+    for (var fci = 0; fci < cartCouponsList.length; fci++) {
+      if (String(cartCouponsList[fci].code || '').trim().toUpperCase() === rawCartCoupon) {
+        firstCouponMatch = cartCouponsList[fci];
+        break;
+      }
+    }
+    var probeBookId = normalizedItems.length === 1 ? normalizedItems[0].bookId : 'CART';
+    var eligibleBase = subtotal;
+    if (firstCouponMatch && (String(firstCouponMatch.appliesTo || 'ALL').toUpperCase().trim() === 'SPECIFIC' || (Array.isArray(firstCouponMatch.targetBookIds) && firstCouponMatch.targetBookIds.length > 0))) {
+      var targetLowSet = {};
+      var tList = Array.isArray(firstCouponMatch.targetBookIds) ? firstCouponMatch.targetBookIds : [];
+      for (var tli = 0; tli < tList.length; tli++) {
+        targetLowSet[String(tList[tli] || '').trim().toLowerCase()] = true;
+      }
+      var matchedBase = 0;
+      for (var nmi = 0; nmi < normalizedItems.length; nmi++) {
+        var nIt = normalizedItems[nmi];
+        if (targetLowSet[String(nIt.bookId || '').trim().toLowerCase()]) {
+          matchedBase += nIt.unitPriceInr * nIt.qty;
+          if (probeBookId === 'CART') probeBookId = nIt.bookId;
+        }
+      }
+      eligibleBase = Math.round(matchedBase * 100) / 100;
+    }
+    var couponEval = evaluateBookCouponServer_(cartCouponsList, rawCartCoupon, probeBookId, eligibleBase, combinedFmt);
+    if (!couponEval.valid) {
+      return { success: false, message: couponEval.message || 'Invalid coupon code for cart.' };
+    }
+    appliedCouponCode = couponEval.code || rawCartCoupon;
+    discountAmount = Math.max(0, Math.min(subtotal, Number(couponEval.discountAmount || 0) || 0));
+    netPrice = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
+  }
+  var shippingAddr = sanitizeInput(String(payload.shippingAddress || '').trim());
+  var city = sanitizeInput(String(payload.city || payload.shippingCity || '').trim());
+  var pincode = String(payload.pincode || payload.shippingPincode || '').replace(/\D/g, '').slice(0, 6);
+  if (needsShipping && (!shippingAddr || !/^[1-9][0-9]{5}$/.test(pincode))) {
+    return { success: false, message: 'Complete shipping address and a valid 6-digit Indian PIN code are required for physical items.' };
+  }
+  var resolvedPayRef = sanitizeInput(String(payload.paymentRef || (netPrice === 0 ? 'FREE_CART' : '')).trim()).replace(/\s+/g, '');
+  if (netPrice > 0) {
+    if (resolvedPayRef.length < 6) {
+      return { success: false, message: 'A valid payment reference / UTR number (at least 6 characters) is required.' };
+    }
+    var refLow = resolvedPayRef.toLowerCase();
+    var existingBookOrders = [];
+    try { existingBookOrders = getSheetData('BOOK_ORDERS') || []; } catch (_ebo) { existingBookOrders = []; }
+    for (var boi = 0; boi < existingBookOrders.length; boi++) {
+      var boRow = existingBookOrders[boi] || {};
+      var boSt = String(boRow.Status || '').toUpperCase().trim();
+      if (boSt === 'REJECTED' || boSt === 'CANCELLED' || boSt === 'REFUNDED') continue;
+      if (String(boRow.PaymentRef || '').replace(/\s+/g, '').toLowerCase() === refLow) {
+        return { success: false, duplicateRef: true, message: 'This UTR / payment reference has already been submitted for another order.' };
+      }
+    }
+    try {
+      var feeRows = getSheetData('FEE_LEDGER') || [];
+      for (var fi = 0; fi < feeRows.length; fi++) {
+        if (normalizeFeeStatusLabel(feeRows[fi].Status) === 'Rejected') continue;
+        if (String(feeRows[fi].UTR || '').replace(/\s+/g, '').toLowerCase() === refLow) {
+          return { success: false, duplicateRef: true, message: 'This UTR / payment reference was already used for a fee payment.' };
+        }
+      }
+    } catch (_efErr) {}
+  }
+  var users = getSheetData('USERS') || [];
+  var userRec = null;
+  for (var u = 0; u < users.length; u++) {
+    if (String(users[u].UserID || '').trim() === uid) { userRec = users[u]; break; }
+  }
+  var orderId = 'BKCRT-' + Date.now();
+  var nowIso = new Date().toISOString();
+  var bookInvoiceNo = generateNextBookInvoiceNo_();
+  var initialCartStatus = netPrice === 0 ? 'APPROVED' : 'PENDING';
+  var summaryTitle = normalizedItems.length === 1
+    ? (normalizedItems[0].title + ' x' + normalizedItems[0].qty)
+    : ('Cart (' + normalizedItems.length + ' titles): ' + normalizedItems.map(function(it) { return it.title.slice(0, 18) + ' x' + it.qty; }).join(', ')).slice(0, 180);
+  var storedProofUrl = netPrice > 0 ? resolveStoredPaymentProofUrl_(payload, 'Payment_Proofs', 'BookCart_' + orderId) : '';
+  var rowObj = {
+    'OrderID': orderId,
+    'UserID': uid,
+    'UserName': sanitizeInput(String(payload.shippingName || (userRec && userRec.Name) || uid)),
+    'UserEmail': String((userRec && userRec.Email) || payload.userEmail || ''),
+    'UserMobile': String(payload.shippingPhone || (userRec && userRec.Mobile) || ''),
+    'BookID': normalizedItems.length === 1 ? normalizedItems[0].bookId : 'CART',
+    'BookTitle': summaryTitle,
+    'FormatChosen': combinedFmt,
+    'AmountPaid': netPrice,
+    'PaymentRef': resolvedPayRef,
+    'ShippingAddress': needsShipping ? shippingAddr : '-',
+    'City': needsShipping ? (city || '-') : '-',
+    'Pincode': needsShipping ? pincode : '-',
+    'Status': initialCartStatus,
+    'AdminNote': '-',
+    'CreatedAt': nowIso,
+    'UpdatedAt': nowIso,
+    'CouponCode': appliedCouponCode,
+    'DiscountAmount': discountAmount,
+    'ValidUntil': hasVirtual ? 'LIFETIME' : '-',
+    'InvoiceNo': bookInvoiceNo,
+    'PaymentProofUrl': storedProofUrl || '-',
+    'ItemsJSON': JSON.stringify(normalizedItems).slice(0, 3500)
+  };
+  var orderSheet = getOrCreateSheet('BOOK_ORDERS');
+  appendMappedSheetRow(orderSheet, 'BOOK_ORDERS', rowObj);
+  invalidateSheetCache('BOOK_ORDERS');
+
+  if (initialCartStatus === 'APPROVED' && needsShipping) {
+    try {
+      var cartBookSheet = getOrCreateSheet('BOOKS');
+      var cartBookRows = getSheetData('BOOKS') || [];
+      var decMap = {};
+      for (var dmi = 0; dmi < normalizedItems.length; dmi++) {
+        var dItem = normalizedItems[dmi];
+        if (dItem.formatType === 'physical' || dItem.formatType === 'combo') {
+          decMap[dItem.bookId] = (decMap[dItem.bookId] || 0) + dItem.qty;
+        }
+      }
+      var decAny = false;
+      for (var cbi = 0; cbi < cartBookRows.length; cbi++) {
+        var cBid = String(cartBookRows[cbi].BookID || '').trim();
+        if (!decMap[cBid]) continue;
+        var curStk = Math.max(0, Number(cartBookRows[cbi].StockQty || 0) || 0);
+        setRowNamedColumns(cartBookSheet, 'BOOKS', cbi + 2, { 'StockQty': Math.max(0, curStk - decMap[cBid]), 'UpdatedAt': nowIso });
+        decAny = true;
+      }
+      if (decAny) invalidateSheetCache('BOOKS');
+    } catch (_crtStkErr) {}
+  }
+
+  if (appliedCouponCode !== '-') {
+    try {
+      var ccRows = getSheetData('BOOK_COUPONS') || [];
+      var ccSh = DbConnectionManager.getSheet('BOOK_COUPONS');
+      if (ccSh) {
+        ensureSheetHeadersCached(ccSh, 'BOOK_COUPONS');
+        for (var cci = 0; cci < ccRows.length; cci++) {
+          if (String(ccRows[cci].Code || '').trim().toUpperCase() === appliedCouponCode) {
+            var nextCcUsed = (parseInt(ccRows[cci].UsedCount || 0, 10) || 0) + 1;
+            setRowNamedColumns(ccSh, 'BOOK_COUPONS', cci + 2, { 'UsedCount': nextCcUsed, 'UpdatedAt': nowIso });
+            invalidateSheetCache('BOOK_COUPONS');
+            break;
+          }
+        }
+      }
+    } catch (_ccuErr) {}
+  }
+
+  return {
+    success: true,
+    orderId: orderId,
+    invoiceNumber: bookInvoiceNo,
+    netAmount: netPrice,
+    discountAmount: discountAmount,
+    couponCode: appliedCouponCode === '-' ? '' : appliedCouponCode,
+    itemCount: normalizedItems.length,
+    order: {
+      orderId: orderId,
+      invoiceNumber: bookInvoiceNo,
+      bookId: rowObj.BookID,
+      bookTitle: rowObj.BookTitle,
+      formatChosen: combinedFmt,
+      amountPaid: netPrice,
+      couponCode: appliedCouponCode === '-' ? '' : appliedCouponCode,
+      discountAmount: discountAmount,
+      status: rowObj.Status,
+      itemsJson: rowObj.ItemsJSON,
+      createdAt: nowIso
+    },
+    message: 'Combined cart order submitted! (' + normalizedItems.length + ' titles, ₹' + netPrice + (discountAmount > 0 ? ', saved ₹' + discountAmount : '') + ')'
+  };
 }
 
 // ============================================================================

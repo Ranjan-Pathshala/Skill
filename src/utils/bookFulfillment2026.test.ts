@@ -7,6 +7,11 @@ import {
   computeBookStockStatus,
   detectBookOrderRiskFlags,
   buildHalfPageInvoiceDispatchSheetHtml,
+  buildIndiaPostManifestCsv,
+  findStaleBookOrders,
+  estimateBookReorderInsights,
+  computeMultiBookCartSummary,
+  buildWeakWordsPrintSheetHtml,
 } from './bookShipping.ts';
 
 test('buildUpiPaymentUri constructs valid deep links and rejects bad inputs', () => {
@@ -175,3 +180,114 @@ test('GitHub Actions CI workflow and backend/MODULES.md exist with required chec
   assert.ok(ci.includes('verify-deploy-readiness.mjs'));
   assert.ok(fs.existsSync('backend/MODULES.md'));
 });
+
+test('buildIndiaPostManifestCsv includes ready parcels only and neutralizes CSV formula injection', () => {
+  const csv = buildIndiaPostManifestCsv([
+    {
+      orderId: 'ORD-1',
+      invoiceNumber: 'INV-1',
+      userName: '=CMD|calc',
+      shippingAddress: '12 Main Rd',
+      city: 'Patna',
+      pincode: '800001',
+      shippingPhone: '9876543210',
+      bookTitle: 'SSC Book',
+      formatChosen: 'physical',
+      status: 'APPROVED',
+    },
+    {
+      orderId: 'ORD-2',
+      userName: 'Shipped User',
+      formatChosen: 'physical',
+      status: 'SHIPPED',
+    },
+    {
+      orderId: 'ORD-3',
+      userName: 'Digital User',
+      formatChosen: 'virtual',
+      status: 'APPROVED',
+    },
+  ]);
+  const lines = csv.split('\n');
+  assert.equal(lines.length, 2);
+  assert.ok(lines[0].includes('EstWeightGrams'));
+  assert.ok(lines[1].includes("'=CMD|calc"));
+});
+
+test('findStaleBookOrders detects unpacked >48h and in-transit >7d physical orders', () => {
+  const now = Date.parse('2026-12-30T12:00:00Z');
+  const summary = findStaleBookOrders(
+    [
+      { orderId: 'S-1', formatChosen: 'physical', status: 'APPROVED', createdAt: '2026-12-27T00:00:00Z' },
+      { orderId: 'S-2', formatChosen: 'combo', status: 'SHIPPED', createdAt: '2026-12-20T00:00:00Z' },
+      { orderId: 'S-3', formatChosen: 'physical', status: 'APPROVED', createdAt: '2026-12-30T00:00:00Z' },
+      { orderId: 'S-4', formatChosen: 'virtual', status: 'APPROVED', createdAt: '2026-12-01T00:00:00Z' },
+    ],
+    now,
+  );
+  assert.equal(summary.unpackedOver48h.length, 1);
+  assert.equal(summary.inTransitOver7d.length, 1);
+  assert.equal(summary.totalStaleCount, 2);
+});
+
+test('estimateBookReorderInsights computes daily velocity and URGENT/SOON/OK flags', () => {
+  const now = Date.parse('2026-12-30T12:00:00Z');
+  const books = [
+    { bookId: 'B1', title: 'Steno Guide', stockQty: 2, formatType: 'both' },
+    { bookId: 'B2', title: 'Digital Only', stockQty: 0, formatType: 'virtual' },
+    { bookId: 'B3', title: 'Typing Book', stockQty: 40, formatType: 'physical' },
+  ];
+  const orders = Array.from({ length: 15 }, (_, i) => ({
+    orderId: `O-${i}`,
+    bookId: 'B1',
+    formatChosen: 'physical',
+    status: 'DELIVERED',
+    createdAt: '2026-12-15T10:00:00Z',
+  }));
+  const insights = estimateBookReorderInsights(books, orders, 30, now);
+  assert.equal(insights.length, 2);
+  const b1 = insights.find((x) => x.bookId === 'B1')!;
+  assert.equal(b1.status, 'URGENT');
+  assert.equal(b1.daysLeft, 4);
+  const b3 = insights.find((x) => x.bookId === 'B3')!;
+  assert.equal(b3.status, 'OK');
+});
+
+test('computeMultiBookCartSummary bundles physical items into one parcel and calculates savings', () => {
+  const cart = computeMultiBookCartSummary(
+    [
+      { bookId: 'B1', title: 'Book One', formatType: 'physical', unitPriceInr: 200, qty: 1 },
+      { bookId: 'B2', title: 'Book Two', formatType: 'combo', unitPriceInr: 250, qty: 1 },
+    ],
+    { freeDeliveryThresholdInr: 499, standardShippingFeeInr: 50 },
+  );
+  assert.equal(cart.itemCount, 2);
+  assert.equal(cart.physicalParcelCount, 2);
+  assert.equal(cart.subtotalInr, 450);
+  assert.equal(cart.shippingFeeInr, 50);
+  assert.equal(cart.totalPayableInr, 500);
+  assert.match(cart.combinedSavingsHint, /saves ~₹50/i);
+});
+
+test('buildWeakWordsPrintSheetHtml deduplicates words and escapes untrusted HTML', () => {
+  const html = buildWeakWordsPrintSheetHtml(['parliament', '<b>court</b>', 'parliament'], '<script>x</script>Ravi');
+  assert.equal((html.match(/class="rp-ww-print-row"/g) || []).length, 2);
+  assert.ok(!html.includes('<script>'));
+  assert.ok(!html.includes('<b>court</b>'));
+  assert.ok(html.includes('&lt;b&gt;court&lt;/b&gt;'));
+});
+
+test('backend/Code.gs and admin UI include auto-restock, auto-prune, diag ring-buffer, public tracking lookup, and emailQueueDrain card', () => {
+  const code = fs.readFileSync('backend/Code.gs', 'utf8');
+  assert.ok(code.includes('function recordBackendDiagError_('));
+  assert.ok(code.includes('function pruneOldSentEmailQueueRows_('));
+  assert.ok(code.includes('function handleLookupBookOrderTrackingPublic('));
+  assert.ok(code.includes("case 'lookupBookOrderTrackingPublic':"));
+  assert.ok(code.includes('holdingStatuses[prevStatusUp] && releaseStatuses[nextStatus]'));
+  assert.ok(code.includes('allFiles.length; fi++'));
+
+  const adminHtml = fs.readFileSync('src/templates/views/admin.html', 'utf8');
+  assert.ok(adminHtml.includes('id="auto-freq-emailQueueDrain"'));
+  assert.ok(adminHtml.includes('id="auto-status-emailQueueDrain"'));
+});
+

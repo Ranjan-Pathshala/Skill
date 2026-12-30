@@ -56,6 +56,8 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'getTeamAccountabilitySummary',
   'emptyServerTrashBin',
   'cleanupOldVerifiedProofs',
+  'getBackendDiagErrors',
+  'clearBackendDiagErrors',
 ]);
 
 /**
@@ -138,6 +140,8 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'getShiftHandoverNotes',
   'getAdmissionLeads',
   'updateAdmissionLeadStatus',
+  'getBackendDiagErrors',
+  'clearBackendDiagErrors',
 ]);
 
 export const ALL_PORTAL_ROUTE_TABS: ReadonlySet<string> = new Set([

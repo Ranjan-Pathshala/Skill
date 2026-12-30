@@ -15982,7 +15982,7 @@ function renderAdminAutomationBadges(automations) {
     every_30m: 'Auto: Every 30m',
     manual_datetime: 'Manual Scheduled'
   };
-  ['cloudBackup', 'testHistoryArchival', 'activityLogArchival', 'liveTestReminders'].forEach((task) => {
+  ['cloudBackup', 'testHistoryArchival', 'activityLogArchival', 'liveTestReminders', 'emailQueueDrain'].forEach((task) => {
     const cfg = automations[task] || { enabled: false, frequency: 'off', manualDateTime: '', lastRunAt: '' };
     const isOn = Boolean((cfg.enabled || cfg.savedInSheets) && cfg.frequency && cfg.frequency !== 'off');
     const isTriggerPending = Boolean(isOn && cfg.triggerActive === false);

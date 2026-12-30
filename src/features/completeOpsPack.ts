@@ -67,10 +67,25 @@ import {
   buildSoloPackingChecklistText,
   detectBookOrderRiskFlags,
   buildHalfPageInvoiceDispatchSheetHtml,
+  buildIndiaPostManifestCsv,
+  findStaleBookOrders,
+  buildWeakWordsPrintSheetHtml,
+  buildCourierTrackingUrl,
+  parseSpeedPostReceiptPaste,
+  buildShippingDelayReminderMessage,
 } from '../utils/bookShipping.ts';
 import { isSuperadminUser, isAdminOrAboveUser, type RbacUserLike } from '../utils/rbac.ts';
 import { escapeHtmlAttr as esc } from '../utils/htmlSafe.ts';
 import { portalHooks } from '../core/hooks.ts';
+import { attachModalFocusTrap } from '../core/modalFocusTrap.ts';
+import {
+  buildCbtWrongAnswersPrintSheetHtml,
+  diffBackupJsonAgainstLive,
+  buildWeeklyStudyPlannerPrintSheetHtml,
+  saveTabFilterPref,
+  loadTabFilterPref,
+  type CbtReviewPrintItem,
+} from '../utils/studentOpsPolish.ts';
 
 function getActiveUser(): (RbacUserLike & Record<string, unknown>) | null {
   const st = getState();
@@ -289,6 +304,7 @@ function openCustomTypingModal(): void {
     </div>
   `;
   document.body.appendChild(modal);
+  const detachTrap = attachModalFocusTrap(modal);
 
   let startMs = 0;
   let timerId = 0;
@@ -302,6 +318,7 @@ function openCustomTypingModal(): void {
   const cleanup = () => {
     if (timerId) window.clearInterval(timerId);
     document.removeEventListener('keydown', onEsc);
+    detachTrap();
     modal.remove();
   };
   const onEsc = (e: KeyboardEvent) => {
@@ -396,6 +413,7 @@ function openWeakWordQuickDrillModal(): void {
             <div class="rp-ct-controls">
               <button type="button" class="btn btn-primary btn-sm" id="rp-ww-speak">Read Aloud</button>
               <button type="button" class="btn btn-secondary btn-sm" id="rp-ww-check">Check Recall</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="rp-ww-print">Print Sheet (A4)</button>
             </div>
             <div id="rp-ww-res" class="rp-ct-result" aria-live="polite"></div>
           `
@@ -403,8 +421,10 @@ function openWeakWordQuickDrillModal(): void {
     </div>
   `;
   document.body.appendChild(modal);
+  const detachDrillTrap = attachModalFocusTrap(modal);
   const closeDrillModal = () => {
     document.removeEventListener('keydown', onDrillEsc);
+    detachDrillTrap();
     modal.remove();
   };
   const onDrillEsc = (e: KeyboardEvent) => {
@@ -432,6 +452,44 @@ function openWeakWordQuickDrillModal(): void {
       out.className = 'rp-ct-result is-good';
       out.innerHTML = `Matched <strong>${r.correctWords}/${words.length}</strong> weak words (${r.accuracy}% accuracy).`;
     }
+  });
+  modal.querySelector('#rp-ww-print')?.addEventListener('click', () => {
+    const activeUser = getActiveUser();
+    const sName = String(activeUser?.name || activeUser?.Name || 'Student');
+    const sheetModal = document.createElement('div');
+    sheetModal.className = 'rp-re-modal-backdrop';
+    sheetModal.setAttribute('role', 'dialog');
+    sheetModal.setAttribute('aria-modal', 'true');
+    sheetModal.setAttribute('aria-label', 'Printable Weak Words Practice Sheet');
+    sheetModal.innerHTML = `
+      <div class="rp-re-modal-card rp-halfpage-modal-card">
+        <div class="rp-re-modal-head">
+          <div><span class="rp-re-modal-kicker">Pen &amp; Paper Shorthand Drill</span><h3>Printable Weak Words Sheet</h3></div>
+          <button type="button" class="rp-re-modal-close" aria-label="Close print sheet">&times;</button>
+        </div>
+        <div class="rp-halfpage-sheet">${buildWeakWordsPrintSheetHtml(words, sName)}</div>
+        <div class="rp-re-modal-foot">
+          <span class="rp-re-modal-note">Fits neatly on A4 paper for offline outline repetition.</span>
+          <button type="button" class="btn btn-primary btn-sm" id="rp-ww-print-go">Print A4 Sheet</button>
+        </div>
+      </div>
+    `;
+    const closeSheet = () => {
+      document.removeEventListener('keydown', onSheetEsc);
+      detachSheetTrap();
+      sheetModal.remove();
+    };
+    const onSheetEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeSheet();
+    };
+    document.addEventListener('keydown', onSheetEsc);
+    sheetModal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeSheet);
+    sheetModal.querySelector('#rp-ww-print-go')?.addEventListener('click', () => window.print());
+    sheetModal.addEventListener('click', (e) => {
+      if (e.target === sheetModal) closeSheet();
+    });
+    document.body.appendChild(sheetModal);
+    const detachSheetTrap = attachModalFocusTrap(sheetModal);
   });
 }
 
@@ -486,6 +544,7 @@ function syncDashboardExamCountdown(): void {
     <div class="rp-ec-right">
       <input type="date" id="rp-ec-date-input" class="form-control rp-ec-input" value="${esc(targetDate)}" aria-label="Target Exam Date" />
       <button type="button" class="btn btn-secondary btn-sm" id="rp-ec-custom-btn">Custom Typing</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="rp-ec-print-plan-btn">Print Plan (A4)</button>
       <button type="button" class="btn btn-primary btn-sm" id="rp-ec-weak-btn">Weak-Word Drill</button>
     </div>
   `;
@@ -501,6 +560,59 @@ function syncDashboardExamCountdown(): void {
   });
   card.querySelector('#rp-ec-custom-btn')?.addEventListener('click', openCustomTypingModal);
   card.querySelector('#rp-ec-weak-btn')?.addEventListener('click', openWeakWordQuickDrillModal);
+  card.querySelector('#rp-ec-print-plan-btn')?.addEventListener('click', () => {
+    const sName = String(user.name || user.Name || 'Student');
+    const goalRaw = Number(user.targetWpm || user.dailyWpmGoal || user.speedGoal || 100) || 100;
+    const w = window as unknown as { getWeakOutlinesVault?: () => Array<Record<string, unknown>> };
+    let vaultItems: Array<Record<string, unknown>> = [];
+    if (typeof w.getWeakOutlinesVault === 'function') {
+      try {
+        const res = w.getWeakOutlinesVault();
+        if (Array.isArray(res)) vaultItems = res;
+      } catch {
+        vaultItems = [];
+      }
+    }
+    const weakWords = extractWeakWordsForQuickDrill(vaultItems, histRows, 10);
+    const modal = document.createElement('div');
+    modal.id = 'rp-study-planner-modal';
+    modal.className = 'rp-re-modal-backdrop';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Printable Weekly Study Planner');
+    modal.innerHTML = `
+      <div class="rp-re-modal-card rp-halfpage-modal-card">
+        <div class="rp-re-modal-head">
+          <div><span class="rp-re-modal-kicker">Offline 7-Day Schedule</span><h3>Printable Study Planner (A4)</h3></div>
+          <button type="button" class="rp-re-modal-close" aria-label="Close planner dialog">&times;</button>
+        </div>
+        <div class="rp-halfpage-sheet">${buildWeeklyStudyPlannerPrintSheetHtml({
+          studentName: sName,
+          examName,
+          countdownLabel: cd.label,
+          dailyWpmGoal: goalRaw,
+          weakWords,
+        })}</div>
+        <div class="rp-re-modal-foot">
+          <span class="rp-re-modal-note">Print or save as PDF for pen-and-paper weekly tracking.</span>
+          <button type="button" class="btn btn-primary btn-sm" id="rp-plan-print-go">Print A4 Sheet</button>
+        </div>
+      </div>
+    `;
+    let detachTrap: () => void = () => {};
+    const closePlan = () => {
+      document.removeEventListener('keydown', onPlanEsc);
+      detachTrap();
+      modal.remove();
+    };
+    const onPlanEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') closePlan(); };
+    document.addEventListener('keydown', onPlanEsc);
+    modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closePlan);
+    modal.querySelector('#rp-plan-print-go')?.addEventListener('click', () => window.print());
+    modal.addEventListener('click', (e) => { if (e.target === modal) closePlan(); });
+    document.body.appendChild(modal);
+    detachTrap = attachModalFocusTrap(modal);
+  });
 }
 
 /* ==========================================================================
@@ -578,8 +690,92 @@ function syncAdminOpsPack(): void {
   // #28 Hide raw technical diagnostics strictly from non-Owner helpers
   if (!isOwner) {
     document.querySelectorAll<HTMLElement>(
-      '[data-admin-subtab="power-suite"], #admin-email-queue-card, #admin-sheet-health-card, #admin-backend-version-badge'
+      '[data-admin-subtab="power-suite"], #admin-email-queue-card, #admin-sheet-health-card, #as-owner-diag-backup-card, #admin-backend-version-badge'
     ).forEach((el) => el.classList.add('rp-owner-only-hidden'));
+  }
+
+  // Owner-only Diagnostics Error Viewer & Local Backup JSON Dry-Run Diff Preview
+  if (isOwner) {
+    const diagLoadBtn = document.getElementById('rp-diag-load-btn');
+    const diagClearBtn = document.getElementById('rp-diag-clear-btn');
+    const diagOut = document.getElementById('rp-diag-errors-output');
+    const dryRunInput = document.getElementById('rp-backup-dryrun-file') as HTMLInputElement | null;
+    const dryRunOut = document.getElementById('rp-backup-dryrun-output');
+    const renderDiagRows = (errors: Array<Record<string, unknown>>) => {
+      if (!diagOut) return;
+      if (!errors.length) {
+        diagOut.innerHTML = `<span style="color:#059669; font-weight:700;">No recorded backend errors in ring buffer.</span>`;
+        return;
+      }
+      diagOut.innerHTML = `<div style="overflow-x:auto;"><table class="rp-diag-table"><thead><tr><th>Time</th><th>Context</th><th>Message</th></tr></thead><tbody>${
+        errors.map((er) => `<tr><td class="mono-num">${esc(String(er.at || '').slice(0, 19).replace('T', ' '))}</td><td><strong>${esc(String(er.context || '-'))}</strong></td><td>${esc(String(er.message || '-'))}</td></tr>`).join('')
+      }</tbody></table></div>`;
+    };
+    if (diagLoadBtn && diagLoadBtn.dataset.rpBound !== '1') {
+      diagLoadBtn.dataset.rpBound = '1';
+      diagLoadBtn.addEventListener('click', async () => {
+        const apiCallFn = (window as unknown as { apiCall?: (a: string, p?: Record<string, unknown>, s?: boolean) => Promise<Record<string, unknown>> }).apiCall;
+        if (typeof apiCallFn !== 'function' || !diagOut) return;
+        diagOut.textContent = 'Loading diagnostic buffer...';
+        try {
+          const res = await apiCallFn('getBackendDiagErrors', {}, true);
+          if (res && res.success && Array.isArray(res.errors)) {
+            renderDiagRows(res.errors as Array<Record<string, unknown>>);
+          } else {
+            diagOut.textContent = String(res?.message || 'Unable to load diagnostics.');
+          }
+        } catch {
+          diagOut.textContent = 'Could not reach backend diagnostic endpoint.';
+        }
+      });
+    }
+    if (diagClearBtn && diagClearBtn.dataset.rpBound !== '1') {
+      diagClearBtn.dataset.rpBound = '1';
+      diagClearBtn.addEventListener('click', async () => {
+        const apiCallFn = (window as unknown as { apiCall?: (a: string, p?: Record<string, unknown>, s?: boolean) => Promise<Record<string, unknown>> }).apiCall;
+        if (typeof apiCallFn !== 'function' || !diagOut) return;
+        try {
+          const res = await apiCallFn('clearBackendDiagErrors', {}, false);
+          if (res && res.success) renderDiagRows([]);
+          else diagOut.textContent = String(res?.message || 'Could not clear diagnostics.');
+        } catch {
+          diagOut.textContent = 'Failed to clear diagnostic buffer.';
+        }
+      });
+    }
+    if (dryRunInput && dryRunInput.dataset.rpBound !== '1') {
+      dryRunInput.dataset.rpBound = '1';
+      dryRunInput.addEventListener('change', () => {
+        const file = dryRunInput.files?.[0];
+        if (!file || !dryRunOut) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const st = getState();
+          const ad = (st.adminData || {}) as Record<string, unknown>;
+          const liveCounts: Record<string, number> = {
+            USERS: Array.isArray(ad.users) ? ad.users.length : 0,
+            BOOKS: Array.isArray(st.booksCatalog) ? st.booksCatalog.length : 0,
+            BOOK_ORDERS: Array.isArray(ad.bookOrders) ? ad.bookOrders.length : 0,
+            FEE_LEDGER: Array.isArray(ad.feeLedger) ? ad.feeLedger.length : 0,
+            BOOK_COUPONS: Array.isArray(ad.bookCoupons) ? ad.bookCoupons.length : 0,
+          };
+          const diff = diffBackupJsonAgainstLive(String(reader.result || ''), liveCounts);
+          if (!diff.ok) {
+            dryRunOut.innerHTML = `<span style="color:#dc2626; font-weight:700;">${esc(diff.error || 'Could not parse backup JSON.')}</span>`;
+            return;
+          }
+          dryRunOut.innerHTML = `
+            <div style="margin-bottom:6px;"><strong>Dry-Run Preview</strong> · Exported: <span class="mono-num">${esc(diff.exportedAt)}</span> · Total backup rows: <strong class="mono-num">${diff.totalBackupRows}</strong></div>
+            ${diff.warnings.length ? `<div style="color:#b45309; margin-bottom:6px;">${diff.warnings.map((wMsg) => `⚠ ${esc(wMsg)}`).join('<br>')}</div>` : ''}
+            <div style="overflow-x:auto;"><table class="rp-diag-table"><thead><tr><th>Sheet</th><th>Backup Rows</th><th>Loaded Live</th><th>Delta</th></tr></thead><tbody>${
+              diff.sheets.map((s) => `<tr><td><strong>${esc(s.sheetName)}</strong></td><td class="mono-num">${s.backupRows}</td><td class="mono-num">${s.liveRows === null ? '—' : s.liveRows}</td><td class="mono-num">${s.delta === null ? '—' : (s.delta >= 0 ? `+${s.delta}` : String(s.delta))}</td></tr>`).join('')
+            }</tbody></table></div>
+          `;
+        };
+        reader.readAsText(file);
+        dryRunInput.value = '';
+      });
+    }
   }
 
   // Bind merged Action Inbox controls (#rp-pj-pii-toggle & #rp-pj-archive-csv) — persist state across table renders
@@ -699,6 +895,7 @@ function syncAdminOpsPack(): void {
     const queueSummary = summarizeSoloPackingQueue(orders);
     const rto = computeRtoSummary(orders);
     const riskCount = Object.keys(detectBookOrderRiskFlags(orders)).length;
+    const staleSummary = findStaleBookOrders(orders);
     const nextInv = formatSequentialInvoiceNo('RPS-B', orders.length + 1);
     let blockedStr = typeof state.blockedPinPrefixes === 'string' ? state.blockedPinPrefixes : '';
     if (!blockedStr) {
@@ -730,12 +927,16 @@ function syncAdminOpsPack(): void {
         <span>Delivered: <strong>${rto.deliveredCount}</strong></span>
         <span class="is-rto">RTO: <strong>${rto.rtoCount}</strong></span>
         ${riskCount > 0 ? `<span class="is-risk">Risk Flags: <strong>${riskCount}</strong></span>` : ''}
+        ${staleSummary.totalStaleCount > 0 ? `<span class="is-stale" title="Unpacked >48h: ${staleSummary.unpackedOver48h.length} · In transit >7d: ${staleSummary.inTransitOver7d.length}">Stale: <strong>${staleSummary.totalStaleCount}</strong></span>` : ''}
         <span class="is-inv">Next Invoice: <strong>${esc(nextInv)}</strong></span>
       </div>
       <div class="rp-bot-actions">
         <input id="rp-blocked-pins-inp" class="form-control rp-bot-pin-inp" placeholder="Blocked PIN zones (e.g. 799, 190)" value="${esc(preservedPins)}" />
         <button type="button" class="btn btn-secondary btn-sm" id="rp-save-blocked-pins">Save Zones</button>
         <button type="button" class="btn btn-secondary btn-sm" id="rp-copy-pack-list">Copy Pack List</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="rp-download-post-manifest">India Post CSV</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="rp-import-post-receipts">Import Post Receipts</button>
+        ${staleSummary.inTransitOver7d.length > 0 ? `<button type="button" class="btn btn-outline btn-sm rp-delay-rem-btn" id="rp-delay-reminders-btn">Delay Reminders (${staleSummary.inTransitOver7d.length})</button>` : ''}
         <button type="button" class="btn btn-secondary btn-sm" id="rp-print-half-page-sheet">Invoice+Slip (2-up)</button>
         <button type="button" class="btn btn-primary btn-sm" id="rp-print-a4-labels">Print A4 Labels (4-up)</button>
       </div>
@@ -783,6 +984,166 @@ function syncAdminOpsPack(): void {
       } catch {
         if (showToast) showToast('Could not copy packing list to clipboard.', 'warning');
       }
+    });
+
+    bar.querySelector('#rp-download-post-manifest')?.addEventListener('click', () => {
+      const latestSt = getState();
+      const latestAd = (latestSt.adminData || {}) as Record<string, unknown>;
+      const latestOrders = (Array.isArray(latestAd.bookOrders) ? latestAd.bookOrders : []) as Array<Record<string, unknown>>;
+      const catalogBooks = (Array.isArray(latestSt.booksCatalog) ? latestSt.booksCatalog : []) as Array<Record<string, unknown>>;
+      const csv = buildIndiaPostManifestCsv(latestOrders, catalogBooks);
+      const stamp = new Date().toISOString().slice(0, 10);
+      triggerCsvDownload(`india-post-manifest-${stamp}.csv`, csv);
+      const showToast = (window as unknown as { showToast?: (m: string, t?: string) => void }).showToast;
+      if (showToast) showToast('India Post dispatch manifest CSV downloaded!', 'success');
+    });
+
+    bar.querySelector('#rp-import-post-receipts')?.addEventListener('click', () => {
+      document.getElementById('rp-post-receipts-modal')?.remove();
+      const modal = document.createElement('div');
+      modal.id = 'rp-post-receipts-modal';
+      modal.className = 'rp-re-modal-backdrop';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('aria-label', 'Import India Post Speed Post Receipts');
+      modal.innerHTML = `
+        <div class="rp-re-modal-card rp-halfpage-modal-card">
+          <div class="rp-re-modal-head">
+            <div><span class="rp-re-modal-kicker">Bulk AWB Importer · Zero Paid API</span><h3>Import India Post Receipts</h3></div>
+            <button type="button" class="rp-re-modal-close" aria-label="Close receipt importer">&times;</button>
+          </div>
+          <div class="rp-halfpage-sheet">
+            <label class="rp-ops-label" for="rp-post-paste-ta">Paste one Order ID + Speed Post AWB per line (space, tab, or comma separated)</label>
+            <textarea id="rp-post-paste-ta" class="form-control" rows="6" placeholder="BKORD-101  EE123456789IN&#10;BKCRT-202, EE987654321IN"></textarea>
+            <div class="rp-ct-controls" style="margin-top:8px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="rp-post-preview-btn">Preview Parsed Rows</button>
+            </div>
+            <div id="rp-post-preview-out" style="margin-top:10px; font-size:12px;"></div>
+          </div>
+          <div class="rp-re-modal-foot">
+            <span class="rp-re-modal-note">Marks matched orders as SHIPPED with courier = India Post.</span>
+            <button type="button" class="btn btn-primary btn-sm" id="rp-post-save-btn" disabled>Save Tracking Numbers</button>
+          </div>
+        </div>
+      `;
+      let detachTrap: () => void = () => {};
+      let parsedEntries: Array<Record<string, unknown>> = [];
+      const closeImp = () => {
+        document.removeEventListener('keydown', onImpEsc);
+        detachTrap();
+        modal.remove();
+      };
+      const onImpEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') closeImp(); };
+      document.addEventListener('keydown', onImpEsc);
+      modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeImp);
+      modal.addEventListener('click', (e) => { if (e.target === modal) closeImp(); });
+
+      const previewOut = modal.querySelector('#rp-post-preview-out') as HTMLElement | null;
+      const saveBtn = modal.querySelector('#rp-post-save-btn') as HTMLButtonElement | null;
+      modal.querySelector('#rp-post-preview-btn')?.addEventListener('click', () => {
+        const raw = (modal.querySelector('#rp-post-paste-ta') as HTMLTextAreaElement | null)?.value || '';
+        const res = parseSpeedPostReceiptPaste(raw);
+        parsedEntries = res.entries as unknown as Array<Record<string, unknown>>;
+        if (!previewOut || !saveBtn) return;
+        saveBtn.disabled = parsedEntries.length === 0;
+        if (parsedEntries.length === 0) {
+          previewOut.innerHTML = `<span style="color:#b45309; font-weight:700;">${esc(res.errors[0] || 'No valid Order ID + AWB pairs detected.')}</span>`;
+          return;
+        }
+        previewOut.innerHTML = `
+          <div style="margin-bottom:6px;"><strong>${res.entries.length}</strong> valid receipts ready${res.skipped ? ` · ${res.skipped} skipped` : ''}.</div>
+          <div style="overflow-x:auto;"><table class="rp-diag-table"><thead><tr><th>Order ID</th><th>Courier</th><th>AWB</th><th>Status</th></tr></thead><tbody>${
+            res.entries.map((en) => `<tr><td class="mono-num"><strong>${esc(en.orderId)}</strong></td><td>${esc(en.courierPartner)}</td><td class="mono-num">${esc(en.trackingNumber)}</td><td>${esc(en.status || 'SHIPPED')}</td></tr>`).join('')
+          }</tbody></table></div>
+          ${res.errors.length ? `<div style="margin-top:6px; color:#b45309;">${res.errors.slice(0, 4).map((er) => `• ${esc(er)}`).join('<br>')}</div>` : ''}
+        `;
+      });
+
+      saveBtn?.addEventListener('click', async () => {
+        const apiCallFn = (window as unknown as { apiCall?: (a: string, p?: Record<string, unknown>) => Promise<Record<string, unknown>> }).apiCall;
+        const showToast = (window as unknown as { showToast?: (m: string, t?: string) => void }).showToast;
+        if (typeof apiCallFn !== 'function' || parsedEntries.length === 0) return;
+        saveBtn.disabled = true;
+        try {
+          const res = await apiCallFn('bulkSaveBookOrderTracking', { entries: parsedEntries });
+          if (res && res.success) {
+            if (showToast) showToast(String(res.message || `Saved ${parsedEntries.length} tracking numbers!`), 'success');
+            closeImp();
+          } else {
+            saveBtn.disabled = false;
+            if (showToast) showToast(String(res?.message || 'Could not save tracking numbers.'), 'error');
+          }
+        } catch {
+          saveBtn.disabled = false;
+          if (showToast) showToast('Network error saving tracking numbers.', 'error');
+        }
+      });
+      document.body.appendChild(modal);
+      detachTrap = attachModalFocusTrap(modal);
+    });
+
+    bar.querySelector('#rp-delay-reminders-btn')?.addEventListener('click', () => {
+      const latestAd = (getState().adminData || {}) as Record<string, unknown>;
+      const latestOrders = (Array.isArray(latestAd.bookOrders) ? latestAd.bookOrders : []) as Array<Record<string, unknown>>;
+      const delayed = findStaleBookOrders(latestOrders).inTransitOver7d;
+      document.getElementById('rp-delay-reminders-modal')?.remove();
+      const modal = document.createElement('div');
+      modal.id = 'rp-delay-reminders-modal';
+      modal.className = 'rp-re-modal-backdrop';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('aria-label', 'Delayed Parcel WhatsApp Reminders');
+      modal.innerHTML = `
+        <div class="rp-re-modal-card rp-halfpage-modal-card">
+          <div class="rp-re-modal-head">
+            <div><span class="rp-re-modal-kicker">In Transit &gt; 7 Days · Free wa.me Links</span><h3>Shipping Delay Reminders (${delayed.length})</h3></div>
+            <button type="button" class="rp-re-modal-close" aria-label="Close delay reminders">&times;</button>
+          </div>
+          <div class="rp-halfpage-sheet">
+            ${delayed.length === 0 ? `<p class="rp-re-modal-note">No parcels are currently over 7 days in transit.</p>` : delayed.map((ord, idx) => {
+              const o = ord as Record<string, unknown>;
+              const msg = buildShippingDelayReminderMessage(ord);
+              const phone = String(o.shippingPhone || o.userMobile || o.UserMobile || '').replace(/\D/g, '');
+              const baseWa = phone ? buildWhatsAppChatUrl(phone, 'ticket_reply', { name: String(o.shippingName || o.userName || 'Student') }) : '';
+              const waHref = baseWa ? `${baseWa.split('?')[0]}?text=${encodeURIComponent(msg)}` : '';
+              return `<div class="rp-delay-row">
+                <div style="min-width:0; flex:1;">
+                  <strong>${esc(String(o.orderId || o.OrderID || ''))}</strong> · ${esc(String(o.shippingName || o.userName || 'Student'))}
+                  <div style="font-size:11.5px; color:var(--text-muted);">${esc(String(o.bookTitle || o.BookTitle || 'Book'))} · ${esc(String(o.courierPartner || o.courierName || 'Courier'))} ${o.trackingNumber ? `(${esc(String(o.trackingNumber))})` : ''}</div>
+                </div>
+                <div style="display:flex; gap:6px; flex-shrink:0; flex-wrap:wrap;">
+                  ${waHref ? `<a href="${esc(waHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i> Send WA</a>` : ''}
+                  <button type="button" class="btn btn-secondary btn-sm" data-copy-delay="${idx}">Copy Msg</button>
+                </div>
+              </div>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+      let detachTrap: () => void = () => {};
+      const closeDelay = () => {
+        document.removeEventListener('keydown', onDelayEsc);
+        detachTrap();
+        modal.remove();
+      };
+      const onDelayEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') closeDelay(); };
+      document.addEventListener('keydown', onDelayEsc);
+      modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeDelay);
+      modal.addEventListener('click', (e) => { if (e.target === modal) closeDelay(); });
+      modal.querySelectorAll('[data-copy-delay]').forEach((btn) => btn.addEventListener('click', async () => {
+        const idx = Number(btn.getAttribute('data-copy-delay'));
+        const target = delayed[idx];
+        const showToast = (window as unknown as { showToast?: (m: string, t?: string) => void }).showToast;
+        if (!target) return;
+        try {
+          await navigator.clipboard.writeText(buildShippingDelayReminderMessage(target));
+          if (showToast) showToast('Delay follow-up message copied!', 'success');
+        } catch {
+          if (showToast) showToast('Could not copy message.', 'warning');
+        }
+      }));
+      document.body.appendChild(modal);
+      detachTrap = attachModalFocusTrap(modal);
     });
 
     bar.querySelector('#rp-print-a4-labels')?.addEventListener('click', () => {
@@ -837,6 +1198,7 @@ function syncAdminOpsPack(): void {
 
       const closeLabels = () => {
         document.removeEventListener('keydown', onLabelsEsc);
+        detachLabelsTrap();
         modal.remove();
       };
       const onLabelsEsc = (e: KeyboardEvent) => {
@@ -848,6 +1210,7 @@ function syncAdminOpsPack(): void {
       });
       renderModalBody();
       document.body.appendChild(modal);
+      const detachLabelsTrap = attachModalFocusTrap(modal);
     });
 
     bar.querySelector('#rp-print-half-page-sheet')?.addEventListener('click', () => {
@@ -900,6 +1263,7 @@ function syncAdminOpsPack(): void {
 
       const closeHp = () => {
         document.removeEventListener('keydown', onHpEsc);
+        detachHpTrap();
         modal.remove();
       };
       const onHpEsc = (e: KeyboardEvent) => {
@@ -911,6 +1275,7 @@ function syncAdminOpsPack(): void {
       });
       renderHalfPageBody();
       document.body.appendChild(modal);
+      const detachHpTrap = attachModalFocusTrap(modal);
     });
   }
 
@@ -1282,6 +1647,199 @@ export function initCompleteOpsPack(): void {
   initTrashRestorePreviewGuard();
   initOfflineBannerAndMobileCta();
 
+  const openPublicTrackModal = () => {
+    document.getElementById('rp-public-track-modal')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'rp-public-track-modal';
+    modal.className = 'rp-re-modal-backdrop';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Track Printed Book Order');
+    modal.innerHTML = `
+      <div class="rp-re-modal-card rp-re-modal-card--sm card-3d-studio">
+        <div class="rp-re-modal-head">
+          <div><span class="rp-re-modal-kicker">Zero-Login Masked Lookup</span><h3>Track Book Order</h3></div>
+          <button type="button" class="rp-re-modal-close" aria-label="Close tracking dialog">&times;</button>
+        </div>
+        <label class="rp-ops-label" for="rp-pt-oid">Order ID</label>
+        <input id="rp-pt-oid" class="form-control" placeholder="e.g. ORD-..." />
+        <label class="rp-ops-label" for="rp-pt-last4">Last 4 Digits of Mobile</label>
+        <input id="rp-pt-last4" class="form-control" maxlength="4" inputmode="numeric" placeholder="e.g. 3210" />
+        <div class="rp-ct-controls">
+          <button type="button" class="btn btn-primary btn-sm" id="rp-pt-go">Check Status</button>
+        </div>
+        <div id="rp-pt-res" class="rp-ct-result" aria-live="polite"></div>
+      </div>
+    `;
+    const closeTrack = () => {
+      document.removeEventListener('keydown', onTrackEsc);
+      detachTrackTrap();
+      modal.remove();
+    };
+    const onTrackEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeTrack();
+    };
+    document.addEventListener('keydown', onTrackEsc);
+    modal.querySelector('.rp-re-modal-close')?.addEventListener('click', closeTrack);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeTrack();
+    });
+    modal.querySelector('#rp-pt-go')?.addEventListener('click', async () => {
+      const orderId = ((modal.querySelector('#rp-pt-oid') as HTMLInputElement | null)?.value || '').trim();
+      const mobileLast4 = ((modal.querySelector('#rp-pt-last4') as HTMLInputElement | null)?.value || '').replace(/\D/g, '').slice(-4);
+      const out = modal.querySelector('#rp-pt-res') as HTMLElement | null;
+      if (!out) return;
+      if (!orderId || mobileLast4.length !== 4) {
+        out.className = 'rp-ct-result is-warn';
+        out.textContent = 'Enter your Order ID and exact last 4 mobile digits.';
+        return;
+      }
+      const apiCallFn = (window as unknown as { apiCall?: (a: string, p?: Record<string, unknown>, s?: boolean) => Promise<Record<string, unknown>> }).apiCall;
+      if (typeof apiCallFn !== 'function') {
+        out.className = 'rp-ct-result is-warn';
+        out.textContent = 'Tracking service unavailable right now. Please try again.';
+        return;
+      }
+      out.className = 'rp-ct-result';
+      out.textContent = 'Checking order status...';
+      try {
+        const res = await apiCallFn('lookupBookOrderTrackingPublic', { orderId, mobileLast4 }, true);
+        if (!res || !res.success || !res.order || typeof res.order !== 'object') {
+          out.className = 'rp-ct-result is-warn';
+          out.textContent = String(res?.message || 'Order ID and mobile digits did not match.');
+          return;
+        }
+        const o = res.order as Record<string, unknown>;
+        const courier = String(o.courierPartner || '');
+        const awb = String(o.trackingNumber || '');
+        const rawUrl = String(o.trackingUrl || (awb && awb !== 'Pending AWB' ? buildCourierTrackingUrl(courier, awb) : ''));
+        const safeUrl = sanitizeHttpsProofUrl(rawUrl);
+        out.className = 'rp-ct-result is-good';
+        out.innerHTML = `
+          <div><strong>${esc(String(o.orderId || ''))}</strong> · Status: <strong>${esc(String(o.status || ''))}</strong></div>
+          <div>${esc(String(o.bookTitle || ''))} (${esc(String(o.maskedName || ''))})</div>
+          <div>Courier: <strong>${esc(courier)}</strong> · AWB: <strong class="mono-num">${esc(awb)}</strong></div>
+          ${safeUrl ? `<div style="margin-top:6px;"><a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Track Parcel &rarr;</a></div>` : ''}
+        `;
+      } catch {
+        out.className = 'rp-ct-result is-warn';
+        out.textContent = 'Could not reach tracking server. Please retry.';
+      }
+    });
+    document.body.appendChild(modal);
+    detachTrackTrap = attachModalFocusTrap(modal);
+  };
+  let detachTrackTrap: () => void = () => {};
+  w.openPublicBookOrderTracker = openPublicTrackModal;
+
+  const ensureCbtWrongPrintBtn = () => {
+    const resWrap = document.getElementById('cbt-result-container');
+    if (!resWrap || resWrap.style.display === 'none') return;
+    const lastRec = (w._lastSubmittedCbtRecord || null) as Record<string, unknown> | null;
+    const review = lastRec && Array.isArray(lastRec.cbtQuestionsReview)
+      ? (lastRec.cbtQuestionsReview as Array<Record<string, unknown>>)
+      : [];
+    if (review.length === 0 || document.getElementById('rp-cbt-wrong-print-btn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'rp-cbt-wrong-print-btn';
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary btn-sm rp-public-track-btn';
+    btn.innerHTML = `<i class="fa-solid fa-print" aria-hidden="true"></i> Print Wrong Answers (A4)`;
+    btn.addEventListener('click', () => {
+      const items: CbtReviewPrintItem[] = review.map((qr) => {
+        const opts = Array.isArray(qr.options) ? qr.options : [];
+        const uIdx = qr.userChoice;
+        const cIdx = qr.correctIndex !== undefined ? qr.correctIndex : qr.correctAnswer;
+        const uNum = uIdx !== undefined && uIdx !== null && uIdx !== -1 ? Number(uIdx) : -1;
+        const cNum = cIdx !== undefined && cIdx !== null ? Number(cIdx) : -1;
+        const isCorrect = uNum >= 0 && uNum === cNum;
+        return {
+          question: String(qr.question || qr.q || qr.text || ''),
+          section: String(qr.section || ''),
+          yourAnswer: uNum >= 0 ? String(opts[uNum] ?? `Option ${uNum + 1}`) : 'Skipped',
+          correctAnswer: cNum >= 0 ? String(opts[cNum] ?? `Option ${cNum + 1}`) : String(qr.correctAnswer || ''),
+          explanation: String(qr.explanation || ''),
+          isCorrect,
+        };
+      });
+      const activeUser = getActiveUser();
+      const sName = String(activeUser?.name || activeUser?.Name || 'Student');
+      const m = document.createElement('div');
+      m.className = 'rp-re-modal-backdrop';
+      m.setAttribute('role', 'dialog');
+      m.setAttribute('aria-modal', 'true');
+      m.setAttribute('aria-label', 'Printable CBT Wrong Answers Sheet');
+      m.innerHTML = `
+        <div class="rp-re-modal-card rp-halfpage-modal-card">
+          <div class="rp-re-modal-head">
+            <div><span class="rp-re-modal-kicker">Offline Revision Sheet</span><h3>CBT Wrong &amp; Skipped Questions</h3></div>
+            <button type="button" class="rp-re-modal-close" aria-label="Close revision sheet">&times;</button>
+          </div>
+          <div class="rp-halfpage-sheet">${buildCbtWrongAnswersPrintSheetHtml(items, { title: String(lastRec?.title || lastRec?.testTitle || 'CBT Mock Test'), studentName: sName })}</div>
+          <div class="rp-re-modal-foot">
+            <span class="rp-re-modal-note">Print or save as PDF for quick offline revision.</span>
+            <button type="button" class="btn btn-primary btn-sm" id="rp-cbt-print-go">Print A4 Sheet</button>
+          </div>
+        </div>
+      `;
+      let detachCbtTrap: () => void = () => {};
+      const closeM = () => {
+        document.removeEventListener('keydown', onEscM);
+        detachCbtTrap();
+        m.remove();
+      };
+      const onEscM = (e: KeyboardEvent) => { if (e.key === 'Escape') closeM(); };
+      document.addEventListener('keydown', onEscM);
+      m.querySelector('.rp-re-modal-close')?.addEventListener('click', closeM);
+      m.querySelector('#rp-cbt-print-go')?.addEventListener('click', () => window.print());
+      m.addEventListener('click', (e) => { if (e.target === m) closeM(); });
+      document.body.appendChild(m);
+      detachCbtTrap = attachModalFocusTrap(m);
+    });
+    resWrap.prepend(btn);
+  };
+
+  const ensureTrackOrderBtn = () => {
+    const createBtn = (id: string) => {
+      const btn = document.createElement('button');
+      btn.id = id;
+      btn.type = 'button';
+      btn.className = 'btn btn-secondary btn-sm rp-public-track-btn';
+      btn.innerHTML = `<i class="fa-solid fa-location-dot" aria-hidden="true"></i> Track Book Order`;
+      btn.addEventListener('click', openPublicTrackModal);
+      return btn;
+    };
+    const publicActions = document.querySelector('#auth-public-contact-bar .rp-public-contact-actions');
+    if (publicActions && !document.getElementById('rp-public-track-btn')) {
+      publicActions.appendChild(createBtn('rp-public-track-btn'));
+    }
+    const booksHeroRight = document.querySelector('#view-books .rp-books-hero .rp-books-hero-right');
+    if (booksHeroRight && !document.getElementById('rp-books-track-btn')) {
+      booksHeroRight.insertBefore(createBtn('rp-books-track-btn'), booksHeroRight.firstChild);
+    }
+  };
+
+  const syncTabFilterMemory = () => {
+    const bindings: Array<{ id: string; tab: string; key: string; fallback: string }> = [
+      { id: 'audio-enroll-filter-select', tab: 'audio', key: 'enroll', fallback: 'all' },
+      { id: 'audio-sort-select', tab: 'audio', key: 'sort', fallback: 'latest' },
+      { id: 'pdf-enroll-filter-select', tab: 'pdf', key: 'enroll', fallback: 'all' },
+      { id: 'pdf-sort-select', tab: 'pdf', key: 'sort', fallback: 'latest' },
+      { id: 'admin-book-orders-status-filter', tab: 'admin-book-orders', key: 'status', fallback: 'all' },
+    ];
+    bindings.forEach(({ id, tab, key, fallback }) => {
+      const sel = document.getElementById(id) as HTMLSelectElement | null;
+      if (!sel || sel.dataset.rpFilterMem === '1') return;
+      sel.dataset.rpFilterMem = '1';
+      const saved = loadTabFilterPref(tab, key, fallback);
+      if (saved && saved !== sel.value && Array.from(sel.options).some((o) => o.value === saved)) {
+        sel.value = saved;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      sel.addEventListener('change', () => saveTabFilterPref(tab, key, sel.value));
+    });
+  };
+
   const syncAll = () => {
     injectUtilityControls();
     syncDashboardExamCountdown();
@@ -1289,6 +1847,9 @@ export function initCompleteOpsPack(): void {
     syncAdminOpsPack();
     attachBookCheckoutExtras();
     attachDraftAutosave();
+    ensureTrackOrderBtn();
+    ensureCbtWrongPrintBtn();
+    syncTabFilterMemory();
     if (typeof w.__rpSyncMobileLandingCta === 'function') (w.__rpSyncMobileLandingCta as () => void)();
   };
 

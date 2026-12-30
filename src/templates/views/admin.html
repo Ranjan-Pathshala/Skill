@@ -394,6 +394,29 @@
           </div>
         </div>
 
+        <!-- 4b. Auto Email Queue Drain (Free Quota-Safe Trigger) -->
+        <div id="admin-alerts-emailqueue-drain-card" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #059669; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 9px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div>
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #059669;">4b. Free Email Queue Automation</div>
+              <h5 style="margin: 2px 0 0 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-envelopes-bulk" style="color: #059669;"></i> Auto Email Queue Drain</h5>
+            </div>
+            <span id="auto-status-emailQueueDrain" style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(148,163,184,0.18); color: var(--text-muted);">Auto: OFF</span>
+          </div>
+          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted);">Drains pending shipping/report emails automatically while keeping daily Gmail OTP reserve protected and pruning 60-day-old sent rows.</p>
+          <div id="auto-lastrun-emailQueueDrain" style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Last run: Not yet</div>
+          <div style="display: flex; flex-direction: column; gap: 5px; padding-top: 7px; border-top: 1px dashed var(--border);">
+            <div style="display: flex; gap: 5px; align-items: center;">
+              <select id="auto-freq-emailQueueDrain" class="form-control" style="flex: 1; min-height: 30px; padding: 3px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                <option value="off">Auto: Disabled</option>
+                <option value="every_30m">Auto: Every 30 Mins</option>
+                <option value="every_15m">Auto: Every 15 Mins</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-sm" style="min-height: 30px; padding: 3px 10px; font-size: 11px; font-weight: 800;" onclick="saveAdminSystemAutomationSelect('emailQueueDrain')">Set</button>
+            </div>
+          </div>
+        </div>
+
         <!-- 5. Ended Live Test Rank PDF Auto-Send -->
         <div id="admin-livetest-ranks-autosend-bar" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #2563eb; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 9px;">
           <div>
@@ -3950,7 +3973,7 @@
         <div class="rp-book-format-matrix">
           <div id="admin-book-physical-fields" class="rp-book-format-card rp-book-format-physical">
             <div class="rp-book-format-card-title"><i class="fa-solid fa-box-open" style="color:#d97706;"></i> Physical Copy Settings</div>
-            <div class="rp-responsive-2col" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;">
+            <div class="rp-responsive-2col" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px;">
               <div class="form-group" style="margin:0;">
                 <label>Physical Price (₹)</label>
                 <input type="number" id="admin-book-physical-price" class="form-control" min="0" step="1" value="" placeholder="Enter price (₹)">
@@ -3958,6 +3981,10 @@
               <div class="form-group" style="margin:0;">
                 <label>Stock Quantity</label>
                 <input type="number" id="admin-book-stock-qty" class="form-control" min="0" step="1" value="" placeholder="Enter stock qty">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label>Weight (grams)</label>
+                <input type="number" id="admin-book-weight-grams" class="form-control" min="0" max="10000" step="10" value="" placeholder="e.g. 350">
               </div>
             </div>
           </div>
@@ -4265,6 +4292,26 @@
         <div id="as-sheet-health-output" style="font-size: 12px; color: var(--text-muted);">Click <strong>Check Live Health</strong> to inspect storage usage and system sync status.</div>
         <div id="as-proof-cleanup-output" style="margin-top: 8px; font-size: 12px;"></div>
         <div id="as-server-link-check-output" style="margin-top: 8px; font-size: 12px;"></div>
+      </div>
+      <div id="as-owner-diag-backup-card" data-superadmin-only="1" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+          <div>
+            <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
+              <i class="fa-solid fa-bug-slash" style="color: #d97706;"></i> Owner Diagnostics &amp; Backup Dry-Run Preview
+            </div>
+            <div style="font-size: 11.5px; color: var(--text-muted);">Inspect recent server errors (max 25) or preview a monthly cloud JSON backup against live counts locally (zero writes).</div>
+          </div>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+            <button type="button" id="rp-diag-load-btn" class="btn btn-secondary btn-sm">Load Errors</button>
+            <button type="button" id="rp-diag-clear-btn" class="btn btn-secondary btn-sm">Clear Log</button>
+            <label class="btn btn-primary btn-sm" style="margin:0; cursor:pointer;" for="rp-backup-dryrun-file">
+              <i class="fa-solid fa-file-code" aria-hidden="true"></i> Preview Backup JSON
+            </label>
+            <input type="file" id="rp-backup-dryrun-file" accept=".json,application/json" style="display:none;">
+          </div>
+        </div>
+        <div id="rp-diag-errors-output" style="font-size: 12px; color: var(--text-muted);">Click <strong>Load Errors</strong> to inspect the server ring buffer.</div>
+        <div id="rp-backup-dryrun-output" style="margin-top: 10px; font-size: 12px;"></div>
       </div>
       <div id="admin-power-suite-mount"></div>
     </div>

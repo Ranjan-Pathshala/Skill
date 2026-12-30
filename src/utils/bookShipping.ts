@@ -365,6 +365,8 @@ export interface MonthlyBookDispatchSummary {
 }
 
 export interface MonthlyBookDispatchOrderRow extends CourierPackingSlipOrderInput {
+  bookId?: string;
+  BookID?: string;
   formatChosen?: string;
   FormatChosen?: string;
   city?: string;
@@ -374,6 +376,10 @@ export interface MonthlyBookDispatchOrderRow extends CourierPackingSlipOrderInpu
   paymentRef?: string;
   PaymentRef?: string;
   AmountPaid?: number;
+  itemsJson?: string;
+  ItemsJSON?: string;
+  weightGrams?: number;
+  WeightGrams?: number;
 }
 
 function getOrderMonthKey(ord: MonthlyBookDispatchOrderRow): string {
@@ -876,3 +882,452 @@ export function buildHalfPageInvoiceDispatchSheetHtml(
   }
   return `<div class="rp-halfpage-sheet">${pages.join('')}</div>`;
 }
+
+export interface BookCatalogWeightRow {
+  bookId?: string;
+  BookID?: string;
+  id?: string;
+  title?: string;
+  Title?: string;
+  weightGrams?: number;
+  WeightGrams?: number;
+}
+
+export function parseBookCartItemsJson(raw: unknown): MultiBookCartItemInput[] {
+  if (!raw || typeof raw !== 'string') return [];
+  const txt = raw.trim();
+  if (!txt || txt === '-') return [];
+  try {
+    const parsed = JSON.parse(txt);
+    if (!Array.isArray(parsed)) return [];
+    const out: MultiBookCartItemInput[] = [];
+    for (const row of parsed) {
+      if (!row || typeof row !== 'object') continue;
+      const r = row as Record<string, unknown>;
+      const bookId = String(r.bookId || r.id || '').trim();
+      const title = String(r.title || '').trim();
+      const rawFmt = String(r.formatType || r.formatChosen || 'physical').toLowerCase().trim();
+      const formatType: 'physical' | 'virtual' | 'combo' =
+        rawFmt === 'virtual' ? 'virtual' : rawFmt === 'combo' ? 'combo' : 'physical';
+      const unitPriceInr = Math.max(0, Number(r.unitPriceInr ?? r.unitPrice ?? 0) || 0);
+      const qty = Math.max(1, Math.min(10, Math.floor(Number(r.qty ?? 1) || 1)));
+      if (!bookId || !title) continue;
+      out.push({ bookId, title, formatType, unitPriceInr, qty });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function buildIndiaPostManifestCsv(
+  orders: ReadonlyArray<MonthlyBookDispatchOrderRow> = [],
+  books: ReadonlyArray<BookCatalogWeightRow> = [],
+): string {
+  const ready = extractUnshippedPhysicalOrders(orders, { includeShipped: false });
+  const weightByKey = new Map<string, number>();
+  for (const b of books || []) {
+    const w = Math.floor(Number(b?.weightGrams ?? b?.WeightGrams ?? 0) || 0);
+    if (w < 50 || w > 10000) continue;
+    const bid = String(b?.bookId || b?.BookID || b?.id || '').trim().toLowerCase();
+    const t = String(b?.title || b?.Title || '').trim().toLowerCase();
+    if (bid) weightByKey.set(bid, w);
+    if (t) weightByKey.set(t, w);
+  }
+  const headers = [
+    'SlNo',
+    'OrderID',
+    'InvoiceNo',
+    'RecipientName',
+    'FullAddress',
+    'City',
+    'PIN',
+    'Mobile',
+    'BookTitle',
+    'Format',
+    'EstWeightGrams',
+    'AWB_TrackingNo',
+    'Signature',
+  ];
+  const lines = [headers.map(escapeCsvCell).join(',')];
+  ready.forEach((o, idx) => {
+    const fmt = String(o.formatChosen || o.formatType || o.FormatChosen || o.FormatType || 'physical').toLowerCase();
+    const rawRec = o as Record<string, unknown>;
+    const cartItems = parseBookCartItemsJson(rawRec.itemsJson || rawRec.ItemsJSON);
+    let estWeight = 0;
+    if (cartItems.length > 0) {
+      for (const ci of cartItems) {
+        if (ci.formatType === 'virtual') continue;
+        const unitW = weightByKey.get(ci.bookId.toLowerCase())
+          || weightByKey.get(ci.title.toLowerCase())
+          || (ci.formatType === 'combo' ? 420 : 350);
+        estWeight += unitW * Math.max(1, ci.qty || 1);
+      }
+      if (estWeight <= 0) estWeight = fmt === 'combo' ? 420 : 350;
+    } else {
+      const ordBid = String(rawRec.bookId || rawRec.BookID || '').trim().toLowerCase();
+      const ordTitle = String(o.bookTitle || o.BookTitle || '').trim().toLowerCase();
+      const explicitOrdW = Math.floor(Number(rawRec.weightGrams ?? rawRec.WeightGrams ?? 0) || 0);
+      estWeight = (explicitOrdW >= 50 && explicitOrdW <= 10000)
+        ? explicitOrdW
+        : (weightByKey.get(ordBid) || weightByKey.get(ordTitle) || (fmt === 'combo' ? 420 : 350));
+    }
+    const row = [
+      idx + 1,
+      o.orderId || o.OrderID || '',
+      o.invoiceNumber || o.InvoiceNo || '',
+      o.shippingName || o.userName || o.UserName || '',
+      o.shippingAddress || o.ShippingAddress || '',
+      o.shippingCity || o.city || o.City || '',
+      o.shippingPincode || o.pincode || o.Pincode || '',
+      o.shippingPhone || o.userMobile || o.UserMobile || '',
+      o.bookTitle || o.BookTitle || '',
+      fmt === 'combo' ? 'Physical+eBook' : 'Physical',
+      estWeight,
+      o.trackingNumber || o.TrackingNumber || '',
+      '',
+    ];
+    lines.push(row.map(escapeCsvCell).join(','));
+  });
+  return lines.join('\n');
+}
+
+export interface StaleBookOrdersSummary {
+  unpackedOver48h: MonthlyBookDispatchOrderRow[];
+  inTransitOver7d: MonthlyBookDispatchOrderRow[];
+  totalStaleCount: number;
+}
+
+export function findStaleBookOrders(
+  orders: ReadonlyArray<MonthlyBookDispatchOrderRow> = [],
+  nowMs = Date.now(),
+  opts: { unpackedHours?: number; transitDays?: number } = {},
+): StaleBookOrdersSummary {
+  const unpackedMs = Math.max(1, Number(opts.unpackedHours ?? 48)) * 3600 * 1000;
+  const transitMs = Math.max(1, Number(opts.transitDays ?? 7)) * 86400 * 1000;
+  const unpackedOver48h: MonthlyBookDispatchOrderRow[] = [];
+  const inTransitOver7d: MonthlyBookDispatchOrderRow[] = [];
+
+  for (const ord of orders || []) {
+    if (!isPhysicalBookOrderRow(ord)) continue;
+    const st = String(ord.status || ord.Status || '').toUpperCase().trim();
+    const rawTs = (ord as Record<string, unknown>).updatedAt
+      || (ord as Record<string, unknown>).UpdatedAt
+      || ord.createdAt
+      || ord.CreatedAt
+      || '';
+    const dt = new Date(String(rawTs));
+    if (isNaN(dt.getTime())) continue;
+    const ageMs = nowMs - dt.getTime();
+    if (ageMs < 0) continue;
+    if (st === 'APPROVED' && ageMs >= unpackedMs) {
+      unpackedOver48h.push(ord);
+    } else if ((st === 'SHIPPED' || st === 'IN_TRANSIT') && ageMs >= transitMs) {
+      inTransitOver7d.push(ord);
+    }
+  }
+
+  return {
+    unpackedOver48h,
+    inTransitOver7d,
+    totalStaleCount: unpackedOver48h.length + inTransitOver7d.length,
+  };
+}
+
+export interface BookReorderInsight {
+  bookId: string;
+  title: string;
+  stockQty: number;
+  soldInWindow: number;
+  dailyVelocity: number;
+  daysLeft: number | null;
+  status: 'URGENT' | 'SOON' | 'OK';
+}
+
+export function estimateBookReorderInsights(
+  books: ReadonlyArray<{ bookId?: string; BookID?: string; title?: string; Title?: string; stockQty?: number; StockQty?: number; formatType?: string; FormatType?: string }> = [],
+  orders: ReadonlyArray<MonthlyBookDispatchOrderRow> = [],
+  lookbackDays = 30,
+  nowMs = Date.now(),
+): BookReorderInsight[] {
+  const days = Math.max(7, Math.floor(Number(lookbackDays) || 30));
+  const cutoff = nowMs - days * 86400 * 1000;
+  const salesByBook = new Map<string, number>();
+
+  for (const ord of orders || []) {
+    if (!isPhysicalBookOrderRow(ord)) continue;
+    const st = String(ord.status || ord.Status || '').toUpperCase().trim();
+    if (st === 'REJECTED' || st === 'CANCELLED' || st === 'REFUNDED' || st === 'RTO') continue;
+    const dt = new Date(String(ord.createdAt || ord.CreatedAt || ''));
+    if (isNaN(dt.getTime()) || dt.getTime() < cutoff) continue;
+    const bid = String((ord as Record<string, unknown>).bookId || (ord as Record<string, unknown>).BookID || ord.bookTitle || ord.BookTitle || '').trim().toLowerCase();
+    if (!bid) continue;
+    salesByBook.set(bid, (salesByBook.get(bid) || 0) + 1);
+  }
+
+  return (books || [])
+    .filter((b) => {
+      const fmt = String(b.formatType || b.FormatType || 'both').toLowerCase().trim();
+      return fmt !== 'virtual';
+    })
+    .map((b) => {
+      const bookId = String(b.bookId || b.BookID || '').trim();
+      const title = String(b.title || b.Title || 'Printed Book').trim();
+      const stockQty = Math.max(0, Math.floor(Number(b.stockQty ?? b.StockQty ?? 0) || 0));
+      const sold = salesByBook.get(bookId.toLowerCase()) || salesByBook.get(title.toLowerCase()) || 0;
+      const dailyVelocity = Math.round((sold / days) * 100) / 100;
+      const daysLeft = dailyVelocity > 0 ? Math.floor(stockQty / dailyVelocity) : null;
+      const status: 'URGENT' | 'SOON' | 'OK' =
+        stockQty <= 0 || (daysLeft !== null && daysLeft <= 7)
+          ? 'URGENT'
+          : stockQty <= 5 || (daysLeft !== null && daysLeft <= 21)
+            ? 'SOON'
+            : 'OK';
+      return { bookId, title, stockQty, soldInWindow: sold, dailyVelocity, daysLeft, status };
+    });
+}
+
+export interface MultiBookCartItemInput {
+  bookId: string;
+  title: string;
+  formatType: 'physical' | 'virtual' | 'combo';
+  unitPriceInr: number;
+  qty?: number;
+}
+
+export interface MultiBookCartSummary {
+  itemCount: number;
+  physicalParcelCount: number;
+  subtotalInr: number;
+  shippingFeeInr: number;
+  combinedSavingsHint: string;
+  totalPayableInr: number;
+  orderNote: string;
+}
+
+export function computeMultiBookCartSummary(
+  items: ReadonlyArray<MultiBookCartItemInput> = [],
+  opts: { freeDeliveryThresholdInr?: number; standardShippingFeeInr?: number } = {},
+): MultiBookCartSummary {
+  const valid = (items || []).filter((i) => i && i.bookId && Number(i.unitPriceInr) >= 0);
+  let itemCount = 0;
+  let physicalParcelCount = 0;
+  let subtotalInr = 0;
+  const labels: string[] = [];
+
+  for (const item of valid) {
+    const qty = Math.max(1, Math.min(10, Math.floor(Number(item.qty ?? 1) || 1)));
+    itemCount += qty;
+    subtotalInr += Math.max(0, Number(item.unitPriceInr) || 0) * qty;
+    if (item.formatType === 'physical' || item.formatType === 'combo') {
+      physicalParcelCount += qty;
+    }
+    labels.push(`${item.title.slice(0, 18)} x${qty}`);
+  }
+
+  const freeThreshold = Math.max(0, Number(opts.freeDeliveryThresholdInr ?? 499));
+  const stdFee = Math.max(0, Number(opts.standardShippingFeeInr ?? 0));
+  const shippingFeeInr = physicalParcelCount > 0 && subtotalInr < freeThreshold ? stdFee : 0;
+  const singleParcelSaved = physicalParcelCount > 1 && stdFee > 0 ? stdFee * (physicalParcelCount - 1) : 0;
+  const combinedSavingsHint =
+    physicalParcelCount > 1
+      ? singleParcelSaved > 0
+        ? `Packed in 1 combined parcel — saves ~₹${singleParcelSaved} extra courier fees.`
+        : 'Packed together in 1 combined parcel with 1 UTR verification.'
+      : '';
+
+  return {
+    itemCount,
+    physicalParcelCount,
+    subtotalInr: Math.round(subtotalInr * 100) / 100,
+    shippingFeeInr,
+    combinedSavingsHint,
+    totalPayableInr: Math.round((subtotalInr + shippingFeeInr) * 100) / 100,
+    orderNote: `CART:${labels.join('; ')}`.slice(0, 60),
+  };
+}
+
+export function buildWeakWordsPrintSheetHtml(
+  words: ReadonlyArray<string> = [],
+  studentName = 'Student',
+): string {
+  const cleanWords = Array.from(
+    new Set(
+      (words || [])
+        .map((w) => String(w || '').trim())
+        .filter(Boolean),
+    ),
+  ).slice(0, 30);
+  if (cleanWords.length === 0) {
+    return '<p class="rp-re-modal-note">Complete a dictation or typing test first to generate your printable outline practice sheet.</p>';
+  }
+  const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  const rows = cleanWords
+    .map(
+      (word, idx) => `
+      <div class="rp-ww-print-row">
+        <div class="rp-ww-print-word"><span class="mono-num">${idx + 1}.</span> ${escapePackingHtml(word)}</div>
+        <div class="rp-ww-print-lines" aria-hidden="true"><span></span><span></span><span></span></div>
+      </div>`,
+    )
+    .join('');
+
+  return `
+    <div class="rp-ww-print-sheet">
+      <div class="rp-ww-print-head">
+        <div>
+          <div class="rp-hp-kicker">SHORTHAND OUTLINE PRACTICE SHEET (A4)</div>
+          <h4>${escapePackingHtml(studentName)} — Weak Words Drill (${cleanWords.length} words)</h4>
+        </div>
+        <div class="mono-num">${escapePackingHtml(today)}</div>
+      </div>
+      <div class="rp-ww-print-grid">${rows}</div>
+      <div class="rp-ww-print-foot">RP Skill | Ranjan Pathshala · Write each shorthand outline 3 times cleanly per word.</div>
+    </div>
+  `;
+}
+
+export interface SpeedPostReceiptParseResult {
+  entries: BulkCourierTrackingEntry[];
+  skipped: number;
+  errors: string[];
+}
+
+export function parseSpeedPostReceiptPaste(rawText: unknown): SpeedPostReceiptParseResult {
+  const text = String(rawText ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  if (!text) return { entries: [], skipped: 0, errors: ['Paste at least one Order ID and Speed Post AWB line.'] };
+
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const entries: BulkCourierTrackingEntry[] = [];
+  const errors: string[] = [];
+  let skipped = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^order\s*id/i.test(line) && /(awb|track|consignment)/i.test(line)) continue;
+    const parts = line.split(/[,\t;|]+|\s+/).map((p) => p.trim()).filter(Boolean);
+    const orderId = parts.find((p) => /^(BKORD|BKCRT|BO|ORD)-?[A-Z0-9-]+$/i.test(p)) || parts[0] || '';
+    const awb = parts.find((p) => p !== orderId && (/^[A-Z]{2}\d{9}IN$/i.test(p) || /^[A-Z0-9]{8,20}$/i.test(p))) || '';
+    if (!orderId || !awb) {
+      skipped++;
+      errors.push(`Line ${i + 1}: Could not detect both Order ID and AWB.`);
+      continue;
+    }
+    entries.push({
+      orderId: orderId.toUpperCase(),
+      courierPartner: 'India Post',
+      trackingNumber: awb.toUpperCase(),
+      status: 'SHIPPED',
+    });
+  }
+
+  return { entries, skipped, errors };
+}
+
+export interface BookBundlePresetItem {
+  bookId: string;
+  title: string;
+  formatType: 'physical' | 'combo';
+  unitPriceInr: number;
+}
+
+export interface BookBundlePreset {
+  id: string;
+  label: string;
+  subtitle: string;
+  totalInr: number;
+  items: BookBundlePresetItem[];
+}
+
+export interface BookBundleCatalogInput {
+  bookId?: string;
+  BookID?: string;
+  id?: string;
+  title?: string;
+  Title?: string;
+  category?: string;
+  Category?: string;
+  formatType?: string;
+  FormatType?: string;
+  physicalPrice?: number;
+  PhysicalPrice?: number;
+  stockQty?: number;
+  StockQty?: number;
+  isActive?: boolean;
+  active?: boolean;
+}
+
+export function buildBookBundlePresets(books: ReadonlyArray<BookBundleCatalogInput> = []): BookBundlePreset[] {
+  const inStockPhysical = (books || []).filter((b) => {
+    const active = b.isActive !== false && b.active !== false;
+    const fmt = String(b.formatType || b.FormatType || 'both').toLowerCase().trim();
+    const stock = Math.max(0, Math.floor(Number(b.stockQty ?? b.StockQty ?? 0) || 0));
+    const price = Math.max(0, Number(b.physicalPrice ?? b.PhysicalPrice ?? 0) || 0);
+    return active && fmt !== 'virtual' && stock > 0 && price > 0;
+  });
+
+  if (inStockPhysical.length < 2) return [];
+
+  const toItem = (b: BookBundleCatalogInput): BookBundlePresetItem => ({
+    bookId: String(b.bookId || b.BookID || b.id || '').trim(),
+    title: String(b.title || b.Title || 'Printed Book').trim(),
+    formatType: 'physical',
+    unitPriceInr: Math.max(0, Number(b.physicalPrice ?? b.PhysicalPrice ?? 0) || 0),
+  });
+
+  const presets: BookBundlePreset[] = [];
+  const allItems = inStockPhysical.slice(0, 5).map(toItem).filter((x) => x.bookId);
+  if (allItems.length >= 2) {
+    const sum = allItems.reduce((s, it) => s + it.unitPriceInr, 0);
+    presets.push({
+      id: 'all-printed-set',
+      label: `All Printed Set (${allItems.length} books)`,
+      subtitle: 'One combined parcel · single UTR payment',
+      totalInr: Math.round(sum * 100) / 100,
+      items: allItems,
+    });
+  }
+
+  const byCat = new Map<string, BookBundleCatalogInput[]>();
+  for (const b of inStockPhysical) {
+    const cat = String(b.category || b.Category || '').trim();
+    if (!cat) continue;
+    if (!byCat.has(cat)) byCat.set(cat, []);
+    byCat.get(cat)!.push(b);
+  }
+  for (const [cat, list] of byCat.entries()) {
+    if (list.length < 2 || list.length === inStockPhysical.length) continue;
+    const catItems = list.slice(0, 4).map(toItem).filter((x) => x.bookId);
+    const sum = catItems.reduce((s, it) => s + it.unitPriceInr, 0);
+    presets.push({
+      id: `cat-${cat.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      label: `${cat} Pack (${catItems.length} books)`,
+      subtitle: 'Combined category dispatch',
+      totalInr: Math.round(sum * 100) / 100,
+      items: catItems,
+    });
+    if (presets.length >= 3) break;
+  }
+
+  return presets;
+}
+
+export function buildShippingDelayReminderMessage(order: MonthlyBookDispatchOrderRow): string {
+  const orderId = String(order.orderId || order.OrderID || '').trim();
+  const recipient = String(order.shippingName || order.userName || order.UserName || 'Student').trim();
+  const bookTitle = String(order.bookTitle || order.BookTitle || 'Printed Study Book').trim();
+  const courier = String(order.courierPartner || order.CourierPartner || order.courierName || order.CourierName || 'India Post / Courier').trim();
+  const awb = String(order.trackingNumber || order.TrackingNumber || '').trim();
+  const trackUrl = awb && awb !== '-' ? buildCourierTrackingUrl(courier, awb) : '';
+
+  const lines = [
+    `Hello ${recipient},`,
+    `We noticed your RP Skill printed book parcel (${orderId} — ${bookTitle}) has been in transit for over 7 days.`,
+    `Courier: ${courier}${awb && awb !== '-' ? ` | AWB: ${awb}` : ''}`,
+  ];
+  if (trackUrl) lines.push(`Latest Status: ${trackUrl}`);
+  lines.push('Please reply here if you have received it or need us to raise a transit follow-up with the courier.');
+  lines.push('— RP Skill & Ranjan Pathshala Dispatch Desk');
+  return lines.join('\n');
+}
+

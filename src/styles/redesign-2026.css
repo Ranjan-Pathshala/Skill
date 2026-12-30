@@ -5131,3 +5131,349 @@ body.dark-mode .rp-risk-flag-badge {
   }
 }
 
+/* Stale Book Order Alert Chip */
+.rp-bot-stats span.is-stale {
+  background: rgba(217, 119, 6, 0.14);
+  border-color: rgba(217, 119, 6, 0.35);
+  color: #b45309;
+}
+html[data-theme="dark"] .rp-bot-stats span.is-stale,
+body.dark-mode .rp-bot-stats span.is-stale {
+  background: rgba(251, 191, 36, 0.18);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fcd34d;
+}
+.rp-public-track-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rp-books-hero-right {
+  flex-wrap: wrap;
+}
+.rp-books-hero-right .rp-public-track-btn {
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.54);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+.rp-books-hero-right .rp-public-track-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Printable A4 Weak-Words Shorthand Practice Sheet */
+.rp-ww-print-sheet {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 14px;
+}
+.rp-ww-print-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+.rp-ww-print-head h4 {
+  margin: 2px 0 0;
+  font-size: 14.5px;
+  font-weight: 900;
+}
+.rp-ww-print-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+.rp-ww-print-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed #cbd5e1;
+}
+.rp-ww-print-word {
+  font-size: 12px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.rp-ww-print-lines {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.rp-ww-print-lines span {
+  height: 18px;
+  border-bottom: 1px solid #64748b;
+}
+.rp-ww-print-foot {
+  margin-top: 10px;
+  font-size: 10.5px;
+  color: #475569;
+  text-align: center;
+}
+@media (max-width: 600px) {
+  .rp-ww-print-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Reorder Velocity Estimator (Admin Books) */
+.rp-reorder-panel {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.rp-reorder-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.rp-reorder-head span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.rp-reorder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+}
+.rp-reorder-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  background: var(--background);
+}
+.rp-reorder-chip.is-urgent {
+  border-color: rgba(220, 38, 38, 0.45);
+  background: rgba(254, 242, 242, 0.85);
+  color: #991b1b;
+}
+.rp-reorder-chip.is-soon {
+  border-color: rgba(217, 119, 6, 0.45);
+  background: rgba(255, 251, 235, 0.9);
+  color: #92400e;
+}
+html[data-theme="dark"] .rp-reorder-chip.is-urgent,
+body.dark-mode .rp-reorder-chip.is-urgent {
+  background: rgba(220, 38, 38, 0.16);
+  color: #fca5a5;
+}
+html[data-theme="dark"] .rp-reorder-chip.is-soon,
+body.dark-mode .rp-reorder-chip.is-soon {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+}
+
+/* Multi-Book Cart Controls & Modal */
+.rp-add-cart-btn {
+  flex-shrink: 0;
+  padding-inline: 10px;
+}
+.rp-cart-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rp-cart-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+}
+.rp-cart-qty-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rp-cart-summary {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(2, 132, 199, 0.08);
+  border: 1px solid rgba(2, 132, 199, 0.25);
+  font-size: 12px;
+}
+.rp-cart-ship-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.rp-cart-pay-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 10px;
+}
+.rp-cart-pay-row .form-control {
+  flex: 1 1 200px;
+}
+
+/* Owner Diagnostic Table & Backup Dry-Run Diff Table */
+.rp-diag-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  margin-top: 4px;
+}
+.rp-diag-table th,
+.rp-diag-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.rp-diag-table th {
+  font-weight: 800;
+  color: var(--secondary);
+  background: var(--surface);
+}
+
+/* CBT Wrong-Answer Printable Revision Sheet */
+.rp-cbt-print-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rp-cbt-print-row {
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  break-inside: avoid;
+}
+.rp-cbt-print-q {
+  font-size: 12px;
+  color: #0f172a;
+  line-height: 1.4;
+}
+.rp-cbt-print-sec {
+  display: inline-block;
+  margin: 0 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #e2e8f0;
+  color: #334155;
+}
+.rp-cbt-print-ans {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 4px;
+  font-size: 11.5px;
+}
+.rp-cbt-print-ans .is-wrong { color: #b91c1c; }
+.rp-cbt-print-ans .is-right { color: #047857; }
+.rp-cbt-print-exp {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #334155;
+}
+
+/* Quick Printed Book Bundle Presets */
+.rp-bundle-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 14px 0;
+}
+.rp-bundle-card {
+  flex: 1 1 240px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.rp-bundle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rp-bundle-copy strong {
+  font-size: 12.5px;
+  color: var(--secondary);
+}
+.rp-bundle-copy span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Cart Per-Item Format Picker & Coupon Row */
+.rp-cart-fmt-select {
+  width: auto;
+  min-width: 140px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  height: auto;
+}
+.rp-cart-coupon-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+.rp-cart-coupon-row .form-control {
+  flex: 1 1 180px;
+  text-transform: uppercase;
+}
+
+/* Shipping Delay Reminder Rows */
+.rp-delay-rem-btn {
+  border-color: #d97706;
+  color: #b45309;
+}
+[data-theme="dark"] .rp-delay-rem-btn,
+body.dark-mode .rp-delay-rem-btn {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.55);
+}
+.rp-delay-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.rp-delay-row:last-child {
+  border-bottom: none;
+}
+
+/* Printable A4 Weekly Study Planner */
+.rp-planner-print-table th,
+.rp-planner-print-table td {
+  border: 1px solid #cbd5e1;
+  padding: 7px 8px;
+  font-size: 11.5px;
+  color: #0f172a;
+}
+.rp-plan-notes {
+  min-width: 110px;
+  height: 28px;
+}
