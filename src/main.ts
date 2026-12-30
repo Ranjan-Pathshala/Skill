@@ -38,6 +38,7 @@ import { initCompleteOpsPack } from './features/completeOpsPack.ts';
 import { initOnlineInstitutePack } from './features/onlineInstitutePack.ts';
 import { initPortalUiPolishPack } from './features/portalUiPolishPack.ts';
 import { initPortalPowerUpgrades2026 } from './features/portalPowerUpgrades2026.ts';
+import { initOnlineOfficeOps } from './features/onlineOfficeOps.ts';
 import { recordDiagnosticError } from './core/errorDiagnostics.ts';
 
 mountPortalShell();
@@ -56,6 +57,7 @@ initCompleteOpsPack();
 initOnlineInstitutePack();
 initPortalUiPolishPack();
 initPortalPowerUpgrades2026();
+initOnlineOfficeOps();
 
 function initScrollRevealAnimations(): void {
   if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return;

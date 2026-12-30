@@ -214,6 +214,7 @@ function normalizeScheduledLiveTestRecord(lt) {
           const rawScope = String(lt.reattemptScope || lt.ReattemptScope || lt.allowReattempt || lt.AllowReattempt || '').trim().toLowerCase();
           return rawScope === 'all' || rawScope === 'paid' || rawScope === 'on' || rawScope === 'yes' || rawScope === 'true' || rawScope === '1' || lt.allowReattempt === true;
         })(),
+        blindUntilEnd: Boolean(lt.blindUntilEnd === true || String(lt.blindUntilEnd || lt.BlindUntilEnd || '').trim().toLowerCase() === 'true'),
         resultAnnounced: Boolean(lt.resultAnnounced),
         customOverrides: ov && Object.keys(ov).length > 0 ? ov : null
       };
@@ -1262,6 +1263,10 @@ export function editScheduledLiveTest(id) {
         const scopeVal = item.reattemptScope || (item.allowReattempt ? 'paid' : 'off');
         allowReEl.value = (scopeVal === 'all' || scopeVal === 'paid' || scopeVal === 'off') ? scopeVal : (item.allowReattempt ? 'paid' : 'off');
       }
+      const blindEl = document.getElementById('live-test-blind-until-end');
+      if (blindEl) {
+        blindEl.checked = Boolean(item.blindUntilEnd === true || String(item.blindUntilEnd || '').toLowerCase() === 'true');
+      }
 
       // Snapshot original live test record so untouched passage/overrides are never lost
       window.__rpEditingOriginalLiveTest = { ...item };
@@ -1630,6 +1635,8 @@ function resetScheduledLiveTestFormBlank() {
       if (reminderEl) reminderEl.value = '';
       const allowReEl = document.getElementById('live-test-allow-reattempt');
       if (allowReEl) allowReEl.value = 'off';
+      const blindResetEl = document.getElementById('live-test-blind-until-end');
+      if (blindResetEl) blindResetEl.checked = false;
       const sendEmailNowEl = document.getElementById('live-test-send-email-now');
       if (sendEmailNowEl) sendEmailNowEl.checked = false;
       const sendTgNowEl = document.getElementById('live-test-send-telegram-now');
@@ -1698,6 +1705,7 @@ export async function handleSaveScheduledLiveTest() {
       const rawReVal = allowReattemptEl ? String(allowReattemptEl.value || 'off').trim().toLowerCase() : 'off';
       const reattemptScope = rawReVal === 'all' ? 'all' : ((rawReVal === 'paid' || rawReVal === 'on') ? 'paid' : 'off');
       const allowReattempt = reattemptScope !== 'off';
+      const blindUntilEnd = Boolean(document.getElementById('live-test-blind-until-end')?.checked);
       const editingId = editIdEl ? editIdEl.value.trim() : '';
       let customOverrides = _readLiveTestCustomOverridesFromForm();
       const combinedParts = (cat === 'combined') ? readCombinedLiveTestPartsFromForm() : [];
@@ -1812,6 +1820,7 @@ export async function handleSaveScheduledLiveTest() {
               autoReminderMinutes: autoReminderMinutes,
               reattemptScope: reattemptScope,
               allowReattempt: allowReattempt,
+              blindUntilEnd: blindUntilEnd,
               customOverrides: customOverrides,
               updatedAt: new Date().toISOString()
             });
@@ -1841,6 +1850,7 @@ export async function handleSaveScheduledLiveTest() {
             autoReminderMinutes: autoReminderMinutes,
             reattemptScope: reattemptScope,
             allowReattempt: allowReattempt,
+            blindUntilEnd: blindUntilEnd,
             customOverrides: customOverrides,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()

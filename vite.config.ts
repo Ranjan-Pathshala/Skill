@@ -97,6 +97,7 @@ export default defineConfig(() => {
             ) {
               return 'chunk-engagement';
             }
+            if (id.includes('/src/features/onlineOfficeOps')) return 'chunk-online-ops';
             if (id.includes('/src/features/')) return 'chunk-portal';
             if (id.includes('/src/templates/')) return 'chunk-templates';
             if (id.includes('/src/core/') || id.includes('/src/utils/')) return 'chunk-core';

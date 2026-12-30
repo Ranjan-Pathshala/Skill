@@ -71,9 +71,9 @@
             <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-indian-rupee-sign"></i></span>
             <span class="rp-atab-label">Fees &amp; Batches</span>
           </button>
-          <button type="button" class="subtab-btn" data-admin-subtab="attendance-matrix" data-admin-group="students" title="Check student daily practice attendance" onclick="switchAdminTab('attendance-matrix', this)">
+          <button type="button" class="subtab-btn" data-admin-subtab="attendance-matrix" data-admin-group="students" title="Check student daily practice streak and activity" onclick="switchAdminTab('attendance-matrix', this)">
             <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-calendar-check"></i></span>
-            <span class="rp-atab-label">Attendance</span>
+            <span class="rp-atab-label">Practice Streak</span>
           </button>
           <button type="button" class="subtab-btn" data-admin-subtab="leaderboard" data-admin-group="students" title="Review rankings and scores for all participants" onclick="switchAdminTab('leaderboard', this)">
             <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-trophy"></i></span>
@@ -144,8 +144,8 @@
           <span id="admin-live-sync-pill" style="display: none; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; background: rgba(37,99,235,0.12); color: var(--primary); white-space: nowrap;">
             <i class="fa-solid fa-arrows-rotate fa-spin"></i> <span id="admin-live-sync-pill-text">Syncing…</span>
           </span>
-          <button type="button" id="admin-my-shift-launch-btn" class="btn btn-secondary btn-sm rp-admin-topbar-btn" onclick="window.openMyStaffShiftModal && window.openMyStaffShiftModal()" title="Check In / Check Out your duty shift">
-            <i class="fa-solid fa-clock"></i> My Shift
+          <button type="button" id="admin-my-shift-launch-btn" class="btn btn-secondary btn-sm rp-admin-topbar-btn" onclick="window.openMyStaffShiftModal && window.openMyStaffShiftModal()" title="View My Duty queue and output log">
+            <i class="fa-solid fa-list-check"></i> My Duty
           </button>
           <button type="button" id="admin-manual-refresh-btn" class="btn btn-secondary btn-sm rp-admin-topbar-btn" onclick="loadAdminData(true, { forceFresh: true })" title="Refresh Admin Data">
             <i class="fa-solid fa-rotate"></i> Refresh
@@ -2688,6 +2688,12 @@
             <option value="all">Allow Reattempts (All Batches)</option>
           </select>
         </div>
+        <div class="form-group" style="display: flex; align-items: center; gap: 8px; padding-top: 22px;">
+          <input type="checkbox" id="live-test-blind-until-end" style="width: 17px; height: 17px; accent-color: #4f46e5; cursor: pointer;">
+          <label for="live-test-blind-until-end" style="margin: 0; font-size: 12px; font-weight: 700; cursor: pointer;">
+            Blind Until End <span style="font-weight: 500; color: var(--text-muted);">(Hide passage &amp; key from competing helpers until test ends)</span>
+          </label>
+        </div>
         <div class="form-group" id="group-live-custom-publish-time" style="display: none; grid-column: 1 / -1;">
           <label>Custom Result Publish Date &amp; Time</label>
           <input type="datetime-local" id="live-test-publish-time" class="form-control">
@@ -3584,7 +3590,7 @@
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn active" data-sub="onboarding" onclick="switchAdminInnerSubtab('enterprise', 'onboarding')"><i class="fa-solid fa-file-csv"></i> Bulk CSV Onboarding</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="security" onclick="switchAdminInnerSubtab('enterprise', 'security')"><i class="fa-solid fa-shield-halved"></i> Sharing Alerts &amp; Sessions</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="live-classes" onclick="switchAdminInnerSubtab('enterprise', 'live-classes')"><i class="fa-solid fa-video"></i> Live Class Hub</button>
-          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="staff-shifts" onclick="switchAdminInnerSubtab('enterprise', 'staff-shifts')"><i class="fa-solid fa-clock"></i> Staff Shifts</button>
+          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="staff-shifts" onclick="switchAdminInnerSubtab('enterprise', 'staff-shifts')"><i class="fa-solid fa-list-check"></i> Duty &amp; Output</button>
         </div>
         <div class="card" style="padding: 18px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
@@ -3593,7 +3599,7 @@
                 <i class="fa-solid fa-globe" style="color: #0d9488;"></i> Online Operations &amp; Security Command Center
               </h4>
               <p style="margin: 4px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
-                Onboard students via CSV, detect &amp; resolve suspicious account-sharing sessions, publish Live Class links, and log Office / WFH / Hybrid staff shifts.
+                Onboard students via CSV, detect &amp; resolve suspicious account-sharing sessions, publish Live Class links, and track online helper tasks &amp; output.
               </p>
             </div>
           </div>
@@ -3718,7 +3724,7 @@
               </div>
               <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px;">
                 <input type="url" id="adm-liveclass-url" class="form-control" style="flex: 1; min-width: min(100%, 220px); font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Live Meeting URL (https://zoom.us/j/... or https://meet.google.com/...)">
-                <input type="url" id="adm-liveclass-recording-url" class="form-control" style="flex: 1; min-width: min(100%, 220px); font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Optional Recording / Replay URL (YouTube / Drive https://...)">
+                <input type="url" id="adm-liveclass-recording-url" class="form-control" style="flex: 1; min-width: min(100%, 220px); font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Optional Recording / Replay URL (YouTube / Cloud link https://...)">
               </div>
               <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;">
                 <button type="button" id="adm-liveclass-save-btn" class="btn btn-primary btn-sm" onclick="if(typeof window.saveAdminLiveClassEntry==='function') window.saveAdminLiveClassEntry();">
@@ -3736,9 +3742,9 @@
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
                 <div>
                   <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
-                    <i class="fa-solid fa-clock" style="color: #2563eb;"></i> 4. Staff Shift Check-In / Check-Out Log (Online / WFH)
+                    <i class="fa-solid fa-list-check" style="color: #2563eb;"></i> 4. Online Helper Duty &amp; Task Output Log
                   </div>
-                  <div style="font-size: 11px; color: var(--text-muted);">Tracks remote (WFH) duty shifts and daily work summaries in RP Skill | Ranjan Pathshala.</div>
+                  <div style="font-size: 11px; color: var(--text-muted);">Tracks completed actions and optional session notes for part-time student-helpers — zero clock-in needed on quiet days.</div>
                 </div>
                 <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                   <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; min-height: 28px;" onclick="window.exportStaffAttendanceCsv && window.exportStaffAttendanceCsv()">
@@ -3747,25 +3753,28 @@
                 </div>
               </div>
               <div id="staff-shift-active-banner" style="display: none; padding: 8px 10px; border-radius: 8px; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); font-size: 12px; font-weight: 700; color: #047857; margin-bottom: 10px;"></div>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px;">
-                <select id="staff-shift-mode" class="form-control" style="margin: 0; min-height: 34px; font-size: 12px;">
-                  <option value="WFH" selected>Online / Home (WFH)</option>
-                </select>
-                <input type="text" id="staff-shift-tag" class="form-control" placeholder="Shift / Job tag (auto-filled from assigned work)" style="margin: 0; min-height: 34px; font-size: 12px;">
-                <input type="text" id="staff-shift-notes" class="form-control" placeholder="Daily work summary (Required on Check-Out)" style="margin: 0; min-height: 34px; font-size: 12px;">
-              </div>
-              <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
-                <button type="button" id="btn-staff-checkin" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="submitStaffShiftAction('checkin')">
-                  <i class="fa-solid fa-right-to-bracket"></i> Check In
-                </button>
-                <button type="button" id="btn-staff-checkout" class="btn btn-danger btn-sm" onclick="submitStaffShiftAction('checkout')">
-                  <i class="fa-solid fa-right-from-bracket"></i> Check Out
-                </button>
-              </div>
-              <div id="staff-shift-monthly-summary" style="display: none; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 8px;"></div>
-              <div id="staff-shift-logs-container" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface);">
-                <div style="font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center;">Click Refresh to load staff shifts.</div>
-              </div>
+              <details class="rp-legacy-shift-details">
+                <summary>Legacy Shift Clock (Optional)</summary>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 10px 0;">
+                  <select id="staff-shift-mode" class="form-control" style="margin: 0; min-height: 34px; font-size: 12px;">
+                    <option value="WFH" selected>Online / Home (WFH)</option>
+                  </select>
+                  <input type="text" id="staff-shift-tag" class="form-control" placeholder="Shift / Job tag (auto-filled from assigned work)" style="margin: 0; min-height: 34px; font-size: 12px;">
+                  <input type="text" id="staff-shift-notes" class="form-control" placeholder="Daily work summary (Required on Check-Out)" style="margin: 0; min-height: 34px; font-size: 12px;">
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
+                  <button type="button" id="btn-staff-checkin" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="submitStaffShiftAction('checkin')">
+                    <i class="fa-solid fa-right-to-bracket"></i> Check In
+                  </button>
+                  <button type="button" id="btn-staff-checkout" class="btn btn-danger btn-sm" onclick="submitStaffShiftAction('checkout')">
+                    <i class="fa-solid fa-right-from-bracket"></i> Check Out
+                  </button>
+                </div>
+                <div id="staff-shift-monthly-summary" style="display: none; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 8px;"></div>
+                <div id="staff-shift-logs-container" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface);">
+                  <div style="font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center;">Click Refresh to load staff shifts.</div>
+                </div>
+              </details>
 
               <!-- Async Team Task & Copy-Check Notes (keeps staff-shift-handover-card ID) -->
               <div id="staff-shift-handover-card" style="margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 12px;">
@@ -4296,7 +4305,7 @@
             <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.runServerMediaLinkHealthCheckUI==='function') window.runServerMediaLinkHealthCheckUI()">
               <i class="fa-solid fa-link"></i> Server Link Check
             </button>
-            <button type="button" id="as-proof-cleanup-preview-btn" data-superadmin-only="1" class="btn btn-secondary btn-sm" data-rp-click="preview-old-verified-proofs" title="Superadmin: Move Drive proof files of verified receipts older than 180 days to Trash while keeping UTR rows intact">
+            <button type="button" id="as-proof-cleanup-preview-btn" data-superadmin-only="1" class="btn btn-secondary btn-sm" data-rp-click="preview-old-verified-proofs" title="Superadmin: Move archived proof files of verified receipts older than 180 days to Trash while keeping UTR rows intact">
               <i class="fa-solid fa-broom" aria-hidden="true"></i> Clean Old Proofs (&gt;180d)
             </button>
           </div>

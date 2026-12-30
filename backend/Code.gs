@@ -8102,8 +8102,10 @@ function stripSensitiveLiveTestOverrides_(list, isPrivileged, stripAll) {
   return list.map(function(item) {
     if (!item || typeof item !== 'object') return item;
     var startMs = item.startTime ? new Date(item.startTime).getTime() : 0;
+    var endMs = item.endTime ? new Date(item.endTime).getTime() : 0;
     var isFutureUpcoming = Boolean(startMs && !isNaN(startMs) && (startMs - nowMs) > 120000);
-    if (!stripAll && !isFutureUpcoming) return item;
+    var isBlindActive = Boolean((item.blindUntilEnd === true || String(item.blindUntilEnd || '').toLowerCase() === 'true') && (!endMs || isNaN(endMs) || nowMs < endMs));
+    if (!stripAll && !isFutureUpcoming && !isBlindActive) return item;
     var copy = {};
     for (var k in item) {
       if (Object.prototype.hasOwnProperty.call(item, k)) copy[k] = item[k];
@@ -11049,7 +11051,11 @@ function handleGetAdminData(payload) {
   if (!canSeeLogsSlice) { logs = []; totalLogsCount = 0; }
   if (!canSeeFeedbackSlice) feedback = [];
   if (!canSeeMaterialsSlice) { pagedMaterials = []; totalMaterialsCount = 0; materialsHasMore = false; }
-  if (!canSeeLiveTestsSlice) scheduledLiveTests = [];
+  if (!canSeeLiveTestsSlice) {
+    scheduledLiveTests = [];
+  } else if (callerAdminRole !== 'superadmin') {
+    scheduledLiveTests = stripSensitiveLiveTestOverrides_(scheduledLiveTests, false, false);
+  }
   if (!canSeeEvalSlice) evaluationRulesMap = {};
   if (!canSeeBannerSlice) { banner = {}; dashboardCustomBanner = {}; dateSpecificBanners = []; }
   if (!canSeeAlertsSlice) telegramConfig = {};
@@ -15105,12 +15111,14 @@ function parseScheduledLiveTestsSettings(settings) {
           parsedCombinedTimingMode = 'strict_lock';
         }
         var parsedCombinedOverallMins = parseInt(customOverrides.combinedOverallMinutes || 0, 10) || 0;
+        var parsedBlindUntilEnd = (customOverrides.blindUntilEnd === true || String(customOverrides.blindUntilEnd || '').toLowerCase() === 'true');
 
         list.push({
           id: tid && tid !== '-' ? tid : ('LT-' + (r + 1)),
           title: title && title !== '-' ? title : 'Live Test',
           category: resolvedCat,
           type: resolvedCat,
+          blindUntilEnd: parsedBlindUntilEnd,
           combinedParts: Array.isArray(customOverrides.combinedParts) ? customOverrides.combinedParts : [],
           combinedTimingMode: parsedCombinedTimingMode,
           combinedOverallMinutes: parsedCombinedOverallMins,
@@ -16289,12 +16297,15 @@ function handleSaveScheduledLiveTests(payload) {
       outOverrides.combinedTimingMode = rawCombTiming;
       if (rawCombOverallMins > 0) outOverrides.combinedOverallMinutes = rawCombOverallMins;
     }
+    var blindFlag = (lt.blindUntilEnd === true || String(lt.blindUntilEnd || '').toLowerCase() === 'true' || ov.blindUntilEnd === true || String(ov.blindUntilEnd || '').toLowerCase() === 'true');
+    if (blindFlag) outOverrides.blindUntilEnd = true;
     if (pitImgUrl) outOverrides.pitmanImageUrl = formatDriveUrl(pitImgUrl);
     if (customPassageVal) outOverrides.passageText = customPassageVal;
     var extraOvJsonStr = '-';
     try {
       var extraOvCompact = {};
       if (outOverrides.materialTitle) extraOvCompact.materialTitle = outOverrides.materialTitle;
+      if (outOverrides.blindUntilEnd) extraOvCompact.blindUntilEnd = true;
       if (outOverrides.readingTimeSeconds !== undefined) extraOvCompact.readingTimeSeconds = outOverrides.readingTimeSeconds;
       if (outOverrides.allowSkipReadingTime !== undefined) extraOvCompact.allowSkipReadingTime = outOverrides.allowSkipReadingTime;
       if (outOverrides.mediaStartTime) extraOvCompact.mediaStartTime = outOverrides.mediaStartTime;
@@ -16345,6 +16356,7 @@ function handleSaveScheduledLiveTests(payload) {
       title: String(lt.title || lt.examName || 'Scheduled Live Test'),
       category: normCat,
       type: normCat,
+      blindUntilEnd: Boolean(outOverrides.blindUntilEnd),
       combinedParts: Array.isArray(outOverrides.combinedParts) ? outOverrides.combinedParts : [],
       combinedTimingMode: outOverrides.combinedTimingMode || 'strict_lock',
       combinedOverallMinutes: outOverrides.combinedOverallMinutes || 0,
@@ -20548,6 +20560,7 @@ function handleApplyEnrollmentValidity(payload) {
     var rawBatchCell = String(u.Batch || '').trim();
     var curBatch = (!rawBatchCell || rawBatchCell === '-' || rawBatchCell.toLowerCase() === 'general batch' || rawBatchCell.toLowerCase() === 'free tier') ? 'RP-Trail' : rawBatchCell;
     if (roleVal === 'admin' || roleVal === 'superadmin' || isPrimarySuperadminEmail(emailVal)) continue;
+    if (valCallerId && uid && uid === valCallerId && valCallerRole !== 'superadmin') continue;
 
     var prefs = readUserSettingsFromRow(u, false);
     var match = false;
@@ -23585,6 +23598,7 @@ function handleSubmitStudentFeePayment(payload) {
     var exUtr = String(exRow.UTR || '').trim().toUpperCase().replace(/\s+/g, '');
     var exStatus = normalizeFeeStatusLabel(exRow.Status);
     if (exUtr && exUtr === normUtr && exStatus !== 'Rejected') {
+      sendOwnerExceptionAlert_('duputr_' + utr, 'Duplicate fee UTR attempt: ' + utr + ' (Receipt ' + (exRow.ReceiptNo || '-') + ')');
       return {
         success: false,
         duplicateUtr: true,
@@ -23961,6 +23975,7 @@ function handleVerifyFeePayment(payload) {
   var verifyCallerUid = String(payload._verifiedUserId || '').trim().toLowerCase();
   var recOwnerUid = String(rec.UserID || '').trim().toLowerCase();
   if (verifyCallerUid && recOwnerUid && verifyCallerUid === recOwnerUid && verifyCallerRole !== 'superadmin') {
+    sendOwnerExceptionAlert_('selffee_' + verifyCallerUid, 'Self-approval blocked: helper ' + verifyCallerUid + ' tried to verify own fee receipt ' + receiptNo);
     return { success: false, selfConflict: true, message: 'Integrity guard: You cannot verify or approve your own fee payment. Ask another Admin or Superadmin to process it.' };
   }
   if (verifyCallerRole === 'admin') {
@@ -28186,6 +28201,7 @@ function handleUpdateBookOrderStatus(payload) {
   var ordCallerUid = String(payload._verifiedUserId || '').trim().toLowerCase();
   var ordCallerRole = String(payload._verifiedRole || '').toLowerCase().trim();
   if (ordCallerUid && orderOwnerUid && ordCallerUid === String(orderOwnerUid).toLowerCase() && ordCallerRole !== 'superadmin') {
+    sendOwnerExceptionAlert_('selford_' + ordCallerUid, 'Self-approval blocked: helper ' + ordCallerUid + ' tried to update own book order ' + oid);
     return { success: false, selfConflict: true, message: 'Integrity guard: You cannot approve, update, or refund your own book order. Ask another Admin or Superadmin to process it.' };
   }
   if (ordCallerRole === 'admin') {
@@ -28312,12 +28328,57 @@ function handleUpdateBookOrderStatus(payload) {
 }
 
 // Public zero-PII masked book order tracking lookup (requires OrderID + last 4 digits of mobile)
+function computeOrderTrackSig_(orderId) {
+  var secret = '';
+  try {
+    secret = String(PropertiesService.getScriptProperties().getProperty('RP_TRACK_HMAC_SECRET') || '').trim();
+    if (!secret) {
+      secret = Utilities.getUuid() + '_' + Date.now();
+      PropertiesService.getScriptProperties().setProperty('RP_TRACK_HMAC_SECRET', secret);
+    }
+  } catch (_e) {
+    return '';
+  }
+  var cleanOid = String(orderId || '').trim().toUpperCase();
+  if (!cleanOid) return '';
+  try {
+    var rawBytes = Utilities.computeHmacSha256Signature(cleanOid, secret);
+    return Utilities.base64EncodeWebSafe(rawBytes).replace(/=+$/g, '').slice(0, 20);
+  } catch (_sigErr) {
+    return '';
+  }
+}
+
+function sendOwnerExceptionAlert_(dedupeKey, message) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var cKey = 'rp_excalert_' + String(dedupeKey || 'generic').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+    if (cache && cache.get(cKey)) return false;
+    var props = PropertiesService.getScriptProperties();
+    var token = String(props.getProperty('TELEGRAM_BOT_TOKEN') || '').trim();
+    var chatId = String(props.getProperty('TELEGRAM_OWNER_CHAT_ID') || props.getProperty('TELEGRAM_ADMIN_CHAT_ID') || '').trim();
+    if (token && chatId) {
+      UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify({ chat_id: chatId, text: 'RP Skill Exception Alert:\n' + String(message || '').slice(0, 600) }),
+        muteHttpExceptions: true
+      });
+    }
+    if (cache) cache.put(cKey, '1', 1800);
+    return true;
+  } catch (_alertErr) {
+    return false;
+  }
+}
+
 // Rate-limited via CacheService (max 6 failed attempts per OrderID per 15 min) to block brute-force suffix guesses.
 function handleLookupBookOrderTrackingPublic(payload) {
   payload = payload || {};
   var oid = String(payload.orderId || '').trim().toUpperCase();
   var last4 = String(payload.mobileLast4 || '').replace(/\D/g, '').slice(-4);
-  if (!oid || last4.length !== 4) {
+  var sig = String(payload.sig || '').trim();
+  if (!oid || (last4.length !== 4 && !sig)) {
     return { success: false, message: 'Enter your Order ID and last 4 digits of your mobile number.' };
   }
   var pubCache = null;
@@ -28337,12 +28398,14 @@ function handleLookupBookOrderTrackingPublic(payload) {
     } catch (_rfErr) {}
   };
   var rows = getSheetData('BOOK_ORDERS') || [];
+  var expectedSig = sig ? computeOrderTrackSig_(oid) : '';
+  var sigValid = Boolean(sig && expectedSig && sig.length === expectedSig.length && sig === expectedSig);
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i] || {};
     var rowOid = String(r.OrderID || '').trim().toUpperCase();
     if (rowOid !== oid) continue;
     var rowPhoneDigits = String(r.ShippingPhone || r.UserMobile || '').replace(/\D/g, '');
-    if (!rowPhoneDigits || rowPhoneDigits.slice(-4) !== last4) {
+    if (!sigValid && (!rowPhoneDigits || rowPhoneDigits.slice(-4) !== last4)) {
       recordFail_();
       return { success: false, message: 'Order ID and mobile digits did not match.' };
     }
@@ -28366,6 +28429,7 @@ function handleLookupBookOrderTrackingPublic(payload) {
         courierPartner: courier || 'Pending assignment',
         trackingNumber: awb || 'Pending AWB',
         trackingUrl: (trackUrl && /^https:\/\//i.test(trackUrl)) ? trackUrl : '',
+        trackSig: computeOrderTrackSig_(rowOid),
         updatedAt: String(r.UpdatedAt || r.CreatedAt || '').trim()
       }
     };
